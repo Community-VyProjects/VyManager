@@ -54,12 +54,13 @@ class SstpcInterfaceBuilderMixin(BatchBuilder):
                 "port": {"supported": True, "description": "Server port number (default: 443)"},
                 "authentication": {"supported": True, "description": "Username and password for authentication"},
                 "ssl_ca_certificate": {"supported": True, "description": "CA certificate from PKI for SSL verification"},
-                "default_route_distance": {"supported": True, "description": "Admin distance for default route (1-255, default: 210)"},
+                "default_route_distance": {"supported": True, "description": "Admin distance for default route (default: 210)"},
                 "no_default_route": {"supported": True, "description": "Do not install default route"},
                 "no_peer_dns": {"supported": True, "description": "Do not use DNS servers provided by peer"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit in bytes (68-1500, default: 1452)"},
+                "mtu": {"supported": True, "description": "Maximum Transmission Unit in bytes (default: 1452)"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
             },
+            "ranges": self._mapper().ranges(),
         }
 
     # ========================================================================

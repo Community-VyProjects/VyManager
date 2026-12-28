@@ -64,7 +64,6 @@ import {
   VirtualServer,
 } from "@/lib/api/high-availability";
 import {
-  HA_RANGES,
   haGlobalsDraft,
   haGlobalsProblem,
   type HAGlobalsDraft,
@@ -118,7 +117,7 @@ function GlobalSettingsPanel({
   onSaved,
 }: {
   config: HAConfig;
-  capabilities: HACapabilities | null;
+  capabilities: HACapabilities;
   /** A post-change reload is running; the values shown may be stale. */
   refreshing: boolean;
   onSaved: () => void;
@@ -132,8 +131,8 @@ function GlobalSettingsPanel({
 
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.HIGH_AVAILABILITY);
-  const snmpTrapSupported = capabilities?.features.vrrp_snmp_trap?.supported ?? false;
-  const vrrpVersions = capabilities?.vrrp_versions || [];
+  const snmpTrapSupported = capabilities.features.vrrp_snmp_trap.supported;
+  const vrrpVersions = capabilities.vrrp_versions;
 
   const openDialog = () => {
     setDraft(haGlobalsDraft(config));
@@ -143,7 +142,7 @@ function GlobalSettingsPanel({
 
   const handleSave = async () => {
     setError(null);
-    const problem = haGlobalsProblem(draft);
+    const problem = haGlobalsProblem(draft, capabilities.ranges);
     if (problem) {
       setError(t("outOfRange", {
         field: haFieldLabel(t, tc, problem.field!),
@@ -256,12 +255,12 @@ function GlobalSettingsPanel({
               label={t("globals.startupDelayLabel")}
               value={draft.startup_delay}
               onChange={(value) => setDraft((p) => ({ ...p, startup_delay: value }))}
-              range={HA_RANGES.startup_delay}
+              range={capabilities.ranges.startup_delay}
             />
 
             <div className="space-y-3" role="group" aria-labelledby="ha-globals-garp">
               <p id="ha-globals-garp" className="text-sm font-medium leading-none">{t("garp")}</p>
-              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} disabled={loading} />
+              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} ranges={capabilities.ranges} disabled={loading} />
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border p-3">
@@ -618,7 +617,7 @@ export function HighAvailabilityContent() {
         {/* Content */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
           {/* Global Settings */}
-          {config && (
+          {config && capabilities && (
             <div className="mb-4">
               <GlobalSettingsPanel config={config} capabilities={capabilities} refreshing={refreshing} onSaved={() => void reload()} />
             </div>
@@ -1060,7 +1059,7 @@ export function HighAvailabilityContent() {
 
       {/* ===== MODALS ===== */}
 
-      {vrrpGroupModal && (
+      {capabilities && vrrpGroupModal && (
         <VrrpGroupModal
           onOpenChange={(o) => { setVrrpGroupModal(o); if (!o) setEditingVrrpGroup(null); }}
           existingGroup={editingVrrpGroup}
@@ -1071,7 +1070,7 @@ export function HighAvailabilityContent() {
         />
       )}
 
-      {syncGroupModal && (
+      {capabilities && syncGroupModal && (
         <SyncGroupModal
           onOpenChange={(o) => { setSyncGroupModal(o); if (!o) setEditingSyncGroup(null); }}
           existingGroup={editingSyncGroup}
@@ -1082,7 +1081,7 @@ export function HighAvailabilityContent() {
         />
       )}
 
-      {vsModal && (
+      {capabilities && vsModal && (
         <VirtualServerModal
           onOpenChange={(o) => { setVsModal(o); if (!o) setEditingVS(null); }}
           existingServer={editingVS}

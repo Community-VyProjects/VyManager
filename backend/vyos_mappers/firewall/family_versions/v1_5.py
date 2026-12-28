@@ -7,7 +7,7 @@ nodes in ``_V15_RULE_NODES``, directional IPsec matches and
 
 from typing import Dict, FrozenSet, Mapping, Tuple
 
-from ..family import FirewallFamilyMapper
+from ..family import BYTE_RANGE, SET_RANGES, FirewallFamilyMapper
 
 _FILTER_CHAINS = ("forward", "input", "output")
 _RAW_CHAINS: Mapping[str, Tuple[str, ...]] = {
@@ -77,10 +77,7 @@ _V15_RANGES: Mapping[str, Mapping[str, int]] = {
     "source geoip asn": {"min": 1, "max": 4294967294},
     "destination geoip asn": {"min": 1, "max": 4294967294},
     "gre key": {"min": 0, "max": 4294967295},
-    "set connection-mark": {"min": 0, "max": 2147483647},
-    "set dscp": {"min": 0, "max": 63},
-    "set mark": {"min": 1, "max": 2147483647},
-    "set tcp-mss": {"min": 500, "max": 1460},
+    **SET_RANGES,
 }
 
 
@@ -144,6 +141,7 @@ class FirewallFamilyMapperV1_5(FirewallFamilyMapper):
     def gre_protocols(self) -> Tuple[str, ...]:
         return ("gre", "47")
 
-    def ranges(self) -> Dict[str, Mapping[str, int]]:
-        return {**super().ranges(), **_V15_RANGES, f"set {self.hop_leaf}": {"min": 0, "max": 255}}
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        bounds = {**_V15_RANGES, f"set {self.hop_leaf}": BYTE_RANGE}
+        return {**super().ranges(), **{node: dict(pair) for node, pair in bounds.items()}}
 

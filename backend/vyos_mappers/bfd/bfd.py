@@ -10,9 +10,22 @@ from vyos_builders.value_checks import bfd_profile_name, interface_name
 
 from ..base import BaseFeatureMapper
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Milliseconds, as the next two; peer and profile share every leaf.
+    "transmit": {"min": 10, "max": 60000},
+    "receive": {"min": 10, "max": 60000},
+    "echo_interval": {"min": 10, "max": 60000},
+    "multiplier": {"min": 2, "max": 255},
+    "minimum_ttl": {"min": 1, "max": 254},
+}
+
 
 class BfdMapper(BaseFeatureMapper):
     """Mapper for protocols bfd. Identical on VyOS 1.4 and 1.5."""
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_bfd_config

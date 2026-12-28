@@ -2,15 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
-  HOLDOFF_RANGE,
   HOST_UNIQ_MAX_BYTES,
-  IDLE_TIMEOUT_RANGE,
-  MRU_RANGE,
-  MTU_RANGE,
-  PD_LENGTH_RANGE,
-  SLA_ID_RANGE,
   nextPdInstance,
   pppoeCreateOps,
   pppoeDefault,
@@ -27,7 +20,7 @@ import {
   type PppoeSaveContext,
 } from "./pppoe-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
   pppoeService,
@@ -35,6 +28,7 @@ import {
   type PppoeCapabilities,
   type PppoeDhcpv6Options,
   type PppoeInterface,
+  type PppoeRanges,
 } from "./pppoe";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
@@ -60,6 +54,18 @@ const OPS_1_5 = [
   "delete_ipv6_address_interface_identifier",
 ];
 
+/** As the backend serves them. */
+const RANGES: PppoeRanges = {
+  mtu: { min: 1280, max: 1500 },
+  mru: { min: 128, max: 16384 },
+  default_route_distance: { min: 1, max: 255 },
+  holdoff: { min: 0, max: 86400 },
+  idle_timeout: { min: 0, max: 86400 },
+  adjust_mss: { min: 536, max: 65534 },
+  pd_length: { min: 32, max: 64 },
+  pd_sla_id: { min: 0, max: 65535 },
+};
+
 function caps(v15: boolean, on: Partial<Record<(typeof ONLY_1_5)[number], boolean>> = {}): PppoeCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
   return {
@@ -71,7 +77,8 @@ function caps(v15: boolean, on: Partial<Record<(typeof ONLY_1_5)[number], boolea
       dhcpv6_no_request_domain_name: f(on.dhcpv6_no_request_domain_name ?? v15),
       ipv6_address_interface_identifier: f(on.ipv6_address_interface_identifier ?? v15),
     },
-    values: { address: v15 ? ["dhcpv6"] : [], source_validation: ["strict", "loose", "disable"] },
+    values: { address: v15 ? ["dhcpv6"] : [], source_validation: ["strict", "loose", "disable"], adjust_mss_keywords: ["clamp-mss-to-pmtu"] },
+    ranges: RANGES,
     defaults: { mtu: "1492", default_route_distance: "1", dhcpv6_pd_length: "64" },
     limits: { authentication_username: 128, authentication_password: v15 ? 512 : 128 },
   };
@@ -325,7 +332,7 @@ describe("update", () => {
     for (const loaded of [bare(), full(), bare({ mirror_configured: true }), bare({ dhcpv6_options: NO_DHCPV6 })]) {
       for (const c of [CAPS14, CAPS15, null]) {
         assert.deepEqual(pppoeUpdateOps(loaded, pppoeForm(loaded), c), []);
-        assert.equal(key(loaded, pppoeForm(loaded), c), null);
+        assert.equal(key(loaded, pppoeForm(loaded), c), c ? null : "capabilitiesMissing");
       }
     }
   });
@@ -732,7 +739,7 @@ describe("dhcpv6 options and prefix delegation", () => {
     }
     assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "65", interfaces: [] }]), CAPS15), {
       key: "pdLengthRange",
-      values: { instance: "1", ...PD_LENGTH_RANGE },
+      values: { instance: "1", ...RANGES.pd_length },
     });
     assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("", "1")] }])), "pdInterfaceRequired");
     assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface(" ", "", "1")] }])), "pdInterfaceRequired");
@@ -752,7 +759,7 @@ describe("dhcpv6 options and prefix delegation", () => {
     }
     assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "", "70000")] }]), CAPS15), {
       key: "pdSlaIdRange",
-      values: { instance: "1", name: "eth1", ...SLA_ID_RANGE },
+      values: { instance: "1", name: "eth1", ...RANGES.pd_sla_id },
     });
   });
 });
@@ -858,21 +865,21 @@ describe("save checks", () => {
     assert.equal(key(null, newForm((f) => { f.ipv6_address_interface_identifier = "1::1"; }), CAPS14), null);
   });
 
-  it("checks every numeric leaf with its exported range, and bad text is a problem, not a delete", () => {
+  it("checks every numeric leaf with its served range, and bad text is a problem, not a delete", () => {
     const table: [keyof PppoeForm, PppoeProblemKey, { min: number; max: number }][] = [
-      ["mtu", "mtuRange", MTU_RANGE],
-      ["mru", "mruRange", MRU_RANGE],
-      ["holdoff", "holdoffRange", HOLDOFF_RANGE],
-      ["idle_timeout", "idleTimeoutRange", IDLE_TIMEOUT_RANGE],
-      ["default_route_distance", "defaultRouteDistanceRange", DEFAULT_ROUTE_DISTANCE_RANGE],
+      ["mtu", "mtuRange", RANGES.mtu],
+      ["mru", "mruRange", RANGES.mru],
+      ["holdoff", "holdoffRange", RANGES.holdoff],
+      ["idle_timeout", "idleTimeoutRange", RANGES.idle_timeout],
+      ["default_route_distance", "defaultRouteDistanceRange", RANGES.default_route_distance],
     ];
     for (const [field, problemKey, range] of table) {
       // An MRU must also fit the MTU, so the MTU rides along at its top.
       const with_ = (value: string) => newForm((f) => {
-        if (field === "mru") f.mtu = String(MTU_RANGE.max);
+        if (field === "mru") f.mtu = String(RANGES.mtu.max);
         Object.assign(f, { [field]: value });
       });
-      const top = field === "mru" ? MTU_RANGE.max : range.max;
+      const top = field === "mru" ? RANGES.mtu.max : range.max;
       assert.equal(key(null, with_(String(range.min))), null, `${field} min`);
       assert.equal(key(null, with_(String(top))), null, `${field} max`);
       assert.deepEqual(pppoeProblem(null, with_(String(range.max + 1)), CAPS15), { key: problemKey, values: { ...range } }, field);
@@ -880,11 +887,11 @@ describe("save checks", () => {
       for (const bad of ["64e", "1e3", "12.5", "-1", "abc"]) assert.equal(key(null, with_(bad)), problemKey, `${field} ${bad}`);
     }
     // adjust-mss: up to 65534 (65535 fails at apply) or the clamp keyword; the problem names both.
-    for (const [field, problemKey] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+    for (const [field, problemKey] of [["ip_adjust_mss", "ipAdjustMssInvalid"], ["ipv6_adjust_mss", "ipv6AdjustMssInvalid"]] as const) {
       for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           pppoeProblem(null, newForm((f) => { f[field] = bad; }), CAPS15),
-          { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key: problemKey, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field} ${bad}`,
         );
       }
@@ -895,6 +902,25 @@ describe("save checks", () => {
     // A number field holding bad text on an edit blocks the save; it never turns into the leaf delete.
     const loaded = bare({ holdoff: "30" });
     assert.equal(key(loaded, edit(loaded, (f) => { f.holdoff = "64e"; })), "holdoffRange");
+  });
+
+  it("follows the served ranges and keywords", () => {
+    const served: PppoeCapabilities = {
+      ...CAPS15,
+      ranges: { ...RANGES, holdoff: { min: 5, max: 6 }, adjust_mss: { min: 600, max: 700 } },
+      values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
+    };
+    const holdoff = newForm((f) => { f.holdoff = "7"; });
+    assert.deepEqual(pppoeProblem(null, holdoff, served), { key: "holdoffRange", values: { min: 5, max: 6 } });
+    assert.equal(pppoeProblem(null, holdoff, CAPS15), null);
+    const mss = (value: string) => pppoeProblem(null, newForm((f) => { f.ipv6_adjust_mss = value; }), served);
+    assert.deepEqual(mss("536"), { key: "ipv6AdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+    assert.equal(mss("other"), null);
+  });
+
+  it("refuses a save while the capabilities are not loaded", () => {
+    assert.deepEqual(pppoeProblem(null, newForm(() => {}), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(pppoeProblem(bare(), pppoeForm(bare()), null), { key: "capabilitiesMissing" });
   });
 
   it("applies the MTU range only to a changed MTU", () => {
@@ -920,9 +946,8 @@ describe("save checks", () => {
     // A stored pair the save leaves alone does not block an unrelated edit.
     const odd = bare({ mtu: "1300", mru: "1400" });
     assert.equal(key(odd, edit(odd, (f) => { f.description = "d"; })), null);
-    // The default is read from the capabilities; without them there is nothing to compare with.
+    // The default is read from the capabilities.
     assert.equal(key(null, newForm((f) => { f.mru = "1500"; }), { ...CAPS14, defaults: { ...CAPS14.defaults, mtu: "1500" } }), null);
-    assert.equal(key(null, newForm((f) => { f.mru = "1500"; }), null), null);
   });
 
   it("refuses connect-on-demand together with a VRF", () => {
@@ -1081,7 +1106,12 @@ describe("source locks", () => {
     assert.equal(modal.includes('names={pppoeValues(capabilities, "source_validation")}'), true);
     // No literal Select: both adjust-mss fields are the shared control.
     assert.equal(modal.includes("<SelectItem "), false);
-    assert.equal(modal.split("<AdjustMssField").length, 3);
+    const fields = modal.match(/<AdjustMssField[\s\S]*?\/>/g) ?? [];
+    assert.equal(fields.length, 2);
+    for (const field of fields) {
+      assert.match(field, /range=\{ranges\?\.adjust_mss\}/);
+      assert.match(field, /keywords=\{capabilities\?\.values\.adjust_mss_keywords\}/);
+    }
     assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
     assert.equal(/\bmssMode\b|MssCustom/.test(modal), false);
     assert.equal(modal.includes("Checkbox id={`${id}-clamp`}"), false);

@@ -65,19 +65,21 @@ function caps(v15: boolean): WireGuardCapabilities {
     values: {
       source_validation: ["strict", "loose", "disable"],
       accept_dad: ["0", "1", "2"],
+      adjust_mss_keywords: ["clamp-mss-to-pmtu"],
     },
     ranges: {
       port: range(1, 65535),
       mtu: range(68, 16000),
       fwmark: range(0, 4294967295),
+      adjust_mss: range(536, 65534),
       arp_cache_timeout: range(1, 86400),
       base_reachable_time: range(1, 86400),
-      dad_transmits: range(0, 2147483647),
+      dup_addr_detect_transmits: range(0, 2147483647),
       peer_port: range(1, 65535),
       persistent_keepalive: range(1, 65535),
       ...(v15 ? { max_dns_retry: range(1, 15) } : {}),
     },
-    limits: { description_max: 255, peer_name_max: 100, ipv6_min_mtu: 1280, key_bytes: 32 },
+    limits: { description_max: 255, peer_name_max: 100, key_bytes: 32 },
   };
 }
 const CAPS14 = caps(false);
@@ -534,7 +536,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
       { key: "baseReachableTimeRange", values: { min: 1, max: 86400 } });
     assert.deepEqual(check((f) => (f.ipv6.dadTransmits = "-1")),
       { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
-    const ipv6Mss = { key: "ipv6AdjustMssRange", values: { min: 536, max: 65534, keyword: "clamp-mss-to-pmtu" } };
+    const ipv6Mss = { key: "ipv6AdjustMssInvalid", values: { min: 536, max: 65534 }, lists: { keywords: ["clamp-mss-to-pmtu"] } };
     assert.deepEqual(check((f) => (f.ipv6.mss = "100")), ipv6Mss);
     assert.deepEqual(check((f) => (f.ipv6.mss = "65535")), ipv6Mss);
     assert.deepEqual(check((f) => (f.ipv6.mss = "clamp")), ipv6Mss);
@@ -726,8 +728,8 @@ describe("interfaceProblem", () => {
     assert.deepEqual(check((f) => (f.fwmark = "4294967296")), { key: "fwmarkRange", values: { min: 0, max: 4294967295 } });
     assert.deepEqual(check((f) => (f.maxDnsRetry = "16")), { key: "maxDnsRetryRange", values: { min: 1, max: 15 } });
     assert.equal(check((f) => (f.maxDnsRetry = "16"), CAPS14), null);
-    // adjust-mss bounds come from the shared constant: 65535 fails at apply on both labs.
-    const ipMss = { key: "ipAdjustMssRange", values: { min: 536, max: 65534, keyword: "clamp-mss-to-pmtu" } };
+    // 65535 fails at apply on both labs.
+    const ipMss = { key: "ipAdjustMssInvalid", values: { min: 536, max: 65534 }, lists: { keywords: ["clamp-mss-to-pmtu"] } };
     assert.deepEqual(check((f) => (f.mss = "500")), ipMss);
     assert.deepEqual(check((f) => (f.mss = "65535")), ipMss);
     assert.deepEqual(check((f) => (f.mss = "1e3")), ipMss);
@@ -741,6 +743,34 @@ describe("interfaceProblem", () => {
     assert.equal(check((f) => (f.description = "\u4e2d".repeat(255))), null);
   });
 
+  it("follows a changed adjust-mss range and keyword list", () => {
+    const served: WireGuardCapabilities = {
+      ...CAPS15,
+      ranges: { ...CAPS15.ranges, adjust_mss: { min: 600, max: 700 } },
+      values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
+    };
+    const check = (change: (f: InterfaceForm) => void) => interfaceProblem(iface(), editInterface(iface(), change), served, others);
+    const refused = { values: { min: 600, max: 700 }, lists: { keywords: ["other"] } };
+    assert.deepEqual(check((f) => (f.mss = "1400")), { key: "ipAdjustMssInvalid", ...refused });
+    assert.deepEqual(check((f) => (f.ipv6.mss = "clamp-mss-to-pmtu")), { key: "ipv6AdjustMssInvalid", ...refused });
+    assert.equal(check((f) => (f.mss = "other")), null);
+    assert.equal(check((f) => (f.ipv6.mss = "650")), null);
+  });
+
+  it("refuses every save while the capabilities are not loaded", () => {
+    const missing = { key: "capabilitiesMissing" };
+    const stored = iface();
+    assert.deepEqual(interfaceProblem(stored, interfaceForm(stored), null, others), missing);
+    assert.deepEqual(peerProblem(null, peerForm(null), null, []), missing);
+    assert.deepEqual(createProblem(interfaceForm(null), [], null, []), missing);
+    const client = { name: "c", privateKey: K1, publicKey: K2, address: "10.0.0.9/32", endpoint: "vpn.example.com", endpointPort: "99999" };
+    assert.deepEqual(clientConfigProblem(iface({ port: null }), client, null, null), missing);
+    assert.deepEqual(quickSetupServerProblem({
+      interfaceName: "wg5", serverAddress: "10.10.0.1/24", listenPort: "99999", publicEndpoint: "",
+      createClient: false, clientName: "", clientAddress: "",
+    }, null, []), missing);
+  });
+
   it("allows an MTU under the IPv6 floor only with IPv6 off (both labs)", () => {
     const lowered = editInterface(iface(), (f) => (f.mtu = "1200"));
     assert.deepEqual(interfaceProblem(iface(), lowered, CAPS15, others), { key: "mtuBelowIpv6Min", values: { min: 1280 } });
@@ -752,6 +782,9 @@ describe("interfaceProblem", () => {
     const v6 = iface().ipv6;
     const stored = iface({ mtu: "1200", ipv6: { ...v6, address: { ...v6.address, no_default_link_local: true } } });
     assert.equal(interfaceProblem(stored, interfaceForm(stored), CAPS15, others), null);
+    // The rule is read on every save, not only when one of its leaves changes.
+    const blocked = iface({ mtu: "1200" });
+    assert.equal(key(interfaceProblem(blocked, editInterface(blocked, (f) => (f.description = "x")), CAPS15, others)), "mtuBelowIpv6Min");
     for (const change of [
       (f: InterfaceForm) => (f.addresses = ["10.0.0.1/24", " fd00::1/64"]),
       (f: InterfaceForm) => (f.ipv6.autoconf = true),
@@ -1475,12 +1508,18 @@ describe("dialogs", () => {
 
   it("edit ip and ipv6 adjust-mss through the shared field, with no local mode Select", () => {
     const src = read("InterfaceModal.tsx");
-    assert.match(src, /<AdjustMssField id="wg-mss" value=\{form\.mss\} onChange=\{\(mss\) => update\(\{ mss \}\)\} \/>/);
-    assert.match(src, /<AdjustMssField id="wg-ipv6Mss" value=\{form\.ipv6\.mss\} onChange=\{\(mss\) => updateIpv6\(\{ mss \}\)\} \/>/);
-    assert.doesNotMatch(src, /mssMode|mssCustom|MSS_NONE|MSS_CUSTOM|mssField|adjust_mss/);
+    const fields = src.match(/<AdjustMssField[\s\S]*?\/>/g) ?? [];
+    assert.equal(fields.length, 2);
+    assert.match(fields[0], /id="wg-mss"\s+value=\{form\.mss\}\s+onChange=\{\(mss\) => update\(\{ mss \}\)\}/);
+    assert.match(fields[1], /id="wg-ipv6Mss"\s+value=\{form\.ipv6\.mss\}\s+onChange=\{\(mss\) => updateIpv6\(\{ mss \}\)\}/);
+    for (const field of fields) {
+      assert.match(field, /range=\{wireguardRange\(capabilities, "adjust_mss"\)\}/);
+      assert.match(field, /keywords=\{capabilities\?\.values\.adjust_mss_keywords\}/);
+    }
+    assert.doesNotMatch(src, /mssMode|mssCustom|MSS_NONE|MSS_CUSTOM|mssField/);
     const saveOps = readFileSync(join(FRONTEND, "src/lib/api/wireguard-save-ops.ts"), "utf8");
     assert.doesNotMatch(saveOps, /mssMode|mssValue|MSS_NONE|MSS_CUSTOM|"adjust_mss"/);
-    assert.match(saveOps, /adjustMssProblem\(n\.mss, "ipAdjustMssRange"\)/);
-    assert.match(saveOps, /adjustMssProblem\(v6\.mss, "ipv6AdjustMssRange"\)/);
+    assert.match(saveOps, /adjustMssProblem\(n\.mss, "ipAdjustMssInvalid", caps\.ranges\.adjust_mss,/);
+    assert.match(saveOps, /adjustMssProblem\(v6\.mss, "ipv6AdjustMssInvalid", caps\.ranges\.adjust_mss,/);
   });
 });

@@ -96,10 +96,29 @@ def test_value_lists_and_limits_come_from_the_mapper(monkeypatch):
     monkeypatch.setattr(PppoeInterfaceMapper, "address_values", lambda self: ["x"])
     monkeypatch.setattr(PppoeInterfaceMapper, "default_values", lambda self: {"mtu": "1"})
     monkeypatch.setattr(PppoeInterfaceMapper, "limits", lambda self: {"authentication_password": 7})
+    monkeypatch.setattr(PppoeInterfaceMapper, "adjust_mss_keywords", lambda self: ["y"])
+    monkeypatch.setattr(PppoeInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
     caps = PppoeInterfaceBuilderMixin(version="1.4").get_capabilities()
-    assert caps["values"] == {"address": ["x"], "source_validation": ["strict"]}
+    assert caps["values"] == {"address": ["x"], "source_validation": ["strict"], "adjust_mss_keywords": ["y"]}
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
     assert caps["defaults"] == {"mtu": "1"}
     assert caps["limits"] == {"authentication_password": 7}
+
+
+def test_ranges_match_the_lab():
+    assert get_pppoe_mapper("1.4.3").ranges() == get_pppoe_mapper("2026.09.23-0027-rolling").ranges() == {
+        # The validator starts at 68; the commit refuses every MTU below 1280.
+        "mtu": {"min": 1280, "max": 1500},
+        "mru": {"min": 128, "max": 16384},
+        "default_route_distance": {"min": 1, "max": 255},
+        "holdoff": {"min": 0, "max": 86400},
+        "idle_timeout": {"min": 0, "max": 86400},
+        # 65535 passes the validator and fails at apply.
+        "adjust_mss": {"min": 536, "max": 65534},
+        "pd_length": {"min": 32, "max": 64},
+        "pd_sla_id": {"min": 0, "max": 65535},
+    }
+    assert get_pppoe_mapper("1.4.3").adjust_mss_keywords() == ["clamp-mss-to-pmtu"]
 
 
 def test_parse_reads_the_1_5_leaves_and_leaves_them_empty_on_1_4():

@@ -5,13 +5,25 @@ here. Path methods do not re-check the node: the builder already called
 ``require_node``.
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..nat import NATMapper
+
+# ``nat cgnat`` bounds from the lab validators.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "cgnat_rule_number": {"min": 1, "max": 999999},
+    # pool external <name> range <range> seq
+    "cgnat_range_seq": {"min": 1, "max": 999999},
+    # Ports per user, a count.
+    "cgnat_per_user_limit_port": {"min": 1, "max": 65535},
+}
 
 
 class NATMapper_v1_5(NATMapper):
     """NAT mapper for VyOS 1.5 and rolling."""
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # ==================== Rule FQDN matches ====================
 

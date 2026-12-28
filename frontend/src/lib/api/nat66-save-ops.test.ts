@@ -17,6 +17,9 @@ import {
 } from "./nat66";
 import { caughtMessage } from "../api-error";
 
+/** As the capabilities serve it. */
+const RULE_RANGE = { min: 1, max: 999999 };
+
 const GROUP_TYPES = ["address-group", "domain-group", "mac-group", "network-group", "port-group"];
 
 const SOURCE_RULE: NAT66SourceRule = {
@@ -281,10 +284,10 @@ describe("service", () => {
 
 describe("nextNAT66RuleNumber", () => {
   it("fills the first gap from 100 and never offers a number above 999999", () => {
-    assert.equal(nextNAT66RuleNumber([]), 100);
-    assert.equal(nextNAT66RuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 7 }]), 101);
-    assert.equal(nextNAT66RuleNumber([{ rule_number: 999999 }]), 100);
+    assert.equal(nextNAT66RuleNumber([], RULE_RANGE), 100);
+    assert.equal(nextNAT66RuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 7 }], RULE_RANGE), 101);
+    assert.equal(nextNAT66RuleNumber([{ rule_number: 999999 }], RULE_RANGE), 100);
     const full = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: 100 + i }));
-    assert.equal(nextNAT66RuleNumber(full), null);
+    assert.equal(nextNAT66RuleNumber(full, RULE_RANGE), null);
   });
 });

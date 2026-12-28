@@ -522,3 +522,22 @@ def test_interface_name_is_checked_below_a_vrf(version, op, head, words):
     assert builder.get_operations() == [
         {"op": "set", "path": ["vrf", "name", "blue", "protocols", "static", *words, "pim6reg"]}
     ]
+
+
+def test_ranges_match_the_lab_validators():
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert StaticRoutesBatchBuilder(version).get_capabilities()["ranges"] == {
+            "distance": {"min": 1, "max": 255},
+            "tag": {"min": 1, "max": 4294967295},
+            "table": {"min": 1, "max": 200},
+        }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(StaticRoutesMapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert StaticRoutesBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}
+        # A VRF route is the global route tree: the same bounds, beside the VRF's own table and vni.
+        vrf = VrfBatchBuilder(version).get_capabilities()
+        assert vrf["static"] == {"ranges": {"x": {"min": 7, "max": 9}}}
+        assert set(vrf["ranges"]) == {"table", "vni"}

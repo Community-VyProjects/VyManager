@@ -4,8 +4,18 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { apiClient } from "@/lib/api/client";
-import { dhcpServerService, type DHCPDdnsConfig, type DdnsForm, type DHCPGlobalConfig } from "@/lib/api/dhcp-server";
+import { dhcpServerService, type DHCPDdnsConfig, type DdnsForm, type DHCPGlobalConfig, type DHCPServerRanges } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
+
+/** As the backend serves them. */
+const RANGES: DHCPServerRanges = {
+  lease: { min: 0, max: 4294967295 },
+  subnet_id: { min: 1, max: 4294967294 },
+  client_prefix_length: { min: 0, max: 32 },
+  ddns_ttl_percent: { min: 1, max: 100 },
+  ddns_dns_server_id: { min: 1, max: 999999 },
+  ddns_dns_server_port: { min: 1, max: 65535 },
+};
 
 const dir = dirname(fileURLToPath(import.meta.url));
 
@@ -127,7 +137,7 @@ describe("DHCP server service", () => {
     const problem = () => "problem";
     try {
       for (const [leaf, kea] of [[true, false], [false, true]]) {
-        assert.deepEqual(await dhcpServerService.saveDdns(ddns, form, leaf, kea, problem), { success: true });
+        assert.deepEqual(await dhcpServerService.saveDdns(ddns, form, leaf, kea, RANGES, problem), { success: true });
       }
     } finally {
       restore();
@@ -158,7 +168,7 @@ describe("DHCP server service", () => {
     };
     try {
       assert.equal(
-        await shown(dhcpServerService.saveDdns(original, updated, false, true, ({ problem }) => `text:${problem}`)),
+        await shown(dhcpServerService.saveDdns(original, updated, false, true, RANGES, ({ problem }) => `text:${problem}`)),
         "text:tsigKeyIncomplete",
       );
     } finally {

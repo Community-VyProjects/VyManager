@@ -40,6 +40,7 @@ import { firstFreeName } from "../free-name";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
@@ -736,6 +737,7 @@ export function quickSetupForms(
 // ============================================================================
 
 export type WireGuardProblemKey =
+  | "capabilitiesMissing"
   | "interfaceNameRequired"
   | "interfaceNameFormat"
   | "interfaceExists"
@@ -752,12 +754,12 @@ export type WireGuardProblemKey =
   | "mtuBelowIpv6Min"
   | "mtuIpv6Address"
   | "fwmarkRange"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "maxDnsRetryRange"
   | "mirrorWithRedirect"
   | "mirrorSelf"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -791,6 +793,8 @@ export type WireGuardProblemKey =
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: WireGuardProblemKey, values?: Record<string, string | number>): WireGuardProblem {
@@ -812,8 +816,8 @@ function keyOk(value: string, caps: Caps): boolean {
   return bytes === undefined || isWireGuardKey(value, bytes);
 }
 
-/** The capability range a numeric leaf is outside of, or null (unchecked until capabilities load). */
-function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | null {
+/** The capability range a numeric leaf is outside of, or null (also for a leaf this device does not have). */
+function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey): NumberRange | null {
   const range = wireguardRange(caps, key);
   return range && !inRange(value, range) ? range : null;
 }
@@ -839,7 +843,7 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 }
 
 /** Listen port range, and a port another WireGuard interface already listens on. */
-function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[]): WireGuardProblem | null {
+function listenPortProblem(port: string, caps: WireGuardCapabilities, others: WireGuardInterface[]): WireGuardProblem | null {
   const range = refusingRange(port, caps, "port");
   if (range) return problem("portRange", { ...range });
   const owner = port ? others.find((o) => text(o.port) === port) : undefined;
@@ -886,6 +890,7 @@ export function interfaceProblem(
   interfaces: WireGuardInterface[],
   peerCount = 0,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normInterface(form, caps);
   const stored = original ? normInterface(interfaceForm(original), caps) : EMPTY_INTERFACE;
   const others = interfaces.filter((i) => i.name !== original?.name);
@@ -915,18 +920,17 @@ export function interfaceProblem(
   }
   // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
   // is no default link-local and no IPv6 address, SLAAC or EUI-64 prefix.
-  const ipv6Min = caps?.limits?.ipv6_min_mtu;
-  if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) {
-    if (!n.ipv6.noDefaultLinkLocal) return problem("mtuBelowIpv6Min", { min: ipv6Min });
-    const v6 = n.addresses.some((a) => a.includes(":")) || n.ipv6.autoconf || n.ipv6.eui64.length > 0;
-    if (v6) return problem("mtuIpv6Address", { min: ipv6Min });
+  const { autoconf, eui64, noDefaultLinkLocal } = n.ipv6;
+  if (mtuBelowIpv6Minimum({ mtu: n.mtu, addresses: n.addresses, eui64, autoconf, noDefaultLinkLocal })) {
+    // With link-local off, what is left to remove is the IPv6 addressing.
+    return problem(noDefaultLinkLocal ? "mtuIpv6Address" : "mtuBelowIpv6Min", { min: IPV6_MIN_MTU });
   }
   if (n.fwmark !== stored.fwmark) {
     const range = refusingRange(n.fwmark, caps, "fwmark");
     if (range) return problem("fwmarkRange", { ...range });
   }
   if (n.mss !== stored.mss) {
-    const mss = adjustMssProblem(n.mss, "ipAdjustMssRange");
+    const mss = adjustMssProblem(n.mss, "ipAdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
@@ -943,7 +947,7 @@ export function interfaceProblem(
 }
 
 /** The `ip` and `ipv6` option checks of an interface save. */
-function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
+function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: WireGuardCapabilities): WireGuardProblem | null {
   // A value the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
     const arp = refusingRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
@@ -951,7 +955,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
   }
   const v6 = n.ipv6;
   if (v6.mss !== stored.ipv6.mss) {
-    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssRange");
+    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
@@ -959,7 +963,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
     if (reachable) return problem("baseReachableTimeRange", { ...reachable });
   }
   if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
-    const dad = refusingRange(v6.dadTransmits, caps, "dad_transmits");
+    const dad = refusingRange(v6.dadTransmits, caps, "dup_addr_detect_transmits");
     if (dad) return problem("dadTransmitsRange", { ...dad });
   }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
@@ -989,6 +993,7 @@ export function peerProblem(
   peers: PeerRef[],
   interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normPeer(form, caps);
   const stored = original ? normPeer(peerForm(original), caps) : EMPTY_PEER;
   const name = original ? original.name : n.name;
@@ -1091,6 +1096,7 @@ export function clientConfigProblem(
   caps: Caps,
   serverPublicKey: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   if (!text(input.endpoint)) return problem("endpointRequired");
   if (!text(iface.port)) {
     const port = text(input.endpointPort);
@@ -1174,6 +1180,7 @@ export function quickSetupServerProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const named = nameProblem(text(input.interfaceName), interfaces.map((i) => i.name));
   if (named) return named;
   if (!text(input.serverAddress)) return problem("addressRequired");

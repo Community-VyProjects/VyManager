@@ -279,6 +279,7 @@ class NAT66BatchBuilder(BatchBuilder):
                 },
             },
             "protocols": m.protocols(),
+            "ranges": m.ranges(),
             "operations": {
                 "source_rule": [
                     "set_source_rule",

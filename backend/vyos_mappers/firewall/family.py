@@ -178,7 +178,7 @@ _U32 = 4294967295
 RULE_NUMBER = {"min": 1, "max": 999999}
 
 # Lab bounds of the numeric rule leaves both versions have.
-_RANGES: Mapping[str, Mapping[str, int]] = {
+RULE_RANGES: Mapping[str, Mapping[str, int]] = {
     "connection-mark": {"min": 0, "max": _U31},
     "dscp": {"min": 0, "max": 63},
     "dscp-exclude": {"min": 0, "max": 63},
@@ -194,6 +194,17 @@ _RANGES: Mapping[str, Mapping[str, int]] = {
     "synproxy tcp mss": {"min": 501, "max": 65535},
     "synproxy tcp window-scale": {"min": 1, "max": 14},
     "tcp mss": {"min": 1, "max": 16384},
+}
+
+# ttl, hop-limit, and the ICMP type and code.
+BYTE_RANGE: Mapping[str, int] = {"min": 0, "max": 255}
+
+# The ``set`` leaves both families and the bridge have on 1.5; ``set ttl|hop-limit`` takes BYTE_RANGE.
+SET_RANGES: Mapping[str, Mapping[str, int]] = {
+    "set connection-mark": {"min": 0, "max": _U31},
+    "set dscp": {"min": 0, "max": 63},
+    "set mark": {"min": 1, "max": _U31},
+    "set tcp-mss": {"min": 500, "max": 1460},
 }
 
 # Numeric leaves that also take ``a-b``; ``mark`` takes a leading ``!`` too.
@@ -309,14 +320,14 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         """Protocols that let a rule match GRE leaves (1.5 has them)."""
         return ()
 
-    def ranges(self) -> Dict[str, Mapping[str, int]]:
+    def ranges(self) -> Dict[str, Dict[str, int]]:
         """Bounds of each numeric rule leaf, keyed by node."""
-        byte = {"min": 0, "max": 255}
-        return {
-            **_RANGES,
-            **{f"{self.hop_leaf} {child}": byte for child in ("eq", "gt", "lt")},
-            **{f"{self.icmp_leaf} {child}": byte for child in ("code", "type")},
+        bounds = {
+            **RULE_RANGES,
+            **{f"{self.hop_leaf} {child}": BYTE_RANGE for child in ("eq", "gt", "lt")},
+            **{f"{self.icmp_leaf} {child}": BYTE_RANGE for child in ("code", "type")},
         }
+        return {node: dict(pair) for node, pair in bounds.items()}
 
     # ========================================================================
     # Paths

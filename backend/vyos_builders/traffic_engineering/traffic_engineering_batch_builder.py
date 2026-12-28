@@ -47,7 +47,7 @@ class TrafficEngineeringBatchBuilder(BatchBuilder):
                 },
                 "admin_groups": {
                     "supported": supported,
-                    "description": "Named administrative groups with bit-position mapping (0-31)",
+                    "description": "Named administrative groups with bit-position mapping",
                 },
                 "interface_params": {
                     "supported": supported,

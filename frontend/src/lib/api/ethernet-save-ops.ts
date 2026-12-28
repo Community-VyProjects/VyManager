@@ -39,7 +39,7 @@ import type {
   VlanParent,
   WireBatchOperation,
 } from "./types/ethernet";
-import { servedAdjustMssProblem } from "../validators/adjust-mss";
+import { adjustMssProblem } from "../validators/adjust-mss";
 import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -1024,12 +1024,12 @@ export function subProblem(
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
-  const ipMss = servedAdjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  const ipMss = adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipMss) return { ...ipMss, area: "ip" };
   if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
     return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
   }
-  const ipv6Mss = servedAdjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  const ipv6Mss = adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipv6Mss) return { ...ipv6Mss, area: "ip" };
   if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
     return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);

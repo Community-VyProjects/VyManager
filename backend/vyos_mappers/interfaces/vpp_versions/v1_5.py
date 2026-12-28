@@ -20,18 +20,31 @@ Leaves under ``interfaces vpp`` (lab ``node.def``):
   xconnect <vppxconN>     description, disable, member interface (multi)
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..vpp import VppInterfaceMapper
 
 BASE = ["interfaces", "vpp"]
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Loopback and vif.
+    "mtu": {"min": 68, "max": 16000},
+    # Bond, GRE, IPIP and VXLAN verify run ``verify_mtu_ipv6``, which refuses an
+    # MTU below 1280 unless ``ipv6 address no-default-link-local`` is set; VPP
+    # interfaces have no ``ipv6`` node, so the floor always applies.
+    "ipv6_mtu": {"min": 1280, "max": 16000},
+    "vlan_id": {"min": 0, "max": 4094},
+    "gre_key": {"min": 0, "max": 4294967295},
+    "vni": {"min": 0, "max": 16777214},
+}
 
 
 class VppMapper_v1_5(VppInterfaceMapper):
     """VPP interface mapper for VyOS 1.5 and rolling."""
 
     # =========================================================================
-    # Value lists (lab ``allowed:``)
+    # Value lists (lab ``allowed:``) and numeric bounds
     # =========================================================================
 
     def bonding_modes(self) -> List[str]:
@@ -45,6 +58,9 @@ class VppMapper_v1_5(VppInterfaceMapper):
 
     def vif_address_keywords(self) -> List[str]:
         return ["dhcp", "dhcpv6"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # =========================================================================
     # Internal base helpers

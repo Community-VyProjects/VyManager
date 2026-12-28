@@ -15,6 +15,29 @@ ZABBIX = BASE + ["zabbix-agent"]
 PROMETHEUS = BASE + ["prometheus"]
 NETWORK_EVENT = BASE + ["network-event"]
 
+# Numeric bounds from the lab val_help and validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "telegraf_influxdb_port": {"min": 1, "max": 65535},
+    "telegraf_loki_port": {"min": 1, "max": 65535},
+    "telegraf_prometheus_client_port": {"min": 1, "max": 65535},
+    "zabbix_port": {"min": 1, "max": 65535},
+    "zabbix_server_active_port": {"min": 1, "max": 65535},
+    # Seconds, as the flush interval.
+    "zabbix_timeout": {"min": 1, "max": 30},
+    "zabbix_buffer_flush_interval": {"min": 1, "max": 3600},
+    "zabbix_buffer_size": {"min": 2, "max": 65535},
+    # MB.
+    "zabbix_log_size": {"min": 0, "max": 1024},
+    "node_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_port": {"min": 1, "max": 65535},
+    "frr_exporter_ospf_instance": {"min": 1, "max": 65535},
+    "blackbox_exporter_port": {"min": 1, "max": 65535},
+    # Seconds, for the ICMP and the DNS modules.
+    "blackbox_module_timeout": {"min": 1, "max": 60},
+    # The validator takes 1; val_help starts at 100.
+    "network_event_queue_size": {"min": 100, "max": 2147483647},
+}
+
 
 class ServiceMonitoringMapper(BaseFeatureMapper):
     """Shared service monitoring commands. 1.5-only path methods live on the subclass."""
@@ -60,6 +83,9 @@ class ServiceMonitoringMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_service_monitoring_config
 
         return parse_service_monitoring_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def source_values(self) -> List[str]:
         return list(self._SOURCES)

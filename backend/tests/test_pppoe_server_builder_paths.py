@@ -297,3 +297,46 @@ def test_capabilities_flags_ignore_the_version_string(monkeypatch):
     )
     caps = PPPoEServerBatchBuilder(version="1.4.3").get_capabilities()
     assert caps["features"]["vlan_mon"] is True
+
+
+LAB_RANGES = {
+    "mtu": {"min": 128, "max": 16384},
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    "thread_count": {"min": 1, "max": 512},
+    "pado_delay": {"min": 1, "max": 999999},
+    "pado_sessions": {"min": 1, "max": 999999},
+    "interface_cache": {"min": 1, "max": 256000},
+    "ppp_min_mtu": {"min": 68, "max": 65535},
+    "ppp_mru": {"min": 68, "max": 65535},
+    "lcp_echo": {"min": 1, "max": 9999999999},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    "vlan": {"min": 1, "max": 4094},
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    "rate_limit": {"min": 1, "max": 10000000},
+}
+
+
+def test_ranges_match_the_lab_validators():
+    from vyos_mappers.pppoe_server.pppoe_server_versions import get_pppoe_server_mapper
+
+    assert get_pppoe_server_mapper("1.4.3").ranges() == LAB_RANGES
+    assert get_pppoe_server_mapper("2026.09.23-0027-rolling").ranges() == LAB_RANGES
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    from vyos_mappers.pppoe_server.pppoe_server_versions import get_pppoe_server_mapper
+
+    served = {"port": {"min": 7, "max": 9}}
+    monkeypatch.setattr(type(get_pppoe_server_mapper(version)), "ranges", lambda self: served)
+    assert PPPoEServerBatchBuilder(version=version).get_capabilities()["ranges"] == served

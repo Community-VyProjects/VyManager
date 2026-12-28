@@ -18,8 +18,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Users } from "lucide-react";
-import { l2tpService, L2TPLocalUser } from "@/lib/api/l2tp";
-import { L2TP_RANGES, localUserProblem, type L2TPLocalUserDraft } from "@/lib/api/l2tp-save-ops";
+import { l2tpService, L2TPCapabilities, L2TPLocalUser } from "@/lib/api/l2tp";
+import { localUserProblem, type L2TPLocalUserDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -27,13 +27,14 @@ interface LocalUserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: L2TPCapabilities;
   existingUser: L2TPLocalUser | null;
   /** Configured usernames; Add rejects them. */
   configuredUsers: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the user on screen. */
-export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, configuredUsers }: LocalUserModalProps) {
+export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, existingUser, configuredUsers }: LocalUserModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingUser;
@@ -56,7 +57,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
   };
 
   const handleSubmit = async () => {
-    const issue = localUserProblem(existingUser, draft, configuredUsers);
+    const issue = localUserProblem(existingUser, draft, capabilities.ranges, configuredUsers);
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: tc("password") })
@@ -122,14 +123,14 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
               label={t("user.rateDownload")}
               value={draft.rate_download}
               onChange={(rate_download) => update({ rate_download })}
-              range={L2TP_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
             <NumberField
               id="l2tp-user-up"
               label={t("user.rateUpload")}
               value={draft.rate_upload}
               onChange={(rate_upload) => update({ rate_upload })}
-              range={L2TP_RANGES.rateLimit}
+              range={capabilities.ranges.rate_limit}
             />
           </div>
           <div className="flex items-center gap-2">

@@ -19,6 +19,25 @@ from ..base import BaseFeatureMapper
 
 BASE = ["container"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # MB, as shared memory; 0 is no limit.
+    "memory": {"min": 0, "max": 16384},
+    "shared_memory": {"min": 0, "max": 8192},
+    "uid": {"min": 0, "max": 65535},
+    "gid": {"min": 0, "max": 65535},
+    # Seconds, as the health-check interval and timeout.
+    "stop_timeout": {"min": 1, "max": 60},
+    "health_check_interval": {"min": 1, "max": 16384},
+    "health_check_timeout": {"min": 1, "max": 16384},
+    # val_help starts at 1; the validator takes 0.
+    "health_check_retry": {"min": 0, "max": 255},
+    # MB. val_help says 65536, which the validator refuses.
+    "tmpfs_size": {"min": 1, "max": 65535},
+    "network_mtu": {"min": 68, "max": 16000},
+    "registry_mirror_port": {"min": 1, "max": 65535},
+}
+
 
 class GraphQLMutation(NamedTuple):
     """One GraphQL mutation: the result field and the document.
@@ -114,8 +133,11 @@ class ContainerMapper(BaseFeatureMapper):
             raise ValueError(f"container {node} is not supported on this device")
 
     # ========================================================================
-    # Allowed values (lab ``allowed:`` lists)
+    # Allowed values (lab ``allowed:`` lists) and numeric bounds
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def capability_values(self) -> List[str]:
         return [

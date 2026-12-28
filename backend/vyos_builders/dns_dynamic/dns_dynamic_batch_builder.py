@@ -57,11 +57,12 @@ class DNSDynamicBatchBuilder(BatchBuilder):
         return {
             "version": self.version,
             "ranges": {
-                "interval": {**INTERVAL_RANGE, "default": INTERVAL_DEFAULT},
+                "interval": dict(INTERVAL_RANGE),
                 "ttl": dict(TTL_RANGE),
                 "expiry_time": dict(EXPIRY_TIME_RANGE),
                 "wait_time": dict(WAIT_TIME_RANGE),
             },
+            "defaults": {"interval": INTERVAL_DEFAULT},
             "values": {
                 "protocols": self.m.protocol_values(),
                 "ip_versions": self.m.ip_version_values(),

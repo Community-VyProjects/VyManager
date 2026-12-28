@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuilder
 from vyos_mappers.firewall import bridge_versions
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions import get_bridge_firewall_mapper
@@ -179,3 +180,50 @@ def test_connection_status_nat_delete_is_the_value_leaf():
         "connection-status", "nat", "source",
     ]
     assert v15.get_rule_connection_status_nat_path("forward", 10)[-2:] == ["connection-status", "nat"]
+
+
+def test_ranges_match_the_lab_validators():
+    expected = {
+        "rule_number": {"min": 1, "max": 999999},
+        "vlan_id": {"min": 0, "max": 4095},
+        "vlan_priority": {"min": 0, "max": 7},
+        "queue": {"min": 0, "max": 65535},
+        "log_options_group": {"min": 0, "max": 65535},
+        "log_options_queue_threshold": {"min": 0, "max": 65535},
+        "log_options_snapshot_length": {"min": 0, "max": 9000},
+        "mark": {"min": 0, "max": 2147483647},
+        "connection_mark": {"min": 0, "max": 2147483647},
+        "dscp": {"min": 0, "max": 63},
+        "dscp_exclude": {"min": 0, "max": 63},
+        "packet_length": {"min": 1, "max": 65535},
+        "packet_length_exclude": {"min": 1, "max": 65535},
+        "icmp_type": {"min": 0, "max": 255},
+        "icmp_code": {"min": 0, "max": 255},
+        "icmpv6_type": {"min": 0, "max": 255},
+        "icmpv6_code": {"min": 0, "max": 255},
+        "tcp_mss": {"min": 1, "max": 16384},
+        "limit_burst": {"min": 0, "max": 4294967295},
+        "ttl_eq": {"min": 0, "max": 255},
+        "ttl_gt": {"min": 0, "max": 255},
+        "ttl_lt": {"min": 0, "max": 255},
+        "hop_limit_eq": {"min": 0, "max": 255},
+        "hop_limit_gt": {"min": 0, "max": 255},
+        "hop_limit_lt": {"min": 0, "max": 255},
+        "set_dscp": {"min": 0, "max": 63},
+        "set_mark": {"min": 1, "max": 2147483647},
+        "set_connection_mark": {"min": 0, "max": 2147483647},
+        "set_ttl": {"min": 0, "max": 255},
+        "set_hop_limit": {"min": 0, "max": 255},
+        "set_tcp_mss": {"min": 500, "max": 1460},
+        "limit_rate_count": {"min": 1, "max": 4294967295},
+    }
+    for version in ("1.4", "1.5"):
+        assert get_bridge_firewall_mapper(version).ranges() == expected
+        assert BridgeFirewallBatchBuilder(version=version).get_capabilities()["ranges"] == expected
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(BridgeFirewallMapper, "ranges", lambda self: {"queue": {"min": 7, "max": 9}})
+    for version in ("1.4", "1.5"):
+        caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()
+        assert caps["ranges"] == {"queue": {"min": 7, "max": 9}}

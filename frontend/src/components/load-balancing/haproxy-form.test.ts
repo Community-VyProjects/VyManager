@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, it, mock } from "node:test";
 import { apiClient } from "@/lib/api/client";
-import { lbService, RP_EXPECT_STATUS_RANGE, type BatchOperation, type LBBackend } from "@/lib/api/load-balancing";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { lbService, type BatchOperation, type LBBackend, type LBRanges } from "@/lib/api/load-balancing";
 import {
   backendRangeProblem,
   backendToForm,
@@ -20,6 +19,21 @@ import {
   type BackendForm,
   type BackendServerForm,
 } from "./haproxy-form";
+
+/** As the backend serves them. */
+const RANGES: LBRanges = {
+  rp_server_port: { min: 1, max: 65535 },
+  rp_server_check_port: { min: 1, max: 65535 },
+  rp_expect_status: { min: 200, max: 399 },
+  rp_service_port: { min: 1, max: 65535 },
+  wan_failure_count: { min: 1, max: 10 },
+  wan_success_count: { min: 1, max: 10 },
+  wan_test_id: { min: 0, max: 4294967295 },
+  wan_rule_id: { min: 1, max: 9999 },
+  wan_weight: { min: 1, max: 255 },
+  wan_burst: { min: 0, max: 4294967295 },
+  wan_rate: { min: 0, max: 4294967295 },
+};
 
 const NOT_WHOLE = ["64e", "1e3", "2.5", "-1", "50abc"];
 const BAD_PORTS = [...NOT_WHOLE, "0", "65536"];
@@ -70,7 +84,7 @@ describe("HAProxy backend dialog", () => {
     for (const [check, supported] of [[false, true], [true, false], [false, false]] as const) {
       const data = backend({ servers: [server({ check, check_port: "64e" })] }, supported);
       assert.equal(data.servers[0].check_port, null);
-      assert.equal(backendRangeProblem(data), null);
+      assert.equal(backendRangeProblem(data, RANGES), null);
       await lbService.createBackend(data);
     }
     assert.deepEqual(posts.flat().filter((op) => op.op.includes("check_port")), []);
@@ -80,16 +94,26 @@ describe("HAProxy backend dialog", () => {
 
   it("refuses a port or an expected status that is not a whole number in range", () => {
     for (const bad of BAD_PORTS) {
-      assert.deepEqual(backendRangeProblem(backend({ servers: [server(), server({ name: "web2", port: bad })] })),
-        { server: "web2", problem: "rangeError", params: PORT_RANGE, field: "port" }, bad);
-      assert.deepEqual(backendRangeProblem(backend({ servers: [server({ check: true, check_port: bad })] })),
-        { server: "web1", problem: "rangeError", params: PORT_RANGE, field: "check_port" }, bad);
+      assert.deepEqual(backendRangeProblem(backend({ servers: [server(), server({ name: "web2", port: bad })] }), RANGES),
+        { server: "web2", problem: "rangeError", params: RANGES.rp_server_port, field: "port" }, bad);
+      assert.deepEqual(backendRangeProblem(backend({ servers: [server({ check: true, check_port: bad })] }), RANGES),
+        { server: "web1", problem: "rangeError", params: RANGES.rp_server_check_port, field: "check_port" }, bad);
     }
     for (const bad of [...NOT_WHOLE, "199", "400"]) {
-      assert.deepEqual(backendRangeProblem(backend({ http_check_expect_status: bad })),
-        { problem: "rangeError", params: RP_EXPECT_STATUS_RANGE, field: "expect_status" }, bad);
+      assert.deepEqual(backendRangeProblem(backend({ http_check_expect_status: bad }), RANGES),
+        { problem: "rangeError", params: RANGES.rp_expect_status, field: "expect_status" }, bad);
     }
-    assert.equal(backendRangeProblem(backend({ http_check_expect_status: "399", servers: [server({ port: "065535" })] })), null);
+    assert.equal(backendRangeProblem(backend({ http_check_expect_status: "399", servers: [server({ port: "065535" })] }), RANGES), null);
+  });
+
+  it("follows the served bounds and refuses without them", () => {
+    const data = backend({ http_check_expect_status: "300" });
+    assert.equal(backendRangeProblem(data, RANGES), null);
+    assert.deepEqual(backendRangeProblem(data, { ...RANGES, rp_expect_status: { min: 200, max: 299 } }),
+      { problem: "rangeError", params: { min: 200, max: 299 }, field: "expect_status" });
+    assert.deepEqual(servicePortProblem("80", { ...RANGES, rp_service_port: { min: 443, max: 443 } })?.params, { min: 443, max: 443 });
+    assert.deepEqual(backendRangeProblem(data, null), { problem: "capabilitiesMissing", params: {} });
+    assert.deepEqual(servicePortProblem("80", undefined), { problem: "capabilitiesMissing", params: {} });
   });
 
   it("gives back a loaded backend unchanged", () => {
@@ -103,8 +127,8 @@ describe("HAProxy backend dialog", () => {
 
 describe("HAProxy service dialog", () => {
   it("refuses a port that is not a whole number in range and sends a padded one plain", () => {
-    for (const bad of BAD_PORTS) assert.deepEqual(servicePortProblem(bad), { problem: "rangeError", params: PORT_RANGE, field: "port" }, bad);
-    assert.equal(servicePortProblem("0443"), null);
+    for (const bad of BAD_PORTS) assert.deepEqual(servicePortProblem(bad, RANGES), { problem: "rangeError", params: RANGES.rp_service_port, field: "port" }, bad);
+    assert.equal(servicePortProblem("0443", RANGES), null);
     assert.equal(formToService({ ...emptyServiceForm(), name: "s", port: "0443" }, []).port, "443");
   });
 
@@ -136,7 +160,7 @@ describe("HAProxy quick setup dialog", () => {
   it("refuses a bad server port", () => {
     for (const port of BAD_PORTS) {
       const { backend: built } = quickSetupObjects({ ...emptyQuickSetupForm(), servers: [{ name: "web1", address: "", port, check: false }] });
-      assert.deepEqual(backendRangeProblem(built), { server: "web1", problem: "rangeError", params: PORT_RANGE, field: "port" }, port);
+      assert.deepEqual(backendRangeProblem(built, RANGES), { server: "web1", problem: "rangeError", params: RANGES.rp_server_port, field: "port" }, port);
     }
   });
 });

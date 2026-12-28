@@ -19,25 +19,16 @@ import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { withPendingValue } from "../multi-value-pending";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
-export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
-export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
-export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 /** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -443,6 +434,7 @@ export function vxlanDeleteOps(): VxlanBatchOperation[] {
 // ============================================================================
 
 export type VxlanProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "nameFormat"
   | "nameExists"
@@ -475,9 +467,9 @@ export type VxlanProblemKey =
   | "tosRange"
   | "ttlRange"
   | "flowlabelInvalid"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -494,6 +486,8 @@ export type VxlanProblemKey =
 export interface VxlanProblem {
   key: VxlanProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: VxlanProblemKey, values?: Record<string, string | number>): VxlanProblem {
@@ -523,7 +517,7 @@ function idOrRange(value: string, range: NumberRange): [number, number] | null {
   return lo <= hi ? [lo, hi] : null;
 }
 
-/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
 function ipv6NetworkRefused(value: string, caps: Caps): boolean {
   return !vxlanSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
@@ -544,21 +538,22 @@ function sharedId(a: [number, number], b: [number, number]): number | null {
  * numbers (`010` is `10`). A VLAN id may sit in one row only, and a VNI may
  * be given to one VLAN only.
  */
-function vlanProblem(form: VxlanForm, caps: Caps): VxlanProblem | null {
+function vlanProblem(form: VxlanForm, caps: VxlanCapabilities): VxlanProblem | null {
+  const ranges = caps.ranges;
   const usedVlans: [number, number][] = [];
   const usedVnis: [number, number][] = [];
   for (const row of vlanRows(form.vlan_to_vni, caps)) {
     if (!row.vlan) return problem("vlanIdRequired", { n: row.index + 1 });
-    const vlans = idOrRange(row.vlan, VLAN_ID_RANGE);
-    if (!vlans) return problem("vlanIdInvalid", { vlan: row.vlan, ...bounds(VLAN_ID_RANGE) });
+    const vlans = idOrRange(row.vlan, ranges.vlan_id);
+    if (!vlans) return problem("vlanIdInvalid", { vlan: row.vlan, ...bounds(ranges.vlan_id) });
     for (const used of usedVlans) {
       const shared = sharedId(used, vlans);
       if (shared !== null) return problem("vlanIdOverlap", { vlan: String(shared) });
     }
     usedVlans.push(vlans);
     if (!row.vni) return problem("vlanVniRequired", { vlan: row.vlan });
-    const vnis = idOrRange(row.vni, VNI_RANGE);
-    if (!vnis) return problem("vlanVniInvalid", { vlan: row.vlan, ...bounds(VNI_RANGE) });
+    const vnis = idOrRange(row.vni, ranges.vni);
+    if (!vnis) return problem("vlanVniInvalid", { vlan: row.vlan, ...bounds(ranges.vni) });
     if (vnis[1] - vnis[0] !== vlans[1] - vlans[0]) return problem("vlanVniRangeLength", { vlan: row.vlan });
     for (const used of usedVnis) {
       const shared = sharedId(used, vnis);
@@ -593,7 +588,7 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem
     if (!others.some((o) => o.parameters.vni_filter)) return problem("externalOthersNeedVniFilter");
   }
   // An external and a non-external tunnel cannot share a UDP port. An unset port is the
-  // device default; while that is unknown (no capabilities) a pair with an unset port is skipped.
+  // device default; while that is unknown a pair with an unset port is skipped.
   const defaultPort = vxlanDefault(caps, "port");
   const portOf = (value: string | null | undefined) => value?.trim() || defaultPort;
   const port = portOf(n.port);
@@ -646,6 +641,9 @@ export function vxlanProblem(
   caps: Caps,
   ctx: VxlanSaveContext = {},
 ): VxlanProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values get the
   // checks one version's validator is stricter about.
@@ -656,7 +654,7 @@ export function vxlanProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("nameFormat");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  const basic = rangeProblem(n.vni, VNI_RANGE, "vniRange");
+  const basic = rangeProblem(n.vni, ranges.vni, "vniRange");
   if (basic) return basic;
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   for (const value of n.addresses) {
@@ -668,8 +666,8 @@ export function vxlanProblem(
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });
   for (const value of n.remotes) if (!isIPAddress(value)) return problem("remoteInvalid", { value });
   const numbers = first(
-    rangeProblem(n.port, PORT_RANGE, "portRange"),
-    rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
+    rangeProblem(n.port, ranges.port, "portRange"),
+    rangeProblem(n.mtu, ranges.mtu, "mtuRange"),
   );
   if (numbers) return numbers;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
@@ -679,8 +677,8 @@ export function vxlanProblem(
 
   const p = n.parameters;
   const params = first(
-    rangeProblem(p.ip_tos, TOS_RANGE, "tosRange"),
-    rangeProblem(p.ip_ttl, TTL_RANGE, "ttlRange"),
+    rangeProblem(p.ip_tos, ranges.parameters_ip_tos, "tosRange"),
+    rangeProblem(p.ip_ttl, ranges.parameters_ip_ttl, "ttlRange"),
   );
   if (params) return params;
   if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel)) {
@@ -688,11 +686,11 @@ export function vxlanProblem(
   }
 
   const ip = first(
-    adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(n.ip.arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(n.ipv6.base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6.dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ip.arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ipv6.base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
+    rangeProblem(n.ipv6.dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
   );
   if (ip) return ip;
   for (const prefix of n.ipv6.address_eui64) {

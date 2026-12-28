@@ -28,9 +28,6 @@ import { useTranslations } from "next-intl";
 import type { IsisCapabilities, IsisConfig, IsisWriteService, IsisTrafficEngineering } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
 import {
-  ISIS_SR_LABEL,
-  ISIS_SR_MAX_LABEL_DEPTH,
-  ISIS_SRV6_NODE_MSD,
   emptyIsisSrPrefix,
   isisSegmentRoutingForm,
   isisSegmentRoutingProblem,
@@ -69,12 +66,12 @@ export function IsisSegmentRoutingCard({
   setupProblem,
   screen,
   onSaved,
-}: CardProps & { config: IsisConfig; capabilities: IsisCapabilities | null; interfaces: InterfaceName[] }) {
+}: CardProps & { config: IsisConfig; capabilities: IsisCapabilities; interfaces: InterfaceName[] }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   const sr = config.segment_routing;
-  const srv6 = isisSrv6Supported(capabilities?.features);
-  const opts = { srv6, msdTypes: srv6 ? capabilities?.srv6_node_msd_types ?? [] : [] };
+  const srv6 = isisSrv6Supported(capabilities.features);
+  const opts = { srv6, msdTypes: srv6 ? capabilities.srv6_node_msd_types : [] };
   const section = useIsisSection<IsisSegmentRoutingForm>(t("segmentRouting.saveFailed"), screen);
   const shown = section.form ?? isisSegmentRoutingForm(sr);
   const off = !section.editing || section.saving;
@@ -88,7 +85,7 @@ export function IsisSegmentRoutingCard({
       label={label}
       value={shown[key] as string}
       onChange={(v) => section.update({ [key]: v } as Partial<IsisSegmentRoutingForm>)}
-      range={ISIS_SR_LABEL}
+      range={capabilities.ranges.sr_label}
       placeholder={tc("notSet")}
       disabled={off}
       className="space-y-1"
@@ -111,7 +108,7 @@ export function IsisSegmentRoutingCard({
       onSave={() => {
         if (!section.form) return;
         const form = section.form;
-        void section.save(setupProblem ?? isisSegmentRoutingProblem(form, opts), async () => {
+        void section.save(setupProblem ?? isisSegmentRoutingProblem(form, capabilities.ranges, opts), async () => {
           await service.updateSegmentRouting(sr, form, opts);
           await onSaved();
         });
@@ -128,7 +125,7 @@ export function IsisSegmentRoutingCard({
             label={t("segmentRouting.maximumLabelDepth")}
             value={shown.maximum_label_depth}
             onChange={(v) => section.update({ maximum_label_depth: v })}
-            range={ISIS_SR_MAX_LABEL_DEPTH}
+            range={capabilities.ranges.sr_max_label_depth}
             placeholder={tc("notSet")}
             disabled={off}
             className="space-y-1"
@@ -271,7 +268,7 @@ export function IsisSegmentRoutingCard({
                       label={type}
                       value={shown.srv6_node_msd[type] ?? ""}
                       onChange={(v) => section.update({ srv6_node_msd: { ...shown.srv6_node_msd, [type]: v } })}
-                      range={ISIS_SRV6_NODE_MSD}
+                      range={capabilities.ranges.srv6_node_msd}
                       placeholder={tc("notSet")}
                       disabled={off}
                       className="space-y-1"
@@ -297,10 +294,10 @@ export function IsisTrafficEngineeringCard({
   setupProblem,
   screen,
   onSaved,
-}: CardProps & { te: IsisTrafficEngineering; capabilities: IsisCapabilities | null }) {
+}: CardProps & { te: IsisTrafficEngineering; capabilities: IsisCapabilities }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
-  const teExport = isisTeExportSupported(capabilities?.features);
+  const teExport = isisTeExportSupported(capabilities.features);
   const section = useIsisSection<IsisTeForm>(t("trafficEngineering.saveFailed"), screen);
   const shown = section.form ?? isisTeForm(te);
   const off = !section.editing || section.saving;

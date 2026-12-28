@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,
@@ -62,6 +63,11 @@ export interface NAT66ConfigResponse {
   total: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type NAT66RangeKey = "rule_number";
+
+export type NAT66Ranges = Record<NAT66RangeKey, NumberRange>;
+
 export interface NAT66Capabilities {
   version: string;
   supported: boolean;
@@ -73,6 +79,7 @@ export interface NAT66Capabilities {
   };
   /** `protocol` values both labs accept. */
   protocols: string[];
+  ranges: NAT66Ranges;
   operations: Record<string, string[]>;
 }
 

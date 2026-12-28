@@ -27,13 +27,6 @@ import type { InterfaceName } from "@/lib/api/show";
 import { caughtMessage } from "@/lib/api-error";
 import {
   ISIS_FRR_LEVELS,
-  ISIS_HELLO_INTERVAL,
-  ISIS_HELLO_MULTIPLIER,
-  ISIS_INTERFACE_METRIC,
-  ISIS_LDP_SYNC_HOLDDOWN,
-  ISIS_PRIORITY,
-  ISIS_PSNP_INTERVAL,
-  ISIS_REMOTE_LFA_MAX_METRIC,
   isisInterfaceForm,
   isisInterfaceProblem,
   isisNetProblem,
@@ -53,7 +46,7 @@ interface IsisInterfaceModalProps {
    */
   onSubmit: (form: IsisInterfaceForm, net: string | null) => Promise<void>;
   existingInterface: IsisInterface | null;
-  capabilities: IsisCapabilities | null;
+  capabilities: IsisCapabilities;
   interfaces: InterfaceName[];
   /** Interfaces already under protocols isis; Add does not offer them. */
   configuredInterfaces: string[];
@@ -82,7 +75,7 @@ export function IsisInterfaceModal({
   const problemText = useIsisProblemText();
   const isEdit = !!existingInterface;
   const askNet = needsNet && !isEdit;
-  const fastReroute = isisInterfaceFastRerouteSupported(capabilities?.features);
+  const fastReroute = isisInterfaceFastRerouteSupported(capabilities.features);
 
   const [form, setForm] = useState<IsisInterfaceForm>(() => isisInterfaceForm(existingInterface));
   const [net, setNet] = useState("");
@@ -101,7 +94,7 @@ export function IsisInterfaceModal({
 
   const handleSubmit = async () => {
     const problem = (askNet ? isisNetProblem(net, true) : null)
-      ?? isisInterfaceProblem(existingInterface, form, { fastReroute });
+      ?? isisInterfaceProblem(existingInterface, form, capabilities.ranges, { fastReroute });
     if (problem) {
       setError(problemText(problem));
       return;
@@ -184,7 +177,7 @@ export function IsisInterfaceModal({
                 <NamedListSelect
                   id="isis-iface-circuit"
                   value={form.circuit_type}
-                  names={capabilities?.circuit_type_values || []}
+                  names={capabilities.circuit_type_values}
                   disabled={saving}
                   onValueChange={(v) => set("circuit_type", v)}
                   noneLabel={t("interfaceModal.circuitTypePlaceholder")}
@@ -197,7 +190,7 @@ export function IsisInterfaceModal({
                   label={t("fields.metric")}
                   value={form.metric}
                   onChange={(v) => set("metric", v)}
-                  range={ISIS_INTERFACE_METRIC}
+                  range={capabilities.ranges.interface_metric}
                   placeholder={tc("default")}
                 />
                 <NumberField
@@ -205,7 +198,7 @@ export function IsisInterfaceModal({
                   label={t("interfaceModal.priorityDr")}
                   value={form.priority}
                   onChange={(v) => set("priority", v)}
-                  range={ISIS_PRIORITY}
+                  range={capabilities.ranges.priority}
                   placeholder={tc("defaultPlaceholder", { value: "64" })}
                 />
               </div>
@@ -239,7 +232,7 @@ export function IsisInterfaceModal({
                   label={t("interfaceModal.helloInterval")}
                   value={form.hello_interval}
                   onChange={(v) => set("hello_interval", v)}
-                  range={ISIS_HELLO_INTERVAL}
+                  range={capabilities.ranges.hello_interval}
                   placeholder={tc("defaultPlaceholder", { value: "3" })}
                 />
                 <NumberField
@@ -247,7 +240,7 @@ export function IsisInterfaceModal({
                   label={t("interfaceModal.helloMultiplier")}
                   value={form.hello_multiplier}
                   onChange={(v) => set("hello_multiplier", v)}
-                  range={ISIS_HELLO_MULTIPLIER}
+                  range={capabilities.ranges.hello_multiplier}
                   placeholder={tc("defaultPlaceholder", { value: "10" })}
                 />
                 <NumberField
@@ -255,7 +248,7 @@ export function IsisInterfaceModal({
                   label={t("interfaceModal.psnpInterval")}
                   value={form.psnp_interval}
                   onChange={(v) => set("psnp_interval", v)}
-                  range={ISIS_PSNP_INTERVAL}
+                  range={capabilities.ranges.psnp_interval}
                   placeholder={tc("defaultPlaceholder", { value: "2" })}
                 />
                 <NumberField
@@ -263,7 +256,7 @@ export function IsisInterfaceModal({
                   label={t("fields.ldpSyncHolddown")}
                   value={form.ldp_sync_holddown}
                   onChange={(v) => set("ldp_sync_holddown", v)}
-                  range={ISIS_LDP_SYNC_HOLDDOWN}
+                  range={capabilities.ranges.ldp_sync_holddown}
                   placeholder={tc("notSet")}
                 />
               </div>
@@ -326,7 +319,7 @@ export function IsisInterfaceModal({
                             label={t("interfaceModal.maxMetric")}
                             value={lvl.remoteMaxMetric}
                             onChange={(v) => setLevel(key, { remoteMaxMetric: v })}
-                            range={ISIS_REMOTE_LFA_MAX_METRIC}
+                            range={capabilities.ranges.remote_lfa_max_metric}
                             placeholder={t("interfaceModal.unlimited")}
                             disabled={!lvl.remoteLfa}
                             className="space-y-1"

@@ -99,7 +99,7 @@ describe("VPP dialogs", () => {
     assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
     assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
     assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
-    assert.ok(source("./VppModal.tsx").includes("range(vppMtuRange(st))"));
+    assert.ok(source("./VppModal.tsx").includes("range(ranges && vppMtuRange(st, ranges))"));
   });
 
   it("gates VPP writes on the VPP feature group, through the page's table of types", () => {

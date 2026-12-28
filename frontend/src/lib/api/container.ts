@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   containerDeleteOps,
   containerOps,
@@ -196,12 +197,29 @@ export interface ContainerVerifyRules {
   unique_attachment_addresses: boolean;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type ContainerRangeKey =
+  | "memory"
+  | "shared_memory"
+  | "uid"
+  | "gid"
+  | "stop_timeout"
+  | "health_check_interval"
+  | "health_check_timeout"
+  | "health_check_retry"
+  | "tmpfs_size"
+  | "network_mtu"
+  | "registry_mirror_port";
+
+export type ContainerRanges = Record<ContainerRangeKey, NumberRange>;
+
 export interface ContainerCapabilities extends ContainerVerifyRules {
   version: string;
   instance_name?: string | null;
   instance_id?: string | null;
   features: ContainerFeatures;
   values: ContainerValues;
+  ranges: ContainerRanges;
 }
 
 export interface VyOSResponse {

@@ -3,7 +3,6 @@ import { apiClient } from "./client";
 import { flag, leaf, requiredSecretLeaf, secretText, wholeLeaf } from "@/lib/save-ops";
 import { firstRangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
 import { wholeText, type NumberRange } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -44,9 +43,15 @@ export interface SstpcCapabilityFeature {
   description: string;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type SstpcRangeKey = "port" | "default_route_distance" | "mtu";
+
+export type SstpcRanges = Record<SstpcRangeKey, NumberRange>;
+
 export interface SstpcCapabilities {
   version: string;
   features: Record<string, SstpcCapabilityFeature>;
+  ranges: SstpcRanges;
 }
 
 export interface VyOSResponse {
@@ -80,14 +85,7 @@ export interface SstpcCreateConfig {
 // Numeric leaves
 // ============================================================================
 
-/** Lab `numeric` bounds, the same on 1.4 and 1.5. */
-export const SSTPC_RANGES = {
-  port: PORT_RANGE,
-  default_route_distance: { min: 1, max: 255 },
-  mtu: { min: 68, max: 1500 },
-} as const satisfies Record<string, NumberRange>;
-
-export type SstpcNumbers = Record<keyof typeof SSTPC_RANGES, string>;
+export type SstpcNumbers = Record<SstpcRangeKey, string>;
 
 /** The typed numbers as the save check reads them and the save sends them. */
 export function sstpcNumbers(typed: SstpcNumbers): SstpcNumbers {
@@ -98,8 +96,8 @@ export function sstpcNumbers(typed: SstpcNumbers): SstpcNumbers {
   };
 }
 
-export function sstpcRangeProblem(typed: SstpcNumbers): FieldRangeIssue<keyof typeof SSTPC_RANGES> | null {
-  return firstRangeIssue(sstpcNumbers(typed), SSTPC_RANGES);
+export function sstpcRangeProblem(typed: SstpcNumbers, ranges: SstpcRanges): FieldRangeIssue<SstpcRangeKey> | null {
+  return firstRangeIssue(sstpcNumbers(typed), ranges);
 }
 
 // ============================================================================

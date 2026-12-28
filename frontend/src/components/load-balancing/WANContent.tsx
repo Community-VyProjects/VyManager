@@ -665,6 +665,7 @@ export function WANContent() {
         open={ifaceModalOpen}
         onOpenChange={setIfaceModalOpen}
         iface={editIface}
+        capabilities={capabilities}
         onSuccess={() => loadData(true)}
       />
 

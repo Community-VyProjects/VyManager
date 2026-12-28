@@ -44,9 +44,9 @@
   },
   "routing": {
     "defaultRouteDistance": "默认路由距离",
-    "defaultRouteDistanceHint": "默认路由的管理距离（1–255）",
+    "defaultRouteDistanceHint": "默认路由的管理距离（{min}–{max}）",
     "noDefaultRoute": "不向系统安装默认路由",
     "noPeerDns": "不使用对端提供的 DNS 服务器",
-    "mtuHint": "最大传输单元，单位为字节（68–1500）"
+    "mtuHint": "最大传输单元，单位为字节（{min}–{max}）"
   }
 }

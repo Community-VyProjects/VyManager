@@ -2,6 +2,21 @@ from typing import Any, Dict, FrozenSet, List
 
 from ..base import BaseFeatureMapper
 
+# Numeric bounds from the lab validators; `rp_*` are the leaves of `reverse-proxy` (1.4) and `haproxy` (1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "rp_server_port": {"min": 1, "max": 65535},
+    "rp_server_check_port": {"min": 1, "max": 65535},
+    "rp_expect_status": {"min": 200, "max": 399},
+    "rp_service_port": {"min": 1, "max": 65535},
+    "wan_failure_count": {"min": 1, "max": 10},
+    "wan_success_count": {"min": 1, "max": 10},
+    "wan_test_id": {"min": 0, "max": 4294967295},
+    "wan_rule_id": {"min": 1, "max": 9999},
+    "wan_weight": {"min": 1, "max": 255},
+    "wan_burst": {"min": 0, "max": 4294967295},
+    "wan_rate": {"min": 0, "max": 4294967295},
+}
+
 
 class LoadBalancingMapper(BaseFeatureMapper):
     """Shared load-balancing commands.
@@ -26,6 +41,9 @@ class LoadBalancingMapper(BaseFeatureMapper):
 
     def rp_section(self) -> str:
         return self._rp_key
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only leaves this device has.

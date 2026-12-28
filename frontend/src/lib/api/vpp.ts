@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { vppDeleteOps, vppOps, type VppForm } from "./vpp-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -103,6 +104,18 @@ export interface VppFeatureCapability {
   supported: boolean;
 }
 
+/** Numeric leaves whose bounds the backend serves. */
+export type VppRangeKey =
+  /** Loopback and vif MTU. */
+  | "mtu"
+  /** Bond, GRE, IPIP and VXLAN MTU. */
+  | "ipv6_mtu"
+  | "vlan_id"
+  | "gre_key"
+  | "vni";
+
+export type VppRanges = Record<VppRangeKey, NumberRange>;
+
 export interface VppCapabilities {
   version: string;
   supported: boolean;
@@ -114,6 +127,8 @@ export interface VppCapabilities {
     gre_tunnel_types: string[];
     vif_address_keywords: string[];
   };
+  /** Empty where the device has no VPP (`supported` false): read it through `vppRanges`. */
+  ranges: VppRanges;
 }
 
 export interface VppConfigResponse {

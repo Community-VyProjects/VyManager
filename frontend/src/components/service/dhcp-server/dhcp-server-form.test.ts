@@ -4,14 +4,13 @@ import {
   DHCPServerService,
   type DHCPBatchOperation,
   type DHCPConfigResponse,
+  type DHCPServerRanges,
   type DHCPSubnet,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
 import {
   buildServerCreate,
   buildServerUpdate,
-  DHCP_CLIENT_PREFIX_LENGTH_RANGE,
-  DHCP_LEASE_RANGE,
   emptyServerDraft,
   isIPInSubnet,
   nextSubnetId,
@@ -23,6 +22,16 @@ import {
   type ServerDraft,
   type ServerFieldSupport,
 } from "./dhcp-server-form";
+
+/** As the backend serves them. */
+const RANGES: DHCPServerRanges = {
+  lease: { min: 0, max: 4294967295 },
+  subnet_id: { min: 1, max: 4294967294 },
+  client_prefix_length: { min: 0, max: 32 },
+  ddns_ttl_percent: { min: 1, max: 100 },
+  ddns_dns_server_id: { min: 1, max: 999999 },
+  ddns_dns_server_port: { min: 1, max: 65535 },
+};
 
 const ok: VyOSResponse = { success: true };
 
@@ -147,35 +156,35 @@ describe("dhcp server form", () => {
     const draft = serverDraftFrom("LAN", stored);
     draft.defaultRouter = "";
     assert.equal(
-      validateServerShared(draft, stored.subnet)?.key,
+      validateServerShared(draft, stored.subnet, RANGES)?.key,
       "subnetForm.errors.defaultRouterRequired",
     );
     const create = filledCreate();
     create.networkName = "";
-    assert.equal(validateServerCreate(create)?.key, "subnetForm.errors.networkNameRequired");
-    assert.equal(validateServerShared(serverDraftFrom("LAN", stored), stored.subnet), null);
+    assert.equal(validateServerCreate(create, RANGES)?.key, "subnetForm.errors.networkNameRequired");
+    assert.equal(validateServerShared(serverDraftFrom("LAN", stored), stored.subnet, RANGES), null);
   });
 
   it("refuses a subnet with host bits and leading-zero addresses (lab ipv4-prefix / ipv4-address)", () => {
-    assert.equal(validateServerCreate(filledCreate({ subnet: "10.0.0.1/24" }))?.key, "subnetForm.errors.subnetInvalid");
-    assert.equal(validateServerCreate(filledCreate({ subnet: "192.168.001.0/24" }))?.key, "subnetForm.errors.subnetInvalid");
+    assert.equal(validateServerCreate(filledCreate({ subnet: "10.0.0.1/24" }), RANGES)?.key, "subnetForm.errors.subnetInvalid");
+    assert.equal(validateServerCreate(filledCreate({ subnet: "192.168.001.0/24" }), RANGES)?.key, "subnetForm.errors.subnetInvalid");
     assert.equal(
-      validateServerCreate(filledCreate({ defaultRouter: "192.168.1.01" }))?.key,
+      validateServerCreate(filledCreate({ defaultRouter: "192.168.1.01" }), RANGES)?.key,
       "subnetForm.errors.defaultRouterInvalid",
     );
-    assert.deepEqual(validateServerCreate(filledCreate({ nameServers: ["008.8.8.8"] })), {
+    assert.deepEqual(validateServerCreate(filledCreate({ nameServers: ["008.8.8.8"] }), RANGES), {
       key: "subnetForm.errors.nameServerInvalid",
       values: { value: "008.8.8.8" },
     });
     assert.deepEqual(
-      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.099", stop: "192.168.1.200" }] })),
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.099", stop: "192.168.1.200" }] }), RANGES),
       { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.099", stop: "192.168.1.200" } },
     );
     assert.deepEqual(
-      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.020" }] })),
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.020" }] }), RANGES),
       { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.100", stop: "192.168.1.020" } },
     );
-    assert.equal(validateServerCreate(filledCreate()), null);
+    assert.equal(validateServerCreate(filledCreate(), RANGES), null);
   });
 
   it("create emits only the fields the operator filled in", async () => {
@@ -323,34 +332,39 @@ describe("dhcp server form", () => {
 describe("numeric fields", () => {
   const BAD = ["12abc", "64e", "1e3", "2.5", "-1", "+1"];
 
-  it("holds the lab bounds", () => {
-    assert.deepEqual(DHCP_LEASE_RANGE, { min: 0, max: 4294967295 });
-    assert.deepEqual(DHCP_CLIENT_PREFIX_LENGTH_RANGE, { min: 0, max: 32 });
+  it("follows the served bounds", () => {
+    const served = { ...RANGES, lease: { min: 60, max: 120 }, client_prefix_length: { min: 8, max: 30 } };
+    assert.deepEqual(validateServerCreate(filledCreate({ lease: "59" }), served), {
+      key: "rangeError", field: "lease", values: { min: 60, max: 120 },
+    });
+    assert.deepEqual(validateServerCreate(filledCreate({ lease: "60", clientPrefixLength: "32" }), served), {
+      key: "rangeError", field: "clientPrefixLength", values: { min: 8, max: 30 },
+    });
   });
 
   it("refuses a lease that is not a whole number in range, on create and edit", () => {
     const stored = subnet();
-    const problem = { key: "rangeError", field: "lease", values: DHCP_LEASE_RANGE };
+    const problem = { key: "rangeError", field: "lease", values: RANGES.lease };
     for (const lease of [...BAD, "4294967296"]) {
-      assert.deepEqual(validateServerCreate(filledCreate({ lease })), problem, lease);
-      assert.deepEqual(validateServerShared({ ...serverDraftFrom("LAN", stored), lease }, stored.subnet), problem, lease);
+      assert.deepEqual(validateServerCreate(filledCreate({ lease }), RANGES), problem, lease);
+      assert.deepEqual(validateServerShared({ ...serverDraftFrom("LAN", stored), lease }, stored.subnet, RANGES), problem, lease);
     }
     for (const lease of ["0", "010", " 60 ", "4294967295"]) {
-      assert.equal(validateServerCreate(filledCreate({ lease })), null, lease);
+      assert.equal(validateServerCreate(filledCreate({ lease }), RANGES), null, lease);
     }
-    assert.equal(validateServerCreate(filledCreate({ lease: " " }))?.key, "subnetForm.errors.leaseRequired");
+    assert.equal(validateServerCreate(filledCreate({ lease: " " }), RANGES)?.key, "subnetForm.errors.leaseRequired");
   });
 
   it("refuses a client prefix length that is not a whole number in range", () => {
     for (const clientPrefixLength of [...BAD, "33"]) {
       assert.deepEqual(
-        validateServerCreate(filledCreate({ clientPrefixLength })),
-        { key: "rangeError", field: "clientPrefixLength", values: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
+        validateServerCreate(filledCreate({ clientPrefixLength }), RANGES),
+        { key: "rangeError", field: "clientPrefixLength", values: RANGES.client_prefix_length },
         clientPrefixLength,
       );
     }
     for (const clientPrefixLength of ["", "0", "32"]) {
-      assert.equal(validateServerCreate(filledCreate({ clientPrefixLength })), null, clientPrefixLength);
+      assert.equal(validateServerCreate(filledCreate({ clientPrefixLength }), RANGES), null, clientPrefixLength);
     }
   });
 
@@ -400,6 +414,6 @@ describe("nextSubnetId", () => {
         { subnets: [{ subnet_id: 2 }, {}] },
       ],
     } as unknown as DHCPConfigResponse;
-    assert.equal(nextSubnetId(config), 4);
+    assert.equal(nextSubnetId(config, RANGES.subnet_id), 4);
   });
 });

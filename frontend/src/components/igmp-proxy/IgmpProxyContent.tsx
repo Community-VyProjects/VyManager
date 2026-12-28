@@ -32,6 +32,7 @@ import {
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   igmpProxyService,
+  type IgmpProxyCapabilities,
   IgmpProxyConfig,
   IgmpProxyInterface,
 } from "@/lib/api/igmp-proxy";
@@ -59,6 +60,7 @@ export function IgmpProxyContent() {
   const hasWritePermission = canWrite(FeatureGroup.IGMP_PROXY);
 
   const [config, setConfig] = useState<IgmpProxyConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<IgmpProxyCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +81,12 @@ export function IgmpProxyContent() {
   // Every state update comes after the request, so the mount effect sets no state synchronously.
   const loadData = useCallback(async (refresh = false) => {
     try {
-      const configData = await igmpProxyService.getConfig(refresh);
+      const [configData, capabilitiesData] = await Promise.all([
+        igmpProxyService.getConfig(refresh),
+        igmpProxyService.getCapabilities(),
+      ]);
       setConfig(configData);
+      setCapabilities(capabilitiesData);
       setError(null);
     } catch (err) {
       setError(caughtMessage(err, t("content.loadFailed")));
@@ -601,21 +607,27 @@ export function IgmpProxyContent() {
       </div>
 
       {/* Modals */}
-      <IgmpProxySetupModal
-        key={`setup-${setupModalKey}`}
-        open={setupModalOpen}
-        onOpenChange={setSetupModalOpen}
-        onSubmit={handleSetup}
-      />
+      {capabilities && (
+        <IgmpProxySetupModal
+          key={`setup-${setupModalKey}`}
+          open={setupModalOpen}
+          onOpenChange={setSetupModalOpen}
+          onSubmit={handleSetup}
+          ranges={capabilities.ranges}
+        />
+      )}
 
-      <IgmpProxyInterfaceModal
-        key={`interface-${interfaceModalKey}`}
-        open={interfaceModalOpen}
-        onOpenChange={setInterfaceModalOpen}
-        existingInterface={editingInterface}
-        configuredInterfaces={config?.interfaces ?? []}
-        onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
-      />
+      {capabilities && (
+        <IgmpProxyInterfaceModal
+          key={`interface-${interfaceModalKey}`}
+          open={interfaceModalOpen}
+          onOpenChange={setInterfaceModalOpen}
+          existingInterface={editingInterface}
+          configuredInterfaces={config?.interfaces ?? []}
+          onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
+          ranges={capabilities.ranges}
+        />
+      )}
 
       <PageConfirmDialog
         open={actionOpen}

@@ -22,8 +22,7 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { lbService, LBBackend, LBCapabilities, RP_EXPECT_STATUS_RANGE } from "@/lib/api/load-balancing";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { lbService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
 import {
   backendRangeProblem, backendToForm, emptyBackendForm, emptyBackendServer, formToBackend,
   type BackendForm, type BackendServerForm,
@@ -84,7 +83,11 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
       return;
     }
     const data = formToBackend(form, backend?.rules ?? [], isV15);
-    const problem = backendRangeProblem(data);
+    const problem = backendRangeProblem(data, capabilities?.ranges);
+    if (problem?.problem === "capabilitiesMissing") {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
     if (problem) {
       const label = problem.field === "port" ? tc("port") : t(RANGE_LABELS[problem.field]);
       setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${label}` : label, ...problem.params }));
@@ -226,7 +229,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                       label={tc("port")}
                       value={srv.port}
                       onChange={(value) => setServer(idx, "port", value)}
-                      range={PORT_RANGE}
+                      range={capabilities?.ranges.rp_server_port}
                       placeholder="8080"
                     />
                   </div>
@@ -245,7 +248,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                         label={t("checkPort")}
                         value={srv.check_port}
                         onChange={(value) => setServer(idx, "check_port", value)}
-                        range={PORT_RANGE}
+                        range={capabilities?.ranges.rp_server_check_port}
                         placeholder="80"
                       />
                     )}
@@ -299,7 +302,7 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
                     label={t("backendModal.expectStatus")}
                     value={form.http_check_expect_status}
                     onChange={(value) => set("http_check_expect_status", value)}
-                    range={RP_EXPECT_STATUS_RANGE}
+                    range={capabilities?.ranges.rp_expect_status}
                     placeholder="200"
                   />
                   <div className="space-y-1.5">

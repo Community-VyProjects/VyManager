@@ -2,13 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX,
-  GRE_KEY_RANGE,
-  MTU_RANGE,
-  IPV6_MTU_RANGE,
   NO_DRAFTS,
   NO_VPP_ROWS,
-  VLAN_ID_RANGE,
-  VNI_RANGE,
   XCONNECT_MEMBER_COUNT,
   emptyVifForm,
   vppDeleteOps,
@@ -19,6 +14,7 @@ import {
   vppMtuRange,
   vppOps,
   vppProblem,
+  vppRanges,
   withDrafts,
   type VppForm,
   type VppProblemKey,
@@ -32,9 +28,11 @@ import {
   type VppBatchOperation,
   type VppBondingConfig,
   type VppBridgeConfig,
+  type VppCapabilities,
   type VppGreConfig,
   type VppIpipConfig,
   type VppLoopbackConfig,
+  type VppRanges,
   type VppSubType,
   type VppVxlanConfig,
   type VppXconnectConfig,
@@ -79,6 +77,15 @@ function xconnect(over: Partial<VppXconnectConfig> = {}): VppXconnectConfig {
   return { name: "vppxcon0", description: null, disabled: false, members: ["eth1", "eth2"], ...over };
 }
 
+/** As the backend serves them on 1.5. */
+const RANGES: VppRanges = {
+  mtu: { min: 68, max: 16000 },
+  ipv6_mtu: { min: 1280, max: 16000 },
+  vlan_id: { min: 0, max: 4094 },
+  gre_key: { min: 0, max: 4294967295 },
+  vni: { min: 0, max: 16777214 },
+};
+
 const SETTINGS = ["eth1", "eth2", "eth3", "eth4"];
 
 function rows(over: Partial<VppRows> = {}): VppRows {
@@ -86,7 +93,7 @@ function rows(over: Partial<VppRows> = {}): VppRows {
 }
 
 function ctx(over: Partial<VppSaveContext> = {}): VppSaveContext {
-  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], featureInterfaces: [], pppoeServerInterfaces: [], ...over };
+  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], ranges: RANGES, featureInterfaces: [], pppoeServerInterfaces: [], ...over };
 }
 
 /** A create form for the sub-type with the given fields. */
@@ -583,17 +590,16 @@ describe("vppProblem", () => {
   });
 
   it("ranges carry their bounds", () => {
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { mtu: "67" }), ctx()), { key: "mtuRange", values: { ...MTU_RANGE } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { mtu: "67" }), ctx()), { key: "mtuRange", values: { ...RANGES.mtu } });
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "16001" })), "mtuRange");
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "1.5e3" })), "mtuRange");
-    assert.deepEqual(vppProblem("gre", null, { ...okGre(), key: "4294967296" }, ctx()), { key: "keyRange", values: { ...GRE_KEY_RANGE } });
+    assert.deepEqual(vppProblem("gre", null, { ...okGre(), key: "4294967296" }, ctx()), { key: "keyRange", values: { ...RANGES.gre_key } });
     assert.equal(problemKey("gre", null, { ...okGre(), key: "4294967295" }), null);
     const vx = createForm("vxlan", "vppvxlan1", { remote: "192.0.2.2", source_address: "192.0.2.1", vni: "16777215" });
-    assert.deepEqual(vppProblem("vxlan", null, vx, ctx()), { key: "vniRange", values: { ...VNI_RANGE } });
+    assert.deepEqual(vppProblem("vxlan", null, vx, ctx()), { key: "vniRange", values: { ...RANGES.vni } });
   });
 
   it("bond, GRE, IPIP and VXLAN MTU starts at 1280 (verify_mtu_ipv6); loopback and vif MTU at 68", () => {
-    assert.deepEqual(IPV6_MTU_RANGE, { min: 1280, max: 16000 });
     const forms: [VppSubType, VppForm][] = [
       ["bonding", createForm("bonding", "vppbond1")],
       ["gre", okGre()],
@@ -601,18 +607,42 @@ describe("vppProblem", () => {
       ["vxlan", createForm("vxlan", "vppvxlan1", { remote: "192.0.2.2", source_address: "192.0.2.1", vni: "1" })],
     ];
     for (const [t, form] of forms) {
-      assert.deepEqual(vppMtuRange(t), IPV6_MTU_RANGE, t);
+      assert.deepEqual(vppMtuRange(t, RANGES), RANGES.ipv6_mtu, t);
       assert.deepEqual(vppProblem(t, null, { ...form, mtu: "1279" }, ctx()), { key: "mtuRange", values: { min: 1280, max: 16000 } }, t);
       assert.equal(problemKey(t, null, { ...form, mtu: "1280" }), null, t);
       assert.equal(problemKey(t, null, { ...form, mtu: "16001" }), "mtuRange", t);
     }
-    for (const t of ["loopback", "bridge", "xconnect"] as VppSubType[]) assert.deepEqual(vppMtuRange(t), MTU_RANGE, t);
+    for (const t of ["loopback", "bridge", "xconnect"] as VppSubType[]) assert.deepEqual(vppMtuRange(t, RANGES), RANGES.mtu, t);
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "68" })), null);
     const bondVif = createForm("bonding", "vppbond1", { vifs: [{ ...emptyVifForm("10"), mtu: "68" }] });
     assert.equal(problemKey("bonding", null, bondVif), null);
     // A stored bond MTU below 1280 is refused on the next save too: the lab would refuse the commit.
     const low = bond({ mtu: "1500" });
     assert.equal(problemKey("bonding", low, edit("bonding", low, { mtu: "1000" })), "mtuRange");
+  });
+
+  it("follows the served ranges", () => {
+    const served = ctx({ ranges: { ...RANGES, mtu: { min: 1500, max: 1600 }, vlan_id: { min: 5, max: 6 } } });
+    const low = createForm("loopback", "vpplo1", { mtu: "1400" });
+    assert.deepEqual(vppProblem("loopback", null, low, served), { key: "mtuRange", values: { min: 1500, max: 1600 } });
+    assert.equal(vppProblem("loopback", null, low, ctx()), null);
+    const vif = createForm("loopback", "vpplo1", { vifs: [emptyVifForm("7")] });
+    assert.deepEqual(vppProblem("loopback", null, vif, served), { key: "vifIdRange", values: { vlan: "7", min: 5, max: 6 } });
+  });
+
+  it("refuses a save without the served ranges: capabilities not loaded, or a device with no VPP", () => {
+    const base: Omit<VppCapabilities, "ranges" | "supported"> = {
+      version: "1.5",
+      features: {
+        bonding: { supported: true }, bridge: { supported: true }, gre: { supported: true }, ipip: { supported: true },
+        loopback: { supported: true }, vxlan: { supported: true }, xconnect: { supported: true },
+      },
+      values: { bonding_modes: [], bonding_hash_policies: [], gre_tunnel_types: [], vif_address_keywords: [] },
+    };
+    assert.equal(vppRanges(null), null);
+    assert.equal(vppRanges({ ...base, supported: false, ranges: {} as VppRanges }), null);
+    assert.deepEqual(vppRanges({ ...base, supported: true, ranges: RANGES }), RANGES);
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1"), ctx({ ranges: null })), { key: "capabilitiesMissing" });
   });
 
   it("the check and the emit agree on a padded number", () => {
@@ -837,7 +867,7 @@ describe("vppProblem", () => {
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm(""), description: "x" }])), "vifIdRequired");
     assert.equal(problemKey("loopback", null, f([emptyVifForm("0"), emptyVifForm("4094")])), null);
     assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("4095")]), ctx()), {
-      key: "vifIdRange", values: { vlan: "4095", ...VLAN_ID_RANGE },
+      key: "vifIdRange", values: { vlan: "4095", ...RANGES.vlan_id },
     });
     assert.equal(problemKey("loopback", null, f([emptyVifForm("x")])), "vifIdRange");
     assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("10"), emptyVifForm("010")]), ctx()), {
@@ -845,7 +875,7 @@ describe("vppProblem", () => {
     });
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), description: "x".repeat(256) }])), "vifDescriptionTooLong");
     assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), mtu: "20000" }]), ctx()), {
-      key: "vifMtuRange", values: { vlan: "1", ...MTU_RANGE },
+      key: "vifMtuRange", values: { vlan: "1", ...RANGES.mtu },
     });
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp", "dhcpv6", "10.0.0.1/24", "10.0.0.0/31", "2001:db8::/64"] }])), null);
     for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "239.1.1.1/32", "::/0"]) {

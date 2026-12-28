@@ -23,11 +23,10 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
-import type { IsisDefaultInfoEntry } from "@/lib/api/isis";
+import type { IsisDefaultInfoEntry, IsisRanges } from "@/lib/api/isis";
 import { caughtMessage } from "@/lib/api-error";
 import {
   ISIS_FAMILIES,
-  ISIS_ROUTE_METRIC,
   isisDefaultInfoForm,
   isisDefaultInfoFreeLevels,
   isisDefaultInfoProblem,
@@ -46,6 +45,8 @@ interface IsisDefaultInfoModalProps {
   existing: { family: IsisFamily; entry: IsisDefaultInfoEntry } | null;
   entries: Record<IsisFamily, IsisDefaultInfoEntry[]>;
   routeMapNames: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: IsisRanges;
   /** Blocks the save while IS-IS is not configured (the Add button is hidden then too). */
   setupProblem: IsisProblem | null;
 }
@@ -58,6 +59,7 @@ export function IsisDefaultInfoModal({
   existing,
   entries,
   routeMapNames,
+  ranges,
   setupProblem,
 }: IsisDefaultInfoModalProps) {
   const t = useTranslations("isis");
@@ -73,7 +75,7 @@ export function IsisDefaultInfoModal({
 
   const handleSubmit = async () => {
     const original = existing?.entry ?? null;
-    const problem = setupProblem ?? isisDefaultInfoProblem(family, original, form, entries[family]);
+    const problem = setupProblem ?? isisDefaultInfoProblem(family, original, form, ranges, entries[family]);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -135,7 +137,7 @@ export function IsisDefaultInfoModal({
               label={t("fields.metricOptional")}
               value={form.metric}
               onChange={(v) => setForm({ ...form, metric: v })}
-              range={ISIS_ROUTE_METRIC}
+              range={ranges.route_metric}
               placeholder={tc("default")}
             />
             <div className="space-y-2">

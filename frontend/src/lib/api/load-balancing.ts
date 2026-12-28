@@ -5,7 +5,6 @@
 
 import { throwIfFailed } from "@/lib/api-error";
 import { wholeOrNull, wholeText, type NumberRange } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { apiClient } from "./client";
 import {
   appendWanCountOps,
@@ -37,6 +36,22 @@ export interface BatchOperation {
 // Capabilities
 // ============================================================================
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type LBRangeKey =
+  | "rp_server_port"
+  | "rp_server_check_port"
+  | "rp_expect_status"
+  | "rp_service_port"
+  | "wan_failure_count"
+  | "wan_success_count"
+  | "wan_test_id"
+  | "wan_rule_id"
+  | "wan_weight"
+  | "wan_burst"
+  | "wan_rate";
+
+export type LBRanges = Record<LBRangeKey, NumberRange>;
+
 export interface LBCapabilities {
   version: string;
   rp_key: string;
@@ -49,6 +64,7 @@ export interface LBCapabilities {
     backend_rule_wildcard_domain: { supported: boolean; description: string };
     wan_rule_groups: { supported: boolean; description: string };
   };
+  ranges: LBRanges;
 }
 
 // ============================================================================
@@ -235,14 +251,11 @@ export interface LBConfig {
 // Numeric checks
 // ============================================================================
 
-/** Lab bounds of `http-check expect status`, the same on 1.4 and 1.5. */
-export const RP_EXPECT_STATUS_RANGE: NumberRange = { min: 200, max: 399 };
-
 /** The first server port outside the lab range; a blank port is unset and passes. */
-export function rpServerPortProblem(servers: LBServer[]): (FieldRangeIssue<"port" | "check_port"> & { server: string }) | null {
+export function rpServerPortProblem(servers: LBServer[], ranges: LBRanges): (FieldRangeIssue<"port" | "check_port"> & { server: string }) | null {
   for (const server of servers) {
     for (const field of ["port", "check_port"] as const) {
-      const issue = rangeIssue("rangeError", wholeText(server[field]), PORT_RANGE);
+      const issue = rangeIssue("rangeError", wholeText(server[field]), ranges[`rp_server_${field}`]);
       if (issue) return { ...issue, field, server: server.name };
     }
   }

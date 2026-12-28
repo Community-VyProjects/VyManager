@@ -2,6 +2,8 @@ import type {
   BridgeBatchOperation,
   BridgeCapabilities,
   BridgeChain,
+  BridgeRangeKey,
+  BridgeRanges,
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
@@ -490,42 +492,41 @@ export function buildRuleDeleteOps(): BridgeBatchOperation[] {
 // Value ranges (lab val_help)
 // ============================================================================
 
-/** Numeric leaves and their lab bounds. */
-export const RANGES = {
-  rule_number: { min: 1, max: 999999 },
-  vlan_id: { min: 0, max: 4095 },
-  vlan_priority: { min: 0, max: 7 },
-  queue: { min: 0, max: 65535 },
-  log_options_group: { min: 0, max: 65535 },
-  log_options_queue_threshold: { min: 0, max: 65535 },
-  log_options_snapshot_length: { min: 0, max: 9000 },
-  mark: { min: 0, max: 2147483647 },
-  connection_mark: { min: 0, max: 2147483647 },
-  dscp: { min: 0, max: 63 },
-  dscp_exclude: { min: 0, max: 63 },
-  packet_length: { min: 1, max: 65535 },
-  packet_length_exclude: { min: 1, max: 65535 },
-  icmp_type: { min: 0, max: 255 },
-  icmp_code: { min: 0, max: 255 },
-  icmpv6_type: { min: 0, max: 255 },
-  icmpv6_code: { min: 0, max: 255 },
-  tcp_mss: { min: 1, max: 16384 },
-  limit_burst: { min: 0, max: 4294967295 },
-  ttl_eq: { min: 0, max: 255 },
-  ttl_gt: { min: 0, max: 255 },
-  ttl_lt: { min: 0, max: 255 },
-  hop_limit_eq: { min: 0, max: 255 },
-  hop_limit_gt: { min: 0, max: 255 },
-  hop_limit_lt: { min: 0, max: 255 },
-  set_dscp: { min: 0, max: 63 },
-  set_mark: { min: 1, max: 2147483647 },
-  set_connection_mark: { min: 0, max: 2147483647 },
-  set_ttl: { min: 0, max: 255 },
-  set_hop_limit: { min: 0, max: 255 },
-  set_tcp_mss: { min: 500, max: 1460 },
-} as const satisfies Record<string, NumberRange>;
+/** Numeric value and list leaves a rule carries, in the order the save check reads them. */
+const RANGED_FIELDS = [
+  "vlan_id",
+  "vlan_priority",
+  "queue",
+  "log_options_group",
+  "log_options_queue_threshold",
+  "log_options_snapshot_length",
+  "mark",
+  "connection_mark",
+  "dscp",
+  "dscp_exclude",
+  "packet_length",
+  "packet_length_exclude",
+  "icmp_type",
+  "icmp_code",
+  "icmpv6_type",
+  "icmpv6_code",
+  "tcp_mss",
+  "limit_burst",
+  "ttl_eq",
+  "ttl_gt",
+  "ttl_lt",
+  "hop_limit_eq",
+  "hop_limit_gt",
+  "hop_limit_lt",
+  "set_dscp",
+  "set_mark",
+  "set_connection_mark",
+  "set_ttl",
+  "set_hop_limit",
+  "set_tcp_mss",
+] as const satisfies readonly BridgeRangeKey[];
 
-export type RangedField = keyof typeof RANGES;
+export type RangedField = (typeof RANGED_FIELDS)[number];
 
 /** Leaves that also take a range `a-b`. */
 export const SPAN_FIELDS: readonly RangedField[] = [
@@ -545,14 +546,11 @@ const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
 /** Units of `limit rate` (`<n>/<unit>`). */
 export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
-/** Bounds of `<n>`: the commit refuses 0. */
-const LIMIT_RATE_COUNT: NumberRange = { min: 1, max: 4294967295 };
 
-/** A value the lab validator for `field` takes: a number in range, a span when allowed, `!` when allowed. */
-export function rangedValueValid(field: RangedField, raw: string): boolean {
+/** A value the lab validator for `field` takes: a number in `range`, a span when allowed, `!` when allowed. */
+export function rangedValueValid(field: RangedField, raw: string, range: NumberRange): boolean {
   let value = raw;
   if (NEGATABLE_FIELDS.includes(field) && value.startsWith("!")) value = value.slice(1);
-  const range: NumberRange = RANGES[field];
   return (SPAN_FIELDS.includes(field) ? isNumberOrSpanIn : isNumberIn)(value, range);
 }
 
@@ -627,12 +625,8 @@ const TEXT_FORMATS = [
 
 const DATE_FIELDS = ["time_startdate", "time_stopdate"] as const;
 const TIME_FIELDS = ["time_starttime", "time_stoptime"] as const;
-const RANGED_VALUE_FIELDS: readonly RangedField[] = (Object.keys(RANGES) as RangedField[]).filter(
-  (field) => field !== "rule_number",
-);
 
-function rangeProblem(field: RangedField, value: string): BridgeRuleProblem {
-  const range: NumberRange = RANGES[field];
+function rangeProblem(field: RangedField, value: string, range: NumberRange): BridgeRuleProblem {
   return {
     key: SPAN_FIELDS.includes(field) ? "rangeOrSpan" : "range",
     field: field as BridgeRuleField,
@@ -709,6 +703,7 @@ const VLAN_ETHERNET_TYPES = ["802.1q", "802.1ad"];
  */
 export function bridgeRuleProblem(
   draft: BridgeRuleDraft,
+  ranges: BridgeRanges,
   ctx: BridgeRuleContext = {},
 ): BridgeRuleProblem | null {
   const rule = normalizeRuleDraft(draft);
@@ -718,12 +713,12 @@ export function bridgeRuleProblem(
     if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
   }
 
-  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), RANGES.rule_number)) {
-    return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
+  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), ranges.rule_number)) {
+    return { key: "ruleNumberRange", field: "rule_number", values: { max: ranges.rule_number.max } };
   }
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
-  for (const field of RANGED_VALUE_FIELDS) {
+  for (const field of RANGED_FIELDS) {
     const isList = (LIST_FIELDS as readonly string[]).includes(field);
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
@@ -731,12 +726,12 @@ export function bridgeRuleProblem(
       ? textList(ctx.original?.[field as BridgeListField]?.map(invertibleText))
       : [invertibleText(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
-      if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
+      if (!stored.includes(item) && !rangedValueValid(field, item, ranges[field])) return rangeProblem(field, item, ranges[field]);
     }
   }
   const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
-  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
+  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, ranges.limit_rate_count, LIMIT_RATE_UNITS)) {
+    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...ranges.limit_rate_count } };
   }
   for (const field of DATE_FIELDS) {
     if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };

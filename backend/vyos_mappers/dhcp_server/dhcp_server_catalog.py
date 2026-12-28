@@ -131,6 +131,16 @@ def _leaf(
 
 ENABLE = ("enable", "disable")
 
+# Numeric bounds from the lab validators, the same in every scope that has the leaf.
+# time-offset takes any signed number, so it has no bounds.
+LEAF_RANGES: Dict[str, Dict[str, int]] = {
+    "bootfile-size": {"min": 1, "max": 16},
+    "ipv6-only-preferred": {"min": 0, "max": 4294967295},
+    "interface-mtu": {"min": 576, "max": 16000},
+    "client-prefix-length": {"min": 0, "max": 32},
+    "ttl-percent": {"min": 1, "max": 100},
+}
+
 LEAVES: Tuple[CatalogLeaf, ...] = (
     _leaf(
         "ignore-client-id",
@@ -166,7 +176,7 @@ LEAVES: Tuple[CatalogLeaf, ...] = (
         "bootfile-size",
         "text",
         "Bootfile size",
-        "Bootstrap file size in 512-byte blocks (1-16)",
+        "Bootstrap file size in 512-byte blocks",
         _both_subnet_direct("bootfile-size"),
         sample=("4",),
     ),
@@ -238,7 +248,7 @@ LEAVES: Tuple[CatalogLeaf, ...] = (
         "interface-mtu",
         "text",
         "Interface MTU",
-        "Client interface MTU (576-16000)",
+        "Client interface MTU",
         _opt("interface-mtu"),
         sample=("1500",),
     ),
@@ -270,7 +280,7 @@ LEAVES: Tuple[CatalogLeaf, ...] = (
         "client-prefix-length",
         "text",
         "Client prefix length",
-        "Client subnet mask length (0-32)",
+        "Client subnet mask length",
         _opt("client-prefix-length"),
         sample=("24",),
     ),
@@ -541,6 +551,7 @@ def catalog_payload(key: VersionKey) -> Dict[str, List[Dict[str, Any]]]:
                 "help": leaf.help_text,
                 "choices": list(leaf.choices),
                 "group": leaf.group,
+                "range": dict(LEAF_RANGES[leaf.token]) if leaf.token in LEAF_RANGES else None,
             }
             for leaf in leaves_for(key, scope)
         ]

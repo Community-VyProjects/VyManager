@@ -34,19 +34,9 @@ import { listedNames } from "@/lib/named-list-select-options";
 import { Lock, Loader2, Plus, Trash2 } from "lucide-react";
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
-  DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
-  MKA_PRIORITY_RANGE,
-  MTU_RANGE,
   NO_DRAFTS,
-  PD_ADDRESS_RANGE,
-  PD_ID_RANGE,
-  PD_LENGTH_RANGE,
-  PD_SLA_ID_RANGE,
   PEER_NAME_MAX,
-  REPLAY_WINDOW_RANGE,
   SOURCE_INTERFACE_TYPE,
   macsecDefault,
   macsecDraft,
@@ -70,15 +60,15 @@ import {
   type MacsecProblem,
   type MacsecProblemKey,
 } from "@/lib/api/macsec-save-ops";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type MacsecTab = "basic" | "security" | "addresses" | "advanced";
 
-/** The tab that holds the field a save problem names. */
-const PROBLEM_TAB: Record<MacsecProblemKey, MacsecTab> = {
+/** The tab that holds the field a save problem names; unloaded capabilities belong to no tab. */
+const PROBLEM_TAB: Record<Exclude<MacsecProblemKey, "capabilitiesMissing">, MacsecTab> = {
   nameRequired: "basic",
   nameFormat: "basic",
   nameExists: "basic",
@@ -109,9 +99,9 @@ const PROBLEM_TAB: Record<MacsecProblemKey, MacsecTab> = {
   peerKeyLength: "security",
   peerMacRequired: "security",
   peerMacInvalid: "security",
-  ipAdjustMssRange: "advanced",
+  ipAdjustMssInvalid: "advanced",
   arpCacheTimeoutRange: "advanced",
-  ipv6AdjustMssRange: "advanced",
+  ipv6AdjustMssInvalid: "advanced",
   baseReachableTimeRange: "advanced",
   dadTransmitsRange: "advanced",
   eui64Invalid: "advanced",
@@ -154,6 +144,9 @@ export function MacsecModal({
 }: MacsecModalProps) {
   const t = useTranslations("macsec");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
+  const list = useProblemLists();
+  const ranges = capabilities?.ranges;
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -188,7 +181,7 @@ export function MacsecModal({
   // DHCPv6 prefix delegations
   const setPd = (pd: MacsecPdDraft[]) => updateDhcpv6({ pd });
   const pdRows = draft.dhcpv6_options.pd;
-  const addPd = () => setPd([...pdRows, { id: nextPdId(pdRows, original), length: "", interfaces: [] }]);
+  const addPd = () => setPd([...pdRows, { id: nextPdId(pdRows, original, capabilities), length: "", interfaces: [] }]);
   const removePd = (index: number) => setPd(pdRows.filter((_, i) => i !== index));
   const updatePd = (index: number, patch: Partial<MacsecPdDraft>) =>
     setPd(pdRows.map((p, i) => (i === index ? { ...p, ...patch } : p)));
@@ -213,6 +206,10 @@ export function MacsecModal({
       const line = tc(p.key, { field: t(`modal.security.${p.field ?? "cak"}`) });
       return p.values?.name ? tc("rowError", { name: p.values.name, error: line }) : line;
     }
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    }
     return t(`modal.errors.${p.key}`, p.values);
   };
 
@@ -220,7 +217,7 @@ export function MacsecModal({
     const saved = withDrafts(draft, drafts);
     const issue = macsecSaveProblem(original, saved, capabilities, existingInterfaces);
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      if (issue.key !== "capabilitiesMissing") setTab(PROBLEM_TAB[issue.key]);
       setError(problemText(issue));
       return;
     }
@@ -255,11 +252,11 @@ export function MacsecModal({
   const hasNoRequestDns = macsecSupports(capabilities, "dhcpv6_options_no_request_dns");
   const hasNoRequestDomainName = macsecSupports(capabilities, "dhcpv6_options_no_request_domain_name");
   const none = { label: tc("none"), value: "" };
-  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
   /** The device default when it is known, else the range. */
-  const defaultText = (leaf: "mtu" | "mka_priority", range: NumberRange) => {
+  const defaultText = (leaf: "mtu" | "mka_priority") => {
     const value = macsecDefault(capabilities, leaf);
-    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : rangeText(ranges?.[leaf]);
   };
 
   const numberField = (
@@ -267,7 +264,7 @@ export function MacsecModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumberRange,
+    range: NumberRange | undefined,
     placeholder?: string,
   ) => (
     <div className="space-y-2">
@@ -359,7 +356,7 @@ export function MacsecModal({
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              {numberField("mtu", "MTU", draft.mtu, (mtu) => update({ mtu }), MTU_RANGE, defaultText("mtu", MTU_RANGE))}
+              {numberField("mtu", "MTU", draft.mtu, (mtu) => update({ mtu }), ranges?.mtu, defaultText("mtu"))}
               <div className="space-y-2">
                 <Label htmlFor="vrf" className="text-xs">VRF</Label>
                 <VrfSelect id="vrf" value={draft.vrf} onValueChange={(vrf) => update({ vrf })} />
@@ -393,7 +390,7 @@ export function MacsecModal({
                 t("modal.security.replayWindow"),
                 draft.replay_window,
                 (replay_window) => update({ replay_window }),
-                REPLAY_WINDOW_RANGE,
+                ranges?.replay_window,
                 t("modal.security.replayWindowPlaceholder"),
               )}
             </div>
@@ -446,8 +443,8 @@ export function MacsecModal({
                   t("modal.security.mkaPriority"),
                   draft.mka_priority,
                   (mka_priority) => update({ mka_priority }),
-                  MKA_PRIORITY_RANGE,
-                  defaultText("mka_priority", MKA_PRIORITY_RANGE),
+                  ranges?.mka_priority,
+                  defaultText("mka_priority"),
                 )}
               </div>
             ) : (
@@ -580,7 +577,7 @@ export function MacsecModal({
                     t("modal.addresses.defaultRouteDistance"),
                     draft.dhcp_options.default_route_distance,
                     (default_route_distance) => updateDhcp({ default_route_distance }),
-                    DEFAULT_ROUTE_DISTANCE_RANGE,
+                    ranges?.dhcp_default_route_distance,
                   )}
                 </div>
                 <MultiValueInput
@@ -642,8 +639,8 @@ export function MacsecModal({
                   <div key={index} className="rounded-md border p-3 space-y-3">
                     <div className="flex items-end gap-2">
                       <div className="grid grid-cols-2 gap-2 flex-1">
-                        {numberField(`pdId${index}`, t("modal.addresses.pdId"), pd.id, (id) => updatePd(index, { id }), PD_ID_RANGE)}
-                        {numberField(`pdLength${index}`, t("modal.addresses.pdLength"), pd.length, (length) => updatePd(index, { length }), PD_LENGTH_RANGE)}
+                        {numberField(`pdId${index}`, t("modal.addresses.pdId"), pd.id, (id) => updatePd(index, { id }), ranges?.pd_id)}
+                        {numberField(`pdLength${index}`, t("modal.addresses.pdLength"), pd.length, (length) => updatePd(index, { length }), ranges?.pd_length)}
                       </div>
                       <Button
                         type="button"
@@ -673,14 +670,14 @@ export function MacsecModal({
                             t("modal.addresses.pdAddress"),
                             iface.address,
                             (address) => updatePdInterface(index, row, { address }),
-                            PD_ADDRESS_RANGE,
+                            ranges?.pd_interface_address,
                           )}
                           {numberField(
                             `pdSlaId${index}-${row}`,
                             t("modal.addresses.slaId"),
                             iface.sla_id,
                             (sla_id) => updatePdInterface(index, row, { sla_id }),
-                            PD_SLA_ID_RANGE,
+                            ranges?.pd_sla_id,
                           )}
                         </div>
                         <Button
@@ -713,13 +710,15 @@ export function MacsecModal({
                 value={draft.ip.adjust_mss}
                 onChange={(adjust_mss) => updateIp({ adjust_mss })}
                 compact
+                range={ranges?.adjust_mss}
+                keywords={capabilities?.values.adjust_mss_keywords}
               />
               {numberField(
                 "ipArpCacheTimeout",
                 t("modal.advanced.arpCacheTimeout"),
                 draft.ip.arp_cache_timeout,
                 (arp_cache_timeout) => updateIp({ arp_cache_timeout }),
-                ARP_CACHE_TIMEOUT_RANGE,
+                ranges?.arp_cache_timeout,
               )}
               <div className="space-y-2">
                 <Label htmlFor="ipSourceValidation" className="text-xs">{t("modal.advanced.sourceValidation")}</Label>
@@ -763,7 +762,7 @@ export function MacsecModal({
                 t("modal.advanced.dadTransmits"),
                 draft.ipv6.dup_addr_detect_transmits,
                 (dup_addr_detect_transmits) => updateIpv6({ dup_addr_detect_transmits }),
-                DAD_TRANSMITS_RANGE,
+                ranges?.dup_addr_detect_transmits,
               )}
               {hasInterfaceIdentifier && (
                 <div className="space-y-2">
@@ -782,13 +781,15 @@ export function MacsecModal({
                 value={draft.ipv6.adjust_mss}
                 onChange={(adjust_mss) => updateIpv6({ adjust_mss })}
                 compact
+                range={ranges?.adjust_mss}
+                keywords={capabilities?.values.adjust_mss_keywords}
               />
               {numberField(
                 "ipv6BaseReachableTime",
                 t("modal.advanced.baseReachableTime"),
                 draft.ipv6.base_reachable_time,
                 (base_reachable_time) => updateIpv6({ base_reachable_time }),
-                BASE_REACHABLE_TIME_RANGE,
+                ranges?.base_reachable_time,
               )}
               <div className="space-y-2">
                 <Label htmlFor="ipv6SourceValidation" className="text-xs">{t("modal.advanced.sourceValidation")}</Label>

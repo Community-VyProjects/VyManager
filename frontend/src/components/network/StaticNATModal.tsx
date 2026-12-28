@@ -18,10 +18,9 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Textarea } from "@/components/ui/textarea";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { natService } from "@/lib/api/nat";
-import type { StaticNATRule } from "@/lib/api/nat";
+import type { NATRanges, StaticNATRule } from "@/lib/api/nat";
 import {
   NAT_FIRST_RULE,
-  NAT_RANGES,
   staticRuleFields,
   staticRuleProblem,
   type StaticRuleFields,
@@ -34,11 +33,13 @@ interface StaticNATModalProps {
   existing?: StaticNATRule | null;
   /** The number a new rule gets; null when none is free. */
   ruleNumber: number | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: NATRanges;
   onSuccess: () => void;
 }
 
 /** Create (no `existing`) or edit a static NAT rule; every leaf is set, changed or cleared in one batch. */
-export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuccess }: StaticNATModalProps) {
+export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, ranges, onSuccess }: StaticNATModalProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const isEdit = !!existing;
@@ -54,7 +55,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);

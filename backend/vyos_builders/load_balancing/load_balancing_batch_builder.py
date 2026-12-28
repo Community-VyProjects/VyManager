@@ -856,4 +856,5 @@ class LoadBalancingBatchBuilder(BatchBuilder):
                     "description": "Per-service client timeout",
                 },
             },
+            "ranges": m.ranges(),
         }

@@ -10,6 +10,33 @@ from ..base import BaseFeatureMapper
 
 BASE = ["high-availability"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "vrid": {"min": 1, "max": 255},
+    "priority": {"min": 1, "max": 255},
+    "advertise_interval": {"min": 1, "max": 255},
+    "preempt_delay": {"min": 0, "max": 1000},
+    "startup_delay": {"min": 1, "max": 600},
+    # The one decimal leaf (`numeric --range 0.000-1000 --float`).
+    "garp_interval": {"min": 0, "max": 1000},
+    "garp_master_delay": {"min": 1, "max": 1000},
+    # val_help also lists 0 (no refresh), which the validator refuses.
+    "garp_master_refresh": {"min": 1, "max": 255},
+    "garp_master_refresh_repeat": {"min": 1, "max": 255},
+    "garp_master_repeat": {"min": 1, "max": 255},
+    # `numeric --positive` on a u32, as the next two.
+    "health_check_failure_count": {"min": 1, "max": 4294967295},
+    "health_check_interval": {"min": 1, "max": 4294967295},
+    "health_check_timeout": {"min": 1, "max": 4294967295},
+    # The virtual server's and the real server's port.
+    "port": {"min": 0, "max": 65535},
+    # val_help says 1-600; the validator takes 1-3600.
+    "delay_loop": {"min": 1, "max": 3600},
+    "fwmark": {"min": 1, "max": 2147483647},
+    "connection_timeout": {"min": 1, "max": 86400},
+    "persistence_timeout": {"min": 1, "max": 86400},
+}
+
 
 class HighAvailabilityMapper(BaseFeatureMapper):
     """Shared high-availability commands. 1.5-only path methods live on the subclass."""
@@ -80,9 +107,8 @@ class HighAvailabilityMapper(BaseFeatureMapper):
     def vrrp_versions(self) -> List[str]:
         return list(self._VRRP_VERSIONS)
 
-    def persistence_timeout_range(self) -> Dict[str, int]:
-        """virtual-server persistence-timeout validator: 1-86400 on 1.4."""
-        return {"min": 1, "max": 86400}
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # HA global

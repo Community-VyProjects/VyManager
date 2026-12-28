@@ -40,7 +40,7 @@ class VppInterfaceBuilderMixin(BatchBuilder):
     # =========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        """Feature flags and value lists, read from the mapper."""
+        """Feature flags, value lists and numeric bounds, read from the mapper."""
         mapper = self._mapper()
         supported = VPP_NODE in mapper.versioned_nodes()
         return {
@@ -57,6 +57,7 @@ class VppInterfaceBuilderMixin(BatchBuilder):
                 "gre_tunnel_types": mapper.gre_tunnel_types(),
                 "vif_address_keywords": mapper.vif_address_keywords(),
             },
+            "ranges": mapper.ranges(),
         }
 
     # =========================================================================

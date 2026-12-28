@@ -34,11 +34,7 @@ import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } 
 import {
   ALL_VPP_SUB_TYPES,
   DESCRIPTION_MAX,
-  GRE_KEY_RANGE,
-  MTU_RANGE,
   NO_DRAFTS,
-  VLAN_ID_RANGE,
-  VNI_RANGE,
   VPP_NAME_EXAMPLES,
   emptyVifForm,
   vppForm,
@@ -46,6 +42,7 @@ import {
   vppMemberOptions,
   vppMtuRange,
   vppProblem,
+  vppRanges,
   withDrafts,
   type VppDrafts,
   type VppForm,
@@ -101,6 +98,7 @@ export function VppModal({
 }: VppModalProps) {
   const t = useTranslations("vpp");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
   const isEdit = modalIsEdit(existing);
   const original = existing ?? null;
   const subTypeLabel = (st: VppSubType) => t(`subTypes.${st}.label`);
@@ -122,10 +120,12 @@ export function VppModal({
   const [error, setError] = useState<string | null>(null);
 
   const values = capabilities?.values;
+  const ranges = vppRanges(capabilities);
   const ctx: VppSaveContext = {
     rows,
     settingsInterfaces,
     vifAddressKeywords: values?.vif_address_keywords || [],
+    ranges,
     featureInterfaces,
     pppoeServerInterfaces,
   };
@@ -152,6 +152,8 @@ export function VppModal({
 
   const problemText = (p: VppProblem): string => {
     switch (p.key) {
+      case "capabilitiesMissing":
+        return tc("capabilitiesMissing");
       case "nameRequired":
         return tc("interfaceNameRequired");
       case "nameExists":
@@ -173,7 +175,7 @@ export function VppModal({
     const saved = withDrafts(draft, drafts);
     const issue = vppProblem(subType, original, saved, ctx);
     if (issue) {
-      setTab(VPP_PROBLEM_TAB[issue.key]);
+      if (issue.key !== "capabilitiesMissing") setTab(VPP_PROBLEM_TAB[issue.key]);
       setError(problemText(issue));
       return;
     }
@@ -205,13 +207,13 @@ export function VppModal({
   };
 
   const example = (value: string) => t("form.examplePlaceholder", { value });
-  const range = (r: NumberRange) => tc("rangePlaceholder", r);
+  const range = (r: NumberRange | null | undefined) => r ? tc("rangePlaceholder", r) : undefined;
 
   const textField = (
     st: VppSubType,
     field: TextField,
     label: string,
-    placeholder: string,
+    placeholder: string | undefined,
     numeric = false,
     suggestions: string[] = [],
   ) =>
@@ -333,10 +335,10 @@ export function VppModal({
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          {textField(st, "key", t("form.key"), range(GRE_KEY_RANGE), true)}
-          {textField(st, "vni", t("form.vni"), range(VNI_RANGE), true)}
+          {textField(st, "key", t("form.key"), range(ranges?.gre_key), true)}
+          {textField(st, "vni", t("form.vni"), range(ranges?.vni), true)}
           {textField(st, "mac", t("form.macAddress"), example("02:00:00:00:00:01"))}
-          {textField(st, "mtu", t("form.mtu"), range(vppMtuRange(st)), true)}
+          {textField(st, "mtu", t("form.mtu"), range(ranges && vppMtuRange(st, ranges)), true)}
         </div>
 
         <div className="space-y-2">
@@ -437,7 +439,7 @@ export function VppModal({
                 id={`vpp-vif-${i}-vlan`}
                 value={v.vlan_id}
                 onChange={(e) => patchVif(i, { vlan_id: e.target.value })}
-                placeholder={range(VLAN_ID_RANGE)}
+                placeholder={range(ranges?.vlan_id)}
                 inputMode="numeric"
                 disabled={vifLocked[i]}
                 className={vifLocked[i] ? "bg-muted font-mono" : "font-mono"}
@@ -449,7 +451,7 @@ export function VppModal({
                 id={`vpp-vif-${i}-mtu`}
                 value={v.mtu}
                 onChange={(e) => patchVif(i, { mtu: e.target.value })}
-                placeholder={range(MTU_RANGE)}
+                placeholder={range(ranges?.mtu)}
                 inputMode="numeric"
               />
             </div>

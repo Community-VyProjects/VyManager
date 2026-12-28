@@ -11,6 +11,42 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "pppoe-server"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, float]] = {
+    "mtu": {"min": 128, "max": 16384},
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    # Besides the keywords.
+    "thread_count": {"min": 1, "max": 512},
+    # Milliseconds.
+    "pado_delay": {"min": 1, "max": 999999},
+    "pado_sessions": {"min": 1, "max": 999999},
+    "interface_cache": {"min": 1, "max": 256000},
+    "ppp_min_mtu": {"min": 68, "max": 65535},
+    "ppp_mru": {"min": 68, "max": 65535},
+    # lcp-echo-failure, -interval and -timeout: ``numeric --positive``, no upper bound on the
+    # lab, so the most the shared number check reads (ten digits).
+    "lcp_echo": {"min": 1, "max": 9999999999},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    # A VLAN id or each end of a range.
+    "vlan": {"min": 1, "max": 4094},
+    # client-ipv6-pool prefix mask and delegate delegation-prefix.
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    # A decimal (``--float``).
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    # RADIUS server port and acct-port, dynamic-author port.
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    # Local user rate-limit, download and upload each.
+    "rate_limit": {"min": 1, "max": 10000000},
+}
+
 
 class PPPoEServerMapper(BaseFeatureMapper):
     """Shared PPPoE server commands."""
@@ -80,6 +116,9 @@ class PPPoEServerMapper(BaseFeatureMapper):
     def thread_count_keywords(self) -> List[str]:
         """Keywords ``thread-count`` takes besides a number."""
         return ["all", "half"]
+
+    def ranges(self) -> Dict[str, Dict[str, float]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]

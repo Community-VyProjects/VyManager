@@ -25,7 +25,6 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { emptyServiceForm, formToService, servicePortProblem, serviceToForm, type ServiceForm } from "./haproxy-form";
 
@@ -92,7 +91,11 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("serviceModal.nameRequired")); return; }
     if (!form.port.trim()) { setError(t("portRequired")); return; }
-    const badPort = servicePortProblem(form.port);
+    const badPort = servicePortProblem(form.port, capabilities?.ranges);
+    if (badPort?.problem === "capabilitiesMissing") {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
     if (badPort) {
       setError(tc("rangeError", { field: tc("port"), ...badPort.params }));
       return;
@@ -179,7 +182,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
               required
               value={form.port}
               onChange={(value) => set("port", value)}
-              range={PORT_RANGE}
+              range={capabilities?.ranges.rp_service_port}
               placeholder="443"
             />
           </div>

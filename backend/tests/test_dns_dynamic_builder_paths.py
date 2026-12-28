@@ -101,11 +101,12 @@ def test_capabilities_ranges(version):
     assert "version_info" not in caps
     assert "features" not in caps
     assert caps["ranges"] == {
-        "interval": {"min": 60, "max": 3600, "default": 300},
+        "interval": {"min": 60, "max": 3600},
         "ttl": {"min": 0, "max": 2147483647},
         "expiry_time": {"min": 300, "max": 2160000},
         "wait_time": {"min": 60, "max": 86400},
     }
+    assert caps["defaults"] == {"interval": 300}
     assert caps["values"]["ip_versions"] == ["ipv4", "ipv6", "both"]
 
 

@@ -7,7 +7,6 @@ import {
   buildWanRuleCreateOps,
   buildWanRuleUpdateOps,
   nextWanTestId,
-  WAN_RANGES,
   wanInterfaceRangeProblem,
   wanRuleIdTaken,
   wanRuleRangeProblem,
@@ -15,15 +14,30 @@ import {
 } from "./load-balancing-wan-ops";
 import {
   lbService,
-  RP_EXPECT_STATUS_RANGE,
   rpServerPortProblem,
   type BatchOperation,
   type LBBackend,
+  type LBRanges,
   type LBServer,
   type LBService,
   type WANInterfaceHealth,
   type WANRule,
 } from "./load-balancing";
+
+/** As the backend serves them. */
+const RANGES: LBRanges = {
+  rp_server_port: { min: 1, max: 65535 },
+  rp_server_check_port: { min: 1, max: 65535 },
+  rp_expect_status: { min: 200, max: 399 },
+  rp_service_port: { min: 1, max: 65535 },
+  wan_failure_count: { min: 1, max: 10 },
+  wan_success_count: { min: 1, max: 10 },
+  wan_test_id: { min: 0, max: 4294967295 },
+  wan_rule_id: { min: 1, max: 9999 },
+  wan_weight: { min: 1, max: 255 },
+  wan_burst: { min: 0, max: 4294967295 },
+  wan_rate: { min: 0, max: 4294967295 },
+};
 
 function baseRule(overrides: Partial<WANRule> = {}): WANRule {
   return {
@@ -181,40 +195,41 @@ describe("load-balancing numbers", () => {
     posts = [];
   });
 
-  it("keeps the lab bounds", () => {
-    assert.deepEqual(WAN_RANGES, {
-      failure_count: { min: 1, max: 10 },
-      success_count: { min: 1, max: 10 },
-      test_id: { min: 0, max: 4294967295 },
-      rule_id: { min: 1, max: 9999 },
-      weight: { min: 1, max: 255 },
-      burst: { min: 0, max: 4294967295 },
-      rate: { min: 0, max: 4294967295 },
-    });
-    assert.deepEqual(RP_EXPECT_STATUS_RANGE, { min: 200, max: 399 });
+  /** The field a range issue names. */
+  const problemField = (issue: ReturnType<typeof wanRuleRangeProblem> | ReturnType<typeof wanInterfaceRangeProblem>) =>
+    issue?.problem === "rangeError" ? issue.field : issue?.problem;
+
+  it("follows the served bounds and refuses without them", () => {
+    const served: LBRanges = { ...RANGES, wan_rule_id: { min: 1, max: 9 }, wan_failure_count: { min: 2, max: 3 }, rp_server_port: { min: 1, max: 79 } };
+    assert.equal(wanRuleRangeProblem(null, baseRule(), RANGES), null);
+    assert.deepEqual(wanRuleRangeProblem(null, baseRule(), served)?.params, { min: 1, max: 9 });
+    assert.deepEqual(wanInterfaceRangeProblem(health({ failure_count: "4" }), served)?.params, { min: 2, max: 3 });
+    assert.deepEqual(rpServerPortProblem([server({ port: "80" })], served)?.params, { min: 1, max: 79 });
+    assert.deepEqual(wanRuleRangeProblem(null, baseRule(), null), { problem: "capabilitiesMissing", params: {} });
+    assert.deepEqual(wanInterfaceRangeProblem(health(), undefined), { problem: "capabilitiesMissing", params: {} });
   });
 
   it("refuses WAN text that is not a whole number in range", () => {
     for (const bad of [...NOT_WHOLE, "0", "10000"]) {
-      assert.equal(wanRuleRangeProblem(null, baseRule({ rule_id: bad }))?.field, "rule_id", bad);
+      assert.equal(problemField(wanRuleRangeProblem(null, baseRule({ rule_id: bad }), RANGES)), "rule_id", bad);
       // An edit names the stored rule, so its number is not checked again.
-      assert.equal(wanRuleRangeProblem(baseRule({ rule_id: bad }), baseRule({ rule_id: bad })), null, bad);
+      assert.equal(wanRuleRangeProblem(baseRule({ rule_id: bad }), baseRule({ rule_id: bad }), RANGES), null, bad);
     }
     for (const bad of [...NOT_WHOLE, "0", "256"]) {
-      assert.deepEqual(wanRuleRangeProblem(null, baseRule({ interfaces: [{ interface: "eth2", weight: bad }] })), {
-        problem: "rangeError", params: WAN_RANGES.weight, field: "weight", interface: "eth2",
+      assert.deepEqual(wanRuleRangeProblem(null, baseRule({ interfaces: [{ interface: "eth2", weight: bad }] }), RANGES), {
+        problem: "rangeError", params: RANGES.wan_weight, field: "weight", interface: "eth2",
       }, bad);
     }
     for (const bad of [...NOT_WHOLE, "4294967296"]) {
-      assert.equal(wanRuleRangeProblem(null, baseRule({ limit: limit(bad) }))?.field, "burst", bad);
-      assert.equal(wanRuleRangeProblem(null, baseRule({ limit: limit(null, bad) }))?.field, "rate", bad);
+      assert.equal(problemField(wanRuleRangeProblem(null, baseRule({ limit: limit(bad) }), RANGES)), "burst", bad);
+      assert.equal(problemField(wanRuleRangeProblem(null, baseRule({ limit: limit(null, bad) }), RANGES)), "rate", bad);
     }
     for (const bad of [...NOT_WHOLE, "0", "11"]) {
-      assert.equal(wanInterfaceRangeProblem(health({ failure_count: bad }))?.field, "failure_count", bad);
-      assert.equal(wanInterfaceRangeProblem(health({ success_count: bad }))?.field, "success_count", bad);
+      assert.equal(problemField(wanInterfaceRangeProblem(health({ failure_count: bad }), RANGES)), "failure_count", bad);
+      assert.equal(problemField(wanInterfaceRangeProblem(health({ success_count: bad }), RANGES)), "success_count", bad);
     }
-    assert.equal(wanRuleRangeProblem(null, baseRule({ rule_id: "09999", limit: limit("0", "") })), null);
-    assert.equal(wanInterfaceRangeProblem(health({ failure_count: "010", success_count: "" })), null);
+    assert.equal(wanRuleRangeProblem(null, baseRule({ rule_id: "09999", limit: limit("0", "") }), RANGES), null);
+    assert.equal(wanInterfaceRangeProblem(health({ failure_count: "010", success_count: "" }), RANGES), null);
   });
 
   it("refuses a new rule number that is already configured, in any padding", () => {
@@ -235,16 +250,16 @@ describe("load-balancing numbers", () => {
 
   it("refuses a server port that is not a whole number in range", () => {
     for (const bad of [...NOT_WHOLE, "0", "65536"]) {
-      assert.deepEqual(rpServerPortProblem([server(), server({ name: "web2", port: bad })]), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "port", server: "web2" }, bad);
-      assert.deepEqual(rpServerPortProblem([server({ check_port: bad })]), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "check_port", server: "web1" }, bad);
+      assert.deepEqual(rpServerPortProblem([server(), server({ name: "web2", port: bad })], RANGES), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "port", server: "web2" }, bad);
+      assert.deepEqual(rpServerPortProblem([server({ check_port: bad })], RANGES), { problem: "rangeError", params: { min: 1, max: 65535 }, field: "check_port", server: "web1" }, bad);
     }
-    assert.equal(rpServerPortProblem([server({ port: "065535", check_port: "" })]), null);
+    assert.equal(rpServerPortProblem([server({ port: "065535", check_port: "" })], RANGES), null);
   });
 
   it("numbers a new health test past the highest stored one", () => {
-    assert.equal(nextWanTestId([]), 1);
-    assert.equal(nextWanTestId(["1", "010"]), 11);
-    assert.equal(nextWanTestId(["1", "4294967295"]), 2);
+    assert.equal(nextWanTestId([], RANGES.wan_test_id), 1);
+    assert.equal(nextWanTestId(["1", "010"], RANGES.wan_test_id), 11);
+    assert.equal(nextWanTestId(["1", "4294967295"], RANGES.wan_test_id), 2);
   });
 
   it("reads a padded WAN number equal to the stored one as no change and sends a new one plain", async () => {

@@ -42,7 +42,6 @@ class IsisBatchBuilder(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         nodes = self.m.versioned_nodes()
-        lsp_refresh_min, lsp_refresh_max = self.m.lsp_refresh_interval_range()
 
         return {
             "version": self.version,
@@ -74,9 +73,8 @@ class IsisBatchBuilder(BatchBuilder):
                     },
                 },
             },
-            "lsp_refresh_interval": {"min": lsp_refresh_min, "max": lsp_refresh_max},
+            "ranges": self.m.ranges(),
             "lsp_timer_defaults": self.m.lsp_timer_defaults(),
-            "lsp_timer_checks": self.m.lsp_timer_checks(),
             "area_password_modes": self.m.area_password_modes(),
             "domain_password_modes": self.m.domain_password_modes(),
             "level_values": self.m.level_values(),

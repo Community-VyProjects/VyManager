@@ -22,10 +22,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { StaticRoute } from "@/lib/api/static-routes";
+import type { StaticRoute, StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  DISTANCE_RANGE,
-  TAG_RANGE,
   emptyBfdSource,
   emptyInterface,
   emptyNextHop,
@@ -56,6 +54,8 @@ interface StaticRouteModalProps {
   family: RouteFamily;
   existing?: StaticRoute | null;
   features: StaticRouteFeatures;
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
   /** Destinations this scope and family already have. */
   configured: string[];
 }
@@ -68,6 +68,7 @@ export function StaticRouteModal({
   family,
   existing,
   features,
+  ranges,
   configured,
 }: StaticRouteModalProps) {
   const t = useTranslations("staticRoutes");
@@ -136,7 +137,7 @@ export function StaticRouteModal({
   };
 
   const handleSubmit = async () => {
-    const problem = staticRouteProblem(isEdit ? initial : null, draft, effectiveFamily, configured, features);
+    const problem = staticRouteProblem(isEdit ? initial : null, draft, effectiveFamily, configured, features, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -283,7 +284,7 @@ export function StaticRouteModal({
                         label={t("modal.distanceMetric")}
                         value={nh.distance}
                         onChange={(v) => updateNextHop(index, { distance: v })}
-                        range={DISTANCE_RANGE}
+                        range={ranges.distance}
                         placeholder={tc("defaultPlaceholder", { value: "1" })}
                       />
                       <div className="space-y-2">
@@ -482,7 +483,7 @@ export function StaticRouteModal({
                         label={t("modal.distanceMetric")}
                         value={row.distance}
                         onChange={(v) => updateInterface(index, { distance: v })}
-                        range={DISTANCE_RANGE}
+                        range={ranges.distance}
                         placeholder={tc("defaultPlaceholder", { value: "1" })}
                       />
                       <div className="space-y-2">
@@ -541,7 +542,7 @@ export function StaticRouteModal({
                   label={t("modal.distanceMetric")}
                   value={draft.blackholeDistance}
                   onChange={(v) => patch({ blackholeDistance: v })}
-                  range={DISTANCE_RANGE}
+                  range={ranges.distance}
                   placeholder={tc("defaultPlaceholder", { value: "1" })}
                   disabled={!draft.blackhole}
                 />
@@ -550,7 +551,7 @@ export function StaticRouteModal({
                   label={t("modal.tag")}
                   value={draft.blackholeTag}
                   onChange={(v) => patch({ blackholeTag: v })}
-                  range={TAG_RANGE}
+                  range={ranges.tag}
                   placeholder={tc("optional")}
                   disabled={!draft.blackhole}
                 />
@@ -576,7 +577,7 @@ export function StaticRouteModal({
                   label={t("modal.distanceMetric")}
                   value={draft.rejectDistance}
                   onChange={(v) => patch({ rejectDistance: v })}
-                  range={DISTANCE_RANGE}
+                  range={ranges.distance}
                   placeholder={tc("defaultPlaceholder", { value: "1" })}
                   disabled={!draft.reject}
                 />
@@ -585,7 +586,7 @@ export function StaticRouteModal({
                   label={t("modal.tag")}
                   value={draft.rejectTag}
                   onChange={(v) => patch({ rejectTag: v })}
-                  range={TAG_RANGE}
+                  range={ranges.tag}
                   placeholder={tc("optional")}
                   disabled={!draft.reject}
                 />

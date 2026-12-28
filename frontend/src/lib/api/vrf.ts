@@ -24,7 +24,7 @@ import {
   type Ospfv3WriteService,
 } from "./ospfv3";
 import { RpkiService, type RpkiCapabilities, type RpkiConfig, type RpkiWriteService } from "./rpki";
-import type { StaticRoute } from "./static-routes";
+import type { StaticRoute, StaticRoutesCapabilities } from "./static-routes";
 import {
   deleteStaticRouteOps,
   staticRouteSaveOps,
@@ -244,6 +244,8 @@ export interface VrfCapabilities {
     description_max_length: number;
   };
   ranges: { table: NumberRange; vni: NumberRange };
+  /** VRF static routes run the global route ops: these are the global bounds. */
+  static: Pick<StaticRoutesCapabilities, "ranges">;
   /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
   ospf: OspfCapabilities;
   /** VRF OSPFv3 runs the global OSPFv3 builder: these are its capabilities. */

@@ -191,7 +191,6 @@
   "errors": {
     "createFailed": "Failed to create OpenVPN interface",
     "updateFailed": "Failed to update OpenVPN interface",
-    "capabilitiesMissing": "The device capabilities could not be loaded; reload the page before saving",
     "namePattern": "Name must be vtun0, vtun1, etc.",
     "nameExists": "Interface {name} already exists",
     "descriptionTooLong": "Description must be at most {max} characters",

@@ -16,7 +16,7 @@ import {
   type MacsecProblemKey,
 } from "./macsec-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
   macsecService,
@@ -47,6 +47,21 @@ function caps(v15: boolean): MacsecCapabilities {
       cipher: ["gcm-aes-128", "gcm-aes-256"],
       source_validation: ["strict", "loose", "disable"],
       ipv6_accept_dad: ["0", "1", "2"],
+      adjust_mss_keywords: ["clamp-mss-to-pmtu"],
+    },
+    ranges: {
+      mtu: { min: 68, max: 16000 },
+      replay_window: { min: 0, max: 4294967295 },
+      mka_priority: { min: 0, max: 255 },
+      adjust_mss: { min: 536, max: 65534 },
+      arp_cache_timeout: { min: 1, max: 86400 },
+      base_reachable_time: { min: 1, max: 86400 },
+      dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+      dhcp_default_route_distance: { min: 1, max: 255 },
+      pd_id: { min: 0, max: 4294967295 },
+      pd_length: { min: 32, max: 64 },
+      pd_interface_address: { min: 0, max: 4294967295 },
+      pd_sla_id: { min: 0, max: 65535 },
     },
     defaults: { mtu: "1460", mka_priority: "255" },
   };
@@ -821,8 +836,8 @@ describe("edit", () => {
     });
     assert.equal(nextPeerName([], withStored), "peer1");
     const f = fullIface();
-    assert.equal(nextPdId([], f), "1");
-    assert.equal(nextPdId([{ id: "1", length: "", interfaces: [] }], f), "2");
+    assert.equal(nextPdId([], f, CAPS15), "1");
+    assert.equal(nextPdId([{ id: "1", length: "", interfaces: [] }], f, CAPS15), "2");
   });
 
   it("never sends a 1.5-only leaf when the device lacks it", () => {
@@ -897,9 +912,9 @@ describe("save checks", () => {
     ["secretIsMask", { ...validStatic(), peers: [peer({ key: MASKED_SECRET })] }],
     ["peerMacRequired", { ...validStatic(), peers: [peer({ mac: "" })] }],
     ["peerMacInvalid", { ...validStatic(), peers: [peer({ mac: "00:11" })] }],
-    ["ipAdjustMssRange", (d) => { d.ip.adjust_mss = "535"; }],
+    ["ipAdjustMssInvalid", (d) => { d.ip.adjust_mss = "535"; }],
     ["arpCacheTimeoutRange", (d) => { d.ip.arp_cache_timeout = "0"; }],
-    ["ipv6AdjustMssRange", (d) => { d.ipv6.adjust_mss = "65536"; }],
+    ["ipv6AdjustMssInvalid", (d) => { d.ipv6.adjust_mss = "65536"; }],
     ["baseReachableTimeRange", (d) => { d.ipv6.base_reachable_time = "86401"; }],
     ["dadTransmitsRange", (d) => { d.ipv6.dup_addr_detect_transmits = "1.5"; }],
     ["eui64Invalid", (d) => { d.ipv6.address_eui64 = ["2001:db8::/48"]; }],
@@ -952,6 +967,7 @@ describe("save checks", () => {
       // An empty name and a typed mask render the shared common messages.
       if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
       else if (key === "secretIsMask") assert.equal(typeof read("common.json")[key], "string");
+      else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);
     }
     assert.equal(seen.size, new Set(cases.map(([key]) => key)).size);
@@ -990,7 +1006,6 @@ describe("save checks", () => {
   it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
     const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
     assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS14)?.key, "addressInvalid");
-    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), null)?.key, "addressInvalid");
     assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS15), null);
     for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
       assert.equal(macsecSaveProblem(null, withAddress(value), CAPS14), null, value);
@@ -1001,6 +1016,28 @@ describe("save checks", () => {
     assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.description = "x"; }, CAPS14), CAPS14), null);
   });
 
+  it("follows the served ranges and keywords", () => {
+    const served: MacsecCapabilities = {
+      ...CAPS15,
+      ranges: { ...CAPS15.ranges, mtu: { min: 1500, max: 1600 }, adjust_mss: { min: 600, max: 700 }, pd_id: { min: 5, max: 6 } },
+      values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
+    };
+    const problemOf = (patch: Partial<MacsecDraft>, c = served) => macsecSaveProblem(null, { ...validCreate(), ...patch }, c);
+    assert.deepEqual(problemOf({ mtu: "1400" }), { key: "mtuRange", values: { min: 1500, max: 1600 } });
+    assert.equal(problemOf({ mtu: "1400" }, CAPS15), null);
+    const mss = (adjust_mss: string) => ({ ip: { ...validCreate().ip, adjust_mss } });
+    assert.deepEqual(problemOf(mss("536")), { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+    assert.equal(problemOf(mss("other")), null);
+    assert.equal(problemOf(mss(CLAMP_MSS_TO_PMTU))?.key, "ipAdjustMssInvalid");
+    assert.equal(nextPdId([], null, served), "5");
+  });
+
+  it("refuses a save while the capabilities are not loaded", () => {
+    assert.deepEqual(macsecSaveProblem(null, validCreate(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(macsecSaveProblem(iface(), macsecDraft(iface(), null), null), { key: "capabilitiesMissing" });
+    assert.equal(nextPdId([], null, null), "");
+  });
+
   it("checks the name only on create", () => {
     const loaded = iface();
     assert.equal(macsecSaveProblem(loaded, macsecDraft(loaded, CAPS15), CAPS15, ["macsec0"]), null);
@@ -1008,8 +1045,8 @@ describe("save checks", () => {
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
     const families = [
-      ["ipAdjustMssRange", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
-      ["ipv6AdjustMssRange", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
+      ["ipAdjustMssInvalid", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssInvalid", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
     ] as const;
     for (const [key, set] of families) {
       for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
@@ -1017,7 +1054,7 @@ describe("save checks", () => {
         set(d, bad);
         assert.deepEqual(
           macsecSaveProblem(null, d, CAPS15),
-          { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key, values: { min: 536, max: 65534 }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${key} ${bad}`,
         );
       }
@@ -1163,7 +1200,12 @@ describe("screen", () => {
   const modal = readFileSync(new URL("../../components/interfaces/MacsecModal.tsx", import.meta.url), "utf8");
 
   it("renders both adjust-mss fields with the shared control", () => {
-    assert.equal(modal.split("<AdjustMssField").length, 3);
+    const fields = modal.match(/<AdjustMssField[\s\S]*?\/>/g) ?? [];
+    assert.equal(fields.length, 2);
+    for (const field of fields) {
+      assert.match(field, /range=\{ranges\?\.adjust_mss\}/);
+      assert.match(field, /keywords=\{capabilities\?\.values\.adjust_mss_keywords\}/);
+    }
     assert.equal(/getMssMode|MssCustom|mssLabels|"clamp-mss-to-pmtu"/.test(modal), false);
   });
 
@@ -1180,8 +1222,8 @@ describe("screen", () => {
     assert.equal(modal.includes('type="number"'), false);
     assert.equal(modal.includes('inputMode="numeric"'), true);
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
-    assert.equal(modal.includes('defaultText("mtu", MTU_RANGE)'), true);
-    assert.equal(modal.includes('defaultText("mka_priority", MKA_PRIORITY_RANGE)'), true);
+    assert.equal(modal.includes('defaultText("mtu")'), true);
+    assert.equal(modal.includes('defaultText("mka_priority")'), true);
     assert.equal(modal.includes('names={macsecValues(capabilities, "ipv6_accept_dad")}'), true);
     assert.equal(modal.includes("labels={acceptDadLabels}"), true);
   });

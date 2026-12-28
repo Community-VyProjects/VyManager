@@ -7,7 +7,18 @@ from abc import abstractmethod
 from typing import Any, Dict, FrozenSet, List, Sequence, Tuple
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_dhcp_server_config
-from .dhcp_server_catalog import catalog_payload, delete_path, set_path
+from .dhcp_server_catalog import LEAF_RANGES, catalog_payload, delete_path, set_path
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Seconds.
+    "lease": {"min": 0, "max": 4294967295},
+    "subnet_id": {"min": 1, "max": 4294967294},
+    "client_prefix_length": LEAF_RANGES["client-prefix-length"],
+    "ddns_ttl_percent": LEAF_RANGES["ttl-percent"],
+    "ddns_dns_server_id": {"min": 1, "max": 999999},
+    "ddns_dns_server_port": {"min": 1, "max": 65535},
+}
 
 # Container-level behavior leaves of the Kea dynamic-dns-update node.
 DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
@@ -77,6 +88,9 @@ class DHCPServerMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"{node} is not supported on this device")
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_dhcp_server_config(self, full_config)

@@ -12,14 +12,11 @@ type Op = IgmpProxyBatchOperation;
 // The threshold the modals check.
 // ============================================================================
 
-/** The lab `threshold` range (`numeric --range 1-255`). */
-export const IGMP_THRESHOLD: NumberRange = { min: 1, max: 255 };
-
-/** A TTL threshold the lab accepts, or null when the text is not one. */
-export function igmpThreshold(text: string): number | null {
+/** A TTL threshold in the served range, or null when the text is not one. */
+export function igmpThreshold(text: string, range: NumberRange): number | null {
   const value = text.trim();
   // Blank is not a threshold; inRange alone would pass it.
-  return value && inRange(value, IGMP_THRESHOLD) ? Number(value) : null;
+  return value && inRange(value, range) ? Number(value) : null;
 }
 
 // ============================================================================

@@ -305,6 +305,8 @@ class VrfBatchBuilder(BatchBuilder):
                 "description_max_length": DESCRIPTION_MAX_LENGTH,
             },
             "ranges": vrf_mapper.ranges(),
+            # `vrf name <vrf> protocols static` is the global route tree.
+            "static": {"ranges": static_mapper.ranges()},
             # VRF OSPF, OSPFv3, IS-IS, BGP, RPKI and failover ops run the global
             # builders, so the VRF tabs read those builders' capabilities as
             # they hold below a VRF.

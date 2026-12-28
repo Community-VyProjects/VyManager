@@ -127,18 +127,41 @@ export interface HAConfig {
   virtual_servers: VirtualServer[];
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type HARangeKey =
+  | "vrid"
+  | "priority"
+  | "advertise_interval"
+  | "preempt_delay"
+  | "startup_delay"
+  | "garp_interval"
+  | "garp_master_delay"
+  | "garp_master_refresh"
+  | "garp_master_refresh_repeat"
+  | "garp_master_repeat"
+  | "health_check_failure_count"
+  | "health_check_interval"
+  | "health_check_timeout"
+  | "port"
+  | "delay_loop"
+  | "fwmark"
+  | "connection_timeout"
+  | "persistence_timeout";
+
+export type HARanges = Record<HARangeKey, NumberRange>;
+
 export interface HACapabilities {
   forward_methods: string[];
   algorithms: string[];
   protocols: string[];
   auth_types: string[];
   vrrp_versions: string[];
-  persistence_timeout: NumberRange;
   features: {
     vrrp_snmp_trap: { supported: boolean; description: string };
     health_check_timeout: { supported: boolean; description: string };
     sync_group_health_check_timeout: { supported: boolean; description: string };
   };
+  ranges: HARanges;
 }
 
 export interface BatchOperation {

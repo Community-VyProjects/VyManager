@@ -23,7 +23,6 @@ import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
 import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
@@ -32,17 +31,6 @@ import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textLi
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
-export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
-export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
-export const KEY_RANGE: NumberRange = { min: 0, max: 4294967295 };
-export const ENCAPLIMIT_RANGE: NumberRange = { min: 0, max: 255 };
-export const HOPLIMIT_RANGE: NumberRange = { min: 0, max: 255 };
-export const ERSPAN_INDEX_RANGE: NumberRange = { min: 0, max: 63 };
-/** `val_help` says 0-1048575, but 64 and above fail at apply on both labs (`erspan_hwid`). */
-export const ERSPAN_HW_ID_RANGE: NumberRange = { min: 0, max: 63 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -536,6 +524,7 @@ function collision(n: TunnelForm, others: TunnelInterface[]): string | null {
 // ============================================================================
 
 export type TunnelProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -568,9 +557,9 @@ export type TunnelProblemKey =
   | "erspanVersion2NeedsDirection"
   | "sixrdPrefixInvalid"
   | "sixrdRelayPrefixInvalid"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "mirrorSelf"
@@ -579,6 +568,8 @@ export type TunnelProblemKey =
 export interface TunnelProblem {
   key: TunnelProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: TunnelProblemKey, values?: Record<string, string | number>): TunnelProblem {
@@ -631,6 +622,9 @@ export function tunnelProblem(
   caps: Caps,
   ctx: TunnelSaveContext = {},
 ): TunnelProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const stored = original ? normalize(tunnelForm(original)) : null;
   const n = effectiveForm(stored, form);
   const touched = (...fields: (keyof TunnelForm)[]) => !stored || fields.some((f) => !same(f, stored[f], n[f]));
@@ -667,7 +661,7 @@ export function tunnelProblem(
     return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   }
   if (touched("mtu")) {
-    const mtu = rangeProblem(n.mtu, MTU_RANGE, "mtuRange");
+    const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
     if (mtu) return mtu;
   }
 
@@ -697,15 +691,15 @@ export function tunnelProblem(
 
   // Parameters: values
   const values = first(
-    touched("parameters_ip_tos") ? rangeProblem(n.parameters_ip_tos, TOS_RANGE, "tosRange") : null,
-    touched("parameters_ip_ttl") ? rangeProblem(n.parameters_ip_ttl, TTL_RANGE, "ttlRange") : null,
-    touched("parameters_ip_key") ? rangeProblem(n.parameters_ip_key, KEY_RANGE, "keyRange") : null,
+    touched("parameters_ip_tos") ? rangeProblem(n.parameters_ip_tos, ranges.parameters_ip_tos, "tosRange") : null,
+    touched("parameters_ip_ttl") ? rangeProblem(n.parameters_ip_ttl, ranges.parameters_ip_ttl, "ttlRange") : null,
+    touched("parameters_ip_key") ? rangeProblem(n.parameters_ip_key, ranges.parameters_ip_key, "keyRange") : null,
     touched("parameters_ipv6_encaplimit") &&
       n.parameters_ipv6_encaplimit !== ENCAPLIMIT_NONE &&
-      !inRange(n.parameters_ipv6_encaplimit, ENCAPLIMIT_RANGE)
-      ? problem("encaplimitInvalid", { min: ENCAPLIMIT_RANGE.min, max: ENCAPLIMIT_RANGE.max, keyword: ENCAPLIMIT_NONE })
+      !inRange(n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit)
+      ? problem("encaplimitInvalid", { min: ranges.parameters_ipv6_encaplimit.min, max: ranges.parameters_ipv6_encaplimit.max, keyword: ENCAPLIMIT_NONE })
       : null,
-    touched("parameters_ipv6_hoplimit") ? rangeProblem(n.parameters_ipv6_hoplimit, HOPLIMIT_RANGE, "hoplimitRange") : null,
+    touched("parameters_ipv6_hoplimit") ? rangeProblem(n.parameters_ipv6_hoplimit, ranges.parameters_ipv6_hoplimit, "hoplimitRange") : null,
     touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel)
       ? problem("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT })
       : null,
@@ -713,10 +707,10 @@ export function tunnelProblem(
       ? problem("tclassInvalid", TCLASS_BOUNDS)
       : null,
     touched("parameters_erspan_index")
-      ? rangeProblem(n.parameters_erspan_index, ERSPAN_INDEX_RANGE, "erspanIndexRange")
+      ? rangeProblem(n.parameters_erspan_index, ranges.parameters_erspan_index, "erspanIndexRange")
       : null,
     touched("parameters_erspan_hw_id")
-      ? rangeProblem(n.parameters_erspan_hw_id, ERSPAN_HW_ID_RANGE, "erspanHwIdRange")
+      ? rangeProblem(n.parameters_erspan_hw_id, ranges.parameters_erspan_hw_id, "erspanHwIdRange")
       : null,
     touched("sixrd_prefix") && n.sixrd_prefix && !isIPv6Prefix(n.sixrd_prefix) ? problem("sixrdPrefixInvalid") : null,
     touched("sixrd_relay_prefix") && n.sixrd_relay_prefix && !isIPv4Prefix(n.sixrd_relay_prefix)
@@ -770,16 +764,16 @@ export function tunnelProblem(
 
   // IP / IPv6
   const ip = first(
-    touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange") : null,
+    touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ip_arp_cache_timeout")
-      ? rangeProblem(n.ip_arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange")
+      ? rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange")
       : null,
-    touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange") : null,
+    touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ipv6_base_reachable_time")
-      ? rangeProblem(n.ipv6_base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange")
+      ? rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange")
       : null,
     touched("ipv6_dup_addr_detect_transmits")
-      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange")
+      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange")
       : null,
   );
   if (ip) return ip;

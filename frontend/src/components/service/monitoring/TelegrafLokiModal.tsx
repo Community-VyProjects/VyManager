@@ -24,7 +24,6 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafLokiModalProps {
@@ -69,7 +68,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
       setError(tc(mask, { field: tc("password") }));
       return;
     }
-    const bad = rangeIssue("rangeError", port, PORT_RANGE);
+    const bad = rangeIssue("rangeError", port, caps.ranges.telegraf_loki_port);
     if (bad) {
       setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
@@ -116,7 +115,7 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             label={tc("port")}
             value={port}
             onChange={setPort}
-            range={PORT_RANGE}
+            range={caps.ranges.telegraf_loki_port}
             placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
           />
           <div className="space-y-2">

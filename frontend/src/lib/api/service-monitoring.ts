@@ -196,6 +196,26 @@ export interface ServiceMonitoringConfig {
   network_event?: NetworkEventConfig | null;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type ServiceMonitoringRangeKey =
+  | "telegraf_influxdb_port"
+  | "telegraf_loki_port"
+  | "telegraf_prometheus_client_port"
+  | "zabbix_port"
+  | "zabbix_server_active_port"
+  | "zabbix_timeout"
+  | "zabbix_buffer_flush_interval"
+  | "zabbix_buffer_size"
+  | "zabbix_log_size"
+  | "node_exporter_port"
+  | "frr_exporter_port"
+  | "frr_exporter_ospf_instance"
+  | "blackbox_exporter_port"
+  | "blackbox_module_timeout"
+  | "network_event_queue_size";
+
+export type ServiceMonitoringRanges = Record<ServiceMonitoringRangeKey, NumberRange>;
+
 export interface ServiceMonitoringCapabilities {
   features: {
     telegraf: {
@@ -219,11 +239,7 @@ export interface ServiceMonitoringCapabilities {
       auth_modes: string[];
       vrf: { supported: boolean };
       log_debug_levels: string[];
-      limits: {
-        buffer_flush_interval: NumberRange & { default: number };
-        buffer_size: NumberRange & { default: number };
-      };
-      timeout: NumberRange & { default: number };
+      defaults: { timeout: number; buffer_flush_interval: number; buffer_size: number };
     };
     prometheus: {
       supported: boolean;
@@ -246,9 +262,9 @@ export interface ServiceMonitoringCapabilities {
       supported: boolean;
       log_level_values: string[];
       event_types: string[];
-      queue_size: NumberRange;
     };
   };
+  ranges: ServiceMonitoringRanges;
 }
 
 export interface BatchOperation {

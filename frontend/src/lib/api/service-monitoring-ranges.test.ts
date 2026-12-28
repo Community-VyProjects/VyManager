@@ -3,43 +3,34 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import {
-  BLACKBOX_TIMEOUT_RANGE,
-  OSPF_INSTANCE_RANGE,
-  ZABBIX_LOG_SIZE_RANGE,
-} from "./service-monitoring-ranges";
 import { withActiveServer } from "./service-monitoring";
 import { rangeIssue } from "../save-issue";
 import { parseWhole } from "../validators/number-range";
-import { PORT_RANGE } from "../validators/port-multi";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 const modal = (name: string) =>
   readFileSync(join(FRONTEND, `src/components/service/monitoring/${name}.tsx`), "utf8");
 
 describe("service monitoring ranges", () => {
-  it("holds the lab val_help bounds", () => {
-    assert.deepEqual(ZABBIX_LOG_SIZE_RANGE, { min: 0, max: 1024 });
-    assert.deepEqual(BLACKBOX_TIMEOUT_RANGE, { min: 1, max: 60 });
-    assert.deepEqual(OSPF_INSTANCE_RANGE, { min: 1, max: 65535 });
-  });
-
   it("checks every numeric field of the monitoring dialogs with the shared helper before saving", () => {
     const cases: [string, string[]][] = [
       ["ZabbixModal", [
-        "port: PORT_RANGE",
-        "timeout: timeoutRange",
-        "bufferFlushInterval: flushRange",
-        "bufferSize: bufferSizeRange",
-        "logSize: ZABBIX_LOG_SIZE_RANGE",
-        "rangeIssue(\"rangeError\", activePortInput, PORT_RANGE)",
+        "port: caps.ranges.zabbix_port",
+        "timeout: caps.ranges.zabbix_timeout",
+        "bufferFlushInterval: caps.ranges.zabbix_buffer_flush_interval",
+        "bufferSize: caps.ranges.zabbix_buffer_size",
+        "logSize: caps.ranges.zabbix_log_size",
+        "rangeIssue(\"rangeError\", activePortInput, caps.ranges.zabbix_server_active_port)",
       ]],
-      ["PrometheusExporterModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)", "inRange(id, OSPF_INSTANCE_RANGE)"]],
-      ["TelegrafPrometheusClientModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
-      ["TelegrafInfluxDBModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
-      ["TelegrafLokiModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
-      ["BlackboxModuleModal", ["rangeIssue(\"rangeError\", timeout, BLACKBOX_TIMEOUT_RANGE)"]],
-      ["NetworkEventModal", ["rangeIssue(\"rangeError\", queueSize, queueSizeRange)", "caps.features.network_event.queue_size"]],
+      ["PrometheusExporterModal", [
+        "caps.ranges[`${type}_exporter_port`]", "rangeIssue(\"rangeError\", port, portRange)",
+        "inRange(id, caps.ranges.frr_exporter_ospf_instance)",
+      ]],
+      ["TelegrafPrometheusClientModal", ["rangeIssue(\"rangeError\", port, caps.ranges.telegraf_prometheus_client_port)"]],
+      ["TelegrafInfluxDBModal", ["rangeIssue(\"rangeError\", port, caps.ranges.telegraf_influxdb_port)"]],
+      ["TelegrafLokiModal", ["rangeIssue(\"rangeError\", port, caps.ranges.telegraf_loki_port)"]],
+      ["BlackboxModuleModal", ["rangeIssue(\"rangeError\", timeout, caps.ranges.blackbox_module_timeout)"]],
+      ["NetworkEventModal", ["rangeIssue(\"rangeError\", queueSize, queueSizeRange)", "caps.ranges.network_event_queue_size"]],
     ];
     for (const [name, needles] of cases) {
       const src = modal(name);
@@ -54,7 +45,7 @@ describe("service monitoring ranges", () => {
   });
 
   it("refuses text that is not a whole number in range, and reads the rest as one number", () => {
-    for (const range of [PORT_RANGE, ZABBIX_LOG_SIZE_RANGE, BLACKBOX_TIMEOUT_RANGE, OSPF_INSTANCE_RANGE]) {
+    for (const range of [{ min: 1, max: 65535 }, { min: 0, max: 1024 }, { min: 1, max: 60 }]) {
       for (const field of ["64e", "1e3", "2.5", "-1", "50abc", String(range.max + 1)]) {
         assert.deepEqual(rangeIssue("rangeError", field, range), { problem: "rangeError", params: range }, field);
       }

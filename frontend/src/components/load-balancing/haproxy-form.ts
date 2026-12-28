@@ -1,8 +1,7 @@
-import { RP_EXPECT_STATUS_RANGE, rpServerPortProblem, type LBBackend, type LBServer, type LBService } from "@/lib/api/load-balancing";
-import { firstRangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
+import { rpServerPortProblem, type LBBackend, type LBRanges, type LBServer, type LBService } from "@/lib/api/load-balancing";
+import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "@/lib/save-issue";
 import { textOrNull } from "@/lib/save-ops";
 import { wholeOrNull, wholeText } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 /** A number the save refuses; `server` is the backend server a port belongs to. */
 interface HaproxyRangeIssue extends FieldRangeIssue<"port" | "check_port" | "expect_status"> {
@@ -120,9 +119,13 @@ export function unnamedServerRow(servers: readonly Partial<BackendServerForm>[])
   return index < 0 ? null : index + 1;
 }
 
-/** The first number of a backend outside its lab range. */
-export function backendRangeProblem(backend: LBBackend): HaproxyRangeIssue | null {
-  return rpServerPortProblem(backend.servers) ?? firstRangeIssue({ expect_status: wholeText(backend.http_check?.expect.status) }, { expect_status: RP_EXPECT_STATUS_RANGE });
+/** The first number of a backend outside its served range. */
+export function backendRangeProblem(
+  backend: LBBackend, ranges: LBRanges | null | undefined,
+): HaproxyRangeIssue | SaveIssue<"capabilitiesMissing"> | null {
+  if (!ranges) return saveIssue("capabilitiesMissing");
+  return rpServerPortProblem(backend.servers, ranges)
+    ?? firstRangeIssue({ expect_status: wholeText(backend.http_check?.expect.status) }, { expect_status: ranges.rp_expect_status });
 }
 
 // ============================================================================
@@ -187,9 +190,12 @@ export function formToService(f: ServiceForm, rules: LBService["rules"]): LBServ
   };
 }
 
-/** The port of a service outside the lab range. A blank one has its own "required" error. */
-export function servicePortProblem(port: string): HaproxyRangeIssue | null {
-  return firstRangeIssue({ port: wholeText(port) }, { port: PORT_RANGE });
+/** The port of a service outside its served range. A blank one has its own "required" error. */
+export function servicePortProblem(
+  port: string, ranges: LBRanges | null | undefined,
+): HaproxyRangeIssue | SaveIssue<"capabilitiesMissing"> | null {
+  if (!ranges) return saveIssue("capabilitiesMissing");
+  return firstRangeIssue({ port: wholeText(port) }, { port: ranges.rp_service_port });
 }
 
 // ============================================================================

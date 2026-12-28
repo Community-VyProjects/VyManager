@@ -1556,7 +1556,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             "limit_rate_units": list(LIMIT_RATE_UNITS),
             "timeout_ranges": TIMEOUT_RANGES,
             "values": {node: list(values) for node, values in mapper.rule_values().items()},
-            "ranges": {node: dict(bounds) for node, bounds in mapper.ranges().items()},
+            "ranges": mapper.ranges(),
             "span_nodes": list(SPAN_NODES),
             "chain_name_pattern": CHAIN_NAME_PATTERN,
             "rule_number": dict(RULE_NUMBER),

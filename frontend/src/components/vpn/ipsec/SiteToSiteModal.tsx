@@ -25,7 +25,6 @@ import { Loader2, Network, Plus, Trash2 } from "lucide-react";
 import { ipsecService, SiteToSitePeer, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
   emptyTunnelRow,
-  IPSEC_RANGES,
   IPSEC_RSA,
   IPSEC_X509,
   nextFreeNumber,
@@ -46,7 +45,7 @@ interface SiteToSiteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   ikeGroups: string[];
   espGroups: string[];
   /** The PPK ids the authentication PPKs define. */
@@ -77,7 +76,7 @@ export function SiteToSiteModal({
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingPeer;
-  const s2s = capabilities?.features.site_to_site;
+  const s2s = capabilities.features.site_to_site;
   // Required leaves load as stored; the optional passphrases load as the mask (unchanged keeps them).
   const [draft, setDraft] = useState<S2SPeerDraft>(() => s2sPeerDraft(existingPeer));
   const [tunnels, setTunnels] = useState<TunnelForm[]>(() =>
@@ -96,7 +95,7 @@ export function SiteToSiteModal({
     setTunnels((rows) => rows.map((row) => (row.number === number ? { ...row, ...patch } : row)));
   const addTunnel = () => {
     const number = nextFreeNumber(tunnels.map((row) => row.number),
-      (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), IPSEC_RANGES.tunnel);
+      (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), capabilities.ranges.tunnel);
     setTunnels((rows) => [...rows, { ...emptyTunnelRow(number), pendingLocal: "", pendingRemote: "" }]);
   };
   const mode = draft.auth_mode.trim();
@@ -119,7 +118,7 @@ export function SiteToSiteModal({
         remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),
       })),
     };
-    const issue = s2sPeerProblem(existingPeer, saved, context);
+    const issue = s2sPeerProblem(existingPeer, saved, capabilities.ranges, context);
     if (issue) {
       const { problem, params } = issue;
       const tunnel = (field: string) => tc("rowError", {
@@ -266,7 +265,7 @@ export function SiteToSiteModal({
                     <NamedListSelect
                       id="s2s-connection-type"
                       value={draft.connection_type}
-                      names={s2s?.connection_types || []}
+                      names={s2s.connection_types}
                       onValueChange={(connection_type) => update({ connection_type })}
                       noneLabel={tc("default")}
                       disabled={loading}
@@ -277,7 +276,7 @@ export function SiteToSiteModal({
                     <NamedListSelect
                       id="s2s-ikev2-reauth"
                       value={draft.ikev2_reauth}
-                      names={s2s?.ikev2_reauth_values || []}
+                      names={s2s.ikev2_reauth_values}
                       onValueChange={(ikev2_reauth) => update({ ikev2_reauth })}
                       noneLabel={tc("default")}
                       disabled={loading}
@@ -303,7 +302,7 @@ export function SiteToSiteModal({
                   label={t("modal.replayWindow")}
                   value={draft.replay_window}
                   onChange={(replay_window) => update({ replay_window })}
-                  range={IPSEC_RANGES.replayWindow}
+                  range={capabilities.ranges.replay_window}
                 />
                 <MultiValueInput
                   id="s2s-virtual-addresses"
@@ -315,28 +314,28 @@ export function SiteToSiteModal({
                   placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0" })}
                   disabled={loading}
                 />
-                {(s2s?.unique || s2s?.childless) && (
+                {(s2s.unique || s2s.childless) && (
                   <div className="grid grid-cols-2 gap-4">
-                    {s2s?.unique && (
+                    {s2s.unique && (
                       <div className="space-y-2">
                         <Label htmlFor="s2s-unique">{t("modal.unique")}</Label>
                         <NamedListSelect
                           id="s2s-unique"
                           value={draft.unique}
-                          names={s2s.unique_values || []}
+                          names={s2s.unique_values}
                           onValueChange={(unique) => update({ unique })}
                           noneLabel={tc("default")}
                           disabled={loading}
                         />
                       </div>
                     )}
-                    {s2s?.childless && (
+                    {s2s.childless && (
                       <div className="space-y-2">
                         <Label htmlFor="s2s-childless">{t("modal.childless")}</Label>
                         <NamedListSelect
                           id="s2s-childless"
                           value={draft.childless}
-                          names={s2s.childless_values || []}
+                          names={s2s.childless_values}
                           onValueChange={(childless) => update({ childless })}
                           noneLabel={tc("default")}
                           disabled={loading}
@@ -353,7 +352,7 @@ export function SiteToSiteModal({
                   <NamedListSelect
                     id="s2s-auth-mode"
                     value={draft.auth_mode}
-                    names={s2s?.auth_modes || []}
+                    names={s2s.auth_modes}
                     onValueChange={(auth_mode) => update({ auth_mode })}
                     disabled={loading}
                   />
@@ -378,7 +377,7 @@ export function SiteToSiteModal({
                     />
                   </div>
                 </div>
-                {s2s?.ppk && (
+                {s2s.ppk && (
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="s2s-ppk-id">{t("modal.ppk")}</Label>
@@ -518,7 +517,7 @@ export function SiteToSiteModal({
                             <NamedListSelect
                               id={`s2s-tunnel-${tun.number}-protocol`}
                               value={tun.protocol}
-                              names={s2s?.tunnel_protocols || []}
+                              names={s2s.tunnel_protocols}
                               onValueChange={(protocol) => updateTunnel(tun.number, { protocol })}
                               noneLabel={t("s2sModal.any")}
                               disabled={loading}
@@ -553,21 +552,21 @@ export function SiteToSiteModal({
                             label={t("modal.localPort")}
                             value={tun.local_port}
                             onChange={(local_port) => updateTunnel(tun.number, { local_port })}
-                            range={IPSEC_RANGES.port}
+                            range={capabilities.ranges.port}
                           />
                           <NumberField
                             id={`s2s-tunnel-${tun.number}-remote-port`}
                             label={t("s2sModal.remotePort")}
                             value={tun.remote_port}
                             onChange={(remote_port) => updateTunnel(tun.number, { remote_port })}
-                            range={IPSEC_RANGES.port}
+                            range={capabilities.ranges.port}
                           />
                           <NumberField
                             id={`s2s-tunnel-${tun.number}-priority`}
                             label={t("s2sModal.priority")}
                             value={tun.priority}
                             onChange={(priority) => updateTunnel(tun.number, { priority })}
-                            range={IPSEC_RANGES.tunnelPriority}
+                            range={capabilities.ranges.tunnel_priority}
                           />
                         </div>
                         <div className="flex items-center gap-2">

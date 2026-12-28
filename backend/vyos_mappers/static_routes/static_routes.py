@@ -28,6 +28,14 @@ IPV4_SEGMENTS = "route segments"
 SOURCE_PROFILE = "next-hop bfd multi-hop source profile"
 MROUTE = "mroute"
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "distance": {"min": 1, "max": 255},
+    # blackhole and reject
+    "tag": {"min": 1, "max": 4294967295},
+    "table": {"min": 1, "max": 200},
+}
+
 
 class StaticRoutesMapper(BaseFeatureMapper):
     """Static route commands both labs share."""
@@ -60,6 +68,9 @@ class StaticRoutesMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if not self.supports_node(node):
             raise ValueError(f"protocols static {node} is not supported on this device")
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_static_config
