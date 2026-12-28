@@ -3,7 +3,7 @@
  *
  * A browser holds six connections to a site over HTTP/1.1, and a read of a router that does not
  * answer keeps one until it times out. The search index sends some 55 reads on a page load and the
- * interfaces page 39: together they took every connection, and the session and permission reads
+ * interfaces page 20: together they took every connection, and the session and permission reads
  * the next page waits for stood behind them for minutes. Three reads, beside the two event streams
  * of the dashboard, leave a connection free.
  */
