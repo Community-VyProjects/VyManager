@@ -143,10 +143,12 @@ describe("HAProxy quick setup dialog", () => {
 
 describe("HAProxy server rows with no name", () => {
   it("are refused by position when they hold data, and skipped when blank", () => {
-    for (const data of [{ address: "192.0.2.1" }, { port: "64e" }, { check_port: "81" }, { check: true }, { backup: true }, { send_proxy: true }]) {
+    for (const data of [{ address: "192.0.2.1" }, { port: "64e" }, { check: true, check_port: "81" }, { check: true }, { backup: true }, { send_proxy: true }]) {
       assert.equal(unnamedServerRow([server(), server({ name: " ", ...data })]), 2, JSON.stringify(data));
     }
     assert.equal(unnamedServerRow([server({ port: "80" }), emptyBackendServer(), server({ name: "", address: " " })]), null);
+    // A port typed before the health check was turned off again is neither shown nor sent.
+    assert.equal(unnamedServerRow([server({ name: "", check: false, check_port: "81" })]), null);
     assert.equal(unnamedServerRow(emptyQuickSetupForm().servers), null);
   });
 
