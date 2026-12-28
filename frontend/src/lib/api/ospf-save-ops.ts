@@ -239,7 +239,7 @@ export type OspfAuthProblem =
   | "plaintextPasswordInvalid"
   | SecretMaskProblem;
 
-/** Why the lab would reject a draft (a key under ``auth``), or null. A mask problem of an md5 key names its `id`. */
+/** Why the lab would reject a draft (a key under ``auth``), or null. A range or mask problem of an md5 key names its `id`. */
 export function ospfAuthProblem(
   original: OspfAuthentication | null | undefined,
   draft: OspfAuthDraft,
@@ -254,7 +254,7 @@ export function ospfAuthProblem(
     for (const row of rows) {
       if (!row.id) return saveIssue("md5KeyIdRequired");
       const range = rangeProblem<OspfRangeKey, "md5KeyIdRange">(caps, "md5_key_id", "md5KeyIdRange", row.id);
-      if (range) return saveIssue(range.key, { min: range.min ?? "", max: range.max ?? "" });
+      if (range) return saveIssue(range.key, { min: range.min ?? "", max: range.max ?? "", id: row.id });
       if (seen.has(row.id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.id);
       if (!row.value) return saveIssue("md5KeyValueRequired");

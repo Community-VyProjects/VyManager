@@ -345,7 +345,7 @@ describe("shared range check", () => {
 
 describe("shared whole-number normalizer", () => {
   // The save-ops (and the BGP ranges module) that read a typed whole number through the shared
-  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The two
+  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The
   // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",

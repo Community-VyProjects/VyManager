@@ -240,7 +240,6 @@
   "auth": {
     "md5KeyRequired": "至少添加一个 MD5 密钥",
     "md5KeyIdRequired": "每个 MD5 密钥都需要密钥 ID",
-    "md5KeyIdRange": "MD5 密钥 ID 必须介于 {min} 到 {max} 之间",
     "md5KeyIdDuplicate": "每个 MD5 密钥 ID 只能使用一次",
     "md5KeyValueRequired": "请输入 MD5 密钥",
     "md5KeyInvalid": "MD5 密钥必须为 1-16 个字符且不含空格",

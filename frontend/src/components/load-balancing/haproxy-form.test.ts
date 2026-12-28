@@ -56,6 +56,14 @@ describe("HAProxy backend dialog", () => {
     assert.deepEqual(posts[1].filter((op) => op.op.includes("http_check")), [{ op: "delete_rp_backend_http_check" }]);
   });
 
+  it("keeps the outer spaces of a stored expected text", async () => {
+    const stored = backend({ http_check_expect_string: "status: OK " });
+    const edited = formToBackend({ ...backendToForm(stored), description: "new" }, stored.rules, true);
+    assert.equal(edited.http_check?.expect.string, "status: OK ");
+    await lbService.updateBackend(stored, edited);
+    assert.deepEqual(posts[0].filter((op) => op.op.includes("http_check")), []);
+  });
+
   it("neither checks nor sends a check port whose field is hidden", async () => {
     for (const [check, supported] of [[false, true], [true, false], [false, false]] as const) {
       const data = backend({ servers: [server({ check, check_port: "64e" })] }, supported);

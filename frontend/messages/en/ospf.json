@@ -240,7 +240,6 @@
   "auth": {
     "md5KeyRequired": "Add at least one MD5 key",
     "md5KeyIdRequired": "Each MD5 key needs a key ID",
-    "md5KeyIdRange": "MD5 key ID must be between {min} and {max}",
     "md5KeyIdDuplicate": "Each MD5 key ID can only be used once",
     "md5KeyValueRequired": "Enter the MD5 key",
     "md5KeyInvalid": "MD5 key must be 1-16 characters with no spaces",

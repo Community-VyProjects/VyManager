@@ -689,7 +689,7 @@ describe("shared range check", () => {
       assert.equal(keyId(bad), "md5KeyIdRange", bad);
     }
     const draft = { ...ospfAuthDraft(null), mode: "md5" as const, keys: [{ id: "64e", value: "secret", loadedId: null }] };
-    assert.deepEqual(authIssue(null, draft), { problem: "md5KeyIdRange", params: { min: 1, max: 255 } });
+    assert.deepEqual(authIssue(null, draft), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
     // Padding is not part of the number: eleven digits that read as 5 are key 5.
     for (const ok of ["0255", "00000000005"]) assert.equal(keyId(ok), null, ok);
   });
@@ -1088,13 +1088,13 @@ describe("numeric fields of the screens", () => {
 
   it("have the bounds in the text of each range error, in both locales", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { interfaceModal, auth } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
+      const { interfaceModal } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
       for (const text of [
         interfaceModal.costRange, interfaceModal.priorityRange, interfaceModal.ldpSyncHolddownRange,
-        interfaceModal.retransmitWindowRange, auth.md5KeyIdRange,
+        interfaceModal.retransmitWindowRange,
       ]) {
         assert.match(text, /\{min\}.*\{max\}/, locale);
-        assert.doesNotMatch(text.replace("MD5", ""), /\d/, locale);
+        assert.doesNotMatch(text, /\d/, locale);
       }
     }
   });

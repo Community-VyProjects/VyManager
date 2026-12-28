@@ -80,7 +80,8 @@ function formHttpCheck(f: BackendForm): LBBackend["http_check"] {
   const method = textOrNull(f.http_check_method);
   const uri = textOrNull(f.http_check_uri);
   const status = wholeOrNull(f.http_check_expect_status);
-  const string = textOrNull(f.http_check_expect_string);
+  // Text the server answers with: its outer spaces are part of the match.
+  const string = f.http_check_expect_string.trim() ? f.http_check_expect_string : null;
   return method || uri || status || string ? { method, uri, expect: { status, string } } : null;
 }
 
