@@ -1603,6 +1603,9 @@ LOWER_CASE_EMAILS = """
       )
 """
 
+# The unique index on the email tells letter cases apart; the sign-in does not.
+EMAIL_OF_ANOTHER_USER = "SELECT 1 FROM users WHERE lower(email) = lower($1) AND id <> $2 LIMIT 1"
+
 
 class BackupRequest(BaseModel):
     """Request body for creating a backup."""
@@ -1888,6 +1891,11 @@ async def restore_backup(
                 columns = [c for c in row.keys() if c in types]
                 if not columns:
                     continue
+                if table == "users" and mode == "merge" and await conn.fetchval(
+                        EMAIL_OF_ANOTHER_USER, _bind_value(row.get("email"), "text"), _bind_value(row.get("id"), "text")):
+                    # Added beside its owner, neither could be lower-cased below and this one could not sign in.
+                    skipped += 1
+                    continue
                 values = [_bind_value(row[c], types[c]) for c in columns]
                 sql = _build_insert(
                     table,
@@ -1902,10 +1910,11 @@ async def restore_backup(
                     # just this row instead of poisoning the outer
                     # transaction (without it, replace mode turned one
                     # duplicate into InFailedSQLTransaction 500s for every
-                    # following row).
+                    # following row). The rows of a skipped user, site or
+                    # instance have nothing to belong to and are skipped too.
                     async with conn.transaction():
                         was_inserted = await conn.fetchval(sql, *values)
-                except asyncpg.UniqueViolationError:
+                except (asyncpg.UniqueViolationError, asyncpg.ForeignKeyViolationError):
                     skipped += 1
                     continue
 
@@ -1934,7 +1943,8 @@ async def restore_backup(
     if skipped_counts:
         warnings.append(
             "Some rows were skipped because a record with the same name/email "
-            "already exists. Use replace mode to overwrite."
+            "already exists, along with the rows that belong to them. "
+            "Use replace mode to overwrite."
         )
 
     return ApiResponse(

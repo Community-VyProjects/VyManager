@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import os
+import re
 from pathlib import Path
 
 import asyncpg
@@ -196,14 +197,51 @@ def test_the_migration_lower_cases_only_the_emails_no_other_user_has(client):
         assert _emails(*users) == ["jane.doe@example.com", *list(users.values())[1:]]
 
 
+def test_a_restore_runs_the_statement_of_the_migration():
+    from routers.session.session import LOWER_CASE_EMAILS
+
+    def statement(sql):
+        return " ".join(re.sub(r"--.*", "", sql).replace('"users"', "users").replace('"email"', "email")
+                        .replace('"id"', "id").rstrip().rstrip(";").split())
+
+    assert statement(LOWER_CASE_EMAILS) == statement(LOWER_CASE_MIGRATION.read_text(encoding="utf-8"))
+
+
+def _merge(client, backup):
+    restored = client.post(
+        "/session/restore", files={"file": ("b.vymgr", backup.content)},
+        data={"passphrase": "pw", "mode": "merge", "confirm": "merge"})
+    assert restored.status_code == 200, restored.text
+    return restored.json()["data"]
+
+
 @requires_db
 def test_a_restore_does_not_bring_emails_with_capitals_back(client):
     _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_none'")
     backup = client.post("/session/backup", json={"passphrase": "pw"})
     _sql("UPDATE users SET email = 'jane.doe@example.com' WHERE id = 'uc_none'")
 
-    restored = client.post(
-        "/session/restore", files={"file": ("b.vymgr", backup.content)},
-        data={"passphrase": "pw", "mode": "merge", "confirm": "merge"})
-    assert restored.status_code == 200, restored.text
+    assert _merge(client, backup)["skipped"] == {}
     assert _emails("uc_none") == ["jane.doe@example.com"]
+
+
+@requires_db
+def test_a_restore_does_not_add_a_user_under_the_email_of_another_in_other_capitals(client):
+    # uc_instance holds a grant: the rows of a user who is not added are left out with them.
+    _sql("UPDATE users SET email = 'Jane.Doe@Example.com' WHERE id = 'uc_instance'")
+    backup = client.post("/session/backup", json={"passphrase": "pw"})
+    _sql("DELETE FROM users WHERE id = 'uc_instance'")
+    _sql('INSERT INTO users (id,email,name,role,"emailVerified","createdAt","updatedAt")'
+         " VALUES ('uc_later','jane.doe@example.com','uc_later','VIEWER',true,NOW(),NOW())")
+
+    restored = _merge(client, backup)
+    assert restored["skipped"] == {"users": 1, "user_instance_roles": 1}
+    assert any("skipped" in warning for warning in restored["warnings"])
+    found = []
+    _run(lambda conn: _collect(conn, found))
+    assert found == [("uc_later", "jane.doe@example.com")]
+
+
+async def _collect(conn, found):
+    rows = await conn.fetch("SELECT id, email FROM users WHERE lower(email) = 'jane.doe@example.com'")
+    found.extend((row["id"], row["email"]) for row in rows)
