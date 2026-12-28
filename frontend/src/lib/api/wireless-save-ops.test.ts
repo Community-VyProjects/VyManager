@@ -1401,7 +1401,7 @@ describe("the wireless screen's sources", () => {
     assert.notEqual(keyStart, -1);
     const keyInput = securityTab.slice(keyStart, securityTab.indexOf("/>", keyStart));
     assert.match(securityTab.slice(0, keyStart), /<SecretInput\s+$/);
-    assert.ok(keyInput.includes("placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}"));
+    assert.ok(keyInput.includes("placeholder={row.loadedServer === server && storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}"));
     // The mask takes three of the allowed characters, so the save check reports the length, not the input.
     for (const source of screen) assert.ok(!/maxLength|showPassphrase|showKey|EyeOff|type=\{/.test(source));
   });

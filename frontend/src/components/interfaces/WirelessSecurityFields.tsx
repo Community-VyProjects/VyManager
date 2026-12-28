@@ -212,7 +212,7 @@ export function WirelessSecurityFields({
                         id={`wireless-radius-${index}-key`}
                         value={row.key}
                         onChange={(e) => setServer(index, { key: e.target.value })}
-                        placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}
+                        placeholder={row.loadedServer === server && storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}
                         disabled={disabled}
                       />
                     </div>
