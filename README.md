@@ -487,7 +487,7 @@ npm install
 npm run dev
 
 # Type check
-npm run type-check
+npx tsc --noEmit
 
 # Lint
 npm run lint

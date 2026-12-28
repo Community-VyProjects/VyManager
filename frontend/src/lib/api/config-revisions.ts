@@ -75,8 +75,8 @@ export class ConfigRevisions {
   /**
    * The config a save to this endpoint was built from, if this page loaded
    * any for it: its own directory's, or else its parent directory's (the
-   * WireGuard screen reads `/vyos/vpn/wireguard/config` and saves to
-   * `/vyos/vpn/wireguard/peer/batch`). Never a sibling's and never the
+   * IPsec screen reads `/vyos/vpn/ipsec/config` and posts to
+   * `/vyos/vpn/ipsec/reset/peer`). Never a sibling's and never the
    * feature group's (`/vyos/vpn`, `/vyos/firewall`): those are other screens.
    */
   baseFor(endpoint: string): string | undefined {

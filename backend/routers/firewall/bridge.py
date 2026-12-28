@@ -266,8 +266,8 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
         version = service.get_version()
         batch = BridgeFirewallBatchBuilder(version=version)
 
-        # ValueError is a missing node. It does not wrap execute_batch: an
-        # empty batch stays a 500.
+        # ValueError is a value or node the device does not support. It does
+        # not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 call_item_batch_op(

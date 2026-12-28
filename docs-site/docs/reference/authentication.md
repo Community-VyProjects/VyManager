@@ -19,7 +19,7 @@ Create a token in Site Manager under API Tokens (see [Settings and administratio
 ```bash
 curl -H "Authorization: Bearer vym_..." \
      -H "X-VyOS-Instance-Id: <instance-id>" \
-     https://vymanager.example.com:8000/vyos/interfaces/ethernet/config
+     https://vymanager.example.com:8000/vyos/ethernet/config
 ```
 
 Rules:
