@@ -24,6 +24,7 @@ import {
   BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
 } from "./config-revisions";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
+import { notifyLoginQuestioned, questionsLogin } from "../login-signal";
 
 const ERROR_FIELDS = ["detail", "message", "error"] as const;
 const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
@@ -173,6 +174,10 @@ export class ApiClient {
         },
       });
 
+      if (questionsLogin(response)) {
+        // SessionWatch asks about the login now. The request still fails below, as it did.
+        notifyLoginQuestioned();
+      }
       if (response.ok && method === "GET") {
         this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun, byPage);
       }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -29,6 +29,7 @@ import {
   type BackupPreview,
   type RestoreSummary,
 } from "@/lib/api/session";
+import { holdPage } from "@/lib/login-signal";
 import { answeredMessage } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
 
@@ -87,13 +88,26 @@ export function BackupRestoreModal({
 
   const busy = backupLoading || restoreLoading || previewLoading;
 
+  // A restore that replaces everything ends this login too, and its result is shown once:
+  // the page is held from the restore until the dialog closes (SessionWatch).
+  const hold = useRef<(() => void) | null>(null);
+  const endHold = () => {
+    hold.current?.();
+    hold.current = null;
+  };
+  useEffect(() => () => hold.current?.(), []);
+
   // Esc and an outside click wait for a request in flight, so its answer is not lost.
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
+    if (!next) endHold();
     onOpenChange(next);
   };
 
-  const close = () => onOpenChange(false);
+  const close = () => {
+    endHold();
+    onOpenChange(false);
+  };
 
   // -- Backup --
   const handleBackup = async () => {
@@ -147,11 +161,13 @@ export function BackupRestoreModal({
     if (!file || !restorePass) return;
     setRestoreLoading(true);
     setRestoreError(null);
+    hold.current ??= holdPage();
     try {
       const result = await sessionService.restore(file, restorePass, mode);
       setSummary(result);
       onRestored?.();
     } catch (err) {
+      endHold();
       setRestoreError(answeredMessage(err, t("restore.failed")));
     } finally {
       setRestoreLoading(false);
