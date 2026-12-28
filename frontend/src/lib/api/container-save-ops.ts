@@ -45,6 +45,7 @@ import {
   text,
   textList,
 } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on both labs)
@@ -106,13 +107,6 @@ function entries<T>(
     const was = before.get(key);
     ops.push(...(was === undefined ? spec.create(key, entry) : spec.update(key, was, entry)));
   }
-}
-
-function isAscii(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    if (value.charCodeAt(i) > 0x7f) return false;
-  }
-  return true;
 }
 
 // ---- IP addresses -----------------------------------------------------------
@@ -742,7 +736,7 @@ export function containerProblem(
   const c = normalizeContainer(draft);
 
   if (!c.image) return problem("imageRequired");
-  if (c.image.length > IMAGE_MAX || !isAscii(c.image)) return problem("imageInvalid", { max: IMAGE_MAX });
+  if (!isAsciiText(c.image, IMAGE_MAX)) return problem("imageInvalid", { max: IMAGE_MAX });
   if (c.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   if (c.command && !COMMAND_RE.test(c.command)) return problem("commandInvalid");
   if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return problem("entrypointInvalid");
@@ -840,7 +834,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
   for (const [name, value] of c.labels) {
     if (!LABEL_NAME_RE.test(name)) return problem("labelNameInvalid", { name });
     if (!value) return problem("labelValueRequired", { name });
-    if (value.length > LABEL_VALUE_MAX || !isAscii(value)) {
+    if (!isAsciiText(value, LABEL_VALUE_MAX)) {
       return problem("labelValueInvalid", { name, max: LABEL_VALUE_MAX });
     }
   }
@@ -1182,11 +1176,11 @@ export function registryProblem(
     const mask = secretMaskProblem(original?.authentication?.password, password);
     if (mask) return problem(mask);
     if (!username || !password) return problem("authBoth");
-    if (username.length > REGISTRY_USERNAME_MAX || !isAscii(username)) {
+    if (!isAsciiText(username, REGISTRY_USERNAME_MAX)) {
       return problem("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
     }
     const max = context.values.registry_password_max_length;
-    if (!isSecretMask(password) && (password.length > max || !isAscii(password))) {
+    if (!isSecretMask(password) && !isAsciiText(password, max)) {
       return problem("passwordInvalid", { max });
     }
   }

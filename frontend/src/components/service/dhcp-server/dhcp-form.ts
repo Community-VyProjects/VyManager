@@ -20,6 +20,7 @@ import type { VyOSResponse } from "@/lib/types/api";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isPlainName } from "@/lib/validators/tag-name";
+import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
 
 const DOTTED_QUAD = /^(\d{1,3}\.){3}\d{1,3}$/;
 
@@ -68,26 +69,7 @@ export function rangeDraftFrom(subnet: string, range: DHCPRange): RangeDraft {
 
 export function nextRangeId(network: DHCPSharedNetwork, subnetCidr: string): string {
   const subnet = network.subnets.find((entry) => entry.subnet === subnetCidr);
-  if (!subnet || subnet.ranges.length === 0) {
-    return "0";
-  }
-
-  const existingIds = subnet.ranges
-    .map((range) => parseInt(range.range_id, 10))
-    .filter((id) => !isNaN(id));
-
-  if (existingIds.length === 0) {
-    return "0";
-  }
-
-  existingIds.sort((a, b) => a - b);
-  for (let i = 0; i <= existingIds.length; i++) {
-    if (!existingIds.includes(i)) {
-      return i.toString();
-    }
-  }
-
-  return (Math.max(...existingIds) + 1).toString();
+  return firstFreeId((subnet?.ranges ?? []).map((range) => range.range_id), 0, ANY_WHOLE);
 }
 
 export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {

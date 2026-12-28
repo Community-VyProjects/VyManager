@@ -1,7 +1,7 @@
-import { firstRangeProblem, inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
-import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { firstRangeIssue } from "../save-issue";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { isFqdn, isIPAddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { utf8Length } from "../validators/utf8-length";
 import { PORT_RANGE } from "../validators/port-multi";
 import type {
@@ -314,11 +314,6 @@ function isLocalSite(value: string): boolean {
   return isIPv4Address(value) || isFqdn(value);
 }
 
-/** `source-group address`: an IPv4 address, prefix (no host bits) or range. */
-function isSourceAddress(value: string): boolean {
-  return isIPv4Address(value) || isIPv4Prefix(value) || isIPv4Range(value);
-}
-
 /** The first listed value the lab validator refuses, as a keyed problem naming it. */
 function listValueProblem<F extends string, K extends ProblemKey>(
   key: K,
@@ -338,8 +333,8 @@ function rangeProblem<F extends string>(
   values: Record<F, string>,
   ranges: Record<F, NumberRange>,
 ): WebProxyProblem<F, "range"> | null {
-  const out = firstRangeProblem(values, ranges);
-  return out && problem("range", out.field, { ...out.range });
+  const out = firstRangeIssue(values, ranges);
+  return out && problem("range", out.field, out.params);
 }
 
 /** The first listed port outside its range or one of the ports the validator refuses as a default. */
@@ -727,7 +722,7 @@ export function sourceGroupProblem(
   if (!isEdit && !SOURCE_GROUP_NAME.test(name)) return problem("namePattern", "name", { value: name });
   return (
     descriptionProblem(group.description) ??
-    listValueProblem("listIpv4Source", "address" as SourceGroupField, group.address, isSourceAddress)
+    listValueProblem("listIpv4Source", "address" as SourceGroupField, group.address, isIPv4AddressPrefixOrRange)
   );
 }
 

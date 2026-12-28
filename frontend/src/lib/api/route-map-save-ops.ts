@@ -9,6 +9,7 @@ import type {
 } from "./route-map";
 import { withPendingValue } from "../multi-value-pending";
 import { quoteIn } from "../validators/config-value";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -580,29 +581,12 @@ export type RouteMapRuleProblemKey =
   | "tableRange"
   | "setTagRange";
 
-export interface RouteMapRuleProblem {
-  key: RouteMapRuleProblemKey;
-  /** The rule the problem is in; absent where the number itself or the description is the problem. */
-  rule?: string;
-  min?: number;
-  max?: number;
-  /** The refused text. */
-  value?: string;
-  /** The form field a refused name was loaded into or picked in (valueQuote). */
+/** A rule issue; `field` is the form field a refused name was loaded into or picked in (valueQuote). */
+export interface RouteMapRuleIssue extends SaveIssue<RouteMapRuleProblemKey> {
   field?: PickedNameKey;
-  /** Further message arguments (the three route-distinguisher forms and their bounds). */
-  args?: Record<string, number | string>;
 }
 
 type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
-
-interface RouteMapProblem {
-  key: RouteMapProblemKey;
-  max?: number;
-  name?: string;
-  /** The quote character a description holds (descriptionQuote). */
-  character?: string;
-}
 
 /** A part of a composite value (`ASN:NN`, an AS list): ASCII digits without a leading zero, at most 10. */
 const WHOLE = /^(0|[1-9][0-9]{0,9})$/;
@@ -729,24 +713,20 @@ export function routeMapRuleProblem(
   updated: RouteMapRuleForm,
   caps: Caps,
   existingRuleNumbers: number[],
-): RouteMapRuleProblem | null {
+): RouteMapRuleIssue | null {
   const f = normalizeRuleForm(updated);
   const rule = original ? String(original.rule_number) : f.rule_number;
-  const problem = (key: RouteMapRuleProblemKey, extra: Partial<RouteMapRuleProblem> = {}): RouteMapRuleProblem => ({
-    key,
-    rule,
-    ...extra,
-  });
-  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value: string) =>
-    problem(key, { ...caps.ranges[rangeKey], value });
+  const problem = (key: RouteMapRuleProblemKey, params: SaveIssue<string>["params"] = {}): RouteMapRuleIssue =>
+    saveIssue(key, { rule, ...params });
   const checkRange = (key: SingleKey, rangeKey: RouteMapRangeKey, problemKey: RouteMapRuleProblemKey) =>
-    !inRange(f[key], caps.ranges[rangeKey]) ? rangeProblem(problemKey, rangeKey, f[key]) : null;
+    rangeIssue(problemKey, f[key], caps.ranges[rangeKey], { rule, value: f[key] });
   const checkValue = (key: SingleKey, ok: (v: string) => boolean, problemKey: RouteMapRuleProblemKey) =>
     f[key] && !ok(f[key]) ? problem(problemKey) : null;
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     if (existingRuleNumbers.includes(Number(f.rule_number))) return problem("ruleNumberTaken");
   }
   // Lab verify: every rule needs an action.
@@ -756,10 +736,10 @@ export function routeMapRuleProblem(
     return problem("actionInvalid", { value: f.action });
   }
   const described = descriptionIssue(f.description, caps.description_max_length);
-  if (described) return { key: described.problem, args: described.params };
+  if (described) return described;
   for (const field of PICKED_NAME_KEYS) {
     const quote = quoteIn(f[field]);
-    if (quote) return problem("valueQuote", { field, value: f[field], args: { character: quote } });
+    if (quote) return { ...problem("valueQuote", { value: f[field], character: quote }), field };
   }
 
   // Lab: continue and on-match goto must point past the rule itself.
@@ -779,7 +759,7 @@ export function routeMapRuleProblem(
     checkValue("match_peer", isIPAddress, "matchPeerInvalid"),
     evpn ? checkRange("match_evpn_vni", "evpn_vni", "evpnVniRange") : null,
     evpn && f.match_evpn_rd && !routeDistinguisherValid(f.match_evpn_rd, caps)
-      ? problem("evpnRdInvalid", { args: routeDistinguisherArgs(caps) })
+      ? problem("evpnRdInvalid", routeDistinguisherArgs(caps))
       : null,
     checkRange("match_ip_address_prefix_len", "ip_prefix_len", "ipAddressPrefixLenRange"),
     checkRange("match_ipv6_address_prefix_len", "ipv6_prefix_len", "ipv6AddressPrefixLenRange"),
@@ -815,7 +795,7 @@ export function routeMapRuleProblem(
       const bad = extcommunityProblem(value, caps);
       if (bad?.kind === "format") return problem(formatKey, { value });
       if (bad?.kind === "range") {
-        return problem(rangeKey, { value: bad.part, min: bad.min, max: bad.max, args: { entry: value } });
+        return problem(rangeKey, { value: bad.part, min: bad.min, max: bad.max, entry: value });
       }
     }
     return null;
@@ -870,7 +850,7 @@ export function routeMapRuleProblem(
     checkValue("set_evpn_gateway_ipv4", isIPv4Address, "evpnGatewayIpv4Invalid"),
     checkValue("set_evpn_gateway_ipv6", isIPv6Address, "evpnGatewayIpv6Invalid"),
     checkRange("set_distance", "distance", "distanceRange"),
-    f.set_metric && !metricValid(f.set_metric, caps) ? rangeProblem("metricInvalid", "metric", f.set_metric) : null,
+    f.set_metric && !metricValid(f.set_metric, caps) ? problem("metricInvalid", { ...caps.ranges.metric, value: f.set_metric }) : null,
     checkValue("set_src", isIPAddress, "srcInvalid"),
     checkRange("set_table", "table", "tableRange"),
     checkRange("set_tag", "tag", "setTagRange"),
@@ -883,14 +863,13 @@ export function routeMapRuleProblem(
  * A route-map create or edit the lab would reject, or null. `existingNames`
  * is null on edit, where the name is locked.
  */
-export function routeMapProblem(form: RouteMapForm, existingNames: string[] | null, caps: Caps): RouteMapProblem | null {
+export function routeMapProblem(form: RouteMapForm, existingNames: string[] | null, caps: Caps): SaveIssue<RouteMapProblemKey> | null {
   const f = normalizeMapForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!isTagName(f.name)) return { key: "nameInvalid", name: f.name };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isTagName(f.name)) return saveIssue("nameInvalid", { name: f.name });
     // VyOS tag names are case-sensitive: the taken check is exact.
-    if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { name: f.name });
   }
-  const described = descriptionIssue(f.description, caps.description_max_length);
-  return described ? { key: described.problem, ...described.params } : null;
+  return descriptionIssue(f.description, caps.description_max_length);
 }

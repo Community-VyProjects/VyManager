@@ -30,7 +30,6 @@ import {
   type SubLeafCapabilities,
   type SubLeafGroup,
 } from "./ethernet-save-ops";
-import { isAscii } from "./authentication-save-ops";
 import { utf8Length } from "../validators/utf8-length";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -44,6 +43,7 @@ import type {
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
 import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, secretText, textList, texts } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;
@@ -761,7 +761,7 @@ function radiusProblem(
     if (!row.key && !keepsKey) return own("radiusKeyRequired", "security", at);
     const mask = secretMaskProblem(null, row.key);
     if (mask) return own(mask, "security", at);
-    if (!isAscii(row.key)) return own("radiusKeyNotAscii", "security", at);
+    if (!isAsciiText(row.key)) return own("radiusKeyNotAscii", "security", at);
     if (row.key.length > caps.limits.radius_key) {
       return own("radiusKeyTooLong", "security", { ...at, max: caps.limits.radius_key });
     }
@@ -848,7 +848,7 @@ export function wirelessProblem(
     // Before the length check: the mask is not what the user means to set.
     const mask = secretMaskProblem(stored?.wpa.passphrase, w.passphrase);
     if (mask) return own(mask, "security");
-    if (!isAscii(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
+    if (!isAsciiText(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
     const usernameMax = caps.limits.wpa_username;
     if (usernameMax !== undefined && characters(w.username) > usernameMax) {
       return { source: "authentication", area: "security", key: "usernameTooLong", values: { max: usernameMax } };

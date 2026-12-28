@@ -8,7 +8,7 @@ import {
   emptyRuleForm,
   type PickedNameKey,
   type RouteMapRuleForm,
-  type RouteMapRuleProblem,
+  type RouteMapRuleIssue,
   type RouteMapRuleProblemKey,
 } from "@/lib/api/route-map-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
@@ -115,7 +115,7 @@ export const PICKED_NAME_LABEL = {
 } as const satisfies Record<PickedNameKey, string>;
 
 /** The tab holding the field a save check names, so the submit can switch to it. */
-export function problemTab({ key, field }: Pick<RouteMapRuleProblem, "key" | "field">): RouteMapRuleTab {
+export function problemTab({ problem: key, field }: Pick<RouteMapRuleIssue, "problem" | "field">): RouteMapRuleTab {
   if (field) return field === "call" ? "advanced" : field.startsWith("set_") ? "set" : "match";
   if (BASIC.includes(key)) return "basic";
   if (ADVANCED.includes(key)) return "advanced";
@@ -123,14 +123,10 @@ export function problemTab({ key, field }: Pick<RouteMapRuleProblem, "key" | "fi
   return "set";
 }
 
-/** The message arguments of a rule save check; `field` is the translated label of the field it names. */
-export function ruleProblemArgs(problem: RouteMapRuleProblem, field: string): Record<string, string | number> {
-  return {
-    rule: problem.rule ?? "",
-    min: problem.min ?? "",
-    max: problem.max ?? "",
-    value: problem.value ?? "",
-    field,
-    ...problem.args,
-  };
+/** The values a rule issue's message reads, with the translated label of the field it names. */
+export function ruleIssueParams(
+  { params, field }: Pick<RouteMapRuleIssue, "params" | "field">,
+  labelText: (label: (typeof PICKED_NAME_LABEL)[PickedNameKey]) => string,
+): RouteMapRuleIssue["params"] {
+  return field ? { ...params, field: labelText(PICKED_NAME_LABEL[field]) } : params;
 }

@@ -28,7 +28,7 @@ import type {
   RARadiusServer,
   SiteToSitePeer,
 } from "./ipsec";
-import { decimalInRange, type NumberRange } from "../validators/number-range";
+import { decimalInRange, firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -54,6 +54,7 @@ import {
   text,
   textList,
 } from "../save-ops";
+import { RADIUS_KEY_MAX, isAsciiText } from "../validators/config-value";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
@@ -131,10 +132,7 @@ const PEER_NAME = /^[-_a-zA-Z0-9|@]+$/;
 /** remote-access connection and profile name: `[a-zA-Z][0-9a-zA-Z_-]+`. */
 const CONNECTION_NAME = /^[a-zA-Z][0-9a-zA-Z_-]+$/;
 /** remote-access eap-id: `[[:ascii:]]{1,64}`. */
-const EAP_ID = /^[\x00-\x7f]{1,64}$/;
-/** RADIUS server key: `[[:ascii:]]{1,128}`. */
-const RADIUS_KEY_MAX = 128;
-const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
+const EAP_ID_MAX = 64;
 /** Lab verify: at most two name-servers per remote-access pool. */
 const POOL_NAME_SERVER_MAX = 2;
 /** The `any` keyword the local-address and remote-address leaves take. */
@@ -144,12 +142,11 @@ const ANY = "any";
 // Normalizers and emit helpers
 // ============================================================================
 
-/** The next row number not used by a row on screen nor by a stored row (`min` when there is none). */
-export function nextFreeNumber(onScreen: string[], stored: string[], min: number): string {
-  const used = new Set([...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n)));
-  let next = min;
-  for (const n of used) if (n >= next) next = n + 1;
-  return String(next);
+/** The number of a new row: past the highest on screen or stored, else the first free one of the range. */
+export function nextFreeNumber(onScreen: string[], stored: string[], range: NumberRange): string {
+  const used = [...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n));
+  const next = Math.max(range.min - 1, ...used) + 1;
+  return String(firstFreeNumber(used, next, range) ?? firstFreeNumber(used, range.min, range) ?? "");
 }
 
 /**
@@ -997,7 +994,7 @@ export function raConnectionProblem(
   const prefix = addedValues(current?.local_prefix, draft.local_prefixes).find((value) => !isIPPrefix(value));
   if (prefix) return saveIssue("prefixInvalid", { value: prefix });
   const eapId = changedValue(current?.auth_eap_id, draft.eap_id);
-  if (eapId && !EAP_ID.test(eapId)) return saveIssue("eapIdInvalid", { value: eapId });
+  if (eapId && !isAsciiText(eapId, EAP_ID_MAX)) return saveIssue("eapIdInvalid", { value: eapId });
 
   const mode = raServerMode(draft);
   if (mode === IPSEC_PSK) {
@@ -1341,7 +1338,7 @@ export function radiusServerProblem(
   // Lab verify: a RADIUS server needs its key.
   if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
   const key = secretText(draft.key);
-  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
+  if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
   return rangeIssue("portRange", draft.port, IPSEC_RANGES.port);
 }
 

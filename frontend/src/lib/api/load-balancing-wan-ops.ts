@@ -1,6 +1,7 @@
 import type { BatchOperation, WANInterfaceHealth, WANRule } from "./load-balancing";
 import { wholeLeaf } from "../save-ops";
-import { firstFreeNumber, inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, type FieldRangeIssue } from "../save-issue";
+import { firstFreeNumber, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab `numeric` bounds of the WAN leaves, the same on 1.4 and 1.5. */
 export const WAN_RANGES = {
@@ -13,9 +14,7 @@ export const WAN_RANGES = {
   rate: { min: 0, max: 4294967295 },
 } as const satisfies Record<string, NumberRange>;
 
-export interface WanRangeProblem<F extends keyof typeof WAN_RANGES> {
-  field: F;
-  range: NumberRange;
+interface WanRangeIssue<F extends keyof typeof WAN_RANGES> extends FieldRangeIssue<F> {
   /** The outbound interface a weight belongs to. */
   interface?: string;
 }
@@ -23,15 +22,18 @@ export interface WanRangeProblem<F extends keyof typeof WAN_RANGES> {
 /** The first value outside its lab range, read as the emit sends it. A blank value is unset and passes. */
 function firstWanProblem<F extends keyof typeof WAN_RANGES>(
   checks: [field: F, value: string | null | undefined, iface?: string][],
-): WanRangeProblem<F> | null {
-  const bad = checks.find(([field, value]) => !inRange(wholeText(value), WAN_RANGES[field]));
-  return bad ? { field: bad[0], range: WAN_RANGES[bad[0]], interface: bad[2] } : null;
+): WanRangeIssue<F> | null {
+  for (const [field, value, iface] of checks) {
+    const issue = rangeIssue("rangeError", wholeText(value), WAN_RANGES[field]);
+    if (issue) return { ...issue, field, interface: iface };
+  }
+  return null;
 }
 
 /** `original` is null for a new rule: only then is the typed number checked, an edit keeps the stored one. */
 export function wanRuleRangeProblem(
   original: WANRule | null, rule: WANRule,
-): WanRangeProblem<"rule_id" | "weight" | "burst" | "rate"> | null {
+): WanRangeIssue<"rule_id" | "weight" | "burst" | "rate"> | null {
   return firstWanProblem([
     ["rule_id", original ? null : rule.rule_id],
     ...rule.interfaces.map((item): ["weight", string | null, string] => ["weight", item.weight, item.interface]),
@@ -50,7 +52,7 @@ export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): 
   return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
 }
 
-export function wanInterfaceRangeProblem(iface: WANInterfaceHealth): WanRangeProblem<"failure_count" | "success_count"> | null {
+export function wanInterfaceRangeProblem(iface: WANInterfaceHealth): WanRangeIssue<"failure_count" | "success_count"> | null {
   return firstWanProblem([
     ["failure_count", iface.failure_count],
     ["success_count", iface.success_count],

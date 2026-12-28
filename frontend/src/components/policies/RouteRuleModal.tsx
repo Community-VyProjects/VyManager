@@ -169,10 +169,10 @@ export function RouteRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const saved = withDrafts(form, drafts);
-    const problem = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
-    if (problem) {
-      const args = { min: "", max: "", value: "", rule: "", ...problem };
-      setError(isSharedPolicyError(problem.key) ? tp(`policyErrors.${problem.key}`, args) : t(`errors.${problem.key}`, args));
+    const issue = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
+    if (issue) {
+      const { problem: key, params } = issue;
+      setError(isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params));
       return;
     }
     // The stored rule number, not the form field, picks the rule an edit writes.

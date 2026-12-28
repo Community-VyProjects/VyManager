@@ -549,9 +549,12 @@ describe("site-to-site peers", () => {
   });
 
   it("numbers a new row after every row on screen and every stored row", () => {
-    assert.equal(nextFreeNumber([], [], 0), "0");
-    assert.equal(nextFreeNumber(["1"], ["4"], 0), "5");
-    assert.equal(nextFreeNumber([], ["2"], 1), "3");
+    assert.equal(nextFreeNumber([], [], { min: 0, max: 9 }), "0");
+    assert.equal(nextFreeNumber(["1"], ["4"], { min: 0, max: 9 }), "5");
+    assert.equal(nextFreeNumber([], ["2"], { min: 1, max: 9 }), "3");
+    // Past the end of the range: the first free number, and none when all are taken.
+    assert.equal(nextFreeNumber(["1"], ["9"], { min: 1, max: 9 }), "2");
+    assert.equal(nextFreeNumber(["1"], ["2"], { min: 1, max: 2 }), "");
   });
 });
 

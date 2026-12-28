@@ -52,7 +52,8 @@ import {
   type PeerGroupRangeField,
   type BmpTargetRangeField,
 } from "./bgp-ranges";
-import { firstRangeProblem, inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { firstRangeIssue } from "../save-issue";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { withPendingValue } from "../multi-value-pending";
@@ -906,8 +907,8 @@ export function bgpOverviewProblem(
 ): BgpSaveProblem<"content.systemAsRequired" | "rangeError" | "form.ipv4Invalid", OverviewLabelKey> | null {
   const now = { systemAs: wholeText(form.systemAs), keepalive: wholeText(form.keepalive), holdtime: wholeText(form.holdtime) };
   if (!now.systemAs) return { key: "content.systemAsRequired" };
-  const range = firstRangeProblem(now, bgpFieldRanges(ranges, OVERVIEW_RANGE_KEYS));
-  if (range) return { key: "rangeError", values: { ...range.range }, fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
+  const range = firstRangeIssue(now, bgpFieldRanges(ranges, OVERVIEW_RANGE_KEYS));
+  if (range) return { key: "rangeError", values: range.params, fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
   const routerId = text(form.routerId);
   if (routerId && !isIPv4Address(routerId)) return { key: "form.ipv4Invalid", fieldKey: "content.overview.routerId" };
   return null;
@@ -1267,7 +1268,7 @@ export function bgpParametersProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<BgpParametersProblemKey, ParametersLabelKey> | null {
   const now = normalParameters(form);
-  const range = firstRangeProblem(
+  const range = firstRangeIssue(
     {
       defaultLocalPref: now.default_local_pref,
       minimumHoldtime: now.minimum_holdtime,
@@ -1291,7 +1292,7 @@ export function bgpParametersProblem(
     },
     bgpFieldRanges(ranges, PARAMETERS_RANGE_KEYS),
   );
-  if (range) return { key: "rangeError", values: { ...range.range }, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
+  if (range) return { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
   if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { key: "form.ipv4Invalid", fieldKey: "content.params.clusterId" };
   const med = deterministicMedOffProblem(config, config.parameters.deterministic_med, now.flags.deterministic_med);
   if (med) return med;
@@ -1994,11 +1995,11 @@ export function bgpBmpTargetProblem(
   const name = text(form.name);
   if (!original && context.configuredNames.includes(name)) return { key: "content.bmpTargetExists", values: { name } };
   if (!isIPAddress(text(form.address))) return { key: "form.ipAddressInvalid", fieldKey: "content.address" };
-  const range = firstRangeProblem(
+  const range = firstRangeIssue(
     { port: wholeText(form.port), minRetry: wholeText(form.min_retry), maxRetry: wholeText(form.max_retry) },
     bgpFieldRanges(context.ranges, BMP_TARGET_RANGE_KEYS),
   );
-  return range ? { key: "rangeError", values: { ...range.range }, fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
+  return range ? { key: "rangeError", values: range.params, fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
 }
 
 export function bgpBmpTargetOps(original: BgpBmpTarget | null, form: BgpBmpTargetForm): Ops {
@@ -2471,9 +2472,9 @@ function peerLeafProblem(
   if (now.update_source_kind === "address" && !isIPAddress(now.update_source)) {
     return { key: "form.ipAddressInvalid", fieldKey: "form.updateSource" };
   }
-  const range = firstRangeProblem(rangeValues as Record<string, string>, bgpFieldRanges(context.ranges, rangeKeys));
+  const range = firstRangeIssue(rangeValues as Record<string, string>, bgpFieldRanges(context.ranges, rangeKeys));
   if (range) {
-    return { key: "rangeError", values: { ...range.range }, fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
+    return { key: "rangeError", values: range.params, fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
   }
   return null;
 }

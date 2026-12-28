@@ -1,7 +1,8 @@
 import { throwIfFailed } from "@/lib/api-error";
 import { apiClient } from "./client";
 import { flag, leaf, requiredSecretLeaf, secretText, wholeLeaf } from "@/lib/save-ops";
-import { firstRangeProblem, wholeText, type NumberRange, type RangeProblem } from "@/lib/validators/number-range";
+import { firstRangeIssue, type FieldRangeIssue } from "@/lib/save-issue";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 
 // ============================================================================
@@ -97,8 +98,8 @@ export function sstpcNumbers(typed: SstpcNumbers): SstpcNumbers {
   };
 }
 
-export function sstpcRangeProblem(typed: SstpcNumbers): RangeProblem<keyof typeof SSTPC_RANGES> {
-  return firstRangeProblem(sstpcNumbers(typed), SSTPC_RANGES);
+export function sstpcRangeProblem(typed: SstpcNumbers): FieldRangeIssue<keyof typeof SSTPC_RANGES> | null {
+  return firstRangeIssue(sstpcNumbers(typed), SSTPC_RANGES);
 }
 
 // ============================================================================

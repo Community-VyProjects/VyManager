@@ -93,7 +93,7 @@ export function SiteToSiteModal({
     setTunnels((rows) => rows.map((row) => (row.number === number ? { ...row, ...patch } : row)));
   const addTunnel = () => {
     const number = nextFreeNumber(tunnels.map((row) => row.number),
-      (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), IPSEC_RANGES.tunnel.min);
+      (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), IPSEC_RANGES.tunnel);
     setTunnels((rows) => [...rows, { ...emptyTunnelRow(number), pendingLocal: "", pendingRemote: "" }]);
   };
   const mode = draft.auth_mode.trim();

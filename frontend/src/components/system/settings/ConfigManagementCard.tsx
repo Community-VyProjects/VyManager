@@ -15,7 +15,8 @@ import {
 import { configManagementOps, configManagementValues, maskArchiveLocation } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { rangeIssue } from "@/lib/save-issue";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { MASKED_SECRET } from "@/lib/save-ops";
 
 interface Props {
@@ -41,8 +42,8 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     opsOf: configManagementOps,
     save: (before, after) => systemSettingsService.saveConfigManagement(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem({ commitRevisions: draft.commitRevisions }, { commitRevisions: commitRevisionsRange });
-      return bad ? tc("rangeError", { field: t("cm.commitRevisions"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.commitRevisions, commitRevisionsRange);
+      return bad ? tc("rangeError", { field: t("cm.commitRevisions"), ...bad.params }) : null;
     },
     savedToast: t("cm.saved"),
     onRefresh,

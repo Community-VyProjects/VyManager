@@ -6,6 +6,7 @@ import type {
   AccessListType,
 } from "./access-list";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -349,18 +350,6 @@ type AccessListRuleProblemKey =
   | "destinationInverseMaskRequired"
   | "destinationInverseMaskInvalid";
 
-interface AccessListRuleProblem {
-  key: AccessListRuleProblemKey;
-  min?: number;
-  max?: number;
-  /** The taken rule number (ruleNumberTaken). */
-  rule?: number;
-  /** The refused text. */
-  value?: string;
-  /** The quote character a description holds (descriptionQuote). */
-  character?: string;
-}
-
 type AccessListProblemKey =
   | "nameRequired"
   | "numberInvalid"
@@ -368,20 +357,6 @@ type AccessListProblemKey =
   | "nameQuote"
   | "nameTaken"
   | DescriptionProblemKey;
-
-interface AccessListProblem {
-  key: AccessListProblemKey;
-  min?: number;
-  max?: number;
-  name?: string;
-  character?: string;
-}
-
-/** A description the lab refuses (a quote, a line break, more than the served bytes), or null. */
-function descriptionProblem(description: string, caps: Caps): { key: DescriptionProblemKey; max?: number; character?: string } | null {
-  const issue = descriptionIssue(description, caps.description_max_length);
-  return issue ? { key: issue.problem, ...issue.params } : null;
-}
 
 /** An IPv4 list whose number is in an extended range: every rule needs a destination. */
 export function isExtendedList(caps: Caps, listType: AccessListType, name: string): boolean {
@@ -394,23 +369,23 @@ function endpointProblem(
   f: AccessListRuleForm,
   endpoint: "source" | "destination",
   listType: AccessListType,
-): AccessListRuleProblem | null {
+): SaveIssue<AccessListRuleProblemKey> | null {
   const choice = endpoint === "source" ? f.source : f.destination;
   const host = endpoint === "source" ? f.source_host : f.destination_host;
   const network = endpoint === "source" ? f.source_network : f.destination_network;
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
   if (choice === "host") {
-    if (!host) return { key: `${endpoint}HostRequired` };
-    if (!isIPv4Address(host)) return { key: `${endpoint}HostInvalid`, value: host };
+    if (!host) return saveIssue(`${endpoint}HostRequired`);
+    if (!isIPv4Address(host)) return saveIssue(`${endpoint}HostInvalid`, { value: host });
   }
   if (choice === "network") {
-    if (!network) return { key: `${endpoint}NetworkRequired` };
+    if (!network) return saveIssue(`${endpoint}NetworkRequired`);
     // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
-    if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6", value: network };
+    if (listType === "ipv6") return isIPv6Prefix(network) ? null : saveIssue("sourceNetworkInvalidIpv6", { value: network });
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
-    if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid`, value: network };
-    if (!mask) return { key: `${endpoint}InverseMaskRequired` };
-    if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid`, value: mask };
+    if (!isIPv4Address(network)) return saveIssue(`${endpoint}NetworkInvalid`, { value: network });
+    if (!mask) return saveIssue(`${endpoint}InverseMaskRequired`);
+    if (!isIPv4Address(mask)) return saveIssue(`${endpoint}InverseMaskInvalid`, { value: mask });
   }
   return null;
 }
@@ -425,26 +400,27 @@ export function accessListRuleProblem(
   caps: Caps,
   /** The list's rules as loaded. */
   existingRules: AccessListRule[],
-): AccessListRuleProblem | null {
+): SaveIssue<AccessListRuleProblemKey> | null {
   const f = normalizeRuleForm(listType, updated);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     const rule = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === rule)) return { key: "ruleNumberTaken", rule };
+    if (existingRules.some((r) => r.rule_number === rule)) return saveIssue("ruleNumberTaken", { rule });
   }
   // Lab verify: a rule needs an action and a source.
-  if (!f.action) return { key: "actionRequired" };
-  if (!caps.values.rule_actions.includes(f.action)) return { key: "actionInvalid", value: f.action };
-  const described = descriptionProblem(f.description, caps);
+  if (!f.action) return saveIssue("actionRequired");
+  if (!caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });
+  const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;
-  if (!f.source) return { key: "sourceRequired" };
+  if (!f.source) return saveIssue("sourceRequired");
   const source = endpointProblem(f, "source", listType);
   if (source) return source;
   if (listType === "ipv4") {
     // An extended list commit fails with "A destination must be specified".
-    if (extended && f.destination === "none") return { key: "destinationRequired" };
+    if (extended && f.destination === "none") return saveIssue("destinationRequired");
     const destination = endpointProblem(f, "destination", listType);
     if (destination) return destination;
   }
@@ -460,23 +436,23 @@ export function accessListProblem(
   form: AccessListForm,
   existingNames: string[] | null,
   caps: Caps,
-): AccessListProblem | null {
+): SaveIssue<AccessListProblemKey> | null {
   const f = normalizeListForm(form, listType);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
+    if (!f.name) return saveIssue("nameRequired");
     if (listType === "ipv4") {
       // The lab verify calls int() on the number: ASCII digits in the u32 range.
-      const range = caps.ranges.ipv4_list;
-      if (!inRange(f.name, range)) return { key: "numberInvalid", name: f.name, ...range };
+      const outside = rangeIssue("numberInvalid", f.name, caps.ranges.ipv4_list, { name: f.name });
+      if (outside) return outside;
     } else {
       // No config value takes a quote, and an access-list6 name is one CLI word.
       const quote = quoteIn(f.name);
-      if (quote) return { key: "nameQuote", name: f.name, character: quote };
-      if (hasWhitespaceOrControl(f.name)) return { key: "nameInvalid", name: f.name };
+      if (quote) return saveIssue("nameQuote", { name: f.name, character: quote });
+      if (hasWhitespaceOrControl(f.name)) return saveIssue("nameInvalid", { name: f.name });
     }
     // Configured names compare through the same normalizer (a stored `0100` is list 100).
     const taken = (name: string) => normalizeListForm({ name, description: "" }, listType).name === f.name;
-    if (existingNames.some(taken)) return { key: "nameTaken", name: f.name };
+    if (existingNames.some(taken)) return saveIssue("nameTaken", { name: f.name });
   }
-  return descriptionProblem(f.description, caps);
+  return descriptionIssue(f.description, caps.description_max_length);
 }

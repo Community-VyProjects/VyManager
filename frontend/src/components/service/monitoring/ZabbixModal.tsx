@@ -29,7 +29,8 @@ import {
   withActiveServer,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { firstRangeProblem, parseWhole, type NumberRange } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
+import { parseWhole } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
@@ -94,14 +95,12 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   /** The active-server port typed in the add row, when it is outside the lab range. */
   const activePortProblem = () =>
-    firstRangeProblem({ activePort: activePortInput }, { activePort: PORT_RANGE });
-  const rangeError = (field: string, range: NumberRange) =>
-    tc("rangeError", { field, min: range.min, max: range.max });
+    rangeIssue("rangeError", activePortInput, PORT_RANGE);
 
   const addActiveServer = () => {
     const bad = activePortProblem();
     if (bad) {
-      setError(rangeError(t("zabbix.activeServerPort"), bad.range));
+      setError(tc("rangeError", { field: t("zabbix.activeServerPort"), ...bad.params }));
       return;
     }
     setError(null);
@@ -126,7 +125,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
       return;
     }
-    const bad = firstRangeProblem(
+    const bad = firstRangeIssue(
       { port, timeout, bufferFlushInterval, bufferSize, logSize },
       {
         port: PORT_RANGE,
@@ -144,7 +143,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
         bufferSize: t("zabbix.bufferSize"),
         logSize: t("zabbix.logSizeMb"),
       };
-      setError(rangeError(labels[bad.field], bad.range));
+      setError(tc("rangeError", { field: labels[bad.field], ...bad.params }));
       return;
     }
     // A port typed with no address belongs to no server, so it is refused rather than dropped.
@@ -154,7 +153,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     }
     const badActive = activePortProblem();
     if (badActive) {
-      setError(rangeError(t("zabbix.activeServerPort"), badActive.range));
+      setError(tc("rangeError", { field: t("zabbix.activeServerPort"), ...badActive.params }));
       return;
     }
     const id = pskId.trim();

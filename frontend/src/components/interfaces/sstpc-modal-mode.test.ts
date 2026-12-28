@@ -84,7 +84,7 @@ describe("SSTPC numbers", () => {
     for (const field of ["port", "default_route_distance", "mtu"] as const) {
       const range = SSTPC_RANGES[field];
       for (const bad of ["64e", "1e3", "2.5", "-1", "0x50", `${range.min - 1}`, `${range.max + 1}`]) {
-        assert.deepEqual(sstpcRangeProblem(typed({ [field]: bad })), { field, range }, `${field} ${bad}`);
+        assert.deepEqual(sstpcRangeProblem(typed({ [field]: bad })), { problem: "rangeError", params: range, field }, `${field} ${bad}`);
       }
       for (const ok of ["", " ", `${range.min}`, ` 0${range.max} `]) assert.equal(sstpcRangeProblem(typed({ [field]: ok })), null, ok);
     }

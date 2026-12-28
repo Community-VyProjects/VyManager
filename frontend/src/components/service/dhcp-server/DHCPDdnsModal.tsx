@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, X } from "lucide-react";
 import {
+  DDNS_DNS_SERVER_ID_RANGE,
   DDNS_TTL_PERCENT_RANGE,
   dhcpServerService,
   type DHCPCapabilitiesResponse,
@@ -37,7 +38,7 @@ import {
 import type { SaveIssue } from "@/lib/save-issue";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
-import { wholeText } from "@/lib/validators/number-range";
+import { firstFreeId } from "@/lib/validators/number-range";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPDdnsModalProps {
@@ -154,10 +155,7 @@ export function DHCPDdnsModal({
       ...prev,
       [kind]: prev[kind].map((d, i) => {
         if (i !== index) return d;
-        const used = new Set(d.dns_servers.map((s) => wholeText(s.id)));
-        let n = 1;
-        while (used.has(String(n))) n += 1;
-        const nextId = String(n);
+        const nextId = firstFreeId(d.dns_servers.map((s) => s.id), DDNS_DNS_SERVER_ID_RANGE.min, DDNS_DNS_SERVER_ID_RANGE);
         return {
           ...d,
           dns_servers: [...d.dns_servers, { id: nextId, address: "", port: "" }],

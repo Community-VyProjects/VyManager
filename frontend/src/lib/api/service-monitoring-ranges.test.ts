@@ -9,7 +9,8 @@ import {
   ZABBIX_LOG_SIZE_RANGE,
 } from "./service-monitoring-ranges";
 import { withActiveServer } from "./service-monitoring";
-import { firstRangeProblem, parseWhole } from "../validators/number-range";
+import { rangeIssue } from "../save-issue";
+import { parseWhole } from "../validators/number-range";
 import { PORT_RANGE } from "../validators/port-multi";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
@@ -31,19 +32,19 @@ describe("service monitoring ranges", () => {
         "bufferFlushInterval: flushRange",
         "bufferSize: bufferSizeRange",
         "logSize: ZABBIX_LOG_SIZE_RANGE",
-        "{ activePort: PORT_RANGE }",
+        "rangeIssue(\"rangeError\", activePortInput, PORT_RANGE)",
       ]],
-      ["PrometheusExporterModal", ["{ port: PORT_RANGE }", "inRange(id, OSPF_INSTANCE_RANGE)"]],
-      ["TelegrafPrometheusClientModal", ["{ port: PORT_RANGE }"]],
-      ["TelegrafInfluxDBModal", ["{ port: PORT_RANGE }"]],
-      ["TelegrafLokiModal", ["{ port: PORT_RANGE }"]],
-      ["BlackboxModuleModal", ["{ timeout: BLACKBOX_TIMEOUT_RANGE }"]],
-      ["NetworkEventModal", ["{ queueSize: queueSizeRange }", "caps.features.network_event.queue_size"]],
+      ["PrometheusExporterModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)", "inRange(id, OSPF_INSTANCE_RANGE)"]],
+      ["TelegrafPrometheusClientModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
+      ["TelegrafInfluxDBModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
+      ["TelegrafLokiModal", ["rangeIssue(\"rangeError\", port, PORT_RANGE)"]],
+      ["BlackboxModuleModal", ["rangeIssue(\"rangeError\", timeout, BLACKBOX_TIMEOUT_RANGE)"]],
+      ["NetworkEventModal", ["rangeIssue(\"rangeError\", queueSize, queueSizeRange)", "caps.features.network_event.queue_size"]],
     ];
     for (const [name, needles] of cases) {
       const src = modal(name);
       assert.ok(src.includes('from "@/lib/validators/number-range"'), name);
-      assert.ok(src.includes("firstRangeProblem("), name);
+      assert.match(src, /\b(?:rangeIssue|firstRangeIssue)\(/, name);
       assert.ok(src.includes('"rangeError"'), name);
       for (const needle of needles) assert.ok(src.includes(needle), `${name} ${needle}`);
       // The fields hold text, and the save sends the number of the text the check read.
@@ -55,10 +56,10 @@ describe("service monitoring ranges", () => {
   it("refuses text that is not a whole number in range, and reads the rest as one number", () => {
     for (const range of [PORT_RANGE, ZABBIX_LOG_SIZE_RANGE, BLACKBOX_TIMEOUT_RANGE, OSPF_INSTANCE_RANGE]) {
       for (const field of ["64e", "1e3", "2.5", "-1", "50abc", String(range.max + 1)]) {
-        assert.deepEqual(firstRangeProblem({ field }, { field: range }), { field: "field", range }, field);
+        assert.deepEqual(rangeIssue("rangeError", field, range), { problem: "rangeError", params: range }, field);
       }
       for (const field of ["", " ", String(range.min), String(range.max), " 010 "]) {
-        assert.equal(firstRangeProblem({ field }, { field: range }), null, field);
+        assert.equal(rangeIssue("rangeError", field, range), null, field);
       }
     }
     assert.equal(parseWhole(" "), null);

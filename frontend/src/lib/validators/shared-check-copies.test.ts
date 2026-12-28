@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 // The value checks several features share have one home each. This reads every source file and
 // fails on a file that writes one of them out again. It sees the text of a check, so a copy
-// spelled another way (a hand-written character loop) passes.
+// spelled another way (a check split over two statements) passes.
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -122,6 +122,74 @@ const SHAPES: Record<string, Shape> = {
     pattern: /while\s*\([\w.]+\.(?:includes|has)\(`[^`]*\$\{\w+\}`\)\)/,
     copies: ["while (existingNames.includes(`dum${n}`)) n += 1;", "while (used.has(`${prefix}${n}`)) n += 1;"],
     others: ["while (used.has(String(n))) n += 1;"],
+  },
+  "firstFreeNumber / firstFreeId": {
+    home: ["lib/validators/number-range.ts"],
+    // The search counting up while the number is used, or a counted loop returning the first unused one.
+    pattern:
+      /while\s*\([\w.]+\.(?:includes|has)\((?:String\(\w+\)|\w+)\)\)|for\s*\(let [^{}]*?\)\s*\{?\s*if\s*\(![\w.]+\.(?:includes|has)\((?:String\(\w+\)|\w+)\)\)\s*\{?\s*return\b/,
+    copies: ["while (used.has(String(n))) n += 1;", "while (used.has(next)) next++;", "while (ids.includes(id)) id += 1;",
+      "for (let id = R.min; id <= R.max; id++) {\n    if (!used.has(String(id))) return String(id);\n  }",
+      "for (let i = 0; i <= ids.length; i++) {\n    if (!ids.includes(i)) {\n      return i.toString();",
+    ],
+    others: ["while (used.has(`${prefix}${n}`)) n += 1;", "while (queue.length) queue.pop();", "for (const key of before.keys()) {\n    if (!after.has(key)) ops.push(key);"],
+  },
+  isAsciiText: {
+    home: ["lib/validators/config-value.ts"],
+    pattern: /\[\^?\\x00-\\x7f\]|charCodeAt\(\w+\)\s*>\s*(?:127|0x7f)\b/i,
+    copies: [String.raw`const RADIUS_SECRET = /^[\x00-\x7f]{1,128}$/;`, String.raw`const ASCII_PATTERN = /^[\x00-\x7F]*$/;`,
+      String.raw`return !/[^\x00-\x7f]/.test(value);`, "if (value.charCodeAt(i) > 127) return false;", "if (value.charCodeAt(i) > 0x7f) return false;"],
+    others: [String.raw`/^[\x21-\x7e]+$/.test(value)`, String.raw`/^[^\\\x00-\x1f\x7f]+$/.test(value)`],
+  },
+  isPrintableWord: {
+    home: ["lib/validators/config-value.ts"],
+    pattern: /\^\[(?:\\x21-\\x7e|!-~)\](?:\+|\{\d+,\d+\})\$/i,
+    copies: [String.raw`return value.length >= min && /^[\x21-\x7e]+$/.test(value);`, "const SECRET = /^[!-~]{16,128}$/;"],
+    others: [String.raw`const INTERFACE_NAME = /^(?:(?![,'"])[\x21-\x7e])+$/;`],
+  },
+  isPppInterfaceId: {
+    home: ["lib/validators/interface-identifier.ts"],
+    pattern: /(?:\\d|\[0-9\])\+\((?:\?:)?:(?:\\d|\[0-9\])\+\)\{3\}|\((?:\?:)?(?:\\d|\[0-9\])\+:\)\{3\}(?:\\d|\[0-9\])\+/,
+    copies: [String.raw`const INTERFACE_ID = /^\d+(:\d+){3}$/;`, "const ID = /^[0-9]+(?::[0-9]+){3}$/;", String.raw`/^(\d+:){3}\d+$/.test(value)`],
+    others: ["const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;"],
+  },
+  "isIPAddressOrPrefix / isFamilyAddressOrPrefix / isIPv4AddressPrefixOrRange": {
+    home: ["lib/validators/ip-address.ts"],
+    // The address and the prefix check of one value, joined in either order or picked by its slash.
+    pattern:
+      /\bis(?:IP|IPv4|IPv6|Family)(Address|Prefix)\(([\w.]+)[^()]*\)\s*(?:\|\||&&|:)\s*!?is(?:IP|IPv4|IPv6|Family)(?!\1)(?:Address|Prefix)\(\2\b/,
+    copies: [
+      "return isIPv4Address(value) || isIPv4Prefix(value);",
+      "if (!isIPv4Address(value) && !isIPv4Prefix(value)) return null;",
+      'return value.includes("/") ? isIPPrefix(value) : isIPAddress(value);',
+      "return isFamilyPrefix(v, family) || isFamilyAddress(v, family);",
+    ],
+    others: [
+      "if (!isIPv4Address(ip) || !isIPv4Prefix(subnet)) return false;",
+      "return isIPv4Address(value) || isIPv6Address(value);",
+      "return isIPv4Address(value) || isFqdn(value);",
+    ],
+  },
+  "rangeIssue / firstRangeIssue": {
+    home: [],
+    // A range check that answers with its field and the range itself, as a type or a returned object.
+    pattern: /[{;,\n]\s*field:\s*[^;,{}()]+[;,]\s*range:\s*(?:NumberRange\s*[;}]|[A-Z][A-Z_]+\b|(?:\w+\.)*ranges\b)|(?<!\()\{ field, range(?:: [^{}]+)? \}|\{ \.\.\.\w+, range(?:: [^{}]+)? \}/,
+    copies: [
+      "export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;",
+      'return inRange(port, PORT_RANGE) ? null : { field: "port", range: PORT_RANGE };',
+      "if (!inRange(values[field], range)) return { field, range };",
+      "return inRange(value, range) ? null : { field, range };",
+      "return { field, range: ranges[field] };",
+      'return { field: "lease", range: caps.ranges.lease };',
+      "if (port) return { ...port, range: PORT_RANGE };",
+      "interface WanRangeProblem<F> {\n  field: F;\n  range: NumberRange;\n}",
+    ],
+    others: [
+      '{ field: "rxcost", range: "rxcost", problem: "rxcostRange" },',
+      "const numberField = ({ field, range: rangeKey }: Row) => {",
+      "function rangeProblem(field: BridgeRangeField, range: NumberRange): BridgeOwnProblem {",
+      "(\n  label: string,\n  field: TimerField,\n  range: NumberRange | null,\n) => (",
+    ],
   },
   "wholeText as a compare key": {
     home: [],

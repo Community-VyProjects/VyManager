@@ -11,7 +11,7 @@ import type {
   DHCPv6StaticMapping,
   DHCPv6Subnet,
 } from "./dhcpv6-server";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isTagName } from "../validators/tag-name";
 import { withPendingValue } from "../multi-value-pending";
@@ -663,11 +663,9 @@ function normalizeSubnet(draft: SubnetDraft): SubnetDraft {
 }
 
 /** The next subnet-id no stored subnet uses (a suggestion for a new subnet). */
-export function nextSubnetId(config: DHCPv6ServerConfig): string {
-  const used = new Set(config.shared_networks.flatMap((n) => n.subnets.map((s) => s.subnet_id)));
-  let id = 1;
-  while (used.has(id)) id += 1;
-  return String(id);
+export function nextSubnetId(config: DHCPv6ServerConfig, range: NumberRange = ANY_WHOLE): string {
+  const used = config.shared_networks.flatMap((n) => n.subnets.map((s) => text(s.subnet_id)));
+  return firstFreeId(used, 1, range);
 }
 
 /**

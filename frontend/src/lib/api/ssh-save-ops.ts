@@ -1,5 +1,5 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
-import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
+import { canonicalAddress, canonicalPrefix, isIPAddressOrLinkLocal, isIPAddressOrPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
 
@@ -77,12 +77,6 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
 const USER = /^[-_a-zA-Z0-9.]{1,100}$/;
 const GROUP = /^[a-z_][a-z0-9_-]{1,31}[$]?$/;
 
-/** An `allow-from`: `ip-address` or `ip-prefix` with no host bits. */
-export function isAllowFrom(value: string): boolean {
-  if (!value.includes("/")) return isIPAddress(value);
-  return isIPPrefix(value);
-}
-
 type RangeKey =
   | "keepaliveRange"
   | "blockTimeRange"
@@ -120,7 +114,7 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
   const dp = c.dynamic_protection;
   if (dp.enabled) {
     for (const value of dp.allow_from) {
-      if (!isAllowFrom(value)) return { key: "allowFromInvalid", values: { value } };
+      if (!isIPAddressOrPrefix(value)) return { key: "allowFromInvalid", values: { value } };
     }
   }
   const numbers: [string | null, NumberRange, RangeKey][] = [

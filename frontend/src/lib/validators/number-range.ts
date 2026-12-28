@@ -71,19 +71,12 @@ export function firstFreeNumber(used: Iterable<number>, first: number, range: Nu
   return null;
 }
 
-export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
-
 /**
- * First field whose text is outside its range. Empty text is unset and passes; a field with no
- * range (a leaf this device does not serve bounds for) is not checked.
+ * `firstFreeNumber` over ids held as form text, as the text of the new id: an id counts as its
+ * number in any padding, a name or a blank is no number and is skipped, and the result is blank when
+ * every number is taken.
  */
-export function firstRangeProblem<F extends string>(
-  values: Record<F, string>,
-  ranges: Partial<Record<F, NumberRange>>,
-): RangeProblem<F> {
-  for (const field of Object.keys(ranges) as F[]) {
-    const range = ranges[field];
-    if (range && !inRange(values[field], range)) return { field, range };
-  }
-  return null;
+export function firstFreeId(used: Iterable<string>, first: number, range: NumberRange): string {
+  const numbers = [...used].map(parseWhole).filter((n) => n !== null);
+  return String(firstFreeNumber(numbers, first, range) ?? "");
 }

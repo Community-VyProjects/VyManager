@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ANY_WHOLE, decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole, wholeOrNull, wholeText } from "./number-range.ts";
+import { ANY_WHOLE, decimalInRange, firstFreeId, firstFreeNumber, inRange, parseWhole, wholeOrNull, wholeText } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -99,25 +99,6 @@ describe("ANY_WHOLE", () => {
   });
 });
 
-describe("firstRangeProblem", () => {
-  it("names the first field outside its range and lets blank fields pass", () => {
-    const ranges = { port: { min: 1, max: 65535 }, size: { min: 0, max: 1024 } };
-    assert.equal(firstRangeProblem({ port: "", size: "" }, ranges), null);
-    assert.equal(firstRangeProblem({ port: "80", size: "0" }, ranges), null);
-    assert.deepEqual(firstRangeProblem({ port: "0", size: "2048" }, ranges), { field: "port", range: ranges.port });
-    assert.deepEqual(firstRangeProblem({ port: "80", size: "2048" }, ranges), { field: "size", range: ranges.size });
-  });
-
-  it("does not check a field that has no range", () => {
-    const ranges: Partial<Record<"port" | "size", { min: number; max: number }>> = { size: { min: 0, max: 1024 } };
-    assert.equal(firstRangeProblem({ port: "abc", size: "1" }, ranges), null);
-    assert.deepEqual(firstRangeProblem({ port: "abc", size: "2048" }, { port: undefined, ...ranges }), {
-      field: "size",
-      range: { min: 0, max: 1024 },
-    });
-  });
-});
-
 describe("decimalInRange", () => {
   const MULTIPLIER = { min: 0.001, max: 1000 };
 
@@ -150,5 +131,24 @@ describe("firstFreeNumber", () => {
     assert.equal(firstFreeNumber([100, 101, 103], 100, { min: 1, max: 999999 }), 102);
     assert.equal(firstFreeNumber([1, 2, 3], 1, { min: 1, max: 3 }), null);
     assert.equal(firstFreeNumber([], 5, { min: 1, max: 3 }), null);
+  });
+});
+
+describe("firstFreeId", () => {
+  const RANGE = { min: 0, max: 3 };
+
+  it("gives the lowest free number from the first one, as text", () => {
+    assert.equal(firstFreeId([], 0, RANGE), "0");
+    assert.equal(firstFreeId(["0", "2"], 0, RANGE), "1");
+    assert.equal(firstFreeId([], 2, RANGE), "2");
+  });
+
+  it("counts an id in any padding, and skips a blank and a name", () => {
+    assert.equal(firstFreeId([" 00 ", "1"], 0, RANGE), "2");
+    assert.equal(firstFreeId(["", " ", "LAN", "1a"], 0, RANGE), "0");
+  });
+
+  it("is blank when every number of the range is taken", () => {
+    assert.equal(firstFreeId(["0", "1", "2", "3"], 0, RANGE), "");
   });
 });

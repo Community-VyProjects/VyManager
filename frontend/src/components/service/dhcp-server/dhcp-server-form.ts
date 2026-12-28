@@ -23,12 +23,15 @@ import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
 import { text, texts } from "@/lib/save-ops";
-import { firstRangeProblem, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { firstRangeIssue } from "@/lib/save-issue";
+import { firstFreeNumber, wholeText, type NumberRange } from "@/lib/validators/number-range";
 
 /** Lab `subnet lease` (seconds): u32:0-4294967295 on both versions. */
 export const DHCP_LEASE_RANGE: NumberRange = { min: 0, max: 4294967295 };
 /** Lab `subnet client-prefix-length` (1.5: under `option`): u32:0-32 on both versions. */
 export const DHCP_CLIENT_PREFIX_LENGTH_RANGE: NumberRange = { min: 0, max: 32 };
+/** Lab `subnet subnet-id` (1.5 only): u32:1-4294967294. */
+const SUBNET_ID_RANGE: NumberRange = { min: 1, max: 4294967294 };
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -180,7 +183,7 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
 }
 
 /** A numeric field outside its range; the modal names it by its label. */
-export type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; range: NumberRange };
+type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
 
 /** Message key (in the dhcpServer namespace) for a server-modal validation error, or a range error. */
 export type ServerFormError =
@@ -207,7 +210,7 @@ export type ServerFormError =
   | { key: "subnetForm.errors.winsServerInvalid"; values: { value: string } };
 
 function serverError(
-  key: Exclude<ServerFormError, ServerRangeError | { values: unknown }>["key"],
+  key: Exclude<ServerFormError, { values: unknown }>["key"],
 ): ServerFormError {
   return { key };
 }
@@ -249,11 +252,11 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   if (!draft.lease.trim()) {
     return serverError("subnetForm.errors.leaseRequired");
   }
-  const badNumber = firstRangeProblem(
+  const badNumber = firstRangeIssue(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
     { lease: DHCP_LEASE_RANGE, clientPrefixLength: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
   );
-  if (badNumber) return { key: "rangeError", ...badNumber };
+  if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
 
   const ranges = draft.ranges.filter((range) => text(range.start) && text(range.stop));
   if (ranges.length === 0) {
@@ -531,14 +534,7 @@ export async function submitServerUpdate(
 }
 
 /** Lowest subnet-id not used by any subnet in the config. */
-export function nextSubnetId(config: DHCPConfigResponse): number {
-  const used = new Set<number>();
-  for (const network of config.shared_networks) {
-    for (const subnet of network.subnets) {
-      if (subnet.subnet_id) used.add(subnet.subnet_id);
-    }
-  }
-  let next = 1;
-  while (used.has(next)) next++;
-  return next;
+export function nextSubnetId(config: DHCPConfigResponse): number | undefined {
+  const used = config.shared_networks.flatMap((network) => network.subnets.map((subnet) => subnet.subnet_id ?? 0));
+  return firstFreeNumber(used, SUBNET_ID_RANGE.min, SUBNET_ID_RANGE) ?? undefined;
 }

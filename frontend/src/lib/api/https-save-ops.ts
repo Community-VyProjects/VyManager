@@ -1,8 +1,8 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
-import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
+import { parseWhole, type NumberRange } from "../validators/number-range";
 import {
   firstDuplicate,
   flag,
@@ -236,8 +236,8 @@ export function httpsProblem(
   form: HttpsForm,
   drafts: HttpsDrafts,
   ranges: HttpsRanges,
-): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> {
-  const bad = firstRangeProblem(httpsNumbers(form), ranges);
+): FieldRangeIssue<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> | null {
+  const bad = firstRangeIssue(httpsNumbers(form), ranges);
   if (bad) return bad;
   const typed = withDrafts(form, drafts);
   const listen = firstRefused(typed.listenAddresses, isIPAddressOrLinkLocal);

@@ -8,6 +8,7 @@ import type {
 } from "./route";
 import { withPendingValue } from "../multi-value-pending";
 import { quoteIn } from "../validators/config-value";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
@@ -545,17 +546,6 @@ type RouteRuleProblemKey =
   | "setTableRange"
   | "setTcpMssRange";
 
-interface RouteRuleProblem {
-  key: RouteRuleProblemKey;
-  min?: number;
-  max?: number;
-  /** The taken rule number (ruleNumberTaken). */
-  rule?: number;
-  value?: string;
-  /** The quote character a value holds (descriptionQuote, valueQuote). */
-  character?: string;
-}
-
 type PolicyProblemKey =
   | "nameRequired"
   | "nameInvalid"
@@ -564,22 +554,8 @@ type PolicyProblemKey =
   | "interfacePatternInvalid"
   | "valueQuote";
 
-interface PolicyProblem {
-  key: PolicyProblemKey;
-  max?: number;
-  /** The refused name, interface or pattern. */
-  value?: string;
-  character?: string;
-}
-
 /** A typed number of a rule leaf: present (blank is a required part missing) and inside its served range. */
 const numberInRange = (value: string, range: NumberRange): boolean => value !== "" && inRange(value, range);
-
-/** A description the lab refuses (a quote, a line break, more than the served bytes), or null. */
-function descriptionProblem(description: string, caps: Caps): { key: DescriptionProblemKey; max?: number; character?: string } | null {
-  const issue = descriptionIssue(description, caps.description_max_length);
-  return issue ? { key: issue.problem, ...issue.params } : null;
-}
 
 /**
  * A match value: a number or `<start>-<end>`. Lab: only `mark` also takes a
@@ -594,10 +570,6 @@ function matchNumberInRange(value: string, range: NumberRange, negatable = false
   return parts.length === 1 || Number(parts[0]) <= Number(parts[1]);
 }
 
-function rangeProblem(key: RouteRuleProblemKey, range: NumberRange, value?: string): RouteRuleProblem {
-  return value === undefined ? { key, ...range } : { key, ...range, value };
-}
-
 /** A rule batch the lab would reject, or null. */
 export function routeRuleProblem(
   policyType: RoutePolicyType,
@@ -605,28 +577,28 @@ export function routeRuleProblem(
   updated: RouteRuleForm,
   caps: Caps,
   existingRuleNumbers: number[],
-): RouteRuleProblem | null {
+): SaveIssue<RouteRuleProblemKey> | null {
   const f = normalizeRuleForm(updated, caps);
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    const ruleRange = caps.ranges.rule;
-    if (!inRange(f.rule_number, ruleRange)) return rangeProblem("ruleNumberRange", ruleRange, f.rule_number);
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     const rule = Number(f.rule_number);
-    if (existingRuleNumbers.includes(rule)) return { key: "ruleNumberTaken", rule };
+    if (existingRuleNumbers.includes(rule)) return saveIssue("ruleNumberTaken", { rule });
   }
-  const described = descriptionProblem(f.description, caps);
+  const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;
   // Both labs refuse a quote in any config value.
   for (const value of [f.action, ...SINGLE_KEYS.map((key) => f[key]), ...LIST_KEYS.flatMap((key) => f[key])]) {
     const quote = quoteIn(value);
-    if (quote) return { key: "valueQuote", value, character: quote };
+    if (quote) return saveIssue("valueQuote", { value, character: quote });
   }
 
   for (const side of ["source", "destination"] as const) {
     const picked = (["address", "domain", "network"] as const).filter((g) => f[`${side}_group_${g}`]);
-    if (picked.length > 1) return { key: side === "source" ? "sourceGroupConflict" : "destinationGroupConflict" };
+    if (picked.length > 1) return saveIssue(side === "source" ? "sourceGroupConflict" : "destinationGroupConflict");
   }
 
   // A name from the list (optionally negated with `!`) or a digits-only number in range
@@ -636,50 +608,50 @@ export function routeRuleProblem(
     const negated = f.protocol.startsWith("!");
     const protocol = negated ? f.protocol.slice(1) : f.protocol;
     const protocolRange = caps.ranges.protocol;
-    if (negated && /^\d+$/.test(protocol)) return { key: "protocolNumberNegated" };
+    if (negated && /^\d+$/.test(protocol)) return saveIssue("protocolNumberNegated");
     if (!caps.values.protocols.includes(protocol) && (negated || !numberInRange(protocol, protocolRange))) {
-      return rangeProblem("protocolInvalid", protocolRange);
+      return saveIssue("protocolInvalid", protocolRange);
     }
   }
 
   const hasPort = f.source_port || f.destination_port || f.source_group_port || f.destination_group_port;
-  if (hasPort && !isPortProtocol(f.protocol)) return { key: "portNeedsProtocol" };
+  if (hasPort && !isPortProtocol(f.protocol)) return saveIssue("portNeedsProtocol");
 
   const tcpMssOn = caps.features.tcp_mss_matching.supported === true && f.tcp_mss !== "";
   if ((f.tcp_flags.length > 0 || f.tcp_flags_not.length > 0 || tcpMssOn) && f.protocol !== "tcp") {
-    return { key: "tcpNeedsProtocolTcp" };
+    return saveIssue("tcpNeedsProtocolTcp");
   }
   const both = f.tcp_flags.find((flagName) => f.tcp_flags_not.includes(flagName));
-  if (both) return { key: "tcpFlagConflict", value: both };
-  if (f.set_tcp_mss && !f.tcp_flags.includes("syn")) return { key: "setTcpMssNeedsSyn" };
+  if (both) return saveIssue("tcpFlagConflict", { value: both });
+  if (f.set_tcp_mss && !f.tcp_flags.includes("syn")) return saveIssue("setTcpMssNeedsSyn");
 
   if (policyType === "route") {
     if ((f.icmp_code || f.icmp_type || f.icmp_type_name) && f.protocol !== "icmp") {
-      return { key: "icmpNeedsProtocolIcmp" };
+      return saveIssue("icmpNeedsProtocolIcmp");
     }
     // Lab: "Cannot use ICMP type/code with ICMP type-name".
-    if (f.icmp_type_name && (f.icmp_type || f.icmp_code)) return { key: "icmpTypeNameConflict" };
+    if (f.icmp_type_name && (f.icmp_type || f.icmp_code)) return saveIssue("icmpTypeNameConflict");
     // Lab: "ICMP code can only be defined if ICMP type is defined".
-    if (f.icmp_code && !f.icmp_type) return { key: "icmpCodeNeedsType" };
-    const icmpCode = caps.ranges.icmp_code;
-    if (!inRange(f.icmp_code, icmpCode)) return rangeProblem("icmpCodeRange", icmpCode);
-    const icmpType = caps.ranges.icmp_type;
-    if (!inRange(f.icmp_type, icmpType)) return rangeProblem("icmpTypeRange", icmpType);
-    const ttl = caps.ranges.ttl;
+    if (f.icmp_code && !f.icmp_type) return saveIssue("icmpCodeNeedsType");
+    const outside =
+      rangeIssue("icmpCodeRange", f.icmp_code, caps.ranges.icmp_code) ??
+      rangeIssue("icmpTypeRange", f.icmp_type, caps.ranges.icmp_type);
+    if (outside) return outside;
     for (const cmp of COMPARE) {
-      if (!inRange(f[`ttl_${cmp}`], ttl)) return rangeProblem("ttlRange", ttl);
+      const ttl = rangeIssue("ttlRange", f[`ttl_${cmp}`], caps.ranges.ttl);
+      if (ttl) return ttl;
     }
   } else {
-    if (f.icmpv6_type && f.protocol !== "icmpv6") return { key: "icmpv6NeedsProtocolIcmpv6" };
+    if (f.icmpv6_type && f.protocol !== "icmpv6") return saveIssue("icmpv6NeedsProtocolIcmpv6");
     // A name from the list or a digits-only number in range (lab: `icmpv6 type 135` commits).
     const icmpv6Range = caps.ranges.icmpv6_type;
     const icmpv6Names = caps.values.icmpv6_types;
     if (f.icmpv6_type && !icmpv6Names.includes(f.icmpv6_type) && !inRange(f.icmpv6_type, icmpv6Range)) {
-      return rangeProblem("icmpv6TypeInvalid", icmpv6Range);
+      return saveIssue("icmpv6TypeInvalid", icmpv6Range);
     }
-    const hop = caps.ranges.ttl;
     for (const cmp of COMPARE) {
-      if (!inRange(f[`hop_limit_${cmp}`], hop)) return rangeProblem("hopLimitRange", hop);
+      const hop = rangeIssue("hopLimitRange", f[`hop_limit_${cmp}`], caps.ranges.ttl);
+      if (hop) return hop;
     }
   }
 
@@ -692,40 +664,40 @@ export function routeRuleProblem(
     ...f.dscp_exclude,
   ];
   const negated = unnegatable.find((value) => value.startsWith("!"));
-  if (negated) return { key: "negationNotAllowed", value: negated };
+  if (negated) return saveIssue("negationNotAllowed", { value: negated });
   const tcpMss = caps.ranges.tcp_mss;
-  if (tcpMssOn && !matchNumberInRange(f.tcp_mss, tcpMss)) return rangeProblem("tcpMssRange", tcpMss);
+  if (tcpMssOn && !matchNumberInRange(f.tcp_mss, tcpMss)) return saveIssue("tcpMssRange", tcpMss);
   const packetLength = caps.ranges.packet_length;
   for (const value of [...f.packet_length, ...f.packet_length_exclude]) {
-    if (!matchNumberInRange(value, packetLength)) return rangeProblem("packetLengthRange", packetLength, value);
+    if (!matchNumberInRange(value, packetLength)) return saveIssue("packetLengthRange", { ...packetLength, value });
   }
   const dscp = caps.ranges.dscp;
   for (const value of [...f.dscp, ...f.dscp_exclude]) {
-    if (!matchNumberInRange(value, dscp)) return rangeProblem("dscpRange", dscp, value);
+    if (!matchNumberInRange(value, dscp)) return saveIssue("dscpRange", { ...dscp, value });
   }
   const mark = caps.ranges.mark;
-  if (f.mark && !matchNumberInRange(f.mark, mark, true)) return rangeProblem("markRange", mark);
+  if (f.mark && !matchNumberInRange(f.mark, mark, true)) return saveIssue("markRange", mark);
   // Lab: a plain number only ("Value must be a number, not a range").
   const connectionMark = caps.ranges.connection_mark;
   for (const value of f.connection_mark) {
-    if (!numberInRange(value, connectionMark)) return rangeProblem("connectionMarkRange", connectionMark, value);
+    if (!numberInRange(value, connectionMark)) return saveIssue("connectionMarkRange", { ...connectionMark, value });
   }
 
   const weekdays = caps.values.weekdays;
   const badDay = f.time_weekdays.find((day) => !weekdays.includes(day));
   if (badDay && f.time_weekdays.join(",") !== before.time_weekdays.join(",")) {
-    return { key: "weekdayInvalid", value: badDay };
+    return saveIssue("weekdayInvalid", { value: badDay });
   }
 
-  const burst = caps.ranges.limit_burst;
-  if (!inRange(f.limit_burst, burst)) return rangeProblem("limitBurstRange", burst);
+  const burst = rangeIssue("limitBurstRange", f.limit_burst, caps.ranges.limit_burst);
+  if (burst) return burst;
   if (f.limit_rate && f.limit_rate !== before.limit_rate) {
     const units = caps.features.limit_rate.units;
-    if (units.length === 0) return { key: "limitRateUnsupported" };
+    if (units.length === 0) return saveIssue("limitRateUnsupported");
     const rate = caps.ranges.limit_rate;
     const [count, unit, ...rest] = f.limit_rate.split("/");
     if (rest.length > 0 || !units.includes(unit ?? "") || !numberInRange(count ?? "", rate)) {
-      return rangeProblem("limitRateInvalid", rate);
+      return saveIssue("limitRateInvalid", rate);
     }
   }
 
@@ -734,12 +706,12 @@ export function routeRuleProblem(
     const asn = caps.ranges.geoip_asn;
     for (const side of ["source", "destination"] as const) {
       const unknown = f[`${side}_geoip_country_code`].find((code) => !codes.includes(code));
-      if (unknown) return { key: "geoipCountryUnknown", value: unknown };
+      if (unknown) return saveIssue("geoipCountryUnknown", { value: unknown });
       const badAsn = f[`${side}_geoip_asn`].find((value) => !numberInRange(value, asn));
-      if (badAsn) return rangeProblem("geoipAsnRange", asn, badAsn);
+      if (badAsn) return saveIssue("geoipAsnRange", { ...asn, value: badAsn });
       // Lab: "Only one of asn or country-code can be specified".
       if (f[`${side}_geoip_asn`].length > 0 && f[`${side}_geoip_country_code`].length > 0) {
-        return { key: "geoipAsnCountryConflict" };
+        return saveIssue("geoipAsnCountryConflict");
       }
     }
   }
@@ -751,16 +723,14 @@ export function routeRuleProblem(
     ["set_tcp_mss", "set_tcp_mss", "setTcpMssRange"],
   ];
   for (const [key, rangeKey, problem] of setChecks) {
-    const range = caps.ranges[rangeKey];
-    if (!inRange(f[key], range)) return rangeProblem(problem, range);
+    const outside = rangeIssue(problem, f[key], caps.ranges[rangeKey]);
+    if (outside) return outside;
   }
-  const table = caps.ranges.set_table;
-  if (f.set_table !== "main" && !inRange(f.set_table, table)) {
-    return rangeProblem("setTableRange", table);
-  }
+  const table = f.set_table === "main" ? null : rangeIssue("setTableRange", f.set_table, caps.ranges.set_table);
+  if (table) return table;
   // Lab (1.5): "Cannot set both forwarding route table and VRF".
   if (caps.features.vrf_routing.supported === true && f.set_vrf && f.set_table) {
-    return { key: "setVrfTableConflict" };
+    return saveIssue("setVrfTableConflict");
   }
   return null;
 }
@@ -780,19 +750,19 @@ export function policyProblem(
   existingNames: string[] | null,
   caps: Caps,
   storedInterfaces: string[] = [],
-): PolicyProblem | null {
+): SaveIssue<PolicyProblemKey> | null {
   const f = normalizePolicyForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!isRulesetName(f.name)) return { key: "nameInvalid", value: f.name };
-    if (existingNames.includes(f.name)) return { key: "nameTaken", value: f.name };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isRulesetName(f.name)) return saveIssue("nameInvalid", { value: f.name });
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { value: f.name });
   }
-  const described = descriptionProblem(f.description, caps);
+  const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;
   for (const value of f.interfaces.filter((name) => !storedInterfaces.includes(name))) {
-    if (!interfacePatternValid(value)) return { key: "interfacePatternInvalid", value };
+    if (!interfacePatternValid(value)) return saveIssue("interfacePatternInvalid", { value });
     const quote = quoteIn(value);
-    if (quote) return { key: "valueQuote", value, character: quote };
+    if (quote) return saveIssue("valueQuote", { value, character: quote });
   }
   return null;
 }

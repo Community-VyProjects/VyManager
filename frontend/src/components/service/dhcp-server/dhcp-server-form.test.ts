@@ -330,7 +330,7 @@ describe("numeric fields", () => {
 
   it("refuses a lease that is not a whole number in range, on create and edit", () => {
     const stored = subnet();
-    const problem = { key: "rangeError", field: "lease", range: DHCP_LEASE_RANGE };
+    const problem = { key: "rangeError", field: "lease", values: DHCP_LEASE_RANGE };
     for (const lease of [...BAD, "4294967296"]) {
       assert.deepEqual(validateServerCreate(filledCreate({ lease })), problem, lease);
       assert.deepEqual(validateServerShared({ ...serverDraftFrom("LAN", stored), lease }, stored.subnet), problem, lease);
@@ -345,7 +345,7 @@ describe("numeric fields", () => {
     for (const clientPrefixLength of [...BAD, "33"]) {
       assert.deepEqual(
         validateServerCreate(filledCreate({ clientPrefixLength })),
-        { key: "rangeError", field: "clientPrefixLength", range: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
+        { key: "rangeError", field: "clientPrefixLength", values: DHCP_CLIENT_PREFIX_LENGTH_RANGE },
         clientPrefixLength,
       );
     }

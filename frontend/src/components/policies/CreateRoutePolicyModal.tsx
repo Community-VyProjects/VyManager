@@ -48,9 +48,9 @@ export function CreateRoutePolicyModal({
     event.preventDefault();
     // A pattern still in the box counts as added, so the save sees it.
     const saved = withInterfaceDraft(form, pattern);
-    const problem = policyProblem(saved, existingNames, capabilities);
-    if (problem) {
-      setError(t(`policyErrors.${problem.key}`, { ...problem }));
+    const issue = policyProblem(saved, existingNames, capabilities);
+    if (issue) {
+      setError(t(`policyErrors.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

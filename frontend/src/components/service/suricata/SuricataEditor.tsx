@@ -14,7 +14,6 @@ import type { InterfaceName } from "@/lib/api/show";
 import {
   displayedLogTypes,
   groupPreview,
-  isAddress,
   mergeMissingStandardGroups,
   referrers,
   reviewConfig,
@@ -28,6 +27,7 @@ import {
 } from "@/lib/api/suricata-save-ops";
 import { GroupDialog } from "./GroupDialog";
 import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
+import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 const PURPOSE_KEYS = {
   "home-net": "purposeHomeNet",
@@ -167,7 +167,7 @@ export function SuricataEditor({
   function addHomePrefix() {
     const value = prefix.trim();
     if (!home) return;
-    if (!isAddress(value)) {
+    if (!isIPAddressOrPrefix(value)) {
       setPrefixError(t("prefixMustBeNetwork"));
       return;
     }

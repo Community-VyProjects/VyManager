@@ -3,6 +3,10 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
+
+/** Lab `ssh username`: `[[:ascii:]]{1,128}`. */
+const SSH_USERNAME_MAX = 128;
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -125,7 +129,7 @@ export function rpkiCacheProblem(
   }
   if (cache.sshEnabled) {
     if (!cache.sshKey || !cache.sshUsername) return { key: "sshIncomplete" };
-    if (!/^[\x00-\x7f]{1,128}$/.test(cache.sshUsername)) return { key: "usernameInvalid" };
+    if (!isAsciiText(cache.sshUsername, SSH_USERNAME_MAX)) return { key: "usernameInvalid" };
   }
   return null;
 }

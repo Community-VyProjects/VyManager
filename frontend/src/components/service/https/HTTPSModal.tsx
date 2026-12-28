@@ -111,7 +111,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
     if (issue) {
       setError(
         "field" in issue
-          ? tc("rangeError", { field: numberLabels[issue.field], ...issue.range })
+          ? tc("rangeError", { field: numberLabels[issue.field], ...issue.params })
           : isSecretMaskProblem(issue.problem)
             ? tc(issue.problem, { field: t("modal.secretKey") })
             : t(`modal.errors.${issue.problem}`, issue.params),

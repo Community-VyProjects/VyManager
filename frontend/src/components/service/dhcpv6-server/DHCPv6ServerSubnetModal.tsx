@@ -50,7 +50,7 @@ function initialDraft(
   capabilities: DHCPv6ServerCapabilities,
 ): SubnetDraft {
   const draft = subnetDraftFromConfig(subnet, capabilities);
-  if (!subnet && capabilities.features.subnet_id?.supported === true) draft.subnetId = nextSubnetId(config);
+  if (!subnet && capabilities.features.subnet_id?.supported === true) draft.subnetId = nextSubnetId(config, capabilities.ranges.subnet_id);
   return draft;
 }
 

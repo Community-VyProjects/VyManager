@@ -14,6 +14,7 @@ import {
   type SecretMaskProblem,
   secretText,
 } from "../save-ops";
+import { isAsciiText } from "../validators/config-value";
 
 /** The two leaves as a form holds them: the username trimmed, the password as typed (only spaces count as none). */
 export interface AuthenticationForm {
@@ -47,12 +48,6 @@ export interface AuthenticationOp {
   value?: string;
 }
 
-/** The lab `[[:ascii:]]` class: every character below 128. */
-export function isAscii(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) if (value.charCodeAt(i) > 127) return false;
-  return true;
-}
-
 /** ASCII only and at most `max` characters. */
 function asciiProblem(
   value: string,
@@ -60,7 +55,7 @@ function asciiProblem(
   asciiKey: AuthenticationProblemKey,
   lengthKey: AuthenticationProblemKey,
 ): AuthenticationProblem | null {
-  if (!isAscii(value)) return { key: asciiKey };
+  if (!isAsciiText(value)) return { key: asciiKey };
   return max !== null && value.length > max ? { key: lengthKey, values: { max } } : null;
 }
 
