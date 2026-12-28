@@ -79,43 +79,43 @@ describe("the config a save was built from", () => {
     assert.equal(revisions.baseFor("/vyos/permissions"), undefined);
   });
 
-  it("is its parent directory's when its own loaded nothing, as on the WireGuard screen", () => {
-    const revisions = loaded(["/vyos/vpn/wireguard/config", A]);
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/peer/batch"), A);
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/interface/batch"), A);
+  it("is its parent directory's when its own loaded nothing, as on the IPsec screen", () => {
+    const revisions = loaded(["/vyos/vpn/ipsec/config", A]);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/reset/peer"), A);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/peers/batch"), A);
 
-    revisions.record("/vyos/vpn/wireguard/peer/config", B, revisions.begin("/page"));
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/peer/batch"), B);
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/interface/batch"), A);
+    revisions.record("/vyos/vpn/ipsec/reset/config", B, revisions.begin("/page"));
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/reset/peer"), B);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/peers/batch"), A);
   });
 
   it("is never another screen's: not a sibling's, a child's or the feature group's", () => {
     const revisions = loaded(
-      ["/vyos/vpn/ipsec/config", A],
+      ["/vyos/vpn/wireguard/config", A],
       ["/vyos/firewall/groups/config", B],
       ["/vyos/firewall/groups/address/config", C],
       ["/vyos/firewall/config", C],
       ["/vyos/vpn/config", C],
     );
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/peer/batch"), undefined);
-    assert.equal(revisions.baseFor("/vyos/vpn/wireguard/batch"), undefined);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/reset/peer"), undefined);
+    assert.equal(revisions.baseFor("/vyos/vpn/ipsec/batch"), undefined);
     assert.equal(revisions.baseFor("/vyos/firewall/zones/batch"), undefined);
     assert.equal(revisions.baseFor("/vyos/firewall/groups/network/batch"), B);
   });
 
   it("is not a sibling's or a child's, also where a parent fallback is allowed", () => {
-    // Only a sibling loaded: nothing for the peer save.
-    const siblingOnly = loaded(["/vyos/vpn/wireguard/interface/config", A]);
-    assert.equal(siblingOnly.baseFor("/vyos/vpn/wireguard/peer/batch"), undefined);
+    // Only a sibling loaded: nothing for the reset.
+    const siblingOnly = loaded(["/vyos/vpn/ipsec/peers/config", A]);
+    assert.equal(siblingOnly.baseFor("/vyos/vpn/ipsec/reset/peer"), undefined);
 
     // A sibling loaded before the parent: the parent's is the one.
-    const siblingFirst = loaded(["/vyos/vpn/wireguard/interface/config", A], ["/vyos/vpn/wireguard/config", B]);
-    assert.equal(siblingFirst.baseFor("/vyos/vpn/wireguard/peer/batch"), B);
+    const siblingFirst = loaded(["/vyos/vpn/ipsec/peers/config", A], ["/vyos/vpn/ipsec/config", B]);
+    assert.equal(siblingFirst.baseFor("/vyos/vpn/ipsec/reset/peer"), B);
 
     // Only a child loaded below a directory with nothing of its own.
-    const childOnly = loaded(["/vyos/vpn/wireguard/peer/keys/config", A]);
-    assert.equal(childOnly.baseFor("/vyos/vpn/wireguard/peer/batch"), undefined);
-    assert.equal(childOnly.baseFor("/vyos/vpn/wireguard/batch"), undefined);
+    const childOnly = loaded(["/vyos/vpn/ipsec/reset/peer/config", A]);
+    assert.equal(childOnly.baseFor("/vyos/vpn/ipsec/reset/peer"), undefined);
+    assert.equal(childOnly.baseFor("/vyos/vpn/ipsec/batch"), undefined);
   });
 
   it("is forgotten when the browser goes to another page, and an answer from the old page is not taken", () => {

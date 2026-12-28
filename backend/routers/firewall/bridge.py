@@ -255,7 +255,7 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
     chain); rule ops also take the request's ``rule_number``. The op's
     remaining arguments come from ``value``, split on ``|`` when there are
     several (``set_rule_source_group``: ``<group-type>|<group-name>``).
-    A node this device or chain lacks is a 400.
+    A node this device or chain lacks and a value it refuses are a 400.
 
     Requires WRITE permission on FIREWALL_BRIDGE feature.
     """
@@ -266,8 +266,8 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
         version = service.get_version()
         batch = BridgeFirewallBatchBuilder(version=version)
 
-        # ValueError is a missing node. It does not wrap execute_batch: an
-        # empty batch stays a 500.
+        # ValueError is a value or node the device does not support. It does
+        # not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 call_item_batch_op(

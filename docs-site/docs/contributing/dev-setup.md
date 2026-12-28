@@ -56,4 +56,4 @@ The containers run as uid 1000 and write into the bind-mounted `frontend/` direc
 
 ## Feature architecture
 
-New VyOS features follow the three-layer pattern — router (`routers/<feature>/`), builder (`vyos_builders/<feature>/`), mapper (`vyos_mappers/<feature>/` with per-version implementations) — plus a `/capabilities` endpoint and RBAC checks on every route. `CONTRIBUTING.md` names the firewall module as the reference for complex features and the dummy interface for simple ones.
+New VyOS features follow the three-layer pattern — router (`routers/<feature>/`), builder (`vyos_builders/<feature>/`), mapper (`vyos_mappers/<feature>/`, with a subclass for commands only one VyOS version has) — plus a `/capabilities` endpoint and RBAC checks on every route. `backend/README.md` walks through adding one. `CONTRIBUTING.md` names the firewall module as the reference for complex features and the dummy interface for simple ones.

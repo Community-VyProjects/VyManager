@@ -2,7 +2,7 @@
 
 **Thanks for contributing! This document explains how we work so we can move fast without breaking things.**
 
-**[Development setup instructions](https://github.com/Community-VyProjects/VyManager?tab=readme-ov-file#development-setup)**
+**[Development setup instructions](README.md#%E2%80%8D-development--manual-setup)**
 
 ---
 
@@ -65,9 +65,9 @@ Every VyOS configuration feature follows the same structure. Don't invent a new 
 
 **Router** (API endpoint) → **Builder** (batch operations) → **Mapper** (version-specific VyOS commands)
 
-Mappers have v1.4 and v1.5 implementations. The router calls the builder, the builder calls the mapper, the mapper returns the actual VyOS CLI paths. Every feature exposes a `/capabilities` endpoint so the frontend knows what's available for the connected version.
+One mapper class holds the commands both VyOS versions have; a command only one version has goes on a subclass for that version. The router calls the builder, the builder calls the mapper, the mapper returns the actual VyOS CLI paths. Every feature exposes a `/capabilities` endpoint so the frontend knows what's available for the connected version.
 
-If you're adding a new feature, look at an existing one that's similar in complexity and follow its structure. The firewall module is a good reference for complex features. The dummy interface module is a good reference for simple ones.
+If you're adding a new feature, follow [How to Add a New Feature](backend/README.md#how-to-add-a-new-feature) and look at an existing one that's similar in complexity. The firewall module is a good reference for complex features. The dummy interface module is a good reference for simple ones.
 
 ### Frontend conventions
 
@@ -82,9 +82,9 @@ If you're adding a new feature, look at an existing one that's similar in comple
 
 - Routers go in `routers/{feature}/`.
 - Builders go in `vyos_builders/{feature}/`.
-- Mappers go in `vyos_mappers/{feature}/` with version subdirectories. Path existence belongs in the mapper: a 1.4 mapper must raise on a 1.5-only path. Builders assemble ops and do not version-check command presence.
-- Use the RBAC permission decorators on every endpoint. No unprotected configuration endpoints.
-- Async everywhere. No blocking calls.
+- Mappers go in `vyos_mappers/{feature}/`. Add a `{feature}_versions/` subclass only when the versions differ. Path existence belongs in the mapper: `require_node` raises for a node the version does not have. Builders call it and do not read the version string.
+- A feature's capabilities, config and batch endpoints call `require_read_permission` or `require_write_permission` first. No unprotected configuration endpoints.
+- Async everywhere. No blocking calls: anything that talks to a router goes through `run_in_threadpool`.
 - Sensitive data (API keys, SSH keys, passwords) must be encrypted at rest using the existing encryption utilities.
 
 ### Database changes

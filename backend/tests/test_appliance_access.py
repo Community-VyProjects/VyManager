@@ -473,7 +473,7 @@ def test_a_row_that_is_gone_stops_it(handed, ssh):
 
 
 def test_a_run_from_the_instances_settings_is_given_way_to_and_the_row_is_read_after_it(handed, ssh):
-    """While such a run has the instance's turn nothing is read or tried; the next try is for the row it left."""
+    """While such a run has the router's turn nothing is read or tried; the next try is for the row it left."""
     router_access._running.add(INSTANCE)
     reads = []
     handed.on_read = lambda: reads.append(INSTANCE in router_access._running)

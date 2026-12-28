@@ -177,11 +177,13 @@ def instance_service(instance: dict, org_id: Optional[str]) -> VyOSService:
     """The VyOS service of an instance row, built on first use, with no device I/O.
 
     For the request's active instance (``get_session_vyos_service``) and for a
-    row an administrator acts on without being connected to it. ``instance``
-    is the row as the request's instance (``active_instance``) carries one, with
-    ``device_keys.ROW_READ`` taken before it was read; ``org_id`` is its
-    organization. The row is admitted and noted with the lookup, so a retire
-    on another thread comes before all of it or after all of it.
+    row a user may reach without being connected to it: connecting to it, its
+    router access, the update check of a site. Called on the event loop and on
+    worker threads. ``instance`` is the row as the request's instance
+    (``active_instance``) carries one, with ``device_keys.ROW_READ`` taken
+    before it was read; ``org_id`` is its organization. The row is admitted
+    and noted with the lookup, so a retire on another thread comes before all
+    of it or after all of it.
 
     Raises the 409 of ``settings_changed`` as ``require_session_instance`` does.
     """
@@ -189,8 +191,8 @@ def instance_service(instance: dict, org_id: Optional[str]) -> VyOSService:
         _admit_and_note(instance, org_id)
         service = cached_session_service(instance["id"])
         if service is None:
-            # Config is not pre-fetched here: this lookup runs on the event
-            # loop, and the first get_full_config call (offloaded by the
+            # Config is not pre-fetched here: this lookup also runs on the
+            # event loop, and the first get_full_config call (offloaded by the
             # routers) fills the cache.
             service = _session_device_registry.register(instance["id"], _device_config(instance))
         return service
