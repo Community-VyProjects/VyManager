@@ -58,7 +58,7 @@ globalThis.clearInterval = ((handle: unknown) => {
   else realClearInterval(handle as never);
 }) as never;
 globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
-  if (ms !== 20_000) return realSetTimeout(run, ms, ...rest);
+  if (ms === undefined || ms < 10_000) return realSetTimeout(run, ms, ...rest);
   waits.add(run);
   return run;
 }) as never;

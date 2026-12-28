@@ -41,9 +41,9 @@ describe("the check", () => {
   });
 
   it("has no answer when the request is left hanging", async () => {
-    const began = Date.now();
-    assert.equal(await askLogin(() => new Promise(() => {}), 30), "unknown");
-    assert.equal(Date.now() - began < 1000, true);
+    // Raced against a second, so that a question which waits forever fails here instead of hanging the run.
+    const within = (ms: number) => new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), ms));
+    assert.equal(await Promise.race([askLogin(() => new Promise(() => {}), 30), within(1000)]), "unknown");
     // An answer in time is taken, and its timer does not keep the process waiting.
     assert.equal(await askLogin(async () => ({ data: null, error: null }), 60_000), "out");
   });
