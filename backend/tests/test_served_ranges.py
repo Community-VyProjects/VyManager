@@ -3,7 +3,7 @@
 The bounds of a numeric leaf live on the mapper (``ranges()``) and reach the
 screen as ``{"min": .., "max": ..}`` under a ``ranges`` key of
 ``get_capabilities()``. The checks walk every builder class that takes only a
-version, and every mapper class:
+version (once per address family when it also takes one), and every mapper class:
 
 * a ``{min, max}`` pair has those two keys only and sits under ``ranges``,
   except the tables ``EXEMPT`` names;
@@ -18,7 +18,7 @@ import importlib
 import inspect
 import json
 import pkgutil
-from typing import Any, Dict, Iterator, List, Set, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Set, Tuple
 
 import pytest
 
@@ -27,6 +27,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers import __path__ as MAPPERS_PATH
 
 VERSIONS = ["1.4", "2026.09.23-0027-rolling"]
+FAMILIES = ("ipv4", "ipv6")
 
 # (builder, top-level capabilities key) whose pairs sit outside ``ranges``, and why.
 _BY_UNIT = "one bound per unit of an add-to-group timeout, not per leaf"
@@ -34,15 +35,30 @@ EXEMPT: Dict[Tuple[str, str], str] = {
     ("AccessListBatchBuilder", "extended_ranges"): "the list numbers that take a destination, not the bound of a leaf",
     ("DHCPServerBatchBuilder", "catalog"): "a catalog row carries the bound of its own leaf",
     ("FirewallFamilyBatchBuilder", "timeout_ranges"): _BY_UNIT,
-    ("FirewallIPv4BatchBuilder", "timeout_ranges"): _BY_UNIT,
-    ("FirewallIPv6BatchBuilder", "timeout_ranges"): _BY_UNIT,
     ("QoSBatchBuilder", "leaves"): "one table per scope, policy type and leaf",
 }
 
 
-def _builder_classes() -> List[type]:
-    """Every builder class that takes only a version and serves capabilities."""
-    found = {}
+class Served(NamedTuple):
+    """A builder class and the address family it is built for, if it takes one."""
+
+    cls: type
+    family: Optional[str] = None
+
+    @property
+    def name(self) -> str:
+        return self.cls.__name__
+
+    def build(self, version: str) -> Any:
+        return self.cls(version) if self.family is None else self.cls(version, family=self.family)
+
+    def __str__(self) -> str:
+        return self.name if self.family is None else f"{self.name}[{self.family}]"
+
+
+def _builders() -> List[Served]:
+    """Every builder class that takes only a version and serves capabilities, once per family it takes."""
+    found: Dict[str, type] = {}
     for info in pkgutil.walk_packages(vyos_builders.__path__, "vyos_builders."):
         module = importlib.import_module(info.name)
         for name, cls in inspect.getmembers(module, inspect.isclass):
@@ -57,10 +73,14 @@ def _builder_classes() -> List[type]:
             ]
             if required == ["version"]:
                 found[f"{info.name}.{name}"] = cls
-    return [found[key] for key in sorted(found)]
+    return [
+        Served(found[key], family)
+        for key in sorted(found)
+        for family in (FAMILIES if "family" in inspect.signature(found[key]).parameters else (None,))
+    ]
 
 
-BUILDERS = _builder_classes()
+BUILDERS = _builders()
 
 
 def _bounds(value: Any, path: Tuple[str, ...] = ()) -> Iterator[Tuple[Tuple[str, ...], Dict[str, Any]]]:
@@ -120,47 +140,49 @@ def _classes_with_ranges() -> Set[type]:
 
 
 def test_the_walk_finds_the_builders():
-    names = {cls.__name__ for cls in BUILDERS}
+    names = {served.name for served in BUILDERS}
     assert {"WebProxyBatchBuilder", "IsisBatchBuilder", "ContainerBatchBuilder"} <= names
     assert len(BUILDERS) > 50
+    assert [served.family for served in BUILDERS if served.name == "FirewallFamilyBatchBuilder"] == list(FAMILIES)
+    assert [served.name for served in BUILDERS if served.family] == ["FirewallFamilyBatchBuilder"] * len(FAMILIES)
 
 
 @pytest.mark.parametrize("version", VERSIONS)
-@pytest.mark.parametrize("cls", BUILDERS, ids=lambda cls: cls.__name__)
-def test_every_bound_is_a_finite_pair_under_ranges(cls, version):
-    capabilities = cls(version).get_capabilities()
+@pytest.mark.parametrize("served", BUILDERS, ids=str)
+def test_every_bound_is_a_finite_pair_under_ranges(served, version):
+    capabilities = served.build(version).get_capabilities()
     # A bound JSON cannot carry (infinity) would reach the screen as an error.
     json.dumps(capabilities, allow_nan=False)
     problems = {
         ".".join(path): problem
         for path, bounds in _bounds(capabilities)
-        if (problem := _shape_problem(cls.__name__, path, bounds))
+        if (problem := _shape_problem(served.name, path, bounds))
     }
     assert not problems
 
 
 def test_every_exemption_is_used():
     used = {
-        (cls.__name__, path[0])
-        for cls in BUILDERS
+        (served.name, path[0])
+        for served in BUILDERS
         for version in VERSIONS
-        for path, _ in _bounds(cls(version).get_capabilities())
+        for path, _ in _bounds(served.build(version).get_capabilities())
         if path[-2:-1] != ("ranges",)
     }
     assert used == set(EXEMPT)
 
 
 @pytest.mark.parametrize("version", VERSIONS)
-@pytest.mark.parametrize("cls", BUILDERS, ids=lambda cls: cls.__name__)
-def test_the_served_ranges_are_the_answer_of_the_mapper(monkeypatch, cls, version):
+@pytest.mark.parametrize("served", BUILDERS, ids=str)
+def test_the_served_ranges_are_the_answer_of_the_mapper(monkeypatch, served, version):
     """Other bounds on the mapper are other bounds in the answer; a table the builder holds does not follow."""
-    builder = cls(version)
-    served = builder.get_capabilities().get("ranges")
-    if served is None:
+    builder = served.build(version)
+    ranges = builder.get_capabilities().get("ranges")
+    if ranges is None:
         return
-    mappers = [mapper for mapper in _own_mappers(builder) if mapper.ranges() == served]
+    mappers = [mapper for mapper in _own_mappers(builder) if mapper.ranges() == ranges]
     assert len(mappers) == 1, "the builder serves the ranges() of none of its mappers"
-    other = {**{key: {"min": 3, "max": 4} for key in served}, "added": {"min": 5, "max": 6}}
+    other = {**{key: {"min": 3, "max": 4} for key in ranges}, "added": {"min": 5, "max": 6}}
     monkeypatch.setattr(mappers[0], "ranges", lambda: other)
     assert builder.get_capabilities()["ranges"] == other
 
@@ -178,9 +200,9 @@ def _all_ranges(mapper: Any) -> Dict[str, Any]:
 def test_nested_ranges_are_the_answer_of_a_mapper_too(version):
     """The VRF capabilities carry the ranges of each protocol, without the leaves a VRF does not have."""
     answers = [_all_ranges(mapper) for mapper in CommandMapperRegistry.get_all_mappers(version).values()]
-    for cls in BUILDERS:
-        for ranges in _served_ranges(cls(version).get_capabilities()):
-            assert any(ranges.items() <= answer.items() for answer in answers), f"{cls.__name__}: {sorted(ranges)}"
+    for served in BUILDERS:
+        for ranges in _served_ranges(served.build(version).get_capabilities()):
+            assert any(ranges.items() <= answer.items() for answer in answers), f"{served}: {sorted(ranges)}"
 
 
 def test_a_mapper_hands_out_copies_of_its_bounds():

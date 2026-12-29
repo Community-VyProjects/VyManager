@@ -39,9 +39,8 @@ from vyos_builders.event_handler import EventHandlerBatchBuilder
 from vyos_builders.extcommunity_list import ExtCommunityListBatchBuilder
 from vyos_builders.failover import FailoverBatchBuilder
 from vyos_builders.firewall import (
+    FirewallFamilyBatchBuilder,
     FirewallGroupsBatchBuilder,
-    FirewallIPv4BatchBuilder,
-    FirewallIPv6BatchBuilder,
     FirewallZonesBatchBuilder,
     FlowtablesBatchBuilder,
 )
@@ -166,8 +165,9 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "failover": FailoverBatchBuilder,
     "firewall/flowtables": FlowtablesBatchBuilder,
     "firewall/global-options": FirewallGlobalOptionsBatchBuilder,
-    "firewall/ipv4": FirewallIPv4BatchBuilder,
-    "firewall/ipv6": FirewallIPv6BatchBuilder,
+    # One builder serves both families; the ops do not differ by family.
+    "firewall/ipv4": FirewallFamilyBatchBuilder,
+    "firewall/ipv6": FirewallFamilyBatchBuilder,
     "firewall/zones": FirewallZonesBatchBuilder,
     "high-availability": HighAvailabilityBatchBuilder,
     "https": HTTPSBatchBuilder,
