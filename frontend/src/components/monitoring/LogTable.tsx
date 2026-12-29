@@ -19,6 +19,7 @@ import { downloadText, stampedFilename } from "@/lib/download";
 import { logCsv } from "@/lib/monitoring/log-csv";
 import { LogEntry, LogSeverity, parseLogLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
+import { CountFilterButtons } from "./CountFilterButtons";
 
 interface LogTableProps {
   output: string[];
@@ -129,7 +130,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
     if (search.trim()) {
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
-        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
+        const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
         return terms.every((term) => haystack.includes(term));
       });
     }
@@ -156,12 +157,13 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setSeverityFilter(null);
     onClear();
   };
-
-  const activeSeverities = SEVERITY_ORDER.filter((s) => severityCounts[s]);
 
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
@@ -181,20 +183,14 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
 
         {/* Severity filters */}
         <div className="flex items-center gap-1 flex-wrap">
-          {activeSeverities.map((sev) => (
-            <button
-              key={sev}
-              onClick={() => setSeverityFilter(severityFilter === sev ? null : sev)}
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                severityFilter === sev
-                  ? SEVERITY_STYLES[sev]
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {t(`log.severities.${sev}`)} {severityCounts[sev]}
-            </button>
-          ))}
+          <CountFilterButtons
+            order={SEVERITY_ORDER}
+            counts={severityCounts}
+            active={severityFilter}
+            onChange={setSeverityFilter}
+            activeClassName={(sev) => SEVERITY_STYLES[sev]}
+            label={(sev) => t(`log.severities.${sev}`)}
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 ml-auto">
@@ -212,7 +208,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               </button>
             )}
           </div>
-          <Button variant="outline" size="sm" className="h-7 px-2" onClick={exportCSV} disabled={entries.length === 0} title={t("log.exportCsv")}>
+          <Button variant="outline" size="sm" className="h-7 px-2" onClick={exportCSV} disabled={filteredEntries.length === 0} title={t("log.exportCsv")}>
             <Download className="h-3.5 w-3.5" />
           </Button>
           <Button variant="ghost" size="sm" className="h-7 px-2 text-muted-foreground" onClick={handleClear} disabled={entries.length === 0} title={tc("clear")}>
@@ -236,7 +232,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning ? t("log.waiting") : entries.length > 0 ? t("log.noMatch") : t("log.empty")}
+                  {entries.length > 0 ? t("log.noMatch") : isRunning ? t("log.waiting") : t("log.empty")}
                 </TableCell>
               </TableRow>
             ) : (

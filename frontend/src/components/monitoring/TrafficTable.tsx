@@ -28,6 +28,7 @@ import { copyText } from "@/lib/clipboard";
 import { downloadBlob, stampedFilename } from "@/lib/download";
 import { TrafficEntry, parseTrafficLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
+import { CountFilterButtons } from "./CountFilterButtons";
 
 // ─── PCAP binary export ───────────────────────────────────────────────────────
 
@@ -201,6 +202,8 @@ interface TrafficTableProps {
 
 const MAX_ENTRIES = 1000;
 
+const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
+
 const PROTO_STYLES: Record<string, string> = {
   TCP: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
   UDP: "bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-400",
@@ -273,10 +276,11 @@ export function TrafficTable({
   // Flush buffer on resume
   const handleResume = () => {
     setPaused(false);
-    if (bufferRef.current.length > 0) {
+    const buffered = bufferRef.current;
+    bufferRef.current = [];
+    if (buffered.length > 0) {
       setEntries((prev) => {
-        const combined = [...prev, ...bufferRef.current];
-        bufferRef.current = [];
+        const combined = [...prev, ...buffered];
         return combined.length > MAX_ENTRIES ? combined.slice(-MAX_ENTRIES) : combined;
       });
     }
@@ -355,17 +359,15 @@ export function TrafficTable({
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     bufferRef.current = [];
     setBufferedCount(0);
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setProtoFilter(null);
     onClear();
   };
-
-  const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
-  const displayProtos = [...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])].filter(
-    (p) => protoCounts[p]
-  );
 
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
@@ -394,20 +396,13 @@ export function TrafficTable({
           <span className="text-xs text-muted-foreground">
             {t("traffic.packets", { count: entries.length })}
           </span>
-          {displayProtos.map((proto) => (
-            <button
-              key={proto}
-              onClick={() => setProtoFilter(protoFilter === proto ? null : proto)}
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                protoFilter === proto
-                  ? PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {proto} {protoCounts[proto]}
-            </button>
-          ))}
+          <CountFilterButtons
+            order={[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]}
+            counts={protoCounts}
+            active={protoFilter}
+            onChange={setProtoFilter}
+            activeClassName={(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"}
+          />
           {paused && bufferedCount > 0 && (
             <Badge variant="secondary" className="text-[10px]">
               {t("traffic.buffered", { count: bufferedCount })}
@@ -451,7 +446,7 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2"
             onClick={exportPcap}
-            disabled={entries.length === 0}
+            disabled={filteredEntries.length === 0}
             title={t("traffic.exportPcap")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -461,7 +456,7 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2 text-muted-foreground"
             onClick={handleClear}
-            disabled={entries.length === 0}
+            disabled={entries.length === 0 && bufferedCount === 0}
             title={tc("clear")}
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -494,10 +489,10 @@ export function TrafficTable({
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning
-                    ? t("traffic.waiting")
-                    : entries.length > 0
+                  {entries.length > 0
                     ? t("traffic.noMatch")
+                    : isRunning
+                    ? t("traffic.waiting")
                     : t("traffic.empty")}
                 </TableCell>
               </TableRow>
