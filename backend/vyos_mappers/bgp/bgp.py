@@ -398,6 +398,12 @@ class BgpMapper(BaseFeatureMapper):
 
         return parse_bgp_config(self, full_config)
 
+    def summary_peers(self, full_config: Any) -> Dict[str, List[str]]:
+        """``{"neighbors": [...], "listen_ranges": [...]}``: who ``show bgp summary`` can list."""
+        from .config_parse import find_summary_peers
+
+        return find_summary_peers(self, full_config)
+
     def bmp_monitor_policies(self) -> FrozenSet[str]:
         return frozenset(self._BMP_MONITOR_POLICIES)
 

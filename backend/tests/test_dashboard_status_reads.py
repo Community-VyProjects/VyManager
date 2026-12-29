@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import dashboard_broadcaster as pump
 import routers.ipsec.ipsec as ipsec_router
 from bgp_status import bgp_gql_fields, build_bgp_status
-from gql_show import gql_errors, op_reported, op_unconfigured
+from gql_show import gql_errors, op_reported, op_result_key, op_unconfigured
 from ipsec_status import build_ipsec_status, empty_ipsec_status, ipsec_gql_fields
 from openvpn_status import build_openvpn_status, openvpn_gql_fields
 from vyos_mappers import CommandMapperRegistry
@@ -115,6 +115,87 @@ def test_the_op_error_text_stands_for_its_marker():
     assert gql_errors(gql, "C") == ""
     assert [op_reported(gql, alias) for alias in "ABCD"] == [True, False, True, False]
     assert [op_unconfigured(gql, alias) for alias in "ABCD"] == [True, False, False, False]
+
+
+# ``_normalize_field_names(decamelize({name: ...}))`` run on both labs, as the
+# GraphQL service's ``normalize_output`` does: each lab gave these keys.
+LAB_KEYS = [
+    ("eth1.91", "eth1_91"),
+    ("eth0.10.20", "eth0_10_20"),
+    ("pod-my_net", "pod_my_net"),
+    ("2001:db8::1", "2001_db8_1"),
+    ("::1", "1"),
+    ("2001:db8::", "2001_db8"),
+    ("fe80::1%eth0", "fe80_1_percentage_eth0"),
+    ("192.0.2.1", "192_0_2_1"),
+    ("T-SH", "t_sh"),
+    ("Class (10)", "class_10"),
+    ("user@host", "user_at_host"),
+    ("a~b", "a_tilde_b"),
+    ("_lead", "lead"),
+    ("trail_", "trail"),
+    ("__x__", "x"),
+    ("a__b", "a_b"),
+    ("A.B:C", "a_b_c"),
+    ("10", "10"),
+    ("wg01", "wg01"),
+    ("\"quoted\"", "quoted"),
+    ("a,b c", "a_bc"),
+    ("::", ""),
+    ("x - y", "x_y"),
+    ("[a]{b}", "a_b"),
+    ("a/b", "a/b"),
+    ("a+b", "a+b"),
+    ("it's", "it_s"),
+    ("a`b", "a_b"),
+    ("a\tb", "ab"),
+    ("(x)", "x"),
+    ("pod-MyNet", "pod_my_net"),
+    ("pod-DMZnet", "pod_dm_znet"),
+    ("pod-ABC", "pod_abc"),
+    ("idType", "id_type"),
+    ("remoteAs", "remote_as"),
+    ("IPv6Unicast", "i_pv6_unicast"),
+    ("ipv4Unicast", "ipv4_unicast"),
+    ("ETH0", "eth0"),
+    ("Eth0", "eth0"),
+    ("eth0", "eth0"),
+    ("T-sh", "t_sh"),
+    ("MyClass10", "my_class10"),
+    ("my_Class", "my_class"),
+    ("a-B", "a_b"),
+    ("aB.cD", "a_b_c_d"),
+    ("HTTPServer", "http_server"),
+    ("x1Y2", "x1_y2"),
+    ("2001:DB8::1", "2001_db8_1"),
+    ("wg0", "wg0"),
+    ("bond0.100", "bond0_100"),
+    ("pppoe0", "pppoe0"),
+    ("br0", "br0"),
+    ("l2tpeth10", "l2tpeth10"),
+    ("vtun5", "vtun5"),
+    ("default", "default"),
+    ("root", "root"),
+    ("A B", "a_b"),
+    ("a B", "a_b"),
+    ("Ab Cd", "ab_cd"),
+    (" x ", "x"),
+    ("T SH", "t_sh"),
+    ("A1", "a1"),
+    ("1A", "1a"),
+    ("aBC", "a_bc"),
+    ("ABc", "a_bc"),
+    ("pod-a_B", "pod_a_b"),
+]
+
+
+@pytest.mark.parametrize("name, key", LAB_KEYS)
+def test_a_name_gets_the_key_the_labs_give_it(name, key):
+    assert op_result_key(name) == key
+
+
+def test_a_number_is_keyed_as_its_text():
+    assert op_result_key(10) == "10"
 
 
 def test_good_answers_build_the_payloads():

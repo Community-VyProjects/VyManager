@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
-from gql_show import gql_errors, gql_result, op_field, op_reported
+from gql_show import gql_errors, gql_result, op_field, op_reported, op_result_key
 from vyos_mappers.qos.qos import QoSMapper
 
 # ``QoSMapper.stats_targets``: policy type -> [(interface, policy)].
@@ -126,45 +126,46 @@ def _bytes_per_s_to_bits(value) -> Optional[int]:
     return n * 8 if n is not None else None
 
 
-def parse_shaper_qos_json(result: Optional[dict]) -> List[QoSInterfaceStats]:
-    """Map ``ShowShaperQos`` structured JSON into per-interface/per-class stats.
+def _interface_result(result: Optional[dict], interface: str) -> Optional[dict]:
+    """The entry of ``interface`` in a QoS op result, which keys it by ``op_result_key``."""
+    qos = result.get("qos") if isinstance(result, dict) else None
+    entry = qos.get(op_result_key(interface)) if isinstance(qos, dict) else None
+    return entry if isinstance(entry, dict) else None
+
+
+def parse_shaper_qos_json(result: Optional[dict], interface: str) -> Optional[QoSInterfaceStats]:
+    """Map ``ShowShaperQos`` structured JSON into the per-class stats of ``interface``, or None.
 
     Shape: ``{"qos": {iface: {class_name: {rate, ceil, bytes, packets, drops,
     queued, overlimits, requeues, lended, borrowed, giants, queue_type,
-    direction, policy_name, ...}}}}``. Shaper ``rate``/``ceil`` are already in
+    direction, policy_name, ...}}}}``, where ``iface`` is the result key of
+    the interface it was asked for. Shaper ``rate``/``ceil`` are already in
     bits/s (the op-mode multiplies tc's bytes/s by 8).
     """
-    qos = (result or {}).get("qos", {}) or {}
-    interfaces: List[QoSInterfaceStats] = []
-    for ifname, classes in qos.items():
-        if not isinstance(classes, dict):
+    iface = QoSInterfaceStats(interface=interface, policy_name=None, classes=[])
+    for cls_name, c in (_interface_result(result, interface) or {}).items():
+        if not isinstance(c, dict):
             continue
-        iface = QoSInterfaceStats(interface=ifname, policy_name=None, classes=[])
-        for cls_name, c in classes.items():
-            if not isinstance(c, dict):
-                continue
-            if iface.policy_name is None:
-                iface.policy_name = c.get("policy_name") or None
-            iface.classes.append(QoSClassStats(
-                class_name=c.get("class_name") or cls_name,
-                queue_type=c.get("queue_type") or None,
-                direction=c.get("direction") or None,
-                bandwidth=_to_int_or_none(c.get("rate")),
-                ceiling=_to_int_or_none(c.get("ceil")),
-                bytes=_to_int(c.get("bytes")),
-                packets=_to_int(c.get("packets")),
-                drops=_to_int(c.get("drops")),
-                queued=_to_int(c.get("queued")),
-                overlimits=_to_int(c.get("overlimits")),
-                requeues=_to_int(c.get("requeues")),
-                lended=_to_int(c.get("lended")),
-                borrowed=_to_int(c.get("borrowed")),
-                giants=_to_int(c.get("giants")),
-            ))
-        # An entry with no shaper classes has nothing to show.
-        if iface.classes:
-            interfaces.append(iface)
-    return interfaces
+        if iface.policy_name is None:
+            iface.policy_name = c.get("policy_name") or None
+        iface.classes.append(QoSClassStats(
+            class_name=c.get("class_name") or cls_name,
+            queue_type=c.get("queue_type") or None,
+            direction=c.get("direction") or None,
+            bandwidth=_to_int_or_none(c.get("rate")),
+            ceiling=_to_int_or_none(c.get("ceil")),
+            bytes=_to_int(c.get("bytes")),
+            packets=_to_int(c.get("packets")),
+            drops=_to_int(c.get("drops")),
+            queued=_to_int(c.get("queued")),
+            overlimits=_to_int(c.get("overlimits")),
+            requeues=_to_int(c.get("requeues")),
+            lended=_to_int(c.get("lended")),
+            borrowed=_to_int(c.get("borrowed")),
+            giants=_to_int(c.get("giants")),
+        ))
+    # An entry with no shaper classes has nothing to show.
+    return iface if iface.classes else None
 
 
 def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Optional[str] = None) -> Optional[QoSCakeStats]:
@@ -174,15 +175,13 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     ``{"qos": {ifname: {kind, options{bandwidth, diffserv, flowmode, ...}, bytes,
     packets, drops, overlimits, requeues, backlog, memory_used, memory_limit,
     capacity_estimate, tins:[{threshold_rate, sent_bytes, sent_packets, drops,
-    ecn_mark, backlog_bytes, ...}]}}}``, keyed by the interface it was asked
-    for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
+    ecn_mark, backlog_bytes, ...}]}}}``, where ``ifname`` is the result key of
+    the interface it was asked for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
     derived from the diffserv mode (the JSON tins are unnamed). Returns None if
     not a cake qdisc.
     """
-    if not isinstance(result, dict):
-        return None
-    cake = (result.get("qos") or {}).get(interface)
-    if not isinstance(cake, dict) or cake.get("kind") != "cake":
+    cake = _interface_result(result, interface)
+    if cake is None or cake.get("kind") != "cake":
         return None
 
     result = cake
@@ -294,8 +293,10 @@ def build_qos_stats(gql: Optional[dict], targets: StatsTargets) -> Optional[Dict
     if shaper_rows is None or cake_rows is None:
         return None
     interfaces: List[QoSInterfaceStats] = []
-    for _ifname, _policy, result in shaper_rows:
-        interfaces += parse_shaper_qos_json(result)
+    for ifname, _policy, result in shaper_rows:
+        shaper = parse_shaper_qos_json(result, ifname)
+        if shaper:
+            interfaces.append(shaper)
     cake: List[QoSCakeStats] = []
     for ifname, policy, result in cake_rows:
         parsed = parse_cake_qos_json(result, ifname, policy)

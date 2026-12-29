@@ -8,7 +8,7 @@ own their live data. One pump per VyOS instance serves every subscriber.
 import asyncio
 import json
 import logging
-from typing import List, Optional, cast
+from typing import Dict, List, Optional, cast
 
 import httpx
 import requests
@@ -79,6 +79,10 @@ def _qos_mapper(version: str) -> QoSMapper:
     return cast(QoSMapper, CommandMapperRegistry.get_mapper("qos", version))
 
 
+def _bgp_mapper(version: str) -> BgpMapper:
+    return cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", version))
+
+
 def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTargets] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
     """
     Build the JSON body for the slow dashboard GraphQL query.
@@ -105,7 +109,7 @@ def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTa
             k, cast(HighAvailabilityMapper, CommandMapperRegistry.get_mapper("high_availability", version))
         )
     if include_bgp:
-        fields += bgp_gql_fields(k, cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", version)))
+        fields += bgp_gql_fields(k, _bgp_mapper(version))
     if include_ipsec:
         fields += ipsec_gql_fields(k, cast(IPSecMapper, CommandMapperRegistry.get_mapper("ipsec", version)))
     return {"query": "{ " + " ".join(fields) + " }"}
@@ -469,6 +473,8 @@ class DeviceDataBroadcaster:
         self._vrrp_configured: Optional[bool] = None
         # Whether BGP is configured (gates the show bgp summary fetch).
         self._bgp_configured: Optional[bool] = None
+        # ``BgpMapper.summary_peers``: names the peers of the BGP summary.
+        self._bgp_summary_peers: Optional[Dict[str, List[str]]] = None
         # Whether IPSec is configured (gates the show ipsec connections fetch).
         self._ipsec_configured: Optional[bool] = None
         # Whether service pppoe-server is configured (gates the sessions fetch).
@@ -707,7 +713,8 @@ class DeviceDataBroadcaster:
         """Refresh every config-derived gate from the cached config.
 
         QoS stats targets (through ``QoSMapper.stats_targets``), the OpenVPN / VRRP /
-        BGP / IPsec gates, the PPPoE gate
+        BGP / IPsec gates, the BGP peer names (through
+        ``BgpMapper.summary_peers``), the PPPoE gate
         (through ``PPPoEServerMapper.parse_config``), the
         WireGuard interfaces (through ``WireGuardMapper.parse_config``), the
         physical Ethernet ports and the zone chain names. A failed read keeps
@@ -725,6 +732,7 @@ class DeviceDataBroadcaster:
             self._wireguard_config = wireguard.parse_config(cfg)
             self._vrrp_configured = vrrp_configured(cfg)
             self._bgp_configured = bgp_configured(cfg)
+            self._bgp_summary_peers = _bgp_mapper(version).summary_peers(cfg)
             self._ipsec_configured = ipsec_configured(cfg)
             self._pppoe_configured = self._pppoe_mapper().parse_config(cfg)["configured"]
             # Physical Ethernet ports only — a VLAN sub-interface has no module.
@@ -817,7 +825,7 @@ class DeviceDataBroadcaster:
         A failed read keeps the last snapshot.
         """
         try:
-            payload = build_bgp_status(gql)
+            payload = build_bgp_status(gql, self._bgp_summary_peers)
             if payload is None:
                 self._push_error("bgp-status", gql_errors(gql, BGP_ALIAS))
                 return
