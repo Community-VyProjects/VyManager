@@ -154,6 +154,9 @@ export default function Home() {
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
+  // A retry of a failed layout read is running. One at a time: a second answer landing after the
+  // first would replace cards the user has begun to edit.
+  const [layoutReading, setLayoutReading] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canEditDashboard, setCanEditDashboard] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
@@ -440,6 +443,13 @@ export default function Home() {
     if (await loadDashboard()) setHasUnsavedChanges(false);
   };
 
+  // Asking again after a failed read of the layout reads the saved one, as Cancel does.
+  const retryLayout = async () => {
+    setLayoutReading(true);
+    await handleCancel();
+    setLayoutReading(false);
+  };
+
   const handleCardConfigChange = (cardId: string, config: Record<string, unknown>) => {
     setCards((prev) =>
       prev.map((c) => (c.id === cardId ? { ...c, config } : c))
@@ -647,8 +657,7 @@ export default function Home() {
         {layoutError && (
           <div className="mb-6">
             {layoutError.failed === "load" ? (
-              // Asking again reads the saved layout, as Cancel does.
-              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void handleCancel()} />
+              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void retryLayout()} busy={layoutReading} />
             ) : (
               <FormErrorLine message={layoutError.text || tc("saveFailed")} />
             )}

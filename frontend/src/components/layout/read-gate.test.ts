@@ -266,6 +266,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
   },
   PaneLoading: {
     "src/app/firewall/policies/page.tsx": ["!(loaded)", "!(loadError)"],
+    "src/app/network/interfaces/page.tsx": ["loading"],
     "src/app/network/nat/page.tsx": ["!(selectedType === \"cgnat\")", "loading"],
     "src/app/network/nat66/page.tsx": ["loading"],
     "src/app/sites/page.tsx": ["shownSection === \"sites\" && selectedSite", "!instancesCurrent"],
@@ -1663,7 +1664,7 @@ describe("a failed read", () => {
     assert.deepEqual(line.parameters.map(textOf), ["{ message, onRetry, busy, disabled }: LoadFailedLineProps"]);
     const props = source.statements.filter(ts.isInterfaceDeclaration);
     assert.deepEqual(props.map((declaration) => [declaration.name.text, declaration.members.map(textOf)]), [["LoadFailedLineProps", ["message: string | null;", "onRetry: () => void;", "busy?: boolean;", "disabled?: boolean;"]]]);
-    // Nothing without a message, and nothing else decides whether it shows: it stays while the asking runs.
+    // Nothing without a message, and nothing else decides whether it renders.
     assert.deepEqual(line.body?.statements.slice(0, -1).map(textOf), ['const tc = useTranslations("common");', "if (!message) return null;"]);
     const returned = returnedBy(line.body?.statements ?? []);
     assert.ok(returned && isJsx(returned));

@@ -316,8 +316,9 @@ describe("what a failure does on a screen", () => {
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     assert.match(page, /if \(await loadDashboard\(\)\) setHasUnsavedChanges\(false\);/);
     assert.match(page, /onClick=\{\(\) => setEditMode\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
-    // A failed read offers to ask again, which reads the saved layout as Cancel does; a failed save is the line alone.
-    assert.match(page, /layoutError\.failed === "load" \? \(\s*(?:\/\/[^\n]*\n\s*)?<LoadFailedLine message=\{layoutError\.text \|\| t\("page\.loadFailed"\)\} onRetry=\{\(\) => void handleCancel\(\)\} \/>\s*\) : \(\s*<FormErrorLine message=\{layoutError\.text \|\| tc\("saveFailed"\)\} \/>/);
+    // A failed read offers to ask again, which reads the saved layout as Cancel does, one read at a time; a failed save is the line alone.
+    assert.match(page, /const retryLayout = async \(\) => \{\s*setLayoutReading\(true\);\s*await handleCancel\(\);\s*setLayoutReading\(false\);\s*\};/);
+    assert.match(page, /layoutError\.failed === "load" \? \(\s*<LoadFailedLine message=\{layoutError\.text \|\| t\("page\.loadFailed"\)\} onRetry=\{\(\) => void retryLayout\(\)\} busy=\{layoutReading\} \/>\s*\) : \(\s*<FormErrorLine message=\{layoutError\.text \|\| tc\("saveFailed"\)\} \/>/);
   });
 
   it("is said in the config banner's line and in its toast", () => {

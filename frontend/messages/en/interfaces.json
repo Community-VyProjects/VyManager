@@ -3,7 +3,6 @@
     "title": "Interfaces",
     "total": "{count} total",
     "loadFailed": "Failed to load interface data",
-    "loading": "Loading interfaces...",
     "noTypes": "None of the interface types you may view is available on this device."
   },
   "types": {

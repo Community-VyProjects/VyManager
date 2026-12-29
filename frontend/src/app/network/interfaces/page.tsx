@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
 import { apiClient } from "@/lib/api/client";
@@ -2441,9 +2441,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
           {/* Table Content */}
           <div className="flex-1 overflow-auto p-6">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
+              <PaneLoading />
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */
               filteredInterfaces.length === 0 ? (
