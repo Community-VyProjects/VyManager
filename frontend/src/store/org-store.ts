@@ -5,12 +5,15 @@
  * surface is acting in. The org UI (grouping header, switcher) renders only
  * when `orgUiVisible` (more than one membership), so single-team deployments
  * never see the org layer. The active org is persisted and mirrored into
- * org-context so the API service layer can scope its requests.
+ * org-context so the API service layer can scope its requests. A failed read
+ * keeps the memberships of the last good one and is recorded, so the switcher
+ * can say its list may be out of date.
  */
 
 import { create } from "zustand";
 import { sessionService, OrganizationMembership } from "@/lib/api/session";
 import { setActiveOrgId } from "@/lib/api/org-context";
+import { answeredMessage } from "@/lib/api-error";
 
 const STORAGE_KEY = "vymgr.activeOrgId";
 
@@ -38,6 +41,10 @@ interface OrgState {
   orgUiVisible: boolean;
   activeOrgId: string | null;
   loaded: boolean;
+  /** Whether the last read failed. */
+  loadFailed: boolean;
+  /** What the backend itself said about that failure, else null and the screen words it. */
+  loadError: string | null;
 
   loadOrganizations: () => Promise<void>;
   setActiveOrg: (id: string) => void;
@@ -48,6 +55,8 @@ export const useOrgStore = create<OrgState>((set, get) => ({
   orgUiVisible: false,
   activeOrgId: null,
   loaded: false,
+  loadFailed: false,
+  loadError: null,
 
   loadOrganizations: async () => {
     try {
@@ -65,9 +74,11 @@ export const useOrgStore = create<OrgState>((set, get) => ({
         orgUiVisible: res.org_ui_visible,
         activeOrgId: active,
         loaded: true,
+        loadFailed: false,
+        loadError: null,
       });
-    } catch {
-      set({ loaded: true });
+    } catch (error) {
+      set({ loaded: true, loadFailed: true, loadError: answeredMessage(error, "") || null });
     }
   },
 

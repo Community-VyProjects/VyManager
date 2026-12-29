@@ -58,7 +58,7 @@ describe("a token draft", () => {
 
   it("mirrors the limits of the backend's request model", { skip: !existsSync("../backend") }, () => {
     const model = readFileSync("../backend/routers/tokens/tokens.py", "utf8");
-    assert.match(model, new RegExp(`name: str = Field\\(\\.\\.\\., min_length=1, max_length=${TOKEN_NAME_MAX},`));
+    assert.match(model, new RegExp(`name: RecordName = Field\\(\\.\\.\\., max_length=${TOKEN_NAME_MAX},`));
     const days = model.match(/expires_in_days: Optional\[int\] = Field\(\s*None, ge=(\d+), le=(\d+),/);
     assert.ok(days);
     for (const offered of TOKEN_EXPIRY_DAYS.filter((value) => value !== "0")) {

@@ -565,12 +565,8 @@ export default function SitesPage() {
           {/* Navigation Items */}
           <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
-              {/* Organization switcher (multi-org users only) */}
-              {orgUiVisible && (
-                <div className="pb-2">
-                  <OrgSwitcher />
-                </div>
-              )}
+              {/* Organization switcher (multi-org users only), and a failed read of the organizations */}
+              <OrgSwitcher />
               {navItems.map(({ section, icon: Icon, label }) => {
                 const current = shownSection === section;
                 return (

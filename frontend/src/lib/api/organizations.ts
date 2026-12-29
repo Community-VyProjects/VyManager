@@ -37,23 +37,29 @@ export interface OrgCreateResult {
   warning?: OrgCreateWarning;
 }
 
+/** A new organization. A description left empty is null. */
+export interface OrgCreateBody {
+  name: string;
+  description: string | null;
+}
+
+/** The changed fields of an organization. A field left out is kept; a null description clears it. */
+export interface OrgUpdateBody {
+  name?: string;
+  description?: string | null;
+}
+
 class OrgManagementService {
   async list(): Promise<Organization[]> {
     const data = await apiClient.get<{ organizations: Organization[] }>("/organizations");
     return data.organizations;
   }
 
-  async create(name: string, description?: string): Promise<OrgCreateResult> {
-    return apiClient.post<OrgCreateResult>("/organizations", {
-      name,
-      description: description || null,
-    });
+  async create(body: OrgCreateBody): Promise<OrgCreateResult> {
+    return apiClient.post<OrgCreateResult>("/organizations", body);
   }
 
-  async update(
-    id: string,
-    patch: { name?: string; description?: string | null },
-  ): Promise<Organization> {
+  async update(id: string, patch: OrgUpdateBody): Promise<Organization> {
     const data = await apiClient.patch<{ organization: Organization }>(
       `/organizations/${encodeURIComponent(id)}`,
       patch,
