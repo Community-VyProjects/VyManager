@@ -11,8 +11,9 @@ import { fileURLToPath } from "node:url";
 // It sees the text of a check, one statement at a time. These pass unseen: a helper that takes the
 // description under another parameter name and counts it there; a check split over two statements;
 // a sender whose op name holds no written `description` because a field table supplies it
-// (`set_${kind}_${name}`: BGP peers, firewall rules and chains, QoS leaves, dynamic DNS, the VRF
-// schema editor); and one sender of a file that has several, when another of them is still checked.
+// (`set_${kind}_${name}`: the ethernet family, BGP peers, firewall rules and chains, QoS leaves,
+// dynamic DNS, the VRF schema editor); and one sender of a file that has several, when another of
+// them is still checked.
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const MESSAGES = fileURLToPath(new URL("../../../messages", import.meta.url));
@@ -24,8 +25,8 @@ const HAND_CHECK = new RegExp(
     // utf8Length(x.description) > max, utf8Length(text(updated.description)) <= max
     String.raw`utf8Length\([^;{}\n<>]*?description[^;{}\n<>]*?\)\s*(?:>|<=)`,
     // description.length > MAX, [...draft.description].length > MAX, (x.description ?? "").length > MAX,
-    // description.trim().length > 255, description.length <= 255
-    String.raw`description(?:\s*(?:\?\?|\|\|)\s*"")?[\])]*(?:\.trim\(\))?\.length\s*(?:>=?|<=?)\s*(?:[A-Za-z_]|25[56]\b)`,
+    // description.trim().length > 255, description.length <= 255, (x.description?.length ?? 0) > 255
+    String.raw`description(?:\s*(?:\?\?|\|\|)\s*"")?[\])]*(?:\??\.trim\(\))?\??\.length(?:\s*\?\?\s*0)?\)?\s*(?:>=?|<=?)\s*(?:[A-Za-z_]|25[56]\b)`,
     // new TextEncoder().encode(description).length
     String.raw`\.encode\([^()]*description[^()]*\)\.length`,
     // the node.def rule written as a regex
@@ -50,6 +51,8 @@ const COPIES = [
   "if (description.trim().length > 255) return false;",
   "if (draft.description.trim().length > LIMIT) {",
   "return description.length <= 255;",
+  "if ((x.description?.length ?? 0) > 255) {",
+  "if ((x.description?.trim().length ?? 0) > 255) {",
   "if (new TextEncoder().encode(description).length > max) {",
   "const DESCRIPTION = /^.{0,255}$/;",
   "return utf8Length(value) > DESCRIPTION_MAX_BYTES ? problem(\"tooLong\") : null;",
