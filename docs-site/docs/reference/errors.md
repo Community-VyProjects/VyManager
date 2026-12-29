@@ -34,7 +34,7 @@ Common status codes:
 | 401 | Missing/invalid session cookie or API token |
 | 403 | Authenticated but not permitted: RBAC denial, read-only token on a write, sign-up after onboarding |
 | 404 | Resource not found; also used for "no active instance" on permission lookups |
-| 409 | A commit-confirm is pending on the router (any commit, including from another instance row on the same router), or confirming with none pending |
+| 409 | A commit-confirm is pending on the router (any commit, including from another instance row on the same router), or confirming with none pending; a name that is already taken (an organization, a site, an instance within its site) |
 | 429 | Login rate limit (10 attempts per minute per IP, enforced by the frontend) |
 | 503 | Database unavailable, or the router could not be reached |
 | 504 | The router did not answer within the instance's timeout (at least 60 seconds for a commit with a rollback timer) |

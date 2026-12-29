@@ -18,6 +18,7 @@ import logging
 
 from middleware.auth import get_current_user
 from api_token_crypto import generate_api_token
+from record_name import RecordName
 from fastapi_permissions import reject_read_only_token
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ _ALLOWED_SCOPES = {"read"}
 
 
 class TokenCreateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100, description="Human-readable label")
+    name: RecordName = Field(..., max_length=100, description="Human-readable label")
     expires_in_days: Optional[int] = Field(
         None, ge=1, le=3650, description="Days until expiry; omit for no expiry"
     )

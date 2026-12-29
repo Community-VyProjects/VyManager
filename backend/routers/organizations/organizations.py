@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
 from fastapi_permissions import require_super_admin
+from record_name import RecordName
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 logger = logging.getLogger(__name__)
@@ -28,12 +29,12 @@ _SUFFIX_ALPHABET = string.ascii_lowercase + string.digits
 
 
 class OrgCreateInput(BaseModel):
-    name: str = Field(..., min_length=1)
+    name: RecordName
     description: Optional[str] = None
 
 
 class OrgUpdateInput(BaseModel):
-    name: Optional[str] = None
+    name: Optional[RecordName] = None
     description: Optional[str] = None
 
 
@@ -47,7 +48,7 @@ class MemberRoleInput(BaseModel):
 
 
 def _slugify(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     return slug or "org"
 
 
@@ -123,7 +124,7 @@ async def create_organization(
             RETURNING *, 0::bigint AS member_count
             """,
             organization_id,
-            body.name.strip(),
+            body.name,
             body.description,
         )
     except asyncpg.UniqueViolationError:
@@ -151,9 +152,7 @@ async def update_organization(
     """Rename an organization or change its description."""
     await require_super_admin(request)
     existing = await _require_org(conn, organization_id)
-    name = body.name.strip() if body.name is not None else existing["name"]
-    if not name:
-        raise HTTPException(status_code=400, detail="Name cannot be empty")
+    name = body.name if body.name is not None else existing["name"]
     description = (
         body.description if body.description is not None else existing["description"]
     )

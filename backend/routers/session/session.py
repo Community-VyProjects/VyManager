@@ -41,6 +41,7 @@ from fastapi_permissions import reject_api_token, reject_read_only_token, requir
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from user_emails import lower_case_emails_once_committed
 from rbac_permissions import is_super_admin
+from record_name import RecordName
 from backup_crypto import (
     encrypt_backup,
     decrypt_backup,
@@ -150,17 +151,22 @@ class OrganizationsResponse(BaseModel):
     org_ui_visible: bool
 
 
+# A site name is unique, and so is an instance name within its site.
+_SITE_NAME_TAKEN = "A site with this name already exists"
+_INSTANCE_NAME_TAKEN = "This site already has an instance with this name"
+
+
 class SiteCreateRequest(BaseModel):
     """Request model for creating a site."""
 
-    name: str = Field(..., min_length=1, max_length=255, description="Site name")
+    name: RecordName = Field(..., max_length=255, description="Site name")
     description: Optional[str] = Field(None, description="Site description")
 
 
 class SiteUpdateRequest(BaseModel):
     """Request model for updating a site."""
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255, description="Site name")
+    name: Optional[RecordName] = Field(None, max_length=255, description="Site name")
     description: Optional[str] = Field(None, description="Site description")
 
 
@@ -191,7 +197,7 @@ class InstanceCreateRequest(BaseModel):
     """Request model for creating an instance."""
 
     site_id: str = Field(..., min_length=1, description="Site ID")
-    name: str = Field(..., min_length=1, max_length=255, description="Instance name")
+    name: RecordName = Field(..., max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
     host: str = Field(..., min_length=1, description="VyOS device IP or hostname")
     port: int = Field(default=443, ge=1, le=65535, description="VyOS API port")
@@ -210,7 +216,7 @@ class InstanceCreateRequest(BaseModel):
 class InstanceUpdateRequest(BaseModel):
     """Request model for updating an instance."""
 
-    name: Optional[str] = Field(None, min_length=1, max_length=255, description="Instance name")
+    name: Optional[RecordName] = Field(None, max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
     host: Optional[str] = Field(None, min_length=1, description="VyOS device IP or hostname")
     port: Optional[int] = Field(None, ge=1, le=65535, description="VyOS API port")
@@ -912,6 +918,8 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_SITE_NAME_TAKEN)
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -999,6 +1007,8 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_SITE_NAME_TAKEN)
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1184,6 +1194,8 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1407,6 +1419,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
