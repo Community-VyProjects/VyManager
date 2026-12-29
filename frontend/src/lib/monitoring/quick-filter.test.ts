@@ -71,11 +71,12 @@ describe("every monitoring table with count buttons", () => {
       counts: "protoCounts",
       order: "[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]",
       label: null,
-      cleared: ["setEntries([]);", "bufferRef.current = [];", "setBufferedCount(0);", "setSelectedEntry(null);", "setProtoFilter(null);"],
+      cleared: ["setEntries([]);", "bufferRef.current = [];", "setBufferedCount(0);", "setSelectedEntry(null);", "setProtoFilter(null);", "onClear();"],
       activeClassName: '(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"',
       kept: [
         "if (protoFilter) { result = result.filter((e) => e.proto === protoFilter); }",
         "const data = buildPcap(filteredEntries);",
+        "filteredEntries.map((entry) => {",
         "const buffered = bufferRef.current; bufferRef.current = []; if (buffered.length > 0) { setEntries((prev) => { const combined = [...prev, ...buffered];",
       ],
       disabled: [
@@ -89,12 +90,13 @@ describe("every monitoring table with count buttons", () => {
       counts: "severityCounts",
       order: "SEVERITY_ORDER",
       label: "(sev) => t(`log.severities.${sev}`)",
-      cleared: ["setEntries([]);", "setSelectedEntry(null);", "setSeverityFilter(null);"],
+      cleared: ["setEntries([]);", "setSelectedEntry(null);", "setSeverityFilter(null);", "onClear();"],
       activeClassName: "(sev) => SEVERITY_STYLES[sev]",
       // The search finds the process as its column shows it.
       kept: [
         "if (severityFilter) result = result.filter((e) => e.severity === severityFilter);",
         "logCsv(filteredEntries)",
+        "filteredEntries.map((entry) => {",
         "const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} ",
       ],
       disabled: [
@@ -140,11 +142,11 @@ describe("every monitoring table with count buttons", () => {
       const start = raw.indexOf("const handleClear = () => {");
       assert.ok(start > 0);
       const clear = raw.slice(start, raw.indexOf("\n  };", start));
-      for (const line of cleared) assert.ok(clear.includes(`\n    ${line}\n`), line);
+      for (const line of cleared) assert.ok(`${clear}\n`.includes(`\n    ${line}\n`), line);
     });
 
     it(`${name} says no row matches when a filter hides every row of a run`, () => {
-      assert.match(source, /\{entries\.length > 0 \? t\("\w+\.noMatch"\) : isRunning \? t\("\w+\.waiting"\) : t\("\w+\.empty"\)\}/);
+      assert.match(source, /\{filteredEntries\.length === 0 \? \( <TableRow> <TableCell [^>]*> \{entries\.length > 0 \? t\("\w+\.noMatch"\) : isRunning \? t\("\w+\.waiting"\) : t\("\w+\.empty"\)\}/);
     });
   }
 });
