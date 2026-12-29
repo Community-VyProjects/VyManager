@@ -40,6 +40,7 @@ import {
   type AddressSource,
   type DNSDynamicEntryDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -83,7 +84,9 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const problemText = (issue: NonNullable<typeof problem>) =>
     isSecretMaskProblem(issue.key)
       ? tc(issue.key, { field: tc("password") })
-      : t(`entry.errors.${issue.key}`, issue.values);
+      : isDescriptionProblem(issue.key)
+        ? tc(issue.key, issue.values)
+        : t(`entry.errors.${issue.key}`, issue.values);
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };

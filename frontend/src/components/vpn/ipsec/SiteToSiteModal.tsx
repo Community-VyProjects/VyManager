@@ -127,7 +127,9 @@ export function SiteToSiteModal({
       });
       switch (problem) {
         case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
-        case "descriptionTooLong": setError(t("modal.descriptionTooLong", params)); break;
+        case "descriptionQuote":
+        case "descriptionTooLong":
+        case "descriptionMultiline": setError(tc(problem, params)); break;
         case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
         case "localAddressRequired": setError(t("modal.localAddressRequired")); break;
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;

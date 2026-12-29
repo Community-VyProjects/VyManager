@@ -17,7 +17,6 @@
       "createFailed": "Failed to create VXLAN interface",
       "updateFailed": "Failed to update VXLAN interface",
       "vniRange": "VNI must be between {min} and {max}",
-      "descriptionTooLong": "Description must be at most {max} bytes",
       "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",
       "sourceAddressInvalid": "Source address {value} is not an IPv4 or IPv6 address",
       "groupInvalid": "Multicast group {value} is not an IPv4 or IPv6 multicast address",
@@ -56,8 +55,7 @@
       "vlanVniRequired": "VLAN {vlan} needs a VNI",
       "vlanVniInvalid": "VNI of VLAN {vlan} must be a number or a range a-b between {min} and {max}",
       "vlanVniRangeLength": "VNI range of VLAN {vlan} must be as long as the VLAN range",
-      "vniReused": "VNI {vni} is already assigned to a different VLAN",
-      "vlanDescriptionTooLong": "Description of VLAN {vlan} must be at most {max} bytes"
+      "vniReused": "VNI {vni} is already assigned to a different VLAN"
     },
     "basic": {
       "interfaceName": "Interface Name",

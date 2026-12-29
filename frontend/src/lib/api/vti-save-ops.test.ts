@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   vtiCreateOps,
   vtiDefault,
@@ -16,6 +15,7 @@ import {
   type VtiProblemKey,
   type VtiSaveContext,
 } from "./vti-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { vtiService, type VtiBatchOperation, type VtiCapabilities, type VtiInterface, type VtiRanges } from "./vti";
 import { apiClient } from "./client";
@@ -363,11 +363,19 @@ describe("vtiProblem", () => {
   });
 
   it("counts the description in UTF-8 bytes", () => {
-    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX } };
+    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(255)} `))), null);
     assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "x".repeat(256))), CAPS15), tooLong);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "中".repeat(86))), CAPS15), tooLong);
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
+    });
   });
 
   it("checks every range with {min}/{max} and digits only", () => {
@@ -500,7 +508,9 @@ describe("vtiProblem", () => {
       ["nameRequired", null, (f) => (f.name = "")],
       ["namePattern", null, (f) => (f.name = "eth0")],
       ["nameExists", null, (f) => (f.name = "vti0"), { others: [bare()] }],
-      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))],
+      ["descriptionQuote", null, (f) => (f.description = "it's")],
+      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))],
+      ["descriptionMultiline", null, (f) => (f.description = "a\nb")],
       ["mtuRange", null, (f) => (f.mtu = "67")],
       ["addressInvalid", null, (f) => (f.addresses = ["192.0.2.0/24"])],
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
@@ -532,6 +542,7 @@ describe("vtiProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }

@@ -316,6 +316,19 @@ describe("containerProblem", () => {
     assert.equal(containerProblem(null, web(), ctx()), null);
   });
 
+  it("checks the container and network descriptions as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const container = (description: string) => containerProblem(null, web({ description }), ctx());
+    const network = (description: string) =>
+      networkProblem(NET, { ...NET, description }, { features: ON, ranges: RANGES, existingNames: [], rules: RULES_15, containers: [] });
+    for (const check of [container, network]) {
+      assert.equal(check("x".repeat(255)), null);
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { key: "descriptionTooLong", values: { max: 255 }, section: undefined });
+      assert.deepEqual(check("it's"), { key: "descriptionQuote", values: { character: "'" }, section: undefined });
+      assert.deepEqual(check("a\nb"), { key: "descriptionMultiline", values: {}, section: undefined });
+    }
+  });
+
   it("checks value bounds with the lab ranges", () => {
     assert.deepEqual(containerProblem(null, web({ memory: "16385" }), ctx()), {
       key: "memoryRange", values: { min: 0, max: 16384 }, section: undefined,

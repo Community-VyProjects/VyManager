@@ -455,7 +455,7 @@ describe("shared networks", () => {
 
   it("checks the description and toggles the network", () => {
     const stored = network("LAN", []);
-    assert.equal(networkProblem({ ...networkDraftFromConfig(stored, V14), description: "a\nb" }, V14)?.key, "descriptionOneLine");
+    assert.equal(networkProblem({ ...networkDraftFromConfig(stored, V14), description: "a\nb" }, V14)?.key, "descriptionMultiline");
     assert.equal(
       networkProblem({ ...networkDraftFromConfig(stored, V14), description: "x".repeat(256) }, V14)?.key,
       "descriptionTooLong",
@@ -465,6 +465,9 @@ describe("shared networks", () => {
     assert.equal(described("x".repeat(255)), null);
     assert.equal(described("中".repeat(85)), null);
     assert.equal(described("中".repeat(86))?.key, "descriptionTooLong");
+    assert.deepEqual(described("中".repeat(86))?.values, { max: 255 });
+    assert.equal(described("it's")?.key, "descriptionQuote");
+    assert.deepEqual(described("it's")?.values, { character: "'" });
     assert.deepEqual(networkDisableOps(stored, true), [{ op: "set_network_disable", value: "LAN" }]);
     assert.deepEqual(networkDisableOps({ ...stored, disabled: true }, false), [
       { op: "delete_network_disable", value: "LAN" },

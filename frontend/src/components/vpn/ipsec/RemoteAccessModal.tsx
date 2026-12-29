@@ -114,7 +114,9 @@ export function RemoteAccessModal({
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
         case "ikev2Required": setError(t("modal.ikev2Required", params)); break;
         case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
-        case "descriptionTooLong": setError(t("modal.descriptionTooLong", params)); break;
+        case "descriptionQuote":
+        case "descriptionTooLong":
+        case "descriptionMultiline": setError(tc(problem, params)); break;
         case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
         case "localAddressRequired": setError(t("modal.localAddressRequired")); break;
         case "replayWindowRange": setError(tc("rangeError", { field: t("modal.replayWindow"), ...params })); break;

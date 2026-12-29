@@ -15,6 +15,7 @@ import type {
   IPoEClientIPv6Pool,
   IPoERanges,
 } from "./ipoe-server";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { isMacAddress } from "../validators/mac-address";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
@@ -116,19 +117,25 @@ export function luaUsernameInUse(interfaces: IPoEInterface[] | null | undefined)
 
 /** Fields of the general-settings draft the save check reads. */
 export interface IPoEGeneralCheckDraft {
+  description: string;
   lua_file: string;
   max_concurrent_sessions: string;
   thread_count: string;
   idle_timeout: string;
 }
 
-export type IPoEGeneralProblem = "maxSessionsRange" | "threadCountInvalid" | "idleTimeoutRange" | "luaFileInUse";
+export type IPoEGeneralProblem =
+  | DescriptionProblemKey
+  | "maxSessionsRange"
+  | "threadCountInvalid"
+  | "idleTimeoutRange"
+  | "luaFileInUse";
 
 /** How a thread-count message lists the keywords. */
 const KEYWORD_SEPARATOR = ", ";
 
 /**
- * Values the lab commit rejects: numbers outside their served range, a thread count that is
+ * Values the lab commit rejects: a description the lab refuses, numbers outside their served range, a thread count that is
  * neither a keyword nor in its range, and (verify) lua-file cleared while an interface uses lua-username.
  */
 export function generalProblem(
@@ -137,6 +144,8 @@ export function generalProblem(
   ranges: IPoERanges,
   threadCountKeywords: string[],
 ): SaveIssue<IPoEGeneralProblem> | null {
+  const described = descriptionIssue(text(draft.description));
+  if (described) return described;
   const sessions = rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, ranges.max_concurrent_sessions);
   if (sessions) return sessions;
   const threads = text(draft.thread_count);

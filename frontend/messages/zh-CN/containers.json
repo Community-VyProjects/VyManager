@@ -143,7 +143,6 @@
     "nameExists": "容器“{name}”已存在。",
     "imageRequired": "必须指定镜像。",
     "imageInvalid": "镜像必须为 ASCII 字符，且最多 {max} 个字符。",
-    "descriptionTooLong": "容器描述最多 {max} 个字符。",
     "commandInvalid": "命令必须为 ASCII 字符，且不能包含引号。",
     "entrypointInvalid": "入口点必须为 ASCII 字符，且不能包含引号。",
     "argumentsInvalid": "参数必须为 ASCII 字符，且不能包含引号。",

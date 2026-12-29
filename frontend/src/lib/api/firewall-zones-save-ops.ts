@@ -5,6 +5,7 @@ import type {
   ZoneIntraFiltering,
   ZonesCapabilities,
 } from "./types/firewall-zones";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isRulesetName } from "../validators/tag-name";
 import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
 
@@ -54,6 +55,7 @@ export type ZoneProblem =
   | "nameRequired"
   | "nameInvalid"
   | "nameExists"
+  | DescriptionProblemKey
   | "memberRequired"
   | "memberInUse";
 
@@ -139,19 +141,23 @@ function normalizeIntra(draft: IntraZoneDraft) {
 
 /**
  * The first reason the lab would reject this create (original null) or edit,
- * or null. `name` is the offending member for `memberInUse`.
+ * or null. `name` is the offending member for `memberInUse`, `params` the values of a description text.
  */
 export function zoneProblem(
   original: FirewallZone | null,
   draft: ZoneDraft,
   zones: FirewallZone[]
-): { problem: ZoneProblem; name?: string } | null {
+): { problem: ZoneProblem; name?: string; params?: Record<string, string | number> } | null {
   const next = normalizeZoneDraft(draft);
   if (!original) {
     if (!next.name.trim()) return { problem: "nameRequired" };
     if (!isRulesetName(next.name)) return { problem: "nameInvalid" };
     if (zones.some((zone) => zone.name === next.name)) return { problem: "nameExists" };
     if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return { problem: "nameExists" };
+  }
+  if (next.description !== text(original?.description)) {
+    const description = descriptionIssue(next.description);
+    if (description) return description;
   }
   if (original?.local_zone) return null;
   if (next.interfaces.length + next.vrfs.length === 0) return { problem: "memberRequired" };

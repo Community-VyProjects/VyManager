@@ -23,6 +23,7 @@ import {
   type FlowtableDraft,
 } from "@/lib/api/firewall-flowtables-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface FlowtableModalProps {
   onOpenChange: (open: boolean) => void;
@@ -65,7 +66,7 @@ export function FlowtableModal({
     );
     if (problem) {
       const { problem: key, params } = problem;
-      setError(key === "alreadyConfigured" ? tc(key, params) : t(`modal.${key}`, params));
+      setError(key === "alreadyConfigured" || isDescriptionProblem(key) ? tc(key, params) : t(`modal.${key}`, params));
       return;
     }
     setLoading(true);

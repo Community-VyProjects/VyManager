@@ -34,7 +34,6 @@
     "flags": "Flags",
     "acceptAnyService": "Accept Any Service",
     "acceptBlankService": "Accept Blank Service",
-    "descriptionTooLong": "Description must be at most {max} bytes",
     "accessConcentratorInvalid": "Access concentrator {value} may contain only letters, digits, - and _",
     "serviceNameInvalid": "Service name {value} must be 1 to {max} letters, digits or -",
     "gatewayAddressInvalid": "Gateway address {value} must be an IPv4 address",

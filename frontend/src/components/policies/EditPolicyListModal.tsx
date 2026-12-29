@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/policy-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import type { SaveIssue } from "@/lib/save-issue";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { KIND_MESSAGES } from "./policy-list-kinds";
 
 interface EditPolicyListModalProps {
@@ -41,6 +42,10 @@ export function EditPolicyListModal({ kind, open, onOpenChange, onSuccess, list,
   const [error, setError] = useState<string | null>(null);
   const [issue, setIssue] = useState<SaveIssue<PolicyListProblemKey> | null>(null);
   const [form, setForm] = useState<PolicyListForm>(() => listFormFrom(list));
+
+  const issueText = !issue
+    ? null
+    : isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`errors.${issue.problem}`, issue.params);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -83,7 +88,7 @@ export function EditPolicyListModal({ kind, open, onOpenChange, onSuccess, list,
               maxLength={capabilities.description_max_length}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
             />
-            <FormErrorLine message={issue ? t(`errors.${issue.problem}`, issue.params) : null} />
+            <FormErrorLine message={issueText} />
           </fieldset>
 
           <FormErrorLine message={error} />

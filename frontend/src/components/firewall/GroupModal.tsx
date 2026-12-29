@@ -40,6 +40,7 @@ import type {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity } from "@/lib/modal-mode";
 import type { SaveIssue } from "@/lib/save-issue";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface GroupModalProps {
   open: boolean;
@@ -114,7 +115,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
   };
 
   const issueText = ({ problem: key, params }: SaveIssue<GroupProblemKey>) =>
-    key === "alreadyConfigured" ? tc("alreadyConfigured", params) : t(`errors.${key}`, params);
+    key === "alreadyConfigured" || isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params);
   const fieldError = (field: (typeof PROBLEM_FIELD)[GroupProblemKey]) => (
     <FormErrorLine message={issue && PROBLEM_FIELD[issue.problem] === field ? issueText(issue) : null} />
   );

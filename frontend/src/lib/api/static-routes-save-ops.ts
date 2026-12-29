@@ -23,13 +23,11 @@ import type {
   StaticRouteRanges,
   StaticRoutesBatchOperation,
 } from "./static-routes";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { utf8Length } from "@/lib/validators/utf8-length";
 import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, wholeLeaf, type SaveOp } from "@/lib/save-ops";
-
-const DESCRIPTION_MAX = 255;
 
 export type RouteFamily = "ipv4" | "ipv6";
 
@@ -233,7 +231,7 @@ export type StaticRouteProblem =
   | { key: "destinationRequired" }
   | { key: "destinationInvalid" }
   | { key: "destinationExists"; name: string }
-  | { key: "descriptionTooLong"; max: number }
+  | { key: DescriptionProblemKey; params: Record<string, string | number> }
   | { key: "nextHopAddressRequired" }
   | { key: "nextHopAddressInvalid"; name: string }
   | { key: "nextHopDuplicate"; name: string }
@@ -265,7 +263,8 @@ export function staticRouteProblem(
     const taken = configured.find((destination) => canonicalPrefix(destination) === canonicalPrefix(r.destination));
     if (taken !== undefined) return { key: "destinationExists", name: taken };
   }
-  if (utf8Length(r.description) > DESCRIPTION_MAX) return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
+  const described = descriptionIssue(r.description);
+  if (described) return { key: described.problem, params: described.params };
 
   const hops = new Set<string>();
   for (const nh of r.nextHops) {
@@ -512,7 +511,7 @@ export type RoutingTableProblem =
   | { key: "tableIdRequired" }
   | { key: "tableIdRange"; min: number; max: number }
   | { key: "tableExists"; name: string }
-  | { key: "descriptionTooLong"; max: number };
+  | { key: DescriptionProblemKey; params: Record<string, string | number> };
 
 export function routingTableProblem(
   original: RoutingTableFields | null,
@@ -526,9 +525,8 @@ export function routingTableProblem(
     if (!inRange(id, ranges.table)) return { key: "tableIdRange", ...ranges.table };
     if (configured.includes(Number(id))) return { key: "tableExists", name: id };
   }
-  if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
-    return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
-  }
+  const described = descriptionIssue(text(updated.description));
+  if (described) return { key: described.problem, params: described.params };
   return null;
 }
 
@@ -581,7 +579,7 @@ export type ArpProblem =
   | { key: "macAddressRequired" }
   | { key: "invalidMacAddress" }
   | { key: "arpEntryExists"; name: string }
-  | { key: "descriptionTooLong"; max: number };
+  | { key: DescriptionProblemKey; params: Record<string, string | number> };
 
 /** `configured` holds `interface|address` of every entry on the device. */
 export function arpProblem(original: ArpFields | null, updated: ArpFields, configured: string[]): ArpProblem | null {
@@ -596,9 +594,8 @@ export function arpProblem(original: ArpFields | null, updated: ArpFields, confi
   }
   if (!mac) return { key: "macAddressRequired" };
   if (!isMacAddress(mac)) return { key: "invalidMacAddress" };
-  if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
-    return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
-  }
+  const described = descriptionIssue(text(updated.description));
+  if (described) return { key: described.problem, params: described.params };
   return null;
 }
 

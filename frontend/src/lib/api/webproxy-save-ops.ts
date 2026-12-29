@@ -1,8 +1,8 @@
 import { firstRangeIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { isFqdn, isIPAddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { utf8Length } from "../validators/utf8-length";
 import type {
   BatchOperation,
   CachePeer,
@@ -214,8 +214,8 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
 
 /**
  * Why a save is refused: `field` names the field (the modal shows its label) and `values` the rest
- * of the text. `range` is shown with the shared `common.rangeError`; every other key is a
- * `webproxy.errors.<key>` message.
+ * of the text. `range` is shown with the shared `common.rangeError` and a description key with its
+ * `common` text; every other key is a `webproxy.errors.<key>` message.
  */
 type ProblemKey =
   | "required"
@@ -226,7 +226,6 @@ type ProblemKey =
   | "listRange"
   | "portDefault"
   | "timeFormat"
-  | "tooLong"
   | "domainSuffix"
   | "ipOrFqdn"
   | "listIpv4OrFqdn"
@@ -236,13 +235,13 @@ type ProblemKey =
 /** The keys `nameProblem` returns. */
 type NameProblemKey = "required" | "comma" | "exists";
 
-interface WebProxyProblem<F extends string, K extends ProblemKey = ProblemKey> {
+interface WebProxyProblem<F extends string, K extends ProblemKey | DescriptionProblemKey = ProblemKey> {
   key: K;
   field: F;
   values: Record<string, string | number>;
 }
 
-function problem<F extends string, K extends ProblemKey>(
+function problem<F extends string, K extends ProblemKey | DescriptionProblemKey>(
   key: K,
   field: F,
   values: Record<string, string | number> = {},
@@ -256,13 +255,12 @@ const TIME_PERIOD_TIME = /^(\d\d:\d\d)-(\d\d:\d\d)$/;
 /** `append-domain`: the lab regex, matched whole. */
 const APPEND_DOMAIN = /^[.][A-Za-z0-9][-.A-Za-z0-9]*$/;
 
-/** `description` of a source group or time period: `.{0,255}`, which counts UTF-8 bytes. */
-export const DESCRIPTION_MAX_BYTES = 255;
-
-/** A description over the lab byte limit (blank is unset). */
-function descriptionProblem(description: string | null | undefined): WebProxyProblem<"description", "tooLong"> | null {
-  const value = text(description);
-  return utf8Length(value) > DESCRIPTION_MAX_BYTES ? problem("tooLong", "description", { max: DESCRIPTION_MAX_BYTES }) : null;
+/** A source-group or time-period description the lab refuses (blank is unset). */
+function descriptionProblem(
+  description: string | null | undefined,
+): WebProxyProblem<"description", DescriptionProblemKey> | null {
+  const issue = descriptionIssue(text(description));
+  return issue && problem(issue.problem, "description", issue.params);
 }
 
 /** `local-block` / `local-ok`: an IPv4 address or FQDN. */
@@ -678,7 +676,7 @@ export function sourceGroupProblem(
   group: SquidGuardSourceGroup,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<SourceGroupField, NameProblemKey | "namePattern" | "tooLong" | "listIpv4Source"> | null {
+): WebProxyProblem<SourceGroupField, NameProblemKey | "namePattern" | DescriptionProblemKey | "listIpv4Source"> | null {
   const name = group.name.trim();
   const taken = nameProblem<SourceGroupField>("name", name, existing, isEdit);
   if (taken) return taken;
@@ -700,7 +698,7 @@ export function timePeriodProblem(
   period: SquidGuardTimePeriod,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<TimePeriodField, NameProblemKey | "timeFormat" | "tooLong"> | null {
+): WebProxyProblem<TimePeriodField, NameProblemKey | "timeFormat" | DescriptionProblemKey> | null {
   const name = nameProblem<TimePeriodField>("name", period.name.trim(), existing, isEdit);
   if (name) return name;
   const description = descriptionProblem(period.description);

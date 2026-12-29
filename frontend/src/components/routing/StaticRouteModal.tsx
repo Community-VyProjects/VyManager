@@ -118,8 +118,10 @@ export function StaticRouteModal({
         return problem.name
           ? tr("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
           : tr("validation.distanceRange", { min: problem.min, max: problem.max });
+      case "descriptionQuote":
       case "descriptionTooLong":
-        return tr("validation.descriptionTooLong", { max: problem.max });
+      case "descriptionMultiline":
+        return tc(problem.key, problem.params);
       case "nextHopAddressRequired":
         return tr("validation.nextHopAddressRequired");
       case "nextHopDuplicate":

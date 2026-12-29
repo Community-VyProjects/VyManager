@@ -40,9 +40,6 @@ import type {
 } from "./pki";
 import { flag, isSecretMask, leaf, multi, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, textList } from "../save-ops";
 
-/** The labs' `.{0,255}` description limit, counted in UTF-8 bytes. */
-const PKI_DESCRIPTION_MAX = 255;
-
 /** Labels a problem text names a free-text field by; keys of the `pki` `shared` namespace. */
 export type PkiTextField = "state" | "locality" | "organization" | "version";
 
@@ -169,7 +166,7 @@ export function caUpdateOps(current: PKICA, form: CAForm): BatchOperation[] {
 export function caProblem(form: CAForm): PkiIssue | null {
   return (
     storedValuesProblem({ "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey }) ??
-    descriptionIssue(form.description.trim(), PKI_DESCRIPTION_MAX)
+    descriptionIssue(form.description.trim())
   );
 }
 
@@ -362,7 +359,7 @@ export function certificateProblem(form: CertificateForm, listenAddressIpv6: boo
     "shared.certificatePem": form.certificate, "shared.privateKeyPem": form.privateKey,
   });
   if (mask) return mask;
-  const description = descriptionIssue(form.description.trim(), PKI_DESCRIPTION_MAX);
+  const description = descriptionIssue(form.description.trim());
   if (description) return description;
   if (!form.acme) return null;
 

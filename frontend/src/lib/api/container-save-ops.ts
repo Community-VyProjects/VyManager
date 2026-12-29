@@ -22,6 +22,7 @@ import type {
   ContainerValues,
   ContainerVerifyRules,
 } from "./container";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
@@ -67,7 +68,6 @@ export const MACVLAN_PARENT_RE = /^(bond|br|eth)[0-9]+(\.[0-9]+)?$/;
  */
 export const MACVLAN_PARENT_TYPES = ["ethernet", "bonding", "bridge", "vif"];
 
-export const DESCRIPTION_MAX = 255;
 export const IMAGE_MAX = 255;
 export const LABEL_VALUE_MAX = 255;
 export const REGISTRY_USERNAME_MAX = 128;
@@ -618,7 +618,7 @@ export type ContainerProblemKey =
   | "nameExists"
   | "imageRequired"
   | "imageInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "commandInvalid"
   | "entrypointInvalid"
   | "argumentsInvalid"
@@ -685,7 +685,7 @@ export interface ContainerProblemContext {
 }
 
 /** Name check shared by the container modal and the app wizard. */
-export function containerNameProblem(name: string, existingNames: string[]): ContainerProblem | null {
+export function containerNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
   if (!n) return problem("nameRequired");
   if (!CONTAINER_NAME_RE.test(n)) return problem("nameInvalid");
@@ -730,7 +730,8 @@ export function containerProblem(
 
   if (!c.image) return problem("imageRequired");
   if (!isAsciiText(c.image, IMAGE_MAX)) return problem("imageInvalid", { max: IMAGE_MAX });
-  if (c.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(c.description);
+  if (described) return problem(described.problem, described.params);
   if (c.command && !COMMAND_RE.test(c.command)) return problem("commandInvalid");
   if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return problem("entrypointInvalid");
   if (c.arguments && !COMMAND_RE.test(c.arguments)) return problem("argumentsInvalid");
@@ -949,7 +950,7 @@ export type NetworkProblemKey =
   | "nameRequired"
   | "nameInvalid"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "prefixRequired"
   | "prefixInvalid"
   | "prefixFamily"
@@ -977,7 +978,7 @@ export interface NetworkProblemContext {
 }
 
 /** Name check shared by the network modal and the app wizard. */
-export function networkNameProblem(name: string, existingNames: string[]): NetworkProblem | null {
+export function networkNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
   if (!n) return problem("nameRequired");
   if (!NETWORK_NAME_RE.test(n)) return problem("nameInvalid");
@@ -996,7 +997,8 @@ export function networkProblem(
     if (nameIssue) return nameIssue;
   }
   const net = normalizeNetwork(draft);
-  if (net.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(net.description);
+  if (described) return problem(described.problem, described.params);
   if (net.prefixes.length === 0) return problem("prefixRequired");
   const prefixes = new Map<number, IpPrefix>();
   for (const value of net.prefixes) {

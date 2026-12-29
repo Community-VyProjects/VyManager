@@ -58,10 +58,13 @@ describe("deviceProblem", () => {
     assert.equal(edit({ alias: " T-a " }), null);
   });
 
-  it("counts description characters as the lab does", () => {
+  it("checks the description as the lab does: UTF-8 bytes, one line, no quote", () => {
     assert.deepEqual(edit({ description: "x".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
-    assert.equal(edit({ description: "é".repeat(255) }), null);
-    assert.equal(edit({ description: "😀".repeat(255) }), null);
+    assert.equal(edit({ description: "x".repeat(255) }), null);
+    assert.equal(edit({ description: "测".repeat(85) }), null);
+    assert.deepEqual(edit({ description: "测".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(edit({ description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
+    assert.deepEqual(edit({ description: "a\nb" }), { key: "descriptionMultiline", values: {} });
   });
 
   it("requires a speed, which verify demands", () => {

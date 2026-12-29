@@ -4,9 +4,6 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { isRulesetName } from "../validators/tag-name";
 import { leaf, multi, text, textList } from "../save-ops";
 
-/** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
-const DESCRIPTION_MAX = 255;
-
 export interface FlowtableDraft {
   name: string;
   description: string;
@@ -62,7 +59,7 @@ export function flowtableProblem(
   }
   // A stored description never blocks another change.
   const stored = text(original?.description);
-  const description = next.description === stored ? null : descriptionIssue(next.description, DESCRIPTION_MAX);
+  const description = next.description === stored ? null : descriptionIssue(next.description);
   if (description) return description;
   if (next.interfaces.length === 0) return saveIssue("interfaceRequired");
   return null;

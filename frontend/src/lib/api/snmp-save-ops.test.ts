@@ -573,6 +573,8 @@ describe("general save", () => {
       assert.equal(generalProblem(CONFIG, { [field]: cjk85 }), null, field);
       assert.deepEqual(generalProblem(CONFIG, { [field]: cjk86 }), { key, values: { max: 255 } }, field);
     }
+    assert.deepEqual(generalProblem(CONFIG, { description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
+    assert.deepEqual(generalProblem(CONFIG, { description: "a\nb" }), { key: "descriptionMultiline", values: {} });
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.01" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(NO_USERS, { engineid: "abc" })?.key, "engineIdInvalid");

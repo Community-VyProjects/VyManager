@@ -27,7 +27,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isTagName } from "../validators/tag-name";
 import { isHostName } from "../validators/host-name";
 // The client-ip-pool range leaf has the same lab validator on PPPoE and L2TP (accel-ppp).
@@ -67,13 +67,6 @@ export const CALLING_SID = "calling-sid";
 /** The two `ipsec-settings authentication mode` values the screen branches on. */
 export const IPSEC_PSK = "pre-shared-secret";
 export const IPSEC_X509 = "x509";
-
-// ============================================================================
-// Lab formats of the free-text leaves (the same on 1.4 and 1.5)
-// ============================================================================
-
-/** description: `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 // ============================================================================
 // Normalizers and emit helpers
@@ -120,7 +113,7 @@ export interface L2TPGeneralDraft {
 }
 
 export type L2TPGeneralProblem =
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "outsideAddressInvalid"
   | "outsideAddressRequired"
   | "gatewayAddressInvalid"
@@ -153,9 +146,8 @@ export function generalProblem(
   threadCountKeywords: string[],
 ): SaveIssue<L2TPGeneralProblem> | null {
   const description = changedValue(current.description, draft.description);
-  if (description && utf8Length(description) > DESCRIPTION_MAX) {
-    return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = description ? descriptionIssue(description) : null;
+  if (described) return described;
   const outside = changedValue(current.outside_address, draft.outside_address);
   if (outside && !isIPv4Address(outside)) return saveIssue("outsideAddressInvalid", { value: outside });
   // Lab verify (the vpn ipsec dependent): IPsec settings need the outside address.

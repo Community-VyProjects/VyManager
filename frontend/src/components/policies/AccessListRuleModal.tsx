@@ -19,6 +19,7 @@ import {
   type AccessListRuleForm,
 } from "@/lib/api/access-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { AccessListRuleFields } from "./AccessListRuleFields";
 import { startingRuleForm } from "./access-list-rule-form";
@@ -62,7 +63,8 @@ export function AccessListRuleModal({
       accessList.rules,
     );
     if (issue) {
-      setError(t(`errors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       return;
     }
     // The write target is the stored rule number on edit, never the form.

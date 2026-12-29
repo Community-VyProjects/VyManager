@@ -44,6 +44,7 @@ import {
   type NATSideFields,
 } from "@/lib/api/nat-save-ops";
 import { isPortProtocol } from "@/lib/validators/port-protocol";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
 type MatchType = "address" | "group" | "fqdn";
@@ -330,7 +331,7 @@ export function NATRuleDialog({
     }
     const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, ranges);
     if (issue) {
-      setError(t(`problems.${issue.problem}`, issue.params));
+      setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`problems.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

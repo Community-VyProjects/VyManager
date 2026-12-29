@@ -33,7 +33,6 @@ import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {
   ALL_VPP_SUB_TYPES,
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   VPP_NAME_EXAMPLES,
   emptyVifForm,
@@ -51,6 +50,7 @@ import {
   type VppSaveContext,
   type VppVifForm,
 } from "@/lib/api/vpp-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs, type VppTab } from "./vpp-form";
@@ -150,6 +150,11 @@ export function VppModal({
   };
 
   const problemText = (p: VppProblem): string => {
+    if (isDescriptionProblem(p.key)) {
+      const line = tc(p.key, p.values);
+      const vlan = p.values?.vlan;
+      return vlan === undefined ? line : tc("rowError", { name: t("vif.row", { vlan }), error: line });
+    }
     switch (p.key) {
       case "capabilitiesMissing":
         return tc("capabilitiesMissing");
@@ -174,7 +179,9 @@ export function VppModal({
     const saved = withDrafts(draft, drafts);
     const issue = vppProblem(subType, original, saved, ctx);
     if (issue) {
-      if (issue.key !== "capabilitiesMissing") setTab(VPP_PROBLEM_TAB[issue.key]);
+      if (issue.key !== "capabilitiesMissing") {
+        setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.key]);
+      }
       setError(problemText(issue));
       return;
     }
@@ -347,7 +354,7 @@ export function VppModal({
             value={draft.description}
             onChange={(e) => patch({ description: e.target.value })}
             placeholder={tc("optionalDescription")}
-            maxLength={DESCRIPTION_MAX}
+            maxLength={DESCRIPTION_MAX_BYTES}
           />
         </div>
 
@@ -462,7 +469,7 @@ export function VppModal({
               value={v.description}
               onChange={(e) => patchVif(i, { description: e.target.value })}
               placeholder={tc("optionalDescription")}
-              maxLength={DESCRIPTION_MAX}
+              maxLength={DESCRIPTION_MAX_BYTES}
             />
           </div>
           <MultiValueInput

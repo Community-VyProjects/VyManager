@@ -11,7 +11,6 @@ import type { FirewallGroup, GroupType } from "./types/firewall-groups";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import {
-  DESCRIPTION_MAX_BYTES,
   isAddressMatch,
   isClockTime,
   isDate,
@@ -371,7 +370,7 @@ export function ruleProblem(
     for (const item of values) {
       if (original?.[node]?.includes(item)) continue;
       if (node === "description") {
-        const issue = descriptionIssue(item, DESCRIPTION_MAX_BYTES);
+        const issue = descriptionIssue(item);
         if (issue) return problem(issue.problem, node, issue.params);
       }
       const range = caps.ranges[node];
@@ -563,7 +562,7 @@ export type ChainProblemKey =
 export function chainProblem(original: FirewallChain | null, draft: ChainDraft): SaveIssue<ChainProblemKey> | null {
   const next = normalizeChain(draft);
   if (next.description !== (original?.description ?? "")) {
-    const issue = descriptionIssue(next.description, DESCRIPTION_MAX_BYTES);
+    const issue = descriptionIssue(next.description);
     if (issue) return issue;
   }
   return next.default_action === "jump" && !next.default_jump_target ? saveIssue("defaultJumpTargetRequired") : null;

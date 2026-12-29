@@ -16,7 +16,7 @@ import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
@@ -24,9 +24,6 @@ import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../
 // ============================================================================
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
-
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 const INTERFACE_NAME_RE = /^vti[0-9]+$/;
 
@@ -272,7 +269,7 @@ export type VtiProblemKey =
   | "nameRequired"
   | "namePattern"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "mtuRange"
   | "addressInvalid"
   | "eui64Invalid"
@@ -349,9 +346,8 @@ export function vtiProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (touched("description") && utf8Length(n.description) > DESCRIPTION_MAX) {
-    return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = touched("description") ? descriptionIssue(n.description) : null;
+  if (described) return problem(described.problem, described.params);
   if (touched("mtu")) {
     const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
     if (mtu) return mtu;

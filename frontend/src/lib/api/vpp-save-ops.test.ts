@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   NO_VPP_ROWS,
   XCONNECT_MEMBER_COUNT,
@@ -21,6 +20,7 @@ import {
   type VppRows,
   type VppSaveContext,
 } from "./vpp-save-ops";
+import { DESCRIPTION_MAX_BYTES } from "../validators/description";
 import { isInterfaceAddress } from "../validators/interface-address";
 import {
   vppService,
@@ -684,16 +684,25 @@ describe("vppProblem", () => {
   });
 
   it("description length is counted in UTF-8 bytes", () => {
-    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX) })), null);
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX + 1) }), ctx()), {
-      key: "descriptionTooLong", values: { max: DESCRIPTION_MAX },
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX_BYTES) })), null);
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX_BYTES + 1) }), ctx()), {
+      key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES },
     });
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(85) })), null);
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(86) })), "descriptionTooLong");
     const vif = (description: string) => ({ ...emptyVifForm("1"), description });
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif("中".repeat(85))] })), null);
-    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif("中".repeat(86))] })), "vifDescriptionTooLong");
+    const vifCheck = (description: string) => vppProblem("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif(description)] }), ctx());
+    assert.deepEqual(vifCheck("中".repeat(86)), { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES, vlan: "1" } });
+    assert.deepEqual(vifCheck("it's"), { key: "descriptionQuote", values: { character: "'", vlan: "1" } });
+    assert.deepEqual(vifCheck("a\nb"), { key: "descriptionMultiline", values: { vlan: "1" } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "it's" }), ctx()), {
+      key: "descriptionQuote", values: { character: "'" },
+    });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "a\nb" }), ctx()), {
+      key: "descriptionMultiline", values: {},
+    });
   });
 
   it("mac: format, and a bond mac must be unicast", () => {
@@ -873,7 +882,9 @@ describe("vppProblem", () => {
     assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("10"), emptyVifForm("010")]), ctx()), {
       key: "vifIdDuplicate", values: { vlan: "10" },
     });
-    assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), description: "x".repeat(256) }])), "vifDescriptionTooLong");
+    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), description: "x".repeat(256) }]), ctx()), {
+      key: "descriptionTooLong", values: { max: 255, vlan: "1" },
+    });
     assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), mtu: "20000" }]), ctx()), {
       key: "vifMtuRange", values: { vlan: "1", ...RANGES.mtu },
     });

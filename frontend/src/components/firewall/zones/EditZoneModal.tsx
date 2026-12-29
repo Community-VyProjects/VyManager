@@ -23,6 +23,7 @@ import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { zoneDraft, zoneProblem, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface EditZoneModalProps {
   onOpenChange: (open: boolean) => void;
@@ -80,7 +81,8 @@ export function EditZoneModal({
     setError(null);
     const check = zoneProblem(zone, draft, zones);
     if (check) {
-      setError(t(`zoneForm.${check.problem}`, { name: check.name ?? zone.name }));
+      const { problem: key, name, params } = check;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`zoneForm.${key}`, { name: name ?? zone.name }));
       return;
     }
     setLoading(true);

@@ -23,6 +23,7 @@ import {
   type AccessListRuleForm,
 } from "@/lib/api/access-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { AccessListRuleFields } from "./AccessListRuleFields";
 import { startingRuleForm } from "./access-list-rule-form";
 import { familyLabel } from "@/lib/rule-list";
@@ -69,13 +70,15 @@ export function CreateAccessListModal({
     event.preventDefault();
     const listIssue = accessListProblem(listType, listForm, created ? null : existingNames, capabilities);
     if (listIssue) {
-      setError(t(`errors.${listIssue.problem}`, listIssue.params));
+      const { problem: key, params } = listIssue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       setActiveTab("basic");
       return;
     }
     const ruleIssue = accessListRuleProblem(listType, extended, null, ruleForm, capabilities, []);
     if (ruleIssue) {
-      setError(t(`errors.${ruleIssue.problem}`, ruleIssue.params));
+      const { problem: key, params } = ruleIssue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       setActiveTab("rule");
       return;
     }

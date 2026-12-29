@@ -141,7 +141,6 @@
     "localAddressPlaceholder": "any or IP address",
     "localAddressInvalid": "{value} is not an IP address or any",
     "localAddressRequired": "Set a local address or a DHCP interface",
-    "descriptionTooLong": "Description must be at most {max} bytes",
     "replayWindow": "Replay window",
     "localPort": "Local port",
     "localPrefix": "Local Prefix",

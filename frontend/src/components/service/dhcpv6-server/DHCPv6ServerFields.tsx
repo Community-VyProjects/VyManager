@@ -8,19 +8,23 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NumberField } from "@/components/ui/number-field";
 import type { DHCPv6ServerCapabilities, DHCPv6Subnet } from "@/lib/api/dhcpv6-server";
 import type { DHCPv6Problem, SubnetDraft } from "@/lib/api/dhcpv6-server-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 /** The translated text of a save-check problem. */
 export function useProblemText(): (problem: DHCPv6Problem) => string {
   const t = useTranslations("dhcpv6Server");
+  const tc = useTranslations("common");
   return (problem) => {
-    const message = t(`problems.${problem.key}`, {
-      name: "",
-      value: "",
-      min: 0,
-      max: 0,
-      ...problem.values,
-      label: problem.label ? t(`labels.${problem.label}`) : "",
-    });
+    const message = isDescriptionProblem(problem.key)
+      ? tc(problem.key, problem.values)
+      : t(`problems.${problem.key}`, {
+          name: "",
+          value: "",
+          min: 0,
+          max: 0,
+          ...problem.values,
+          label: problem.label ? t(`labels.${problem.label}`) : "",
+        });
     return problem.where ? t("problems.located", { where: problem.where, message }) : message;
   };
 }

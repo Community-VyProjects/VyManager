@@ -23,7 +23,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Box, Loader2 } from "lucide-react";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   dummyForm,
   dummyProblem,
@@ -34,6 +33,7 @@ import {
   type DummyProblem,
   type DummyProblemKey,
 } from "@/lib/api/dummy-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
@@ -45,7 +45,9 @@ const PROBLEM_TAB: Record<DummyProblemKey, DummyTab> = {
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",
+  descriptionQuote: "basic",
   descriptionTooLong: "basic",
+  descriptionMultiline: "basic",
   mtuRange: "basic",
   bridgeMemberVrf: "basic",
   addressInvalid: "addresses",
@@ -105,6 +107,7 @@ export function DummyModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: DummyProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     return t(`modal.errors.${p.key}`, p.values);
@@ -199,7 +202,7 @@ export function DummyModal({
                 value={form.description}
                 onChange={(e) => update({ description: e.target.value })}
                 placeholder={tc("optionalDescription")}
-                maxLength={DESCRIPTION_MAX}
+                maxLength={DESCRIPTION_MAX_BYTES}
               />
             </div>
 

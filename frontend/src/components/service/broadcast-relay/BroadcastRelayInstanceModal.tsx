@@ -20,12 +20,12 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { BroadcastRelayInstance, BroadcastRelayRanges } from "@/lib/api/broadcast-relay";
 import {
-  BROADCAST_RELAY_DESCRIPTION_MAX,
   broadcastRelayProblem,
   draftFromInstance,
   normalizeBroadcastRelayDraft,
   type BroadcastRelayDraft,
 } from "@/lib/api/broadcast-relay-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -69,7 +69,7 @@ export function BroadcastRelayInstanceModal({
   const handleSubmit = async () => {
     const problem = broadcastRelayProblem(draft, ranges, isEditMode ? [] : existingIds);
     if (problem) {
-      setError(t(`modal.${problem.key}`, problem.values));
+      setError(isDescriptionProblem(problem.key) ? tc(problem.key, problem.values) : t(`modal.${problem.key}`, problem.values));
       return;
     }
 
@@ -151,7 +151,7 @@ export function BroadcastRelayInstanceModal({
               onChange={(e) => update({ description: e.target.value })}
               disabled={loading}
               placeholder={tc("optionalDescription")}
-              maxLength={BROADCAST_RELAY_DESCRIPTION_MAX}
+              maxLength={DESCRIPTION_MAX_BYTES}
             />
           </div>
 

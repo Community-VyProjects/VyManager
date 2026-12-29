@@ -45,6 +45,7 @@ import {
   validateServerShared,
   type ServerDraft,
 } from "./dhcp-server-form";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
 
 const NO_LEAVES: never[] = [];
@@ -181,7 +182,9 @@ export function DHCPServerModal({
         setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
         return;
       }
-      setError("values" in validationError ? t(validationError.key, validationError.values) : t(validationError.key));
+      const { key } = validationError;
+      const values = "values" in validationError ? validationError.values : undefined;
+      setError(isDescriptionProblem(key) ? tc(key, values) : t(key, values));
       return;
     }
     const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);

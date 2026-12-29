@@ -225,9 +225,9 @@ describe("their catalogs", () => {
   it("say why a description is refused", () => {
     const params = { descriptionQuote: ["character"], descriptionTooLong: ["max"], descriptionMultiline: [] };
     for (const locale of ["en", "zh-CN"]) {
-      const texts = catalog(locale, "firewallCommon");
+      const texts = catalog(locale, "common");
       for (const [key, names] of Object.entries(params)) {
-        const used = [...texts.get(`description.${key}`)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+        const used = [...texts.get(key)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
         assert.deepEqual(used, names, `${locale} ${key}`);
       }
     }
@@ -240,7 +240,7 @@ describe("their catalogs", () => {
   });
 
   it("hold no key the screens stopped reading", () => {
-    const checks = ["src/lib/api/firewall-rule-save-ops.ts", "src/lib/validators/description.ts"];
+    const checks = ["src/lib/api/firewall-rule-save-ops.ts"];
     const sources: Record<string, string[]> = {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],

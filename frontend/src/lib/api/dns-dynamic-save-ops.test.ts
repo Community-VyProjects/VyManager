@@ -8,7 +8,6 @@ import {
   dnsDynamicEntryProblem,
   dnsDynamicEntrySaveOps,
   dnsDynamicEntryTypedCheck,
-  DESCRIPTION_MAX_BYTES,
   dnsDynamicGlobalDraft,
   dnsDynamicGlobalProblem,
   dnsDynamicGlobalSaveOps,
@@ -469,12 +468,16 @@ describe("entry lab validators", () => {
   });
 
   it("takes a description of at most 255 UTF-8 bytes", () => {
-    assert.equal(DESCRIPTION_MAX_BYTES, 255);
     assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
     assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
     // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
     assert.equal(problem(null, { ...FULL, description: "描".repeat(85) }), null);
     assert.deepEqual(problem(null, { ...FULL, description: "描".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
+  });
+
+  it("takes a description of one line with no quote", () => {
+    assert.deepEqual(problem(null, { ...FULL, description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
+    assert.deepEqual(problem(null, { ...FULL, description: "a\nb" }), { key: "descriptionMultiline", values: {} });
   });
 });
 

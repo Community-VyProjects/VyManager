@@ -46,10 +46,7 @@
     "tableRequired": "Table ID is required",
     "tableReserved": "Table {table} is the main routing table and cannot be used",
     "tableTaken": "Table {table} is already used by VRF {name}",
-    "vniTaken": "VNI {vni} is already used by VRF {name}",
-    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
-    "descriptionMultiline": "The description must be a single line.",
-    "descriptionTooLong": "The description is longer than {max} bytes."
+    "vniTaken": "VNI {vni} is already used by VRF {name}"
   },
   "create": {
     "createFailed": "Failed to create VRF",

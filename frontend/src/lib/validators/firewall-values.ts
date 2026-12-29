@@ -5,9 +5,6 @@ import { isIPv6Address, isIPv6Range } from "./ipv6-address";
 import { isIPv6WithLength } from "./ipv6-prefix";
 import { inRange, type NumberRange } from "./number-range";
 
-/** Description leaves (rule and chain) hold at most this many UTF-8 bytes. */
-export const DESCRIPTION_MAX_BYTES = 255;
-
 const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 /** `HH:MM` or `HH:MM:SS`. */

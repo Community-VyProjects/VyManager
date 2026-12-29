@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
@@ -80,6 +81,11 @@ export function HAProxyBackendModal({ open, onOpenChange, backend, capabilities,
     const unnamed = unnamedServerRow(form.servers);
     if (unnamed) {
       setError(tc("rowError", { name: t("serverN", { n: unnamed }), error: t("serverNameRequired") }));
+      return;
+    }
+    const described = descriptionIssue(form.description);
+    if (described) {
+      setError(tc(described.problem, described.params));
       return;
     }
     const data = formToBackend(form, backend?.rules ?? [], isV15);

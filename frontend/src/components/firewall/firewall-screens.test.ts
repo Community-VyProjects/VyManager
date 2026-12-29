@@ -96,9 +96,6 @@ describe("their catalogs", () => {
       "deleteChain.question": ["count", "name"],
     },
     firewallFlowtables: {
-      "modal.descriptionQuote": ["character"],
-      "modal.descriptionTooLong": ["max"],
-      "modal.descriptionMultiline": [],
       "delete.question": ["name"],
     },
     firewallGlobalOptions: {
@@ -123,7 +120,7 @@ describe("their catalogs", () => {
   });
 
   it("hold no key the screens stopped reading", () => {
-    const checks = (name: string) => [`src/lib/api/${name}-save-ops.ts`, "src/lib/validators/description.ts"];
+    const checks = (name: string) => [`src/lib/api/${name}-save-ops.ts`];
     const sources: Record<string, string[]> = {
       firewallBridge: [
         BRIDGE,

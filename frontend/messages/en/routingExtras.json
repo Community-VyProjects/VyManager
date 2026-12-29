@@ -8,7 +8,6 @@
     "tableIdRequired": "Table ID is required",
     "tableIdRange": "Table ID must be a number between {min} and {max}",
     "arpEntryExists": "An ARP entry for {name} already exists on this interface",
-    "descriptionTooLong": "Description must be at most {max} bytes",
     "tableExists": "Table {name} already exists",
     "nextHopAddressRequired": "Every next-hop needs an address",
     "nextHopDuplicate": "Next-hop {name} is listed twice",

@@ -8,6 +8,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
 import { qosNameList, qosValueList, type QoSLeafValues, type QoSProblem } from "@/lib/api/qos-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { qosFieldKind, qosLeafLabelKey, qosTypeLabelKey } from "./qos-form";
 
 /** Translated leaf labels, policy type names and save-check messages. */
@@ -37,6 +38,7 @@ export function useQoSText() {
         }
       })
       .join(" › ");
+    if (isDescriptionProblem(problem.key)) return tc("rowError", { name: where, error: tc(problem.key, problem.values) });
     return t(`problems.${problem.key}`, {
       ...problem.values,
       where,

@@ -20,7 +20,7 @@ import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
@@ -30,9 +30,6 @@ import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textLi
 // ============================================================================
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
-
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 /** The `parameters ipv6 encaplimit` keyword beside a number. */
 export const ENCAPLIMIT_NONE = "none";
@@ -535,7 +532,7 @@ export type TunnelProblemKey =
   | "remoteRequired"
   | "remoteInvalid"
   | "endpointsInUse"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "mtuRange"
   | "addressInvalid"
   | "eui64Invalid"
@@ -657,9 +654,8 @@ export function tunnelProblem(
       return problem("remoteInvalid", { encapsulation: n.encapsulation, family });
     }
   }
-  if (touched("description") && utf8Length(n.description) > DESCRIPTION_MAX) {
-    return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = touched("description") ? descriptionIssue(n.description) : null;
+  if (described) return problem(described.problem, described.params);
   if (touched("mtu")) {
     const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
     if (mtu) return mtu;

@@ -1,7 +1,7 @@
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isPortOrRange } from "../validators/port-multi";
-import { utf8Length } from "../validators/utf8-length";
 import type {
   NAT64BatchOperation,
   NAT64Ranges,
@@ -10,13 +10,12 @@ import type {
   NAT64TranslationPoolProtocol,
 } from "./nat64";
 import { changedValue, flag, leaf, requiredLeaf, text } from "../save-ops";
+import type { SaveIssue } from "../save-issue";
 
 /** First number a new rule gets (rules compact to 100, 101, ... on delete). */
 export const NAT64_FIRST_RULE = 100;
 /** First number a new pool gets. */
 export const NAT64_FIRST_POOL = 1;
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const NAT64_DESCRIPTION_MAX = 255;
 
 export interface NAT64RuleFields {
   description: string;
@@ -33,8 +32,9 @@ export interface NAT64PoolFields {
   disable: boolean;
 }
 
-export type NAT64RuleProblem = "sourcePrefixRequired" | "sourcePrefixInvalid" | "matchMarkRange" | "descriptionTooLong";
-export type NAT64PoolProblem = "addressRequired" | "portRequired" | "portInvalid" | "descriptionTooLong";
+/** A description problem carries the values its text names; every other problem is its bare key. */
+export type NAT64RuleProblem = "sourcePrefixRequired" | "sourcePrefixInvalid" | "matchMarkRange" | SaveIssue<DescriptionProblemKey>;
+export type NAT64PoolProblem = "addressRequired" | "portRequired" | "portInvalid" | SaveIssue<DescriptionProblemKey>;
 
 const NO_PROTOCOL: NAT64TranslationPoolProtocol = { tcp: false, udp: false, icmp: false };
 
@@ -46,14 +46,9 @@ function sameMark(before: string | null | undefined, after: string): boolean {
   return wholeText(after) === wholeText(before);
 }
 
-function descriptionTooLong(before: string | null | undefined, after: string): boolean {
-  const value = changedValue(before, after);
-  return value !== null && utf8Length(value) > NAT64_DESCRIPTION_MAX;
-}
-
 /**
  * A rule the lab commit would reject: both labs refuse a rule with no `source prefix`, which is an
- * IPv6 prefix, `match mark` takes the served range and `description` 255 bytes. Only values the save
+ * IPv6 prefix, `match mark` takes the served range and `description` is checked by `descriptionIssue`. Only values the save
  * adds or changes are checked, so a stored value never blocks an unrelated edit.
  */
 export function nat64RuleProblem(
@@ -67,13 +62,13 @@ export function nat64RuleProblem(
   const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changedValue(current?.match_mark, fields.matchMark);
   // A changed mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
   if (mark !== null && (!inRange(mark, ranges.match_mark) || mark.startsWith("0"))) return "matchMarkRange";
-  if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
-  return null;
+  const description = changedValue(current?.description, fields.description);
+  return description === null ? null : descriptionIssue(description);
 }
 
 /**
  * A pool the lab commit would reject: both labs require `address` and `port`; the port is a number
- * or an `a-b` range, and `description` takes 255 bytes.
+ * or an `a-b` range, and `description` is checked by `descriptionIssue`.
  */
 export function nat64PoolProblem(
   fields: NAT64PoolFields,
@@ -83,8 +78,8 @@ export function nat64PoolProblem(
   if (!text(fields.port)) return "portRequired";
   const port = changedValue(current?.port, fields.port);
   if (port !== null && !isPortOrRange(port)) return "portInvalid";
-  if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
-  return null;
+  const description = changedValue(current?.description, fields.description);
+  return description === null ? null : descriptionIssue(description);
 }
 
 /** First free rule number from 100 upward; null when every number up to the served maximum is used. */

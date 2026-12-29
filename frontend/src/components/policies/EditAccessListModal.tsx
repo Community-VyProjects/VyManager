@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { accessListService, type AccessList, type AccessListCapabilitiesResponse } from "@/lib/api/access-list";
 import { listFormFrom, accessListProblem, type AccessListForm } from "@/lib/api/access-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { familyLabel } from "@/lib/rule-list";
 
 interface EditAccessListModalProps {
@@ -32,7 +33,8 @@ export function EditAccessListModal({ open, onOpenChange, onSuccess, accessList,
     event.preventDefault();
     const issue = accessListProblem(accessList.list_type, form, null, capabilities);
     if (issue) {
-      setError(t(`errors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       return;
     }
     setSaving(true);

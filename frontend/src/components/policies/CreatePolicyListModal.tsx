@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/policy-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import type { SaveIssue } from "@/lib/save-issue";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { PolicyListRuleFields } from "./PolicyListRuleFields";
 import { KIND_MESSAGES, startingRuleForm } from "./policy-list-kinds";
 
@@ -53,8 +54,11 @@ export function CreatePolicyListModal({
   const [listForm, setListForm] = useState<PolicyListForm>({ name: "", description: "" });
   const [ruleForm, setRuleForm] = useState<PolicyListRuleForm>(() => startingRuleForm([], capabilities));
 
-  const fieldError = (field: keyof PolicyListForm) =>
-    listIssue && LIST_PROBLEM_FIELD[listIssue.problem] === field ? t(`errors.${listIssue.problem}`, listIssue.params) : null;
+  const fieldError = (field: keyof PolicyListForm) => {
+    if (!listIssue || LIST_PROBLEM_FIELD[listIssue.problem] !== field) return null;
+    const { problem: key, params } = listIssue;
+    return isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

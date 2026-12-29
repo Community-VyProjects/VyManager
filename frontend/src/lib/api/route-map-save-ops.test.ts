@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { apiClient } from "./client";
+import { isDescriptionProblem } from "../validators/description";
 import {
   routeMapService,
   type MatchConditions,
@@ -925,7 +926,7 @@ describe("save check texts", () => {
   const rule = (over: Partial<RouteMapRuleForm>, caps = CAPS15): RouteMapRuleIssue | null =>
     routeMapRuleProblem(null, createForm(over), caps, [10]);
   const map = (name: string, description = "") => routeMapProblem({ name, description }, ["RM"], CAPS15);
-  // One problem of every key the two checks return. A description text is the route-map's.
+  // One problem of every key the two checks return. A description text is in `common`.
   const MAP = {
     nameRequired: map(""),
     nameInvalid: map("a b"),
@@ -1001,14 +1002,15 @@ describe("save check texts", () => {
       for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.problem, key, key);
     }
     for (const locale of ["en", "zh-CN"]) {
-      assert.deepEqual(Object.keys(catalog(locale, "routeMap").mapErrors).sort(), Object.keys(MAP).sort(), locale);
+      const own = Object.keys(MAP).filter((key) => !isDescriptionProblem(key));
+      assert.deepEqual(Object.keys(catalog(locale, "routeMap").mapErrors).sort(), own.sort(), locale);
       assert.deepEqual(Object.keys(catalog(locale, "routeMapRuleModal").errors).sort(), Object.keys(RULE).sort(), locale);
     }
   });
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { mapErrors } = catalog(locale, "routeMap");
+      const mapErrors = { ...catalog(locale, "common"), ...catalog(locale, "routeMap").mapErrors };
       const { errors } = catalog(locale, "routeMapRuleModal");
       for (const [texts, problems] of [[mapErrors, MAP], [mapErrors, SHARED], [errors, RULE]] as const) {
         for (const [key, problem] of Object.entries(problems)) {

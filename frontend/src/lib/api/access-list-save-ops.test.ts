@@ -25,6 +25,7 @@ import {
   type AccessListRule,
 } from "./access-list";
 import { apiClient } from "./client";
+import { isDescriptionProblem } from "../validators/description";
 
 const CAPS: AccessListCapabilitiesResponse = {
   version: "1.5",
@@ -763,13 +764,14 @@ describe("save check texts", () => {
   it("has one problem of every key, and the catalog no other error", () => {
     for (const [key, problem] of Object.entries(PROBLEMS)) assert.equal(problem?.problem, key, key);
     for (const locale of ["en", "zh-CN"]) {
-      assert.deepEqual(Object.keys(catalog(locale, "accessList").errors).sort(), Object.keys(PROBLEMS).sort(), locale);
+      const own = Object.keys(PROBLEMS).filter((key) => !isDescriptionProblem(key));
+      assert.deepEqual(Object.keys(catalog(locale, "accessList").errors).sort(), own.sort(), locale);
     }
   });
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { errors } = catalog(locale, "accessList");
+      const errors = { ...catalog(locale, "common"), ...catalog(locale, "accessList").errors };
       for (const [key, problem] of Object.entries(PROBLEMS)) {
         assert.ok(problem, key);
         assert.deepEqual(textValues(errors[key]), carried(problem), `${locale} ${key}`);

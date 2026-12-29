@@ -11,6 +11,7 @@ import type {
   VrrpGroupTransitionScript,
   VrrpSyncGroup,
 } from "./high-availability";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import {
   firstDuplicate,
@@ -42,6 +43,8 @@ export interface HAProblem<K extends string> {
   address?: string;
   /** The object a problem names (a sync group, or a VRRP group). */
   name?: string;
+  /** The values a description problem's text names. */
+  params?: Record<string, string | number>;
 }
 
 /** `garp-interval` is the one decimal leaf; more than 3 fraction digits is refused. */
@@ -323,6 +326,7 @@ function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
 export type VrrpGroupProblemKey =
   | "nameRequired"
   | "nameExists"
+  | DescriptionProblemKey
   | "vridRequired"
   | "interfaceRequired"
   | "addressRequired"
@@ -344,6 +348,8 @@ export function vrrpGroupProblem(
   const next = normalizeVrrpGroup(draft);
   if (!next.name) return { key: "nameRequired" };
   if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
+  const described = descriptionIssue(next.description);
+  if (described) return { key: described.problem, params: described.params };
   if (!next.vrid) return { key: "vridRequired" };
   if (!next.interface) return { key: "interfaceRequired" };
   const addresses = texts(draft.addresses.map((item) => item.address));

@@ -24,6 +24,7 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { SquidGuardTimePeriod, TimePeriodDay, WebProxyCapabilities } from "@/lib/api/webproxy";
 import { timePeriodProblem, withTypedTimes } from "@/lib/api/webproxy-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { timePeriodDayKey } from "./time-period-days";
 
@@ -95,11 +96,13 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
     if (problem) {
       const { day, ...values } = problem.values;
       setError(
-        t(`errors.${problem.key}`, {
-          ...values,
-          day: day === undefined ? "" : dayLabel(String(day)),
-          field: { name: tc("name"), description: tc("description"), time: t("period.time") }[problem.field],
-        }),
+        isDescriptionProblem(problem.key)
+          ? tc(problem.key, values)
+          : t(`errors.${problem.key}`, {
+              ...values,
+              day: day === undefined ? "" : dayLabel(String(day)),
+              field: { name: tc("name"), description: tc("description"), time: t("period.time") }[problem.field],
+            }),
       );
       return;
     }

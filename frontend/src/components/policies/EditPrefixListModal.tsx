@@ -10,6 +10,7 @@ import { useTranslations } from "next-intl";
 import { prefixListService, type PrefixList, type PrefixListCapabilitiesResponse } from "@/lib/api/prefix-list";
 import { listFormFrom, prefixListProblem, type PrefixListForm } from "@/lib/api/prefix-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { familyLabel } from "@/lib/rule-list";
 
 interface EditPrefixListModalProps {
@@ -32,7 +33,8 @@ export function EditPrefixListModal({ open, onOpenChange, onSuccess, prefixList,
     event.preventDefault();
     const issue = prefixListProblem(form, null, capabilities);
     if (issue) {
-      setError(t(`errors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       return;
     }
     setSaving(true);

@@ -547,7 +547,7 @@ describe("advancedOps", () => {
 describe("lua-username checks from the global side", () => {
   it("blocks clearing lua-file or leaving radius while an interface uses lua-username", () => {
     const used = config({ lua_file: "/config/scripts/ipoe.lua", interfaces: [{ interface: "eth1", lua_username: "user" }] });
-    const general = (lua_file: string) => ({ lua_file, max_concurrent_sessions: "", thread_count: "", idle_timeout: "" });
+    const general = (lua_file: string) => ({ description: "", lua_file, max_concurrent_sessions: "", thread_count: "", idle_timeout: "" });
     assert.equal(luaUsernameInUse(used.interfaces), true);
     assert.equal(generalProblem(used, general(" "), RANGES, KEYWORDS)?.problem, "luaFileInUse");
     assert.equal(generalProblem(used, general("/config/scripts/ipoe.lua"), RANGES, KEYWORDS), null);
@@ -559,10 +559,21 @@ describe("lua-username checks from the global side", () => {
   });
 });
 
+describe("the server description", () => {
+  it("is one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
+    const described = (description: string) =>
+      generalProblem(config(), { description, lua_file: "", max_concurrent_sessions: "", thread_count: "", idle_timeout: "" }, RANGES, KEYWORDS);
+    assert.equal(described(` ${"中".repeat(85)} `), null);
+    assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {} });
+  });
+});
+
 describe("numeric lab ranges", () => {
   it("rejects general settings outside their val_help ranges", () => {
     const draft = (over: Partial<IPoEGeneralCheckDraft>): IPoEGeneralCheckDraft => ({
-      lua_file: "", max_concurrent_sessions: "", thread_count: "", idle_timeout: "", ...over,
+      description: "", lua_file: "", max_concurrent_sessions: "", thread_count: "", idle_timeout: "", ...over,
     });
     assert.equal(generalProblem(config(), draft({}), RANGES, KEYWORDS), null);
     assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "0" }), RANGES, KEYWORDS), null);

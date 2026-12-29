@@ -35,12 +35,12 @@ export function useChainLabel(): (chain: string) => string {
   };
 }
 
-/** Text of a save check's problem; a description's is the one every firewall screen shows. */
+/** Text of a save check's problem. */
 export function useBridgeProblemText() {
   const t = useTranslations("firewallBridge");
-  const td = useTranslations("firewallCommon");
+  const tc = useTranslations("common");
   return (key: BridgeRuleProblemKey | BridgeChainProblemKey, values?: Record<string, string | number>): string =>
-    isDescriptionProblem(key) ? td(`description.${key}`, values) : t(`problems.${key}`, values);
+    isDescriptionProblem(key) ? tc(key, values) : t(`problems.${key}`, values);
 }
 
 /** Day names `time weekdays` takes, in week order. */

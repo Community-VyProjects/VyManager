@@ -25,7 +25,6 @@ import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields
 import { Layers, Loader2 } from "lucide-react";
 import { geneveService, type GeneveInterface, type GeneveCapabilities } from "@/lib/api/geneve";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   geneveForm,
   geneveProblem,
@@ -38,6 +37,7 @@ import {
   type GeneveProblem,
   type GeneveProblemKey,
 } from "@/lib/api/geneve-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -50,7 +50,9 @@ const PROBLEM_TAB: Record<GeneveProblemKey, GeneveTab> = {
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
+  descriptionQuote: "general",
   descriptionTooLong: "general",
+  descriptionMultiline: "general",
   remoteRequired: "general",
   remoteInvalid: "general",
   vniRequired: "general",
@@ -127,6 +129,7 @@ export function GeneveModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: GeneveProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
@@ -251,7 +254,7 @@ export function GeneveModal({
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
-                  maxLength={DESCRIPTION_MAX}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 

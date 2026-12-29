@@ -30,8 +30,7 @@ import {
 } from "@/lib/api/sstpc";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
-import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue } from "@/lib/validators/description";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   sstpcLockedName,
@@ -69,7 +68,6 @@ export function SstpcModal({
 }: SstpcModalProps) {
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
-  const te = useTranslations("ethernet");
   const ranges = capabilities?.ranges;
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
@@ -146,7 +144,8 @@ export function SstpcModal({
 
   const validateShared = (): string | null => {
     if (!ranges) return tc("capabilitiesMissing");
-    if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
+    const described = descriptionIssue(description.trim());
+    if (described) return tc(described.problem, described.params);
     if (!server.trim()) return t("validation.serverRequired");
     const outside = sstpcRangeProblem(typedNumbers, ranges);
     if (outside) return t(RANGE_MESSAGES[outside.field], outside.params);

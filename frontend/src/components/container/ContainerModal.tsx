@@ -42,7 +42,6 @@ import {
   containerProblem,
   containerWithDrafts,
   emptyContainer,
-  DESCRIPTION_MAX,
   NO_CONTAINER_DRAFTS,
   removableVolumeDirs,
   VOLUME_BASE,
@@ -54,6 +53,7 @@ import {
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
 import { SECTION_LABEL_KEYS } from "./container-form";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -141,7 +141,9 @@ export function ContainerModal({
   };
 
   const problemText = (p: ContainerProblem) =>
-    t(`problems.${p.key}`, { ...p.values, section: p.section ? t(SECTION_LABEL_KEYS[p.section]) : "" });
+    isDescriptionProblem(p.key)
+      ? tc(p.key, p.values)
+      : t(`problems.${p.key}`, { ...p.values, section: p.section ? t(SECTION_LABEL_KEYS[p.section]) : "" });
 
   /**
    * Sources a configured volume already uses (this container's stored ones and every other
@@ -372,7 +374,7 @@ export function ContainerModal({
                     id="c-desc"
                     value={draft.description ?? ""}
                     onChange={(e) => set({ description: e.target.value })}
-                    maxLength={DESCRIPTION_MAX}
+                    maxLength={DESCRIPTION_MAX_BYTES}
                     placeholder={tc("optionalDescription")}
                   />
                 </div>

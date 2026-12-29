@@ -22,9 +22,8 @@ import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } fr
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
-import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
+import { descriptionIssue } from "@/lib/validators/description";
 import { textList, textOrNull } from "@/lib/save-ops";
-import { utf8Length } from "@/lib/validators/utf8-length";
 
 const PICKS = ["interfaces"] as const;
 
@@ -45,7 +44,6 @@ export function LoopbackModal({
 }: LoopbackModalProps) {
   const t = useTranslations("loopback");
   const tc = useTranslations("common");
-  const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const [description, setDescription] = useState("");
   const [addresses, setAddresses] = useState("");
@@ -121,8 +119,9 @@ export function LoopbackModal({
   };
 
   const handleSubmit = async () => {
-    if (utf8Length(description.trim()) > DESCRIPTION_MAX) {
-      setError(te("errors.descriptionTooLong", { max: DESCRIPTION_MAX }));
+    const described = descriptionIssue(description.trim());
+    if (described) {
+      setError(tc(described.problem, described.params));
       return;
     }
     if (isEdit) {

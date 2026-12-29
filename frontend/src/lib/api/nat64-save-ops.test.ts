@@ -116,6 +116,21 @@ describe("nat64PoolProblem", () => {
   });
 });
 
+describe("nat64 descriptions", () => {
+  it("checks a changed rule or pool description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const rule = (description: string) => nat64RuleProblem({ ...ruleFields(RULE), description }, RANGES, RULE);
+    const pool = (description: string) => nat64PoolProblem({ ...poolFields(POOL), description }, POOL);
+    for (const check of [rule, pool]) {
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
+    const stored = { ...RULE, description: "it's" };
+    assert.equal(nat64RuleProblem(ruleFields(stored), RANGES, stored), null);
+  });
+});
+
 describe("rule ops", () => {
   it("sends nothing for an untouched or whitespace-only edit", () => {
     assert.deepEqual(buildRuleUpdateOps(RULE, ruleFields(RULE)), []);

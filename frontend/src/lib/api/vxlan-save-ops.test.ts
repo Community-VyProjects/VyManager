@@ -16,6 +16,7 @@ import {
 } from "./vxlan-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { isDescriptionProblem } from "../validators/description";
 import { firstFreeName } from "../free-name";
 import {
   vxlanService,
@@ -682,7 +683,9 @@ describe("save checks", () => {
     ["nameFormat", (f) => { f.name = "vx1"; }],
     ["nameExists", (f) => { f.name = " vxlan0 "; }],
     ["vniRange", (f) => { f.vni = "16777215"; }],
+    ["descriptionQuote", (f) => { f.description = "it's"; }],
     ["descriptionTooLong", (f) => { f.description = "x".repeat(256); }],
+    ["descriptionMultiline", (f) => { f.description = "a\nb"; }],
     ["addressInvalid", (f) => { f.addresses = ["10.0.0.1"]; }],
     ["sourceAddressInvalid", (f) => { f.source_address = "300.1.1.1"; }],
     ["groupInvalid", (f) => { f.group = "10.0.0.1"; }],
@@ -718,7 +721,6 @@ describe("save checks", () => {
     ["vniReused", (f) => {
       f.vlan_to_vni = [{ vlan_id: "10", vni: "100", description: "" }, { vlan_id: "11", vni: "100", description: "" }];
     }],
-    ["vlanDescriptionTooLong", (f) => { f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "x".repeat(256) }]; }],
     ["mtuNeedsIpv6Off", (f) => { f.mtu = "1250"; }],
     ["externalNeedsVniFilter", (f) => { f.vni = ""; f.parameters.external = true; }],
     ["externalOthersNeedVniFilter", (f) => { f.vni = ""; f.parameters.external = true; f.parameters.vni_filter = true; }],
@@ -747,6 +749,7 @@ describe("save checks", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
@@ -808,7 +811,7 @@ describe("save checks", () => {
     f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "中".repeat(85) }];
     assert.equal(key(null, f), null);
     f.vlan_to_vni[0].description = "中".repeat(86);
-    assert.equal(key(null, f), "vlanDescriptionTooLong");
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255, vlan: "10" } });
     f.description = "中".repeat(86);
     assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255 } });
   });
@@ -927,12 +930,20 @@ describe("save checks", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "x".repeat(256) }];
     assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
-      key: "vlanDescriptionTooLong",
-      values: { vlan: "10", max: 255 },
+      key: "descriptionTooLong",
+      values: { max: 255, vlan: "10" },
     });
     assert.equal(key(null, f, CAPS14), null);
     f.vlan_to_vni[0].description = "x".repeat(255);
     assert.equal(key(null, f), null);
+    f.vlan_to_vni[0].description = "it's";
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
+      key: "descriptionQuote",
+      values: { character: "'", vlan: "10" },
+    });
+    assert.equal(key(null, f, CAPS14), null);
+    f.vlan_to_vni[0].description = "a\nb";
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionMultiline", values: { vlan: "10" } });
   });
 
   it("drops gpe on 1.4, so its external check cannot fire there", () => {
@@ -1174,7 +1185,12 @@ describe("screen", () => {
     for (const leaf of ["parameters_ip_df", "ipv6_accept_dad", "source_validation"]) {
       assert.equal(modal.includes(`vxlanValues(capabilities, "${leaf}")`), true, leaf);
     }
-    assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
+    // A mapping's description problem carries its VLAN and opens the mappings tab.
+    assert.equal(
+      modal.includes('setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.key]);'),
+      true,
+    );
+    assert.equal(modal.includes('tc("rowError", { name: t("modal.vlanVni.mapping", { id: vlan }), error: line })'), true);
     assert.equal(modal.includes('tc("rangePlaceholder"'), true);
   });
 

@@ -19,8 +19,7 @@ import { ArrowDownToLine, Loader2 } from "lucide-react";
 import { inputService, type InputInterface, type InputCapabilities } from "@/lib/api/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { caughtMessage } from "@/lib/api-error";
-import { DESCRIPTION_MAX } from "@/lib/api/vti-save-ops";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue } from "@/lib/validators/description";
 import { firstFreeName } from "@/lib/free-name";
 
 interface InputModalProps {
@@ -41,7 +40,6 @@ export function InputModal({
 }: InputModalProps) {
   const t = useTranslations("input");
   const tc = useTranslations("common");
-  const te = useTranslations("ethernet");
   const isEdit = !!existing;
   const [name, setName] = useState("ifb0");
   const [description, setDescription] = useState("");
@@ -84,8 +82,10 @@ export function InputModal({
     return descriptionProblem();
   };
 
-  const descriptionProblem = (): string | null =>
-    utf8Length(description.trim()) > DESCRIPTION_MAX ? te("errors.descriptionTooLong", { max: DESCRIPTION_MAX }) : null;
+  const descriptionProblem = (): string | null => {
+    const issue = descriptionIssue(description.trim());
+    return issue && tc(issue.problem, issue.params);
+  };
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

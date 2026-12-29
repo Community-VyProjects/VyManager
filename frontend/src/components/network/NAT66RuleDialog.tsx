@@ -27,7 +27,6 @@ import {
   type NAT66Capabilities,
 } from "@/lib/api/nat66";
 import {
-  NAT66_DESCRIPTION_MAX,
   NAT66_FIRST_RULE,
   emptySide,
   groupKey,
@@ -144,7 +143,7 @@ export function NAT66RuleDialog({
     }
     const problem = nat66RuleProblem(fields, editingRule ?? null);
     if (problem) {
-      setError(t(`ruleDialog.${problem}`, { max: NAT66_DESCRIPTION_MAX }));
+      setError(typeof problem === "string" ? t(`ruleDialog.${problem}`) : tc(problem.problem, problem.params));
       return;
     }
     setSaving(true);

@@ -220,7 +220,6 @@
     "createDescription": "Create a new static NAT rule for one-to-one address translation."
   },
   "problems": {
-    "descriptionTooLong": "Description must be at most {max} bytes",
     "addressInvalid": "{value} is not an IPv4 address, prefix or range",
     "portListInvalid": "{value} is not a list of ports, port ranges or service names",
     "portInvalid": "{value} is not a port or port range",

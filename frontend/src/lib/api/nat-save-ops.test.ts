@@ -120,6 +120,8 @@ describe("natRuleProblem", () => {
     const check = (patch: Partial<NATRuleFields>) => natRuleProblem("source", SOURCE, { ...base, ...patch }, FQDN, RANGES);
     assert.deepEqual(check({ description: "字".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(check({ description: "字".repeat(85) }), null);
+    assert.deepEqual(check({ description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(check({ description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
     assert.deepEqual(check({ source: { ...base.source, address: "10.0.0.1/8" } }), {
       problem: "addressInvalid",
       params: { value: "10.0.0.1/8" },
@@ -488,6 +490,16 @@ describe("static rule", () => {
     assert.deepEqual(staticRuleProblem(null, fields), { problem: "staticInterfaceRequired", params: {} });
     assert.equal(staticRuleProblem(null, { ...fields, inboundInterface: "any" }), null);
     assert.equal(staticRuleProblem(null, { ...fields, inboundInterface: "eth1" }), null);
+  });
+
+  it("checks a changed static rule description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const check = (description: string) => staticRuleProblem(STATIC, { ...staticRuleFields(STATIC), description });
+    assert.equal(check("测".repeat(85)), null);
+    assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    const stored = { ...STATIC, description: "it's" };
+    assert.equal(staticRuleProblem(stored, staticRuleFields(stored)), null);
   });
 
   it("requires the destination address and checks only changed addresses", () => {

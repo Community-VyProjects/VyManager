@@ -24,6 +24,7 @@ import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { zoneDraft, zoneProblem, NEW_LOCAL_ZONE, provisionCreatesLocal, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface CreateZoneModalProps {
   onOpenChange: (open: boolean) => void;
@@ -75,7 +76,8 @@ export function CreateZoneModal({
     setError(null);
     const check = zoneProblem(null, draft, existingZones);
     if (check) {
-      setError(t(`zoneForm.${check.problem}`, { name: check.name ?? draft.name }));
+      const { problem: key, name, params } = check;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`zoneForm.${key}`, { name: name ?? draft.name }));
       return;
     }
     setLoading(true);

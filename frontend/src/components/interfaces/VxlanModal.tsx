@@ -27,7 +27,6 @@ import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
 import { Boxes, Loader2, Plus, Trash2 } from "lucide-react";
 import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib/api/vxlan";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   vxlanForm,
   vxlanProblem,
@@ -44,6 +43,7 @@ import {
   type VxlanProblemKey,
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -58,7 +58,9 @@ const PROBLEM_TAB: Record<VxlanProblemKey, VxlanTab> = {
   nameFormat: "basic",
   nameExists: "basic",
   vniRange: "basic",
+  descriptionQuote: "basic",
   descriptionTooLong: "basic",
+  descriptionMultiline: "basic",
   addressInvalid: "basic",
   sourceAddressInvalid: "basic",
   groupInvalid: "basic",
@@ -100,7 +102,6 @@ const PROBLEM_TAB: Record<VxlanProblemKey, VxlanTab> = {
   vlanVniInvalid: "vlan-vni",
   vlanVniRangeLength: "vlan-vni",
   vniReused: "vlan-vni",
-  vlanDescriptionTooLong: "vlan-vni",
 };
 
 interface VxlanModalProps {
@@ -170,6 +171,11 @@ export function VxlanModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: VxlanProblem) => {
+    if (isDescriptionProblem(p.key)) {
+      const line = tc(p.key, p.values);
+      const vlan = p.values?.vlan;
+      return vlan === undefined ? line : tc("rowError", { name: t("modal.vlanVni.mapping", { id: vlan }), error: line });
+    }
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
@@ -182,7 +188,7 @@ export function VxlanModal({
     const saved = withDrafts(form, drafts);
     const issue = vxlanProblem(original, saved, capabilities, { others, bridgeMember });
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.key]);
       setError(problemText(issue));
       return;
     }
@@ -302,7 +308,7 @@ export function VxlanModal({
                 value={form.description}
                 onChange={(e) => update({ description: e.target.value })}
                 placeholder={t("modal.basic.descriptionPlaceholder")}
-                maxLength={DESCRIPTION_MAX}
+                maxLength={DESCRIPTION_MAX_BYTES}
               />
             </div>
 
@@ -625,7 +631,7 @@ export function VxlanModal({
                             onChange={(e) => updateVlanMapping(index, { description: e.target.value })}
                             placeholder={tc("optional")}
                             className="h-8 text-sm"
-                            maxLength={DESCRIPTION_MAX}
+                            maxLength={DESCRIPTION_MAX_BYTES}
                           />
                         </div>
                       )}

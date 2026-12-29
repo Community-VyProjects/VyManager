@@ -25,7 +25,6 @@ import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields
 import { Lock, Loader2 } from "lucide-react";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   vtiDefault,
   vtiForm,
@@ -38,6 +37,7 @@ import {
   type VtiProblemKey,
   valueKey,
 } from "@/lib/api/vti-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -50,7 +50,9 @@ const PROBLEM_TAB: Record<VtiProblemKey, VtiTab> = {
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
+  descriptionQuote: "general",
   descriptionTooLong: "general",
+  descriptionMultiline: "general",
   mtuRange: "general",
   addressInvalid: "addresses",
   eui64Invalid: "addresses",
@@ -103,6 +105,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
 
   // An empty name reuses the shared common message.
   const problemText = (p: VtiProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
@@ -225,7 +228,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
-                  maxLength={DESCRIPTION_MAX}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 

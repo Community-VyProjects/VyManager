@@ -1,6 +1,7 @@
 import type { VrfBatchOperation } from "./vrf";
 import { withPendingValue } from "../multi-value-pending";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { deletesFirst, flag, leaf, multi, op, text, texts } from "../save-ops";
 
@@ -98,6 +99,19 @@ export function schemaNumberProblem<K extends string, F extends SchemaField<K>>(
     } else if (field.type === "signed" && !inRange(typed.replace(/^-(?=\d)/, ""), ANY_WHOLE)) {
       return { ...saveIssue("wholeNumber"), field };
     }
+  }
+  return null;
+}
+
+/** The first `description` leaf the device would refuse, as a keyed issue of the `common` catalog; null when all pass. */
+export function schemaDescriptionProblem(
+  fields: SchemaField<string>[],
+  values: Record<string, SchemaValue>,
+): SaveIssue<DescriptionProblemKey> | null {
+  for (const field of fields) {
+    if (field.type !== "text" || field.path.at(-1) !== "description") continue;
+    const issue = descriptionIssue(schemaText(field, values[schemaFieldKey(field)]));
+    if (issue) return issue;
   }
   return null;
 }

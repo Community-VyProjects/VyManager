@@ -7,6 +7,7 @@ import {
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
@@ -98,6 +99,11 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
     }
     if (badPort) {
       setError(tc("rangeError", { field: tc("port"), ...badPort.params }));
+      return;
+    }
+    const described = descriptionIssue(form.description);
+    if (described) {
+      setError(tc(described.problem, described.params));
       return;
     }
 

@@ -34,6 +34,7 @@ import {
 } from "@/lib/api/snmp-save-ops";
 import { useSnmpMaskText } from "./useSnmpMaskText";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
 
@@ -78,7 +79,9 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const problem = snmpGeneralProblem(config, submitted, capabilities);
   const problemText = problem && (isSnmpMaskProblem(problem)
     ? maskText(problem)
-    : t(`general.errors.${problem.key}`, problem.values));
+    : isDescriptionProblem(problem.key)
+      ? tc(problem.key, problem.values)
+      : t(`general.errors.${problem.key}`, problem.values));
   const hasChanges = snmpGeneralSaveOps(config, normalized).length > 0;
   const rekeyed = snmpEngineIdRekeyed(config, normalized.engineid);
 

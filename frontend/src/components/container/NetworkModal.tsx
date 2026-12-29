@@ -23,7 +23,6 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Loader2 } from "lucide-react";
 import type { ContainerCapabilities, ContainerInstance, ContainerNetworkConfig } from "@/lib/api/container";
 import {
-  DESCRIPTION_MAX,
   MACVLAN_PARENT_RE,
   MACVLAN_PARENT_TYPES,
   networkProblem,
@@ -31,6 +30,7 @@ import {
   NO_NETWORK_DRAFTS,
   type NetworkDrafts,
 } from "@/lib/api/container-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -87,7 +87,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     const saved = networkWithDrafts(draft, drafts);
     const issue = networkProblem(network, saved, { features, ranges, existingNames, rules: capabilities, containers });
     if (issue) {
-      setError(t(`networkProblems.${issue.key}`, issue.values));
+      setError(isDescriptionProblem(issue.key) ? tc(issue.key, issue.values) : t(`networkProblems.${issue.key}`, issue.values));
       return;
     }
     setSaving(true);
@@ -137,7 +137,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 id="net-desc"
                 value={draft.description ?? ""}
                 onChange={(e) => set({ description: e.target.value })}
-                maxLength={DESCRIPTION_MAX}
+                maxLength={DESCRIPTION_MAX_BYTES}
                 placeholder={tc("optionalDescription")}
               />
             </div>

@@ -53,7 +53,6 @@ export function FirewallChainModal({
   customChainNames,
 }: FirewallChainModalProps) {
   const t = useTranslations("firewallPolicies");
-  const td = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const [name, setName] = useState("");
   const [draft, setDraft] = useState<ChainDraft>(() =>
@@ -78,7 +77,7 @@ export function FirewallChainModal({
       chainProblem(existing?.chain ?? null, draft);
     if (problem) {
       const { problem: key, params } = problem;
-      setError(isDescriptionProblem(key) ? td(`description.${key}`, params) : t(`chainProblems.${key}`, params));
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`chainProblems.${key}`, params));
       return;
     }
     setSaving(true);

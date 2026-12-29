@@ -8,6 +8,7 @@ import { PolicyInterfacesField } from "./PolicyInterfacesField";
 import { routeService, type PolicyRoute, type RouteCapabilitiesResponse } from "@/lib/api/route";
 import { policyFormFrom, policyProblem, policyUpdateOps, withInterfaceDraft } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { useTranslations } from "next-intl";
 
 interface ManagePolicyInterfacesModalProps {
@@ -40,7 +41,8 @@ export function ManagePolicyInterfacesModal({
     event.preventDefault();
     const issue = policyProblem(saved, null, capabilities, policy.interfaces);
     if (issue) {
-      setError(t(`policyErrors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`policyErrors.${key}`, params));
       return;
     }
     setSaving(true);

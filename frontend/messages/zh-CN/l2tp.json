@@ -71,7 +71,6 @@
     "mtu": "MTU",
     "maxSessions": "最大会话数",
     "threadCount": "线程数",
-    "descriptionTooLong": "描述最多 {max} 字节",
     "outsideAddressInvalid": "外部地址 {value} 不是有效的 IPv4 地址",
     "outsideAddressRequired": "IPsec 设置需要外部地址；请先移除 IPsec 设置",
     "gatewayAddressInvalid": "网关地址 {value} 不是有效的 IPv4 地址",

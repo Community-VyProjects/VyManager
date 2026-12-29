@@ -22,7 +22,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isPlainName, isTagName } from "../validators/tag-name";
 import {
@@ -64,8 +64,6 @@ export const CALLING_SID = "calling-sid";
 // Lab formats of the free-text leaves (the same on 1.4 and 1.5)
 // ============================================================================
 
-/** description: `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 /** service-name: `[a-zA-Z0-9-]{1,100}`. */
 export const SERVICE_NAME_MAX = 100;
 const SERVICE_NAME = /^[a-zA-Z0-9-]{1,100}$/;
@@ -131,7 +129,7 @@ export interface PPPoEGeneralDraft {
 }
 
 export type PPPoEGeneralProblem =
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "accessConcentratorInvalid"
   | "serviceNameInvalid"
   | "gatewayAddressInvalid"
@@ -155,9 +153,8 @@ export function generalProblem(
   threadCountKeywords: string[],
 ): SaveIssue<PPPoEGeneralProblem> | null {
   const description = changedValue(current.description, draft.description);
-  if (description && utf8Length(description) > DESCRIPTION_MAX) {
-    return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = description ? descriptionIssue(description) : null;
+  if (described) return described;
   const concentrator = changedValue(current.access_concentrator, draft.access_concentrator);
   if (concentrator && !isPlainName(concentrator)) {
     return saveIssue("accessConcentratorInvalid", { value: concentrator });

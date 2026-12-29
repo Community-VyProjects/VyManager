@@ -17,7 +17,7 @@ import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
 import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
@@ -28,9 +28,6 @@ import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "..
 // ============================================================================
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
-
-/** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 const INTERFACE_NAME_RE = /^vxlan[0-9]+$/;
 const ID_RANGE_RE = /^(\d+)-(\d+)$/;
@@ -439,7 +436,7 @@ export type VxlanProblemKey =
   | "nameFormat"
   | "nameExists"
   | "vniRange"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "addressInvalid"
   | "sourceAddressInvalid"
   | "groupInvalid"
@@ -480,8 +477,7 @@ export type VxlanProblemKey =
   | "vlanVniRequired"
   | "vlanVniInvalid"
   | "vlanVniRangeLength"
-  | "vniReused"
-  | "vlanDescriptionTooLong";
+  | "vniReused";
 
 export interface VxlanProblem {
   key: VxlanProblemKey;
@@ -560,9 +556,8 @@ function vlanProblem(form: VxlanForm, caps: VxlanCapabilities): VxlanProblem | n
       if (shared !== null) return problem("vniReused", { vni: String(shared) });
     }
     usedVnis.push(vnis);
-    if (utf8Length(row.description) > DESCRIPTION_MAX) {
-      return problem("vlanDescriptionTooLong", { vlan: row.vlan, max: DESCRIPTION_MAX });
-    }
+    const described = descriptionIssue(row.description);
+    if (described) return problem(described.problem, { ...described.params, vlan: row.vlan });
   }
   return null;
 }
@@ -656,7 +651,8 @@ export function vxlanProblem(
   }
   const basic = rangeProblem(n.vni, ranges.vni, "vniRange");
   if (basic) return basic;
-  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(n.description);
+  if (described) return problem(described.problem, described.params);
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
       return problem("addressInvalid", { value });

@@ -25,6 +25,7 @@ import {
   staticRuleProblem,
   type StaticRuleFields,
 } from "@/lib/api/nat-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
 interface StaticNATModalProps {
@@ -60,7 +61,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
     }
     const issue = staticRuleProblem(original, fields);
     if (issue) {
-      setError(t(`problems.${issue.problem}`, issue.params));
+      setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`problems.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

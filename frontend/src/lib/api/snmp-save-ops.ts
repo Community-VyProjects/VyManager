@@ -13,6 +13,7 @@ import type {
   SNMPv3View,
   SNMPv3ViewOid,
 } from "./snmp";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
@@ -530,7 +531,7 @@ export function snmpV3TrapTargetRekeys(
 export type SNMPGeneralProblem =
   | { key: "contactTooLong"; values: { max: number } }
   | { key: "locationTooLong"; values: { max: number } }
-  | { key: "descriptionTooLong"; values: { max: number } }
+  | { key: DescriptionProblemKey; values: Record<string, string | number> }
   | { key: "trapSourceInvalid"; values: { value: string } }
   | { key: "engineIdInvalid"; values: { value: string } }
   | { key: "engineIdInUse"; values: NoValues }
@@ -551,9 +552,8 @@ export function snmpGeneralProblem(
   // `.{1,255}` / `.{0,255}` on the lab count UTF-8 bytes.
   if (updated.contact !== null && utf8Length(updated.contact) > max) return { key: "contactTooLong", values: { max } };
   if (updated.location !== null && utf8Length(updated.location) > max) return { key: "locationTooLong", values: { max } };
-  if (updated.description !== null && utf8Length(updated.description) > max) {
-    return { key: "descriptionTooLong", values: { max } };
-  }
+  const described = updated.description === null ? null : descriptionIssue(updated.description, max);
+  if (described) return { key: described.problem, values: described.params };
   if (updated.trap_source !== null && !isIPAddress(updated.trap_source)) {
     return { key: "trapSourceInvalid", values: { value: updated.trap_source } };
   }

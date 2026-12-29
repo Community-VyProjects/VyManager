@@ -740,7 +740,13 @@ describe("interfaceProblem", () => {
     const stored = iface({ mss_clamping: "65535" });
     assert.equal(interfaceProblem(stored, editInterface(stored, (f) => (f.description = "x")), CAPS15, others), null);
     assert.deepEqual(check((f) => (f.description = "x".repeat(256))), { key: "descriptionTooLong", values: { max: 255 } });
-    assert.equal(check((f) => (f.description = "\u4e2d".repeat(255))), null);
+    // The served limit counts UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258.
+    assert.equal(check((f) => (f.description = "\u4e2d".repeat(85))), null);
+    assert.deepEqual(check((f) => (f.description = "\u4e2d".repeat(86))), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(check((f) => (f.description = "it's")), { key: "descriptionQuote", values: { character: "'" } });
+    assert.deepEqual(check((f) => (f.description = "a\nb")), { key: "descriptionMultiline", values: {} });
+    const served = { ...CAPS15, limits: { ...CAPS15.limits, description_max: 10 } };
+    assert.deepEqual(check((f) => (f.description = "x".repeat(11)), served), { key: "descriptionTooLong", values: { max: 10 } });
   });
 
   it("follows a changed adjust-mss range and keyword list", () => {
@@ -977,6 +983,19 @@ describe("peerProblem", () => {
     assert.equal(key(fresh((f) => (f.allowedIps = [" ", " "]))), "allowedIpsRequired");
     assert.equal(key(fresh((f) => (f.presharedKey = MASKED_SECRET))), "secretIsMask");
     assert.equal(key(fresh((f) => (f.presharedKey = "short"))), "presharedKeyInvalid");
+  });
+
+  it("checks a peer description with the shared check and names the peer", () => {
+    assert.equal(fresh((f) => (f.description = "\u4e2d".repeat(85))), null);
+    assert.deepEqual(fresh((f) => (f.description = "\u4e2d".repeat(86))), {
+      key: "descriptionTooLong",
+      values: { max: 255, name: "laptop" },
+    });
+    assert.deepEqual(fresh((f) => (f.description = "it's")), {
+      key: "descriptionQuote",
+      values: { character: "'", name: "laptop" },
+    });
+    assert.deepEqual(fresh((f) => (f.description = "a\nb")), { key: "descriptionMultiline", values: { name: "laptop" } });
   });
 
   it("checks the endpoint pairing and ranges", () => {
@@ -1682,6 +1701,14 @@ describe("batchConfigure", () => {
 describe("dialogs", () => {
   const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
   const read = (file: string) => readFileSync(join(FRONTEND, "src/components/vpn", file), "utf8");
+
+  it("name the peer in front of the common text of its description problem", () => {
+    const hook = read("wireguard-problem.ts");
+    assert.match(
+      hook,
+      /if \(isDescriptionProblem\(problem\.key\)\) \{\s*const line = tc\(problem\.key, problem\.values\);\s*const name = problem\.values\?\.name;\s*return name === undefined \? line : tc\("rowError", \{ name, error: line \}\);/,
+    );
+  });
 
   it("scroll their body inside the 90vh frame and show the backend's text, not client English", () => {
     for (const file of [

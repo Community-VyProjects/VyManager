@@ -52,12 +52,11 @@ function labelKey(node: string): NodeLabel {
 export function useRuleMessages() {
   const t = useTranslations("firewallRuleModal");
   const tn = useTranslations("firewallRuleModal.nodes");
-  const td = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const label = (node: string) => (node in COMMON_LABELS ? tc(COMMON_LABELS[node]) : tn(labelKey(node)));
   const problemText = ({ problem, params, node }: RuleProblem) =>
     isDescriptionProblem(problem)
-      ? td(`description.${problem}`, params)
+      ? tc(problem, params)
       : t(`problems.${problem}`, { ...params, field: label(node) });
   return { label, problemText };
 }

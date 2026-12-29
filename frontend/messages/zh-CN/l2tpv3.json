@@ -15,7 +15,6 @@
     "errors": {
       "namePattern": "名称必须为 l2tpeth0、l2tpeth1 等",
       "nameExists": "接口 {name} 已存在",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "remoteRequired": "远端地址为必填项",
       "remoteInvalid": "远端 {value} 不是 IPv4 或 IPv6 地址",
       "sourceAddressRequired": "源地址为必填项",

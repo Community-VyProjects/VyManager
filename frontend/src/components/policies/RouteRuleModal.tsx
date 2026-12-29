@@ -39,6 +39,7 @@ import {
 } from "@/lib/api/route-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { usePickLists } from "@/hooks/usePickLists";
 import {
   groupKindOf,
@@ -158,7 +159,11 @@ export function RouteRuleModal({
     const issue = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
     if (issue) {
       const { problem: key, params } = issue;
-      setError(isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params));
+      setError(
+        isDescriptionProblem(key)
+          ? tc(key, params)
+          : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params),
+      );
       return;
     }
     // The stored rule number, not the form field, picks the rule an edit writes.

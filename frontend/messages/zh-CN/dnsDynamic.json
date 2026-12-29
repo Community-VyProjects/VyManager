@@ -62,7 +62,6 @@
       "keyRequired": "nsupdate 需要密钥文件",
       "keyInvalid": "密钥文件 {value} 必须是 /config/auth/ 下的文件路径",
       "zoneInvalid": "区域 {value} 必须是域名（字母、数字、- 和 .）",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "ttlRange": "TTL 必须在 {min} 到 {max} 之间",
       "expiryTimeRange": "过期时间必须在 {min} 到 {max} 秒之间",
       "waitTimeRange": "等待时间必须在 {min} 到 {max} 秒之间",

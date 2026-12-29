@@ -41,7 +41,6 @@
     "portRange": "UDP port must be an integer between {min} and {max}",
     "interfacesRequired": "At least {min} interfaces are required",
     "addressInvalid": "Source address must be a valid IPv4 address (e.g. 192.168.1.1)",
-    "descriptionTooLong": "Description must be at most {max} characters",
     "editTitle": "Edit Relay Instance",
     "addTitle": "Add Relay Instance",
     "editDescription": "Modify relay instance #{id}.",

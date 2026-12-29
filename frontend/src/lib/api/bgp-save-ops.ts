@@ -53,6 +53,7 @@ import {
   type BmpTargetRangeField,
 } from "./bgp-ranges";
 import { firstRangeIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
@@ -78,7 +79,8 @@ import {
  * A save check result: a message key and its values. `fieldKey` is the message
  * key of the field label (the `{field}` value); `lists` are values the screen
  * joins with the catalog separator. Keys are from the `bgp` catalog, except
- * `rangeError` and the label `port`, which `bgpProblemText` reads from `common`.
+ * `rangeError` and the label `port`, which `bgpProblemText` reads from `common`,
+ * and a description problem, which the peer modals read from `common`.
  */
 export interface BgpSaveProblem<K extends string, F extends string = never> {
   key: K;
@@ -2432,6 +2434,7 @@ type PeerLabelKey = (typeof PEER_RANGE_LABEL_KEYS)[NeighborRangeField] | "form.u
 
 export type BgpPeerProblemKey =
   | "form.remoteAsInvalid"
+  | DescriptionProblemKey
   | "form.passwordWhitespace"
   | SecretMaskProblem
   | "form.updateSourceInterfaceRequired"
@@ -2464,6 +2467,8 @@ function peerLeafProblem(
   if (remoteAsWordProblem(now.remote_as, context.remoteAsWords)) {
     return { key: "form.remoteAsInvalid", values: { ...bgpRange(context.ranges, "asn") }, lists: { words: [...context.remoteAsWords] } };
   }
+  const described = descriptionIssue(now.description);
+  if (described) return { key: described.problem, values: described.params };
   const mask = secretMaskProblem(stored?.password, now.password);
   if (mask) return { key: mask };
   // Lab: a space inside or behind the password fails the commit, and one in front is dropped by the BGP daemon.

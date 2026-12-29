@@ -256,6 +256,15 @@ describe("vrrpGroupSaveOps", () => {
     );
   });
 
+  it("takes a description of one line without quotes, up to 255 UTF-8 bytes", () => {
+    const base = { ...vrrpGroupDraft(null), name: "G2", vrid: "1", interface: "eth1", addresses: [{ address: "192.0.2.1/24", interface: "" }] };
+    const described = (description: string) => vrrpGroupProblem(null, { ...base, description }, [], [], RANGES);
+    assert.equal(described("中".repeat(85)), null);
+    assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(described("it's"), { key: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", params: {} });
+  });
+
   it("rejects a health-check on a sync-group member", () => {
     const sync: VrrpSyncGroup[] = [{
       name: "S1", members: ["G1"], health_check: { ...EMPTY_HC }, transition_script: { ...EMPTY_TS },

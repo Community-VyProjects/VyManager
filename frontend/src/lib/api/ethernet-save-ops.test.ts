@@ -596,6 +596,15 @@ describe("ethernetProblem", () => {
       area: "basic",
       values: { max: 255 },
     });
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    assert.equal(check((f) => { f.description = "中".repeat(85); }), null);
+    assert.equal(key(check((f) => { f.description = "中".repeat(86); })), "descriptionTooLong");
+    assert.deepEqual(check((f) => { f.description = "it's"; }), {
+      key: "descriptionQuote",
+      area: "basic",
+      values: { character: "'" },
+    });
+    assert.deepEqual(check((f) => { f.description = "a\nb"; }), { key: "descriptionMultiline", area: "basic", values: {} });
   });
 
   it("reads every range from the served capabilities", () => {
@@ -867,6 +876,16 @@ describe("vlanProblem", () => {
     assert.equal(key(create("vif", () => {})), "range");
     assert.equal(key(create("vif", (v) => { v.vlan_id = "4095"; })), "range");
     assert.equal(key(create("vif", (v) => { v.vlan_id = "11"; }, null)), "capabilitiesMissing");
+  });
+
+  it("checks the description of every VLAN level with the shared check", () => {
+    for (const level of ["vif", "vif-s", "vif-c"] as const) {
+      const described = (description: string) => create(level, (v) => { v.vlan_id = "11"; v.description = description; });
+      assert.equal(described("中".repeat(85)), null, level);
+      assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", area: "basic", values: { max: 255 } }, level);
+      assert.deepEqual(described("it's"), { key: "descriptionQuote", area: "basic", values: { character: "'" } }, level);
+      assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", area: "basic", values: {} }, level);
+    }
   });
 
   it("needs IPv6 off on a VLAN below the IPv6 minimum MTU", () => {

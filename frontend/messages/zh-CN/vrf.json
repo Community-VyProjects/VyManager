@@ -46,10 +46,7 @@
     "tableRequired": "路由表 ID 为必填项",
     "tableReserved": "路由表 {table} 是主路由表，不能使用",
     "tableTaken": "路由表 {table} 已被 VRF {name} 使用",
-    "vniTaken": "VNI {vni} 已被 VRF {name} 使用",
-    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
-    "descriptionMultiline": "描述必须为单行。",
-    "descriptionTooLong": "描述超过 {max} 字节。"
+    "vniTaken": "VNI {vni} 已被 VRF {name} 使用"
   },
   "create": {
     "createFailed": "创建 VRF 失败",

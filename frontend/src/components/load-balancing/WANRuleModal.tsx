@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
@@ -227,6 +228,11 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
     const loose = weightWithoutInterface(form.interfaces);
     if (loose) {
       setError(tc("rowError", { name: `${t("ruleModal.weight")} ${loose}`, error: tc("interfaceNameRequired") }));
+      return;
+    }
+    const described = descriptionIssue(form.description);
+    if (described) {
+      setError(tc(described.problem, described.params));
       return;
     }
     const data = formToRule(form);

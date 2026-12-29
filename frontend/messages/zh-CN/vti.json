@@ -14,7 +14,6 @@
     "errors": {
       "namePattern": "名称必须为 vti0、vti1 等",
       "nameExists": "接口 {name} 已存在",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",

@@ -17,6 +17,7 @@ import {
 } from "./macsec-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { isDescriptionProblem } from "../validators/description";
 import { firstFreeName } from "../free-name";
 import {
   macsecService,
@@ -885,7 +886,9 @@ describe("save checks", () => {
     ["nameFormat", { name: "mac0" }],
     ["nameExists", {}, ["macsec0"]],
     ["sourceRequired", { source_interface: " " }],
+    ["descriptionQuote", { description: "it's" }],
     ["descriptionTooLong", { description: "x".repeat(256) }],
+    ["descriptionMultiline", { description: "a\nb" }],
     ["mtuRange", { mtu: "67" }],
     ["mtuNeedsIpv6Off", { mtu: "1279" }],
     ["addressInvalid", { addresses: ["10.0.0.1"] }],
@@ -966,7 +969,7 @@ describe("save checks", () => {
     for (const key of seen) {
       // An empty name and a typed mask render the shared common messages.
       if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
-      else if (key === "secretIsMask") assert.equal(typeof read("common.json")[key], "string");
+      else if (key === "secretIsMask" || isDescriptionProblem(key)) assert.equal(typeof read("common.json")[key], "string");
       else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);
     }
@@ -1072,6 +1075,14 @@ describe("save checks", () => {
     assert.deepEqual(macsecSaveProblem(null, { ...validCreate(), description: "中".repeat(86) }, CAPS15), {
       key: "descriptionTooLong",
       values: { max: 255 },
+    });
+    assert.deepEqual(macsecSaveProblem(null, { ...validCreate(), description: "it's" }, CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(macsecSaveProblem(null, { ...validCreate(), description: "a\nb" }, CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
     });
   });
 

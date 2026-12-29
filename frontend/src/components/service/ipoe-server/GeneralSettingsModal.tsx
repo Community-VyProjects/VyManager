@@ -22,6 +22,7 @@ import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/a
 import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface GeneralSettingsModalProps {
   open: boolean;
@@ -63,13 +64,15 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const handleSubmit = async () => {
     setError(null);
     const issue = generalProblem(config, {
+      description,
       lua_file: luaFile,
       max_concurrent_sessions: maxSessions,
       thread_count: threadCount,
       idle_timeout: idleTimeoutSupported ? idleTimeout : "",
     }, capabilities.ranges, threadKeywords);
     if (issue) {
-      setError(t(`generalModal.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`generalModal.${key}`, params));
       return;
     }
     setLoading(true);

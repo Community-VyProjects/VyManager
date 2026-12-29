@@ -11,6 +11,7 @@ import type {
   DHCPv6StaticMapping,
   DHCPv6Subnet,
 } from "./dhcpv6-server";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isTagName } from "../validators/tag-name";
@@ -40,8 +41,6 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
   return capabilities.features[key]?.supported === true;
 }
 
-/** Shared-network description: one line of at most this many UTF-8 bytes (the builder checks the same). */
-const DESCRIPTION_MAX = 255;
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
 const CISCO_TFTP_MAX = 2;
 
@@ -96,8 +95,7 @@ export type DHCPv6ProblemKey =
   | "invalidName"
   | "exists"
   | "duplicate"
-  | "descriptionTooLong"
-  | "descriptionOneLine"
+  | DescriptionProblemKey
   | "networkRequired"
   | "lastNetwork"
   | "lastSubnet"
@@ -541,15 +539,6 @@ function normalizeNetwork<T extends NetworkDraft>(draft: T): T {
   return { ...draft, name: text(draft.name), description: text(draft.description), interface: text(draft.interface) };
 }
 
-function descriptionProblem(description: string): DHCPv6Problem | null {
-  if (/[\r\n]/.test(description)) return problem("descriptionOneLine");
-  // The lab validator counts UTF-8 bytes.
-  if (new TextEncoder().encode(description).length > DESCRIPTION_MAX) {
-    return problem("descriptionTooLong", undefined, { max: DESCRIPTION_MAX });
-  }
-  return null;
-}
-
 /** The ops that turn `original` into `draft` (an edit; the name is the stored one). */
 export function networkOps(
   original: DHCPv6SharedNetwork,
@@ -569,7 +558,11 @@ export function networkOps(
 
 export function networkProblem(draft: NetworkDraft, capabilities: DHCPv6ServerCapabilities): DHCPv6Problem | null {
   const updated = normalizeNetwork(draft);
-  return first(descriptionProblem(updated.description), optionsProblem(updated.options, capabilities, "shared_network"));
+  const described = descriptionIssue(updated.description);
+  return first(
+    described && problem(described.problem, undefined, described.params),
+    optionsProblem(updated.options, capabilities, "shared_network"),
+  );
 }
 
 export function networkCreateOps(

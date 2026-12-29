@@ -22,6 +22,7 @@ import {
   type PrefixListRuleForm,
 } from "@/lib/api/prefix-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { PrefixListRuleFields } from "./PrefixListRuleFields";
 import { familyLabel } from "@/lib/rule-list";
 import { startingRuleForm } from "./prefix-list-rule-form";
@@ -66,13 +67,15 @@ export function CreatePrefixListModal({
     event.preventDefault();
     const listIssue = prefixListProblem(listForm, created ? null : existingNames, capabilities);
     if (listIssue) {
-      setError(t(`errors.${listIssue.problem}`, listIssue.params));
+      const { problem: key, params } = listIssue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       setActiveTab("basic");
       return;
     }
     const ruleIssue = prefixListRuleProblem(listType, null, ruleForm, capabilities, []);
     if (ruleIssue) {
-      setError(t(`errors.${ruleIssue.problem}`, ruleIssue.params));
+      const { problem: key, params } = ruleIssue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       setActiveTab("rule");
       return;
     }

@@ -49,10 +49,7 @@
   "mapErrors": {
     "nameRequired": "Enter a route-map name.",
     "nameInvalid": "{name} is not a valid name: it must start with a letter, digit, hyphen or underscore and contain only letters, digits, hyphens, underscores, dots and plus signs.",
-    "nameTaken": "A route-map named {name} already exists.",
-    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
-    "descriptionTooLong": "The description is longer than {max} bytes.",
-    "descriptionMultiline": "The description must be a single line."
+    "nameTaken": "A route-map named {name} already exists."
   },
   "row": {
     "conditions": "{count, plural, one {# condition} other {# conditions}}",

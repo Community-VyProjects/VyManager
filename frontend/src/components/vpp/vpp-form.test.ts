@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { NO_VPP_ROWS, VPP_NAME_EXAMPLES, VPP_NAME_PATTERNS, ALL_VPP_SUB_TYPES, type VppRows } from "@/lib/api/vpp-save-ops";
 import type { VppLoopbackConfig } from "@/lib/api/vpp";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs } from "./vpp-form";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 describe("vppTabs", () => {
   it("gives bonding addresses, members and VIFs", () => {
@@ -42,7 +43,7 @@ describe("VPP problem keys", () => {
     for (const locale of ["en", "zh-CN"]) {
       const { validation } = catalog(locale);
       for (const key of Object.keys(VPP_PROBLEM_TAB)) {
-        if (SHARED.has(key)) assert.equal(validation[key], undefined, `${locale} ${key}`);
+        if (SHARED.has(key) || isDescriptionProblem(key)) assert.equal(validation[key], undefined, `${locale} ${key}`);
         else assert.equal(typeof validation[key], "string", `${locale} ${key}`);
       }
       assert.deepEqual(Object.keys(validation).filter((k) => !(k in VPP_PROBLEM_TAB)), [], locale);
@@ -123,6 +124,18 @@ describe("VPP dialogs", () => {
     assert.ok(page.includes('t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })'));
     for (const literal of ['label: "GRE"', 'label: "XConnect"', 'gre: "GRE"', '"vpp.memberCount"', '"vpp.bviCount"']) {
       assert.ok(!page.includes(literal), literal);
+    }
+  });
+
+  it("opens the VIF tab for a VIF row's description problem and names the row", () => {
+    const s = source("./VppModal.tsx");
+    assert.ok(
+      s.includes('setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.key]);'),
+    );
+    assert.ok(s.includes('tc("rowError", { name: t("vif.row", { vlan }), error: line })'));
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = JSON.parse(source(`../../../messages/${locale}/vpp.json`)) as { vif: { row: string } };
+      assert.equal(catalog.vif.row, "VIF {vlan}", locale);
     }
   });
 

@@ -192,6 +192,20 @@ describe("dhcp server form", () => {
     assert.equal(validateServerCreate(filledCreate(), RANGES_1_4), null);
   });
 
+  it("takes a description of one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
+    const stored = subnet();
+    const checks = [
+      (description: string) => validateServerCreate(filledCreate({ description }), RANGES),
+      (description: string) => validateServerShared({ ...serverDraftFrom("LAN", stored), description }, stored.subnet, RANGES),
+    ];
+    for (const described of checks) {
+      assert.equal(described(` ${"中".repeat(85)} `), null);
+      assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", values: { max: 255 } });
+      assert.deepEqual(described("it's"), { key: "descriptionQuote", values: { character: "'" } });
+      assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", values: {} });
+    }
+  });
+
   it("create emits only the fields the operator filled in", async () => {
     const service = new RecordingDhcpService(configFor(subnet()));
     const draft = filledCreate({

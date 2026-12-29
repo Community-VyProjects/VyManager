@@ -141,7 +141,6 @@
     "localAddressPlaceholder": "any 或 IP 地址",
     "localAddressInvalid": "{value} 不是 IP 地址或 any",
     "localAddressRequired": "请设置本地地址或 DHCP 接口",
-    "descriptionTooLong": "描述最多 {max} 字节",
     "replayWindow": "重放窗口",
     "localPort": "本地端口",
     "localPrefix": "本地前缀",

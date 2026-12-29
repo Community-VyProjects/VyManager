@@ -11,6 +11,7 @@ import { PolicyInterfacesField } from "./PolicyInterfacesField";
 import { routeService, type RouteCapabilitiesResponse, type RoutePolicyType } from "@/lib/api/route";
 import { normalizePolicyForm, policyProblem, withInterfaceDraft, type PolicyForm } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { useTranslations } from "next-intl";
 import { familyLabel } from "@/lib/rule-list";
 
@@ -50,7 +51,8 @@ export function CreateRoutePolicyModal({
     const saved = withInterfaceDraft(form, pattern);
     const issue = policyProblem(saved, existingNames, capabilities);
     if (issue) {
-      setError(t(`policyErrors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`policyErrors.${key}`, params));
       return;
     }
     setSaving(true);

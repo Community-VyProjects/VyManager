@@ -8,7 +8,6 @@
     "tableIdRequired": "路由表 ID 为必填项",
     "tableIdRange": "路由表 ID 必须是 {min} 到 {max} 之间的数字",
     "arpEntryExists": "此接口上已存在 {name} 的 ARP 条目",
-    "descriptionTooLong": "描述最多 {max} 个字节",
     "tableExists": "路由表 {name} 已存在",
     "nextHopAddressRequired": "每个下一跳都需要地址",
     "nextHopDuplicate": "下一跳 {name} 重复",

@@ -108,6 +108,20 @@ describe("nat66RuleProblem", () => {
     const withMac = { ...fields, source: { ...fields.source, groups: { ...fields.source.groups, address_group: "T-A6" } } };
     assert.equal(nat66RuleProblem(withMac), null);
   });
+
+  it("checks a changed description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const source = (description: string) => nat66RuleProblem({ ...sourceFields(SOURCE_RULE), description }, SOURCE_RULE);
+    const destination = (description: string) =>
+      nat66RuleProblem({ ...destinationFields(DESTINATION_RULE), description }, DESTINATION_RULE);
+    for (const check of [source, destination]) {
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
+    const stored = { ...SOURCE_RULE, description: "it's" };
+    assert.equal(nat66RuleProblem(sourceFields(stored), stored), null);
+  });
 });
 
 describe("rule ops", () => {

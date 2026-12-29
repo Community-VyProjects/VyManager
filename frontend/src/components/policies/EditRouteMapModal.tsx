@@ -10,6 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { routeMapService, type RouteMap, type RouteMapCapabilities } from "@/lib/api/route-map";
 import { mapFormFrom, routeMapProblem, type RouteMapForm } from "@/lib/api/route-map-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface EditRouteMapModalProps {
   open: boolean;
@@ -31,7 +32,8 @@ export function EditRouteMapModal({ open, onOpenChange, onSuccess, routeMap, cap
     event.preventDefault();
     const issue = routeMapProblem(form, null, capabilities);
     if (issue) {
-      setError(t(`mapErrors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`mapErrors.${key}`, params));
       return;
     }
     setSaving(true);

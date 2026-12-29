@@ -10,6 +10,7 @@ import type {
   QoSPrecedence,
   QoSTrafficMatchGroup,
 } from "./qos";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeText } from "../validators/number-range";
 import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
@@ -722,6 +723,7 @@ export type QoSProblemKey =
   | "precedenceRequired"
   | "precedenceInvalid"
   | "precedenceDuplicate"
+  | DescriptionProblemKey
   | "leafRange"
   | "leafNameOrNumber"
   | "thresholdOrder"
@@ -747,7 +749,7 @@ function problem(
   return field === undefined ? { key, where, values } : { key, where, field, values };
 }
 
-/** Changed (or new) leaf values outside their range or name list. */
+/** Changed (or new) leaf values outside their range or name list, or a description the lab refuses. */
 function leafProblem(
   before: QoSLeafValues,
   after: QoSLeafValues,
@@ -757,7 +759,12 @@ function leafProblem(
 ): QoSProblem | null {
   for (const [leaf, range] of Object.entries(table)) {
     const value = after[leaf];
-    if (value === undefined || value === before[leaf] || range === null) continue;
+    if (value === undefined || value === before[leaf]) continue;
+    if (leaf === "description") {
+      const described = descriptionIssue(value);
+      if (described) return problem(described.problem, where, described.params, leaf);
+    }
+    if (range === null) continue;
     const names = qosNameList(leaf, caps);
     if (names) {
       if (!names.includes(value) && !inRange(value, range)) {
@@ -945,6 +952,10 @@ export function qosTmgProblem(
     }
   }
   const name = original?.name ?? after.name;
+  if (after.description !== (before?.description ?? "")) {
+    const described = descriptionIssue(after.description);
+    if (described) return problem(described.problem, [{ kind: "group", name }], described.params, "description");
+  }
   if (after.matchGroups.includes(name)) return problem("groupSelfReference", [], { name });
   return matchesProblem(before?.matches ?? [], after.matches, caps.leaves.tmg_match, [{ kind: "group", name }], caps);
 }

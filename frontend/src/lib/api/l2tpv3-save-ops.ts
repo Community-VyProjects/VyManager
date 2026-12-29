@@ -17,7 +17,7 @@ import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
 import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
@@ -25,9 +25,6 @@ import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "..
 // ============================================================================
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
-
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 /** The encapsulation that binds a UDP socket to the source address and port. */
 const UDP_ENCAPSULATION = "udp";
@@ -314,7 +311,7 @@ export type L2TPv3ProblemKey =
   | "nameRequired"
   | "namePattern"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "remoteRequired"
   | "remoteInvalid"
   | "sourceAddressRequired"
@@ -494,7 +491,8 @@ export function l2tpv3Problem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if (others.some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(n.description);
+  if (described) return problem(described.problem, described.params);
   const general = first(tunnelProblem(n, stored, caps, others), rangeProblem(n.mtu, ranges.mtu, "mtuRange"));
   if (general) return general;
   if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");

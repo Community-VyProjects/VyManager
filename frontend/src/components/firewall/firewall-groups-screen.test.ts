@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { GROUP_TYPES, PROBLEM_FIELD } from "../../lib/api/firewall-groups-save-ops";
+import { isDescriptionProblem } from "../../lib/validators/description";
 
 const PAGE = "src/app/firewall/groups/page.tsx";
 const MODAL = "src/components/firewall/GroupModal.tsx";
@@ -143,7 +144,9 @@ describe("the firewallGroups catalog", () => {
       ...all.flatMap((message) => [`types.${message}`, `typesShort.${message}`]),
       ...listed.flatMap((message) => [`memberLabels.${message}`, `memberPlaceholders.${message}`]),
       ...["selected", "available"].map((id) => `form.${id}Count`),
-      ...Object.keys(PROBLEM_FIELD).filter((key) => key !== "alreadyConfigured").map((key) => `errors.${key}`),
+      ...Object.keys(PROBLEM_FIELD)
+        .filter((key) => key !== "alreadyConfigured" && !isDescriptionProblem(key))
+        .map((key) => `errors.${key}`),
     ]);
     assert.deepEqual([...read_].sort(), [...keys].sort());
   });

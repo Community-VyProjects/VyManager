@@ -16,7 +16,9 @@ import {
   type DHCPSharedNetwork,
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
+import type { SaveIssue } from "@/lib/save-issue";
 import type { VyOSResponse } from "@/lib/types/api";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isPlainName } from "@/lib/validators/tag-name";
@@ -176,7 +178,10 @@ export function mappingDraftFrom(
   };
 }
 
-export function validateMappingShared(draft: MappingDraft): DhcpFormError | null {
+/** A mapping description the lab refuses; the modals word it from `common`. */
+export type MappingDescriptionIssue = SaveIssue<DescriptionProblemKey>;
+
+export function validateMappingShared(draft: MappingDraft): DhcpFormError | MappingDescriptionIssue | null {
   const ip = draft.ipAddress.trim();
   if (ip && !isIPv4Address(ip)) {
     return octetAbove255(ip) ? "validation.ipOctets" : "validation.ipInvalid";
@@ -187,13 +192,13 @@ export function validateMappingShared(draft: MappingDraft): DhcpFormError | null
     return "validation.macInvalid";
   }
 
-  return null;
+  return descriptionIssue(draft.description.trim());
 }
 
 export function validateMappingCreate(
   draft: MappingDraft,
   canDuid: boolean,
-): DhcpFormError | null {
+): DhcpFormError | MappingDescriptionIssue | null {
   if (!draft.subnet) {
     return "validation.selectSubnet";
   }

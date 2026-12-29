@@ -18,7 +18,6 @@
     "errors": {
       "namePattern": "Name must be pppoe0, pppoe1, etc.",
       "nameExists": "Interface {name} already exists",
-      "descriptionTooLong": "Description must be at most {max} bytes",
       "sourceInterfaceRequired": "Source interface is required",
       "accessConcentratorInvalid": "Access concentrator may only contain letters, digits, hyphens and underscores",
       "serviceNameInvalid": "Service name may only contain letters and digits",

@@ -10,6 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { routeService, type PolicyRoute, type RouteCapabilitiesResponse } from "@/lib/api/route";
 import { policyFormFrom, policyProblem, type PolicyForm } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { useTranslations } from "next-intl";
 
 interface EditRoutePolicyModalProps {
@@ -32,7 +33,8 @@ export function EditRoutePolicyModal({ open, onOpenChange, onSuccess, policy, ca
     event.preventDefault();
     const issue = policyProblem(form, null, capabilities, policy.interfaces);
     if (issue) {
-      setError(t(`policyErrors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`policyErrors.${key}`, params));
       return;
     }
     setSaving(true);

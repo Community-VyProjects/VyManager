@@ -62,7 +62,6 @@
       "keyRequired": "nsupdate requires a key file",
       "keyInvalid": "Key file {value} must be a file path under /config/auth/",
       "zoneInvalid": "Zone {value} must be a domain name (letters, digits, - and .)",
-      "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
       "ttlRange": "TTL must be between {min} and {max}",
       "expiryTimeRange": "Expiry time must be between {min} and {max} seconds",
       "waitTimeRange": "Wait time must be between {min} and {max} seconds",
