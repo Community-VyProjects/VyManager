@@ -493,6 +493,13 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
     ("set_rule_add_address_to_group_src_timeout", "5w", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
     ("set_rule_add_address_to_group_src_timeout", "", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
     ("set_rule_add_address_to_group_src_timeout", "30", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
+    # A name or a number: either refusal names both forms.
+    ("set_rule_protocol", "foo", "protocol must be a number from 0 to 255, or a name with an optional '!', one of: all, "),
+    ("set_rule_protocol", "300", "protocol must be a number from 0 to 255, or a name with an optional '!', one of: all, "),
+    ("set_rule_protocol", "!300", "protocol must be a number from 0 to 255, or a name with an optional '!', one of: all, "),
+    ("set_rule_gre_inner_proto", "foo", "gre inner-proto must be a number from 0 to 65535, 0x and one to four hex digits, or one of: ip, "),
+    ("set_rule_gre_inner_proto", "99999", "gre inner-proto must be a number from 0 to 65535, 0x and one to four hex digits, or one of: ip, "),
+    ("set_rule_gre_inner_proto", "0xfffff", "gre inner-proto must be a number from 0 to 65535, 0x and one to four hex digits, or one of: ip, "),
 ])
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):

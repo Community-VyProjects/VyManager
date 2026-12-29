@@ -171,9 +171,16 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """A protocol name with an optional ``!``, or a number (which takes no ``!``)."""
         if value == "!all":
             raise ValueError("protocol all cannot be inverted")
-        if value.isdecimal():
-            return number("protocol", value, IP_PROTOCOL)
-        choice("protocol", value.removeprefix("!"), self._m().protocol_values())
+        names = self._m().protocol_values()
+        try:
+            if value.isdecimal():
+                return number("protocol", value, IP_PROTOCOL)
+            choice("protocol", value.removeprefix("!"), names)
+        except ValueError:
+            raise ValueError(
+                f"protocol must be a number from {IP_PROTOCOL['min']} to {IP_PROTOCOL['max']}, "
+                f"or a name with an optional '!', one of: {', '.join(names)}"
+            ) from None
         return value
 
     def _tcp_flag(self, value: str) -> List[str]:
@@ -191,9 +198,16 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """A protocol name, or an ethertype number (``2048`` or ``0x0800``)."""
         if re.fullmatch(r"0x[0-9a-fA-F]{1,4}", value):
             return value
-        if value.isdecimal():
-            return number("gre inner-proto", value, ETHERTYPE)
-        return self._choice("gre inner-proto", value)
+        names = self._listed("gre inner-proto", self._m().rule_values())
+        try:
+            if value.isdecimal():
+                return number("gre inner-proto", value, ETHERTYPE)
+            return choice("gre inner-proto", value, names)
+        except ValueError:
+            raise ValueError(
+                f"gre inner-proto must be a number from {ETHERTYPE['min']} to {ETHERTYPE['max']}, "
+                f"0x and one to four hex digits, or one of: {', '.join(names)}"
+            ) from None
 
     def _route_type(self, value: str) -> str:
         self._choice("fib match route-type", value.removeprefix("!"))

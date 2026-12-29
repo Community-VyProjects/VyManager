@@ -47,7 +47,8 @@ Limits of the function scans: one function is read at a time, so a check split o
 a function counts as calling a shared check only when it reads the imported name and does not bind that name
 itself (a parameter of any kind, a local variable, a loop, ``with``, ``except`` or walrus target, also a walrus
 inside one of its comprehensions, an inner function or class, an inner import from another module; a scope
-nested in the function binds for itself and what is below it; a name a ``match`` pattern captures is not read as
+nested in the function binds for itself and what is below it; the body of an inner class binds nothing for the
+function, and a name that body assigns and then reads is read as the module's; a name a ``match`` pattern captures is not read as
 bound);
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
 a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
@@ -490,6 +491,7 @@ REMOVED_COPIES = [
     ('import sys\n\nif sys.version_info >= (3, 12):\n    NAME = r"[-_a-zA-Z0-9]+"\nelse:\n    NAME = "x+"\n', "[-_a-zA-Z0-9]+"),
     ('try:\n    import fast\nexcept ImportError:\n    PATTERNS = {"name": r"[-_a-zA-Z0-9]{1,32}"}\n', "[-_a-zA-Z0-9]{1,32}"),
     ('class M:\n    if FLAG:\n        NAME = r"\\d{1,10}"\n', r"\d{1,10}"),
+    ('match MODE:\n    case "strict":\n        NAME = r"[-_a-zA-Z0-9]+"\n    case _:\n        NAME = "x+"\n', "[-_a-zA-Z0-9]+"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
 # keeps in a local variable, another module's ``compile``, a ``pattern=`` keyword with another pattern or a name,
@@ -639,11 +641,13 @@ COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
 
 
 def _public_names(tree: ast.Module) -> Tuple[Set[str], Set[str]]:
-    """Public function names and public constant names a module defines at its top level."""
-    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")}
+    """Public function names and public constant names a module defines at its top level
+    (``_body_statements``: also under an ``if`` or ``try`` of the module body)."""
+    statements = list(_body_statements(tree))
+    functions = {node.name for node in statements if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")}
     constants = {
         target.id
-        for node in tree.body
+        for node in statements
         if isinstance(node, (ast.Assign, ast.AnnAssign))
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name) and not target.id.startswith("_")
@@ -702,7 +706,8 @@ def _bound_names(scope: ast.AST) -> Set[str]:
     ``with``, ``except`` or walrus name, a walrus name of a comprehension inside it (that one binds
     the name for the function around the comprehension), an inner function, coroutine or class and
     an inner import (not one from the shared module: that name is the shared check). What the body of
-    an inner class assigns is an attribute of that class, not a name of the function. A name a
+    an inner class assigns is an attribute of that class, not a name of the function (and a read of
+    that attribute later in the same class body is still read as the module's name). A name a
     ``match`` pattern captures is not read as bound; ``del`` binds nothing a parameter or an
     assignment has not bound already."""
     bound: Set[str] = set()
@@ -786,6 +791,9 @@ def test_private_copies_reports_a_copy_and_passes_a_thin_binder():
     assert private_copies(copy) == [(1, "_choice")]
     assert private_copies(member) == [(2, "_one_of")]
     assert private_copies("DESCRIPTION_MAX_LENGTH = 255\nPORT = {}\n") == [(0, "DESCRIPTION_MAX_LENGTH"), (0, "PORT")]
+    # A constant assigned under a condition of the module body is the module's constant too.
+    assert private_copies("try:\n    import fast\nexcept ImportError:\n    PORT = {}\n") == [(0, "PORT")]
+    assert private_copies("def bounds():\n    PORT = {}\n    return PORT\n") == []
     assert private_copies(binder) == private_copies(aliased) == []
     # Named after one shared check and bound to another (OpenFabric ``number`` as it was): a copy of the name.
     misnamed = (
@@ -858,10 +866,13 @@ def _has_description_pattern(node: ast.AST) -> bool:
 
 
 def _assigned(function: ast.FunctionDef) -> Iterator[Tuple[str, ast.expr]]:
-    """Name and value of every plain ``name = value`` in the function."""
+    """Name and value of every plain ``name = value``, annotated ``name: type = value`` and walrus
+    in the function."""
     for node in ast.walk(function):
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             yield node.targets[0].id, node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            yield node.target.id, node.value
         elif isinstance(node, ast.NamedExpr):
             yield node.target.id, node.value
 
@@ -875,10 +886,11 @@ def _compared(function: ast.AST) -> Iterator[Tuple[ast.expr, ast.cmpop, ast.expr
 
 
 def _module_level_assignments(tree: ast.Module) -> Iterator[Tuple[str, ast.stmt]]:
-    """First target name and statement of every assignment in the module body or a class body."""
+    """First target name and statement of every assignment in the module body or a class body
+    (``_body_statements``: also one under an ``if`` or ``try`` of that body)."""
     scopes: List[ast.AST] = [tree] + [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
     for scope in scopes:
-        for node in getattr(scope, "body"):
+        for node in _body_statements(scope):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
             names = [target.id for target in targets if isinstance(target, ast.Name)]
             if names:
@@ -1053,7 +1065,7 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     """``<table>.get(<value>)`` with no default, the value made from an argument, in a function
     that also tests something against ``None``, or tests the truth of the lookup itself (``if not
     TABLE.get(value)``, ``if not (node := TABLE.get(value))``) or of the name it was assigned to
-    (``if not node``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
+    (``if not node``, ``if node and node.enabled``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
     (``TABLE.get(value) or {}``) is not the bare lookup, so a truth test of its name does not count."""
     derived = _from_arguments(function)
 
@@ -1081,9 +1093,18 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         isinstance(operator, (ast.Is, ast.IsNot)) and isinstance(right, ast.Constant) and right.value is None
         for _left, operator, right in _compared(function)
     )
+
+    def operands(test: ast.expr) -> Iterator[ast.expr]:
+        """The test, or each operand of its ``and`` / ``or``, however deep."""
+        if isinstance(test, ast.BoolOp):
+            for value in test.values:
+                yield from operands(value)
+        else:
+            yield test
+
     tested_for_truth = any(
         (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) and is_found(node.operand))
-        or (isinstance(node, (ast.If, ast.IfExp, ast.While)) and is_found(node.test))
+        or (isinstance(node, (ast.If, ast.IfExp, ast.While)) and any(is_found(operand) for operand in operands(node.test)))
         for node in ast.walk(function)
     )
     return tested_for_none or tested_for_truth
@@ -1128,7 +1149,7 @@ def _tests_a_set(function: ast.AST) -> bool:
 def inline_choices(source: str) -> List[Tuple[int, str]]:
     """Line and name of each function (or coroutine) that raises ``ValueError``, tests a list
     membership anywhere in its body (or looks the value up with ``<table>.get(<value>)`` and tests
-    for ``None``, or tests several values at once with a set difference or a subset test) and reads
+    the result for ``None`` or for truth, or tests several values at once with a set difference or a subset test) and reads
     neither the shared ``choice`` nor ``supported``: a
     refusal of a value outside a list in a sentence of its own. The scan does not read which way
     the test points (see the limits in the file header); ``CHOICE_EXEMPTIONS`` names the functions
@@ -1691,6 +1712,38 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["path"],
     ),
     (
+        "a table lookup kept by an annotated assignment and tested for truth",
+        inline_choices,
+        "def path(list_type):\n    node: Optional[str] = FAMILIES.get(list_type)\n    if not node:\n        raise ValueError('type')\n"
+        "    return node\n",
+        ["path"],
+    ),
+    (
+        "a table lookup tested for truth as an operand of and",
+        inline_choices,
+        "def leaf(token):\n    node = TABLE.get(token)\n    if node and node.enabled:\n        return node\n"
+        "    raise ValueError(f'Unknown option {token}')\n",
+        ["leaf"],
+    ),
+    (
+        "a description length kept by an annotated assignment",
+        inline_description_checks,
+        "def check(value):\n    size: int = len(value.encode('utf-8'))\n    if size > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "a parsed number kept by an annotated assignment",
+        hand_written_decimal_checks,
+        "def check(v):\n    n: int = int(v)\n    if n > 255:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "the description regex compiled under a module-level condition",
+        inline_description_checks,
+        "import re\n\nif FLAG:\n    _DESCRIPTION = re.compile(r\".{0,255}\")\n",
+        ["_DESCRIPTION"],
+    ),
+    (
         "a table lookup tested for truth where it is written",
         inline_choices,
         "def path(list_type):\n    if FAMILIES.get(list_type):\n        return FAMILIES[list_type]\n    raise ValueError('type')\n",
@@ -2011,6 +2064,12 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "a membership test in a function that raises nothing",
         inline_allowlist_gates,
         "def label(value, allowed):\n    return 'on this device' if value in allowed else 'elsewhere'\n",
+    ),
+    (
+        "the shared description called beside an inner class whose body keeps a walrus of that name",
+        inline_description_checks,
+        f"from {SHARED_MODULE} import description\n\ndef build(value):\n    class Model:\n        size = (description := 3)\n\n"
+        "    if len(value.encode()) > 255:\n        raise ValueError\n    return Model, description(value)\n",
     ),
     (
         "the shared description called beside an inner class with a field of that name",
