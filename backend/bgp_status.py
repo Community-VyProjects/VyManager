@@ -197,7 +197,9 @@ _AFI_WORDS = {
 
 
 def _afi_label(afi: str) -> str:
-    return " ".join(_AFI_WORDS.get(part, part.title()) for part in afi.split("_"))
+    # FRR's ``l2VpnEvpn`` arrives as ``l2_vpn_evpn``.
+    words = afi.replace("l2_vpn", "l2vpn").split("_")
+    return " ".join(_AFI_WORDS.get(word, word.title()) for word in words)
 
 
 def _parse_address_family(afi: str, section: dict, names: BgpPeerNames) -> BgpAddressFamilyStatus:

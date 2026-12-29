@@ -14,6 +14,7 @@ import pytest
 
 from bgp_status import build_bgp_status
 from dashboard_broadcaster import DeviceDataBroadcaster
+from gql_show import op_result_key
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.bgp import BgpMapper
 
@@ -188,6 +189,9 @@ def test_a_dynamic_peer_is_not_named_after_a_configured_neighbor():
         ("2001_db8_91_2", ["2001:db8:91:2::/64"], "2001:db8:91:2::"),
         ("1", ["::/127"], "::1"),
         ("1", ["1::/16"], "1::"),
+        # A key of four numbers also reads as a dotted tail; the range still decides.
+        ("192_0_2_1", ["192:0:2::/64"], "192:0:2::1"),
+        ("192_0_2_1", ["192::/16"], "192:0:2:1"),
         # A range typed with host bits or in the long form still counts.
         ("2001_db8_91_2", ["2001:0DB8:91:0::5/64"], "2001:db8:91::2"),
         # Eight groups are the whole address.
@@ -210,7 +214,7 @@ def test_a_dynamic_ipv6_peer_is_the_address_in_a_listen_range(key, ranges, name)
     assert _names([], ranges, {key: DYNAMIC_V6}) == [name]
 
 
-# A second probe on both labs: how FRR prints neighbors that start with zero groups.
+# A second probe on both labs: how FRR prints neighbors with zero groups.
 ZERO_GROUP_NEIGHBORS = ["::c000:201", "::ffff:c000:201", "::2", "::1:2", "2001:db8:0:1::", "0:0:1::", "1:0:0:2:0:0:0:3"]
 
 
@@ -227,7 +231,7 @@ ZERO_GROUP_NEIGHBORS = ["::c000:201", "::ffff:c000:201", "::2", "::1:2", "2001:d
         ),
     ],
 )
-def test_neighbors_that_start_with_zero_groups_are_named_as_each_lab_names_them(keys, names):
+def test_neighbors_with_zero_groups_are_named_as_each_lab_names_them(keys, names):
     assert _names(ZERO_GROUP_NEIGHBORS, [], {key: _peer("ipv6") for key in keys}) == names
 
 
@@ -248,15 +252,37 @@ def test_a_dynamic_peer_is_not_a_configured_neighbor():
     "key, ranges, name",
     [
         ("192_0_2_1", ["::/96"], "::192.0.2.1"),
-        ("192_0_2_1", ["192::/16"], "192:0:2:1"),
-        ("192_0_2_1", ["192:0:2::/64"], "192:0:2::1"),
         ("ffff_192_0_2_1", ["::ffff:0:0/96"], "::ffff:192.0.2.1"),
         ("ffff_c000_201", ["::ffff:0:0/96"], "::ffff:c000:201"),
         ("2", ["::/96"], "::2"),
     ],
 )
-def test_a_dynamic_peer_after_zero_groups_is_named_as_frr_prints_it(key, ranges, name):
+def test_a_dynamic_peer_that_starts_with_zero_groups_is_named_as_frr_prints_it(key, ranges, name):
     assert _names([], ranges, {key: DYNAMIC_V6}) == [name]
+
+
+# One neighbor per address family on both labs: FRR's family name and the key it arrives under.
+LAB_FAMILIES = [
+    ("ipv4Unicast", "ipv4_unicast", "IPv4 Unicast"),
+    ("ipv4Multicast", "ipv4_multicast", "IPv4 Multicast"),
+    ("ipv4Vpn", "ipv4_vpn", "IPv4 VPN"),
+    ("ipv4LabeledUnicast", "ipv4_labeled_unicast", "IPv4 Labeled Unicast"),
+    ("ipv4Flowspec", "ipv4_flowspec", "IPv4 Flowspec"),
+    ("ipv6Unicast", "ipv6_unicast", "IPv6 Unicast"),
+    ("ipv6Multicast", "ipv6_multicast", "IPv6 Multicast"),
+    ("ipv6Vpn", "ipv6_vpn", "IPv6 VPN"),
+    ("ipv6LabeledUnicast", "ipv6_labeled_unicast", "IPv6 Labeled Unicast"),
+    ("ipv6Flowspec", "ipv6_flowspec", "IPv6 Flowspec"),
+    ("l2VpnEvpn", "l2_vpn_evpn", "L2VPN EVPN"),
+]
+
+
+@pytest.mark.parametrize("frr_name, key, label", LAB_FAMILIES)
+def test_each_lab_family_gets_its_label(frr_name, key, label):
+    assert op_result_key(frr_name) == key
+    payload = build_bgp_status(_answer({key: {"peers": {}}}))
+    assert payload is not None
+    assert [(family["afi"], family["label"]) for family in payload["address_families"]] == [(key, label)]
 
 
 def test_a_dynamic_ipv4_peer_needs_no_range():
