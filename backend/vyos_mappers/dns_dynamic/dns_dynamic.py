@@ -5,6 +5,9 @@ the commands and the 1.4 values; the 1.5 subclass overrides the values that
 differ (the protocol list and the password length).
 """
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import prefix_list_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dns", "dynamic"]
@@ -113,100 +116,105 @@ class DNSDynamicMapper(BaseFeatureMapper):
     # Named Dynamic DNS entries (tagged: name/<name>/...)
     # ========================================================================
 
+    @staticmethod
+    def _name(name: str) -> List[str]:
+        # The lab tag regex of `name` is the prefix-list name one (1.4 and 1.5).
+        return BASE + ["name", prefix_list_name("name", name)]
+
     def get_name_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name]
+        return self._name(name)
 
     def get_name_protocol(self, name: str, protocol: str) -> List[str]:
-        return BASE + ["name", name, "protocol", protocol]
+        return self._name(name) + ["protocol", protocol]
 
     def get_name_protocol_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "protocol"]
+        return self._name(name) + ["protocol"]
 
     def get_name_server(self, name: str, server: str) -> List[str]:
-        return BASE + ["name", name, "server", server]
+        return self._name(name) + ["server", server]
 
     def get_name_server_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "server"]
+        return self._name(name) + ["server"]
 
     def get_name_username(self, name: str, username: str) -> List[str]:
-        return BASE + ["name", name, "username", username]
+        return self._name(name) + ["username", username]
 
     def get_name_username_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "username"]
+        return self._name(name) + ["username"]
 
     def get_name_password(self, name: str, password: str) -> List[str]:
-        return BASE + ["name", name, "password", password]
+        return self._name(name) + ["password", password]
 
     def get_name_password_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "password"]
+        return self._name(name) + ["password"]
 
     def get_name_hostname(self, name: str, hostname: str) -> List[str]:
         """One `host-name` value (multi); the set and the per-value delete share it."""
-        return BASE + ["name", name, "host-name", hostname]
+        return self._name(name) + ["host-name", hostname]
 
     def get_name_hostnames_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "host-name"]
+        return self._name(name) + ["host-name"]
 
     def get_name_ip_version(self, name: str, version: str) -> List[str]:
-        return BASE + ["name", name, "ip-version", version]
+        return self._name(name) + ["ip-version", version]
 
     def get_name_ip_version_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "ip-version"]
+        return self._name(name) + ["ip-version"]
 
     def get_name_address_interface(self, name: str, iface: str) -> List[str]:
-        return BASE + ["name", name, "address", "interface", iface]
+        return self._name(name) + ["address", "interface", iface]
 
     def get_name_address_interface_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "address", "interface"]
+        return self._name(name) + ["address", "interface"]
 
     def get_name_address_web(self, name: str) -> List[str]:
         """The `address web` node: set bare (ddclient's default lookup) or deleted whole."""
-        return BASE + ["name", name, "address", "web"]
+        return self._name(name) + ["address", "web"]
 
     def get_name_address_web_url(self, name: str, url: str) -> List[str]:
-        return BASE + ["name", name, "address", "web", "url", url]
+        return self._name(name) + ["address", "web", "url", url]
 
     def get_name_address_web_url_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "address", "web", "url"]
+        return self._name(name) + ["address", "web", "url"]
 
     def get_name_address_web_skip(self, name: str, skip: str) -> List[str]:
-        return BASE + ["name", name, "address", "web", "skip", skip]
+        return self._name(name) + ["address", "web", "skip", skip]
 
     def get_name_address_web_skip_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "address", "web", "skip"]
+        return self._name(name) + ["address", "web", "skip"]
 
     def get_name_description(self, name: str, description: str) -> List[str]:
-        return BASE + ["name", name, "description", description]
+        return self._name(name) + ["description", description]
 
     def get_name_description_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "description"]
+        return self._name(name) + ["description"]
 
     def get_name_ttl(self, name: str, ttl: str) -> List[str]:
-        return BASE + ["name", name, "ttl", ttl]
+        return self._name(name) + ["ttl", ttl]
 
     def get_name_ttl_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "ttl"]
+        return self._name(name) + ["ttl"]
 
     def get_name_key(self, name: str, key: str) -> List[str]:
-        return BASE + ["name", name, "key", key]
+        return self._name(name) + ["key", key]
 
     def get_name_key_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "key"]
+        return self._name(name) + ["key"]
 
     def get_name_expiry_time(self, name: str, value: str) -> List[str]:
-        return BASE + ["name", name, "expiry-time", value]
+        return self._name(name) + ["expiry-time", value]
 
     def get_name_expiry_time_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "expiry-time"]
+        return self._name(name) + ["expiry-time"]
 
     def get_name_wait_time(self, name: str, value: str) -> List[str]:
-        return BASE + ["name", name, "wait-time", value]
+        return self._name(name) + ["wait-time", value]
 
     def get_name_wait_time_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "wait-time"]
+        return self._name(name) + ["wait-time"]
 
     def get_name_zone(self, name: str, zone: str) -> List[str]:
-        return BASE + ["name", name, "zone", zone]
+        return self._name(name) + ["zone", zone]
 
     def get_name_zone_delete(self, name: str) -> List[str]:
-        return BASE + ["name", name, "zone"]
+        return self._name(name) + ["zone"]

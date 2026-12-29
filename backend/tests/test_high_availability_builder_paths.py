@@ -201,7 +201,7 @@ def test_every_builder_op_has_a_golden_row():
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_forward_method_dr_is_rejected(version):
     builder = HighAvailabilityBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="forward-method dr is not a valid value"):
+    with pytest.raises(ValueError, match="^forward-method must be one of: direct, nat, tunnel$"):
         builder.set_virtual_server_forward_method("G0", "dr")
     assert builder.get_operations() == []
 

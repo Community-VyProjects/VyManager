@@ -14,6 +14,8 @@ from vyos_builders.value_checks import bfd_profile_name, choice, interface_name,
 from ..base import BaseFeatureMapper
 
 BASE = ["protocols", "isis"]
+# The address families of ``redistribute`` and ``default-information originate`` (1.4 and 1.5).
+ADDRESS_FAMILIES: Tuple[str, ...] = ("ipv4", "ipv6")
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -124,11 +126,8 @@ class IsisMapper(BaseFeatureMapper):
         return self._REDIST_IPV6
 
     def _redistribute_protocols(self, af: str) -> FrozenSet[str]:
-        if af == "ipv4":
-            return self.redistribute_ipv4_protocols()
-        if af == "ipv6":
-            return self.redistribute_ipv6_protocols()
-        raise ValueError(f"unknown IS-IS redistribute address family {af}")
+        choice("redistribute address family", af, ADDRESS_FAMILIES)
+        return self.redistribute_ipv4_protocols() if af == "ipv4" else self.redistribute_ipv6_protocols()
 
     def _require_redistribute(self, af: str, protocol: str) -> None:
         supported("redistribute", protocol, self._redistribute_protocols(af))
@@ -536,8 +535,7 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_default_info_family_path(self, af: str) -> List[str]:
-        if af not in ("ipv4", "ipv6"):
-            raise ValueError(f"unknown IS-IS default-information address family {af}")
+        choice("default-information originate", af, ADDRESS_FAMILIES)
         return BASE + ["default-information", "originate", af]
 
     def get_default_info_path(self, af: str, level: str) -> List[str]:

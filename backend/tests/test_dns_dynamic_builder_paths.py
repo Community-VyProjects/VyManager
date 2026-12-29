@@ -95,6 +95,32 @@ def test_golden_args_match_the_builder_signatures():
             assert params[0] == "name", method
 
 
+NAME_OPS = [case for case in CASES if case[0].startswith(("set_name_", "delete_name"))]
+BAD_NAMES = ["", " ", "home x", "home.x", "home,x", "ho'me", 'ho"me', "h\u00f4me", "home\n", "a/b", "a+b"]
+GOOD_NAMES = ["a", "-", "_", "9", "a-b_C9"]
+
+
+@pytest.mark.parametrize("method, args, _op, _path", NAME_OPS, ids=[case[0] for case in NAME_OPS])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_every_name_op_checks_the_tag_with_the_shared_check(method, args, _op, _path, version):
+    """`service dns dynamic name <tag>`: lab regex [-_a-zA-Z0-9]+ on 1.4 and 1.5, set and delete alike."""
+    for bad in BAD_NAMES:
+        builder = DNSDynamicBatchBuilder(version=version)
+        with pytest.raises(ValueError, match="^name may only contain letters, digits, hyphen and underscore$"):
+            getattr(builder, method)(bad, *args[1:])
+        assert builder.is_empty()
+    for good in GOOD_NAMES:
+        builder = DNSDynamicBatchBuilder(version=version)
+        getattr(builder, method)(good, *args[1:])
+        (operation,) = builder.get_operations()
+        assert operation["path"][:5] == BASE + ["name", good]
+
+
+def test_name_ops_are_the_ops_below_the_tag():
+    assert len(NAME_OPS) == len(CASES) - 5
+    assert all(path[:4] == BASE + ["name"] for _method, _args, _op, path in NAME_OPS)
+
+
 @pytest.mark.parametrize("version", ["1.4", "1.4.3", "1.5", "1.5-rolling-202501010000", "rolling"])
 def test_capabilities_ranges(version):
     caps = DNSDynamicBatchBuilder(version=version).get_capabilities()

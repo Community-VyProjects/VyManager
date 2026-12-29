@@ -643,3 +643,11 @@ def test_reorder_blank_list_name_is_rejected(monkeypatch, kind, name):
 
     assert response.status_code == 422
     assert service.executed == []
+
+
+def test_the_router_refuses_a_kind_outside_the_families():
+    from routers.policy_list.policy_list import build_router
+
+    with pytest.raises(ValueError, match=f"^policy list kind must be one of: {', '.join(POLICY_LIST_KINDS)}$"):
+        build_router("bogus-list")
+    assert build_router(POLICY_LIST_KINDS[0]).prefix.endswith(POLICY_LIST_KINDS[0])

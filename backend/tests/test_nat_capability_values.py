@@ -56,7 +56,9 @@ def test_group_ops_reject_other_group_types(version, op, group_type):
     args = (10, group_type, "G1") if op.startswith("set_") else (10, group_type)
     with pytest.raises(ValueError) as exc:
         getattr(builder, op)(*args)
-    assert str(exc.value) == f"Group type {group_type!r} is not a NAT match group type"
+    assert str(exc.value) == (
+        "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
+    )
     assert builder.is_empty()
 
 

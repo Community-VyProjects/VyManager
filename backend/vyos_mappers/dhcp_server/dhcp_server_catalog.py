@@ -8,6 +8,8 @@ existing form does not grow a second control for the same node.
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from vyos_builders.value_checks import choice, supported
+
 VersionKey = str
 Scope = str
 RelPath = Tuple[str, ...]
@@ -521,10 +523,8 @@ _BY_TOKEN = {leaf.token: leaf for leaf in LEAVES}
 
 
 def leaf_for(token: str) -> CatalogLeaf:
-    leaf = _BY_TOKEN.get(token)
-    if leaf is None:
-        raise ValueError(f"Unknown DHCP option {token}")
-    return leaf
+    """The leaf of a token some version has under some scope."""
+    return _BY_TOKEN[supported("dhcp option", token, _BY_TOKEN)]
 
 
 def leaves_for(key: VersionKey, scope: str) -> List[CatalogLeaf]:
@@ -587,21 +587,20 @@ def _anchor(scope: str, anchors: Sequence[str]) -> List[str]:
         return base + [
             "shared-network-name", anchors[0], "subnet", anchors[1], "range", anchors[2],
         ]
-    if scope == "static-mapping":
-        if len(anchors) != 3 or not all(anchors):
-            raise ValueError("static-mapping option requires a network, subnet, and name")
-        return base + [
-            "shared-network-name", anchors[0], "subnet", anchors[1],
-            "static-mapping", anchors[2],
-        ]
-    raise ValueError(f"Unknown DHCP option scope {scope}")
+    # static-mapping: _require has checked the scope.
+    if len(anchors) != 3 or not all(anchors):
+        raise ValueError("static-mapping option requires a network, subnet, and name")
+    return base + [
+        "shared-network-name", anchors[0], "subnet", anchors[1],
+        "static-mapping", anchors[2],
+    ]
 
 
 def _require(key: VersionKey, scope: str, token: str) -> CatalogLeaf:
-    leaf = leaf_for(token)
-    if leaf.rel(key, scope) is None:
-        raise ValueError(f"{token} is not supported on this device")
-    return leaf
+    """The leaf of a token this version has under the scope."""
+    choice("dhcp option scope", scope, SCOPES)
+    offered = {leaf.token for leaf in LEAVES if leaf.rel(key, scope) is not None}
+    return _BY_TOKEN[supported("dhcp option", token, offered)]
 
 
 def _check_value(leaf: CatalogLeaf, value: str) -> str:
@@ -610,8 +609,8 @@ def _check_value(leaf: CatalogLeaf, value: str) -> str:
         raise ValueError(f"{leaf.token} requires a value")
     if "|" in cleaned:
         raise ValueError(f"{leaf.token} value cannot contain '|'")
-    if leaf.choices and cleaned not in leaf.choices:
-        raise ValueError(f"Invalid {leaf.token} value")
+    if leaf.choices:
+        choice(leaf.token, cleaned, leaf.choices)
     return cleaned
 
 

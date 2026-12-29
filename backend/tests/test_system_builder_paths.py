@@ -1112,3 +1112,12 @@ def test_the_masked_proxy_password_is_never_written(version):
     with pytest.raises(ValueError, match="not the masked one"):
         builder.set_proxy_password("_", "***")
     assert builder.is_empty()
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_conntrack_rule_table_outside_the_two_is_refused_with_the_shared_sentence(version):
+    mapper = SystemBatchBuilder(version=version).mapper
+    with pytest.raises(ValueError, match="^conntrack rule table must be one of: ignore, timeout$"):
+        mapper.conntrack_rule_table_path("custom", "ipv4")
+    assert mapper.conntrack_rule_table_path("ignore", "ipv4") == ["system", "conntrack", "ignore", "ipv4", "rule"]
+    assert mapper.conntrack_rule_table_path("timeout", "ipv6") == ["system", "conntrack", "timeout", "custom", "ipv6", "rule"]

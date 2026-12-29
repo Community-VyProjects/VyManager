@@ -98,12 +98,16 @@ def _metric(value: str) -> str:
 
 
 def _bandwidth(value: str, keywords: Tuple[str, ...]) -> str:
-    if value not in keywords and not _part("extcommunity_bandwidth", value):
-        bounds = RANGES["extcommunity_bandwidth"]
+    """A bandwidth number, or a keyword."""
+    bounds = RANGES["extcommunity_bandwidth"]
+    try:
+        if value.isdecimal():
+            return _ranged_number("extcommunity_bandwidth", "set extcommunity bandwidth", value)
+        return choice("set extcommunity bandwidth", value, keywords)
+    except ValueError:
         raise ValueError(
             f"set extcommunity bandwidth must be {bounds['min']}-{bounds['max']} or one of: {', '.join(keywords)}"
-        )
-    return value
+        ) from None
 
 
 def _extcommunity(label: str, value: str) -> str:
@@ -118,11 +122,15 @@ def _extcommunity(label: str, value: str) -> str:
 
 
 def _community(label: str, value: str, well_known: Tuple[str, ...]) -> str:
-    if value in well_known:
-        return value
-    parts = value.split(":")
-    if len(parts) != 2 or not all(_part("community_part", part) for part in parts):
-        raise ValueError(f"{label} must be AA:NN (0-65535:0-65535) or a well-known community")
+    """``AA:NN``, or a well-known community name (no name holds a colon)."""
+    try:
+        if ":" not in value:
+            return choice(label, value, well_known)
+        parts = value.split(":")
+        if len(parts) != 2 or not all(_part("community_part", part) for part in parts):
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"{label} must be AA:NN (0-65535:0-65535) or a well-known community") from None
     return value
 
 

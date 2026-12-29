@@ -28,8 +28,7 @@ class PolicyListBatchBuilder(BatchBuilder):
     _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
 
     def __init__(self, version: str):
-        if self.kind not in POLICY_LIST_KINDS:
-            raise ValueError(f"unsupported policy list kind: {self.kind}")
+        choice("policy list kind", self.kind, POLICY_LIST_KINDS)
         super().__init__(version)
         self.ident = KIND_SPEC[self.kind]["ident"]
         self.mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(self.ident, version))

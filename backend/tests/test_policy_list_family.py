@@ -120,7 +120,7 @@ def test_unknown_or_missing_kind_is_rejected():
         kind = "bogus-list"
 
     for cls in (PolicyListMapper, BogusMapper, PolicyListBatchBuilder, BogusBuilder):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=f"^policy list kind must be one of: {', '.join(POLICY_LIST_KINDS)}$"):
             cls("1.5")
 
 

@@ -14,6 +14,7 @@ from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatc
 from vyos_builders.community_list.community_list_batch_builder import CommunityListBatchBuilder
 from vyos_builders.extcommunity_list.extcommunity_list_batch_builder import ExtCommunityListBatchBuilder
 from vyos_builders.large_community_list.large_community_list_batch_builder import LargeCommunityListBatchBuilder
+from vyos_builders.value_checks import choice
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, RANGES, PolicyListMapper
 import inspect
@@ -94,8 +95,7 @@ class VyOSResponse(BaseModel):
 
 
 def build_router(kind: str) -> APIRouter:
-    if kind not in POLICY_LIST_KINDS:
-        raise ValueError(f"unsupported policy list kind: {kind}")
+    choice("policy list kind", kind, POLICY_LIST_KINDS)
     spec = KIND_SPEC[kind]
     feature = KIND_FEATURE[kind]
     lists_field = spec["lists_field"]

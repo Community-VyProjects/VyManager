@@ -9,6 +9,8 @@ that through ``acme_listen_address_ipv6``.
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from vyos_builders.value_checks import route_map_name
+
 from ..base import BaseFeatureMapper
 from . import config_parse
 
@@ -19,6 +21,16 @@ OPENSSH_PUBLIC_TYPES = ("ssh-rsa",)
 
 class PKIMapper(BaseFeatureMapper):
     """Shared mapper with every PKI path."""
+
+    # ========================================================================
+    # Object name (every kind)
+    # ========================================================================
+
+    @staticmethod
+    def object_name(value: str) -> str:
+        # Lab tag regex of `pki ca`, `certificate` and `dh` (1.4 and 1.5); `key-pair`, `openssh` and
+        # `openvpn shared-secret` have none on the lab and take the same check here.
+        return route_map_name("name", value)
 
     # ========================================================================
     # Certificate Authority (CA)

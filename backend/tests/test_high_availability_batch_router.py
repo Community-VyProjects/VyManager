@@ -241,7 +241,7 @@ def test_bad_forward_method_is_400(client):
     test_client, service = client
     resp = _post(test_client, "V1", [{"op": "set_virtual_server_forward_method", "value": "dr"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "forward-method dr is not a valid value"
+    assert resp.json()["detail"] == "forward-method must be one of: direct, nat, tunnel"
     assert service.executed == []
 
 

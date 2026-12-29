@@ -6,6 +6,8 @@ login`` exists only on 1.5; those path methods live on
 """
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "config-sync"]
@@ -157,11 +159,11 @@ class ConfigSyncMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_section(self, section_name: str) -> List[str]:
-        if section_name not in SECTIONS:
-            raise ValueError(f"Unsupported config-sync section: {section_name}")
-        return BASE + ["section", section_name]
+        return BASE + ["section", choice("section", section_name, tuple(SECTIONS))]
 
     def get_section_sub(self, section_name: str, sub_name: str) -> List[str]:
-        if sub_name not in SECTIONS.get(section_name, ()):
-            raise ValueError(f"Unsupported config-sync section subtype: {section_name},{sub_name}")
-        return BASE + ["section", section_name, sub_name]
+        path = self.get_section(section_name)
+        subs = SECTIONS[section_name]
+        if not subs:
+            raise ValueError(f"section {section_name} takes no subtype")
+        return path + [choice(f"section {section_name}", sub_name, subs)]

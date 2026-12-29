@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import ip_address, padded_number
+from vyos_builders.value_checks import ip_address, padded_number, supported
 
 from ..base import BaseFeatureMapper
 
@@ -178,11 +178,19 @@ class NhrpMapper(BaseFeatureMapper):
         return nbma
 
     def _multicast(self, value: str) -> str:
-        if value in self.multicast_values():
-            return value
-        if self.multicast_address():
-            return ip_address("Multicast value", value)
-        raise ValueError("Invalid multicast value")
+        """A keyword of this version or, where the version takes one, an address."""
+        keywords = self.multicast_values()
+        try:
+            return supported("multicast", value, keywords)
+        except ValueError:
+            if not self.multicast_address():
+                raise
+        try:
+            return ip_address("multicast", value)
+        except ValueError:
+            raise ValueError(
+                f"multicast must be an IPv4 or IPv6 address or one of: {', '.join(keywords)}"
+            ) from None
 
     # ========================================================================
     # Config read

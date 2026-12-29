@@ -105,17 +105,22 @@ def test_section_tree_matches_the_lab():
 @pytest.mark.parametrize("op", ["set_section", "delete_section"])
 def test_unknown_section_is_rejected(version, op):
     builder = ConfigSyncBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="Unsupported config-sync section: login"):
+    with pytest.raises(ValueError, match=f"^section must be one of: {', '.join(SECTIONS)}$"):
         getattr(builder, op)("login")
     assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("op", ["set_section_sub", "delete_section_sub"])
-@pytest.mark.parametrize("parent, child", [("system", "login"), ("firewall", "name"), ("nope", "x")])
-def test_section_sub_outside_the_tree_is_rejected(version, op, parent, child):
+@pytest.mark.parametrize("parent, child, message", [
+    ("system", "login", "section system must be one of: conntrack, flow-accounting, option, sflow, static-host-mapping, sysctl, time-zone"),
+    # A section without children takes no sub.
+    ("firewall", "name", "section firewall takes no subtype"),
+    ("nope", "x", "section must be one of: firewall, interfaces, nat, nat66, pki, policy, protocols, qos, service, system, vpn, vrf"),
+])
+def test_section_sub_outside_the_tree_is_rejected(version, op, parent, child, message):
     builder = ConfigSyncBatchBuilder(version=version)
-    with pytest.raises(ValueError, match="Unsupported config-sync section subtype"):
+    with pytest.raises(ValueError, match=f"^{message}$"):
         getattr(builder, op)(parent, child)
     assert builder.get_operations() == []
 

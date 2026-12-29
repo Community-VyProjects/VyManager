@@ -24,6 +24,8 @@ answer and the other version's subclass overrides it.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import choice
+
 from .archive_location import archive_locations as _archive_locations
 
 from ..base import BaseFeatureMapper
@@ -156,8 +158,10 @@ AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
 LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
 # ``option performance`` on 1.4 (one value); 1.5 has other names and is ``multi:``.
 PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
-# The rule tables a conntrack reorder walks (``conntrack ignore`` and ``conntrack timeout custom``).
-CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
+# The rule tables a conntrack reorder walks, each with its CLI words between ``system conntrack``
+# and the family (``conntrack ignore`` and ``conntrack timeout custom``).
+CONNTRACK_RULE_TABLE_NODES: Dict[str, Tuple[str, ...]] = {"ignore": ("ignore",), "timeout": ("timeout", "custom")}
+CONNTRACK_RULE_TABLES: Tuple[str, ...] = tuple(CONNTRACK_RULE_TABLE_NODES)
 
 # Bounds of every numeric leaf a set op writes, from the lab ``syntax:expression``
 # ranges (``numeric --range``), or val_help where it is tighter. Every leaf both labs
@@ -405,11 +409,8 @@ class SystemMapper(BaseFeatureMapper):
 
     def conntrack_rule_table_path(self, table: str, af: str) -> List[str]:
         """The ``rule`` tag node of the ``ignore`` or ``timeout`` (custom) table of family ``af``."""
-        if table == "ignore":
-            return ["system", "conntrack", "ignore", af, "rule"]
-        if table == "timeout":
-            return ["system", "conntrack", "timeout", "custom", af, "rule"]
-        raise ValueError(f"Invalid conntrack rule table: {table}")
+        node = CONNTRACK_RULE_TABLE_NODES[choice("conntrack rule table", table, CONNTRACK_RULE_TABLES)]
+        return ["system", "conntrack", *node, af, "rule"]
 
     def conntrack_rules(self, full_config: Dict[str, Any], table: str, af: str) -> Dict[str, Any]:
         """Rule number -> raw subtree of one rule table (every child, parsed or not)."""

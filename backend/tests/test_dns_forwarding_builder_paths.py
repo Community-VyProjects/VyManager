@@ -475,8 +475,9 @@ def test_dns_forwarding_accepts_range_bounds(method, args):
 
 def test_record_type_allowlist():
     mapper = DNSForwardingMapper("1.4")
-    with pytest.raises(ValueError, match="^Invalid record type: caa$"):
+    with pytest.raises(ValueError, match="^record type must be one of: a, aaaa, cname, mx, naptr, ns, ptr, spf, srv, txt$"):
         mapper.get_auth_record_delete(DOMAIN, "caa", HOST)
+    assert mapper.get_auth_record_delete(DOMAIN, "aaaa", HOST)[-2:] == ["aaaa", HOST]
 
 
 def test_parse_reaches_the_router_model():

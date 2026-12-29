@@ -537,7 +537,10 @@ def test_he_beamform_modes_are_the_valueless_children(mode):
 def test_he_beamform_refuses_a_name_that_is_not_a_child(method, mode):
     """``multi-user-beamformee`` is a VHT value; ``capabilities he beamform`` has no such child."""
     builder = WirelessInterfaceBatchBuilder(version=ROLLING)
-    with pytest.raises(ValueError, match="is not a beamforming mode"):
+    with pytest.raises(
+        ValueError,
+        match="^capabilities he beamform must be one of: multi-user-beamformer, single-user-beamformee, single-user-beamformer$",
+    ):
         getattr(builder, method)("wlan0", mode)
     assert builder.get_operations() == []
 

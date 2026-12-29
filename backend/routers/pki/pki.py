@@ -63,9 +63,6 @@ _CONVERTIBLE_KEY_LABELS = ("RSA PRIVATE KEY", "EC PRIVATE KEY")
 # One armor line; the label is anything up to the closing dashes.
 _ARMOR_LINE = re.compile(r"-----(?P<kind>BEGIN|END) (?P<label>[^\n]*?)-----")
 
-# Lab tag syntax for every `pki <kind> <name>` node (same on 1.4 and 1.5).
-NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-
 _OPENVPN_BLOCK = re.compile(
     r"-----BEGIN OpenVPN Static key V(?P<version>\d+)-----(?P<body>.*?)-----END OpenVPN Static key V(?P=version)-----",
     re.DOTALL,
@@ -76,6 +73,7 @@ _EC_CURVES = {256: ec.SECP256R1, 384: ec.SECP384R1, 521: ec.SECP521R1}
 _COUNTRY = re.compile(r"[A-Za-z]{2}")
 MAX_DAYS = 36500
 MAX_COMMON_NAME = 64  # UTF-8 bytes, as x509.NameAttribute counts them
+MAX_PASSPHRASE_BYTES = 1023  # UTF-8 bytes; serialization.BestAvailableEncryption refuses more when the key is written
 
 
 def _block_body(body: str) -> str:
@@ -178,17 +176,6 @@ def _openssh_public_key_data(value: str) -> str:
     return _bare_value(value)
 
 
-def _check_name(value: str) -> str:
-    if not value.strip():
-        raise ValueError("name must not be blank")
-    if not NAME_PATTERN.fullmatch(value):
-        raise ValueError(
-            "name must start with a letter, digit, '-' or '_' and contain only "
-            "letters, digits, '_', '-', '.' or '+'"
-        )
-    return value
-
-
 def _mapper(version: str) -> PKIMapper:
     return cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
 
@@ -202,6 +189,8 @@ def _reject_existing(mapper: PKIMapper, full_config: Any, kind: str, name: str) 
 def _check_key(key_type: str, key_size: int, encrypt_key: bool, passphrase: Optional[str]) -> None:
     if encrypt_key and not passphrase:
         raise HTTPException(status_code=400, detail="Passphrase required when encrypt_key is True")
+    if encrypt_key and passphrase and len(passphrase.encode()) > MAX_PASSPHRASE_BYTES:
+        raise HTTPException(status_code=400, detail=f"Passphrase must be at most {MAX_PASSPHRASE_BYTES} bytes")
     if key_type == "rsa" and key_size not in _RSA_SIZES:
         raise HTTPException(status_code=400, detail="RSA key size must be 2048, 3072, or 4096")
     if key_type == "ec" and key_size not in _EC_CURVES:
@@ -335,7 +324,7 @@ class PKIBatchRequest(BaseModel):
     @field_validator("item_name")
     @classmethod
     def _item_name_valid(cls, value: Optional[str]) -> Optional[str]:
-        return None if value is None else _check_name(value)
+        return None if value is None else PKIMapper.object_name(value)
 
 
 class _NamedRequest(BaseModel):
@@ -345,7 +334,7 @@ class _NamedRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _name_valid(cls, value: str) -> str:
-        return _check_name(value)
+        return PKIMapper.object_name(value)
 
 
 class VyOSResponse(BaseModel):

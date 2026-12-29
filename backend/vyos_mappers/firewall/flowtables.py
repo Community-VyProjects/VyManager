@@ -8,6 +8,8 @@ Flowtables syntax is the same in VyOS 1.4 and 1.5.
 import re
 from typing import Any, Dict, List
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 
 # Lab regex of `firewall flowtable <name>` (1.4 and 1.5).
@@ -55,9 +57,7 @@ class FlowtablesMapper(BaseFeatureMapper):
 
     def get_flowtable_offload(self, name: str, offload_type: str) -> List[str]:
         """Get path for flowtable offload type (hardware or software)."""
-        if offload_type not in _OFFLOAD_VALUES:
-            raise ValueError(f"offload must be one of: {', '.join(_OFFLOAD_VALUES)}")
-        return _flowtable(name) + ["offload", offload_type]
+        return _flowtable(name) + ["offload", choice("offload", offload_type, _OFFLOAD_VALUES)]
 
     def get_flowtable_offload_path(self, name: str) -> List[str]:
         """Get path for flowtable offload (for delete)."""

@@ -202,9 +202,7 @@ class RouteMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_policy_path(self, policy_type: str, name: str) -> List[str]:
-        if policy_type not in FAMILIES:
-            raise ValueError(f"policy {policy_type} is not a policy route family")
-        return ["policy", policy_type, name]
+        return ["policy", choice("policy route family", policy_type, FAMILIES), name]
 
     def get_policy_description(self, policy_type: str, name: str, value: str) -> List[str]:
         return self.get_policy_path(policy_type, name) + ["description", value]
@@ -232,9 +230,10 @@ class RouteMapper(BaseFeatureMapper):
 
     def _family_rule(self, policy_type: str, name: str, rule: str, family: str) -> List[str]:
         """Rule path for a leaf only one family has (icmp/ttl vs icmpv6/hop-limit)."""
+        path = self.get_rule_path(policy_type, name, rule)
         if policy_type != family:
             raise ValueError(f"this match is not available in policy {policy_type}")
-        return self.get_rule_path(policy_type, name, rule)
+        return path
 
     def get_rule_description(self, policy_type: str, name: str, rule: str, value: str) -> List[str]:
         return self._rule(policy_type, name, rule) + ["description", value]

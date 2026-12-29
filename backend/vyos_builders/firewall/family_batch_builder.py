@@ -16,6 +16,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import (
     CHAIN_NAME_PATTERN,
     ETHERTYPE,
+    FAMILIES,
     LIMIT_RATE_UNITS,
     NAMED_CHAIN,
     NEGATED_NUMBER_NODES,
@@ -48,8 +49,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     """Batch builder for firewall ipv4 and ipv6 operations."""
 
     def __init__(self, version: str, family: str = "ipv4"):
-        if family not in ("ipv4", "ipv6"):
-            raise ValueError(f"unsupported firewall family: {family}")
+        choice("firewall family", family, FAMILIES)
         super().__init__(version)
         self.family: Literal["ipv4", "ipv6"] = cast(Literal["ipv4", "ipv6"], family)
         self.mapper_key = f"firewall_{family}"
@@ -171,24 +171,43 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """A protocol name with an optional ``!``, or a number (which takes no ``!``)."""
         if value == "!all":
             raise ValueError("protocol all cannot be inverted")
-        if value.isdecimal():
-            return number("protocol", value, IP_PROTOCOL)
-        choice("protocol", value.removeprefix("!"), self._m().protocol_values())
+        names = self._m().protocol_values()
+        try:
+            if value.isdecimal():
+                return number("protocol", value, IP_PROTOCOL)
+            choice("protocol", value.removeprefix("!"), names)
+        except ValueError:
+            raise ValueError(
+                f"protocol must be a number from {IP_PROTOCOL['min']} to {IP_PROTOCOL['max']}, "
+                f"or a name with an optional '!', one of: {', '.join(names)}"
+            ) from None
         return value
 
     def _tcp_flag(self, value: str) -> List[str]:
-        parts = value.split(" ")
-        if parts[-1] not in TCP_FLAGS or parts[:-1] not in ([], ["not"]):
-            raise ValueError(f"tcp flag must be one of: {', '.join(TCP_FLAGS)}, or 'not' and one of them")
-        return parts
+        """One flag, or ``not`` and one flag."""
+        *negation, flag = value.split(" ")
+        try:
+            choice("tcp flag", flag, TCP_FLAGS)
+            if negation and negation != ["not"]:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"tcp flag must be one of: {', '.join(TCP_FLAGS)}, or 'not' and one of them") from None
+        return [*negation, flag]
 
     def _gre_inner_protocol(self, value: str) -> str:
         """A protocol name, or an ethertype number (``2048`` or ``0x0800``)."""
         if re.fullmatch(r"0x[0-9a-fA-F]{1,4}", value):
             return value
-        if value.isdecimal():
-            return number("gre inner-proto", value, ETHERTYPE)
-        return self._choice("gre inner-proto", value)
+        names = self._listed("gre inner-proto", self._m().rule_values())
+        try:
+            if value.isdecimal():
+                return number("gre inner-proto", value, ETHERTYPE)
+            return choice("gre inner-proto", value, names)
+        except ValueError:
+            raise ValueError(
+                f"gre inner-proto must be a number from {ETHERTYPE['min']} to {ETHERTYPE['max']}, "
+                f"0x and one to four hex digits, or one of: {', '.join(names)}"
+            ) from None
 
     def _route_type(self, value: str) -> str:
         self._choice("fib match route-type", value.removeprefix("!"))
@@ -210,9 +229,12 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def _timeout(self, value: str) -> str:
         """A number and one unit (``30m``), in the unit's own bounds."""
         units = self._m().timeout_ranges()
-        bounds = units.get(value[-1:])
-        if bounds is None:
-            raise ValueError(f"timeout must be a number and one of the units {', '.join(units)}, such as 30m")
+        try:
+            bounds = units[choice("timeout unit", value[-1:], tuple(units))]
+        except ValueError:
+            raise ValueError(
+                f"timeout must be a number and one of the units {', '.join(units)}, such as 30m"
+            ) from None
         number(f"timeout in {value[-1]}", value[:-1], bounds)
         return value
 

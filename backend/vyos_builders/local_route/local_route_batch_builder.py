@@ -12,7 +12,7 @@ protocol or table name the device does not route by.
 from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import address_or_prefix, number, vrf_name, word
+from vyos_builders.value_checks import address_or_prefix, choice, number, vrf_name, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.local_route.local_route import RANGES, SET_VRF, LocalRouteMapper
 
@@ -45,25 +45,28 @@ class LocalRouteBatchBuilder(BatchBuilder):
         return getattr(mapper, method)(*args)
 
     def _protocol(self, value: str) -> str:
-        names = self.m.protocol_values()
-        if value in names:
-            return value
+        """A protocol number, or a name the device routes by."""
         bounds = RANGES["protocol"]
         try:
-            return number("protocol", value, bounds)
+            if value.isdecimal():
+                return number("protocol", value, bounds)
+            return choice("protocol", value, self.m.protocol_values())
         except ValueError:
             raise ValueError(
                 f"protocol {value} is not a protocol name or a number from {bounds['min']} to {bounds['max']}"
             ) from None
 
     def _table(self, value: str) -> str:
-        names = self.m.table_values()
-        if value in names:
-            return value
+        """A table number, or a table name."""
+        bounds, names = RANGES["table"], self.m.table_values()
         try:
-            return number("table", value, RANGES["table"])
-        except ValueError as exc:
-            raise ValueError(f"{exc}, or {', '.join(names)}") from None
+            if value.isdecimal():
+                return number("table", value, bounds)
+            return choice("table", value, names)
+        except ValueError:
+            raise ValueError(
+                f"table must be a number from {bounds['min']} to {bounds['max']}, or {', '.join(names)}"
+            ) from None
 
     def _vrf(self, value: str) -> str:
         return vrf_name("set vrf", value, self.m.vrf_name_characters())

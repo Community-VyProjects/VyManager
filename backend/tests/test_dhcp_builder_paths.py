@@ -13,6 +13,7 @@ import pytest
 
 from tests.value_check_rows import BAD_ROUTE_MAP_NAMES, ROUTE_MAP_REFUSAL, check_refused_argument
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
+from vyos_mappers.dhcp_server import dhcp_server_catalog as catalog
 
 BOTH_CASES = [
     ('delete_dynamic_dns_update', (), 'delete', ['service', 'dhcp-server', 'dynamic-dns-update']),
@@ -265,3 +266,76 @@ def test_client_class_name_follows_the_lab_tag_regex(method, args):
         (*BAD_ROUTE_MAP_NAMES, "CL\u00e9", "CLS\n"),
         "^client-class name" + ROUTE_MAP_REFUSAL,
     )
+
+
+@pytest.mark.parametrize("spec, message", [
+    ("log-level|verbose", "log-level must be one of: fatal, error, warn, info, debug"),
+    ("log-level|Info", "log-level must be one of: fatal, error, warn, info, debug"),
+])
+def test_a_catalog_value_outside_the_lab_list_is_refused(spec, message):
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        builder.set_global_catalog(spec)
+    assert builder.get_operations() == []
+    builder.set_global_catalog("log-level|info")
+    assert builder.get_operations()[0]["path"] == ["service", "dhcp-server", "log-level", "info"]
+
+
+# The global option only one version has: (version, set spec, delete spec).
+GLOBAL_OPTION = {"1.4": ("global-parameters|authoritative;", "global-parameters|authoritative;"), "1.5": ("log-level|info", "log-level")}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("deleting", [False, True], ids=["set", "delete"])
+@pytest.mark.parametrize("unknown", ["no-such-option", "Log-Level", ""])
+def test_a_catalog_option_no_version_has_is_refused_with_the_shared_sentence(version, deleting, unknown):
+    builder = DHCPServerBatchBuilder(version=version)
+    op = builder.delete_global_catalog if deleting else builder.set_global_catalog
+    with pytest.raises(ValueError, match=f"^dhcp option {unknown} is not supported on this device$"):
+        op(f"{unknown}|1")
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version, other", [("1.4", "1.5"), ("1.5", "1.4")])
+@pytest.mark.parametrize("deleting", [False, True], ids=["set", "delete"])
+def test_a_catalog_option_of_the_other_version_is_refused_with_the_shared_sentence(version, other, deleting):
+    builder = DHCPServerBatchBuilder(version=version)
+    op = builder.delete_global_catalog if deleting else builder.set_global_catalog
+    spec = GLOBAL_OPTION[other][deleting]
+    token = spec.split("|")[0]
+    with pytest.raises(ValueError, match=f"^dhcp option {token} is not supported on this device$"):
+        op(spec)
+    assert builder.get_operations() == []
+    op(GLOBAL_OPTION[version][deleting])
+    assert builder.get_operations()[0]["path"][:3] == ["service", "dhcp-server", GLOBAL_OPTION[version][0].split("|")[0]]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_catalog_option_of_another_scope_is_refused_with_the_shared_sentence(version):
+    """``ip-forwarding`` is a subnet flag on both versions and a global one on neither."""
+    builder = DHCPServerBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="^dhcp option ip-forwarding is not supported on this device$"):
+        builder.set_global_catalog("ip-forwarding")
+    assert builder.get_operations() == []
+    builder.set_subnet_catalog("LAN", "192.0.2.0/24", "ip-forwarding")
+    assert builder.get_operations()[0]["path"][-1] == "ip-forwarding"
+
+
+@pytest.mark.parametrize("key", ["1.4", "1.5"])
+@pytest.mark.parametrize("path_of", [catalog.set_path, catalog.delete_path], ids=["set_path", "delete_path"])
+@pytest.mark.parametrize("scope", ["pool", "", "Global", "static_mapping"])
+def test_a_catalog_scope_outside_the_five_is_refused_with_the_shared_sentence(key, path_of, scope):
+    token = "log-level" if key == "1.5" else "global-parameters"
+    with pytest.raises(ValueError, match=f"^dhcp option scope must be one of: {', '.join(catalog.SCOPES)}$"):
+        path_of(key, scope, token, ("LAN",), ("info",))
+    assert path_of(key, "global", token, (), ("info",))[:3] == ["service", "dhcp-server", token]
+
+
+def test_the_last_scope_reaches_its_anchor_check():
+    """``static-mapping`` is the scope ``_anchor`` answers last, with no test of its own."""
+    anchors = ("LAN", "192.0.2.0/24", "host")
+    assert catalog.set_path("1.5", "static-mapping", "ip-forwarding", anchors)[:7] == [
+        "service", "dhcp-server", "shared-network-name", "LAN", "subnet", "192.0.2.0/24", "static-mapping",
+    ]
+    with pytest.raises(ValueError, match="^static-mapping option requires a network, subnet, and name$"):
+        catalog.set_path("1.5", "static-mapping", "ip-forwarding", anchors[:2])

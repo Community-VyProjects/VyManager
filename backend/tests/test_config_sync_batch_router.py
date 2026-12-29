@@ -163,8 +163,10 @@ def test_batch_unknown_op_is_400(client):
 
 
 @pytest.mark.parametrize("operation, detail", [
-    ({"op": "set_section", "value": "nope"}, "Unsupported config-sync section: nope"),
-    ({"op": "set_section_sub", "value": "system,login"}, "Unsupported config-sync section subtype: system,login"),
+    ({"op": "set_section", "value": "nope"},
+     "section must be one of: firewall, interfaces, nat, nat66, pki, policy, protocols, qos, service, system, vpn, vrf"),
+    ({"op": "set_section_sub", "value": "system,login"},
+     "section system must be one of: conntrack, flow-accounting, option, sflow, static-host-mapping, sysctl, time-zone"),
     ({"op": "set_secondary_key", "value": "***"}, "Secondary key must be the real key, not the masked one"),
 ])
 def test_batch_value_the_builder_rejects_is_400(client, operation, detail):

@@ -24,7 +24,7 @@ the 1.5 ranges live on the subclass in ``qos_versions``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 import re
 
-from vyos_builders.value_checks import supported
+from vyos_builders.value_checks import choice, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
@@ -421,8 +421,7 @@ class QoSMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _require_type(self, ptype: str) -> None:
-        if ptype not in POLICY_TYPES:
-            raise ValueError(f"Unknown qos policy type: {ptype}")
+        choice("qos policy type", ptype, tuple(POLICY_TYPES))
 
     @staticmethod
     def _policy_name(name: str) -> str:
@@ -439,8 +438,7 @@ class QoSMapper(BaseFeatureMapper):
         return name
 
     def _class_table(self, ptype: str, cls: str) -> LeafTable:
-        if ptype not in _CLASS_ID_RANGES:
-            raise ValueError(f"qos policy {ptype} has no classes")
+        choice("qos policy type with classes", ptype, tuple(_CLASS_ID_RANGES))
         if cls == "default":
             return self.default_leaves()[ptype]
         lo, hi = self.class_id_ranges()[ptype]
@@ -504,8 +502,7 @@ class QoSMapper(BaseFeatureMapper):
 
     # ------------------------------------------------------ cake isolation
     def get_cake_flow_isolation(self, name: str, mode: str) -> List[str]:
-        if mode not in self.flow_isolation_modes():
-            raise ValueError(f"Unknown cake flow-isolation mode: {mode}")
+        choice("cake flow-isolation", mode, tuple(self.flow_isolation_modes()))
         return self.get_cake_flow_isolation_delete(name) + [mode]
 
     def get_cake_flow_isolation_delete(self, name: str) -> List[str]:
