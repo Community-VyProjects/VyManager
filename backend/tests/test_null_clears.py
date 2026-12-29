@@ -322,8 +322,12 @@ EXEMPT = {
 }
 
 
-def _update_routes() -> dict[str, tuple[ast.AsyncFunctionDef, type[BaseModel]]]:
-    """Every PUT and PATCH route of a database-writing router that takes a model, with that model."""
+def _update_routes() -> dict[str, tuple[ast.FunctionDef | ast.AsyncFunctionDef, type[BaseModel]]]:
+    """Every PUT and PATCH route of a database-writing router that takes a model, with that model.
+
+    The model is the parameter annotated with one, and it has to be called `body`: that is the
+    name the reads of a route are told by.
+    """
     found = {}
     for path in sorted(ROUTERS.rglob("*.py")):
         source = path.read_text()
@@ -332,7 +336,7 @@ def _update_routes() -> dict[str, tuple[ast.AsyncFunctionDef, type[BaseModel]]]:
         relative = path.relative_to(ROUTERS)
         module = importlib.import_module("routers." + ".".join(relative.with_suffix("").parts))
         for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.AsyncFunctionDef):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             methods = {
                 decorator.func.attr for decorator in node.decorator_list
@@ -340,9 +344,13 @@ def _update_routes() -> dict[str, tuple[ast.AsyncFunctionDef, type[BaseModel]]]:
             }
             if not methods & {"put", "patch"}:
                 continue
-            body = get_type_hints(getattr(module, node.name)).get("body")
-            if isinstance(body, type) and issubclass(body, BaseModel):
-                found[f"{relative.as_posix()}:{node.name}"] = (node, body)
+            models = {
+                name: hint for name, hint in get_type_hints(getattr(module, node.name)).items()
+                if name != "return" and isinstance(hint, type) and issubclass(hint, BaseModel)
+            }
+            if models:
+                assert list(models) == ["body"], f"{relative.as_posix()}:{node.name} takes its model as {sorted(models)}"
+                found[f"{relative.as_posix()}:{node.name}"] = (node, models["body"])
     return found
 
 
@@ -369,7 +377,7 @@ def _camel(field: str) -> str:
     return first + "".join(part.capitalize() for part in rest)
 
 
-def _reads_whether_sent(route: ast.AsyncFunctionDef, field: str) -> bool:
+def _reads_whether_sent(route: ast.FunctionDef | ast.AsyncFunctionDef, field: str) -> bool:
     """Whether the route reads the field through `model_fields_set`, itself or through `_sent_or_stored`."""
     for node in ast.walk(route):
         if (
