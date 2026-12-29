@@ -148,6 +148,13 @@ def test_the_walk_finds_the_builders():
 
 
 @pytest.mark.parametrize("version", VERSIONS)
+def test_a_builder_is_built_for_the_family_it_is_walked_as(version):
+    for served in BUILDERS:
+        if served.family:
+            assert served.build(version).get_capabilities()["family"] == served.family, str(served)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("served", BUILDERS, ids=str)
 def test_every_bound_is_a_finite_pair_under_ranges(served, version):
     capabilities = served.build(version).get_capabilities()
@@ -209,7 +216,8 @@ def test_a_mapper_hands_out_copies_of_its_bounds():
     """A caller that edits the answer must not change the next one, on any class with ``ranges()``."""
     checked: Set[type] = set()
     for version in VERSIONS:
-        for key, mapper in CommandMapperRegistry.get_all_mappers(version).items():
+        mappers: Dict[str, Any] = dict(CommandMapperRegistry.get_all_mappers(version))
+        for key, mapper in mappers.items():
             if not hasattr(mapper, "ranges"):
                 continue
             before = json.dumps(mapper.ranges(), sort_keys=True)
