@@ -28,7 +28,7 @@ export function usePermissions() {
   const instanceKey = useSessionStore((state) => state.activeSession?.instance_id ?? "");
   const answer = usePermissionsStore((state) => state.answer);
   const retry = usePermissionsStore((state) => state.retry);
-  const isRetrying = usePermissionsStore((state) => state.retrying);
+  const isAsking = usePermissionsStore((state) => state.asking);
 
   // An answer for another instance than the active one counts for nothing.
   const shown = permissionsShown(answer, instanceKey);
@@ -92,6 +92,6 @@ export function usePermissions() {
     canWrite,
     getPermissionLevel,
     retry,
-    isRetrying,
+    isAsking,
   };
 }

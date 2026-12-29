@@ -31,7 +31,7 @@ interface Waiting {
 const NOT_THE_ROUTER = [
   /\/capabilities$/, // from the version stored with the instance
   /^\/vyos\/(sites|monitoring)\//,
-  /^\/vyos\/(permissions|version\/check|console\/status|bug-report\/status|pppoe-server\/labels|firewall\/separators)$/,
+  /^\/vyos\/(version\/check|console\/status|bug-report\/status|pppoe-server\/labels|firewall\/separators)$/,
   /^\/vyos\/config\/(pending|pending\/history|commit-confirm\/status)$/,
 ];
 

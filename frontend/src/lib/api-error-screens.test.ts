@@ -314,10 +314,19 @@ describe("what a failure does on a screen", () => {
     const page = read("src/app/page.tsx");
     assert.match(page, /setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*return false;\n\s*\}\n\s*\}, \[\]\);/);
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
-    assert.match(page, /if \(await loadDashboard\(\)\) setHasUnsavedChanges\(false\);/);
+    // Unsaved is any list of cards other than the one last read or saved: a failed save or read leaves it so,
+    // and so does a card changed while the save ran, since only what was sent counts as saved.
+    assert.match(page, /const hasUnsavedChanges = cards !== savedCards;/);
+    assert.doesNotMatch(page, /setHasUnsavedChanges/);
+    assert.match(page, /const read = compactLayout\(normalized\);\n\s*setCards\(read\);\n\s*setSavedCards\(read\);/);
+    assert.match(page, /setCards\(NO_CARDS\);\n\s*setSavedCards\(NO_CARDS\);/);
+    assert.match(page, /useState<DashboardCard\[\]>\(NO_CARDS\);[\s\S]*?useState<DashboardCard\[\]>\(NO_CARDS\);/);
+    assert.match(page, /const layout: DashboardLayout = \{ cards \};\n\s*await dashboardService\.saveLayout\(layout\);\n\s*setSavedCards\(layout\.cards\);\n\s*\} catch/);
+    assert.equal(page.match(/setSavedCards\(/g)?.length, 3);
     assert.match(page, /onClick=\{\(\) => setEditMode\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
     // A failed read offers to ask again, which reads the saved layout as Cancel does, one read at a time; a failed save is the line alone.
-    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*if \(await loadDashboard\(\)\) setHasUnsavedChanges\(false\);\s*setLayoutReading\(false\);\s*\};/);
+    // An outage fails the permission read too, so the same retry asks for it again.
+    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*\/\/[^\n]*\n\s*if \(permissionsError\) void retryPermissions\(\);\s*await loadDashboard\(\);\s*setLayoutReading\(false\);\s*\};/);
     // Cancel, Save and the retry all wait for that read, and for a save.
     assert.match(page, /onClick=\{handleCancel\} disabled=\{saving \|\| layoutReading\}/);
     assert.match(page, /onClick=\{handleSave\} disabled=\{saving \|\| layoutReading\}/);

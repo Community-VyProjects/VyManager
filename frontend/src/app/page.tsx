@@ -134,6 +134,9 @@ function DroppableColumnOverlay({
   );
 }
 
+// The one empty list: a dashboard read as empty and one not read yet hold the same cards, so neither is a change.
+const NO_CARDS: DashboardCard[] = [];
+
 export default function Home() {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
@@ -146,10 +149,12 @@ export default function Home() {
   const [noInstances, setNoInstances] = useState<boolean | null>(null);
 
   // Dashboard state
-  const [cards, setCards] = useState<DashboardCard[]>([]);
-  const [editMode, setEditMode] = useState(false);
+  const [cards, setCards] = useState<DashboardCard[]>(NO_CARDS);
+  // The cards as last read or saved: any other list on screen is an unsaved change.
+  const [savedCards, setSavedCards] = useState<DashboardCard[]>(NO_CARDS);
+  const hasUnsavedChanges = cards !== savedCards;
+  const [editOn, setEditMode] = useState(false);
   const [addCardModalOpen, setAddCardModalOpen] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   // An unread layout is not an empty one: nothing may be edited, or saved over it.
   const [layoutLoaded, setLayoutLoaded] = useState(false);
@@ -160,8 +165,16 @@ export default function Home() {
   // answer landing after the first would replace cards the user has begun to edit.
   const [layoutReading, setLayoutReading] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const { canWrite } = usePermissions();
+  const {
+    canWrite,
+    isLoading: permissionsLoading,
+    error: permissionsError,
+    retry: retryPermissions,
+    isAsking: permissionsAsking,
+  } = usePermissions();
   const canEditDashboard = canWrite(FeatureGroup.DASHBOARD);
+  // Editing ends with the permission: an answer that takes it away leaves no card to drag and no save to lose.
+  const editMode = editOn && canEditDashboard;
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
 
   const sensors = useSensors(
@@ -186,9 +199,12 @@ export default function Home() {
           const height = card.height ?? DEFAULT_HEIGHT;
           return { ...card, span, height };
         });
-        setCards(compactLayout(normalized));
+        const read = compactLayout(normalized);
+        setCards(read);
+        setSavedCards(read);
       } else {
-        setCards([]);
+        setCards(NO_CARDS);
+        setSavedCards(NO_CARDS);
       }
       setLayoutLoaded(true);
       setLayoutError(null);
@@ -350,7 +366,6 @@ export default function Home() {
     );
 
     setCards(compactLayout(updatedCards));
-    setHasUnsavedChanges(true);
   };
 
   const handleAddCard = (cardType: string) => {
@@ -394,12 +409,10 @@ export default function Home() {
     };
 
     setCards(compactLayout([...cards, newCard]));
-    setHasUnsavedChanges(true);
   };
 
   const handleRemoveCard = (cardId: string) => {
     setCards(compactLayout(cards.filter((c) => c.id !== cardId)));
-    setHasUnsavedChanges(true);
   };
 
   const handleCardSpanChange = (cardId: string, newSpan: number) => {
@@ -408,7 +421,6 @@ export default function Home() {
         cards.map((c) => (c.id === cardId ? { ...c, span: newSpan } : c))
       )
     );
-    setHasUnsavedChanges(true);
   };
 
   const handleCardHeightChange = (cardId: string, newHeight: number) => {
@@ -417,16 +429,16 @@ export default function Home() {
         cards.map((c) => (c.id === cardId ? { ...c, height: newHeight } : c))
       )
     );
-    setHasUnsavedChanges(true);
   };
 
   const handleSave = async () => {
     setSaving(true);
     setLayoutError(null);
     try {
+      // What was sent is what is saved: a card changed while the save ran is still unsaved.
       const layout: DashboardLayout = { cards };
       await dashboardService.saveLayout(layout);
-      setHasUnsavedChanges(false);
+      setSavedCards(layout.cards);
     } catch (err) {
       setLayoutError({ failed: "save", text: answeredMessage(err, "") });
     } finally {
@@ -438,7 +450,9 @@ export default function Home() {
   // discarding changes. Cancel, Save and the retry wait while it runs.
   const handleCancel = async () => {
     setLayoutReading(true);
-    if (await loadDashboard()) setHasUnsavedChanges(false);
+    // An outage fails both reads: asking for the layout again asks for the permissions again too.
+    if (permissionsError) void retryPermissions();
+    await loadDashboard();
     setLayoutReading(false);
   };
 
@@ -446,7 +460,6 @@ export default function Home() {
     setCards((prev) =>
       prev.map((c) => (c.id === cardId ? { ...c, config } : c))
     );
-    setHasUnsavedChanges(true);
   };
 
   const renderCard = (card: DashboardCard) => {
@@ -656,12 +669,19 @@ export default function Home() {
           </div>
         )}
 
+        {/* A failed permission read is not a refusal: without it the edit controls are missing, so it says so. */}
+        {permissionsError && !canEditDashboard && (
+          <div className="mb-6">
+            <LoadFailedLine message={permissionsError} onRetry={() => void retryPermissions()} busy={permissionsAsking} />
+          </div>
+        )}
+
         {/* Dashboard Grid */}
         <DashboardDataProvider interests={streamInterests}>
         {cards.length === 0 && !editMode ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground mb-4">
-              {layoutLoaded && (canEditDashboard ? t("page.emptyEditable") : t("page.empty"))}
+              {layoutLoaded && !permissionsLoading && (canEditDashboard ? t("page.emptyEditable") : t("page.empty"))}
             </p>
           </div>
         ) : (

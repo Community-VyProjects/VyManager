@@ -12,6 +12,7 @@ import { PowerActionBanner } from "../system/PowerActionBanner";
 import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
 import { usePermissionsStore } from "@/store/permissions-store";
+import { useSession } from "@/lib/auth-client";
 import { isPublicRoute } from "@/lib/public-routes";
 import { shouldRedirectToSites } from "@/lib/appliance";
 import { useTranslations } from "next-intl";
@@ -47,6 +48,9 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   const readPermissions = usePermissionsStore((state) => state.read);
   const resetPermissions = usePermissionsStore((state) => state.reset);
   const instanceKey = activeSession?.instance_id ?? "";
+  // A session made again for the same router (the appliance reconnecting) is a new one to ask for.
+  const sessionSince = activeSession?.connected_at ?? "";
+  const userId = useSession().data?.user?.id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
   const bannerEvents = useBannerEvents();
@@ -67,11 +71,12 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   }, [loadSession]);
 
   // The one permission read for the sidebar, the banners and the page: once the session is known,
-  // when the active router changes, and again for each page opened, so a changed grant shows
-  // without a reload. The last answer for this router stays on screen while it is asked again.
+  // when the active router, its session or the login changes, and again for each page opened, so a
+  // changed grant shows without a reload. The last answer for this router and user stays on
+  // screen while it is asked again.
   useEffect(() => {
-    if (!isChecking) void readPermissions(instanceKey);
-  }, [isChecking, instanceKey, pathname, readPermissions]);
+    if (!isChecking) void readPermissions(instanceKey, userId);
+  }, [isChecking, instanceKey, sessionSince, userId, pathname, readPermissions]);
 
   // The frame goes with the login (and on the site manager): the next one starts without an answer.
   useEffect(() => resetPermissions, [resetPermissions]);

@@ -142,8 +142,8 @@ async def require_permission(
 async def instance_permissions(request: Request, conn: Any, instance: Any) -> Dict[FeatureGroup, PermissionLevel]:
     """The signed-in user's level on each feature of the request's instance (``active_instance``).
 
-    What the checks here decide by, and what the routes that list a user's own
-    permissions answer with, so the two cannot differ.
+    What the checks here decide by, and what the route that lists a user's own
+    permissions answers with, so the two cannot differ.
     """
     return await get_user_permissions(
         conn, request.state.user["id"], instance["id"], org_id=org_id_from_state(request),

@@ -33,7 +33,7 @@ interface ReadGateProps {
  * and only an answered read for a router without the permission is a refusal.
  */
 export function ReadGate({ feature, page, children }: ReadGateProps) {
-  const { canRead, canWrite, isLoading, error, hasActiveSession, retry, isRetrying } = usePermissions();
+  const { canRead, canWrite, isLoading, error, hasActiveSession, retry, isAsking } = usePermissions();
   const features = typeof feature === "string" ? [feature] : feature;
   const access = readAccess(isLoading, features.some(canRead), error, hasActiveSession);
   // The screen's own AppLayout nests into this one, so the layout stays mounted when the screen takes over.
@@ -44,9 +44,9 @@ export function ReadGate({ feature, page, children }: ReadGateProps) {
       ) : access === "loading" ? (
         <PageLoading />
       ) : access === "failed" ? (
-        <PageLoadFailed message={error} onRetry={retry} busy={isRetrying} />
+        <PageLoadFailed message={error} onRetry={retry} busy={isAsking} />
       ) : access === "noSession" ? (
-        <PageNoSession onRetry={retry} busy={isRetrying} />
+        <PageNoSession onRetry={retry} busy={isAsking} />
       ) : (
         <PageDenied page={page} />
       )}

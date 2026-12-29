@@ -48,8 +48,9 @@ const GATE = "src/components/layout/ReadGate.tsx";
 const STATES = "src/components/layout/PageStates.tsx";
 const TAB_LAYOUT = "src/app/routing/static-failover/layout.tsx";
 const pathOf = (page: Gated) => join("src/app", page.dir, "page.tsx");
-// Components that wait for the permissions for one control of theirs (a banner button, a dialog's list).
-const WAITS_FOR_ONE_CONTROL = ["src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
+// Components that wait for the permissions for one control of theirs (a banner button, a dialog's list,
+// the dashboard's edit controls: that page is outside the gate, so it says a failed read itself).
+const WAITS_FOR_ONE_CONTROL = ["src/app/page.tsx", "src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
 const NAVIGATION = "src/lib/navigation.ts";
 const FEATURES = "src/lib/api/user-management.ts";
 const TYPE_TABLE = "src/lib/interface-types.ts";
@@ -1412,12 +1413,12 @@ describe("the read gate", () => {
     assert.deepEqual(declaredBy(source), ["ReadGate"]);
     // Its props are its only parameter: nothing passed in can stand in for the hook or the decision.
     assert.deepEqual(gate.parameters.map(textOf), ["{ feature, page, children }: ReadGateProps"]);
-    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "error", "feature", "features", "granted", "hasActiveSession", "isLoading", "isRetrying", "page", "retry"]);
+    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "error", "feature", "features", "granted", "hasActiveSession", "isAsking", "isLoading", "page", "retry"]);
   });
 
   it("reads the permissions once and decides with readAccess on its own feature, or on any one of several", () => {
     assert.deepEqual(statements.slice(0, -1).map(textOf), [
-      "const { canRead, canWrite, isLoading, error, hasActiveSession, retry, isRetrying } = usePermissions();",
+      "const { canRead, canWrite, isLoading, error, hasActiveSession, retry, isAsking } = usePermissions();",
       'const features = typeof feature === "string" ? [feature] : feature;',
       "const access = readAccess(isLoading, features.some(canRead), error, hasActiveSession);",
     ]);
@@ -1442,8 +1443,8 @@ describe("the read gate", () => {
     assert.deepEqual(answers, [
       ['access === "granted"', 'typeof children === "function" ? children({ hasWrite: features.some(canWrite), canRead, canWrite }) : children'],
       ['access === "loading"', "<PageLoading />"],
-      ['access === "failed"', "<PageLoadFailed message={error} onRetry={retry} busy={isRetrying} />"],
-      ['access === "noSession"', "<PageNoSession onRetry={retry} busy={isRetrying} />"],
+      ['access === "failed"', "<PageLoadFailed message={error} onRetry={retry} busy={isAsking} />"],
+      ['access === "noSession"', "<PageNoSession onRetry={retry} busy={isAsking} />"],
       ["otherwise", "<PageDenied page={page} />"],
     ]);
   });
@@ -1451,8 +1452,9 @@ describe("the read gate", () => {
   it("asks again through the one retry of the shared answer, never by reloading the page", () => {
     assert.doesNotMatch(source.getFullText(), /\breload\b|window\.location/);
     const hook = readFileSync("src/hooks/usePermissions.ts", "utf8");
-    assert.match(hook, /const retry = usePermissionsStore\(\(state\) => state\.retry\);\n\s*const isRetrying = usePermissionsStore\(\(state\) => state\.retrying\);/);
-    assert.match(hook, /getPermissionLevel,\n\s*retry,\n\s*isRetrying,\n\s*\};/);
+    // Busy is any asking, the frame's own for a page just opened included: the kept failure does not offer an idle retry beside it.
+    assert.match(hook, /const retry = usePermissionsStore\(\(state\) => state\.retry\);\n\s*const isAsking = usePermissionsStore\(\(state\) => state\.asking\);/);
+    assert.match(hook, /getPermissionLevel,\n\s*retry,\n\s*isAsking,\n\s*\};/);
   });
 
   it("shows a spinner, a failure with a retry, a missing router session with the same retry, and the one refusal sentence under the shared title, each from the catalogs", () => {

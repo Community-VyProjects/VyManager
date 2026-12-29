@@ -1,4 +1,4 @@
-/** What `usePermissions` holds: the answer of the last read, and the instance it was asked for. */
+/** What the permissions store holds: the answer of the last read, and the instance it is for. */
 export interface PermissionsState {
   /** The instance this answer is for ("" without one); null before the first answer. */
   answeredFor: string | null;

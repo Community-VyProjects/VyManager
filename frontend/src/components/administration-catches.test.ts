@@ -25,7 +25,7 @@ const inDirs = DIRS.flatMap((dir) =>
     .map((name) => `${dir}/${name}`),
 );
 const screens = inDirs.filter((path) => path.endsWith(".tsx"));
-const sources = [...inDirs, ...CLIENTS, HOOK, ADMIN_PAGE];
+const sources = [...inDirs, ...CLIENTS, HOOK, PERMISSIONS_STORE, ADMIN_PAGE];
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -168,7 +168,7 @@ describe("the administration panels' catches", () => {
     ]) {
       assert.ok(sources.includes(`src/components/${name}`), name);
     }
-    for (const path of [...CLIENTS, HOOK, ADMIN_PAGE]) assert.ok(sources.includes(path), path);
+    for (const path of [...CLIENTS, HOOK, PERMISSIONS_STORE, ADMIN_PAGE]) assert.ok(sources.includes(path), path);
     for (const modal of MODALS) assert.ok(screens.includes(modal.file) && screens.includes(modal.parent), modal.file);
   });
 
