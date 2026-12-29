@@ -59,6 +59,7 @@ describe("every monitoring table with count buttons", () => {
     counts: string;
     order: string;
     label: string | null;
+    cleared: string[];
     activeClassName: string;
     kept: string[];
     disabled: string[];
@@ -70,8 +71,11 @@ describe("every monitoring table with count buttons", () => {
       counts: "protoCounts",
       order: "[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]",
       label: null,
+      cleared: ["setEntries([]);", "bufferRef.current = [];", "setBufferedCount(0);", "setSelectedEntry(null);", "setProtoFilter(null);"],
       activeClassName: '(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"',
       kept: [
+        "if (protoFilter) { result = result.filter((e) => e.proto === protoFilter); }",
+        "const data = buildPcap(filteredEntries);",
         "const buffered = bufferRef.current; bufferRef.current = []; if (buffered.length > 0) { setEntries((prev) => { const combined = [...prev, ...buffered];",
       ],
       disabled: [
@@ -85,9 +89,14 @@ describe("every monitoring table with count buttons", () => {
       counts: "severityCounts",
       order: "SEVERITY_ORDER",
       label: "(sev) => t(`log.severities.${sev}`)",
+      cleared: ["setEntries([]);", "setSelectedEntry(null);", "setSeverityFilter(null);"],
       activeClassName: "(sev) => SEVERITY_STYLES[sev]",
       // The search finds the process as its column shows it.
-      kept: ["const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} "],
+      kept: [
+        "if (severityFilter) result = result.filter((e) => e.severity === severityFilter);",
+        "logCsv(filteredEntries)",
+        "const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} ",
+      ],
       disabled: [
         "onClick={exportCSV} disabled={filteredEntries.length === 0}",
         "onClick={handleClear} disabled={entries.length === 0}",
@@ -100,7 +109,7 @@ describe("every monitoring table with count buttons", () => {
     assert.deepEqual(users.sort(), Object.keys(tables).map((name) => join(dir, name)).sort());
   });
 
-  for (const [name, { state, setter, counts, order, label, activeClassName, kept, disabled }] of Object.entries(tables)) {
+  for (const [name, { state, setter, counts, order, label, cleared, activeClassName, kept, disabled }] of Object.entries(tables)) {
     const raw = readFileSync(`${dir}/${name}`, "utf8");
     const source = flat(raw);
 
@@ -127,11 +136,11 @@ describe("every monitoring table with count buttons", () => {
       for (const line of kept) assert.ok(source.includes(line), line);
     });
 
-    it(`${name} switches the filter off on Clear`, () => {
+    it(`${name} empties everything it holds on Clear, the filter included`, () => {
       const start = raw.indexOf("const handleClear = () => {");
       assert.ok(start > 0);
       const clear = raw.slice(start, raw.indexOf("\n  };", start));
-      assert.match(clear, new RegExp(`\\n    ${setter}\\(null\\);\\n`));
+      for (const line of cleared) assert.ok(clear.includes(`\n    ${line}\n`), line);
     });
 
     it(`${name} says no row matches when a filter hides every row of a run`, () => {
