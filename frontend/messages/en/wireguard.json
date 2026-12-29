@@ -68,6 +68,7 @@
     "endpointAddressInvalid": "Peer {name}: endpoint address {value} is not an IPv4, IPv6 or IPv6 link-local address",
     "endpointAddressAndHostName": "Peer {name}: set an endpoint address or a host name, not both",
     "endpointIncomplete": "Peer {name}: an endpoint needs both a host and a port",
+    "importValueMissing": "{key} has no value",
     "lastPeer": "{name} needs at least one peer on this device. Delete the interface instead.",
     "endpointRequired": "Public endpoint is required",
     "serverPortRequired": "Server port is required",
@@ -240,7 +241,7 @@
       "unknownIgnored": "{keys} will be ignored"
     },
     "fields": {
-      "unknownFields": "Unknown interface fields"
+      "unknownEntries": "Unknown entries"
     },
     "importFailed": "Import failed",
     "fileReadFailed": "Could not read the file",

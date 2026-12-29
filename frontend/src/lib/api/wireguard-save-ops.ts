@@ -60,7 +60,6 @@ import {
   type SecretMaskProblem,
   text,
   textList,
-  texts,
 } from "../save-ops";
 
 /** Keepalive the generated client peers get (inside every lab range). */
@@ -534,10 +533,14 @@ export interface ParsedConfig {
     mtu?: string;
     fwmark?: string;
     has_dns: boolean;
-    has_scripts: boolean;
-    unknown_keys: string[];
+    /** The hook keys the file has, by their wg-quick names. */
+    scripts: string[];
   };
   peers: ParsedPeer[];
+  /** What the import does not read: unknown keys and lines without a key (`[Peer] ...` in a peer), other sections, lines above the first section. */
+  unknown_entries: string[];
+  /** `[Section] Key` of each `wg` key written without a value, or as an AllowedIPs list with an empty entry. */
+  empty_keys: string[];
 }
 
 /**
@@ -549,85 +552,134 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
   else if (host) peer.endpoint_hostname = host;
 }
 
-function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
-  // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
-  const zone = endpoint.indexOf("%");
-  if (endpoint.includes(":") && isIPAddressOrLinkLocal(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
-    peer.endpoint_address = endpoint;
-    return;
-  }
-  // IPv6 literal: [::1]:51820 (a missing port is left for the save check).
+function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
+  // A host in brackets, as `wg` takes it: [::1]:51820 (a missing port is left for the save check).
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
     if (close < 0) return;
-    peer.endpoint_address = endpoint.slice(1, close);
+    setEndpointHost(peer, endpoint.slice(1, close));
     if (endpoint[close + 1] === ":") peer.endpoint_port = endpoint.slice(close + 2);
     return;
   }
-  // host:port or IPv4:port, split at the last ":"; a bare host keeps no port.
+  // Without brackets `wg` splits at the last ":"; a host with no ":" keeps no port.
   const colon = endpoint.lastIndexOf(":");
   if (colon < 0) {
     setEndpointHost(peer, endpoint);
     return;
   }
+  const host = endpoint.slice(0, colon);
+  // An IPv6 (or link-local fe80::1%eth0) address written without a port would lose its last group
+  // to that split. When what is left is no address, it stays whole and the save check names the missing port.
+  if (!isIPAddressOrLinkLocal(host) && isIPAddressOrLinkLocal(endpoint)) {
+    peer.endpoint_address = endpoint;
+    return;
+  }
   peer.endpoint_port = endpoint.slice(colon + 1);
-  setEndpointHost(peer, endpoint.slice(0, colon));
+  setEndpointHost(peer, host);
 }
 
-/** Read a wg-quick `.conf` file. */
+/** Read an `Endpoint` value into the peer; a repeated line replaces the earlier one. */
+function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
+  delete peer.endpoint_address;
+  delete peer.endpoint_hostname;
+  delete peer.endpoint_port;
+  splitEndpoint(peer, endpoint);
+  // A value with neither a host nor a port to take stays whole as the address, for the save check to refuse.
+  const parts: (string | undefined)[] = [peer.endpoint_address, peer.endpoint_hostname, peer.endpoint_port];
+  if (!parts.some(Boolean)) peer.endpoint_address = endpoint;
+}
+
+/** The wg-quick hook keys, by the lower case this import compares them in. */
+const HOOK_KEYS = new Map([["preup", "PreUp"], ["postup", "PostUp"], ["predown", "PreDown"], ["postdown", "PostDown"]]);
+
+/** The keys `wg` itself reads. It removes all whitespace from their lines and refuses one without a value. */
+const WG_KEYS = {
+  Interface: ["privatekey", "listenport", "fwmark"],
+  Peer: ["publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"],
+};
+
+/**
+ * Read a wg-quick `.conf` file. As in `wg`, a line ends at its first `#`, `[Interface]` and `[Peer]`
+ * are compared without whitespace or case, a repeated key replaces the earlier value and a repeated
+ * list key adds to it. No line is dropped without a trace: one this import does not read is listed
+ * in `unknown_entries` (a section other than those two by its header alone), and a `wg` key without a value (or an AllowedIPs list with an empty entry) in
+ * `empty_keys`.
+ */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
-    interface: { addresses: [], has_dns: false, has_scripts: false, unknown_keys: [] },
+    interface: { addresses: [], has_dns: false, scripts: [] },
     peers: [],
+    unknown_entries: [],
+    empty_keys: [],
   };
-  let section: "Interface" | "Peer" | null = null;
+  // "Other": a section this import does not read. Its header is listed once, its keys are not.
+  let section: "Interface" | "Peer" | "Other" | null = null;
   let peer: ParsedPeer | null = null;
+  const note = (list: string[], entry: string) => {
+    if (!list.includes(entry)) list.push(entry);
+  };
 
   for (const raw of source.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    if (/^\[Interface\]/i.test(line)) {
-      section = "Interface";
-      peer = null;
-      continue;
-    }
-    if (/^\[Peer\]/i.test(line)) {
-      if (peer) result.peers.push(peer);
-      peer = { allowed_ips: [] };
-      section = "Peer";
-      continue;
-    }
+    // wg-quick keeps the text after a `#` only in the commands of PreUp, PostUp, PreDown and
+    // PostDown; this import records that the file has such a line and nothing of its command.
+    const line = raw.split("#")[0].trim();
+    if (!line) continue;
     if (line.startsWith("[")) {
-      section = null;
+      const header = line.replace(/\s+/g, "").toLowerCase();
+      if (header === "[peer]") {
+        peer = { allowed_ips: [] };
+        result.peers.push(peer);
+        section = "Peer";
+      } else if (header === "[interface]") {
+        section = "Interface";
+      } else {
+        section = "Other";
+        note(result.unknown_entries, line);
+      }
       continue;
     }
+    if (section === "Other") continue;
     const eq = line.indexOf("=");
-    if (eq < 0) continue;
-    const key = line.slice(0, eq).trim().toLowerCase();
-    const value = line.slice(eq + 1).trim();
-    const values = () => texts(value.split(","));
-
-    if (section === "Interface") {
-      if (key === "privatekey") result.interface.private_key = value;
-      else if (key === "address") result.interface.addresses.push(...values());
-      else if (key === "listenport") result.interface.listen_port = value;
-      else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "fwmark") result.interface.fwmark = value;
-      else if (key === "dns") result.interface.has_dns = true;
-      else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
-      else result.interface.unknown_keys.push(line.slice(0, eq).trim());
-    } else if (section === "Peer" && peer) {
-      if (key === "publickey") peer.public_key = value;
-      else if (key === "presharedkey") peer.preshared_key = value;
-      else if (key === "allowedips") peer.allowed_ips.push(...values());
-      else if (key === "endpoint") {
-        peer.raw_endpoint = value;
-        parseEndpoint(peer, value);
-      } else if (key === "persistentkeepalive") peer.persistent_keepalive = value;
+    // The name of the line in a notice: its key, or the whole line when it has none.
+    const name = line.slice(0, Math.max(eq, 0)).trim() || line;
+    const unknown = section === "Peer" ? `[Peer] ${name}` : name;
+    const written = eq < 0 ? "" : line.slice(eq + 1).trim();
+    const wgKey = name.replace(/\s+/g, "").toLowerCase();
+    if (section === null) {
+      note(result.unknown_entries, unknown);
+    } else if (WG_KEYS[section].includes(wgKey)) {
+      const value = written.replace(/\s+/g, "");
+      // `wg` refuses the key without a value, and an AllowedIPs list with an empty entry.
+      if (!value || (wgKey === "allowedips" && value.split(",").includes(""))) {
+        note(result.empty_keys, `[${section}] ${name}`);
+      } else if (section === "Interface") {
+        if (wgKey === "privatekey") result.interface.private_key = value;
+        else if (wgKey === "listenport") result.interface.listen_port = value;
+        else result.interface.fwmark = value;
+      } else if (peer) {
+        if (wgKey === "publickey") peer.public_key = value;
+        else if (wgKey === "presharedkey") peer.preshared_key = value;
+        else if (wgKey === "allowedips") peer.allowed_ips.push(...value.split(","));
+        else if (wgKey === "persistentkeepalive") peer.persistent_keepalive = value;
+        else {
+          peer.raw_endpoint = value;
+          parseEndpoint(peer, value);
+        }
+      }
+    } else if (section === "Peer" || eq < 0) {
+      note(result.unknown_entries, unknown);
+    } else {
+      // The keys wg-quick reads itself, compared as written. An empty Address or DNS adds nothing
+      // and an empty MTU unsets it. (This import lists such a key without `=` instead of reading it.)
+      const key = name.toLowerCase();
+      const hook = HOOK_KEYS.get(key);
+      if (key === "address") result.interface.addresses.push(...written.split(/[,\s]+/).filter(Boolean));
+      else if (key === "mtu") result.interface.mtu = written;
+      else if (key === "dns") result.interface.has_dns ||= written !== "";
+      else if (hook) note(result.interface.scripts, hook);
+      else note(result.unknown_entries, unknown);
     }
   }
-  if (peer) result.peers.push(peer);
   return result;
 }
 
@@ -695,6 +747,7 @@ export function importProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (parsed.empty_keys.length > 0) return problem("importValueMissing", { key: parsed.empty_keys[0] });
   const { iface, peers } = importForms(parsed, interfaceName, peerNames);
   return createProblem(iface, peers, caps, interfaces);
 }
@@ -788,7 +841,8 @@ export type WireGuardProblemKey =
   | "serverPortRequired"
   | "clientAddressRequired"
   | "clientAddressInvalid"
-  | "clientPrivateKeyRequired";
+  | "clientPrivateKeyRequired"
+  | "importValueMissing";
 
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
@@ -1121,7 +1175,7 @@ export interface ClientConfigParts {
   port: string;
 }
 
-/** `host:port`; a bare IPv6 literal gets the brackets wg-quick needs. */
+/** `host:port`; an IPv6 address goes in brackets, so its last group is not read as the port. */
 function endpointText(host: string, port: string): string {
   const h = text(host);
   const bracketed = h.includes(":") && !h.startsWith("[") ? `[${h}]` : h;
