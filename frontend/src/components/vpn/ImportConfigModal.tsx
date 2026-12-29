@@ -53,7 +53,7 @@ import { firstFreeName } from "@/lib/free-name";
 type NoticeKey = "noAddress" | "dnsIgnored" | "scriptsIgnored" | "unknownIgnored";
 
 interface Notice {
-  /** A config identifier ("[Interface] DNS"), shown as-is; null for the translated unknown-fields label. */
+  /** A config identifier ("[Interface] DNS"), shown as-is; null for the translated unknown-entries label. */
   field: string | null;
   key: NoticeKey;
   values?: Record<string, string>;
@@ -64,11 +64,11 @@ function configNotices(config: ParsedConfig, list: (values: string[]) => string)
   if (config.interface.addresses.length === 0) notices.push({ field: "[Interface] Address", key: "noAddress" });
   if (config.interface.has_dns) notices.push({ field: "[Interface] DNS", key: "dnsIgnored" });
   if (config.interface.has_scripts) notices.push({ field: "PostUp / PostDown", key: "scriptsIgnored" });
-  if (config.interface.unknown_keys.length > 0) {
+  if (config.unknown_entries.length > 0) {
     notices.push({
       field: null,
       key: "unknownIgnored",
-      values: { keys: list(config.interface.unknown_keys) },
+      values: { keys: list(config.unknown_entries) },
     });
   }
   return notices;

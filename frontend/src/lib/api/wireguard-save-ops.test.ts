@@ -1169,7 +1169,7 @@ PersistentKeepalive = 25`;
     assert.equal(parsed.peers[0].endpoint_port, undefined);
   });
 
-  it("drops everything from the first # on a line, as wg(8) and wg-quick do", () => {
+  it("ends a line at its first #, as wg(8) and wg-quick do", () => {
     const commented = conf
       .split("\n")
       .map((line) => (line ? `${line} # note` : line))
@@ -1178,7 +1178,7 @@ PersistentKeepalive = 25`;
     const tricky = conf
       .replace("ListenPort = 51820", "ListenPort = 51820#default")
       .replace("fd00::2/128", "fd00::2/128 # was 10.0.0.3/32, fd00::3/128")
-      .replace("DNS = 1.1.1.1", "DNS = 1.1.1.1\n#MTU = 20\n  # FwMark = 7")
+      .replace("DNS = 1.1.1.1", "DNS = 1.1.1.1\n#MTU = 20\n  # FwMark = 7\n#PostUp = true")
       .replace("[Peer]", `# [Peer]\n\t# PublicKey = ${K4}\n[Peer]#laptop = home`)
       .replace(`PublicKey = ${K2}`, `PublicKey = ${K2} # old # ${K4}`)
       .replace("PersistentKeepalive = 25", "PersistentKeepalive = 25 # Endpoint = 203.0.113.9:1");
@@ -1186,6 +1186,88 @@ PersistentKeepalive = 25`;
       const parsed = parseWireGuardConfig(text);
       assert.deepEqual(parsed, parseWireGuardConfig(conf));
       assert.equal(importProblem(parsed, "wg1", importPeerNames(parsed), CAPS15, []), null);
+    }
+    // A hook line counts whatever follows its # (wg-quick keeps that text in the command).
+    assert.equal(parseWireGuardConfig(conf).interface.has_scripts, false);
+    assert.equal(parseWireGuardConfig(conf.replace("DNS = 1.1.1.1", "PostUp = ip rule add # table 7")).interface.has_scripts, true);
+  });
+
+  it("reads section headers as wg(8) compares them, in any order", () => {
+    const peerBlock = conf.slice(conf.indexOf("[Peer]"));
+    const interfaceBlock = conf.slice(0, conf.indexOf("[Peer]"));
+    // A [Peer] above [Interface] is kept.
+    assert.deepEqual(parseWireGuardConfig(`${peerBlock}\n${interfaceBlock}`), parseWireGuardConfig(conf));
+    for (const [from, to] of [["[Peer]", "[ Peer ]"], ["[Peer]", "[PEER]\t"], ["[Interface]", " [ inter face ]"]]) {
+      assert.deepEqual(parseWireGuardConfig(conf.replace(from, to)), parseWireGuardConfig(conf), to);
+    }
+    // Anything else in brackets is another section: named once, its keys not read.
+    for (const header of ["[Peer]x", "[Peers]", "[Interface", "[Interface]x"]) {
+      const parsed = parseWireGuardConfig(`${conf}\n${header}\nPublicKey = ${K4}\nFoo = 1\n${header}\nListenPort = 1`);
+      assert.deepEqual(parsed, { ...parseWireGuardConfig(conf), unknown_entries: [header] }, header);
+    }
+  });
+
+  it("lists what it does not read", () => {
+    const parsed = parseWireGuardConfig(
+      `Orphan = 1\n${conf.replace("DNS = 1.1.1.1", "Table = off\nSaveConfig = true\ntable = 7\nnot a setting")}\nPreshardKey = ${K3}\n[Peer]\nPublicKey = ${K4}\nPreshardKey = ${K3}\nListenPort = 7\nnot a setting`,
+    );
+    assert.deepEqual(parsed.unknown_entries, [
+      "Orphan", "Table", "SaveConfig", "table", "not a setting", "[Peer] PreshardKey", "[Peer] ListenPort", "[Peer] not a setting",
+    ]);
+    assert.deepEqual(parsed.empty_keys, []);
+    assert.deepEqual(parseWireGuardConfig(conf).unknown_entries, []);
+  });
+
+  it("refuses a wg key without a value, and takes an empty wg-quick key as unset", () => {
+    const problemOf = (text: string) => {
+      const parsed = parseWireGuardConfig(text);
+      return importProblem(parsed, "wg1", importPeerNames(parsed), CAPS15, []);
+    };
+    const lines = {
+      Interface: [`PrivateKey = ${K1}`, "ListenPort = 51820", "FwMark = 51820"],
+      Peer: [`PublicKey = ${K2}`, `PresharedKey = ${K3}`, "AllowedIPs = 0.0.0.0/0", "Endpoint = vpn.example.com:51820", "PersistentKeepalive = 25"],
+    };
+    for (const [section, known] of Object.entries(lines)) {
+      for (const line of known) {
+        const name = line.split(" ")[0];
+        for (const empty of [`${name} =`, `${name}= # ask the admin`, name]) {
+          assert.ok(conf.includes(line), line);
+          // The earlier value does not stand in for the empty line.
+          const text = conf.replace(line, `${line}\n${empty}`);
+          assert.deepEqual(parseWireGuardConfig(text).empty_keys, [`[${section}] ${name}`]);
+          assert.deepEqual(problemOf(text), { key: "importValueMissing", values: { key: `[${section}] ${name}` } }, empty);
+        }
+      }
+    }
+    const unset = parseWireGuardConfig(conf.replace("DNS = 1.1.1.1", "MTU = # default\nAddress =\nDNS ="));
+    assert.deepEqual(unset, { ...parseWireGuardConfig(conf), interface: { ...parseWireGuardConfig(conf).interface, mtu: "" } });
+    assert.equal(importProblem(unset, "wg1", importPeerNames(unset), CAPS15, []), null);
+  });
+
+  it("lets a repeated key replace the earlier value, and a repeated list key add to it", () => {
+    const parsed = parseWireGuardConfig(
+      conf
+        .replace("ListenPort = 51820", "ListenPort = 1\nListenPort = 51820")
+        .replace("Endpoint = vpn.example.com:51820", "Endpoint = 203.0.113.1:5\nEndpoint = [2001:db8::1]\nEndpoint = vpn.example.com:51820")
+        .replace("Address = 10.0.0.2/32, fd00::2/128", "Address = 10.0.0.2/32\nAddress = fd00::2/128")
+        .replace("AllowedIPs = 0.0.0.0/0", "AllowedIPs = 0.0.0.0/0\nAllowedIPs = ::/0 , 10.9.0.0/24"),
+    );
+    const expected = parseWireGuardConfig(conf);
+    expected.peers[0].allowed_ips = ["0.0.0.0/0", "::/0", "10.9.0.0/24"];
+    assert.deepEqual(parsed, expected);
+    const flipped = parseWireGuardConfig(conf.replace("Endpoint = vpn.example.com:51820", "Endpoint = vpn.example.com:51820\nEndpoint = 203.0.113.1:5"));
+    assert.deepEqual(
+      [flipped.peers[0].endpoint_address, flipped.peers[0].endpoint_hostname, flipped.peers[0].endpoint_port, flipped.peers[0].raw_endpoint],
+      ["203.0.113.1", undefined, "5", "203.0.113.1:5"],
+    );
+    assert.equal(importProblem(flipped, "wg1", importPeerNames(flipped), CAPS15, []), null);
+    const [bare] = parseWireGuardConfig(conf.replace("Endpoint = vpn.example.com:51820", "Endpoint = 203.0.113.1:5\nEndpoint = [2001:db8::1]")).peers;
+    assert.deepEqual([bare.endpoint_address, bare.endpoint_port], ["2001:db8::1", undefined]);
+  });
+
+  it("splits Address at commas and whitespace, as wg-quick does", () => {
+    for (const value of ["10.0.0.2/32 fd00::2/128", "10.0.0.2/32,fd00::2/128", "10.0.0.2/32 ,\tfd00::2/128 ,"]) {
+      assert.deepEqual(parseWireGuardConfig(conf.replace("10.0.0.2/32, fd00::2/128", value)), parseWireGuardConfig(conf), value);
     }
   });
 });

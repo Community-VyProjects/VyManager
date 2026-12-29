@@ -68,6 +68,7 @@
     "endpointAddressInvalid": "对等体 {name}：端点地址 {value} 不是 IPv4、IPv6 或 IPv6 链路本地地址",
     "endpointAddressAndHostName": "对等体 {name}：端点地址与主机名只能设置其一",
     "endpointIncomplete": "对等体 {name}：端点需要同时设置主机和端口",
+    "importValueMissing": "{key} 没有值",
     "lastPeer": "{name} 在此设备上至少需要一个对等体。请改为删除该接口。",
     "endpointRequired": "公网端点为必填项",
     "serverPortRequired": "服务器端口为必填项",
@@ -240,7 +241,7 @@
       "unknownIgnored": "{keys} 将被忽略"
     },
     "fields": {
-      "unknownFields": "未知的接口字段"
+      "unknownFields": "未知条目"
     },
     "importFailed": "导入失败",
     "fileReadFailed": "无法读取该文件",

@@ -535,9 +535,12 @@ export interface ParsedConfig {
     fwmark?: string;
     has_dns: boolean;
     has_scripts: boolean;
-    unknown_keys: string[];
   };
   peers: ParsedPeer[];
+  /** What the import does not read: unknown keys (`[Peer] Key` in a peer), other sections, lines above the first section. */
+  unknown_entries: string[];
+  /** `[Section] Key` of each `wg` key written without a value. */
+  empty_keys: string[];
 }
 
 /**
@@ -550,6 +553,10 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
 }
 
 function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
+  // A repeated Endpoint line replaces the earlier one.
+  delete peer.endpoint_address;
+  delete peer.endpoint_hostname;
+  delete peer.endpoint_port;
   // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
   // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
   const zone = endpoint.indexOf("%");
@@ -575,60 +582,89 @@ function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
   setEndpointHost(peer, endpoint.slice(0, colon));
 }
 
-/** Read a wg-quick `.conf` file. */
+/**
+ * Read a wg-quick `.conf` file as `wg` and wg-quick do: a line ends at its first `#`, a section
+ * header is compared without whitespace or case, and a repeated key replaces the earlier value
+ * (list keys add to it). What they would refuse or skip is kept in `unknown_entries` and `empty_keys`.
+ */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
-    interface: { addresses: [], has_dns: false, has_scripts: false, unknown_keys: [] },
+    interface: { addresses: [], has_dns: false, has_scripts: false },
     peers: [],
+    unknown_entries: [],
+    empty_keys: [],
   };
-  let section: "Interface" | "Peer" | null = null;
+  // "Other": a section this import does not read. Its header is listed once, its keys are not.
+  let section: "Interface" | "Peer" | "Other" | null = null;
   let peer: ParsedPeer | null = null;
+  const note = (list: string[], entry: string) => {
+    if (!list.includes(entry)) list.push(entry);
+  };
 
   for (const raw of source.split("\n")) {
-    // wg(8) and wg-quick drop everything from the first `#` on a line.
+    // wg-quick keeps the text after a `#` only in the commands of PreUp, PostUp, PreDown and
+    // PostDown; this import records that the file has such a line and nothing of its command.
     const line = raw.split("#")[0].trim();
     if (!line) continue;
-    if (/^\[Interface\]/i.test(line)) {
-      section = "Interface";
-      peer = null;
-      continue;
-    }
-    if (/^\[Peer\]/i.test(line)) {
-      if (peer) result.peers.push(peer);
-      peer = { allowed_ips: [] };
-      section = "Peer";
-      continue;
-    }
     if (line.startsWith("[")) {
-      section = null;
+      const header = line.replace(/\s+/g, "").toLowerCase();
+      if (header === "[peer]") {
+        peer = { allowed_ips: [] };
+        result.peers.push(peer);
+        section = "Peer";
+      } else if (header === "[interface]") {
+        section = "Interface";
+      } else {
+        section = "Other";
+        note(result.unknown_entries, line);
+      }
       continue;
     }
+    if (section === "Other") continue;
     const eq = line.indexOf("=");
-    if (eq < 0) continue;
-    const key = line.slice(0, eq).trim().toLowerCase();
-    const value = line.slice(eq + 1).trim();
-    const values = () => texts(value.split(","));
+    const name = eq < 0 ? line : line.slice(0, eq).trim();
+    if (section === null) {
+      note(result.unknown_entries, name);
+      continue;
+    }
+    const key = name.toLowerCase();
+    const value = eq < 0 ? "" : line.slice(eq + 1).trim();
+    const values = (separator: string | RegExp) => texts(value.split(separator));
+    // `wg` refuses one of its own keys without a value; the save check reports it.
+    const filled = () => {
+      if (!value) note(result.empty_keys, `[${section}] ${name}`);
+      return value !== "";
+    };
 
     if (section === "Interface") {
-      if (key === "privatekey") result.interface.private_key = value;
-      else if (key === "address") result.interface.addresses.push(...values());
-      else if (key === "listenport") result.interface.listen_port = value;
-      else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "fwmark") result.interface.fwmark = value;
-      else if (key === "dns") result.interface.has_dns = true;
+      if (key === "privatekey") {
+        if (filled()) result.interface.private_key = value;
+      } else if (key === "address") result.interface.addresses.push(...values(/[,\s]+/));
+      else if (key === "listenport") {
+        if (filled()) result.interface.listen_port = value;
+      } else if (key === "mtu") result.interface.mtu = value;
+      else if (key === "fwmark") {
+        if (filled()) result.interface.fwmark = value;
+      } else if (key === "dns") result.interface.has_dns = true;
       else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
-      else result.interface.unknown_keys.push(line.slice(0, eq).trim());
-    } else if (section === "Peer" && peer) {
-      if (key === "publickey") peer.public_key = value;
-      else if (key === "presharedkey") peer.preshared_key = value;
-      else if (key === "allowedips") peer.allowed_ips.push(...values());
-      else if (key === "endpoint") {
-        peer.raw_endpoint = value;
-        parseEndpoint(peer, value);
-      } else if (key === "persistentkeepalive") peer.persistent_keepalive = value;
+      else note(result.unknown_entries, name);
+    } else if (peer) {
+      if (key === "publickey") {
+        if (filled()) peer.public_key = value;
+      } else if (key === "presharedkey") {
+        if (filled()) peer.preshared_key = value;
+      } else if (key === "allowedips") {
+        if (filled()) peer.allowed_ips.push(...values(","));
+      } else if (key === "endpoint") {
+        if (filled()) {
+          peer.raw_endpoint = value;
+          parseEndpoint(peer, value);
+        }
+      } else if (key === "persistentkeepalive") {
+        if (filled()) peer.persistent_keepalive = value;
+      } else note(result.unknown_entries, `[Peer] ${name}`);
     }
   }
-  if (peer) result.peers.push(peer);
   return result;
 }
 
@@ -696,6 +732,7 @@ export function importProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (parsed.empty_keys.length > 0) return problem("importValueMissing", { key: parsed.empty_keys[0] });
   const { iface, peers } = importForms(parsed, interfaceName, peerNames);
   return createProblem(iface, peers, caps, interfaces);
 }
@@ -789,7 +826,8 @@ export type WireGuardProblemKey =
   | "serverPortRequired"
   | "clientAddressRequired"
   | "clientAddressInvalid"
-  | "clientPrivateKeyRequired";
+  | "clientPrivateKeyRequired"
+  | "importValueMissing";
 
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
