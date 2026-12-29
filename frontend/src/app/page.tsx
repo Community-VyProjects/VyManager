@@ -185,8 +185,8 @@ export default function Home() {
     })
   );
 
-  // Load dashboard layout; whether it was read
-  const loadDashboard = useCallback(async (): Promise<boolean> => {
+  // Load dashboard layout
+  const loadDashboard = useCallback(async (): Promise<void> => {
     try {
       const response = await dashboardService.getLayout();
       if (response.exists && response.layout) {
@@ -208,10 +208,8 @@ export default function Home() {
       }
       setLayoutLoaded(true);
       setLayoutError(null);
-      return true;
     } catch (err) {
       setLayoutError({ failed: "load", text: answeredMessage(err, "") });
-      return false;
     }
   }, []);
 
@@ -771,7 +769,7 @@ export default function Home() {
 
         {/* Add Card Modal */}
         <AddCardModal
-          open={addCardModalOpen}
+          open={addCardModalOpen && editMode}
           onOpenChange={setAddCardModalOpen}
           onAddCard={handleAddCard}
         />

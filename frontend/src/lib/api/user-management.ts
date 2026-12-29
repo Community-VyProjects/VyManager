@@ -76,7 +76,8 @@ export interface InstanceUserListItem {
 
 export interface MyPermissionsResponse {
   has_active_session: boolean;
-  instance_id?: string;
+  /** The instance the answer is for; null without a router session. */
+  instance_id: string | null;
   permissions: Record<string, string>; // FeatureGroup -> PermissionLevel
 }
 

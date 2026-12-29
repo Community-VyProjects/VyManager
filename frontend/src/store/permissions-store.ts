@@ -51,13 +51,15 @@ export const usePermissionsStore = create<PermissionsStore>((set, get) => ({
       // The backend answers for the router its own session is on. When that is another one than
       // the session held here (another tab connected elsewhere), the answer is kept for the router
       // it is for, so it opens nothing under this one's name, and the session is read again.
-      const elsewhere = instanceKey !== "" && response.instance_id !== undefined && response.instance_id !== instanceKey;
+      // An answer without a session names no router: it is the answer for the one asked for.
+      const answeredFor = (instanceKey !== "" && response.has_active_session && response.instance_id) || instanceKey;
+      const elsewhere = answeredFor !== instanceKey;
       set({
         answer: {
-          answeredFor: elsewhere ? (response.instance_id as string) : instanceKey,
+          answeredFor,
           permissions: response.permissions,
           hasActiveSession: response.has_active_session,
-          instanceId: response.instance_id,
+          instanceId: response.instance_id ?? undefined,
           error: null,
         },
         asking: false,

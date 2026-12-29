@@ -28,7 +28,7 @@ export interface PermissionsShown {
 
 /**
  * What the hook exposes while `instanceKey` is the active instance. An answer counts only for the
- * instance it was asked for: until the read for a newly active instance answers, there are no
+ * instance it is for: until the read for a newly active instance answers, there are no
  * permissions, no session and no instance id, so the previous router's grants open nothing.
  */
 export function permissionsShown(state: PermissionsState, instanceKey: string): PermissionsShown {

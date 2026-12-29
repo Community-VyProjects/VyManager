@@ -29,7 +29,8 @@ const granted = (instance: string, permissions: Record<string, string>): MyPermi
   instance_id: instance,
   permissions,
 });
-const NO_SESSION: MyPermissionsResponse = { has_active_session: false, permissions: {} };
+// As the backend sends it: the instance is null, not left out.
+const NO_SESSION: MyPermissionsResponse = { has_active_session: false, instance_id: null, permissions: {} };
 const DOWN = { message: "x", status: 503, details: { detail: "Backend down" } };
 
 /** A permission read whose answers the test gives one by one, in the order it chooses. */
@@ -202,9 +203,10 @@ describe("the permissions store", () => {
     await usePermissionsStore.getState().read("router-b");
     await usePermissionsStore.getState().read("");
     assert.equal(answer().answeredFor, "");
+    // An answer without a session names no router: it is router A's own, and reads no session by itself.
     userManagementService.getMyPermissions = async () => NO_SESSION;
     await usePermissionsStore.getState().read("router-a");
-    assert.equal(answer().answeredFor, "router-a");
+    assert.deepEqual(answer(), { answeredFor: "router-a", permissions: {}, hasActiveSession: false, instanceId: undefined, error: null });
     assert.equal(sessions.length, 1);
     sessions[0](null);
   });
@@ -401,6 +403,7 @@ describe("the permission read in the sources", () => {
     // Editing ends with the permission, and nothing is called empty or read-only before the answer.
     assert.match(dashboard, /const \[editOn, setEditMode\] = useState\(false\);/);
     assert.match(dashboard, /const editMode = editOn && canEditDashboard;/);
+    assert.match(dashboard, /<AddCardModal\n\s*open=\{addCardModalOpen && editMode\}/);
     assert.doesNotMatch(dashboard, /\beditOn\b(?! && canEditDashboard|, setEditMode)/);
     assert.match(dashboard, /\{layoutLoaded && !permissionsLoading && \(canEditDashboard \? t\("page\.emptyEditable"\) : t\("page\.empty"\)\)\}/);
     assert.doesNotMatch(readFileSync("src/lib/api/dashboard.ts", "utf8"), /[Pp]ermissions/);

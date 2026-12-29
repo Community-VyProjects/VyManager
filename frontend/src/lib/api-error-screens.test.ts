@@ -312,7 +312,7 @@ describe("what a failure does on a screen", () => {
 
   it("keeps an unread dashboard layout from being edited, and a failed save unsaved", () => {
     const page = read("src/app/page.tsx");
-    assert.match(page, /setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*return false;\n\s*\}\n\s*\}, \[\]\);/);
+    assert.match(page, /setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*\}\n\s*\}, \[\]\);/);
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     // Unsaved is any list of cards other than the one last read or saved: a failed save or read leaves it so,
     // and so does a card changed while the save ran, since only what was sent counts as saved.
