@@ -1,7 +1,7 @@
 import type { BatchOperation, LBRanges, WANInterfaceHealth, WANRule } from "./load-balancing";
 import { wholeLeaf } from "../save-ops";
 import { rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
-import { firstFreeNumber, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { idPastHighest, parseWhole, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
 /** The WAN fields a range check names; the capabilities serve each as `wan_<field>`. */
 type WanRangeField = "failure_count" | "success_count" | "rule_id" | "weight" | "burst" | "rate";
@@ -55,11 +55,9 @@ export function wanInterfaceRangeProblem(
   ]);
 }
 
-/** The number of a new health test: one past the highest, else the first free one. */
+/** The number of a new health test; null when every one is taken. */
 export function nextWanTestId(testIds: string[], range: NumberRange): number | null {
-  const used = testIds.map((id) => Number(wholeText(id)));
-  const next = Math.max(0, ...used) + 1;
-  return firstFreeNumber(used, next, range) ?? firstFreeNumber(used, 1, range);
+  return parseWhole(idPastHighest(testIds, 1, range));
 }
 
 /** The two health counters of a WAN interface; `original` is null for a new one. */

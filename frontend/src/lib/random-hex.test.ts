@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { randomHex } from "./random-hex";
 
@@ -14,5 +17,18 @@ describe("random hex", () => {
     const first = randomHex(32);
     assert.match(first, /^[0-9a-f]{64}$/);
     assert.notEqual(first, randomHex(32));
+  });
+});
+
+describe("one random-hex helper", () => {
+  const SRC = fileURLToPath(new URL("..", import.meta.url));
+  const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(sep).join("/"))
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.ts$/.test(file));
+
+  it("no other source file reads the browser's generator itself", () => {
+    assert.equal(sources.length > 500, true);
+    const own = sources.filter((file) => readFileSync(join(SRC, file), "utf8").includes("getRandomValues"));
+    assert.deepEqual(own, ["lib/random-hex.ts"]);
   });
 });

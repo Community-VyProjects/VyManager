@@ -134,6 +134,16 @@ const SHAPES: Record<string, Shape> = {
     ],
     others: ["while (used.has(`${prefix}${n}`)) n += 1;", "while (queue.length) queue.pop();", "for (const key of before.keys()) {\n    if (!after.has(key)) ops.push(key);"],
   },
+  "numberPastHighest / idPastHighest": {
+    home: ["lib/validators/number-range.ts"],
+    // One past the highest of a spread list, on the spot or through a floor (`Math.max(0, ...used) + 1`).
+    pattern: /Math\.max\([^()]*\.\.\.[^()]*\)\s*\+\s*1\b/,
+    copies: ["const next = Math.max(...numbers) + 1;", "const next = Math.max(0, ...used) + 1;",
+      "return firstFreeNumber(used, Math.max(FIRST_RULE - 1, ...used) + 1, range);",
+      "const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;",
+    ],
+    others: ["const widest = Math.max(...widths);", "const columns = Math.max(1, count) + 1;", "const last = Math.max(...ids) + 10;"],
+  },
   isAsciiText: {
     home: ["lib/validators/config-value.ts"],
     pattern: /\[\^?\\x00-\\x7f\]|charCodeAt\(\w+\)\s*>\s*(?:127|0x7f)\b/i,

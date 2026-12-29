@@ -29,7 +29,7 @@ import type {
   SiteToSitePeer,
   IPSecRanges,
 } from "./ipsec";
-import { decimalInRange, firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { decimalInRange, idPastHighest, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
@@ -105,11 +105,9 @@ const ANY = "any";
 // Normalizers and emit helpers
 // ============================================================================
 
-/** The number of a new row: past the highest on screen or stored, else the first free one of the range. */
+/** The number of a new row, counting the rows on screen and the stored ones; blank when every one is taken. */
 export function nextFreeNumber(onScreen: string[], stored: string[], range: NumberRange): string {
-  const used = [...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n));
-  const next = Math.max(range.min - 1, ...used) + 1;
-  return String(firstFreeNumber(used, next, range) ?? firstFreeNumber(used, range.min, range) ?? "");
+  return idPastHighest([...onScreen, ...stored], range.min, range);
 }
 
 /**

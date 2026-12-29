@@ -23,6 +23,7 @@ import { ipsecService, AuthPPK, AuthPSK, IPSecCapabilities } from "@/lib/api/ips
 import { ppkProblem, pskProblem, type AuthKeyDraft } from "@/lib/api/ipsec-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
+import { randomHex } from "@/lib/random-hex";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 type AuthPSKModalProps = {
@@ -45,12 +46,8 @@ type AuthPSKModalProps = {
   }
 );
 
-/** 32 random bytes as hex. */
-function randomSecret(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
+/** Bytes of a generated secret. */
+const GENERATED_SECRET_BYTES = 32;
 
 /** A pre-shared key or a post-quantum key. Mounted with a fresh key on every open. */
 export function AuthPSKModal(props: AuthPSKModalProps) {
@@ -140,7 +137,7 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    update({ secret: randomSecret() });
+                    update({ secret: randomHex(GENERATED_SECRET_BYTES) });
                     setShowSecret(true);
                   }}
                 >

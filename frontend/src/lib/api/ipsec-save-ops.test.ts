@@ -590,6 +590,8 @@ describe("site-to-site peers", () => {
     // Past the end of the range: the first free number, and none when all are taken.
     assert.equal(nextFreeNumber(["1"], ["9"], { min: 1, max: 9 }), "2");
     assert.equal(nextFreeNumber(["1"], ["2"], { min: 1, max: 2 }), "");
+    // A blank row number is no number.
+    assert.equal(nextFreeNumber([""], [], { min: 1, max: 9 }), "1");
   });
 });
 

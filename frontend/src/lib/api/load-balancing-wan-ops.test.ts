@@ -259,7 +259,12 @@ describe("load-balancing numbers", () => {
   it("numbers a new health test past the highest stored one", () => {
     assert.equal(nextWanTestId([], RANGES.wan_test_id), 1);
     assert.equal(nextWanTestId(["1", "010"], RANGES.wan_test_id), 11);
-    assert.equal(nextWanTestId(["1", "4294967295"], RANGES.wan_test_id), 2);
+    // Past the end of the range: its first free number.
+    assert.equal(nextWanTestId(["1", "4294967295"], RANGES.wan_test_id), 0);
+    assert.equal(nextWanTestId(["0", "1", "4294967295"], RANGES.wan_test_id), 2);
+    // A blank or mistyped id is no number.
+    assert.equal(nextWanTestId(["", "x", "3"], RANGES.wan_test_id), 4);
+    assert.equal(nextWanTestId(["1", "2"], { min: 1, max: 2 }), null);
   });
 
   it("reads a padded WAN number equal to the stored one as no change and sends a new one plain", async () => {

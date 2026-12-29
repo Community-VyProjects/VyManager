@@ -10,9 +10,9 @@ test("reorderMoveCount counts only the rules whose number changes", () => {
   assert.equal(reorderMoveCount([]), 0);
 });
 
-test("nextRuleNumber starts at 100, held inside the served range", () => {
+test("nextRuleNumber starts at 100, or at the start of a range that does not hold 100", () => {
   assert.equal(nextRuleNumber([], { min: 1, max: 65535 }), "100");
-  assert.equal(nextRuleNumber([], { min: 1, max: 50 }), "50");
+  assert.equal(nextRuleNumber([], { min: 1, max: 50 }), "1");
   assert.equal(nextRuleNumber([], { min: 200, max: 300 }), "200");
 });
 
