@@ -193,12 +193,12 @@ def test_batch_binds_chain_rule_value_and_custom(firewall, family):
     (
         {"op": "set_rule_log"},
         {"rule_number": 10, "chain": "forward filter"},
-        "firewall ipv4 base chain forward filter does not exist",
+        "firewall ipv4 base chain forward filter is not supported on this device",
     ),
     (
         {"op": "set_rule_offload_target", "value": "FT"},
         {"rule_number": 10, "chain": "input"},
-        "firewall ipv4 chain input has no rule offload-target on this device",
+        "firewall ipv4 chain input rule offload-target is not supported on this device",
     ),
     ({"op": "set_rule_recent_count", "value": "0"}, {"rule_number": 10}, "recent count must be a number from 1 to 255"),
 ])
@@ -277,7 +277,7 @@ def test_reorder_rebuilds_moved_rules_from_the_device(firewall, family):
     ([(40, 50)], "forward", "chain forward has no rule 40"),
     ([(10, 20)], "forward", "chain forward already has a rule 20"),
     ([(10, 0)], "forward", "rule number must be a number from 1 to 999999"),
-    ([(10, 20)], "name", "firewall ipv4 base chain name does not exist"),
+    ([(10, 20)], "name", "firewall ipv4 base chain name is not supported on this device"),
 ])
 def test_reorder_refuses_what_the_chain_does_not_hold(firewall, moves, chain, detail):
     client = firewall.client(tree={"forward": {"filter": {"rule": RULES}}})

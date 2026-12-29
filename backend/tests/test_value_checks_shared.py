@@ -22,8 +22,10 @@ is compared as written. ``0-9`` and ``\d`` inside a larger class are not one spe
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
-a length limit other than 255 / 256 are not copies. An inline ``if value not in allowed: raise`` is seen only when
-it raises the gate text ``is not supported``; one with a text of its own (a fixed lab list) is not seen (#2315).
+a length limit other than 255 / 256 are not copies. A membership test beside a ``raise`` is seen only when a string
+of the same function holds a gate text (``is not supported``, ``on this device``) written in one piece, and not
+when its list is the ``versioned_nodes()`` call itself (#2319); a membership test that answers any other text
+(``must be one of``, ``does not exist``) is not seen (#2315).
 """
 
 import ast
@@ -421,6 +423,12 @@ COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "get_precedence",
         "a real hand-written decimal range check (the precedence id) in a mapper outside this change: #2312",
     ),
+    (
+        "vyos_builders/vrf/vrf_protocol.py",
+        "_require_vrf_support",
+        "its memberships are refusal lists: an op suffix found in a NOT_IN_VRF_TREE / DEFAULT_VRF_ONLY table is "
+        "refused below a VRF, and one found in a VRF_AFI_LISTS row selects the family gate, which calls supported",
+    ),
 ]
 
 
@@ -543,7 +551,7 @@ def test_no_module_keeps_a_private_copy_of_a_shared_check():
 
 
 # ---------------------------------------------------------------------------
-# 2b. No inline description check, no hand-written decimal check
+# 2b. No inline description check, no hand-written decimal check, no inline allowlist gate
 # ---------------------------------------------------------------------------
 
 DESCRIPTION_LIMITS, DESCRIPTION_LIMIT_NAME = (255, 256), "DESCRIPTION_MAX_LENGTH"
@@ -694,54 +702,52 @@ def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
     return found
 
 
-# What a per-version allowlist gate answers; ``supported`` is the one place that writes it.
-GATE_TEXT = "is not supported"
+# What a per-version allowlist gate answers; ``supported`` is the one place that writes it. The second
+# text catches a gate worded another way ("has no rule <x> on this device").
+GATE_TEXTS = ("is not supported", "on this device")
 # The versioned-node gate reads this table; its copies are #2319's, not a value gate.
 NODE_TABLE = "versioned_nodes"
 
 
-def _strings(node: ast.AST) -> str:
-    """Every string constant below the node, f-string pieces included, in source order."""
-    return "".join(
-        part.value for part in ast.walk(node) if isinstance(part, ast.Constant) and isinstance(part.value, str)
-    )
+def _strings(function: ast.FunctionDef) -> List[str]:
+    """Every string constant of the function, the pieces of an f-string each on their own; the
+    docstring is left out."""
+    docstring = ast.get_docstring(function, clean=False)
+    return [
+        part.value
+        for part in ast.walk(function)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str) and part.value != docstring
+    ]
 
 
-def _calls(node: ast.AST, name: str) -> bool:
-    """Whether the expression calls a function or method of that name."""
-    return any(
-        isinstance(call, ast.Call)
-        and (
-            (isinstance(call.func, ast.Attribute) and call.func.attr == name)
-            or (isinstance(call.func, ast.Name) and call.func.id == name)
-        )
-        for call in ast.walk(node)
+def _is_node_table(node: ast.expr) -> bool:
+    """Whether the expression is itself a call of ``versioned_nodes``."""
+    if not isinstance(node, ast.Call):
+        return False
+    called = node.func
+    return (isinstance(called, ast.Attribute) and called.attr == NODE_TABLE) or (
+        isinstance(called, ast.Name) and called.id == NODE_TABLE
     )
 
 
 def inline_allowlist_gates(source: str) -> List[Tuple[int, str]]:
-    """Line and name of each function that writes out the per-version allowlist gate: an ``if``
-    whose test holds a ``not in`` and whose body raises a text with ``is not supported``. The
-    shared ``supported`` writes that sentence once, so two mappers cannot answer the same gate in
-    two texts. A membership test against ``versioned_nodes()`` is the versioned-node gate and is
-    left alone, as is a refusal that tests no membership (a boolean capability)."""
+    """Line and name of each function that writes out the per-version allowlist gate: it tests a
+    membership (``in`` or ``not in``, anywhere in the function), it raises, and one of its strings
+    holds a gate text. The shared ``supported`` writes that sentence once, so two mappers cannot
+    answer the same gate in two texts. A membership test whose list is the ``versioned_nodes()``
+    call itself is the versioned-node gate and does not count; a refusal that tests no membership
+    (a boolean capability) is not a gate."""
     found = []
     for function in _functions(_parsed(source)):
-        for node in ast.walk(function):
-            if not isinstance(node, ast.If):
-                continue
-            lists = [
-                right
-                for compare in ast.walk(node.test)
-                if isinstance(compare, ast.Compare)
-                for operator, right in zip(compare.ops, compare.comparators)
-                if isinstance(operator, ast.NotIn)
-            ]
-            if not lists or any(_calls(right, NODE_TABLE) for right in lists):
-                continue
-            if any(isinstance(raised, ast.Raise) and GATE_TEXT in _strings(raised) for raised in node.body):
-                found.append((function.lineno, function.name))
-                break
+        if not any(isinstance(node, ast.Raise) for node in ast.walk(function)):
+            continue
+        if not any(text in string for string in _strings(function) for text in GATE_TEXTS):
+            continue
+        if any(
+            isinstance(operator, (ast.In, ast.NotIn)) and not _is_node_table(right)
+            for _left, operator, right in _compared(function)
+        ):
+            found.append((function.lineno, function.name))
     return found
 
 
@@ -774,6 +780,24 @@ class Mapper:
         if action not in allowed:
             raise ValueError(f"Bridge firewall default-action {action} is not supported on the {chain} chain")
         return self._get_chain_base(chain) + ["default-action", action]
+"""
+BETA_QOS_DELETE_LEAF = """
+class Mapper:
+    @staticmethod
+    def _delete_leaf(table, flags, leaf, what):
+        if leaf in table or leaf in _containers((*table, *flags)):
+            return leaf.split("/")
+        raise ValueError(f"qos {what} has no leaf {leaf} on this device")
+"""
+BETA_FAMILY_RULE_NODE = """
+class Mapper:
+    def rule_path(self, chain, rule_number, is_custom, node="", *value):
+        base = [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
+        if not node:
+            return base
+        if node not in self.rule_nodes(self.chain_key(chain, is_custom)):
+            raise ValueError(f"firewall {self.family} chain {chain} has no rule {node} on this device")
+        return [*base, *node.split(" "), *value]
 """
 BETA_DHCPV6_DESCRIPTION = """
 class Builder:
@@ -825,6 +849,43 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
     ("bgp family leaf gate on beta", inline_allowlist_gates, BETA_BGP_AF_LEAF, ["_require_af_leaf"]),
     ("vrf family gate beside another condition", inline_allowlist_gates, BETA_VRF_AFI, ["_require_vrf_support"]),
     ("bridge action gate against a local list", inline_allowlist_gates, BETA_BRIDGE_ACTION, ["get_chain_default_action"]),
+    ("qos leaf gate that returns early on beta", inline_allowlist_gates, BETA_QOS_DELETE_LEAF, ["_delete_leaf"]),
+    ("firewall rule node gate in another text on beta", inline_allowlist_gates, BETA_FAMILY_RULE_NODE, ["rule_path"]),
+    (
+        "a gate that raises in the else branch",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if v in self.values():\n        return v\n    else:\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
+    (
+        "a gate with the membership negated as a whole",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if not (v in self.values()):\n"
+        "        raise ValueError(f'{v} is not supported')\n",
+        ["check"],
+    ),
+    (
+        "a gate that keeps the sentence and the membership in variables",
+        inline_allowlist_gates,
+        "def check(self, v):\n    known = v in self.values()\n    message = f'{v} is not supported on this device'\n"
+        "    if not known:\n        if v:\n            raise ValueError(message)\n",
+        ["check"],
+    ),
+    (
+        "a value gate beside a versioned-node test",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if 'as' not in self.versioned_nodes() or v not in self.values():\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
+    (
+        "a value gate whose list is picked by a versioned-node test",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if v not in (self.NEW if 'nhrp' in self.versioned_nodes() else self.OLD):\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
     ("dhcpv6 description on beta", inline_description_checks, BETA_DHCPV6_DESCRIPTION, ["set_network_description"]),
     (
         "description against the named limit",
@@ -962,8 +1023,9 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["check"],
     ),
 ]
-# Not a written-out check: the shared function is called, the limit or the value is another one, or nothing is
-# compared with a bound.
+# Not a written-out check: the shared function is called, the limit or the value is another one, nothing is
+# compared with a bound, or (for the allowlist gate) the list is the versioned-node table, no membership is
+# tested, the text is no gate text or only the docstring holds it.
 NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] = [
     (
         "the shared gate",
@@ -988,6 +1050,17 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         inline_allowlist_gates,
         "def check(value, allowed):\n    if value not in allowed:\n"
         "        raise ValueError(f'{value} is not a NAT match group type')\n",
+    ),
+    (
+        "a gate text only in the docstring",
+        inline_allowlist_gates,
+        "def check(value, allowed):\n    '''What is not supported on this device raises.'''\n"
+        "    if value not in allowed:\n        raise ValueError('unknown value')\n",
+    ),
+    (
+        "a membership test in a function that raises nothing",
+        inline_allowlist_gates,
+        "def label(value, allowed):\n    return 'on this device' if value in allowed else 'elsewhere'\n",
     ),
     (
         "the shared description beside a length",

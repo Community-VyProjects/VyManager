@@ -167,8 +167,9 @@ def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
 
 
 def supported(label: str, value: str, allowed: Container[str]) -> str:
-    """A value from a list the mapper serves for this device's version (a redistribute source,
-    an address family, a leaf of a family). ``choice`` is for a list every device has."""
+    """The gate of a list the mapper serves for this device (a redistribute source, an address
+    family, a leaf of a family): the answer names the refused value, where ``choice`` writes out
+    the allowed ones."""
     if value not in allowed:
         raise ValueError(f"{label} {value} is not supported on this device")
     return value

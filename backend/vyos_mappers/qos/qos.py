@@ -24,6 +24,8 @@ the 1.5 ranges live on the subclass in ``qos_versions``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 import re
 
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 
@@ -448,16 +450,12 @@ class QoSMapper(BaseFeatureMapper):
 
     @staticmethod
     def _leaf(table, leaf: str, what: str) -> List[str]:
-        if leaf not in table:
-            raise ValueError(f"qos {what} has no leaf {leaf} on this device")
-        return leaf.split("/")
+        return supported(f"qos {what} leaf", leaf, table).split("/")
 
     @staticmethod
     def _delete_leaf(table, flags, leaf: str, what: str) -> List[str]:
         """A value leaf, or a plain container above value leaves and flags."""
-        if leaf in table or leaf in _containers((*table, *flags)):
-            return leaf.split("/")
-        raise ValueError(f"qos {what} has no leaf {leaf} on this device")
+        return supported(f"qos {what} leaf", leaf, (*table, *_containers((*table, *flags)))).split("/")
 
     # ========================================================================
     # Global

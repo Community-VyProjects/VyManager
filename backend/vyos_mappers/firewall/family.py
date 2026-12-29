@@ -11,6 +11,8 @@ chains and values only one version has are added in ``family_versions/``.
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..rule_tree import tree_set_paths
@@ -349,9 +351,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         """Key of a chain in the per-chain tables; ValueError for an unknown base chain."""
         if is_custom:
             return NAMED_CHAIN
-        if chain not in self.base_chains():
-            raise ValueError(f"firewall {self.family} base chain {chain} does not exist")
-        return chain
+        return supported(f"firewall {self.family} base chain", chain, self.base_chains())
 
     def _chain_base(self, chain: str, is_custom: bool) -> List[str]:
         if not is_custom:
@@ -365,8 +365,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         base = self._chain_base(chain, is_custom)
         if not node:
             return base
-        if node not in self.chain_nodes(self.chain_key(chain, is_custom)):
-            raise ValueError(f"firewall {self.family} chain {chain} has no {node} on this device")
+        supported(f"firewall {self.family} chain {chain}", node, self.chain_nodes(self.chain_key(chain, is_custom)))
         return [*base, node, *value]
 
     def rule_path(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> List[str]:
@@ -374,8 +373,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         base = [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
         if not node:
             return base
-        if node not in self.rule_nodes(self.chain_key(chain, is_custom)):
-            raise ValueError(f"firewall {self.family} chain {chain} has no rule {node} on this device")
+        supported(f"firewall {self.family} chain {chain} rule", node, self.rule_nodes(self.chain_key(chain, is_custom)))
         return [*base, *node.split(" "), *value]
 
     # ========================================================================
