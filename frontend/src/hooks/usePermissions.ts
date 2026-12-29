@@ -1,17 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
-import { userManagementService, FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
-import { answeredMessage } from "@/lib/api-error";
-import { NO_PERMISSIONS, permissionsAfterFailure, permissionsShown, type PermissionsState } from "./permissions-state";
+import { usePermissionsStore } from "@/store/permissions-store";
+import { FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
+import { permissionsShown } from "./permissions-state";
 
 /**
  * usePermissions Hook
  *
- * Fetches and manages the current user's permissions for their active instance.
- * Automatically refetches when the active instance changes.
+ * The current user's permissions on the active instance, from the one answer the permissions
+ * store holds. The hook asks for nothing itself: the app frame does, once for every component.
  *
  * @example
  * const { hasPermission, canRead, canWrite, isLoading } = usePermissions();
@@ -26,39 +25,13 @@ import { NO_PERMISSIONS, permissionsAfterFailure, permissionsShown, type Permiss
  */
 export function usePermissions() {
   const t = useTranslations("miscLib");
-  const { activeSession } = useSessionStore();
-  const instanceKey = activeSession?.instance_id ?? "";
-  const [state, setState] = useState<PermissionsState>(NO_PERMISSIONS);
-
-  // Read when the component mounts and again when the active instance changes.
-  useEffect(() => {
-    let stale = false;
-    userManagementService
-      .getMyPermissions()
-      .then((response) => {
-        if (stale) return;
-        setState({
-          answeredFor: instanceKey,
-          permissions: response.permissions,
-          hasActiveSession: response.has_active_session,
-          instanceId: response.instance_id,
-          error: null,
-        });
-      })
-      .catch((err: unknown) => {
-        if (stale) return;
-        // The last answer stays only when it was for this instance.
-        setState((previous) =>
-          permissionsAfterFailure(previous, instanceKey, answeredMessage(err, "") || { key: "fetchFailed" }),
-        );
-      });
-    return () => {
-      stale = true;
-    };
-  }, [instanceKey]);
+  const instanceKey = useSessionStore((state) => state.activeSession?.instance_id ?? "");
+  const answer = usePermissionsStore((state) => state.answer);
+  const retry = usePermissionsStore((state) => state.retry);
+  const isRetrying = usePermissionsStore((state) => state.retrying);
 
   // An answer for another instance than the active one counts for nothing.
-  const shown = permissionsShown(state, instanceKey);
+  const shown = permissionsShown(answer, instanceKey);
   const { isLoading, error } = shown;
 
   /**
@@ -118,5 +91,7 @@ export function usePermissions() {
     canRead,
     canWrite,
     getPermissionLevel,
+    retry,
+    isRetrying,
   };
 }

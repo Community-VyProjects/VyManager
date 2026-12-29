@@ -14,6 +14,8 @@ import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "luci
 import { authClient, useSession } from "@/lib/auth-client";
 import { askLogin } from "@/lib/session-ready";
 import { useSessionStore } from "@/store/session-store";
+import { usePermissions } from "@/hooks/usePermissions";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { sessionService } from "@/lib/api/session";
 import { shouldRedirectToSites } from "@/lib/appliance";
 import { dashboardService, DashboardCard, DashboardLayout } from "@/lib/api/dashboard";
@@ -158,7 +160,8 @@ export default function Home() {
   // answer landing after the first would replace cards the user has begun to edit.
   const [layoutReading, setLayoutReading] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [canEditDashboard, setCanEditDashboard] = useState(false);
+  const { canWrite } = usePermissions();
+  const canEditDashboard = canWrite(FeatureGroup.DASHBOARD);
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
 
   const sensors = useSensors(
@@ -253,13 +256,6 @@ export default function Home() {
 
       // Check for version updates
       versionService.checkVersion().then(setVersionInfo).catch(() => {});
-
-      // Check if user has permission to edit the dashboard layout
-      try {
-        setCanEditDashboard((await dashboardService.getPermissions())["DASHBOARD"] === "WRITE");
-      } catch {
-        // If permissions check fails, default to no edit access
-      }
 
       setIsChecking(false);
     };

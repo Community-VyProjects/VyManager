@@ -70,7 +70,7 @@ export function PaneLoadFailed({ message, onRetry, busy }: LoadFailedProps) {
 }
 
 /** A page with no router to show: no router session exists, so nothing was refused. Says so, with a way to ask again. */
-export function PageNoSession({ onRetry }: { onRetry: () => void }) {
+export function PageNoSession({ onRetry, busy }: Pick<LoadFailedProps, "onRetry" | "busy">) {
   const ts = useTranslations("sharedMisc");
   // An appliance has one router, so no session means it did not answer; elsewhere none was picked.
   const appliance = useSessionStore((state) => state.appliance);
@@ -80,7 +80,7 @@ export function PageNoSession({ onRetry }: { onRetry: () => void }) {
         <Unplug className="h-12 w-12 text-muted-foreground mx-auto" />
         <p className="text-lg font-medium">{ts("noInstance.title")}</p>
         <p className="text-sm text-muted-foreground">{appliance ? ts("noInstance.unreachable") : ts("noInstance.message")}</p>
-        <RetryButton onRetry={onRetry} />
+        <RetryButton onRetry={onRetry} busy={busy} />
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import { CommitNotices } from "../config/CommitNotices";
 import { PowerActionBanner } from "../system/PowerActionBanner";
 import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
+import { usePermissionsStore } from "@/store/permissions-store";
 import { isPublicRoute } from "@/lib/public-routes";
 import { shouldRedirectToSites } from "@/lib/appliance";
 import { useTranslations } from "next-intl";
@@ -41,7 +42,11 @@ function hasNoAppFrame(pathname: string) {
 function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutProps) {
   const router = useRouter();
   const t = useTranslations("sharedUi");
+  const pathname = usePathname();
   const { activeSession, loadSession, appliance } = useSessionStore();
+  const readPermissions = usePermissionsStore((state) => state.read);
+  const resetPermissions = usePermissionsStore((state) => state.reset);
+  const instanceKey = activeSession?.instance_id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
   const bannerEvents = useBannerEvents();
@@ -60,6 +65,16 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
 
     checkSession();
   }, [loadSession]);
+
+  // The one permission read for the sidebar, the banners and the page: once the session is known,
+  // when the active router changes, and again for each page opened, so a changed grant shows
+  // without a reload. The last answer for this router stays on screen while it is asked again.
+  useEffect(() => {
+    if (!isChecking) void readPermissions(instanceKey);
+  }, [isChecking, instanceKey, pathname, readPermissions]);
+
+  // The frame goes with the login (and on the site manager): the next one starts without an answer.
+  useEffect(() => resetPermissions, [resetPermissions]);
 
   // Redirect to sites if no active instance (VPS). Appliance stays put.
   useEffect(() => {

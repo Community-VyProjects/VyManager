@@ -280,14 +280,13 @@ def nobody_is_a_site_administrator(monkeypatch):
 
 
 @pytest.mark.parametrize("token", [False, True], ids=["browser", "token"])
-def test_both_permission_lists_answer_for_the_instance_the_checks_go_by(resolver, token):
+def test_the_permission_list_answers_for_the_instance_the_checks_go_by(resolver, token):
     request = _request(token=token)
     mine = asyncio.run(user_management.get_my_permissions(request))
-    listed = asyncio.run(fastapi_permissions.get_user_feature_permissions(request))
     asyncio.run(fastapi_permissions.require_any_read_permission(request))
     assert (mine.has_active_session, mine.instance_id) == (True, "inst-named")
-    assert mine.permissions == listed == {"FIREWALL": "READ", "NAT": "WRITE"}
-    assert resolver == [("user-1", "inst-named", "org-b")] * 3
+    assert mine.permissions == {"FIREWALL": "READ", "NAT": "WRITE"}
+    assert resolver == [("user-1", "inst-named", "org-b")] * 2
 
 
 def test_my_permissions_without_an_instance_says_so_and_opens_no_connection(monkeypatch, resolver):
@@ -443,7 +442,6 @@ def test_a_request_without_an_instance_is_told_what_its_kind_of_client_does(monk
         lambda: fastapi_permissions.require_every_permission(request, [FeatureGroup.NAT], PermissionLevel.READ),
         lambda: fastapi_permissions.require_any_read_permission(request),
         lambda: fastapi_permissions.require_any_write_permission(request),
-        lambda: fastapi_permissions.get_user_feature_permissions(request),
     ]
     for check in checks:
         with pytest.raises(HTTPException) as refused:

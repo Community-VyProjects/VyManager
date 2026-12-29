@@ -26,9 +26,6 @@ interface ReadGateProps {
   children: ReactNode | ((granted: Granted) => ReactNode);
 }
 
-// Every part of the layout reads the permissions on its own and failed alike, so asking again is a page reload.
-const reloadPage = () => window.location.reload();
-
 /**
  * A page behind a read permission. Its screen mounts only while the user may read the feature on
  * the active router: until the permission read answers there is a spinner, a failed read shows its
@@ -36,7 +33,7 @@ const reloadPage = () => window.location.reload();
  * and only an answered read for a router without the permission is a refusal.
  */
 export function ReadGate({ feature, page, children }: ReadGateProps) {
-  const { canRead, canWrite, isLoading, error, hasActiveSession } = usePermissions();
+  const { canRead, canWrite, isLoading, error, hasActiveSession, retry, isRetrying } = usePermissions();
   const features = typeof feature === "string" ? [feature] : feature;
   const access = readAccess(isLoading, features.some(canRead), error, hasActiveSession);
   // The screen's own AppLayout nests into this one, so the layout stays mounted when the screen takes over.
@@ -47,9 +44,9 @@ export function ReadGate({ feature, page, children }: ReadGateProps) {
       ) : access === "loading" ? (
         <PageLoading />
       ) : access === "failed" ? (
-        <PageLoadFailed message={error} onRetry={reloadPage} />
+        <PageLoadFailed message={error} onRetry={retry} busy={isRetrying} />
       ) : access === "noSession" ? (
-        <PageNoSession onRetry={reloadPage} />
+        <PageNoSession onRetry={retry} busy={isRetrying} />
       ) : (
         <PageDenied page={page} />
       )}

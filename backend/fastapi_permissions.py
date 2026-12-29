@@ -297,38 +297,6 @@ async def require_super_admin(request: Request, conn: Optional[Any] = None) -> N
             )
 
 
-async def get_user_feature_permissions(request: Request) -> dict:
-    """
-    Get all feature permissions for the authenticated user on their active instance.
-    Useful for frontend to conditionally show/hide features.
-
-    Returns:
-        Dictionary mapping feature groups to permission levels
-
-    Raises:
-        HTTPException(401): If user is not authenticated
-        HTTPException(404): If user has no active instance
-    """
-    user = getattr(request.state, "user", None)
-    if not user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-
-    # Active instance resolved by SessionMiddleware (cookie session or token header).
-    instance = active_instance(request)
-    if not instance:
-        raise no_instance(request)
-
-    # Get all permissions (one unit of work, org-scoped)
-    async with request_scoped_conn(request) as conn:
-        permissions = await instance_permissions(request, conn, instance)
-
-    # Convert to JSON-serializable format
-    return {
-        feature.value: level.value
-        for feature, level in permissions.items()
-    }
-
-
 async def caller_is_administrator(request: Request) -> bool:
     """Whether the request's user is an administrator (``is_admin``); False for a request with no user."""
     user = getattr(request.state, "user", None)
