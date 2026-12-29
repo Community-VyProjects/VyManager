@@ -155,10 +155,10 @@ describe("going to the login page", () => {
     const dashboard = code(join(src, "app/page.tsx"));
     assert.match(
       dashboard,
-      /if \(!session\?\.user && \(await askLogin\(\(signal\) => authClient\.getSession\(\{ fetchOptions: \{ signal \} \}\)\)\) === "out"\) \{\s*return;\s*\}\s*await loadSession\(\);/,
+      /if \(!userId && \(await askLogin\(\(signal\) => authClient\.getSession\(\{ fetchOptions: \{ signal \} \}\)\)\) === "out"\) \{\s*return;\s*\}\s*await loadSession\(\);/,
     );
-    // Its permission read goes through the API client, which raises the login signal.
-    assert.match(dashboard, /setCanEditDashboard\(\(await dashboardService\.getPermissions\(\)\)\["DASHBOARD"\] === "WRITE"\);/);
-    assert.match(code(join(src, "lib/api/dashboard.ts")), /apiClient\.get<Record<string, string>>\("\/vyos\/permissions"\)/);
+    // The permission read is the store's, through the API client, which raises the login signal.
+    assert.match(code(join(src, "store/permissions-store.ts")), /userManagementService\s*\.getMyPermissions\(\)/);
+    assert.match(code(join(src, "lib/api/user-management.ts")), /apiClient\.get<MyPermissionsResponse>\("\/user-management\/my-permissions"\)/);
   });
 });

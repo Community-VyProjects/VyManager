@@ -52,4 +52,4 @@ Administrative endpoints (user management, sites and instances, token administra
 
 ## The permissions endpoint
 
-`GET /user-management/my-permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. `GET /vyos/permissions` returns the same levels; the dashboard reads it to choose its cards. Hiding is cosmetic; the backend check on each endpoint is the enforcement.
+`GET /user-management/my-permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. Hiding is cosmetic; the backend check on each endpoint is the enforcement.

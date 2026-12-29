@@ -40,7 +40,7 @@ describe("the directory an endpoint belongs to", () => {
   });
 
   it("is nothing outside a feature's routes", () => {
-    assert.equal(directoryOf("/vyos/permissions"), null);
+    assert.equal(directoryOf("/vyos/config"), null);
     assert.equal(directoryOf("/session/current"), null);
     assert.equal(directoryOf("/vyosx/ntp/config"), null);
     assert.equal(directoryOf(""), null);
@@ -76,7 +76,7 @@ describe("the config a save was built from", () => {
     assert.equal(revisions.baseFor("/vyos/ntpd/batch"), undefined);
     assert.equal(revisions.baseFor("/vyos/nt/batch"), undefined);
     assert.equal(revisions.baseFor("/session/connect"), undefined);
-    assert.equal(revisions.baseFor("/vyos/permissions"), undefined);
+    assert.equal(revisions.baseFor("/vyos/config"), undefined);
   });
 
   it("is its parent directory's when its own loaded nothing, as on the IPsec screen", () => {

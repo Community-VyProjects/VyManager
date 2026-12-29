@@ -12,7 +12,8 @@ import { RouterSetupWizard } from "./RouterSetupWizard";
 /**
  * The dashboard's way into the first-run setup: opened by itself once, and from its button for as
  * long as the router is offered it. Renders nothing otherwise, also for a user who may not write
- * all it sets. The page gives it a `key` per instance.
+ * all it sets. The dashboard around it is mounted anew for each user and router, so what it
+ * holds is that pair's.
  */
 export function RouterSetupPrompt({ instanceId }: { instanceId: string }) {
   const t = useTranslations("routerSetup");

@@ -37,13 +37,6 @@ class DashboardService {
   }
 
   /**
-   * The user's permission level per feature group on the current instance
-   */
-  async getPermissions(): Promise<Record<string, string>> {
-    return apiClient.get<Record<string, string>>("/vyos/permissions");
-  }
-
-  /**
    * Save the user's dashboard layout
    */
   async saveLayout(layout: DashboardLayout): Promise<VyOSResponse> {

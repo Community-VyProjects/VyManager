@@ -15,6 +15,7 @@ const DIRS = [
 ];
 const CLIENTS = ["oauth", "organizations", "tokens", "user-management"].map((name) => `src/lib/api/${name}.ts`);
 const HOOK = "src/hooks/usePermissions.ts";
+const PERMISSIONS_STORE = "src/store/permissions-store.ts";
 const ADMIN_PAGE = "src/app/administration/page.tsx";
 const SITES_PAGE = "src/app/sites/page.tsx";
 
@@ -24,7 +25,7 @@ const inDirs = DIRS.flatMap((dir) =>
     .map((name) => `${dir}/${name}`),
 );
 const screens = inDirs.filter((path) => path.endsWith(".tsx"));
-const sources = [...inDirs, ...CLIENTS, HOOK, ADMIN_PAGE];
+const sources = [...inDirs, ...CLIENTS, HOOK, PERMISSIONS_STORE, ADMIN_PAGE];
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -167,7 +168,7 @@ describe("the administration panels' catches", () => {
     ]) {
       assert.ok(sources.includes(`src/components/${name}`), name);
     }
-    for (const path of [...CLIENTS, HOOK, ADMIN_PAGE]) assert.ok(sources.includes(path), path);
+    for (const path of [...CLIENTS, HOOK, PERMISSIONS_STORE, ADMIN_PAGE]) assert.ok(sources.includes(path), path);
     for (const modal of MODALS) assert.ok(screens.includes(modal.file) && screens.includes(modal.parent), modal.file);
   });
 
@@ -709,12 +710,13 @@ describe("the administration panels' reloads", () => {
 
   it("answer usePermissions with the backend's text or the keyed fallback", () => {
     const hook = read(HOOK);
+    const store = read(PERMISSIONS_STORE);
     // A failure for another instance than the last answer leaves no permissions.
-    assert.match(hook, /permissionsAfterFailure\(previous, instanceKey, answeredMessage\(err, ""\) \|\| \{ key: "fetchFailed" \}\),/);
-    assert.doesNotMatch(hook, /\.\.\.previous/);
+    assert.match(store, /permissionsAfterFailure\(state\.answer, instanceKey, answeredMessage\(err, ""\) \|\| \{ key: "fetchFailed" \}\),/);
+    assert.doesNotMatch(store, /\.\.\.state/);
     // While a read for a newly active instance runs, the previous router's answer counts for nothing.
-    assert.match(hook, /const shown = permissionsShown\(state, instanceKey\);\n\s*const \{ isLoading, error \} = shown;/);
-    assert.doesNotMatch(hook, /\bstate\.(?:permissions|hasActiveSession|instanceId|error|answeredFor)\b/);
+    assert.match(hook, /const shown = permissionsShown\(answer, instanceKey\);\n\s*const \{ isLoading, error \} = shown;/);
+    assert.doesNotMatch(hook, /\banswer\.(?:permissions|hasActiveSession|instanceId|error|answeredFor)\b/);
     assert.match(hook, /permissions: shown\.permissions,\n\s*hasActiveSession: shown\.hasActiveSession,\n\s*instanceId: shown\.instanceId,\n\s*isLoading,/);
   });
 });

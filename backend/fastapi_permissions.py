@@ -142,8 +142,8 @@ async def require_permission(
 async def instance_permissions(request: Request, conn: Any, instance: Any) -> Dict[FeatureGroup, PermissionLevel]:
     """The signed-in user's level on each feature of the request's instance (``active_instance``).
 
-    What the checks here decide by, and what the routes that list a user's own
-    permissions answer with, so the two cannot differ.
+    What the checks here decide by, and what the route that lists a user's own
+    permissions answers with, so the two cannot differ.
     """
     return await get_user_permissions(
         conn, request.state.user["id"], instance["id"], org_id=org_id_from_state(request),
@@ -295,38 +295,6 @@ async def require_super_admin(request: Request, conn: Optional[Any] = None) -> N
                 status_code=403,
                 detail="Insufficient permissions. Site ADMIN role required."
             )
-
-
-async def get_user_feature_permissions(request: Request) -> dict:
-    """
-    Get all feature permissions for the authenticated user on their active instance.
-    Useful for frontend to conditionally show/hide features.
-
-    Returns:
-        Dictionary mapping feature groups to permission levels
-
-    Raises:
-        HTTPException(401): If user is not authenticated
-        HTTPException(404): If user has no active instance
-    """
-    user = getattr(request.state, "user", None)
-    if not user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-
-    # Active instance resolved by SessionMiddleware (cookie session or token header).
-    instance = active_instance(request)
-    if not instance:
-        raise no_instance(request)
-
-    # Get all permissions (one unit of work, org-scoped)
-    async with request_scoped_conn(request) as conn:
-        permissions = await instance_permissions(request, conn, instance)
-
-    # Convert to JSON-serializable format
-    return {
-        feature.value: level.value
-        for feature, level in permissions.items()
-    }
 
 
 async def caller_is_administrator(request: Request) -> bool:

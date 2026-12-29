@@ -74,7 +74,7 @@ describe("the reads of the router", { timeout: 20_000 }, () => {
     ask("/vyos/a/config", "/vyos/b/config", "/vyos/c/config", "/vyos/d/config");
     void client.post("/vyos/ntp/batch", {});
     const others = [
-      "/user-management/my-permissions", "/session/current", "/vyos/permissions", "/vyos/version/check",
+      "/user-management/my-permissions", "/session/current", "/vyos/version/check",
       "/vyos/sites/one/updates?refresh=false", "/vyos/config/pending", "/vyos/config/pending/history?limit=5",
       "/vyos/config/commit-confirm/status", "/vyos/bug-report/status", "/vyos/console/status",
       "/vyos/monitoring/status", "/vyos/monitoring/commands", "/vyos/monitoring/instances/one/ssh-key/status",
