@@ -765,6 +765,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
           <div className="flex-1 space-y-4 overflow-auto p-6">
             <FormErrorLine message={notice} />
+            {/* A save refused after a new link dropped its order has no banner left to say so. */}
+            {!reordered && <FormErrorLine message={reorderError} />}
             {loaded ? (
               <>
                 <FormErrorLine message={loadError ?? null} />

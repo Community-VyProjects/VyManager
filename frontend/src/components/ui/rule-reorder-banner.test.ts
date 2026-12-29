@@ -218,6 +218,8 @@ describe("the rule reorder banner", () => {
       read("app/firewall/policies/page.tsx"),
       /if \(seenLink !== linkKey\) \{\n[^}]*setPicked\(\{\}\);\n[^}]*setReordered\(null\);\n\s*setReorderError\(null\);\n\s*\}/,
     );
+    // A save still running then has no banner for its refusal: the page shows it instead.
+    assert.match(read("app/firewall/policies/page.tsx"), /\{!reordered && <FormErrorLine message=\{reorderError\} \/>\}/);
   });
 
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
