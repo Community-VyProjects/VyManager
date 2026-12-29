@@ -27,7 +27,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
 import type {
@@ -52,6 +52,7 @@ import {
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
+import { ContainerWarning } from "./ContainerWarning";
 import { SECTION_LABEL_KEYS } from "./container-form";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
@@ -640,6 +641,9 @@ export function ContainerModal({
                     </>
                   )}
                 </RowList>
+                {attachment && draft.ports.length > 0 && (
+                  <ContainerWarning>{t("modal.publishedPortsNote")}</ContainerWarning>
+                )}
 
                 <MultiValueInput
                   label={t("modal.nameServers")}
@@ -806,10 +810,7 @@ export function ContainerModal({
                       <Label htmlFor="c-priv" className="cursor-pointer">{t("modal.privileged")}</Label>
                     </div>
                     {draft.privileged && (
-                      <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/20 p-2">
-                        <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                        <p className="text-xs text-amber-700 dark:text-amber-400">{t("modal.privilegedWarning")}</p>
-                      </div>
+                      <ContainerWarning>{t("modal.privilegedWarning")}</ContainerWarning>
                     )}
                   </div>
                 </div>

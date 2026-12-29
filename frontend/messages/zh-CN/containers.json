@@ -97,6 +97,7 @@
     "containerPort": "容器端口（目标）",
     "listenAddresses": "监听地址",
     "addPort": "添加端口",
+    "publishedPortsNote": "在容器网络上，仅当路由器配置了 NAT 或有状态防火墙时，发布的端口才会响应。否则请添加指向容器地址的目的 NAT 规则。",
     "nameServers": "域名服务器",
     "dnsServerIp": "DNS 服务器 IP",
     "volumeMounts": "卷挂载",

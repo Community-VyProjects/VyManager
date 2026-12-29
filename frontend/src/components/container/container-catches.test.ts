@@ -55,3 +55,25 @@ describe("the container dialogs while a save runs", () => {
     assert.match(files, /onClick=\{backToList\}\n\s*disabled=\{saving \|\| loading\}/);
   });
 });
+
+describe("the container dialogs' warnings", () => {
+  it("are the shared warning block, not a hand-copied one", () => {
+    const copies = lines(/bg-amber-500\/10 border/g);
+    assert.deepEqual(copies, [`${DIR}/ContainerWarning.tsx:6`]);
+  });
+
+  // Lab, 1.4 and 1.5: a port published on a container network answers only while connection
+  // tracking is on (a NAT node or a stateful firewall); with host networking no port is published.
+  it("say when a published port on a container network may not answer", () => {
+    const modal = readFileSync(`${DIR}/ContainerModal.tsx`, "utf8");
+    assert.match(
+      modal,
+      /\{attachment && draft\.ports\.length > 0 && \(\s*<ContainerWarning>\{t\("modal\.publishedPortsNote"\)\}<\/ContainerWarning>/,
+    );
+    const wizard = readFileSync(`${DIR}/GenericAppWizard.tsx`, "utf8");
+    assert.match(
+      wizard,
+      /\{networkMode !== "host" && \(ic\.ports \?\? \[\]\)\.length > 0 && \(\s*<ContainerWarning>\{tm\("modal\.publishedPortsNote"\)\}<\/ContainerWarning>/,
+    );
+  });
+});

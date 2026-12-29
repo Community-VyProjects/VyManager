@@ -34,6 +34,7 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
+import { ContainerWarning } from "./ContainerWarning";
 import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
@@ -635,6 +636,10 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   setNetMac={setNetMac}
                 />
               </div>
+            )}
+
+            {networkMode !== "host" && (ic.ports ?? []).length > 0 && (
+              <ContainerWarning>{tm("modal.publishedPortsNote")}</ContainerWarning>
             )}
           </div>
         )}
