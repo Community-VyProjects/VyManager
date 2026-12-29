@@ -10,11 +10,13 @@ import React, {
 } from "react";
 import { useLocale, useMessages } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
-import { buildNavigationIndex } from "@/lib/search/navigation-index";
+import { buildNavigationIndex, openPages } from "@/lib/search/navigation-index";
 import { buildDynamicSearchIndex } from "@/lib/search/indexers";
 import { searchIndex, getIndexFacets } from "@/lib/search/engine";
 import { dedupeSearchResults } from "@/lib/search/dedupe";
 import { Loads } from "@/lib/overlapping-reads";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { usePermissions } from "@/hooks/usePermissions";
 import { createSearchI18n, type SearchI18n } from "@/lib/search/i18n";
 import type { SearchResult, SearchFilters, ScoredSearchResult } from "@/lib/search/types";
 
@@ -73,6 +75,10 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   // changes, not on every object-reference change from the session store.
   const instanceId = activeSession?.instance_id ?? null;
 
+  const { canRead, isLoading: permissionsLoading } = usePermissions();
+  // As text: every page opened reads the permissions again, and the same grants must not re-index.
+  const readable = Object.values(FeatureGroup).filter(canRead).join();
+
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
 
   const indexedData = useMemo(() => applyFavorites(entries, favoriteSet), [entries, favoriteSet]);
@@ -83,8 +89,11 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     // The build under way, if any, was for another router or language: it shows nothing more.
     const overtaken = builds.begin();
     setFavorites(loadFavorites());
+    const grants = new Set(readable.split(","));
+    const mayRead = (feature: FeatureGroup) => !instanceId || grants.has(feature);
     // The pages can be searched while the router answers.
-    setEntries(dedupeSearchResults(navigationSearchIndex));
+    const pages = openPages(navigationSearchIndex, mayRead);
+    setEntries(dedupeSearchResults(pages));
 
     if (!instanceId) {
       setIsIndexing(false);
@@ -93,10 +102,11 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     }
 
     setIsIndexing(true);
+    if (permissionsLoading) return;
     try {
-      const dynamic = await buildDynamicSearchIndex(i18n);
+      const dynamic = await buildDynamicSearchIndex(i18n, mayRead);
       if (overtaken()) return;
-      setEntries(dedupeSearchResults([...navigationSearchIndex, ...dynamic]));
+      setEntries(dedupeSearchResults([...pages, ...dynamic]));
     } catch (error) {
       console.error("Failed to build search index:", error);
     } finally {
@@ -105,7 +115,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         setIndexReady(true);
       }
     }
-  }, [instanceId, i18n, navigationSearchIndex, builds]); // Stable: instance id string + per-locale index
+  }, [instanceId, readable, permissionsLoading, i18n, navigationSearchIndex, builds]); // Stable: strings, a flag + per-locale index
 
   useEffect(() => {
     setIndexReady(false);

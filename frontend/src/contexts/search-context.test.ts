@@ -20,6 +20,12 @@ for (const [name, value] of Object.entries({
 const realFetch = globalThis.fetch;
 /** The router the session is on: the backend answers every read from it, whoever asked. */
 let router: string | null = null;
+let everything: () => Record<string, string>;
+/** What the user may do on the router the session is on. */
+let granted: () => Response | Promise<Response>;
+const grant = (permissions: Record<string, string>) => {
+  granted = () => Response.json({ has_active_session: true, instance_id: router, permissions });
+};
 /** The reads under way, each answered by the test. */
 let reads: { url: string; answer: () => void }[] = [];
 
@@ -37,6 +43,8 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
   let mount: () => Promise<void>;
   let close: () => Promise<void>;
   let connect: (to: string | null) => Promise<void>;
+  /** The app frame reads the permissions for a new session, and again for each page opened. */
+  let openPage: () => Promise<void>;
   let search: ReturnType<typeof UseSearch>;
   let opened: string[] = [];
 
@@ -48,7 +56,10 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     const { UnifiedViewProvider } = await import("./UnifiedViewContext");
     const { SearchOverlay } = await import("@/components/search/SearchOverlay");
     const { useSessionStore } = await import("@/store/session-store");
+    const { usePermissionsStore } = await import("@/store/permissions-store");
     const { apiClient } = await import("@/lib/api/client");
+    const { FeatureGroup } = await import("@/lib/api/user-management");
+    everything = () => Object.fromEntries(Object.values(FeatureGroup).map((feature) => [feature, "WRITE"]));
     const h = react.createElement;
     function Probe() {
       const now = useSearch();
@@ -64,6 +75,12 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
         router = to;
         await apiClient.post(to ? "/session/connect" : "/session/disconnect");
         useSessionStore.setState({ activeSession: to ? ({ instance_id: to } as never) : null });
+        void usePermissionsStore.getState().read(to ?? "");
+      });
+    openPage = () =>
+      react.act(async () => {
+        void usePermissionsStore.getState().read(router ?? "");
+        await new Promise(setImmediate);
       });
     mount = async () => {
       const mounted = (root = createRoot(document.body.appendChild(document.createElement("div"))));
@@ -86,10 +103,12 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     (t as TestContext).mock.method(console, "warn", () => {});
     reads = [];
     opened = [];
+    grant(everything());
     localStorage.clear();
     globalThis.fetch = ((url: string) =>
       new Promise((resolve) => {
         if (String(url).startsWith("/api/session/")) return resolve(Response.json({}));
+        if (String(url).endsWith("/my-permissions")) return resolve(granted());
         const from = router;
         reads.push({ url: String(url), answer: () => resolve(Response.json(answerOf(String(url), from))) });
       })) as typeof fetch;
@@ -236,5 +255,100 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     const { href } = search.runSearch("firewall")[rows().findIndex((row) => row.textContent === mine)];
     await press("Enter");
     assert.deepEqual(opened, [href]);
+  });
+
+  /** Every endpoint the index asks until it is ready. */
+  const askedPaths = async () => {
+    const asked: string[] = [];
+    while (reads.length) {
+      asked.push(...reads.map((read) => new URL(read.url, "http://localhost").pathname.replace("/api/vyos/", "")));
+      await answer();
+    }
+    return asked.sort();
+  };
+
+  it("asks only for what the user may read", async () => {
+    grant({ DHCP: "READ", OSPF: "WRITE", NAT: "NONE", ETHERNET: "NONE" });
+    await connect("A");
+    // OSPF is read for its own entries and for its fields.
+    assert.deepEqual(await askedPaths(), ["dhcp-server/config", "ospf/config", "ospf/config"]);
+    assert.deepEqual(networks(), ["lan-of-A"]);
+    assert.equal(search.indexReady, true);
+  });
+
+  it("asks for nothing and offers no page that is refused, without a grant", async () => {
+    grant({});
+    await connect("A");
+    assert.deepEqual(await askedPaths(), []);
+    assert.equal(search.indexReady, true);
+    assert.deepEqual(search.runSearch("firewall"), []);
+    assert.ok(search.runSearch("dashboard").length > 0);
+  });
+
+  it("offers the pages of the grants while the router is read", async () => {
+    grant({ NAT: "READ" });
+    await connect("A");
+    assert.equal(search.indexReady, false);
+    const pages = () => search.runSearch("page").map((page) => page.href!.split("?")[0]);
+    assert.deepEqual([...new Set(pages())].sort(), ["/", "/network/nat"]);
+    await finish();
+    assert.deepEqual([...new Set(pages())].sort(), ["/", "/network/nat"]);
+  });
+
+  it("goes by the next router's grants after a switch", async () => {
+    grant({ DHCP: "READ" });
+    await connect("A");
+    await finish();
+    grant({ NAT: "READ" });
+    await connect("B");
+    assert.deepEqual(await askedPaths(), ["nat/config"]);
+    assert.deepEqual(networks(), []);
+  });
+
+  it("asks nothing of the next router by the grants of the one it left", async () => {
+    let late!: (answer: Response) => void;
+    granted = () => new Promise((resolve) => (late = resolve));
+    await connect("A");
+    grant({ NAT: "READ" });
+    await connect("B");
+    await react.act(async () => {
+      late(Response.json({ has_active_session: true, instance_id: "A", permissions: everything() }));
+      await new Promise(setImmediate);
+    });
+    assert.deepEqual(await askedPaths(), ["nat/config"]);
+  });
+
+  it("asks for nothing more when another page finds the same grants, and again when they changed", async () => {
+    grant({ DHCP: "READ" });
+    await connect("A");
+    await finish();
+    grant({ DHCP: "WRITE", NAT: "NONE" });
+    await openPage();
+    assert.deepEqual(await askedPaths(), []);
+    assert.equal(search.indexReady, true);
+    assert.deepEqual(networks(), ["lan-of-A"]);
+    grant({ NAT: "READ" });
+    await openPage();
+    assert.deepEqual(await askedPaths(), ["nat/config"]);
+    assert.deepEqual(networks(), []);
+    assert.equal(search.indexReady, true);
+  });
+
+  it("offers what the menu does when the grants cannot be read, and the rest once they are", async () => {
+    granted = () => Response.json({ detail: "down" }, { status: 500 });
+    await connect("A");
+    assert.deepEqual(await askedPaths(), []);
+    assert.equal(search.indexReady, true);
+    assert.deepEqual(search.runSearch("firewall"), []);
+    assert.ok(search.runSearch("dashboard").length > 0);
+    grant(everything());
+    await openPage();
+    assert.ok((await askedPaths()).length > 50);
+    // A later failure takes nothing away.
+    granted = () => Response.json({ detail: "down" }, { status: 500 });
+    await openPage();
+    assert.deepEqual(await askedPaths(), []);
+    assert.ok(search.runSearch("firewall").length > 0);
+    assert.deepEqual(networks(), ["lan-of-A"]);
   });
 });

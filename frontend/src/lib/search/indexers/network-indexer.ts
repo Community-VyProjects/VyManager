@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
 import { showService, type InterfaceName } from "@/lib/api/show";
@@ -337,9 +338,9 @@ function indexVrf(config: Awaited<ReturnType<typeof vrfService.getConfig>>, i18n
 
 export const networkIndexer: SearchIndexer = {
   id: "network",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
-      safeIndex("interfaces", async () => {
+      safeIndex("interfaces", canRead(FeatureGroup.ETHERNET), async () => {
         const [ethConfig, allIfaces] = await Promise.all([
           apiClient.whenFree(() => ethernetService.getConfig()),
           apiClient.whenFree(() => showService.getAllInterfaces()),
@@ -347,17 +348,17 @@ export const networkIndexer: SearchIndexer = {
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));
       }),
 
-      safeIndex("dhcp", async () => {
+      safeIndex("dhcp", canRead(FeatureGroup.DHCP), async () => {
         const config = await apiClient.whenFree(() => dhcpServerService.getConfig());
         return buildLocalized(i18n, (l) => indexDhcp(config, l));
       }),
 
-      safeIndex("nat", async () => {
+      safeIndex("nat", canRead(FeatureGroup.NAT), async () => {
         const config = await apiClient.whenFree(() => natService.getConfig());
         return buildLocalized(i18n, (l) => indexNat(config, l));
       }),
 
-      safeIndex("vrf", async () => {
+      safeIndex("vrf", canRead(FeatureGroup.VRF), async () => {
         const config = await apiClient.whenFree(() => vrfService.getConfig());
         return buildLocalized(i18n, (l) => indexVrf(config, l));
       }),

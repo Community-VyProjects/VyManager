@@ -1,4 +1,4 @@
-import type { SearchIndexer, SearchResult } from "../types";
+import type { CanRead, SearchIndexer, SearchResult } from "../types";
 import { dedupeSearchResults } from "../dedupe";
 import { englishSearchI18n, type SearchI18n } from "../i18n";
 import { firewallIndexer } from "./firewall-indexer";
@@ -21,8 +21,9 @@ export const dynamicIndexers: SearchIndexer[] = [
 ];
 
 export async function buildDynamicSearchIndex(
-  i18n: SearchI18n = englishSearchI18n
+  i18n: SearchI18n = englishSearchI18n,
+  canRead: CanRead = () => true
 ): Promise<SearchResult[]> {
-  const chunks = await Promise.all(dynamicIndexers.map((indexer) => indexer.index(i18n)));
+  const chunks = await Promise.all(dynamicIndexers.map((indexer) => indexer.index(i18n, canRead)));
   return dedupeSearchResults(chunks.flat());
 }

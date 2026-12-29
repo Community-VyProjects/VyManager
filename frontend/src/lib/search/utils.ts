@@ -1,6 +1,7 @@
 import type { SearchResult, SearchEntityKind } from "./types";
 import type { ComponentType } from "react";
 import type { SearchI18n } from "./i18n";
+import type { FeatureGroup } from "@/lib/api/user-management";
 import { routerLeft } from "@/lib/api/router-reads";
 import { humanizeKind } from "./labels";
 
@@ -28,6 +29,7 @@ export interface CreateSearchResultInput {
   keywords?: string[];
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
+  permission?: FeatureGroup;
 }
 
 /** Build a normalized search result with merged keywords for matching */
@@ -60,6 +62,7 @@ export function createSearchResult(input: CreateSearchResultInput): SearchResult
     href: input.href,
     data: input.data,
     icon: input.icon,
+    permission: input.permission,
   };
 }
 
@@ -89,10 +92,13 @@ export function buildLocalized(
   });
 }
 
+/** The entries of one source, or none if it may not be read or fails. */
 export const safeIndex = async (
   label: string,
+  allowed: boolean,
   fn: () => Promise<SearchResult[]>
 ): Promise<SearchResult[]> => {
+  if (!allowed) return [];
   try {
     return await fn();
   } catch (error) {

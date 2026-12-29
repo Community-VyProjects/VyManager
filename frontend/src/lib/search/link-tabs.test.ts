@@ -438,7 +438,7 @@ describe("indexed objects", () => {
       });
       const { dynamicIndexers } = await import("./indexers");
       // Before the merge of equal rows, which keeps one of two that share a title.
-      return (await Promise.all(dynamicIndexers.map((indexer) => indexer.index(englishSearchI18n)))).flat();
+      return (await Promise.all(dynamicIndexers.map((indexer) => indexer.index(englishSearchI18n, () => true)))).flat();
     })());
   const href = async (id: string) => {
     const hit = (await index()).find((result) => result.id === id);
