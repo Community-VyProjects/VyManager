@@ -8,7 +8,7 @@ export function quickFilterValues<T extends string>(
   counts: Partial<Record<T, number>>,
   active: T | null,
 ): T[] {
-  const known = active === null || order.includes(active) ? order : [...order, active];
+  const known = active === null ? order : [...new Set([...order, active])];
   return known.filter((value) => (counts[value] ?? 0) > 0 || value === active);
 }
 
