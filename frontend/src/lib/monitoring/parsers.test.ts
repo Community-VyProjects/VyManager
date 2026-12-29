@@ -5,9 +5,10 @@ import { parseChunks, parseLogLine, parseTrafficLine } from "./parsers";
 
 // The packet lines are what tcpdump 4.99.3 on the VyOS labs prints for a
 // packet of that kind, with names resolved (the default of `monitor traffic
-// interface <name>`) or numeric (`-n`). The labs resolve no hostnames, so
-// where a test needs one, a lab line's address is replaced by a name; its
-// ports and payload stay as the lab printed them.
+// interface <name>`) or numeric (`-n`), or are built from such a line: the
+// labs resolve no hostnames, so a hostname stands in for an address, and
+// where a case needs it a service name ("openvpn") for an ephemeral port.
+// Lines tcpdump cannot print are marked.
 
 type Row = [proto: string, srcIp: string, srcPort: string, dstIp: string, dstPort: string];
 
@@ -37,7 +38,8 @@ describe("parseTrafficLine ports", () => {
         ["TCP", "::ffff:192.168.1.10", "https", "::ffff:192.168.1.11", "5000"]],
       ["IP 192.168.1.10.40000 > 10.0.0.1.50000: UDP, length 4",
         ["UDP", "192.168.1.10", "40000", "10.0.0.1", "50000"]],
-      // Whatever the payload: the addresses are complete before their last dot.
+      // Whatever the payload (this pair cannot be printed: "ggp" has no ports):
+      // the addresses are complete before their last dot.
       ["IP 192.0.2.1.sip-tls > 192.0.2.2.openvpn: ggp 40", ["UDP", "192.0.2.1", "sip-tls", "192.0.2.2", "openvpn"]],
       ["IP6 2001:db8::1.sip-tls > 2001:db8::2.openvpn: ggp 40", ["UDP", "2001:db8::1", "sip-tls", "2001:db8::2", "openvpn"]],
       ["IP truncated-ip - 1460 bytes missing! 192.0.2.1.40000 > 192.0.2.2.https: Flags [S], seq 0:1460, win 8192, length 1460",
@@ -53,10 +55,10 @@ describe("parseTrafficLine ports", () => {
     check([
       hosts("Flags [S], seq 0, win 8192, length 0", "TCP"),
       hosts("tcp 12 [bad hdr length 8 - too short, < 20]", "TCP"),
-      hosts("[|tcp]", "TCP"),
       hosts("UDP, length 20", "UDP"),
       hosts("truncated-udplength 4", "UDP"),
-      hosts("DCCP DCCP-Request (service=0)", "DCCP"),
+      ["IP gw.lan.40000 > peer.example.com.443: DCCP DCCP-Request (service=0)",
+        ["DCCP", "gw.lan", "40000", "peer.example.com", "443"]],
       ["IP gw.lan.443 > peer.example.com.6000: sctp (1) [INIT] [init tag: 0] [rwnd: 0] [OS: 0] [MIS: 0] [init TSN: 0]",
         ["SCTP", "gw.lan", "443", "peer.example.com", "6000"]],
     ]);
@@ -76,7 +78,8 @@ describe("parseTrafficLine ports", () => {
     ]);
   });
 
-  // Between two hostnames a decoded payload has its service on one side.
+  // Between two hostnames, the port a payload was decoded for is a listed
+  // service or a number.
   it("takes a number or the service of a decoded payload as a port between two hostnames", () => {
     const decoded: [string, string][] = [
       ["afs3-bos", "rx type 0 (64)"], ["afs3-callback", "rx type 0 (64)"], ["afs3-fileserver", "rx type 0 (64)"],
@@ -173,6 +176,9 @@ describe("parseTrafficLine ports", () => {
       whole("ip-proto-6", "TCP"), whole("ip-proto-17", "UDP"), whole("ip-proto-1", "ICMP"),
       whole("ip-proto-132", "SCTP"), whole("ip-proto-33", "DCCP"), whole("ip-proto-50"),
     ]);
+    // What is left of a TCP packet cut off before its ports says nothing about them.
+    assert.deepEqual(row("IP gw.lan > host.example.com:  [|tcp]"), ["TCP", "gw.lan", "", "host.example.com", ""]);
+    assert.deepEqual(row("IP 192.0.2.1.microsoft-ds > 192.0.2.2.52344:  [|tcp]"), ["TCP", "192.0.2.1", "microsoft-ds", "192.0.2.2", "52344"]);
     const v6: [string, Row][] = ["mobility: BRR", "no next header"].map((payload) => [
       `IP6 core.domain > node.5: ${payload}`,
       ["IP6", "core.domain", "", "node.5", ""],
@@ -199,6 +205,8 @@ describe("parseTrafficLine ports", () => {
       late("HBH 40000 > https:  [|tcp]", "TCP"),
       // SCTP repeats the addresses before its ports.
       late("HBH 2001:db8::1.1000 > 2001:db8::2.2000: sctp (1) [INIT] [init tag: 0] [rwnd: 0] [OS: 0] [MIS: 0] [init TSN: 0]", "SCTP", "1000", "2000"),
+      ["IP6 truncated-ip6 - 1212 bytes missing!2001:db8::1.40000 > 2001:db8::2.https: Flags [S], seq 0:1212, win 8192, length 1212",
+        ["TCP", "2001:db8::1", "40000", "2001:db8::2", "https"]],
       late("HBH ICMP6, multicast listener report v2, 0 group record(s), length 8", "ICMPv6", "", ""),
       late("frag (1232|1232)", "IP6", "", ""),
     ]);
@@ -256,7 +264,20 @@ describe("parseTrafficLine protocol, flags and length", () => {
       ["IP 192.168.1.10 > 10.0.0.1: IP 1.1.1.1.80 > 2.2.2.2.1234: Flags [S], seq 0, win 8192, length 0", ""],
       ["IP 192.0.2.1 > 192.0.2.2: IP 198.51.100.1.40000 > 198.51.100.2.domain: 0+ A? example.com. (29)", ""],
       ["IP 192.0.2.1 > 192.0.2.2: IP6 2001:db8::1.40000 > 2001:db8::2.https: Flags [S], seq 0, win 8192, length 0", ""],
+      ["IP 192.0.2.1 > 192.0.2.2: IP6 2001:db8::1.40000 > 2001:db8::2.domain: 0+ A? example.com. (29)", ""],
       ["IP 192.168.1.10.40000 > 10.0.0.1.6081: Geneve, Flags [none], vni 0x5: IP 1.1.1.1 > 2.2.2.2: ICMP echo request, id 0, seq 0, length 8", ""],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.6081: Geneve, Flags [none], vni 0x5: ARP, Request who-has 10.0.0.1 tell 10.0.0.2, length 28", ""],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.l2f:  l2tp:[](1/2) {IP 10.0.0.1.443 > 10.0.0.2.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100}", ""],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.l2f:  l2tp:[](1/2) {LCP, Echo-Request (0x09), id 1, length 10}", ""],
+      // Behind an IPv6 extension header, as ip6tnl sends it with an encapsulation limit.
+      ["IP6 2001:db8::1 > 2001:db8::2: DSTOPT IP 10.0.0.1.443 > 10.0.0.2.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
+      ["IP6 2001:db8::1 > 2001:db8::2: RT6 (len=2, type=4, segleft=0, last-entry=0, tag=0, [0]fc00::1) IP6 fc00::2.443 > fc00::3.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
+      ["IP6 2001:db8::1 > 2001:db8::2: frag (0|1432) IP 10.0.0.1 > 10.0.0.2: ICMP echo request, id 0, seq 0, length 1400", ""],
+      ["IP6 2001:db8::1 > 2001:db8::2: frag (0|1232) 40000 > https: UDP, length 3000", "3000"],
+      // One packet, not a carried one.
+      ["IP 192.168.1.10.ipsec-nat-t > 10.0.0.1.ipsec-nat-t: UDP-encap: ESP(spi=0x01020304,seq=0x5060708), length 100", "100"],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.80: Flags [P.], seq 1:11, ack 1, win 512, length 10: HTTP: GET / HTTP/1.1", "10"],
+      ["ARP, Request who-has 10.0.0.1 tell 192.168.1.10, length 28", "28"],
     ];
     for (const [text, expected] of lengths) assert.equal(field(text, "length"), expected, text);
   });

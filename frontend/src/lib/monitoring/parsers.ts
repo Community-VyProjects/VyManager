@@ -41,7 +41,8 @@ export interface TrafficEntry {
 // The UDP services of /etc/services (the same file on VyOS 1.4 and 1.5) whose
 // payload tcpdump 4.99.3 decodes instead of printing "UDP, length N": found by
 // sending one packet per service through it, plus nfs and sunrpc, which it
-// decodes by content. A decoded line has such a service on one side at least.
+// decodes by content. The port a payload was decoded for is one of these
+// names, or a number where /etc/services has no name for it (VXLAN's 4789).
 const DECODED_SERVICES = new Set([
   "afs3-bos", "afs3-callback", "afs3-fileserver", "afs3-kaserver",
   "afs3-prserver", "afs3-rmtsys", "afs3-update", "afs3-vlserver", "afs3-volser",
@@ -55,9 +56,10 @@ const DECODED_SERVICES = new Set([
 // IPv4 complete address: exactly 4 numeric octets
 const IPV4_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 
-// Payloads tcpdump prints only after it has printed both ports. (SCTP ports
-// are always numbers, which the addresses show by themselves.)
-const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|truncated-udplength|tcp \d|\[\|tcp\]|DCCP )/;
+// Payloads tcpdump prints only after it has printed both ports. SCTP and DCCP
+// ports are always numbers, which the addresses show by themselves; "[|tcp]"
+// is also what is left of a packet cut off before its ports.
+const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|truncated-udplength|tcp \d)/;
 // Payloads of the port-less packets a VyOS router sends or forwards: ICMP,
 // routing protocols, tunnels, IPsec, and later fragments ("esp", or
 // "ip-proto-50" in a numeric capture). Only consulted between two hostnames,
@@ -120,8 +122,9 @@ function detectProto(netProto: string, payload: string, hasPorts: boolean): stri
 // A packet that is not IP or ARP (LLDP, STP, PPPoE control) has no row.
 const TCPDUMP_RE =
   /^(\d{1,2}:\d{2}:\d{2}[.,]\d+)\s+(?:.*?\s)??(IP6?|ARP(?!, ARP)),?\s+(.*)/;
-// "truncated-ip - 1460 bytes missing! " comes before the addresses of a cut-off packet.
-const IP_TRAFFIC_RE = /^(?:truncated-ip - \d+ bytes missing! )?(\S+)\s+>\s+(\S+):\s*(.*)/;
+// "truncated-ip - 1460 bytes missing! " comes before the addresses of a cut-off
+// packet; IPv6 has no space after it ("truncated-ip6 - 1212 bytes missing!2001:db8::1...").
+const IP_TRAFFIC_RE = /^(?:truncated-ip6? - \d+ bytes missing! ?)?(\S+)\s+>\s+(\S+):\s*(.*)/;
 // After an IPv6 extension header or an AH header the ports come after the
 // addresses: "IP6 a > b: HBH https > 5000: Flags [P.], ...",
 // "IP a > b: AH(spi=0x00000100,seq=0x1,icv=0x...): 40000 > https: Flags [S], ...".
@@ -129,8 +132,10 @@ const IP_TRAFFIC_RE = /^(?:truncated-ip - \d+ bytes missing! )?(\S+)\s+>\s+(\S+)
 // A later fragment is only "frag (1232|1232)".
 const HEADERS_RE = /^(?:(?:HBH|DSTOPT|RT6 \([^)]*\)|frag \([^)]*\)|AH\([^)]*\):)\s*)+/;
 const LATE_PORTS_RE = /^(\S+) > (\S+):\s*(.*)/;
-// The packet inside a tunnel is printed after the outer one: "GREv0, length 44: IP ...".
-const INNER_PACKET_RE = /(?:^|: )IP6? .*/;
+// What a tunnel carries is printed after the outer packet: "IP ..." (IP in IP),
+// "GREv0, length 44: IP ...", "Geneve, Flags [none], vni 0x5: ARP, Request ...",
+// "l2tp:[](1/2) {IP ...}". Not "UDP-encap: ESP(spi=...), length 100", which is one packet.
+const CARRIED_PACKET_RE = /(?:^IP6? | \{|: [A-Z]\w*[ ,]).*/;
 // "Request who-has 10.0.0.1 tell 10.0.0.2", "Request who-has 10.0.0.1 (Broadcast) tell 10.0.0.2",
 // "Reply 10.0.0.1 is-at 52:54:00:11:22:33 (oui Unknown)"
 const ARP_REQUEST_RE = /^Request who-has (\S+) (?:\(.*\) )?tell ([^\s,]+)/;
@@ -138,7 +143,7 @@ const ARP_REPLY_RE = /^Reply (\S+) is-at /;
 const FLAGS_RE = /^Flags \[([^\]]*)\]/;
 // "length 10", "length: 24" (RIP, syslog, RADIUS); not the size of a bad
 // header ("bad length 392 > 3", "bad hdr length 8", "truncated-udplength 4").
-const LENGTH_RE = /(?<![\w-])(?<!bad |hdr |header )length:? (\d+)/;
+const LENGTH_RE = /(?<![\w-])(?<!bad |hdr )length:? (\d+)/;
 // DNS and mDNS end in the size alone: "... PTR? 4.64.64.100.in-addr.arpa. (42)"
 const TRAILING_LENGTH_RE = / \((\d+)\)$/;
 
@@ -183,7 +188,7 @@ export function parseTrafficLine(line: string, id: number): TrafficEntry | null 
   }
 
   const flagsM = payload.match(FLAGS_RE);
-  const own = info.replace(INNER_PACKET_RE, "");
+  const own = payload.replace(CARRIED_PACKET_RE, "");
   const lengthM = own.match(LENGTH_RE) ?? own.match(TRAILING_LENGTH_RE);
 
   return {
