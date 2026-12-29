@@ -48,7 +48,7 @@ function sameMark(before: string | null | undefined, after: string): boolean {
 
 /**
  * A rule the lab commit would reject: both labs refuse a rule with no `source prefix`, which is an
- * IPv6 prefix, `match mark` takes the served range and `description` 255 bytes. Only values the save
+ * IPv6 prefix, `match mark` takes the served range and `description` is checked by `descriptionIssue`. Only values the save
  * adds or changes are checked, so a stored value never blocks an unrelated edit.
  */
 export function nat64RuleProblem(
@@ -68,7 +68,7 @@ export function nat64RuleProblem(
 
 /**
  * A pool the lab commit would reject: both labs require `address` and `port`; the port is a number
- * or an `a-b` range, and `description` takes 255 bytes.
+ * or an `a-b` range, and `description` is checked by `descriptionIssue`.
  */
 export function nat64PoolProblem(
   fields: NAT64PoolFields,

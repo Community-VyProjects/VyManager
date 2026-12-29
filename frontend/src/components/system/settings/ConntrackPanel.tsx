@@ -261,7 +261,7 @@ function ConntrackRuleModal({
   );
 
   const submit = async () => {
-    const described = descriptionIssue(draft.description);
+    const described = descriptionIssue(draft.description.trim());
     if (described) {
       setError(tc(described.problem, described.params));
       return;

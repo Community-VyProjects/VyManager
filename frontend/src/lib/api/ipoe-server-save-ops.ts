@@ -135,7 +135,7 @@ export type IPoEGeneralProblem =
 const KEYWORD_SEPARATOR = ", ";
 
 /**
- * Values the lab commit rejects: a description, numbers outside their served range, a thread count that is
+ * Values the lab commit rejects: a description the lab refuses, numbers outside their served range, a thread count that is
  * neither a keyword nor in its range, and (verify) lua-file cleared while an interface uses lua-username.
  */
 export function generalProblem(

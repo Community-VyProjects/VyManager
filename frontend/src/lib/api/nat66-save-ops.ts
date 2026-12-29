@@ -92,7 +92,7 @@ export function sideFields(
 /**
  * A rule the lab commit would reject: both rule types need a translation
  * address unless they are exclude rules (1.4 and 1.5), and 1.5 allows one
- * address, domain or network group per side. A description takes 255 bytes,
+ * address, domain or network group per side. A description is checked by `descriptionIssue`,
  * a match port is a `port-multi` list and the translation port a port or range;
  * only values the save adds or changes are checked.
  */

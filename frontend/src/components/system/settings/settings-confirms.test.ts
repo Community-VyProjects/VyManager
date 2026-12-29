@@ -57,6 +57,13 @@ describe("system settings confirms", () => {
     assert.match(read("FlowAccountingPanel.tsx"), /run: \(\) => confirmRun\(\(\) => pending\.send\(config\), pending\.done, tc\("deleteFailed"\)\),/);
   });
 
+  it("checks a conntrack rule's description as it is sent, trimmed", () => {
+    assert.match(read("ConntrackPanel.tsx"), /const described = descriptionIssue\(draft\.description\.trim\(\)\);/);
+    // The emit sends every rule leaf through `leaf`, which trims.
+    const ops = readFileSync(join(dir, "../../../lib/api/system-save-ops.ts"), "utf8");
+    assert.ok(ops.includes("if (pair) leaf(ops, pair[0], pair[1], before?.[field], after[field], rule);"));
+  });
+
   it("names the family a conntrack reorder failed for", () => {
     const panel = read("ConntrackPanel.tsx");
     assert.match(panel, /throw new Error\(tc\("rowError", \{ name: family, error: caughtMessage\(err, tc\("saveFailed"\)\) \}\)\);/);
