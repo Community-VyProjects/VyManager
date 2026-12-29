@@ -310,7 +310,6 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
   // Editing ends with the permission: an answer that takes it away leaves no card to drag and no save to lose.
   const editMode = editOn && canEditDashboard;
 
-
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {

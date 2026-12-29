@@ -400,7 +400,6 @@ describe("the permission read in the sources", () => {
       dashboard,
       /\{permissionsError && !canEditDashboard && \(\s*<div className="mb-6">\s*<LoadFailedLine message=\{permissionsError\} onRetry=\{\(\) => void retryPermissions\(\)\} busy=\{permissionsAsking\} \/>/,
     );
-    // Editing ends with the permission, and nothing is called empty or read-only before the answer.
     // Editing ends with the permission; the add-card dialog lives in a control that exists only in edit mode, so it ends with it.
     assert.match(dashboard, /const \[editOn, setEditOn\] = useState\(false\);/);
     assert.match(dashboard, /const editMode = editOn && canEditDashboard;/);
@@ -412,6 +411,7 @@ describe("the permission read in the sources", () => {
     );
     assert.equal(dashboard.match(/<AddCardModal /g)?.length, 1);
     assert.match(dashboard, /<AddCardModal open=\{open\} onOpenChange=\{setOpen\} onAddCard=\{onAddCard\} \/>/);
+    // Nothing is called empty or read-only before the answer.
     assert.match(dashboard, /\{layoutLoaded && !permissionsLoading && \(canEditDashboard \? t\("page\.emptyEditable"\) : t\("page\.empty"\)\)\}/);
     assert.doesNotMatch(readFileSync("src/lib/api/dashboard.ts", "utf8"), /[Pp]ermissions/);
   });
