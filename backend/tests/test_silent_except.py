@@ -68,7 +68,7 @@ def test_ftp_nlst_fallback_failure_is_logged(monkeypatch, caplog):
     caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
 
     files = asyncio.run(
-        archive_url._list_ftp(hostname="h", port=21, username="u", password="p", path="/")
+        archive_url._list_ftp(addresses=["192.0.2.10"], port=21, username="u", password="p", path="/")
     )
 
     assert files == []

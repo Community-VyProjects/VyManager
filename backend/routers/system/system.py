@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, cast
 import logging
 
-from routers.config.config import deep_diff
+from routers.config.config import shown_changes
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -32,6 +32,8 @@ from vyos_mappers.system.system import SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
 from utils.archive_url import (
+    ArchiveAddressRefused,
+    ArchiveFileTooLarge,
     list_archive_files as _list_archive_files,
     fetch_archive_file_content,
     transform_archive_to_load_url,
@@ -47,8 +49,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/system", tags=["system"])
 
 # A config.boot of a large router is a few MB; anything far above that is not a
-# backup the diff should parse.
-MAX_ARCHIVE_DIFF_CHARS = 16 * 1024 * 1024
+# backup the diff should parse. The archive fetch stops reading at this size.
+MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
 # No VyOS config nests anywhere near this deep; a deeper backup is refused
 # before the diff and the response encoder walk it recursively.
 MAX_ARCHIVE_DIFF_DEPTH = 64
@@ -68,8 +70,8 @@ def _nesting_depth(tree: Any) -> int:
     return deepest
 
 
-def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> tuple:
-    """Strict-parse a backup file and diff it against the running config.
+def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> Dict[str, Any]:
+    """Strict-parse a backup file and diff it against the running config, the secrets hidden.
 
     CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
     that is not well formed, and for blocks nested deeper than
@@ -81,7 +83,7 @@ def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> t
         raise ValueError("blocks are nested too deeply") from None
     if _nesting_depth(backup_config) > MAX_ARCHIVE_DIFF_DEPTH:
         raise ValueError("blocks are nested too deeply")
-    return deep_diff(backup_config, full_config)
+    return shown_changes(backup_config, full_config, version)
 
 
 def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
@@ -644,6 +646,8 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
         return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
         raise
+    except ArchiveAddressRefused as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SshHostKeyRejected as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception:
@@ -684,36 +688,24 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
             content = await fetch_archive_file_content(
                 validated_location,
                 filename,
+                max_bytes=MAX_ARCHIVE_DIFF_BYTES,
                 open_conn=lambda: independent_org_conn(request),
                 instance_id=instance["id"],
             )
+        except ArchiveFileTooLarge:
+            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-        if len(content) > MAX_ARCHIVE_DIFF_CHARS:
-            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
-
         try:
-            added, removed, modified = await run_in_threadpool(
-                _diff_backup_against_running, content, full_config
+            return await run_in_threadpool(
+                _diff_backup_against_running, content, full_config, service.get_version()
             )
         except ValueError as exc:
             # Strict parse: a stray brace or an unclosed quote is refused
             # instead of diffing a truncated tree. The message names only the
             # fault, never file content.
             raise HTTPException(status_code=400, detail=f"Backup file is not a valid VyOS config: {exc}")
-
-        return {
-            "has_changes": bool(added or removed or modified),
-            "added": added,
-            "removed": removed,
-            "modified": modified,
-            "summary": {
-                "added": len(added),
-                "removed": len(removed),
-                "modified": len(modified),
-            },
-        }
     except HTTPException:
         raise
     except SshHostKeyRejected as exc:

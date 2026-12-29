@@ -550,11 +550,11 @@ def test_the_diff_a_client_is_shown_still_joins_the_path_with_dots():
     now["system"] = {"host-name": "edited"}
     saved = {"system": {"host-name": "lab"}, "protocols": {"static": {"route": {}}}, "ntp": {}}
 
-    assert config_router.deep_diff(now, saved) == (
-        {"protocols.static.route.172.16.0.0/12": {"blackhole": {}}},
-        {"ntp": {}},
-        {"system.host-name": {"old": "lab", "new": "edited"}},
-    )
+    shown = config_router.shown_changes(now, saved, "1.5")
+
+    assert shown["added"] == {"protocols.static.route.172.16.0.0/12": {"blackhole": {}}}
+    assert shown["removed"] == {"ntp": {}}
+    assert shown["modified"] == {"system.host-name": {"old": "lab", "new": "edited"}}
 
 
 def test_discard_takes_the_router_back_to_the_saved_config_through_dotted_names(row):

@@ -85,6 +85,18 @@ def _opener(conn):
     return open_conn
 
 
+def _archive_host_answers(monkeypatch):
+    """Stand in for the archive address check and its TCP connect; the tests here fake the SSH layer."""
+    async def addresses(hostname, port, *, private_allowed):
+        return ["192.0.2.10"]
+
+    async def connected(addresses, port):
+        return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(archive_url, "_archive_addresses", addresses)
+    monkeypatch.setattr(archive_url, "_connected_socket", connected)
+
+
 def test_rejection_is_not_an_ssh_error():
     assert not issubclass(ssh.SshHostKeyRejected, asyncssh.Error)
     assert not issubclass(ssh.SshHostKeyRejected, OSError)
@@ -328,6 +340,7 @@ def test_sftp_archive_does_not_hide_a_changed_host_key(monkeypatch):
         raise ssh.SshHostKeyRejected()
 
     monkeypatch.setattr(archive_url, "connect_ssh", reject)
+    _archive_host_answers(monkeypatch)
     with pytest.raises(ssh.SshHostKeyRejected):
         _run(archive_url.list_archive_files(
             "sftp://vyos:secret@backup.example/cfg/",
@@ -338,6 +351,7 @@ def test_sftp_archive_does_not_hide_a_changed_host_key(monkeypatch):
         _run(archive_url.fetch_archive_file_content(
             "sftp://vyos:secret@backup.example/cfg/",
             "config.boot",
+            max_bytes=1024,
             open_conn=lambda: None,
             instance_id="inst",
         ))
@@ -711,6 +725,7 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
         return _SSH()
 
     monkeypatch.setattr(ssh.asyncssh, "connect", fake_connect)
+    _archive_host_answers(monkeypatch)
     conn = _Conn(row=None)
     with pytest.raises(ValueError, match="archive read failed"):
         _run(archive_url.list_archive_files(
@@ -1187,6 +1202,7 @@ def test_openssh_key_type_change_is_a_host_key_refusal(monkeypatch):
         raise asyncssh.HostKeyNotVerifiable("Host key is not trusted")
 
     monkeypatch.setattr(ssh.asyncssh, "connect", openssh_connect)
+    _archive_host_answers(monkeypatch)
     db = _Conn(row={"hostKey": stored})
     with pytest.raises(ssh.SshHostKeyRejected) as raised:
         _run(ssh.connect(

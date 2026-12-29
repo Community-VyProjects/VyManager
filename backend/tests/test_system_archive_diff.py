@@ -6,6 +6,8 @@ import pytest
 from fastapi import FastAPI
 
 from tests.system_router_client import ROUTER, SystemService, system_client
+from config_candidate.masking import MASK
+from utils.archive_url import ArchiveFileTooLarge
 
 LOCATION = "sftp://backup.lab/cfg/"
 PARAMS = {"archive_location": LOCATION, "filename": "config.boot.2026-11-27-0800"}
@@ -73,15 +75,65 @@ def test_a_malformed_backup_is_a_400_not_a_truncated_diff(client, fetched, text,
     assert response.json()["detail"] == f"Backup file is not a valid VyOS config: {fault}"
 
 
-def test_an_oversized_backup_is_refused_before_parsing(client, fetched, offloaded, monkeypatch):
-    monkeypatch.setattr(f"{ROUTER}.MAX_ARCHIVE_DIFF_CHARS", 10)
-    fetched["content"] = "system {\n    host-name r0\n}\n"
+def test_an_oversized_backup_is_refused_by_the_fetch_before_parsing(client, offloaded, monkeypatch):
+    """The fetch gets the route's limit and stops the transfer there; the route answers 413."""
+    seen = {}
+
+    async def fetch(_location, _filename, **kwargs):
+        seen.update(kwargs)
+        raise ArchiveFileTooLarge("Backup file is too large")
+
+    monkeypatch.setattr(f"{ROUTER}.fetch_archive_file_content", fetch)
+    monkeypatch.setattr(f"{ROUTER}.MAX_ARCHIVE_DIFF_BYTES", 10)
 
     response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
 
     assert response.status_code == 413
     assert response.json()["detail"] == "Backup file is too large to compare"
+    assert seen["max_bytes"] == 10
     assert "_diff_backup_against_running" not in offloaded
+
+
+def test_the_diff_hides_every_secret_of_the_backup_and_of_the_running_config(monkeypatch, fetched):
+    """Like the unsaved changes: a reader of the system settings is not shown keys or passwords."""
+    running = {
+        **RUNNING,
+        "service": {"https": {"api": {"keys": {"id": {"vym": {"key": "running-key"}}}}}},
+        "pki": {"certificate": {"api": {"certificate": "AA", "private": {"key": "running-private"}}}},
+    }
+    fetched["content"] = (
+        "system {\n    host-name r1\n    config-management {\n        commit-archive {\n"
+        f"            location {LOCATION}\n        }}\n    }}\n"
+        "    login {\n        user bob {\n            authentication {\n"
+        "                plaintext-password backup-password\n            }\n            full-name Bob\n        }\n    }\n}\n"
+        "service {\n    https {\n        api {\n            keys {\n                id vym {\n"
+        "                    key backup-key\n                }\n            }\n        }\n    }\n}\n"
+    )
+
+    async def fetch(_location, _filename, **_kwargs):
+        return fetched["content"]
+
+    monkeypatch.setattr(f"{ROUTER}.fetch_archive_file_content", fetch)
+    test_client = system_client(monkeypatch, SystemService(config=running))
+    app = cast(FastAPI, test_client.app)
+
+    @app.middleware("http")
+    async def instance(request, call_next):
+        request.state.instance = {"id": "i-1"}
+        return await call_next(request)
+
+    response = test_client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    for secret in ("running-key", "running-private", "backup-key", "backup-password"):
+        assert secret not in response.text
+    assert body["modified"] == {"service.https.api.keys.id.vym.key": {"old": MASK, "new": MASK}}
+    assert body["added"]["system.login"]["user"]["bob"] == {"authentication": {"plaintext-password": MASK}, "full-name": "Bob"}
+    assert body["removed"]["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
+    assert body["has_changes"] is True
+    assert body["summary"] == {"added": 1, "removed": 1, "modified": 1}
+    assert "discard_keeps" not in body
 
 
 def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
