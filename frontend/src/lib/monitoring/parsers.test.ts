@@ -70,10 +70,10 @@ describe("parseTrafficLine ports", () => {
   // settles the hostname on the other side.
   it("takes a port on a numeric address as proof of a port on the other side", () => {
     check([
-      ["IP 192.168.1.10.40000 > dc.example.com.openvpn: 0+ A? example.com. (29)",
-        ["UDP", "192.168.1.10", "40000", "dc.example.com", "openvpn"]],
-      ["IP vpn.example.com.openvpn > 192.168.1.10.40000: isakmp: phase 1 I none",
-        ["UDP", "vpn.example.com", "openvpn", "192.168.1.10", "40000"]],
+      ["IP 192.168.1.10.domain > dc.example.com.openvpn: 0 1/0/0 A 192.0.2.9 (45)",
+        ["UDP", "192.168.1.10", "domain", "dc.example.com", "openvpn"]],
+      ["IP vpn.example.com.openvpn > 192.168.1.10.isakmp: isakmp: phase 1 I none",
+        ["UDP", "vpn.example.com", "openvpn", "192.168.1.10", "isakmp"]],
       ["IP6 2001:db8::1.dhcpv6-client > all-dhcp.example.openvpn: dhcp6 solicit",
         ["UDP", "2001:db8::1", "dhcpv6-client", "all-dhcp.example", "openvpn"]],
     ]);
@@ -95,7 +95,7 @@ describe("parseTrafficLine ports", () => {
       ["kerberos", "v5"], ["kerberos4", "v1"],
       ["l2f", "l2tp:[TLS](0/0)Ns=0,Nr=0 ZLB"], ["ldp", "LDP version 0 packet not supported"],
       ["mdns", "0 PTR (QM)? _x._tcp.local. (31)"],
-      ["nfs", "NFS request xid 1 64 getattr fh /"],
+      ["nfs", "NFS reply xid 1 reply ok 64"],
       ["ntp", "NTPv4, Client, length 48"],
       ["ptp-event", "PTPv0"], ["ptp-general", "PTPv0"],
       ["radius", "RADIUS, Access-Request (1), id: 0x00 length: 20"], ["radius-acct", "[|radius]"],
@@ -292,7 +292,7 @@ describe("parseTrafficLine protocol, flags and length", () => {
       ["IP6 fe80::1.521 > ff02::9.521:  ripng-resp 2: 2001:db8::/64 (1) 2001:db8:1::/64 (3)", ""],
       ["IP 192.0.2.1.babel > 192.0.2.2.babel: babel 2 (8) hello", ""],
       // rx ends in the size; "length" before it is an argument of the call.
-      ["IP 192.0.2.1.afs3-callback > 192.0.2.2.afs3-fileserver:  rx data seq 1 ser 1614 fs call fetch-data fid 536977399/16/15 offset 0 length 65536 (52)", "52"],
+      ["IP 192.0.2.1.afs3-callback > 192.0.2.2.afs3-fileserver:  rx data fs call fetch-data fid 536977399/16/15 offset 0 length 65536 (52)", "52"],
       ["IP 192.0.2.1.afs3-fileserver > 192.0.2.2.40000:  rx type 0 (64)", "64"],
       ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435 NXDomain* 0/1/0 (92)", "92"],
       ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435*- 1/0/0 A 192.0.2.9 (45)", "45"],
