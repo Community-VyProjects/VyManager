@@ -20,22 +20,33 @@ The source scans (1 and 2) read the modules ``project_modules`` lists: all of ``
 ``vyos_mappers`` (the regex scan and the inline-choice scan also all of ``routers``) but the shared module itself
 and every module whose file name ends in ``config_parse.py``: no scan reads those.
 
-Limits of the regex scan: it reads three things. The string literal that is the first positional argument of
+Limits of the regex scan: it reads four things. The string literal that is the first positional argument of
 ``re.compile``, ``re.fullmatch``, ``re.match`` or ``re.search``, called on the name ``re``. The string literal a
 call of any function is given as its ``pattern=`` keyword (``Field``, ``Query``, ``Path``, ``constr``,
 ``StringConstraints``; ``regex=``, the older spelling, too), which is also how the literal of
-``re.compile(pattern="...")`` is read. And every module- or class-level string constant, given to ``re`` or not
-(capabilities may serve it). It does not read the literal of ``re.findall``, ``re.sub``, ``re.subn``,
-``re.split`` or ``re.finditer``, of a ``compile`` imported by ``from re import compile`` or of ``re`` under
-another name, a name given as ``pattern=`` (the constant behind it is read where it is assigned at module or
-class level), a pattern built at run time, or one a function keeps in a local variable. The order inside a
-character class does not matter, unless the class holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``,
-``\+`` or opens with ``]``: such a class is compared as written. ``0-9`` and ``\d`` inside a larger class are not
-one spelling.
+``re.compile(pattern="...")`` is read. Every string literal that an assignment to a name in a module body or a
+class body holds, given to ``re`` or not (capabilities may serve it): the string assigned, or the strings
+written in the dict, tuple, list or set display assigned, however deep (the keys and the values of a dict, the
+items of the others). And every string literal a ``return`` statement of a function, method or coroutine holds
+in the same way: the string returned, or the strings written in the display returned. It does not read the
+literal of ``re.findall``, ``re.sub``, ``re.subn``, ``re.split`` or ``re.finditer``, of a ``compile`` imported
+by ``from re import compile`` or of ``re`` under another name; a name given as ``pattern=`` or returned (the
+constant behind it is read where it is assigned at module or class level); a string a call is given in any other
+place (``frozenset({...})``, ``dict(name=...)``, ``MappingProxyType({...})``); a string below a conditional
+expression, in an f-string or in a concatenation (a pattern built at run time); an assignment to anything but a
+name (``TABLE["key"] = ...``, ``self.pattern = ...``) or an augmented one (``TABLE += (...)``); a string or a
+table a function keeps in a local variable and does not write out in its ``return`` statement; what a lambda
+answers or a generator yields. A string is a copy when the whole of it is a shared pattern once normalised; a
+shared pattern inside a longer one is not. The order inside a character class does not matter, unless the class
+holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``, ``\+`` or opens with ``]``: such a class is compared
+as written. ``0-9`` and ``\d`` inside a larger class are not one spelling.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 a function counts as calling a shared check only when it reads the imported name and does not bind that name
-itself (a parameter, a local variable, a loop target, an inner import from another module);
+itself (a parameter of any kind, a local variable, a loop, ``with``, ``except`` or walrus target, also a walrus
+inside one of its comprehensions, an inner function or class, an inner import from another module; a scope
+nested in the function binds for itself and what is below it; a name a ``match`` pattern captures is not read as
+bound);
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
 a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
 ``raise`` only when a string of the same function holds a gate text (``is not supported``, ``on this device``)
@@ -50,10 +61,12 @@ read with the function around it, and both are reported); a function that reads 
 another exception type (``HTTPException``, ``KeyError``) is not seen. A list tested without ``in`` is seen in
 two spellings. As ``<table>.get(<value>)`` with no default beside a test for ``None``. And as a set operation:
 a ``-`` or an ordering (``<=``, ``>=``, ``<``, ``>``) with a set written out on one side (``set(...)``,
-``frozenset(...)``, a set display or comprehension), a ``-=`` of such a set, or a call of ``.difference(...)``,
-``.issubset(...)`` or ``.issuperset(...)`` on anything. Not seen: a difference or an ordering of two names that hold sets (``keys -
-ALLOWED``), ``.isdisjoint`` and ``&`` (a deny list), a table lookup behind a helper call (``leaf.rel(...) is
-None``, ``not self.redistribute_protocols(afi)``), a chain of ``==``, a ``match`` and a caught ``KeyError``. It
+``frozenset(...)``, a set display or comprehension, or the keys of a dict, ``<x>.keys()``), a ``-=`` of such a
+set, or a call of ``.difference(...)``, ``.issubset(...)`` or ``.issuperset(...)`` on anything. Not seen: a
+difference or an ordering of two names that hold sets (``keys - ALLOWED``) or of ``.items()`` views,
+``.difference_update``, ``^`` and ``.symmetric_difference``, ``.isdisjoint`` and ``&`` (a deny list), a table
+lookup behind a helper call (``leaf.rel(...) is None``, ``not self.redistribute_protocols(afi)``), a chain of
+``==``, a ``match`` and a caught ``KeyError``. It
 does not read which way the test points: a function that tests a membership for another reason and raises
 ``ValueError`` is reported, and has a row in ``CHOICE_EXEMPTIONS`` with the reason.
 """
@@ -244,19 +257,41 @@ def _regex_calls(tree: ast.AST) -> Iterator[ast.Call]:
             yield node
 
 
+def _held_strings(node: Optional[ast.expr]) -> Iterator[Tuple[int, str]]:
+    """Line and value of every string literal an expression is, or holds in a dict, tuple, list or
+    set display, however deep: the keys and values of a dict, the items of the others. A string
+    below anything else (a call, a conditional, an f-string, a concatenation) is not read."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        yield node.lineno, node.value
+    elif isinstance(node, ast.Dict):
+        for item in (*node.keys, *node.values):
+            yield from _held_strings(item)
+    elif isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        for item in node.elts:
+            yield from _held_strings(item)
+
+
 def _string_constants(tree: ast.Module) -> Iterator[Tuple[str, int, str]]:
-    """Name, line and value of every module- or class-level string constant."""
+    """Name, line and value of every string literal a module- or class-level assignment to a name
+    holds: the string assigned, or the strings of the display assigned (``_held_strings``)."""
     scopes: List[ast.AST] = [tree] + [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
     for scope in scopes:
         for node in getattr(scope, "body"):
             if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
-            value = node.value
-            if not (isinstance(value, ast.Constant) and isinstance(value.value, str)):
-                continue
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
                 if isinstance(target, ast.Name):
-                    yield target.id, node.lineno, value.value
+                    for line, value in _held_strings(node.value):
+                        yield target.id, line, value
+
+
+def _returned_strings(tree: ast.AST) -> Iterator[Tuple[int, str]]:
+    """Line and value of every string literal a ``return`` statement holds: the string returned, or
+    the strings of the display returned (``_held_strings``). This is how a mapper method serves a
+    regex to the capabilities."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Return):
+            yield from _held_strings(node.value)
 
 
 def regex_names(source: str) -> Set[str]:
@@ -296,12 +331,13 @@ def _literal_patterns(tree: ast.Module) -> Iterator[Tuple[int, str]]:
 
 def candidate_patterns(source: str) -> Iterator[Tuple[int, str]]:
     """Line and text of everything in a builder, mapper or router module that may be a regex: the literals its
-    ``re`` calls and ``pattern=`` keywords are given and every module- or class-level string constant (see the
-    limits in the file header)."""
+    ``re`` calls and ``pattern=`` keywords are given, every string literal a module- or class-level assignment
+    to a name holds and every string literal a ``return`` statement holds (see the limits in the file header)."""
     tree = _parsed(source)
     yield from _literal_patterns(tree)
     for _name, line, value in _string_constants(tree):
         yield line, value
+    yield from _returned_strings(tree)
 
 
 @functools.cache
@@ -413,9 +449,27 @@ REMOVED_COPIES = [
     ('Name = Annotated[str, StringConstraints(pattern=r"[A-Za-z0-9][-.A-Za-z0-9]*")]\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
     ('import re\nX = re.compile(pattern=r"\\d{1,10}")\n', r"\d{1,10}"),
     ('class Body(BaseModel):\n    name: str = Field(..., regex="^[-_a-zA-Z0-9]+$")\n', "^[-_a-zA-Z0-9]+$"),
+    # A regex kept in a table or served by a method, as the firewall groups mapper (``_OTHER_NAME_PATTERNS``)
+    # and the wireless mapper (``patterns()``) write theirs: in a dict, tuple, list or set display assigned at
+    # module or class level (nested too, a dict key too), and in what a ``return`` statement holds.
+    ('_NAME_PATTERNS = {\n    "domain-group": r"[a-zA-Z_][-_.a-zA-Z0-9]*",\n    "address-group": r"[-_a-zA-Z0-9]+",\n}\n', "[-_a-zA-Z0-9]+"),
+    ('class M:\n    PATTERNS = ("tun[0-9]+", r"[-_a-zA-Z0-9]{1,32}")\n', "[-_a-zA-Z0-9]{1,32}"),
+    ('class M:\n    PATTERNS: Dict[str, str] = {"name": r"^[A-Za-z0-9_-]+$"}\n', "^[A-Za-z0-9_-]+$"),
+    ('NAMES = ["x+", r"[A-Za-z0-9][-.A-Za-z0-9]*"]\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
+    ('NAMES = {"x+", r"\\d{1,10}"}\n', r"\d{1,10}"),
+    ('LABELS = {r"[-_a-zA-Z0-9]+": "name", "x+": "other"}\n', "[-_a-zA-Z0-9]+"),
+    ('TABLE = {"groups": [("x", "x+"), ("name", r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*")]}\n', r"[-_a-zA-Z0-9][\w\-\.\+]*"),
+    (
+        'class M:\n    def patterns(self):\n        return {\n            "stbc": r"[1-3]+",\n            "name": r"[-_a-zA-Z0-9]+",\n        }\n',
+        "[-_a-zA-Z0-9]+",
+    ),
+    ('class M:\n    def name_pattern(self):\n        return r"^[-_a-zA-Z0-9][\\w\\-\\.\\+]*$"\n', r"^[-_a-zA-Z0-9][\w\-\.\+]*$"),
+    ('class M:\n    def patterns(self):\n        return ["x+", (r"[-_a-zA-Z0-9]{1,32}", "y+")]\n', "[-_a-zA-Z0-9]{1,32}"),
+    ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"\\d{1,10}", "y+"\n', r"\d{1,10}"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
-# keeps in a local variable, another module's ``compile``, a ``pattern=`` keyword with another pattern or a name.
+# keeps in a local variable, another module's ``compile``, a ``pattern=`` keyword with another pattern or a name,
+# another pattern in a table or in what a method returns; and the spellings the header states as not read.
 NOT_COPIES = [
     'import re\nX = re.compile(r"tun[0-9]+")\n',
     'import re\nX = re.compile(r"\\d{1,5}")\n',
@@ -432,6 +486,16 @@ NOT_COPIES = [
     'class Body(BaseModel):\n    name: str = Field(..., pattern=r"^[a-z][a-z0-9-]*$")\n',
     'from other import NAME_PATTERN\n\n\nclass Body(BaseModel):\n    name: str = Field(..., pattern=NAME_PATTERN)\n',
     'class Body(BaseModel):\n    name: str = Field("x", description="[-_a-zA-Z0-9]+", examples=["[-_a-zA-Z0-9]+"])\n',
+    # Other patterns in a table and in what a method returns.
+    '_NAME_PATTERNS = {"domain-group": r"[a-zA-Z_][-_.a-zA-Z0-9]*", "other": ("x+", ["[a-z]+"])}\n',
+    'class M:\n    def patterns(self):\n        return {"stbc": r"[1-3]+", "key": r"([a-fA-F0-9]{10}|[a-fA-F0-9]{26})"}\n',
+    'class M:\n    def name_pattern(self):\n        return r"[a-z][a-z0-9-]*"\n',
+    # Stated limits: a table a function keeps in a local variable and does not return as written, a string a
+    # call is given at module level, a string below a conditional in a return, and what a lambda answers.
+    'def check(v):\n    table = {"name": "[-_a-zA-Z0-9]+"}\n    names = ("[-_a-zA-Z0-9]+",)\n    return table, names\n',
+    'NAMES = frozenset({"[-_a-zA-Z0-9]+"})\nTABLE = dict(name="[-_a-zA-Z0-9]+")\n',
+    'def pattern(strict):\n    return "[-_a-zA-Z0-9]+" if strict else ".+"\n',
+    'pattern = lambda: "[-_a-zA-Z0-9]+"\n',
 ]
 
 
@@ -521,7 +585,9 @@ COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
         "vyos_builders/route/route_batch_builder.py",
         "DESCRIPTION_MAX_LENGTH",
-        "a real copy in a builder outside this change, with its own description check: #2312",
+        "a real copy of the constant: the policy route builder serves it to the screen as the capability "
+        "description_max_length (#2312); nothing in the builder or the mapper checks a description against "
+        "it, the two description ops send the text as given (#2163)",
     ),
     (
         "vyos_mappers/qos/qos.py",
@@ -586,28 +652,39 @@ def shared_imports(tree: ast.AST) -> Dict[str, str]:
 NAME_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
-def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
-    """Every node below a scope that is not inside a scope nested in it; a nested scope is yielded and not entered."""
+# The scopes among them whose walrus binds a name of the function around them, not one of their own.
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _own_nodes(scope: ast.AST, entered: Tuple[type, ...] = ()) -> Iterator[ast.AST]:
+    """Every node below a scope that is not inside a scope nested in it; a nested scope is yielded
+    and not entered, unless it is of a kind in ``entered``."""
     stack = list(ast.iter_child_nodes(scope))
     while stack:
         node = stack.pop()
         yield node
-        if not isinstance(node, NAME_SCOPES):
+        if not isinstance(node, NAME_SCOPES) or isinstance(node, entered):
             stack.extend(ast.iter_child_nodes(node))
 
 
 def _bound_names(scope: ast.AST) -> Set[str]:
     """Names a function, lambda or comprehension binds itself, so that they are not the module's: its
-    parameters, every assigned, deleted, loop, ``with``, ``except`` or walrus name, an inner function
-    or class and an inner import (not one from the shared module: that name is the shared check). A name
-    a ``match`` pattern captures is not read as bound."""
+    parameters (positional-only, keyword-only, ``*args`` and ``**kwargs`` too), every assigned, loop,
+    ``with``, ``except`` or walrus name, a walrus name of a comprehension inside it (that one binds
+    the name for the function around the comprehension), an inner function, coroutine or class and
+    an inner import (not one from the shared module: that name is the shared check). A name a
+    ``match`` pattern captures is not read as bound; ``del`` binds nothing a parameter or an
+    assignment has not bound already."""
     bound: Set[str] = set()
     arguments = getattr(scope, "args", None)
     if isinstance(arguments, ast.arguments):
         every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
         bound |= {argument.arg for argument in every if argument is not None}
+    bound |= {
+        node.target.id for node in _own_nodes(scope, COMPREHENSIONS) if isinstance(node, ast.NamedExpr)
+    }
     for node in _own_nodes(scope):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             bound.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound.add(node.name)
@@ -619,9 +696,10 @@ def _bound_names(scope: ast.AST) -> Set[str]:
 
 
 def shared_uses(function: ast.AST, imports: Dict[str, str]) -> Set[str]:
-    """Shared names the function reads. A name the function binds itself (a parameter, a local
-    variable, a loop target, an inner import from another module) is its own value, not the shared
-    check of that name; a scope nested in the function hides the names it binds from there on down."""
+    """Shared names the function reads. A name the function binds itself (``_bound_names``: a
+    parameter, a local variable, a loop target, an inner import from another module) is its own
+    value, not the shared check of that name; a scope nested in the function hides the names it
+    binds from there on down, and not from the function around it."""
     found: Set[str] = set()
 
     def read(scope: ast.AST, hidden: FrozenSet[str]) -> None:
@@ -963,17 +1041,24 @@ SET_TESTS = ("difference", "issubset", "issuperset")
 
 
 def _is_set(node: ast.expr) -> bool:
-    """``set(...)`` / ``frozenset(...)``, a set display or a set comprehension."""
+    """``set(...)`` / ``frozenset(...)``, a set display, a set comprehension, or the keys of a dict
+    (``<x>.keys()``: the view takes the set operators as a set does)."""
     if isinstance(node, (ast.Set, ast.SetComp)):
         return True
-    return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("set", "frozenset")
+    if not isinstance(node, ast.Call):
+        return False
+    called = node.func
+    if isinstance(called, ast.Attribute):
+        return called.attr == "keys"
+    return isinstance(called, ast.Name) and called.id in ("set", "frozenset")
 
 
 def _tests_a_set(function: ast.AST) -> bool:
     """A membership of several values at once, written with set operations: a difference
     (``set(value) - set(TABLE)``, ``<x>.difference(TABLE)``) or a subset test (``<x>.issubset(TABLE)``,
     ``<x>.issuperset(value)``, ``set(value) <= set(TABLE)`` and ``>=``, ``<``, ``>``). An operator
-    counts when one of its sides is a set written out; a method counts on any receiver."""
+    counts when one of its sides is a set written out or the keys of a dict (``value.keys() -
+    TABLE``); a method counts on any receiver."""
     for node in ast.walk(function):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and (_is_set(node.left) or _is_set(node.right)):
             return True
@@ -1224,7 +1309,8 @@ class NATRuleMatch(BaseModel):
                 raise ValueError(f"group type {unknown[0]} is not a NAT match group type")
         return value
 """
-# The three functions of the setup router that a parameter named like the shared check hid from the scan.
+# A made-up refusal in the shape of ``_decided`` of the setup router (a parameter named like the shared check
+# hid that function from the scan), beside a ``_time_zone`` that does call the shared check.
 SHADOWED_BY_A_PARAMETER = f"""
 from {SHARED_MODULE} import choice
 
@@ -1589,10 +1675,153 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["check"],
     ),
     (
+        "a set difference of the keys of a dict",
+        inline_choices,
+        "def check(value):\n    unknown = sorted(value.keys() - NAT_GROUP_TYPES)\n    if unknown:\n"
+        "        raise ValueError(f'group type {unknown[0]} is not a NAT match group type')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "a subset test between the keys of two dicts",
+        inline_choices,
+        "def check(value):\n    if not value.keys() <= TABLE.keys():\n        raise ValueError('unknown')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "a set difference of a set comprehension",
+        inline_choices,
+        "def check(values):\n    if {value.lower() for value in values} - ALLOWED:\n        raise ValueError('unknown')\n",
+        ["check"],
+    ),
+    (
+        "a set difference whose right side is the set written out",
+        inline_choices,
+        "def check(values):\n    unknown = values - set(ALLOWED)\n    if unknown:\n        raise ValueError('unknown')\n",
+        ["check"],
+    ),
+    (
+        "a subset test whose left side is the set written out",
+        inline_choices,
+        "def check(values):\n    if not set(values) <= ALLOWED:\n        raise ValueError('unknown')\n    return values\n",
+        ["check"],
+    ),
+    (
         "a list refusal in a function whose parameter is named like the shared check",
         inline_choices,
         SHADOWED_BY_A_PARAMETER,
         ["_decided"],
+    ),
+    (
+        "a list refusal in a function whose positional-only parameter is the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(choice, /, allowed):\n"
+        "    if choice not in allowed:\n        raise ValueError('pick')\n    return choice\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function whose keyword-only parameter is the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\ndef check(value, *, supported):\n"
+        "    if value not in supported:\n        raise ValueError('value')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function that takes the list as *args under the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(value, *choice):\n"
+        "    if value not in choice:\n        raise ValueError('value')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function that takes the table as **kwargs under the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\ndef check(value, **supported):\n"
+        "    if value not in supported:\n        raise ValueError('value')\n    return value\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function that defines an inner class under the name of the shared check",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(v, allowed):\n    class choice:\n        label = 'value'\n\n"
+        "    if v not in allowed:\n        raise ValueError(choice.label)\n    return v\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a coroutine that defines an inner coroutine under the name of the shared check",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\nasync def check(v, allowed):\n    async def choice(value):\n"
+        "        return value.strip()\n\n    if await choice(v) not in allowed:\n        raise ValueError('value')\n    return v\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function that imports a module under the name of the shared check",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n    import random as choice\n"
+        "    if choice.choice(values) not in allowed:\n        raise ValueError('value')\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a function that imports a package whose first name is the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\ndef check(v):\n    import supported.tables\n"
+        "    if v not in supported.tables.NAMES:\n        raise ValueError('value')\n    return v\n",
+        ["check"],
+    ),
+    (
+        "a list refusal in a comprehension whose target is the shared name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n"
+        "    if [choice for choice in values if choice not in allowed]:\n        raise ValueError('value')\n",
+        ["check"],
+    ),
+    (
+        "a list refusal beside a nested function whose parameter is the shared name and is read there",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n    def rank(choice):\n"
+        "        return choice.rank\n\n    if sorted(values, key=rank)[0] not in allowed:\n        raise ValueError('value')\n",
+        ["check"],
+    ),
+    (
+        "a list refusal beside a nested coroutine whose parameter is the shared name and is read there",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\nasync def check(values, allowed):\n    async def load(supported):\n"
+        "        return supported.rank\n\n    if await load(values) not in allowed:\n        raise ValueError('value')\n",
+        ["check"],
+    ),
+    (
+        "a walrus in a generator binds the shared name for the function, which reads it after",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n"
+        "    if any((choice := value) not in allowed for value in values):\n        raise ValueError(choice)\n",
+        ["check"],
+    ),
+    (
+        "a walrus in a list comprehension binds the shared name for the function",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n"
+        "    if [value for value in values if (choice := value) not in allowed]:\n        raise ValueError(choice)\n",
+        ["check"],
+    ),
+    (
+        "a walrus in a set comprehension binds the shared name for the function",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\ndef check(values, allowed):\n"
+        "    if {value for value in values if (supported := value) not in allowed}:\n        raise ValueError(supported)\n",
+        ["check"],
+    ),
+    (
+        "a walrus in a dict comprehension binds the shared name for the function",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values, allowed):\n"
+        "    if {value: 1 for value in values if (choice := value) not in allowed}:\n        raise ValueError(choice)\n",
+        ["check"],
+    ),
+    (
+        "a walrus in a comprehension inside a comprehension binds the shared name for the function",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(rows, allowed):\n"
+        "    if any([(choice := value) not in allowed for value in row] for row in rows):\n        raise ValueError(choice)\n",
+        ["check"],
     ),
     (
         "a list refusal in a function that keeps a local value under the name of the shared check",
@@ -1894,6 +2123,66 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         inline_choices,
         f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    if not values:\n        raise ValueError('empty')\n"
         "    return [choice('mode', value, MODES) for value in values if value not in SKIPPED]\n",
+    ),
+    (
+        "the keys of a dict with no set operation, and a count of them in an ordering",
+        inline_choices,
+        "def check(value):\n    for key in value.keys():\n        if not key:\n            raise ValueError('empty key')\n"
+        "    if len(value.keys()) > LIMIT:\n        raise ValueError('too many')\n",
+    ),
+    (
+        "a number counted down beside a raise",
+        inline_choices,
+        "def check(values):\n    count = len(values)\n    count -= 1\n    if count < 0:\n        raise ValueError('empty')\n",
+    ),
+    (
+        "the shared choice beside a nested function that keeps a local value under its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    def rank(value):\n        choice = value.pick\n"
+        "        return choice.rank\n\n    if not values:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in sorted(values, key=rank) if value not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a nested coroutine that keeps a local value under its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\nasync def check(values):\n    async def rank(value):\n        choice = value.pick\n"
+        "        return choice.rank\n\n    if not values:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in values if await rank(value) not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a lambda whose walrus binds its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    if not values:\n        raise ValueError('empty')\n"
+        "    ranked = sorted(values, key=lambda value: (choice := value.rank))\n"
+        "    return [choice('mode', value, MODES) for value in ranked if value not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a list comprehension whose target has its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    names = [choice for choice in values]\n"
+        "    if not names:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in names if value not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a set comprehension whose target has its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    names = {{choice for choice in values}}\n"
+        "    if not names:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in names if value not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a dict comprehension whose target has its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    names = {{choice: 1 for choice in values}}\n"
+        "    if not names:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in names if value not in SKIPPED]\n",
+    ),
+    (
+        "the shared choice beside a generator whose target has its name",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(values):\n    names = tuple(choice for choice in values)\n"
+        "    if not names:\n        raise ValueError('empty')\n"
+        "    return [choice('mode', value, MODES) for value in names if value not in SKIPPED]\n",
     ),
     (
         "a binder whose parameter has another name than the shared check it reads",

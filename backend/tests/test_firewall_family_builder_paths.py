@@ -349,23 +349,19 @@ def test_a_value_the_device_refuses_raises(method, value):
     assert builder.is_empty()
 
 
-TCP_FLAG = "tcp flag must be one of: syn, ack, fin, rst, psh, urg, ecn, cwr"
-TCP_FLAG_FORM = "tcp flag must be one flag, or 'not' and one flag"
+# One sentence for the flag and for the word before it: the leaf takes a flag, or ``not`` and a flag.
+TCP_FLAG = "tcp flag must be one of: syn, ack, fin, rst, psh, urg, ecn, cwr, or 'not' and one of them"
 
 
-@pytest.mark.parametrize("value, message", [
-    ("", TCP_FLAG),
-    ("bogus", TCP_FLAG),
-    ("not", TCP_FLAG),
-    ("not bogus", TCP_FLAG),
-    ("not not", TCP_FLAG),
-    ("syn ack", TCP_FLAG_FORM),
-    ("not not syn", TCP_FLAG_FORM),
-])
-def test_a_tcp_flag_outside_the_lab_list_is_refused(value, message):
+@pytest.mark.parametrize(
+    "value", ["", "bogus", "not", "not bogus", "not not", "syn ack", "not not syn", " syn", "NOT syn", "not  syn", "SYN"]
+)
+def test_a_tcp_flag_outside_the_lab_list_is_refused(value):
     builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
-    with pytest.raises(ValueError, match=f"^{message}$"):
+    with pytest.raises(ValueError) as refusal:
         builder.set_rule_tcp_flags("forward", 10, value, False)
+    assert str(refusal.value) == TCP_FLAG
+    assert refusal.value.__suppress_context__
     assert builder.is_empty()
 
 

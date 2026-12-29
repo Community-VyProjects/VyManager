@@ -584,9 +584,15 @@ def test_a_passphrase_longer_than_the_encryption_takes_is_400_before_any_key(mon
     test_client, executed, generated = client
     monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
     monkeypatch.setattr(f"{MODULE}.ec.generate_private_key", _must_not_run)
+    # The refusal comes before the device read: the stub service records each read of the config.
+    service = importlib.import_module(MODULE).get_session_vyos_service(None)
+    reads = []
+    monkeypatch.setattr(service, "get_full_config", lambda refresh=False: reads.append(refresh) or FULL_TREE, raising=False)
+    monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", lambda _req: service)
     resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "encrypt_key": True, "passphrase": passphrase})
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "Passphrase must be at most 1023 bytes"
+    assert reads == [], "the device config was read before the passphrase was refused"
     assert executed == [] and generated == []
 
 

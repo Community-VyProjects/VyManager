@@ -179,12 +179,18 @@ class NhrpMapper(BaseFeatureMapper):
 
     def _multicast(self, value: str) -> str:
         """A keyword of this version or, where the version takes one, an address."""
+        keywords = self.multicast_values()
         try:
-            return supported("multicast", value, self.multicast_values())
+            return supported("multicast", value, keywords)
         except ValueError:
             if not self.multicast_address():
                 raise
-        return ip_address("multicast", value)
+        try:
+            return ip_address("multicast", value)
+        except ValueError:
+            raise ValueError(
+                f"multicast must be an IPv4 or IPv6 address or one of: {', '.join(keywords)}"
+            ) from None
 
     # ========================================================================
     # Config read

@@ -177,10 +177,15 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return value
 
     def _tcp_flag(self, value: str) -> List[str]:
+        """One flag, or ``not`` and one flag."""
         *negation, flag = value.split(" ")
-        if negation and negation != ["not"]:
-            raise ValueError("tcp flag must be one flag, or 'not' and one flag")
-        return [*negation, choice("tcp flag", flag, TCP_FLAGS)]
+        try:
+            choice("tcp flag", flag, TCP_FLAGS)
+            if negation and negation != ["not"]:
+                raise ValueError
+        except ValueError:
+            raise ValueError(f"tcp flag must be one of: {', '.join(TCP_FLAGS)}, or 'not' and one of them") from None
+        return [*negation, flag]
 
     def _gre_inner_protocol(self, value: str) -> str:
         """A protocol name, or an ethertype number (``2048`` or ``0x0800``)."""
