@@ -134,12 +134,26 @@ function DroppableColumnOverlay({
   );
 }
 
+/** The way to add a card, with its dialog. It exists only in edit mode, so the dialog ends with it and never opens again by itself. */
+function AddCardControl({ onAddCard }: { onAddCard: (cardType: string) => void }) {
+  const t = useTranslations("dashboard");
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>
+        <Plus className="h-4 w-4 mr-2" />
+        {t("page.addCard")}
+      </Button>
+      <AddCardModal open={open} onOpenChange={setOpen} onAddCard={onAddCard} />
+    </>
+  );
+}
+
 // The one empty list: a dashboard read as empty and one not read yet hold the same cards, so neither is a change.
 const NO_CARDS: DashboardCard[] = [];
 
 export default function Home() {
   const t = useTranslations("dashboard");
-  const tc = useTranslations("common");
   const tm = useTranslations("miscLib");
   const router = useRouter();
   const [isChecking, setIsChecking] = useState(true);
@@ -148,96 +162,10 @@ export default function Home() {
   // return to the browser tab is one), and none of them may load the page again over unsaved cards.
   const userId = session?.user?.id;
   const { activeSession, loadSession, appliance, error: sessionError, errorKey: sessionErrorKey } = useSessionStore();
-  const instanceId = activeSession?.instance_id ?? null;
-  const sessionSince = activeSession?.connected_at ?? "";
   // null = not determined yet; true = no instance exists anywhere the user can see
   const [noInstances, setNoInstances] = useState<boolean | null>(null);
 
-  // Dashboard state
-  const [heldCards, setCards] = useState<DashboardCard[]>(NO_CARDS);
-  // The cards as last read or saved: any other list on screen is an unsaved change.
-  const [savedCards, setSavedCards] = useState<DashboardCard[]>(NO_CARDS);
-  // Whose layout, of which router: the backend keeps one for each pair. Known once this page's
-  // check of the session is through, so the layout is not asked of a session about to be made again.
-  const layoutOf = !isChecking && instanceId ? JSON.stringify([userId ?? "", instanceId]) : null;
-  // The pair the held layout was read for. An unread layout is not an empty one, and another
-  // router's or user's is not this one's: nothing of it is shown, edited, or saved over this one's.
-  const [layoutFor, setLayoutFor] = useState<string | null>(null);
-  const layoutLoaded = layoutOf !== null && layoutFor === layoutOf;
-  const cards = layoutLoaded ? heldCards : NO_CARDS;
-  const hasUnsavedChanges = layoutLoaded && heldCards !== savedCards;
-  // Only the newest read of the layout answers, and only for the pair the page is on by then.
-  const layoutRead = useRef(0);
-  const layoutWanted = useRef<string | null>(null);
-  // The layout the edit mode was turned on for: it does not carry over to another router's or user's.
-  const [editFor, setEditFor] = useState<string | null>(null);
-  const [addCardModalOpen, setAddCardModalOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
-  // switch must not read the layout again over unsaved cards.
-  const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
-  // Cancel's read of the saved layout is running. One at a time, and no save beside it: a second
-  // answer landing after the first would replace cards the user has begun to edit.
-  const [layoutReading, setLayoutReading] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  // The card being dragged, while it is one of the cards on screen: a layout read under a drag ends it.
-  const draggedCard = activeId ? cards.find((card) => card.id === activeId) : undefined;
-  const {
-    canWrite,
-    isLoading: permissionsLoading,
-    error: permissionsError,
-    retry: retryPermissions,
-    isAsking: permissionsAsking,
-  } = usePermissions();
-  const canEditDashboard = canWrite(FeatureGroup.DASHBOARD);
-  // Editing ends with the permission: an answer that takes it away leaves no card to drag and no save to lose.
-  const editMode = layoutLoaded && editFor === layoutOf && canEditDashboard;
-  const toggleEdit = () => {
-    setAddCardModalOpen(false);
-    setEditFor(editMode ? null : layoutOf);
-  };
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: {
-        distance: 8,
-      },
-    })
-  );
-
-  // Load the dashboard layout of the user and router `of`
-  const loadDashboard = useCallback(async (of: string): Promise<void> => {
-    layoutRead.current += 1;
-    const mine = layoutRead.current;
-    const stillWanted = () => mine === layoutRead.current && of === layoutWanted.current;
-    try {
-      const response = await dashboardService.getLayout();
-      if (!stillWanted()) return;
-      if (response.exists && response.layout) {
-        // Backfill span/height for cards saved before those fields existed,
-        // then compact so legacy row-index positions reflow into the row-unit grid.
-        const normalized = (response.layout.cards || []).map((card) => {
-          const span =
-            card.span ??
-            (card.type === "interface-statistics" || card.type === "network-speed" ? 2 : 1);
-          const height = card.height ?? DEFAULT_HEIGHT;
-          return { ...card, span, height };
-        });
-        const read = compactLayout(normalized);
-        setCards(read);
-        setSavedCards(read);
-      } else {
-        setCards(NO_CARDS);
-        setSavedCards(NO_CARDS);
-      }
-      setLayoutFor(of);
-      setLayoutError(null);
-    } catch (err) {
-      if (!stillWanted()) return;
-      setLayoutError({ failed: "load", text: answeredMessage(err, "") });
-    }
-  }, []);
 
   useEffect(() => {
     const checkAndRedirect = async () => {
@@ -300,18 +228,6 @@ export default function Home() {
     checkAndRedirect();
   }, [router, userId, isPending, loadSession]);
 
-  useEffect(() => {
-    layoutWanted.current = layoutOf;
-  }, [layoutOf]);
-
-  // The layout is read once the session is known, and again when the router or the user changes
-  // under the page (another tab connected elsewhere, or signed in as someone else). A layout already
-  // held for the pair is kept, unsaved cards included; one that failed is asked for again when the
-  // session is made anew. The API answers empty when none is saved.
-  useEffect(() => {
-    if (layoutOf !== null && layoutFor !== layoutOf) void loadDashboard(layoutOf);
-  }, [layoutOf, layoutFor, sessionSince, loadDashboard]);
-
   if (isPending || isChecking) {
     return <ScreenLoading />;
   }
@@ -338,6 +254,109 @@ export default function Home() {
     // Instances exist but none is connected - redirect to /sites is in flight
     return <ScreenLoading />;
   }
+
+  // The layout is one user's on one router, and the backend keeps one for each pair. Everything
+  // the dashboard holds of it (cards, unsaved changes, edit mode, a drag, a failed read or save)
+  // goes with the pair: another router or user under the page starts the dashboard anew.
+  return (
+    <Dashboard
+      key={JSON.stringify([userId ?? "", activeSession.instance_id])}
+      instanceId={activeSession.instance_id}
+      sessionSince={activeSession.connected_at}
+      versionInfo={versionInfo}
+    />
+  );
+}
+
+interface DashboardProps {
+  instanceId: string;
+  /** When the router session was made: a new one is a reason to ask again for a layout that failed. */
+  sessionSince: string;
+  versionInfo: VersionCheckResponse | null;
+}
+
+/** The dashboard of the signed-in user on the active router. Mounted once the page's session check is through. */
+function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
+  const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
+
+  // Dashboard state
+  const [cards, setCards] = useState<DashboardCard[]>(NO_CARDS);
+  // The cards as last read or saved: any other list on screen is an unsaved change.
+  const [savedCards, setSavedCards] = useState<DashboardCard[]>(NO_CARDS);
+  const hasUnsavedChanges = cards !== savedCards;
+  const [editOn, setEditOn] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // An unread layout is not an empty one: nothing may be edited, or saved over it.
+  const [layoutLoaded, setLayoutLoaded] = useState(false);
+  // Only the newest read of the layout answers.
+  const layoutRead = useRef(0);
+  // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
+  // switch must not read the layout again over unsaved cards.
+  const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
+  // Cancel's read of the saved layout is running. One at a time, and no save beside it: a second
+  // answer landing after the first would replace cards the user has begun to edit.
+  const [layoutReading, setLayoutReading] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const draggedCard = activeId ? cards.find((card) => card.id === activeId) : undefined;
+  const {
+    canWrite,
+    isLoading: permissionsLoading,
+    error: permissionsError,
+    retry: retryPermissions,
+    isAsking: permissionsAsking,
+  } = usePermissions();
+  const canEditDashboard = canWrite(FeatureGroup.DASHBOARD);
+  // Editing ends with the permission: an answer that takes it away leaves no card to drag and no save to lose.
+  const editMode = editOn && canEditDashboard;
+
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 8,
+      },
+    })
+  );
+
+  // Load dashboard layout
+  const loadDashboard = useCallback(async (): Promise<void> => {
+    layoutRead.current += 1;
+    const mine = layoutRead.current;
+    try {
+      const response = await dashboardService.getLayout();
+      if (mine !== layoutRead.current) return;
+      if (response.exists && response.layout) {
+        // Backfill span/height for cards saved before those fields existed,
+        // then compact so legacy row-index positions reflow into the row-unit grid.
+        const normalized = (response.layout.cards || []).map((card) => {
+          const span =
+            card.span ??
+            (card.type === "interface-statistics" || card.type === "network-speed" ? 2 : 1);
+          const height = card.height ?? DEFAULT_HEIGHT;
+          return { ...card, span, height };
+        });
+        const read = compactLayout(normalized);
+        setCards(read);
+        setSavedCards(read);
+      } else {
+        setCards(NO_CARDS);
+        setSavedCards(NO_CARDS);
+      }
+      setLayoutLoaded(true);
+      setLayoutError(null);
+    } catch (err) {
+      if (mine !== layoutRead.current) return;
+      setLayoutError({ failed: "load", text: answeredMessage(err, "") });
+    }
+  }, []);
+
+  // The layout is read when the dashboard opens. One that failed while the router session was being
+  // made again (an appliance reconnecting) is asked for once more when that session is there; a
+  // layout that was read is never read again by itself, over cards the user may have changed.
+  useEffect(() => {
+    if (!layoutLoaded) void loadDashboard();
+  }, [layoutLoaded, sessionSince, loadDashboard]);
 
   // Handler functions
   const handleDragStart = (event: DragStartEvent) => {
@@ -467,18 +486,13 @@ export default function Home() {
   const handleSave = async () => {
     setSaving(true);
     setLayoutError(null);
-    // The answer counts only while the page is still on the layout that was sent: not after the
-    // router or the user changed, or another read of the layout replaced the cards.
-    const of = layoutOf;
-    const read = layoutRead.current;
-    const sent = () => of === layoutWanted.current && read === layoutRead.current;
     try {
       // What was sent is what is saved: a card changed while the save ran is still unsaved.
       const layout: DashboardLayout = { cards };
       await dashboardService.saveLayout(layout);
-      if (sent()) setSavedCards(layout.cards);
+      setSavedCards(layout.cards);
     } catch (err) {
-      if (sent()) setLayoutError({ failed: "save", text: answeredMessage(err, "") });
+      setLayoutError({ failed: "save", text: answeredMessage(err, "") });
     } finally {
       setSaving(false);
     }
@@ -490,7 +504,7 @@ export default function Home() {
     setLayoutReading(true);
     // An outage fails both reads: asking for the layout again asks for the permissions again too.
     if (permissionsError) void retryPermissions();
-    if (layoutOf) await loadDashboard(layoutOf);
+    await loadDashboard();
     setLayoutReading(false);
   };
 
@@ -557,8 +571,8 @@ export default function Home() {
 
   // Extra SSE channels are fetched only while the card that needs them is on
   // the dashboard: each one costs the router an extra op per cycle. Computed
-  // plainly, not memoized — this sits after Home's early returns, and
-  // useDashboardSSE keys its connection on the joined names, not array identity.
+  // plainly, not memoized: useDashboardSSE keys its connection on the joined names,
+  // not array identity.
   const streamInterests: string[] = [];
   if (cards.some((card) => card.type === "pppoe-statistics")) streamInterests.push("pppoe-sessions");
   if (cards.some((card) => card.type === "transceiver-health")) streamInterests.push("transceiver-health");
@@ -576,7 +590,7 @@ export default function Home() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <RouterSetupPrompt key={activeSession.instance_id} instanceId={activeSession.instance_id} />
+              <RouterSetupPrompt instanceId={instanceId} />
               {canEditDashboard && (
                 <>
                   {hasUnsavedChanges && (
@@ -591,15 +605,10 @@ export default function Home() {
                       </Button>
                     </>
                   )}
-                  {editMode && (
-                    <Button onClick={() => setAddCardModalOpen(true)}>
-                      <Plus className="h-4 w-4 mr-2" />
-                      {t("page.addCard")}
-                    </Button>
-                  )}
+                  {editMode && <AddCardControl onAddCard={handleAddCard} />}
                   <Button
                     variant={editMode ? "default" : "outline"}
-                    onClick={toggleEdit}
+                    onClick={() => setEditOn(!editMode)}
                     disabled={!layoutLoaded}
                   >
                     {editMode ? (
@@ -802,13 +811,6 @@ export default function Home() {
             </DragOverlay>
           </DndContext>
         )}
-
-        {/* Add Card Modal */}
-        <AddCardModal
-          open={addCardModalOpen && editMode}
-          onOpenChange={setAddCardModalOpen}
-          onAddCard={handleAddCard}
-        />
         </DashboardDataProvider>
       </div>
     </AppLayout>

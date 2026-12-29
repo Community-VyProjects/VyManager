@@ -401,14 +401,17 @@ describe("the permission read in the sources", () => {
       /\{permissionsError && !canEditDashboard && \(\s*<div className="mb-6">\s*<LoadFailedLine message=\{permissionsError\} onRetry=\{\(\) => void retryPermissions\(\)\} busy=\{permissionsAsking\} \/>/,
     );
     // Editing ends with the permission, and nothing is called empty or read-only before the answer.
-    // Edit mode is on for one layout: it is not carried to another router's or user's, and the add-card dialog closes with it.
-    assert.match(dashboard, /const \[editFor, setEditFor\] = useState<string \| null>\(null\);/);
-    assert.match(dashboard, /const editMode = layoutLoaded && editFor === layoutOf && canEditDashboard;/);
-    assert.match(dashboard, /const toggleEdit = \(\) => \{\n\s*setAddCardModalOpen\(false\);\n\s*setEditFor\(editMode \? null : layoutOf\);\n\s*\};/);
-    assert.equal(dashboard.match(/\beditFor\b/g)?.length, 2);
-    assert.equal(dashboard.match(/setEditFor\(/g)?.length, 1);
-    assert.match(dashboard, /<AddCardModal\n\s*open=\{addCardModalOpen && editMode\}/);
-    assert.doesNotMatch(dashboard, /\beditOn\b(?! && canEditDashboard|, setEditMode)/);
+    // Editing ends with the permission; the add-card dialog lives in a control that exists only in edit mode, so it ends with it.
+    assert.match(dashboard, /const \[editOn, setEditOn\] = useState\(false\);/);
+    assert.match(dashboard, /const editMode = editOn && canEditDashboard;/);
+    assert.equal(dashboard.match(/\beditOn\b/g)?.length, 2);
+    assert.match(dashboard, /\{editMode && <AddCardControl onAddCard=\{handleAddCard\} \/>\}/);
+    assert.match(
+      dashboard,
+      /function AddCardControl\(\{ onAddCard \}: \{ onAddCard: \(cardType: string\) => void \}\) \{\n\s*const t = useTranslations\("dashboard"\);\n\s*const \[open, setOpen\] = useState\(false\);/,
+    );
+    assert.equal(dashboard.match(/<AddCardModal /g)?.length, 1);
+    assert.match(dashboard, /<AddCardModal open=\{open\} onOpenChange=\{setOpen\} onAddCard=\{onAddCard\} \/>/);
     assert.match(dashboard, /\{layoutLoaded && !permissionsLoading && \(canEditDashboard \? t\("page\.emptyEditable"\) : t\("page\.empty"\)\)\}/);
     assert.doesNotMatch(readFileSync("src/lib/api/dashboard.ts", "utf8"), /[Pp]ermissions/);
   });
