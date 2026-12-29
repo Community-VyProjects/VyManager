@@ -59,7 +59,7 @@ const IPV4_RE = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 // Payloads tcpdump prints only after it has printed both ports. SCTP and DCCP
 // ports are always numbers, which the addresses show by themselves; "[|tcp]"
 // is also what is left of a packet cut off before its ports.
-const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|truncated-udplength|tcp \d)/;
+const PORTS_PRINTED_RE = /^(?:Flags \[|UDP,|truncated-udp|tcp \d)/;
 // Payloads of the port-less packets a VyOS router sends or forwards: ICMP,
 // routing protocols, tunnels, IPsec, and later fragments ("esp", or
 // "ip-proto-50" in a numeric capture). Only consulted between two hostnames,
@@ -104,7 +104,7 @@ function lastLabel(text: string): string {
 
 function detectProto(netProto: string, payload: string, hasPorts: boolean): string {
   if (/^(?:Flags \[|tcp\b|\[\|tcp\]|ip-proto-6$)/.test(payload)) return "TCP";
-  if (/^(?:udp$|ip-proto-17$)/.test(payload)) return "UDP";
+  if (/^(?:udp$|\[\|udp\]|ip-proto-17$)/.test(payload)) return "UDP";
   if (/^(?:ICMP6\b|ipv6-icmp$)/.test(payload)) return "ICMPv6";
   if (/^(?:ICMP\b|icmp$|ip-proto-1$)/.test(payload)) return "ICMP";
   if (/^(?:sctp\b|ip-proto-132$)/.test(payload)) return "SCTP";
@@ -132,20 +132,24 @@ const IP_TRAFFIC_RE = /^(?:truncated-ip6? - \d+ bytes missing! ?)?(\S+)\s+>\s+(\
 // A later fragment is only "frag (1232|1232)".
 const HEADERS_RE = /^(?:(?:HBH|DSTOPT|RT6 \([^)]*\)|frag \([^)]*\)|AH\([^)]*\):)\s*)+/;
 const LATE_PORTS_RE = /^(\S+) > (\S+):\s*(.*)/;
-// What a tunnel carries is printed after the outer packet: "IP ..." (IP in IP),
-// "GREv0, length 44: IP ...", "Geneve, Flags [none], vni 0x5: ARP, Request ...",
-// "l2tp:[](1/2) {IP ...}". Not "UDP-encap: ESP(spi=...), length 100", which is one packet.
-const CARRIED_PACKET_RE = /(?:^IP6? | \{|: [A-Z]\w*[ ,]).*/;
+// Payloads that print no length of their own before the packet they carry,
+// whose length is not the outer packet's: "IP ..." (IP in IP), "Geneve, Flags
+// [none], vni 0x5: ARP, Request ...", "l2tp:[](1/2) {IP ...}". GRE prints its
+// own first ("GREv0, length 44: IP ..."), as TCP does before a decoded payload.
+const CARRIER_RE = /^(?:IP6? |Geneve[^:]*: |l2tp:\S* \{)/;
 // "Request who-has 10.0.0.1 tell 10.0.0.2", "Request who-has 10.0.0.1 (Broadcast) tell 10.0.0.2",
 // "Reply 10.0.0.1 is-at 52:54:00:11:22:33 (oui Unknown)"
 const ARP_REQUEST_RE = /^Request who-has (\S+) (?:\(.*\) )?tell ([^\s,]+)/;
 const ARP_REPLY_RE = /^Reply (\S+) is-at /;
 const FLAGS_RE = /^Flags \[([^\]]*)\]/;
-// "length 10", "length: 24" (RIP, syslog, RADIUS); not the size of a bad
-// header ("bad length 392 > 3", "bad hdr length 8", "truncated-udplength 4").
-const LENGTH_RE = /(?<![\w-])(?<!bad |hdr )length:? (\d+)/;
+// "length 10", "length: 24" (RIP, syslog, RADIUS), "length : 772" (PTP); not
+// the size of a bad header ("bad length 392 > 3", "bad hdr length 8",
+// "header length 8 < 16", "truncated-udplength 4").
+const LENGTH_RE = /(?<![\w-])(?<!bad |hdr |header )length ?:? (\d+)/;
 // DNS and mDNS end in the size alone: "... PTR? 4.64.64.100.in-addr.arpa. (42)"
 const TRAILING_LENGTH_RE = / \((\d+)\)$/;
+// A protocol tcpdump does not decode is its name and size: "l2tp 12", "ip-proto-99 4".
+const UNDECODED_RE = /^[a-z][a-z0-9.+/-]* (\d+)$/;
 
 export function parseTrafficLine(line: string, id: number): TrafficEntry | null {
   const trimmed = clean(line);
@@ -188,8 +192,9 @@ export function parseTrafficLine(line: string, id: number): TrafficEntry | null 
   }
 
   const flagsM = payload.match(FLAGS_RE);
-  const own = payload.replace(CARRIED_PACKET_RE, "");
-  const lengthM = own.match(LENGTH_RE) ?? own.match(TRAILING_LENGTH_RE);
+  const own = CARRIER_RE.test(payload) ? "" : payload;
+  const lengthM =
+    own.match(LENGTH_RE) ?? own.match(TRAILING_LENGTH_RE) ?? (srcPort === "" ? own.match(UNDECODED_RE) : null);
 
   return {
     id,

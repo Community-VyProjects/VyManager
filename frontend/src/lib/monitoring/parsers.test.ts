@@ -57,6 +57,7 @@ describe("parseTrafficLine ports", () => {
       hosts("tcp 12 [bad hdr length 8 - too short, < 20]", "TCP"),
       hosts("UDP, length 20", "UDP"),
       hosts("truncated-udplength 4", "UDP"),
+      hosts("truncated-udp 4", "UDP"),
       ["IP gw.lan.40000 > peer.example.com.443: DCCP DCCP-Request (service=0)",
         ["DCCP", "gw.lan", "40000", "peer.example.com", "443"]],
       ["IP gw.lan.443 > peer.example.com.6000: sctp (1) [INIT] [init tag: 0] [rwnd: 0] [OS: 0] [MIS: 0] [init TSN: 0]",
@@ -179,6 +180,7 @@ describe("parseTrafficLine ports", () => {
     // What is left of a TCP packet cut off before its ports says nothing about them.
     assert.deepEqual(row("IP gw.lan > host.example.com:  [|tcp]"), ["TCP", "gw.lan", "", "host.example.com", ""]);
     assert.deepEqual(row("IP 192.0.2.1.microsoft-ds > 192.0.2.2.52344:  [|tcp]"), ["TCP", "192.0.2.1", "microsoft-ds", "192.0.2.2", "52344"]);
+    assert.deepEqual(row("IP 10.0.0.1 > 10.0.0.2:  [|udp]"), ["UDP", "10.0.0.1", "", "10.0.0.2", ""]);
     const v6: [string, Row][] = ["mobility: BRR", "no next header"].map((payload) => [
       `IP6 core.domain > node.5: ${payload}`,
       ["IP6", "core.domain", "", "node.5", ""],
@@ -253,6 +255,19 @@ describe("parseTrafficLine protocol, flags and length", () => {
       ["IP 192.168.1.10.520 > 224.0.0.9.520: RIPv1, Request, length: 24", "24"],
       ["IP 192.168.1.10.40000 > 10.0.0.1.1812: RADIUS, Access-Request (1), id: 0x00 length: 20", "20"],
       ["IP 192.168.1.10.5353 > 224.0.0.251.5353: 0 PTR (QM)? _x._tcp.local. (31)", "31"],
+      ["IP 192.168.1.10.5353 > 224.0.0.251.5353: 0*- [0q] 1/0/0 PTR HP LaserJet: Office Printer._ipp._tcp.local. (76)", "76"],
+      ["IP 192.0.2.1.ptp-event > 192.0.2.2.40000: PTPv2, v1 compat : no, msg type : delay req msg, length : 772, domain : 5, reserved1 : 6, Flags [timescale]", "772"],
+      // TCP options print braces and words before the length.
+      ["IP 192.168.1.10.445 > 10.0.0.1.52344: Flags [.], ack 1, win 512, options [nop,nop,TS val 5 ecr 6,nop,nop,sack 1 {1449:2897}], length 100", "100"],
+      ["IP 192.168.1.10.445 > 10.0.0.1.52344: Flags [S], seq 0, win 8192, options [mptcp 12 capable v1 csum {0x202020202020202}], length 0", "0"],
+      ["IP6 2001:db8::1 > 2001:db8::2: HBH 40000 > https: Flags [.], ack 1, win 512, options [nop,nop,sack 1 {1449:2897}], length 100", "100"],
+      // A protocol tcpdump does not decode: its name and size.
+      ["IP 192.0.2.1 > 192.0.2.2:  l2tp 12", "12"],
+      ["IP 192.0.2.1 > 192.0.2.2:  ip-proto-99 4", "4"],
+      ["IP 192.0.2.1 > 192.0.2.2: ggp 40", "40"],
+      ["IP 192.0.2.1 > 192.0.2.2: ip-proto-6", ""],
+      // ...which a decoded UDP payload of that shape is not.
+      ["IP 192.0.2.1.40000 > 192.0.2.2.babel: babel 2", ""],
       // A count that is not the size, and the size of a bad header, are not a length.
       ["IP 192.168.1.10.40000 > 10.0.0.1.161:  GetRequest(11)", ""],
       ["IP 192.168.1.10.445 > 10.0.0.1.52344:  tcp 12 [bad hdr length 8 - too short, < 20]", ""],
@@ -269,6 +284,7 @@ describe("parseTrafficLine protocol, flags and length", () => {
       ["IP 192.168.1.10.40000 > 10.0.0.1.6081: Geneve, Flags [none], vni 0x5: ARP, Request who-has 10.0.0.1 tell 10.0.0.2, length 28", ""],
       ["IP 192.168.1.10.40000 > 10.0.0.1.l2f:  l2tp:[](1/2) {IP 10.0.0.1.443 > 10.0.0.2.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100}", ""],
       ["IP 192.168.1.10.40000 > 10.0.0.1.l2f:  l2tp:[](1/2) {LCP, Echo-Request (0x09), id 1, length 10}", ""],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.l2f:  l2tp:[TLS](1/0)Ns=0,Nr=0 *MSGTYPE(SCCRQ) *HOST_NAME(vyos) *RECV_WIN_SIZE(8) length 96", "96"],
       // Behind an IPv6 extension header, as ip6tnl sends it with an encapsulation limit.
       ["IP6 2001:db8::1 > 2001:db8::2: DSTOPT IP 10.0.0.1.443 > 10.0.0.2.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
       ["IP6 2001:db8::1 > 2001:db8::2: RT6 (len=2, type=4, segleft=0, last-entry=0, tag=0, [0]fc00::1) IP6 fc00::2.443 > fc00::3.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
