@@ -3,7 +3,8 @@
 The bounds of a numeric leaf live on the mapper (``ranges()``) and reach the
 screen as ``{"min": .., "max": ..}`` under a ``ranges`` key of
 ``get_capabilities()``. The checks walk every builder class that takes only a
-version (once per address family when it also takes one), and every mapper class:
+version, or a version and an address family (once per family), and every mapper
+class:
 
 * a ``{min, max}`` pair has those two keys only and sits under ``ranges``,
   except the tables ``EXEMPT`` names;
@@ -57,7 +58,7 @@ class Served(NamedTuple):
 
 
 def _builders() -> List[Served]:
-    """Every builder class that takes only a version and serves capabilities, once per family it takes."""
+    """Every capabilities builder that takes a version, or a version and a family (once per family)."""
     found: Dict[str, type] = {}
     for info in pkgutil.walk_packages(vyos_builders.__path__, "vyos_builders."):
         module = importlib.import_module(info.name)
@@ -71,7 +72,7 @@ def _builders() -> List[Served]:
                 if parameter.default is inspect.Parameter.empty
                 and parameter.kind not in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD)
             ]
-            if required == ["version"]:
+            if required in (["version"], ["version", "family"]):
                 found[f"{info.name}.{name}"] = cls
     return [
         Served(found[key], family)
@@ -145,6 +146,23 @@ def test_the_walk_finds_the_builders():
     assert len(BUILDERS) > 50
     assert [served.family for served in BUILDERS if served.name == "FirewallFamilyBatchBuilder"] == ["ipv4", "ipv6"]
     assert {served.name for served in BUILDERS if served.family} == {"FirewallFamilyBatchBuilder"}
+
+
+def test_no_builder_or_mapper_defaults_what_it_is_built_for():
+    """A defaulted version, family or kind writes that one's paths for a caller that left it out."""
+    defaulted = []
+    for prefix, package in (("vyos_builders.", vyos_builders.__path__), ("vyos_mappers.", MAPPERS_PATH)):
+        for info in pkgutil.walk_packages(package, prefix):
+            module = importlib.import_module(info.name)
+            for name, cls in inspect.getmembers(module, inspect.isclass):
+                if cls.__module__ != info.name or "__init__" not in vars(cls):
+                    continue
+                defaulted += [
+                    f"{info.name}.{name}({key})"
+                    for key, parameter in inspect.signature(cls).parameters.items()
+                    if key in ("version", "family", "kind") and parameter.default is not inspect.Parameter.empty
+                ]
+    assert defaulted == []
 
 
 @pytest.mark.parametrize("version", VERSIONS)

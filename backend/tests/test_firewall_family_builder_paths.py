@@ -266,7 +266,7 @@ def test_v1_5_base_chain_ops(family):
 
 
 def test_every_batch_op_has_a_golden_row():
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     internal = internal_builder_methods(builder)
     ops = {
         name for name, _ in inspect.getmembers(builder, callable) if not name.startswith("_") and name not in internal
@@ -372,6 +372,12 @@ def test_a_family_outside_the_lab_list_is_refused(make):
     assert make("1.5", "ipv6").family == "ipv6"
 
 
+@pytest.mark.parametrize("make", [FirewallFamilyBatchBuilder, FirewallFamilyMapper])
+def test_a_family_left_out_is_refused(make):
+    with pytest.raises(TypeError, match="family"):
+        make("1.5")
+
+
 def test_the_builder_reads_the_mapper_s_family_list(monkeypatch):
     from vyos_builders.firewall import family_batch_builder
     from vyos_mappers.firewall import family
@@ -403,7 +409,7 @@ def test_ipv6_addresses(value, taken):
 
 @pytest.mark.parametrize("number", [0, 1000000])
 def test_a_rule_number_out_of_range_raises(number):
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     for call in (
         lambda: builder.set_base_chain_rule("forward", number),
         lambda: builder.set_rule_log("LAN", number, True),
@@ -419,7 +425,7 @@ def test_a_rule_number_out_of_range_raises(number):
 
 @pytest.mark.parametrize("name", ["a b", "-x", "a+b", "", "x'"])
 def test_a_chain_name_the_device_refuses_raises(name):
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     for call in (
         lambda: builder.set_custom_chain(name),
         lambda: builder.set_rule_log(name, 10, True),
@@ -441,7 +447,7 @@ def test_a_chain_name_the_device_refuses_raises(name):
     ("prerouting_raw", "synproxy", False),
 ])
 def test_actions_follow_the_chain(chain, action, taken):
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     if taken:
         builder.set_rule_action(chain, 10, action)
         assert builder.get_operations()[0]["path"][-2:] == ["action", action]
@@ -451,7 +457,7 @@ def test_actions_follow_the_chain(chain, action, taken):
 
 
 def test_default_actions_follow_the_chain():
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     builder.set_custom_chain_default_action("LAN", "return")
     with pytest.raises(ValueError, match="default-action must be one of: accept, drop"):
         builder.set_base_chain_default_action("forward", "return")
@@ -472,7 +478,7 @@ def test_value_deletes_are_found():
 @pytest.mark.parametrize("op", _value_deletes())
 @pytest.mark.parametrize("value", ["a b", "x'", "x\n", ""])
 def test_a_deleted_value_is_one_cli_word(op, value):
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     with pytest.raises(ValueError, match="must not"):
         getattr(builder, op)("LAN", 10, value, True)
     assert builder.is_empty()
@@ -480,7 +486,7 @@ def test_a_deleted_value_is_one_cli_word(op, value):
 
 @pytest.mark.parametrize("op", _value_deletes())
 def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     getattr(builder, op)("LAN", 10, "010", True)
     assert builder.get_operations()[0]["path"][-1] == "010"
 
@@ -503,11 +509,11 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
 ])
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):
-        getattr(FirewallFamilyBatchBuilder("1.5"), op)("LAN", 10, value, True)
+        getattr(FirewallFamilyBatchBuilder("1.5", "ipv4"), op)("LAN", 10, value, True)
 
 
 @pytest.mark.parametrize("value", ["1s", "99999999s", "99999999m", "5124095h", "213503d"])
 def test_the_longest_timeouts_the_labs_commit_pass(value):
-    builder = FirewallFamilyBatchBuilder("1.4")
+    builder = FirewallFamilyBatchBuilder("1.4", "ipv4")
     builder.set_rule_add_address_to_group_src_timeout("LAN", 10, value, True)
     assert builder.get_operations()[0]["path"][-1] == value

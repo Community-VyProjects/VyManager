@@ -237,7 +237,7 @@ def test_empty_batch_is_500(firewall):
 
 def test_every_batch_op_binds_by_name():
     bound = {"chain", "chain_name", "rule_number", "value", "is_custom"}
-    builder = FirewallFamilyBatchBuilder("1.5")
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
     internal = internal_builder_methods(builder)
     ops = [
         (name, method) for name, method in inspect.getmembers(builder, callable)
