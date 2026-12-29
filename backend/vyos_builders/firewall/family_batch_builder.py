@@ -48,7 +48,7 @@ from vyos_builders.value_checks import (
 class FirewallFamilyBatchBuilder(BatchBuilder):
     """Batch builder for firewall ipv4 and ipv6 operations."""
 
-    def __init__(self, version: str, family: str = "ipv4"):
+    def __init__(self, version: str, family: str):
         choice("firewall family", family, FAMILIES)
         super().__init__(version)
         self.family: Literal["ipv4", "ipv6"] = cast(Literal["ipv4", "ipv6"], family)
