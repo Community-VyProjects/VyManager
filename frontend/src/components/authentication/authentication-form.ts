@@ -174,9 +174,9 @@ export function providerCreateInput(
 
 /**
  * An edit sends the name, an endpoint, or the scopes only when what the save would store differs
- * from what is stored: the backend keeps a field left out, refuses a blank name, and stores an
- * empty endpoint or scopes as none. So a field left as it was sends nothing, a blanked one sends
- * the catalogue's value, and an empty text goes out only for an endpoint that had a value, has no
+ * from what is stored: the backend keeps a field left out, refuses a blank name, and clears an
+ * endpoint or the scopes for a null. So a field left as it was sends nothing, a blanked one sends
+ * the catalogue's value, and a null goes out only for an endpoint that had a value, has no
  * catalogue value, and that `providerDraftProblem` found the set complete without. The secret is
  * sent only when one was typed.
  */
@@ -191,8 +191,12 @@ export function providerUpdateInput(
     clientId: draft.clientId.trim(),
     ...(secret ? { clientSecret: secret } : {}),
   };
-  for (const field of ["displayName", ...ENDPOINTS, "scopes"] as const) {
+  // The name and the scopes always have a value to store; only an endpoint can be cleared.
+  for (const field of ["displayName", "scopes"] as const) {
     if (stored[field] !== (existing[field] ?? "")) input[field] = stored[field];
+  }
+  for (const field of ENDPOINTS) {
+    if (stored[field] !== (existing[field] ?? "")) input[field] = stored[field] || null;
   }
   return input;
 }

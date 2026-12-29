@@ -197,7 +197,7 @@ describe("the endpoints a provider save stores", () => {
     assert.equal(created.scopes, "read:user user:email");
   });
 
-  it("are the catalogue's for a field blanked on an edit, never an empty text", () => {
+  it("are the catalogue's for a field blanked on an edit, never an empty text or a null", () => {
     const google = stored({ discoveryUrl: "https://old.example.com/d", scopes: "openid" });
     const draft = { ...providerDraftFrom(known("google"), google), discoveryUrl: "  ", scopes: "" };
     assert.equal(providerDraftProblem(known("google"), draft, true), null);
@@ -285,11 +285,11 @@ describe("the endpoints a provider save stores", () => {
     assert.equal(providerDraftProblem(manual, { ...draft, tokenUrl: "https://sso/t" }, false), "form.authorizationUrlRequired");
     // The user-info URL is not needed: the profile is read from the id_token without one.
     assert.equal(providerDraftProblem(manual, { ...draft, authorizationUrl: "https://sso/a", tokenUrl: "https://sso/t" }, false), null);
-    // A stored provider with explicit endpoints may lose its discovery URL, and only then is an empty text sent.
+    // A stored provider with explicit endpoints may lose its discovery URL, and only then is a null sent.
     const row = stored({ providerId: "corp-sso", discoveryUrl: "https://sso/d", authorizationUrl: "https://sso/a", tokenUrl: "https://sso/t", scopes: "openid" });
     const cleared = { ...providerDraftFrom(unknown, row), discoveryUrl: "" };
     assert.equal(providerDraftProblem(unknown, cleared, true), null);
-    assert.deepEqual(providerUpdateInput(unknown, row, cleared), { clientId: "client-1", discoveryUrl: "" });
+    assert.deepEqual(providerUpdateInput(unknown, row, cleared), { clientId: "client-1", discoveryUrl: null });
   });
 
   it("leave no catalogue provider without the endpoints sign-in needs, whatever is blanked", () => {
@@ -309,8 +309,11 @@ describe("the endpoints a provider save stores", () => {
     const backend = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
     // Create: an empty or missing endpoint is stored as none.
     assert.match(backend, /body\.discoveryUrl or None,\n\s*body\.authorizationUrl or None,\n\s*body\.tokenUrl or None,\n\s*body\.userInfoUrl or None,\n\s*body\.scopes or None,/);
-    // Update: a missing (or null) field keeps the stored value, an empty text clears it.
-    assert.match(backend, /return \(new or None\) if new is not None else existing\[key\]/);
+    // Update: a field that is not sent keeps the stored value, a null clears it.
+    assert.match(backend, /if field not in body\.model_fields_set:\n\s*return existing\[field\]\n\s*return getattr\(body, field\) or None/);
+    for (const field of ["discoveryUrl", "authorizationUrl", "tokenUrl", "userInfoUrl", "scopes", "groupsClaim"]) {
+      assert.ok(backend.includes(`_sent_or_stored(body, "${field}", existing)`), field);
+    }
     // Sign-in passes the stored endpoints on as they are, with no catalogue behind them.
     const auth = readFileSync("src/lib/auth.ts", "utf8");
     assert.match(auth, /\.\.\.\(p\.discoveryUrl \? \{ discoveryUrl: p\.discoveryUrl \} : \{\}\),\n\s*\.\.\.\(p\.authorizationUrl \? \{ authorizationUrl: p\.authorizationUrl \} : \{\}\),\n\s*\.\.\.\(p\.tokenUrl \? \{ tokenUrl: p\.tokenUrl \} : \{\}\),/);
@@ -513,6 +516,20 @@ describe("the grant editor's choice", () => {
     assert.deepEqual(featurePermsFrom(grantFeatures("VIEWER", edit)), view);
   });
 
+  it("moves an edited rule to its new target: the other target is sent as null, which the backend clears", { skip: !existsSync("../backend") }, () => {
+    const dialog = readFileSync("src/components/authentication/GrantEditorDialog.tsx", "utf8");
+    assert.match(
+      dialog,
+      /updateMapping\(providerId, existing\.id, \{\n\s*claimValue,\n\s*instanceId: choice\.targetType === "instance" \? id : null,\n\s*siteId: choice\.targetType === "site" \? id : null,/,
+    );
+    // A bulk edit names no target, so each rule keeps its own.
+    assert.match(dialog, /updateMapping\(providerId, grant\.id, \{\n\s*claimValue,\n\s*instanceRole: choice\.role,\n\s*featurePermissions: choice\.features,\n\s*\}\)/);
+    const backend = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
+    for (const field of ["siteRole", "instanceId", "siteId", "instanceRole"]) {
+      assert.ok(backend.includes(`_sent_or_stored(body, "${field}", existing)`), field);
+    }
+  });
+
   it("shows a read-only grant a tree without the edit column, the edit preset and the Allow features", () => {
     const editor = readFileSync("src/components/authentication/GrantEditor.tsx", "utf8");
     assert.match(editor, /<FeaturePermissionTree\b[^>]*\breadOnly=\{grantIsReadOnly\(role\)\}/);
@@ -539,13 +556,13 @@ describe("the grant editor's choice", () => {
     assert.equal(grantUsesFeatures("ADMIN"), false);
     assert.equal(grantUsesFeatures("OPERATOR"), true);
     assert.equal(grantUsesFeatures("VIEWER"), true);
-    // An empty list, never null: the role mapping update keeps the stored features for a null.
+    // An empty list, never left out: the role mapping update keeps the stored features for a missing list.
     assert.deepEqual(grantFeatures("ADMIN", featurePermsFrom(features)), []);
   });
 
   it("mirrors how the backend reads a missing feature list", { skip: !existsSync("../backend") }, () => {
     const handler = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
-    assert.match(handler, /if body\.featurePermissions is not None:\s+feature_permissions = _fp_bind\(body\.featurePermissions\)\s+elif existing\["featurePermissions"\] is None:/);
+    assert.match(handler, /if "featurePermissions" in body\.model_fields_set:\s+feature_permissions = _fp_bind\(body\.featurePermissions\)\s+elif existing\["featurePermissions"\] is None:/);
     assert.match(handler, /grant_feature_rows\(existing\["instanceRole"\], _stored_rows\(existing\["featurePermissions"\]\)\)/);
   });
 });

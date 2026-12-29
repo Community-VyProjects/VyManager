@@ -36,19 +36,20 @@ export interface SaveProviderInput {
   groupsClaim?: string;
 }
 
+/** A field that is left out keeps the stored value; null clears an endpoint, the scopes or the groups claim. */
 export interface UpdateProviderInput {
   displayName?: string;
   clientId?: string;
   clientSecret?: string; // omitted or empty keeps the stored one
   enabled?: boolean;
-  discoveryUrl?: string;
-  authorizationUrl?: string;
-  tokenUrl?: string;
-  userInfoUrl?: string;
-  scopes?: string;
+  discoveryUrl?: string | null;
+  authorizationUrl?: string | null;
+  tokenUrl?: string | null;
+  userInfoUrl?: string | null;
+  scopes?: string | null;
   pkce?: boolean;
   roleMappingEnabled?: boolean;
-  groupsClaim?: string;
+  groupsClaim?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -78,6 +79,10 @@ export interface RoleMapping {
   updatedAt: string;
 }
 
+/**
+ * On an update a field that is left out keeps the stored value, and null clears a site role, a
+ * target, an instance role or the feature rows.
+ */
 export interface SaveRoleMappingInput {
   claimValue: string;
   siteRole?: SiteRoleValue | null;

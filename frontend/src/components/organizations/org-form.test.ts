@@ -19,8 +19,11 @@ describe("an organization draft", () => {
     assert.deepEqual(orgUpdatePatch({ name: "Lab", description: null }, { name: "Lab", description: " New " }), { description: "New" });
   });
 
-  it("clears a description with an empty text, which the backend stores; null would keep the old one", () => {
-    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "" }), { description: "" });
+  it("clears a description with null; the backend keeps the stored one only for a field left out", () => {
+    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "" }), { description: null });
+    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "  " }), { description: null });
+    // An empty text stored by an earlier version is already no description.
+    assert.equal(orgUpdatePatch({ name: "Lab", description: "" }, { name: "Lab", description: "" }), null);
   });
 });
 

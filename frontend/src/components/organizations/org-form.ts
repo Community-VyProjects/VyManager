@@ -3,6 +3,7 @@
  */
 
 import type { Organization, OrgMember } from "@/lib/api/organizations";
+import { textOrNull } from "@/lib/save-ops";
 
 /** The organization every deployment has; the backend refuses to delete it, so the panel offers no delete for it. */
 export const DEFAULT_ORG_ID = "default";
@@ -19,17 +20,17 @@ export const orgDraftFrom = (existing: Pick<Organization, "name" | "description"
 
 /**
  * What an edit sends: only the fields that changed, or null when nothing did. A cleared description
- * is sent as an empty text, since the backend keeps the stored one for a missing or null field.
+ * is sent as null: the backend keeps the stored one for a field that is left out.
  */
 export function orgUpdatePatch(
   existing: Pick<Organization, "name" | "description">,
   draft: OrgDraft,
-): { name?: string; description?: string } | null {
-  const patch: { name?: string; description?: string } = {};
+): { name?: string; description?: string | null } | null {
+  const patch: { name?: string; description?: string | null } = {};
   const name = draft.name.trim();
   if (name !== existing.name) patch.name = name;
-  const description = draft.description.trim();
-  if (description !== (existing.description ?? "").trim()) patch.description = description;
+  const description = textOrNull(draft.description);
+  if (description !== textOrNull(existing.description)) patch.description = description;
   return Object.keys(patch).length === 0 ? null : patch;
 }
 

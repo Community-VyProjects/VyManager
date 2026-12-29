@@ -153,8 +153,9 @@ async def update_organization(
     await require_super_admin(request)
     existing = await _require_org(conn, organization_id)
     name = body.name if body.name is not None else existing["name"]
+    # A description that is not sent is kept; a null one clears it.
     description = (
-        body.description if body.description is not None else existing["description"]
+        body.description if "description" in body.model_fields_set else existing["description"]
     )
     try:
         row = await conn.fetchrow(

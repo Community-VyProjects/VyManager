@@ -67,7 +67,8 @@ export async function POST(request: NextRequest) {
       {
         email,
         password,
-        name: name || email.split("@")[0],
+        // A name of only spaces is no name: the account is named after its email, as without one.
+        name: (typeof name === "string" && name.trim()) || email.split("@")[0],
       },
       {
         findUserByEmail: (value) => ctx.internalAdapter.findUserByEmail(value),

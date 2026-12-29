@@ -140,4 +140,10 @@ describe("the session label editor", () => {
     assert.equal(saved.rules?.factor, 1.25);
     assert.equal(saved.severity, "info");
   });
+
+  it("saves a description trimmed, and none as null: the column is cleared, not set to an empty text", () => {
+    const described = (description: string | null | undefined) => sessionLabelDefinitions([draft({ description })])[0].description;
+    assert.equal(described("  Upload heavy  "), "Upload heavy");
+    for (const none of ["", "   ", null, undefined]) assert.equal(described(none), null);
+  });
 });

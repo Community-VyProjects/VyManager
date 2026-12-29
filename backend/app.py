@@ -128,6 +128,7 @@ import config_commits
 from schema_gate import wait_for_schema
 import appliance_access
 import appliance_mode
+import validation_errors
 
 # Global variables
 db_pool: Optional[asyncpg.Pool] = None
@@ -384,6 +385,9 @@ app = FastAPI(
         "auto_configure": False,
     },
 )
+
+# A refused request is answered without what it sent (validation_errors).
+validation_errors.install(app)
 
 # ============================================================================
 # Middleware Configuration

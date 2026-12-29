@@ -64,6 +64,7 @@ def device():
 def client(monkeypatch, device, db):
     loop_threads = set()
     checks = []
+    user = {"id": "u1", "name": "User One", "email": "one@example.com"}
 
     def _gate(kind):
         async def check(_request, feature):
@@ -115,12 +116,12 @@ def client(monkeypatch, device, db):
     @app.middleware("http")
     async def state(request: Request, call_next):
         loop_threads.add(threading.current_thread())
-        request.state.user = {"id": "u1", "name": "User One"}
+        request.state.user = dict(user)
         request.state.instance = {"id": "i1"}
         return await call_next(request)
 
     app.include_router(router)
-    return SimpleNamespace(http=TestClient(app), loop_threads=loop_threads, checks=checks)
+    return SimpleNamespace(http=TestClient(app), loop_threads=loop_threads, checks=checks, user=user)
 
 
 def _off_loop(client, device):
@@ -254,6 +255,19 @@ def test_cancel_marks_every_pending_action(client, db, route):
     # cancelledAt is naive UTC from the app, like scheduledTime
     assert args[3].tzinfo is None
     assert abs(args[3] - _utcnow()) < timedelta(seconds=5)
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("name", [None, ""])
+def test_a_user_without_a_name_is_recorded_by_email(client, db, monkeypatch, route, name):
+    """`scheduledByName` cannot be null, and a user's name can: a cleared one is stored as null."""
+    monkeypatch.setitem(client.user, "name", name)
+    assert client.http.post(route, json={"action": "in", "value": "10"}).status_code == 200
+    inserts = [args for query, args in db["executed"] if query.startswith("INSERT")]
+    assert inserts[0][4:] == ("u1", "one@example.com")
+    assert client.http.post(route, json={"action": "cancel"}).status_code == 200
+    updates = [args for query, args in db["executed"] if query.startswith("UPDATE")]
+    assert updates[0][:3] == ("u1", "one@example.com", "i1")
 
 
 def _stored_row():

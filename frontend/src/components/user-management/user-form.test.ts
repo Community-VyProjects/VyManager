@@ -109,13 +109,13 @@ describe("user update", () => {
     assert.equal(service.updated.length, 0);
   });
 
-  it("clears a cleared name with an empty text, which the backend stores", async () => {
+  it("clears a cleared name with null; the backend keeps the stored one only for a field left out", async () => {
     const service = new RecordingUserService();
     const draft = userDraftFrom(storedUser);
     draft.name = "  ";
     await submitUserUpdate(storedUser, draft, service);
     assert.equal(service.updated.length, 1);
-    assert.deepEqual(service.updated[0].data, { name: "" });
+    assert.deepEqual(service.updated[0].data, { name: null });
   });
 
   it("does not emit a delete for an already-empty name", async () => {
@@ -221,8 +221,12 @@ describe("the password rule", () => {
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
     assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}, max_length=${PASSWORD_MAX}\\)`));
-    // An update with any password is refused, which is why the edit dialog has no password field.
-    assert.match(models, /if body\.password is not None:[\s\S]{0,160}?status_code=400,\s*detail="Password updates not supported/);
+    // An update has no password field, and a request that carries a password is refused, which is why the edit dialog has none.
+    const update = models.slice(models.indexOf("class UpdateUserRequest("), models.indexOf("class FeaturePermissionItem("));
+    assert.doesNotMatch(update, /^\s+password:/m);
+    assert.match(models, /if \(body\.model_extra or \{\}\)\.get\("password"\) is not None:[\s\S]{0,120}?status_code=400,\s*detail="Password updates not supported/);
+    // A name is cleared with null: only a field that is left out is kept.
+    assert.match(models, /if "name" in body\.model_fields_set:/);
   });
 });
 
@@ -327,7 +331,7 @@ describe("a user row", () => {
 describe("a change to the caller's own account", () => {
   it("touches the session when it changes the role, the name or the email", () => {
     assert.equal(changeTouchesCaller("user-1", "user-1", { site_role: SiteRole.VIEWER }), true);
-    assert.equal(changeTouchesCaller("user-1", "user-1", { name: "" }), true);
+    assert.equal(changeTouchesCaller("user-1", "user-1", { name: null }), true);
     assert.equal(changeTouchesCaller("user-1", "user-1", { email: "new@example.com" }), true);
   });
 
