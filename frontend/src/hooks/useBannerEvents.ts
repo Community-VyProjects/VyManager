@@ -7,6 +7,8 @@ import { powerService } from "@/lib/api/power";
 import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
 import { hearEvent } from "@/lib/commit-signal";
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { usePermissions } from "./usePermissions";
 
 // ============================================================================
 // Types
@@ -28,6 +30,9 @@ export interface BannerSSEState {
 const RECONNECT_DELAY_MS = 3000;
 
 export function useBannerEvents(): BannerSSEState {
+  const { canRead, retry: readPermissions } = usePermissions();
+  // The backend refuses the stream without this permission, which nobody has without a router.
+  const mayStream = canRead(FeatureGroup.CONFIGURATION);
   const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
   const [data, setData] = useState<BannerState>(NO_BANNERS);
   const [feed] = useState(() => new BannerFeed(
@@ -42,6 +47,7 @@ export function useBannerEvents(): BannerSSEState {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (!mayStream) return;
     let disposed = false;
     const connect = () => {
       if (disposed) return;
@@ -87,8 +93,14 @@ export function useBannerEvents(): BannerSSEState {
         esRef.current = null;
 
         // Reconnect after delay
-        reconnectTimerRef.current = setTimeout(connect, RECONNECT_DELAY_MS);
+        reconnectTimerRef.current = setTimeout(reconnect, RECONNECT_DELAY_MS);
       };
+    };
+
+    // The stream does not say why it failed. If the permission is gone, this read ends the effect.
+    const reconnect = async () => {
+      await readPermissions();
+      connect();
     };
 
     connect();
@@ -105,7 +117,7 @@ export function useBannerEvents(): BannerSSEState {
       }
       setStatus("disconnected");
     };
-  }, [feed]);
+  }, [feed, mayStream, readPermissions]);
 
   const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
 
