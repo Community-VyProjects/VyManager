@@ -537,7 +537,7 @@ export interface ParsedConfig {
     has_scripts: boolean;
   };
   peers: ParsedPeer[];
-  /** What the import does not read: unknown keys (`[Peer] Key` in a peer), other sections, lines above the first section. */
+  /** What the import does not read: unknown keys and lines without a key (`[Peer] ...` in a peer), other sections, lines above the first section. */
   unknown_entries: string[];
   /** `[Section] Key` of each `wg` key written without a value. */
   empty_keys: string[];
@@ -552,11 +552,7 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
   else if (host) peer.endpoint_hostname = host;
 }
 
-function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // A repeated Endpoint line replaces the earlier one.
-  delete peer.endpoint_address;
-  delete peer.endpoint_hostname;
-  delete peer.endpoint_port;
+function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
   // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
   // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
   const zone = endpoint.indexOf("%");
@@ -582,10 +578,28 @@ function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
   setEndpointHost(peer, endpoint.slice(0, colon));
 }
 
+/** Read an `Endpoint` value into the peer; a repeated line replaces the earlier one. */
+function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
+  delete peer.endpoint_address;
+  delete peer.endpoint_hostname;
+  delete peer.endpoint_port;
+  splitEndpoint(peer, endpoint);
+  // A value with neither a host nor a port to take stays whole as the address, for the save check to refuse.
+  const parts: (string | undefined)[] = [peer.endpoint_address, peer.endpoint_hostname, peer.endpoint_port];
+  if (!parts.some((part) => part?.trim())) peer.endpoint_address = endpoint;
+}
+
+/** The keys `wg` itself reads. It ignores whitespace inside them and refuses one without a value. */
+const WG_KEYS = {
+  Interface: ["privatekey", "listenport", "fwmark"],
+  Peer: ["publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"],
+};
+
 /**
- * Read a wg-quick `.conf` file as `wg` and wg-quick do: a line ends at its first `#`, a section
- * header is compared without whitespace or case, and a repeated key replaces the earlier value
- * (list keys add to it). What they would refuse or skip is kept in `unknown_entries` and `empty_keys`.
+ * Read a wg-quick `.conf` file. As in `wg`, a line ends at its first `#`, `[Interface]` and `[Peer]`
+ * are compared without whitespace or case, a repeated key replaces the earlier value and a repeated
+ * list key adds to it. No line is dropped without a trace: one this import does not read is listed
+ * in `unknown_entries`, and a `wg` key without a value in `empty_keys`.
  */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
@@ -622,47 +636,40 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
     }
     if (section === "Other") continue;
     const eq = line.indexOf("=");
-    const name = eq < 0 ? line : line.slice(0, eq).trim();
-    if (section === null) {
-      note(result.unknown_entries, name);
-      continue;
-    }
-    const key = name.toLowerCase();
+    // The name of the line in a notice: its key, or the whole line when it has none.
+    const name = line.slice(0, Math.max(eq, 0)).trim() || line;
+    const unknown = section === "Peer" ? `[Peer] ${name}` : name;
     const value = eq < 0 ? "" : line.slice(eq + 1).trim();
     const values = (separator: string | RegExp) => texts(value.split(separator));
-    // `wg` refuses one of its own keys without a value; the save check reports it.
-    const filled = () => {
+    const wgKey = name.replace(/\s+/g, "").toLowerCase();
+    if (section === null) {
+      note(result.unknown_entries, unknown);
+    } else if (WG_KEYS[section].includes(wgKey)) {
       if (!value) note(result.empty_keys, `[${section}] ${name}`);
-      return value !== "";
-    };
-
-    if (section === "Interface") {
-      if (key === "privatekey") {
-        if (filled()) result.interface.private_key = value;
-      } else if (key === "address") result.interface.addresses.push(...values(/[,\s]+/));
-      else if (key === "listenport") {
-        if (filled()) result.interface.listen_port = value;
-      } else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "fwmark") {
-        if (filled()) result.interface.fwmark = value;
-      } else if (key === "dns") result.interface.has_dns = true;
-      else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
-      else note(result.unknown_entries, name);
-    } else if (peer) {
-      if (key === "publickey") {
-        if (filled()) peer.public_key = value;
-      } else if (key === "presharedkey") {
-        if (filled()) peer.preshared_key = value;
-      } else if (key === "allowedips") {
-        if (filled()) peer.allowed_ips.push(...values(","));
-      } else if (key === "endpoint") {
-        if (filled()) {
+      else if (section === "Interface") {
+        if (wgKey === "privatekey") result.interface.private_key = value;
+        else if (wgKey === "listenport") result.interface.listen_port = value;
+        else result.interface.fwmark = value;
+      } else if (peer) {
+        if (wgKey === "publickey") peer.public_key = value;
+        else if (wgKey === "presharedkey") peer.preshared_key = value;
+        else if (wgKey === "allowedips") peer.allowed_ips.push(...values(","));
+        else if (wgKey === "persistentkeepalive") peer.persistent_keepalive = value;
+        else {
           peer.raw_endpoint = value;
           parseEndpoint(peer, value);
         }
-      } else if (key === "persistentkeepalive") {
-        if (filled()) peer.persistent_keepalive = value;
-      } else note(result.unknown_entries, `[Peer] ${name}`);
+      }
+    } else if (section === "Peer" || eq < 0) {
+      note(result.unknown_entries, unknown);
+    } else {
+      // The keys wg-quick reads itself, as written; without a value they are unset.
+      const key = name.toLowerCase();
+      if (key === "address") result.interface.addresses.push(...values(/[,\s]+/));
+      else if (key === "mtu") result.interface.mtu = value;
+      else if (key === "dns") result.interface.has_dns = value !== "";
+      else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
+      else note(result.unknown_entries, unknown);
     }
   }
   return result;
