@@ -50,7 +50,7 @@ import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "../validators/ipv6-min-mtu";
 import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 
@@ -912,7 +912,7 @@ export type EthernetProblemKey =
   | "capabilitiesMissing"
   | "nameRequired"
   | "range"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "addressInvalid"
   | "macInvalid"
   | "hwIdInvalid"
@@ -1011,9 +1011,8 @@ export function subProblem(
 ): EthernetProblem | null {
   const r = caps.ranges;
   const added = (value: string, before: string[] | undefined) => !before?.includes(value);
-  if (utf8Length(n.description) > r.description_bytes.max) {
-    return problem("descriptionTooLong", "basic", { max: r.description_bytes.max });
-  }
+  const described = descriptionIssue(n.description, r.description_bytes.max);
+  if (described) return problem(described.problem, "basic", described.params);
   for (const value of n.addresses) {
     if (caps.values.address_keywords.includes(value)) continue;
     if (!added(value, stored?.addresses)) continue;

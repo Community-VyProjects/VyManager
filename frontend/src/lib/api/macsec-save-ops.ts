@@ -25,7 +25,7 @@ import { firstFreeId, inRange, type NumberRange } from "@/lib/validators/number-
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
 import { withPendingValue } from "../multi-value-pending";
-import { utf8Length } from "@/lib/validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
@@ -51,8 +51,6 @@ import { isFamilyAddressOrPrefix } from "@/lib/validators/ip-address";
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 export const PEER_NAME_MAX = 100;
 
 /** `source-interface` is `list_interfaces --type ethernet`. */
@@ -801,7 +799,7 @@ export type MacsecProblemKey =
   | "nameFormat"
   | "nameExists"
   | "sourceRequired"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "mtuRange"
   | "mtuNeedsIpv6Off"
   | "addressInvalid"
@@ -1036,7 +1034,8 @@ export function macsecSaveProblem(
     if (existingNames.includes(name)) return problem("nameExists", { name });
   }
   if (!after.source) return problem("sourceRequired");
-  if (utf8Length(after.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(after.description);
+  if (described) return problem(described.problem, described.params);
   const basic = rangeProblem(after.mtu, ranges.mtu, "mtuRange");
   if (basic) return basic;
   // A value already stored was committed on this device; only added addresses are checked.

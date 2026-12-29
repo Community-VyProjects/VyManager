@@ -28,7 +28,6 @@ import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
 import { Loader2, Waypoints } from "lucide-react";
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
 import {
-  DESCRIPTION_MAX,
   ENCAPLIMIT_NONE,
   NO_DRAFTS,
   TCLASS_BOUNDS,
@@ -46,6 +45,7 @@ import {
   type TunnelProblemKey,
   valueKey,
 } from "@/lib/api/tunnel-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
@@ -66,7 +66,9 @@ const PROBLEM_TAB: Record<TunnelProblemKey, TunnelTab> = {
   remoteRequired: "general",
   remoteInvalid: "general",
   endpointsInUse: "general",
+  descriptionQuote: "general",
   descriptionTooLong: "general",
+  descriptionMultiline: "general",
   mtuRange: "general",
   addressInvalid: "addresses",
   eui64Invalid: "addresses",
@@ -140,6 +142,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
 
   // An empty name reuses the shared common message.
   const problemText = (p: TunnelProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
@@ -314,7 +317,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
-                  maxLength={DESCRIPTION_MAX}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 

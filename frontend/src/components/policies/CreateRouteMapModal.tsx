@@ -80,7 +80,8 @@ export function CreateRouteMapModal({
     event.preventDefault();
     const mapIssue = routeMapProblem(mapForm, created ? null : existingNames, capabilities);
     if (mapIssue) {
-      setError(t(`mapErrors.${mapIssue.problem}`, mapIssue.params));
+      const { problem: key, params } = mapIssue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`mapErrors.${key}`, params));
       setStep("map");
       return;
     }
@@ -89,7 +90,7 @@ export function CreateRouteMapModal({
     if (ruleIssue) {
       const { problem: key } = ruleIssue;
       const params = ruleIssueParams(ruleIssue, (label) => tr(label));
-      setError(isDescriptionProblem(key) ? t(`mapErrors.${key}`, params) : tr(`errors.${key}`, params));
+      setError(isDescriptionProblem(key) ? tc(key, params) : tr(`errors.${key}`, params));
       setStep("rule");
       setRuleTab(problemTab(ruleIssue));
       return;

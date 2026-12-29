@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 // limit constant, a second wording, or a file that sends a description no check has seen.
 //
 // It sees the text of a check. A helper that takes the description under another parameter name
-// and counts it there, or a check split over two statements, passes.
+// and counts it there, or a check split over two statements, passes. So does a sender whose op
+// name is put together at run time (the interface types, the VRF schema editor).
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 const MESSAGES = fileURLToPath(new URL("../../../messages", import.meta.url));
@@ -55,15 +56,21 @@ const OTHERS = [
   "const TEXT_MAX = 255;",
 ];
 
-/** The op name of a description set, written out. */
-const DESCRIPTION_SET = /\bset_\w*description\w*/;
+/** The op name of a description set, written out. `peer_description` of the FRR exporter is a format keyword, not a text. */
+const DESCRIPTION_SET = /\bset_(?!prometheus_frr_exporter_bgp_peer_description\b)\w*description\w*/;
 const USES_CHECK = /\bdescriptionIssue\(/;
 
-/** Files that send a description another file checks before the save: that file. */
-const CHECKED_ELSEWHERE: Record<string, string> = {};
-
-/** Files that send a description unchecked, each with the issue that lists it. */
-const UNCHECKED: Record<string, number> = {};
+/** Files that send a description other files check before the save: those files. */
+const CHECKED_ELSEWHERE: Record<string, string[]> = {
+  "components/service/dhcp-server/dhcp-network-settings.ts": ["components/service/dhcp-server/DHCPNetworkOptionsModal.tsx"],
+  "lib/api/dhcp-server.ts": ["components/service/dhcp-server/dhcp-server-form.ts", "components/service/dhcp-server/dhcp-form.ts"],
+  "lib/api/input.ts": ["components/input/InputModal.tsx"],
+  "lib/api/load-balancing-wan-ops.ts": ["components/load-balancing/WANRuleModal.tsx"],
+  "lib/api/load-balancing.ts": ["components/load-balancing/HAProxyBackendModal.tsx", "components/load-balancing/HAProxyServiceModal.tsx"],
+  "lib/api/loopback.ts": ["components/interfaces/LoopbackModal.tsx"],
+  "lib/api/sstpc.ts": ["components/interfaces/SstpcModal.tsx"],
+  "lib/api/system-save-ops.ts": ["components/system/settings/ConntrackPanel.tsx"],
+};
 
 const sources = new Map(
   readdirSync(SRC, { recursive: true, encoding: "utf8" })
@@ -95,7 +102,7 @@ describe("description check", () => {
       .map((entry) => entry.name)
       .sort();
     for (const locale of locales) {
-      for (const file of readdirSync(join(MESSAGES, locale))) {
+      for (const file of readdirSync(join(MESSAGES, locale)).filter((name) => name.endsWith(".json"))) {
         const keys = keysOf(JSON.parse(readFileSync(join(MESSAGES, locale, file), "utf8")));
         for (const key of keys) {
           if (/description(?:TooLong|Quote|Multiline)$/i.test(key)) worded.push(`${locale}/${file}:${key}`);
@@ -110,21 +117,17 @@ describe("description check", () => {
     const unchecked: string[] = [];
     for (const [file, text] of sources) {
       if (!DESCRIPTION_SET.test(text) || USES_CHECK.test(text)) continue;
-      if (file in CHECKED_ELSEWHERE || file in UNCHECKED) continue;
+      if (file in CHECKED_ELSEWHERE) continue;
       unchecked.push(file);
     }
     assert.deepEqual(unchecked.sort(), []);
   });
 
   it("keeps no exemption that no longer applies", () => {
-    for (const [file, checker] of Object.entries(CHECKED_ELSEWHERE)) {
+    for (const [file, checkers] of Object.entries(CHECKED_ELSEWHERE)) {
       const text = sources.get(file) ?? "";
       assert.ok(DESCRIPTION_SET.test(text) && !USES_CHECK.test(text), file);
-      assert.match(sources.get(checker) ?? "", USES_CHECK, checker);
-    }
-    for (const file of Object.keys(UNCHECKED)) {
-      const text = sources.get(file) ?? "";
-      assert.ok(DESCRIPTION_SET.test(text) && !USES_CHECK.test(text), file);
+      for (const checker of checkers) assert.match(sources.get(checker) ?? "", USES_CHECK, checker);
     }
   });
 });

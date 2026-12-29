@@ -102,7 +102,6 @@
     "errors": {
       "contactTooLong": "Contact can be at most {max} bytes (UTF-8)",
       "locationTooLong": "Location can be at most {max} bytes (UTF-8)",
-      "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
       "trapSourceInvalid": "Trap source {value} must be an IPv4 or IPv6 address",
       "engineIdInvalid": "Engine ID {value} must be an even number (2 to 36) of lowercase hex digits",
       "engineIdInUse": "Remove the SNMPv3 users before clearing the engine ID",

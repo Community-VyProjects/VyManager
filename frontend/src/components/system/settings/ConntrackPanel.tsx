@@ -98,6 +98,7 @@ import {
   validToken,
 } from "./log-flow-form";
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
+import { DESCRIPTION_MAX_BYTES, descriptionIssue } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
@@ -119,8 +120,6 @@ interface Pending {
   turnsOn?: boolean;
 }
 
-/** Description: `.{0,255}` on both labs. */
-const DESCRIPTION_MAX = 255;
 /** The inbound-interface value that matches every interface. */
 const ANY_INTERFACE = "any";
 
@@ -262,8 +261,9 @@ function ConntrackRuleModal({
   );
 
   const submit = async () => {
-    if ([...draft.description].length > DESCRIPTION_MAX) {
-      setError(t("rule.descriptionTooLong", { max: DESCRIPTION_MAX }));
+    const described = descriptionIssue(draft.description);
+    if (described) {
+      setError(tc(described.problem, described.params));
       return;
     }
     const ruleProblem = rangeIssue("rangeError", draft.rule, ruleRange);
@@ -352,7 +352,7 @@ function ConntrackRuleModal({
             <Input
               id="ct-rule-description"
               value={draft.description}
-              maxLength={DESCRIPTION_MAX}
+              maxLength={DESCRIPTION_MAX_BYTES}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             />
           </div>

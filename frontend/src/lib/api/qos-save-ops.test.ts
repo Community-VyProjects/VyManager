@@ -841,6 +841,42 @@ describe("policy save checks", () => {
     });
   });
 
+  it("a changed description is one line without quotes, up to 255 UTF-8 bytes, and names its row", () => {
+    const d = named("shaper", "s");
+    const policy = [{ kind: "policy", name: "s" }];
+    d.values = { description: "中".repeat(85) };
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+    d.values = { description: "中".repeat(86) };
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "descriptionTooLong", where: policy, field: "description", values: { max: 255 },
+    });
+    d.values = { description: "it's" };
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "descriptionQuote", where: policy, field: "description", values: { character: "'" },
+    });
+    d.values = { description: "a\nb" };
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "descriptionMultiline", where: policy, field: "description", values: {},
+    });
+    d.values = {};
+    d.classes = [{
+      id: "2",
+      values: { description: 'a"b' },
+      matchGroups: [],
+      matches: [{ name: "m", values: { description: "x".repeat(256) }, flags: [] }],
+    }];
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "descriptionQuote", where: [{ kind: "class", id: "2" }], field: "description", values: { character: '"' },
+    });
+    d.classes[0].values = {};
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "descriptionTooLong",
+      where: [{ kind: "class", id: "2" }, { kind: "match", name: "m" }],
+      field: "description",
+      values: { max: 255 },
+    });
+  });
+
   it("ranges and name-or-number leaves", () => {
     const d = named("shaper", "s");
     d.classes = [{ id: "2", values: { "set-dscp": "EF" }, matchGroups: [], matches: [] }];
@@ -1109,6 +1145,12 @@ describe("traffic match groups", () => {
     assert.equal(p({ name: "g,1", description: "", matchGroups: [], matches: [] }), "groupNameInvalid");
     assert.equal(p({ name: "voip", description: "", matchGroups: [], matches: [] }), "groupExists");
     assert.equal(p({ name: "g", description: "", matchGroups: ["g"], matches: [] }), "groupSelfReference");
+    const described = (description: string) => qosTmgProblem(null, { name: "g", description, matchGroups: [], matches: [] }, CAPS15, groups);
+    const group = [{ kind: "group", name: "g" }];
+    assert.equal(described("中".repeat(85)), null);
+    assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", where: group, field: "description", values: { max: 255 } });
+    assert.deepEqual(described("it's"), { key: "descriptionQuote", where: group, field: "description", values: { character: "'" } });
+    assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", where: group, field: "description", values: {} });
     const edit = qosTmgDraft(groups[0]);
     edit.matchGroups.push("voip");
     assert.equal(p(edit, groups[0]), "groupSelfReference");

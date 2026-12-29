@@ -193,7 +193,6 @@
     "updateFailed": "更新 OpenVPN 接口失败",
     "namePattern": "名称必须为 vtun0、vtun1 等",
     "nameExists": "接口 {name} 已存在",
-    "descriptionTooLong": "描述最多 {max} 个字符",
     "modeRequired": "请选择模式",
     "protocolForbidden": "{mode} 模式不能使用协议 {protocol}",
     "ipVersionIpv6RemoteHost": "IP 版本 ipv6 不能与 IPv4 远端主机同时使用",

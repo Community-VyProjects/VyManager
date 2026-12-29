@@ -143,7 +143,6 @@
     "nameExists": "Container \"{name}\" already exists.",
     "imageRequired": "An image is required.",
     "imageInvalid": "The image must be ASCII and at most {max} characters.",
-    "descriptionTooLong": "Container description must be at most {max} characters.",
     "commandInvalid": "Command must be ASCII and may not contain quotes.",
     "entrypointInvalid": "Entrypoint must be ASCII and may not contain quotes.",
     "argumentsInvalid": "Arguments must be ASCII and may not contain quotes.",

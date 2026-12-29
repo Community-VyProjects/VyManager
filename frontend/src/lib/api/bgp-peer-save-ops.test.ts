@@ -784,6 +784,21 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     assert.equal(key({ local_as: "65010" }), null);
   });
 
+  it("takes a description of one line without quotes, up to 255 UTF-8 bytes, on a neighbor and a peer-group", () => {
+    const group = { ...bgpPeerGroupDraft(peerGroup()), name: "NEW" };
+    const groupContext = { ...context, configuredNames: ["PG"], members: [] };
+    const checks = [
+      (description: string) => bgpNeighborProblem(null, { ...draft, description }, context),
+      (description: string) => bgpPeerGroupProblem(null, { ...group, description }, groupContext),
+    ];
+    for (const described of checks) {
+      assert.equal(described(` ${"中".repeat(85)} `), null);
+      assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", values: { max: 255 } });
+      assert.deepEqual(described("it's"), { key: "descriptionQuote", values: { character: "'" } });
+      assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", values: {} });
+    }
+  });
+
   it("checks a peer-group the same way", () => {
     const groupContext = { ...context, configuredNames: ["PG"], members: [] };
     const group = bgpPeerGroupDraft(peerGroup());

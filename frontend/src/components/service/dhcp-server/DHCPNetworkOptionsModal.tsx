@@ -28,6 +28,7 @@ import {
   type NetworkSettingsDraft,
 } from "./dhcp-network-settings";
 import { caughtMessage } from "@/lib/api-error";
+import { descriptionIssue } from "@/lib/validators/description";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 const NO_LEAVES: never[] = [];
@@ -70,6 +71,11 @@ export function DHCPNetworkOptionsModal({
   const domainSearch = listField("domainSearch");
 
   const handleSubmit = async () => {
+    const described = descriptionIssue(draft.description.trim());
+    if (described) {
+      setError(tc(described.problem, described.params));
+      return;
+    }
     const badOption = catalogRangeProblem(leaves, catalogDraft);
     if (badOption) {
       setError(tc("rangeError", badOption));

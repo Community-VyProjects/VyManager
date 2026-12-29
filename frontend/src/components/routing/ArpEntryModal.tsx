@@ -80,8 +80,10 @@ export function ArpEntryModal({
     switch (problem.key) {
       case "arpEntryExists":
         return t("validation.arpEntryExists", { name: problem.name });
+      case "descriptionQuote":
       case "descriptionTooLong":
-        return t("validation.descriptionTooLong", { max: problem.max });
+      case "descriptionMultiline":
+        return tc(problem.key, problem.params);
       default:
         return t(`validation.${problem.key}`);
     }

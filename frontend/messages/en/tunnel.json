@@ -21,7 +21,6 @@
       "remoteRequired": "{encapsulation} requires a remote address",
       "remoteInvalid": "With {encapsulation}, the remote address must be an {family} address",
       "endpointsInUse": "Tunnel {name} already uses these endpoints",
-      "descriptionTooLong": "Description must be at most {max} bytes",
       "mtuRange": "MTU must be between {min} and {max}",
       "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",

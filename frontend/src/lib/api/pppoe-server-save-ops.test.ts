@@ -997,6 +997,9 @@ describe("lab formats of the free-text leaves", () => {
     const cjk85 = "密".repeat(85);
     assert.equal(check({ description: cjk85 }), null);
     assert.deepEqual(check({ description: `${cjk85}x` }), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(check({ description: `${cjk85}密` }), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(check({ description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(check({ description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
     assert.equal(check({ description: "" }), null);
     for (const ac of ["T_1", "T-1", "vyos-ac"]) assert.equal(check({ access_concentrator: ac }), null, ac);
     for (const ac of ["T.1", "T 1"]) {

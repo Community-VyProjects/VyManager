@@ -96,9 +96,6 @@ describe("their catalogs", () => {
       "deleteChain.question": ["count", "name"],
     },
     firewallFlowtables: {
-      "modal.descriptionQuote": ["character"],
-      "modal.descriptionTooLong": ["max"],
-      "modal.descriptionMultiline": [],
       "delete.question": ["name"],
     },
     firewallGlobalOptions: {

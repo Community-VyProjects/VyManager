@@ -16,10 +16,10 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField } from "@/components/network/ValueFieldControls";
 import {
-  DESCRIPTION_MAX,
   openvpnShows,
   openvpnValues,
 } from "@/lib/api/openvpn-save-ops";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { ChipField, useOpenvpnModeLabel, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
 import { firstFreeName } from "@/lib/free-name";
 
@@ -60,7 +60,7 @@ export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick
           value={form.description}
           onChange={(description) => update({ description })}
           placeholder={tc("optionalDescription")}
-          maxLength={DESCRIPTION_MAX}
+          maxLength={DESCRIPTION_MAX_BYTES}
           disabled={disabled}
         />
       </div>

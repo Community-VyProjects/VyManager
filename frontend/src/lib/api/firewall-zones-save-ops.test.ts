@@ -295,6 +295,22 @@ describe("save checks", () => {
     assert.equal(zoneProblem(BARE, edit(BARE, { vrfs: ["eth1"] }), zones), null);
   });
 
+  it("takes a changed description of one line without quotes, up to 255 UTF-8 bytes", () => {
+    const described = (description: string, original = BARE) => zoneProblem(original, edit(original, { description }), zones);
+    assert.equal(described("中".repeat(85)), null);
+    assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {} });
+    assert.deepEqual(described("a\nb", LOCAL), { problem: "descriptionMultiline", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...zoneDraft(null), name: "NEW", interfaces: ["eth9"], description: 'a"b' }, zones), {
+      problem: "descriptionQuote",
+      params: { character: '"' },
+    });
+    // The stored one never blocks another change.
+    const stored = { ...BARE, description: "it's" };
+    assert.equal(zoneProblem(stored, edit(stored, { defaultLog: true }), zones), null);
+  });
+
   it("requires a ruleset in the rulesets mode", () => {
     assert.equal(intraZoneProblem({ mode: "rulesets", action: "drop", firewallName: " ", firewallIpv6Name: "" }), "rulesetRequired");
     assert.equal(intraZoneProblem({ mode: "none", action: "", firewallName: "", firewallIpv6Name: "" }), null);

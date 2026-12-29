@@ -25,6 +25,7 @@ import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isFqdn } from "@/lib/validators/ip-address";
 import { text, texts } from "@/lib/save-ops";
 import { firstRangeIssue } from "@/lib/save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { firstFreeNumber, wholeText, type NumberRange } from "@/lib/validators/number-range";
 
 export interface ServerDraft {
@@ -179,9 +180,13 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
 /** A numeric field outside its range; the modal names it by its label. */
 type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
 
-/** Message key (in the dhcpServer namespace) for a server-modal validation error, or a range error. */
+/** A description the lab refuses; the modal words it from `common`. */
+type ServerDescriptionError = { key: DescriptionProblemKey; values: Record<string, string | number> };
+
+/** Message key (in the dhcpServer namespace) for a server-modal validation error, a range error, or a description error. */
 export type ServerFormError =
   | ServerRangeError
+  | ServerDescriptionError
   | { key: "subnetForm.errors.networkNameRequired" }
   | { key: "subnetForm.errors.selectExistingNetwork" }
   | { key: "subnetForm.errors.subnetRequired" }
@@ -293,7 +298,8 @@ export function validateServerShared(
     }
   }
 
-  return null;
+  const described = descriptionIssue(draft.description.trim());
+  return described ? { key: described.problem, values: described.params } : null;
 }
 
 export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {

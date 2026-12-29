@@ -79,8 +79,10 @@ export function RoutingTableModal({
         return t("validation.tableIdRange", { min: problem.min, max: problem.max });
       case "tableExists":
         return t("validation.tableExists", { name: problem.name });
+      case "descriptionQuote":
       case "descriptionTooLong":
-        return t("validation.descriptionTooLong", { max: problem.max });
+      case "descriptionMultiline":
+        return tc(problem.key, problem.params);
       default:
         return t("validation.tableIdRequired");
     }

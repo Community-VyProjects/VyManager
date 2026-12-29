@@ -19,7 +19,6 @@
       "nameExists": "接口 {name} 已存在",
       "createFailed": "创建 MACsec 接口失败",
       "updateFailed": "更新 MACsec 接口失败",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "cipherRequired": "密码套件为必填项",
       "replayWindowRange": "重放窗口必须介于 {min} 到 {max} 之间",

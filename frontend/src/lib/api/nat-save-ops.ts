@@ -9,19 +9,16 @@ import type {
   StaticNATRule,
 } from "./nat";
 import { saveIssue, type SaveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isFamilyAddressOrPrefix, isFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
-import { utf8Length } from "../validators/utf8-length";
 import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
 
 /** First number a new rule gets, as the NAT rule lists start. */
 export const NAT_FIRST_RULE = 100;
-
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const NAT_DESCRIPTION_MAX = 255;
 
 /** A source or destination rule, and the source or destination side of a rule. */
 export type NATRuleKind = "source" | "destination";
@@ -96,7 +93,7 @@ export interface NATRuleOptions {
 }
 
 export type NATProblem =
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "addressInvalid"
   | "portListInvalid"
   | "portInvalid"
@@ -250,13 +247,6 @@ function changed(before: string | null | undefined, after: string): string | nul
   return changedValue(invertibleText(before), invertibleText(after));
 }
 
-function descriptionIssue(before: string | null | undefined, after: string): NATIssue | null {
-  const value = changed(before, after);
-  return value !== null && utf8Length(value) > NAT_DESCRIPTION_MAX
-    ? saveIssue("descriptionTooLong", { max: NAT_DESCRIPTION_MAX })
-    : null;
-}
-
 /** Port values the emit sends: blank when the protocol has no ports. */
 function effectivePort(fields: NATRuleFields, value: string): string {
   return isPortProtocol(fields.protocol) ? invertibleText(value) : "";
@@ -315,8 +305,9 @@ export function natRuleProblem(
   options: NATRuleOptions,
   ranges: NATRanges,
 ): NATIssue | null {
-  const description = descriptionIssue(original?.description, fields.description);
-  if (description) return description;
+  const description = changed(original?.description, fields.description);
+  const described = description === null ? null : descriptionIssue(description);
+  if (described) return described;
   for (const side of ["source", "destination"] as const) {
     const issue = sideIssue(fields, original?.[side], fields[side], options);
     if (issue) return issue;
@@ -358,8 +349,9 @@ export function natRuleProblem(
 }
 
 export function staticRuleProblem(original: StaticNATRule | null, fields: StaticRuleFields): NATIssue | null {
-  const description = descriptionIssue(original?.description, fields.description);
-  if (description) return description;
+  const description = changed(original?.description, fields.description);
+  const described = description === null ? null : descriptionIssue(description);
+  if (described) return described;
   if (!invertibleText(fields.destinationAddress)) return saveIssue("staticDestinationRequired");
   if (!invertibleText(fields.inboundInterface)) return saveIssue("staticInterfaceRequired");
   for (const [before, after] of [

@@ -120,7 +120,6 @@ describe("the PKI catalog", () => {
       const reported = [...read("../../lib/api/pki-save-ops.ts").matchAll(/saveIssue\("(\w+)"/g)].map((match) => match[1]);
       // nameExists and daysRange read the shared texts in `common`.
       const own = new Set(reported.filter((key) => key !== "nameExists" && key !== "daysRange"));
-      for (const key of ["descriptionQuote", "descriptionTooLong", "descriptionMultiline"]) own.add(key);
       assert.deepEqual(Object.keys(catalog.problem).sort(), [...own].sort(), locale);
     }
   });

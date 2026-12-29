@@ -9,6 +9,10 @@ export function usePkiProblemText(): (issue: PkiIssue) => string {
     switch (problem) {
       case "nameExists":
         return tc("alreadyConfigured", params);
+      case "descriptionQuote":
+      case "descriptionTooLong":
+      case "descriptionMultiline":
+        return tc(problem, params);
       case "daysRange":
         return tc("rangeError", { ...params, field: t("shared.validityDays") });
       case "textQuote":

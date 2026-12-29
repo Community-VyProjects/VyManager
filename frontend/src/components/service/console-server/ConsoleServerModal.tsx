@@ -40,6 +40,7 @@ import {
   normalizeDeviceDraft,
   type ConsoleDeviceDraft,
 } from "@/lib/api/console-server-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 interface ConsoleServerModalProps {
@@ -84,7 +85,7 @@ export function ConsoleServerModal({
     const others = devices.filter((item) => item.name !== device?.name);
     const problem = deviceProblem(draft, others, !isEditing, portRange);
     if (problem) {
-      setError(t(`modal.${problem.key}`, problem.values));
+      setError(isDescriptionProblem(problem.key) ? tc(problem.key, problem.values) : t(`modal.${problem.key}`, problem.values));
       return;
     }
     setSaving(true);

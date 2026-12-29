@@ -22,7 +22,7 @@ import type {
 } from "./vpp";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
@@ -45,8 +45,6 @@ export function vppMtuRange(subType: VppSubType, ranges: VppRanges): NumberRange
   return IPV6_MTU_TYPES.has(subType) ? ranges.ipv6_mtu : ranges.mtu;
 }
 
-/** `description` (interface and vif) is `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 /** An xconnect joins exactly two interfaces (conf_mode verify). */
 export const XCONNECT_MEMBER_COUNT = 2;
 
@@ -517,7 +515,7 @@ export type VppProblemKey =
   | "nameRequired"
   | "namePattern"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "mtuRange"
   | "macInvalid"
   | "macMulticast"
@@ -542,7 +540,6 @@ export type VppProblemKey =
   | "vifIdRequired"
   | "vifIdRange"
   | "vifIdDuplicate"
-  | "vifDescriptionTooLong"
   | "vifMtuRange"
   | "vifAddressInvalid"
   | "vifInFeature"
@@ -606,9 +603,8 @@ function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext, ranges: VppRanges):
     if (!inRange(v.vlan_id, ranges.vlan_id)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(ranges.vlan_id) });
     if (seen.has(v.vlan_id)) return problem("vifIdDuplicate", { vlan: v.vlan_id });
     seen.add(v.vlan_id);
-    if (utf8Length(v.description) > DESCRIPTION_MAX) {
-      return problem("vifDescriptionTooLong", { vlan: v.vlan_id, max: DESCRIPTION_MAX });
-    }
+    const described = descriptionIssue(v.description);
+    if (described) return problem(described.problem, { ...described.params, vlan: v.vlan_id });
     if (!inRange(v.mtu, ranges.mtu)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(ranges.mtu) });
     for (const a of v.addresses) {
       if (!isInterfaceAddress(a) && !ctx.vifAddressKeywords.includes(a)) {
@@ -640,7 +636,8 @@ export function vppProblem(
     // Names are unique across every VPP sub-type.
     if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
   }
-  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(n.description);
+  if (described) return problem(described.problem, described.params);
   const mtuRange = vppMtuRange(subType, ranges);
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {

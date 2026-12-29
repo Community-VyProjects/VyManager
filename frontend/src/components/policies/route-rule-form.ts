@@ -11,7 +11,7 @@ export type GroupKind = "" | "address" | "network" | "domain";
 const GROUP_KINDS = ["address", "network", "domain"] as const;
 
 /** Rule problems whose text is the policy's own (`routePolicy.policyErrors`), shared with the policy dialogs. */
-const POLICY_ERROR_KEYS = ["descriptionQuote", "descriptionTooLong", "descriptionMultiline", "valueQuote"] as const;
+const POLICY_ERROR_KEYS = ["valueQuote"] as const;
 
 export function isSharedPolicyError(key: string): key is (typeof POLICY_ERROR_KEYS)[number] {
   return (POLICY_ERROR_KEYS as readonly string[]).includes(key);

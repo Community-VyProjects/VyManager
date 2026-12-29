@@ -220,7 +220,6 @@
     "createDescription": "创建用于一对一地址转换的新静态 NAT 规则。"
   },
   "problems": {
-    "descriptionTooLong": "描述最多 {max} 字节",
     "addressInvalid": "{value} 不是 IPv4 地址、前缀或范围",
     "portListInvalid": "{value} 不是端口、端口范围或服务名称的列表",
     "portInvalid": "{value} 不是端口或端口范围",

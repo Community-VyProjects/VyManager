@@ -12,6 +12,7 @@ import {
   type PolicyListRuleProblemKey,
 } from "@/lib/api/policy-list-save-ops";
 import type { SaveIssue } from "@/lib/save-issue";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { actionMessageKey } from "@/lib/rule-list";
 import { REGEX_EXAMPLE } from "./policy-list-kinds";
 
@@ -43,8 +44,11 @@ export function PolicyListRuleFields({
   const t = useTranslations("policyList");
   const tc = useTranslations("common");
   const set = (key: keyof PolicyListRuleForm, value: string) => onChange({ ...form, [key]: value });
-  const fieldError = (field: keyof PolicyListRuleForm) =>
-    issue && RULE_PROBLEM_FIELD[issue.problem] === field ? t(`errors.${issue.problem}`, issue.params) : null;
+  const fieldError = (field: keyof PolicyListRuleForm) => {
+    if (!issue || RULE_PROBLEM_FIELD[issue.problem] !== field) return null;
+    const { problem: key, params } = issue;
+    return isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params);
+  };
   const actionLabel = (action: string) => {
     const key = actionMessageKey(action);
     return key ? t(key) : action;

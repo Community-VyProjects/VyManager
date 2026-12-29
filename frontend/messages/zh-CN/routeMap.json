@@ -49,10 +49,7 @@
   "mapErrors": {
     "nameRequired": "请输入路由映射名称。",
     "nameInvalid": "{name} 不是有效的名称：必须以字母、数字、连字符或下划线开头，且只能包含字母、数字、连字符、下划线、点和加号。",
-    "nameTaken": "名为 {name} 的路由映射已存在。",
-    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
-    "descriptionTooLong": "描述超过 {max} 字节。",
-    "descriptionMultiline": "描述必须为单行。"
+    "nameTaken": "名为 {name} 的路由映射已存在。"
   },
   "row": {
     "conditions": "{count} 个条件",

@@ -75,7 +75,7 @@ export function RouteMapRuleModal({
     if (issue) {
       const { problem: key } = issue;
       const params = ruleIssueParams(issue, (label) => t(label));
-      setError(isDescriptionProblem(key) ? tm(`mapErrors.${key}`, params) : t(`errors.${key}`, params));
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       setTab(problemTab(issue));
       return;
     }

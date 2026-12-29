@@ -17,7 +17,6 @@
       "createFailed": "创建 VXLAN 接口失败",
       "updateFailed": "更新 VXLAN 接口失败",
       "vniRange": "VNI 必须介于 {min} 到 {max} 之间",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "sourceAddressInvalid": "源地址 {value} 不是 IPv4 或 IPv6 地址",
       "groupInvalid": "组播组 {value} 不是 IPv4 或 IPv6 组播地址",
@@ -56,8 +55,7 @@
       "vlanVniRequired": "VLAN {vlan} 需要 VNI",
       "vlanVniInvalid": "VLAN {vlan} 的 VNI 必须为介于 {min} 到 {max} 之间的数值或范围 a-b",
       "vlanVniRangeLength": "VLAN {vlan} 的 VNI 范围长度必须与 VLAN 范围相同",
-      "vniReused": "VNI {vni} 已分配给其他 VLAN",
-      "vlanDescriptionTooLong": "VLAN {vlan} 的描述最多 {max} 个字节"
+      "vniReused": "VNI {vni} 已分配给其他 VLAN"
     },
     "basic": {
       "interfaceName": "接口名称",

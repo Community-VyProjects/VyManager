@@ -368,7 +368,7 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
   it("route, table and ARP descriptions count UTF-8 bytes (85 CJK characters commit, 86 do not)", () => {
     const fits = "中".repeat(85);
     const over = "中".repeat(86);
-    const tooLong = { key: "descriptionTooLong", max: 255 };
+    const tooLong = { key: "descriptionTooLong", params: { max: 255 } };
     const r = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
     assert.equal(staticRouteProblem(null, { ...r, description: fits }, "ipv4", [], V15, RANGES), null);
     assert.deepEqual(staticRouteProblem(null, { ...r, description: over }, "ipv4", [], V15, RANGES), tooLong);
@@ -379,6 +379,19 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     const arp = { interface: "eth1", address: "192.0.2.5", mac: "00:11:22:33:44:55" };
     assert.equal(arpProblem(null, { ...arp, description: fits }, []), null);
     assert.deepEqual(arpProblem(null, { ...arp, description: over }, []), tooLong);
+  });
+
+  it("route, table and ARP descriptions take no quote and no line break", () => {
+    const quote = { key: "descriptionQuote", params: { character: "'" } };
+    const multiline = { key: "descriptionMultiline", params: {} };
+    const r = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: "it's" }, "ipv4", [], V15, RANGES), quote);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: "a\nb" }, "ipv4", [], V15, RANGES), multiline);
+    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: "it's" }, [], RANGES), quote);
+    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: "a\nb" }, [], RANGES), multiline);
+    const arp = { interface: "eth1", address: "192.0.2.5", mac: "00:11:22:33:44:55" };
+    assert.deepEqual(arpProblem(null, { ...arp, description: "it's" }, []), quote);
+    assert.deepEqual(arpProblem(null, { ...arp, description: "a\nb" }, []), multiline);
   });
 
   it("route-map set and clear", () => {

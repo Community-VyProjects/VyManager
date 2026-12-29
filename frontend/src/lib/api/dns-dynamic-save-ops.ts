@@ -5,9 +5,9 @@ import type {
   DNSDynamicGlobalSettings,
   DynamicNameEntry,
 } from "./dns-dynamic";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
-import { utf8Length } from "../validators/utf8-length";
 import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
@@ -38,9 +38,6 @@ export const USERNAME_MAX_LENGTH = 128;
 
 /** A `host-name` as both labs take it here: a host-name, or `@`/`*` and an optional suffix. */
 const isRecordName = (value: string): boolean => isHostName(value) || /^[@*][-.A-Za-z0-9]*$/.test(value);
-
-/** `description` is `.{0,255}` on both labs, which counts UTF-8 bytes. */
-export const DESCRIPTION_MAX_BYTES = 255;
 
 /**
  * `key`: the lab runs `file-path --strict --parent-dir /config/auth`, so the path names a file under
@@ -192,7 +189,7 @@ export type DNSDynamicEntryProblem =
   | { key: "keyRequired"; values: NoValues }
   | { key: "keyInvalid"; values: { value: string } }
   | { key: "zoneInvalid"; values: { value: string } }
-  | { key: "descriptionTooLong"; values: { max: number } }
+  | { key: DescriptionProblemKey; values: Record<string, string | number> }
   | { key: "ttlRange"; values: NumberRange }
   | { key: "expiryTimeRange"; values: NumberRange }
   | { key: "waitTimeRange"; values: NumberRange }
@@ -257,9 +254,8 @@ export function dnsDynamicEntryProblem(
   if (updated.server && !isIPAddressOrFqdn(updated.server)) return { key: "serverInvalid", values: { value: updated.server } };
   if (updated.key && !isAuthKeyPath(updated.key)) return { key: "keyInvalid", values: { value: updated.key } };
   if (updated.zone && !isFqdn(updated.zone)) return { key: "zoneInvalid", values: { value: updated.zone } };
-  if (updated.description && utf8Length(updated.description) > DESCRIPTION_MAX_BYTES) {
-    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
-  }
+  const described = updated.description ? descriptionIssue(updated.description) : null;
+  if (described) return { key: described.problem, values: described.params };
 
   const { ttl, expiry_time, wait_time } = capabilities.ranges;
   if (!inRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };

@@ -35,6 +35,7 @@ import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalo
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -318,7 +319,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         containers: config.containers,
       });
       if (netIssue) {
-        setDeployError(t(`networkProblems.${netIssue.key}`, netIssue.values));
+        setDeployError(isDescriptionProblem(netIssue.key) ? tc(netIssue.key, netIssue.values) : t(`networkProblems.${netIssue.key}`, netIssue.values));
         return;
       }
     }
@@ -332,7 +333,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       containers: config.containers,
     });
     if (issue) {
-      setDeployError(tm(`problems.${issue.key}`, {
+      setDeployError(isDescriptionProblem(issue.key) ? tc(issue.key, issue.values) : tm(`problems.${issue.key}`, {
         ...issue.values,
         section: issue.section ? tm(SECTION_LABEL_KEYS[issue.section]) : "",
       }));

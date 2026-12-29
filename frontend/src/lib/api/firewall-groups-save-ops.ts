@@ -305,9 +305,6 @@ export function groupDeleteOps(type: GroupType): Op[] {
 // Save check
 // ============================================================================
 
-/** Lab `description` syntax `.{0,255}`, counted in bytes. */
-const DESCRIPTION_MAX = 255;
-
 export type GroupProblemKey =
   | "nameRequired"
   | "nameInvalid"
@@ -401,7 +398,7 @@ export function groupProblem(
     if (name) return name;
   }
   if (a.description !== b.description) {
-    const description = descriptionIssue(a.description, DESCRIPTION_MAX);
+    const description = descriptionIssue(a.description);
     if (description) return description;
   }
   if (members) {

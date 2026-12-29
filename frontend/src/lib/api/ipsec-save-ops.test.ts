@@ -508,6 +508,19 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(odd, { ...s2sPeerDraft(odd), disabled: true }, RANGES, s2sContext()), null);
   });
 
+  it("checks a changed peer or connection description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const connection = storedConnection();
+    const peer = (description: string) => s2sPeerProblem(storedPeer(), peerDraft({ description }), RANGES, s2sContext());
+    const ra = (description: string) =>
+      raConnectionProblem(connection, { ...raConnectionDraft(connection), description }, RANGES, raContext());
+    for (const check of [peer, ra]) {
+      assert.equal(check("测".repeat(85)), null);
+      assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    }
+  });
+
   it("needs an ikev2 group for a PPK id or childless", () => {
     const stored = storedPeer();
     assert.deepEqual(s2sPeerProblem(stored, peerDraft({ ppk_id: "pp", ike_group: "V1" }), RANGES, s2sContext()),

@@ -83,7 +83,7 @@ export function AddLeaseToStaticMappingModal({
     const next = draft();
     const validationError = validateMappingCreate(next, false);
     if (validationError) {
-      setError(t(validationError));
+      setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;
     }
 

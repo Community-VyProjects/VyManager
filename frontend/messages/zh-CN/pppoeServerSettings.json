@@ -34,7 +34,6 @@
     "flags": "选项",
     "acceptAnyService": "接受任意服务",
     "acceptBlankService": "接受空服务名",
-    "descriptionTooLong": "描述最多 {max} 字节",
     "accessConcentratorInvalid": "访问集中器 {value} 只能包含字母、数字、- 和 _",
     "serviceNameInvalid": "服务名称 {value} 必须是 1 到 {max} 个字母、数字或 -",
     "gatewayAddressInvalid": "网关地址 {value} 必须是 IPv4 地址",

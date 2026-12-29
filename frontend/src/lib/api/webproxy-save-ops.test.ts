@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX_BYTES,
   authenticationOps,
   cachePeerDraft,
   cachePeerFromDraft,
@@ -507,8 +506,10 @@ describe("lab text validators", () => {
     for (const check of [(description: string) => group({ description }), (description: string) => period({ description })]) {
       assert.equal(check("d".repeat(255)), null);
       assert.equal(check("描".repeat(85)), null);
-      assert.deepEqual(check("d".repeat(256)), { key: "tooLong", field: "description", values: { max: DESCRIPTION_MAX_BYTES } });
-      assert.deepEqual(check("描".repeat(86)), { key: "tooLong", field: "description", values: { max: 255 } });
+      assert.deepEqual(check("d".repeat(256)), { key: "descriptionTooLong", field: "description", values: { max: 255 } });
+      assert.deepEqual(check("描".repeat(86)), { key: "descriptionTooLong", field: "description", values: { max: 255 } });
+      assert.deepEqual(check("it's"), { key: "descriptionQuote", field: "description", values: { character: "'" } });
+      assert.deepEqual(check("a\nb"), { key: "descriptionMultiline", field: "description", values: {} });
     }
   });
 

@@ -53,8 +53,6 @@
     "invalidName": "{label}: {value} is not a valid name",
     "exists": "{value} is already configured",
     "duplicate": "{label}: {value} is listed twice",
-    "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
-    "descriptionOneLine": "The description must be one line",
     "networkRequired": "A running DHCPv6 server needs a shared network; add one first.",
     "lastNetwork": "This is the last shared network and a running DHCPv6 server needs one. Remove the DHCPv6 server instead.",
     "lastSubnet": "This is the last subnet of {name} and every shared network needs one. Delete the network instead.",

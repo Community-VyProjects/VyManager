@@ -71,7 +71,6 @@
     "mtu": "MTU",
     "maxSessions": "Max Sessions",
     "threadCount": "Thread Count",
-    "descriptionTooLong": "Description must be at most {max} bytes",
     "outsideAddressInvalid": "Outside address {value} is not a valid IPv4 address",
     "outsideAddressRequired": "IPsec settings need an outside address; remove them first",
     "gatewayAddressInvalid": "Gateway address {value} is not a valid IPv4 address",

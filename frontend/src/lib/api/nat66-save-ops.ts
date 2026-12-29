@@ -7,12 +7,10 @@ import type {
 } from "./nat66";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { changedValue, flag, leaf, text } from "../save-ops";
-
-/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
-export const NAT66_DESCRIPTION_MAX = 255;
+import type { SaveIssue } from "../save-issue";
 
 /** First number a new rule gets (rules compact to 100, 101, ... on delete). */
 export const NAT66_FIRST_RULE = 100;
@@ -51,10 +49,11 @@ export interface NAT66RuleFields {
   log: boolean;
 }
 
+/** A description problem carries the values its text names; every other problem is its bare key. */
 export type NAT66RuleProblem =
   | "translationRequired"
   | "oneAddressGroup"
-  | "descriptionTooLong"
+  | SaveIssue<DescriptionProblemKey>
   | "portListInvalid"
   | "portInvalid";
 
@@ -109,7 +108,8 @@ export function nat66RuleProblem(
     if (exclusive.length > 1) return "oneAddressGroup";
   }
   const description = changedValue(current?.description, fields.description);
-  if (description !== null && utf8Length(description) > NAT66_DESCRIPTION_MAX) return "descriptionTooLong";
+  const described = description === null ? null : descriptionIssue(description);
+  if (described) return described;
   for (const side of ["source", "destination"] as const) {
     const port = changedValue(current?.[side]?.port, effectivePort(fields, fields[side].port));
     if (port !== null && !isPortMulti(port)) return "portListInvalid";

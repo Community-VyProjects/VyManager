@@ -37,7 +37,6 @@
       "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
       "namePattern": "名称必须为 dum0、dum1 等",
       "nameExists": "接口 {name} 已存在",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为 IPv6 /64 前缀",
       "macInvalid": "MAC 地址无效",

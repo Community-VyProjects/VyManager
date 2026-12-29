@@ -18,6 +18,7 @@ import {
   type PrefixListRuleForm,
 } from "@/lib/api/prefix-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { PrefixListRuleFields } from "./PrefixListRuleFields";
 import { startingRuleForm } from "./prefix-list-rule-form";
@@ -53,7 +54,8 @@ export function PrefixListRuleModal({
     event.preventDefault();
     const issue = prefixListRuleProblem(prefixList.list_type, existing ?? null, form, capabilities, prefixList.rules);
     if (issue) {
-      setError(t(`errors.${issue.problem}`, issue.params));
+      const { problem: key, params } = issue;
+      setError(isDescriptionProblem(key) ? tc(key, params) : t(`errors.${key}`, params));
       return;
     }
     // The write target is the stored rule number on edit, never the form.

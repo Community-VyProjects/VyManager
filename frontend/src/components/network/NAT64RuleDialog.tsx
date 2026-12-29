@@ -18,7 +18,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { nat64Service, type NAT64Ranges, type NAT64SourceRule } from "@/lib/api/nat64";
 import {
-  NAT64_DESCRIPTION_MAX,
   NAT64_FIRST_RULE,
   nat64RuleProblem,
   type NAT64RuleFields,
@@ -75,9 +74,9 @@ export function NAT64RuleDialog({
     const problem = nat64RuleProblem(fields, ranges, rule);
     if (problem) {
       setError(
-        problem === "descriptionTooLong"
-          ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
-          : t(`ruleDialog.${problem}`, { min: ranges.match_mark.min, max: ranges.match_mark.max }),
+        typeof problem === "string"
+          ? t(`ruleDialog.${problem}`, { min: ranges.match_mark.min, max: ranges.match_mark.max })
+          : tc(problem.problem, problem.params),
       );
       return;
     }

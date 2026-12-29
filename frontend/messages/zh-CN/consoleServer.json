@@ -28,7 +28,6 @@
     "aliasTooLong": "别名不能超过 {max} 个字符。",
     "aliasInvalid": "别名只能包含字母、数字、点、下划线和连字符。",
     "aliasInUse": "另一个设备已使用此别名。",
-    "descriptionTooLong": "描述不能超过 {max} 个字符。",
     "speedRequired": "波特率为必填项。",
     "sshPortRange": "SSH 端口必须是 {min} 到 {max} 之间的整数。",
     "sshPortInUse": "另一个设备已使用此 SSH 端口。",

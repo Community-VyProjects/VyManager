@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { caughtMessage } from "../api-error";
+import { isDescriptionProblem } from "../validators/description";
 import { firewallIndexer } from "../search/indexers/firewall-indexer";
 import { createSearchI18n, englishSearchI18n } from "../search/i18n";
 import zhNavigation from "../../../messages/zh-CN/navigation.json";
@@ -390,7 +391,10 @@ describe("group save check", () => {
     assert.deepEqual(found.map((issue) => issue.problem).sort(), Object.keys(PROBLEM_FIELD).sort());
     for (const locale of ["en", "zh-CN"]) {
       const { errors } = JSON.parse(read(`messages/${locale}/firewallGroups.json`));
-      const texts = { ...errors, alreadyConfigured: JSON.parse(read(`messages/${locale}/common.json`)).alreadyConfigured };
+      const common = JSON.parse(read(`messages/${locale}/common.json`));
+      const shared = Object.keys(PROBLEM_FIELD).filter((key) => key === "alreadyConfigured" || isDescriptionProblem(key));
+      for (const key of shared) assert.equal(key in errors, false, `${locale} ${key}`);
+      const texts = { ...errors, ...Object.fromEntries(shared.map((key) => [key, common[key]])) };
       assert.deepEqual(Object.keys(texts).sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
       for (const { problem: key, params } of found) {
         const reads = [...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();

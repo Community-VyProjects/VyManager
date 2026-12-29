@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  BROADCAST_RELAY_DESCRIPTION_MAX,
   broadcastRelayCanDisable,
   broadcastRelayCreateOps,
   broadcastRelayDeleteInstanceOps,
@@ -202,8 +201,21 @@ describe("problem", () => {
   });
 
   it("bounds the description length", () => {
-    assert.equal(key({ description: "x".repeat(BROADCAST_RELAY_DESCRIPTION_MAX) }), null);
-    assert.equal(key({ description: "x".repeat(BROADCAST_RELAY_DESCRIPTION_MAX + 1) }), "descriptionTooLong");
+    assert.equal(key({ description: "x".repeat(255) }), null);
+    assert.equal(key({ description: "x".repeat(256) }), "descriptionTooLong");
+  });
+
+  it("checks the description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    assert.equal(key({ description: "测".repeat(85) }), null);
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "测".repeat(86) }), RANGES), {
+      key: "descriptionTooLong", values: { max: 255 },
+    });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "it's" }), RANGES), {
+      key: "descriptionQuote", values: { character: "'" },
+    });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "a\nb" }), RANGES), {
+      key: "descriptionMultiline", values: {},
+    });
   });
 });
 

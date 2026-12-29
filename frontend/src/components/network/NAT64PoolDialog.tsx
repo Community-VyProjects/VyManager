@@ -17,7 +17,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { nat64Service, type NAT64Ranges, type NAT64TranslationPool } from "@/lib/api/nat64";
 import {
-  NAT64_DESCRIPTION_MAX,
   NAT64_FIRST_POOL,
   nat64PoolProblem,
   type NAT64PoolFields,
@@ -81,11 +80,7 @@ export function NAT64PoolDialog({
     }
     const problem = nat64PoolProblem(fields, pool);
     if (problem) {
-      setError(
-        problem === "descriptionTooLong"
-          ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
-          : t(`poolDialog.${problem}`),
-      );
+      setError(typeof problem === "string" ? t(`poolDialog.${problem}`) : tc(problem.problem, problem.params));
       return;
     }
     setSaving(true);

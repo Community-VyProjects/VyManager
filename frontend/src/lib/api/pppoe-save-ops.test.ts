@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   HOST_UNIQ_MAX_BYTES,
   nextPdInstance,
   pppoeCreateOps,
@@ -19,6 +18,7 @@ import {
   type PppoeProblemKey,
   type PppoeSaveContext,
 } from "./pppoe-save-ops";
+import { DESCRIPTION_MAX_BYTES } from "../validators/description";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
@@ -854,11 +854,19 @@ describe("save checks", () => {
 
   it("checks the text leaves against the lab validators", () => {
     const set = (change: (f: PppoeForm) => void) => key(null, newForm(change));
-    assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX); }), null);
-    assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX + 1); }), "descriptionTooLong");
+    assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES); }), null);
+    assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES + 1); }), "descriptionTooLong");
     // The limit is in UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258 and the lab refuses them.
     assert.equal(set((f) => { f.description = "中".repeat(85); }), null);
     assert.equal(set((f) => { f.description = "中".repeat(86); }), "descriptionTooLong");
+    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "it's"; }), CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "a\nb"; }), CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
+    });
     assert.equal(set((f) => { f.access_concentrator = "ac_1-A"; }), null);
     assert.equal(set((f) => { f.access_concentrator = "ac 1"; }), "accessConcentratorInvalid");
     assert.equal(set((f) => { f.access_concentrator = "ac.1"; }), "accessConcentratorInvalid");
@@ -1117,7 +1125,7 @@ describe("source locks", () => {
     const input = modal.slice(start, modal.indexOf("/>", start));
     assert.match(modal.slice(0, start), /<SecretInput\s+$/);
     assert.equal(input.includes("value={form.password}"), true);
-    assert.equal(modal.includes("maxLength={DESCRIPTION_MAX}"), true);
+    assert.equal(modal.includes("maxLength={DESCRIPTION_MAX_BYTES}"), true);
     assert.equal(modal.split("maxLength").length, 2);
   });
 

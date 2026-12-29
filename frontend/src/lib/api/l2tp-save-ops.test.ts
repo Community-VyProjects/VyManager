@@ -319,6 +319,16 @@ describe("general settings", () => {
     assert.equal(generalProblem(emptyConfig(), generalDraft({ description: "é".repeat(128) }), RANGES, [])?.problem, "descriptionTooLong");
   });
 
+  it("checks a changed description as the lab does: UTF-8 bytes, one line, no quote", () => {
+    const check = (description: string) => generalProblem(emptyConfig(), generalDraft({ description }), RANGES, []);
+    assert.equal(check("测".repeat(85)), null);
+    assert.deepEqual(check("测".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(check("a\nb"), { problem: "descriptionMultiline", params: {} });
+    const stored = { ...emptyConfig(), description: "it's" };
+    assert.equal(generalProblem(stored, generalDraft({ description: "it's" }), RANGES, []), null);
+  });
+
   it("keeps the outside address while IPsec settings exist", () => {
     const current = { ...emptyConfig(), outside_address: "203.0.113.1", ipsec_settings: { ...emptyIpsec(), configured: true } };
     assert.equal(generalProblem(current, generalDraft(), RANGES, [])?.problem, "outsideAddressRequired");

@@ -9,6 +9,7 @@ import {
   buildSchemaOps,
   initialSchemaValue,
   schemaCreateOps,
+  schemaDescriptionProblem,
   schemaFieldKey,
   schemaNumberProblem,
   schemaValuesWithDrafts,
@@ -326,5 +327,36 @@ describe("VRF schema list add boxes", () => {
       { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.1" },
       { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.2" },
     ]);
+  });
+});
+
+describe("VRF schema description fields", () => {
+  const fields = [
+    ...groupFields(dhcpEntities.DHCP_SHARED_NETWORK_GROUP),
+    ...groupFields(dhcpv6Entities.DHCPV6_SHARED_NETWORK_GROUP),
+  ];
+  const descriptions = fields.filter((f) => f.path.at(-1) === "description");
+
+  it("go through the shared description check, each of them", () => {
+    assert.equal(descriptions.length, 6);
+    for (const field of descriptions) {
+      const problem = (value: string) => schemaDescriptionProblem([field], { [schemaFieldKey(field)]: value });
+      assert.equal(problem("中".repeat(85)), null, field.op);
+      assert.deepEqual(problem("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } }, field.op);
+      assert.deepEqual(problem("it's"), { problem: "descriptionQuote", params: { character: "'" } }, field.op);
+      assert.deepEqual(problem("a\nb"), { problem: "descriptionMultiline", params: {} }, field.op);
+    }
+  });
+
+  it("leave every other text field alone", () => {
+    const others = fields.filter((f) => f.type === "text" && !descriptions.includes(f));
+    assert.ok(others.length > 0);
+    const values = Object.fromEntries(others.map((f) => [schemaFieldKey(f), "x".repeat(300)]));
+    assert.equal(schemaDescriptionProblem(others, values), null);
+  });
+
+  it("are checked by the editor before it saves", () => {
+    const editor = readFileSync(new URL("../../components/vrf/schema/SchemaEditor.tsx", import.meta.url), "utf8");
+    assert.match(editor, /schemaDescriptionProblem\(allFields, values\)/);
   });
 });

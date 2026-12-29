@@ -4,12 +4,10 @@ import type {
   BroadcastRelayInstance,
   BroadcastRelayRanges,
 } from "./broadcast-relay";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
 import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
-
-/** Lab `description` syntax is `.{0,255}` on both versions. */
-export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
 
 /**
  * Lab verify (both versions): every instance needs a port and at least two
@@ -61,7 +59,7 @@ export type BroadcastRelayProblem =
   | { key: "portRange"; values: NumberRange }
   | { key: "interfacesRequired"; values: { min: number } }
   | { key: "addressInvalid"; values: Record<string, never> }
-  | { key: "descriptionTooLong"; values: { max: number } };
+  | { key: DescriptionProblemKey; values: Record<string, string | number> };
 
 /**
  * The first reason the lab would reject this instance, or null.
@@ -89,9 +87,8 @@ export function broadcastRelayProblem(
   if (instance.address && !isIPv4Address(instance.address)) {
     return { key: "addressInvalid", values: {} };
   }
-  if ((instance.description ?? "").length > BROADCAST_RELAY_DESCRIPTION_MAX) {
-    return { key: "descriptionTooLong", values: { max: BROADCAST_RELAY_DESCRIPTION_MAX } };
-  }
+  const described = descriptionIssue(instance.description ?? "");
+  if (described) return { key: described.problem, values: described.params };
   return null;
 }
 

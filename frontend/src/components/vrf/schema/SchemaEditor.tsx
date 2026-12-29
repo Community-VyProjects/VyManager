@@ -25,6 +25,7 @@ import {
   initialSchemaValue,
   schemaCreateOps,
   schemaFieldKey,
+  schemaDescriptionProblem,
   schemaNumberProblem,
   schemaValuesWithDrafts,
   type SchemaRaw,
@@ -114,6 +115,11 @@ export function SchemaEditor<K extends string>({
     const badNumber = schemaNumberProblem(allFields, values, ranges);
     if (badNumber) {
       setError(tc(badNumber.problem, { field: st.field(scope, badNumber.field), ...badNumber.params }));
+      return;
+    }
+    const badDescription = schemaDescriptionProblem(allFields, values);
+    if (badDescription) {
+      setError(tc(badDescription.problem, badDescription.params));
       return;
     }
     const ops = [

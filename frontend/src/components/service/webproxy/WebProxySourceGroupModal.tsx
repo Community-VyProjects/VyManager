@@ -19,6 +19,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardSourceGroup } from "@/lib/api/webproxy";
 import { sourceGroupProblem, type SourceGroupField } from "@/lib/api/webproxy-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -82,7 +83,11 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
         description: tc("description"),
         address: t("content.addresses"),
       };
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
+      setError(
+        isDescriptionProblem(problem.key)
+          ? tc(problem.key, problem.values)
+          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+      );
       return;
     }
     setLoading(true);

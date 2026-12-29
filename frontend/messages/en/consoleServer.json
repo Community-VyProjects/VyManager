@@ -28,7 +28,6 @@
     "aliasTooLong": "Alias must be {max} characters or fewer.",
     "aliasInvalid": "Alias may contain only letters, digits, dot, underscore, and hyphen.",
     "aliasInUse": "Another device already uses this alias.",
-    "descriptionTooLong": "Description must be {max} characters or fewer.",
     "speedRequired": "Speed is required.",
     "sshPortRange": "SSH port must be a whole number from {min} to {max}.",
     "sshPortInUse": "Another device already uses this SSH port.",

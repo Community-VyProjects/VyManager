@@ -34,7 +34,7 @@ import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import {
   addedValues,
   byKey,
@@ -90,8 +90,6 @@ const UNFIXED_ADDRESS = ["any", "0.0.0.0"];
 // Lab formats of the free-text leaves (the same on 1.4 and 1.5)
 // ============================================================================
 
-/** peer and connection description: `.{0,255}`, counted in UTF-8 bytes. */
-const DESCRIPTION_MAX = 255;
 /** site-to-site peer name: `[-_a-zA-Z0-9|@]+` (verify also refuses `.` and `:`). */
 const PEER_NAME = /^[-_a-zA-Z0-9|@]+$/;
 /** remote-access connection and profile name: `[a-zA-Z][0-9a-zA-Z_-]+`. */
@@ -547,7 +545,7 @@ export type S2SPeerProblem =
   | "nameRequired"
   | "nameExists"
   | "nameInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "ikeGroupRequired"
   | "ikev2Required"
   | "remoteAddressInvalid"
@@ -605,9 +603,8 @@ export function s2sPeerProblem(
   if (!current && context.peers.includes(name)) return saveIssue("nameExists", { name });
   if (!current && !PEER_NAME.test(name)) return saveIssue("nameInvalid", { name });
   const description = changedValue(current?.description, draft.description);
-  if (description && utf8Length(description) > DESCRIPTION_MAX) {
-    return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = description ? descriptionIssue(description) : null;
+  if (described) return described;
   // Lab verify: a peer needs an IKE group and an authentication mode.
   const ikeGroup = text(draft.ike_group);
   if (!ikeGroup) return saveIssue("ikeGroupRequired");
@@ -878,7 +875,7 @@ export type RAConnectionProblem =
   | "nameRequired"
   | "nameExists"
   | "nameInvalid"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "ikeGroupRequired"
   | "ikev2Required"
   | "espGroupRequired"
@@ -948,9 +945,8 @@ export function raConnectionProblem(
   if (!current && context.connections.includes(name)) return saveIssue("nameExists", { name });
   if (!current && !CONNECTION_NAME.test(name)) return saveIssue("nameInvalid", { name });
   const description = changedValue(current?.description, draft.description);
-  if (description && utf8Length(description) > DESCRIPTION_MAX) {
-    return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
-  }
+  const described = description ? descriptionIssue(description) : null;
+  if (described) return described;
   // Lab verify: a connection needs an IKE and an ESP group, and a local address or DHCP interface.
   const ikeGroup = text(draft.ike_group);
   if (!ikeGroup) return saveIssue("ikeGroupRequired");

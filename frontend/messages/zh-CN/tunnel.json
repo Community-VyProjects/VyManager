@@ -21,7 +21,6 @@
       "remoteRequired": "{encapsulation} 需要远端地址",
       "remoteInvalid": "使用 {encapsulation} 时，远端地址必须为 {family} 地址",
       "endpointsInUse": "隧道 {name} 已使用这些端点",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",

@@ -53,8 +53,6 @@
     "invalidName": "{label}：{value} 不是有效的名称",
     "exists": "{value} 已配置",
     "duplicate": "{label}：{value} 重复列出",
-    "descriptionTooLong": "描述最多 {max} 字节（UTF-8）",
-    "descriptionOneLine": "描述必须为单行",
     "networkRequired": "运行中的 DHCPv6 服务器需要一个共享网络；请先添加。",
     "lastNetwork": "这是最后一个共享网络，运行中的 DHCPv6 服务器需要它。请改为移除 DHCPv6 服务器。",
     "lastSubnet": "这是 {name} 的最后一个子网，每个共享网络都需要子网。请改为删除该网络。",

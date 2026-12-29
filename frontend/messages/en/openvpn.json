@@ -193,7 +193,6 @@
     "updateFailed": "Failed to update OpenVPN interface",
     "namePattern": "Name must be vtun0, vtun1, etc.",
     "nameExists": "Interface {name} already exists",
-    "descriptionTooLong": "Description must be at most {max} characters",
     "modeRequired": "Select a mode",
     "protocolForbidden": "Protocol {protocol} cannot be used in {mode} mode",
     "ipVersionIpv6RemoteHost": "IP version ipv6 cannot be used with an IPv4 remote host",

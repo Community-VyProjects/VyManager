@@ -59,6 +59,5 @@
     "disableTitle": "禁用规则 {number}",
     "enableMessage": "规则 {number} 将开始转换流量。",
     "disableMessage": "规则 {number} 将停止转换流量，直到再次启用。"
-  },
-  "descriptionTooLong": "描述最多 {max} 字节"
+  }
 }

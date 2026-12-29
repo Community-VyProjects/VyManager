@@ -40,6 +40,7 @@ import { firstFreeName } from "../free-name";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
@@ -794,7 +795,7 @@ export type WireGuardProblemKey =
   | "interfaceNameRequired"
   | "interfaceNameFormat"
   | "interfaceExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "privateKeyRequired"
   | "privateKeyInvalid"
   | SecretMaskProblem
@@ -828,7 +829,6 @@ export type WireGuardProblemKey =
   | "allowedIpsRequired"
   | "allowedIpInvalid"
   | "presharedKeyInvalid"
-  | "peerDescriptionTooLong"
   | "peerPortRange"
   | "keepaliveRange"
   | "hostNameUnsupported"
@@ -872,19 +872,6 @@ function keyOk(value: string, caps: WireGuardCapabilities): boolean {
 function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey): NumberRange | null {
   const range = wireguardRange(caps, key);
   return range && !inRange(value, range) ? range : null;
-}
-
-/** Description `.{0,N}`, counted in code points. */
-function descriptionProblem(
-  value: string,
-  caps: WireGuardCapabilities,
-  tooLong: WireGuardProblemKey,
-  name?: string,
-): WireGuardProblem | null {
-  const max = caps.limits.description_max;
-  const named: Record<string, string | number> = name === undefined ? {} : { name };
-  if ([...value].length > max) return problem(tooLong, { ...named, max });
-  return null;
 }
 
 function nameProblem(name: string, existingNames: string[]): WireGuardProblem | null {
@@ -950,8 +937,8 @@ export function interfaceProblem(
     const named = nameProblem(n.name, others.map((i) => i.name));
     if (named) return named;
   }
-  const description = descriptionProblem(n.description, caps, "descriptionTooLong");
-  if (description) return description;
+  const described = descriptionIssue(n.description, caps.limits.description_max);
+  if (described) return problem(described.problem, described.params);
   if (!original && !n.privateKey) return problem("privateKeyRequired");
   // The mask only stands for a key the device already has; otherwise it would be dropped.
   const mask = secretMaskProblem(original?.private_key, n.privateKey);
@@ -1072,8 +1059,8 @@ export function peerProblem(
   if (n.presharedKey && !isSecretMask(n.presharedKey) && !keyOk(n.presharedKey, caps)) {
     return problem("presharedKeyInvalid", { name, size: caps.limits.key_bytes });
   }
-  const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
-  if (description) return description;
+  const described = descriptionIssue(n.description, caps.limits.description_max);
+  if (described) return problem(described.problem, { ...described.params, name });
   const port = refusingRange(n.port, caps, "peer_port");
   if (port) return problem("peerPortRange", { name, ...port });
   const keepalive = refusingRange(n.persistentKeepalive, caps, "persistent_keepalive");

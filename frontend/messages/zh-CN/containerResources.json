@@ -43,7 +43,6 @@
     "nameRequired": "网络名称为必填项。",
     "nameInvalid": "网络名称只能包含字母、数字、连字符和下划线，最多 11 个字符。",
     "nameExists": "网络“{name}”已存在。",
-    "descriptionTooLong": "网络描述最多 {max} 个字符。",
     "prefixRequired": "请至少添加一个前缀。",
     "prefixInvalid": "“{prefix}”不是网络前缀（主机位必须为零）。",
     "prefixFamily": "最多使用一个 IPv4 前缀和一个 IPv6 前缀。",

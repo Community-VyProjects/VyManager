@@ -56,9 +56,6 @@
     "nameRequired": "Enter a policy name.",
     "nameInvalid": "{value} is not a valid name: it must start with a letter or digit and contain only letters, digits, hyphens, underscores and dots.",
     "nameTaken": "A policy named {value} already exists.",
-    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
-    "descriptionTooLong": "The description is longer than {max} bytes.",
-    "descriptionMultiline": "The description must be a single line.",
     "interfacePatternInvalid": "{value} is not a valid interface pattern: it must not be empty or contain whitespace.",
     "valueQuote": "{value} contains the quote character {character}, which a config value cannot hold."
   },

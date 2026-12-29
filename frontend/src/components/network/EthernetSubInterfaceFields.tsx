@@ -41,6 +41,7 @@ import {
   type SubLeafCapabilities,
 } from "@/lib/api/ethernet-save-ops";
 import { isSecretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
+import { isDescriptionProblem, type DescriptionProblemKey } from "@/lib/validators/description";
 
 /** The message values of a problem's lists, each joined the way the locale writes a list. */
 export function useProblemLists(): (lists: Record<string, readonly string[]> | undefined) => Record<string, string> {
@@ -86,7 +87,8 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("modal.passphrase") });
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem>}`, { ...p.values, ...list(p.lists) });
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem | DescriptionProblemKey>}`, { ...p.values, ...list(p.lists) });
   };
 }
 

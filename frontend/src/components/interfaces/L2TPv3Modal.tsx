@@ -25,7 +25,6 @@ import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields
 import { Cable, Loader2 } from "lucide-react";
 import { l2tpv3Service, type L2TPv3Interface, type L2TPv3Capabilities } from "@/lib/api/l2tpv3";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   l2tpv3Default,
   l2tpv3Form,
@@ -38,6 +37,7 @@ import {
   type L2TPv3Problem,
   type L2TPv3ProblemKey,
 } from "@/lib/api/l2tpv3-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -50,7 +50,9 @@ const PROBLEM_TAB: Record<L2TPv3ProblemKey, L2TPv3Tab> = {
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
+  descriptionQuote: "general",
   descriptionTooLong: "general",
+  descriptionMultiline: "general",
   remoteRequired: "general",
   remoteInvalid: "general",
   sourceAddressRequired: "general",
@@ -135,6 +137,7 @@ export function L2TPv3Modal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: L2TPv3Problem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
@@ -265,7 +268,7 @@ export function L2TPv3Modal({
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
-                  maxLength={DESCRIPTION_MAX}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 

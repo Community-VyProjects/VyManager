@@ -106,7 +106,7 @@ export function StaticMappingModal({
       ? validateMappingShared(draft)
       : validateMappingCreate(draft, canDuid);
     if (validationError) {
-      setError(t(validationError));
+      setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;
     }
     const badOption = catalogRangeProblem(mappingLeaves, catalogDraft);

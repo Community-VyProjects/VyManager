@@ -225,9 +225,9 @@ describe("their catalogs", () => {
   it("say why a description is refused", () => {
     const params = { descriptionQuote: ["character"], descriptionTooLong: ["max"], descriptionMultiline: [] };
     for (const locale of ["en", "zh-CN"]) {
-      const texts = catalog(locale, "firewallCommon");
+      const texts = catalog(locale, "common");
       for (const [key, names] of Object.entries(params)) {
-        const used = [...texts.get(`description.${key}`)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+        const used = [...texts.get(key)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
         assert.deepEqual(used, names, `${locale} ${key}`);
       }
     }

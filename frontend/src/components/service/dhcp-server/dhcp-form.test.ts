@@ -378,6 +378,16 @@ describe("validateMappingCreate", () => {
     assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }), null);
   });
 
+  it("takes a description of one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50", macAddress: "AA:BB:CC:DD:EE:FF" };
+    for (const check of [validateMappingShared, (d: typeof draft) => validateMappingCreate(d, false)]) {
+      assert.equal(check({ ...draft, description: ` ${"中".repeat(85)} ` }), null);
+      assert.deepEqual(check({ ...draft, description: "中".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(check({ ...draft, description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(check({ ...draft, description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
+    }
+  });
+
   it("takes a colon-separated MAC only (the lab mac-address leaf)", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
     assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }), "validation.macInvalid");

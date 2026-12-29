@@ -13,7 +13,6 @@ import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPAddress } from "../validators/ip-address";
 import {
-  DESCRIPTION_MAX_BYTES,
   isAddressMatch,
   isClockTime,
   isDate,
@@ -557,7 +556,7 @@ export function rangedValueValid(field: RangedField, raw: string, range: NumberR
 
 /** A description problem, unless it is the one the device already holds: that never blocks another change. */
 function changedDescriptionIssue(stored: string | null | undefined, next: string): SaveIssue<DescriptionProblemKey> | null {
-  return next === text(stored) ? null : descriptionIssue(next, DESCRIPTION_MAX_BYTES);
+  return next === text(stored) ? null : descriptionIssue(next);
 }
 
 /** A queue that names a range of queues (`N-M`), as `queue-options fanout` needs. */

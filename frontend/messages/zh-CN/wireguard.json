@@ -29,7 +29,6 @@
   "validation": {
     "interfaceNameFormat": "接口名称格式必须为 ''wg0''、''wg1'' 等",
     "interfaceExists": "接口 {name} 已存在",
-    "descriptionTooLong": "描述最多 {max} 个字符",
     "privateKeyRequired": "私钥为必填项。请生成私钥或输入已有的私钥。",
     "privateKeyInvalid": "私钥必须是 {size} 字节数据的 Base64 编码",
     "addressRequired": "服务器地址为必填项",
@@ -60,7 +59,6 @@
     "allowedIpsRequired": "对等体 {name}：至少需要一个允许的 IP",
     "allowedIpInvalid": "对等体 {name}：允许的 IP {value} 不是不含主机位的 IPv4 或 IPv6 前缀",
     "presharedKeyInvalid": "对等体 {name}：预共享密钥必须是 {size} 字节数据的 Base64 编码",
-    "peerDescriptionTooLong": "对等体 {name}：描述最多 {max} 个字符",
     "peerPortRange": "对等体 {name}：端点端口必须是 {min} 到 {max} 之间的数字",
     "keepaliveRange": "对等体 {name}：持久保活必须是 {min} 到 {max} 之间的数字",
     "hostNameUnsupported": "对等体 {name}：此设备不支持以主机名作为端点，请使用 IP 地址",

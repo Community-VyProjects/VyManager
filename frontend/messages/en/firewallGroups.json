@@ -105,9 +105,6 @@
   "errors": {
     "nameRequired": "Enter a group name.",
     "nameInvalid": "{name} is not a valid group name. Use only letters, digits, hyphens, underscores and dots; a letter always works as the first character.",
-    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
-    "descriptionTooLong": "The description is longer than {max} bytes.",
-    "descriptionMultiline": "The description must be a single line.",
     "addressInvalid": "{value} is not an IPv4 address, or a range whose first address is not above the last.",
     "ipv6AddressInvalid": "{value} is not an IPv6 address, or a range whose first address is not above the last.",
     "networkInvalid": "{value} is not an IPv4 network with no host bits set, such as 10.0.0.0/24.",

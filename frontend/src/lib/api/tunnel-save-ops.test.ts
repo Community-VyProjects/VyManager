@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   TCLASS_BOUNDS,
   tunnelControls,
@@ -18,6 +17,7 @@ import {
   type TunnelProblemKey,
   type TunnelSaveContext,
 } from "./tunnel-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "../validators/flowlabel";
 import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface, type TunnelRanges } from "./tunnel";
@@ -689,11 +689,19 @@ describe("tunnelProblem", () => {
   });
 
   it("counts the description in UTF-8 bytes", () => {
-    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX } };
+    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(255)} `))), null);
     assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "x".repeat(256))), CAPS15), tooLong);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "中".repeat(86))), CAPS15), tooLong);
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
+    });
   });
 
   it("checks every range with {min}/{max} and digits only", () => {
@@ -999,7 +1007,8 @@ describe("tunnelProblem", () => {
   it("returns every keyed problem, each with a message in both locales", () => {
     const keyed = new Set<TunnelProblemKey>([
       "capabilitiesMissing", "nameRequired", "namePattern", "nameExists", "encapsulationRequired", "sourceRequired", "sourceAddressRequired",
-      "sourceAddressInvalid", "remoteRequired", "remoteInvalid", "endpointsInUse", "descriptionTooLong", "mtuRange",
+      "sourceAddressInvalid", "remoteRequired", "remoteInvalid", "endpointsInUse", "descriptionQuote", "descriptionTooLong",
+      "descriptionMultiline", "mtuRange",
       "addressInvalid", "eui64Invalid", "mtuNeedsIpv6Off", "tosRange", "ttlRange", "keyRange", "keyRequired",
       "anySourceNeedsKey", "noPmtuDiscoveryNeedsTtl", "ignoreDfNeedsNoPmtuDiscovery", "encaplimitInvalid",
       "hoplimitRange", "flowlabelInvalid", "tclassInvalid", "erspanIndexRange", "erspanHwIdRange",
@@ -1020,6 +1029,7 @@ describe("tunnelProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }

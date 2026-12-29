@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   geneveCreateOps,
   geneveDeleteOps,
@@ -16,6 +15,7 @@ import {
   type GeneveSaveContext,
   geneveDefault,
 } from "./geneve-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
@@ -466,15 +466,23 @@ describe("geneveProblem", () => {
     assert.equal(key(loaded, form), "mtuRange");
   });
 
-  it("limits the description to DESCRIPTION_MAX UTF-8 bytes after trim", () => {
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))), CAPS15), {
+  it("limits the description to DESCRIPTION_MAX_BYTES UTF-8 bytes after trim", () => {
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), {
       key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX },
+      values: { max: DESCRIPTION_MAX_BYTES },
     });
-    assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX)} `))), null);
+    assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX_BYTES)} `))), null);
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
+    });
   });
 
   it("checks added addresses like the lab", () => {
@@ -618,7 +626,9 @@ describe("geneveProblem", () => {
       ["nameRequired", null, (f) => (f.name = "")],
       ["namePattern", null, (f) => (f.name = "eth0")],
       ["nameExists", null, (f) => (f.name = "gnv0"), { others: [bare()] }],
-      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))],
+      ["descriptionQuote", null, (f) => (f.description = "it's")],
+      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))],
+      ["descriptionMultiline", null, (f) => (f.description = "a\nb")],
       ["remoteRequired", null, (f) => (f.remote = "")],
       ["remoteInvalid", null, (f) => (f.remote = "x")],
       ["vniRequired", null, (f) => (f.vni = "")],
@@ -666,6 +676,7 @@ describe("geneveProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }

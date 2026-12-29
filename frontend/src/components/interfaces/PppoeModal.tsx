@@ -25,7 +25,6 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { pppoeService, type PppoeCapabilities, type PppoeInterface } from "@/lib/api/pppoe";
 import {
-  DESCRIPTION_MAX,
   nextPdInstance,
   pppoeDefault,
   pppoeDhcpv6Address,
@@ -39,6 +38,7 @@ import {
   type PppoeProblem,
   type PppoeProblemKey,
 } from "@/lib/api/pppoe-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -52,7 +52,9 @@ const PROBLEM_TAB: Record<Exclude<PppoeProblemKey, "capabilitiesMissing">, Pppoe
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",
+  descriptionQuote: "basic",
   descriptionTooLong: "basic",
+  descriptionMultiline: "basic",
   sourceInterfaceRequired: "basic",
   accessConcentratorInvalid: "basic",
   serviceNameInvalid: "basic",
@@ -151,6 +153,7 @@ export function PppoeModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: PppoeProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("ppp.password") });
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
@@ -283,7 +286,7 @@ export function PppoeModal({
                     value={form.description}
                     onChange={(e) => update({ description: e.target.value })}
                     placeholder={tc("optionalDescription")}
-                    maxLength={DESCRIPTION_MAX}
+                    maxLength={DESCRIPTION_MAX_BYTES}
                   />
                 </div>
               </div>

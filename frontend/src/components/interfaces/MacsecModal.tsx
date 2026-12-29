@@ -34,7 +34,6 @@ import { listedNames } from "@/lib/named-list-select-options";
 import { Lock, Loader2, Plus, Trash2 } from "lucide-react";
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   PEER_NAME_MAX,
   SOURCE_INTERFACE_TYPE,
@@ -60,6 +59,7 @@ import {
   type MacsecProblem,
   type MacsecProblemKey,
 } from "@/lib/api/macsec-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
@@ -73,7 +73,9 @@ const PROBLEM_TAB: Record<Exclude<MacsecProblemKey, "capabilitiesMissing">, Macs
   nameFormat: "basic",
   nameExists: "basic",
   sourceRequired: "basic",
+  descriptionQuote: "basic",
   descriptionTooLong: "basic",
+  descriptionMultiline: "basic",
   mtuRange: "basic",
   mtuNeedsIpv6Off: "basic",
   addressInvalid: "addresses",
@@ -201,6 +203,7 @@ export function MacsecModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: MacsecProblem) => {
+    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (isSecretMaskProblem(p.key)) {
       const line = tc(p.key, { field: t(`modal.security.${p.field ?? "cak"}`) });
@@ -351,7 +354,7 @@ export function MacsecModal({
                 value={draft.description}
                 onChange={(e) => update({ description: e.target.value })}
                 placeholder={t("modal.basic.descriptionPlaceholder")}
-                maxLength={DESCRIPTION_MAX}
+                maxLength={DESCRIPTION_MAX_BYTES}
               />
             </div>
 

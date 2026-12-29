@@ -22,6 +22,7 @@ import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
 import { generalProblem, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
 interface GeneralSettingsModalProps {
@@ -90,7 +91,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     };
     const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
-      setError(t(`general.${issue.problem}`, issue.params));
+      setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`general.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);

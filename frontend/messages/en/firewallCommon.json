@@ -51,10 +51,5 @@
     "deleteTitle": "Delete Separator",
     "deleteQuestion": "Delete the separator {label}?",
     "deleteFailed": "Failed to delete the separator"
-  },
-  "description": {
-    "descriptionQuote": "The description contains the quote character {character}, which config values cannot hold",
-    "descriptionTooLong": "The description is longer than {max} bytes",
-    "descriptionMultiline": "The description must be a single line"
   }
 }

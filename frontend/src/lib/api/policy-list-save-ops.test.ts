@@ -492,7 +492,8 @@ describe("save check texts", () => {
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { errors } = JSON.parse(readFileSync(`messages/${locale}/policyList.json`, "utf8"));
+      const catalog = (name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
+      const errors = { ...catalog("common"), ...catalog("policyList").errors };
       for (const issue of issues) {
         assert.ok(issue);
         // `{name}` or `{parts, plural, ...}`; the `{# part}` inside a plural is not a value.

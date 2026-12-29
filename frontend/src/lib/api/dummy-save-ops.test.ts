@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NO_DRAFTS,
   dummyCreateOps,
   dummyDeleteOps,
@@ -14,6 +13,7 @@ import {
   type DummyProblemKey,
   type DummySaveContext,
 } from "./dummy-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
 import {
   dummyService,
   type DummyBatchOperation,
@@ -293,20 +293,28 @@ describe("dummyProblem", () => {
     assert.deepEqual(dummyCreateOps(dummyForm(null), CAPS15), [{ op: "set_interface" }]);
   });
 
-  it("limits the description to DESCRIPTION_MAX UTF-8 bytes after trim", () => {
-    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))), CAPS15), {
+  it("limits the description to DESCRIPTION_MAX_BYTES UTF-8 bytes after trim", () => {
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), {
       key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX },
+      values: { max: DESCRIPTION_MAX_BYTES },
     });
-    assert.equal(key(null, create((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX)} `))), null);
+    assert.equal(key(null, create((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX_BYTES)} `))), null);
     // 85 CJK characters are 255 bytes; both labs refuse 86.
     assert.equal(key(null, create((f) => (f.description = "中".repeat(85)))), null);
     assert.equal(key(null, create((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
     const loaded = bare();
     assert.equal(
-      key(loaded, edit(loaded, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1)))),
+      key(loaded, edit(loaded, (f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1)))),
       "descriptionTooLong",
     );
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "it's")), CAPS15), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "a\nb")), CAPS15), {
+      key: "descriptionMultiline",
+      values: {},
+    });
   });
 
   it("checks addresses like the lab validator", () => {
@@ -407,7 +415,9 @@ describe("dummyProblem", () => {
       ["nameRequired", null, (f) => (f.name = "")],
       ["namePattern", null, (f) => (f.name = "eth0")],
       ["nameExists", null, (f) => (f.name = "dum0"), { others: [bare()] }],
-      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))],
+      ["descriptionQuote", null, (f) => (f.description = "it's")],
+      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))],
+      ["descriptionMultiline", null, (f) => (f.description = "a\nb")],
       ["addressInvalid", null, (f) => (f.addresses = ["10.0.0.0/24"])],
       ["mtuRange", null, (f) => (f.mtu = "67")],
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
@@ -434,6 +444,7 @@ describe("dummyProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }

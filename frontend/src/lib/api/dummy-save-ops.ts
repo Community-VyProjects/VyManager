@@ -15,16 +15,13 @@ import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/int
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
-import { utf8Length } from "../validators/utf8-length";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withPendingValue } from "../multi-value-pending";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
 // Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
-
-/** UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
 
 const INTERFACE_NAME_RE = /^dum[0-9]+$/;
 
@@ -186,7 +183,7 @@ export type DummyProblemKey =
   | "nameRequired"
   | "namePattern"
   | "nameExists"
-  | "descriptionTooLong"
+  | DescriptionProblemKey
   | "addressInvalid"
   | "mtuRange"
   | "eui64Invalid"
@@ -239,7 +236,8 @@ export function dummyProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(n.description);
+  if (described) return problem(described.problem, described.params);
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
       return problem("addressInvalid", { value });

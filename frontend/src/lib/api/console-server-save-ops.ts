@@ -1,4 +1,5 @@
 import type { BatchOperation, ConsoleDevice } from "./console-server";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { leaf, text, textOrNull } from "../save-ops";
 
@@ -7,8 +8,6 @@ const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
 /** The `alias` validator (both labs). */
 const ALIAS = /^[-_a-zA-Z0-9.]+$/;
 const ALIAS_MAX = 128;
-/** The `description` validator `.{0,255}` counts characters, not UTF-16 units. */
-const DESCRIPTION_MAX = 255;
 
 /** The device modal's raw field values ("" = unset). */
 export interface ConsoleDeviceDraft {
@@ -78,7 +77,8 @@ export type ConsoleDeviceProblem =
         | "sshPortInUse";
       values: Record<string, never>;
     }
-  | { key: "aliasTooLong" | "descriptionTooLong"; values: { max: number } }
+  | { key: "aliasTooLong"; values: { max: number } }
+  | { key: DescriptionProblemKey; values: Record<string, string | number> }
   | { key: "sshPortRange"; values: NumberRange };
 
 /**
@@ -105,9 +105,8 @@ export function deviceProblem(
       return { key: "aliasInUse", values: {} };
     }
   }
-  if (device.description !== null && [...device.description].length > DESCRIPTION_MAX) {
-    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX } };
-  }
+  const described = device.description === null ? null : descriptionIssue(device.description);
+  if (described) return { key: described.problem, values: described.params };
   if (device.speed === null) return { key: "speedRequired", values: {} };
   if (device.sshPort !== null) {
     if (!inRange(device.sshPort, portRange)) return { key: "sshPortRange", values: portRange };

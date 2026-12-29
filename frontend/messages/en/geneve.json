@@ -16,7 +16,6 @@
     "errors": {
       "namePattern": "Name must be gnv0, gnv1, etc.",
       "nameExists": "Interface {name} already exists",
-      "descriptionTooLong": "Description must be at most {max} bytes",
       "remoteRequired": "Remote address is required",
       "remoteInvalid": "Remote {value} is not an IPv4 or IPv6 address",
       "vniRequired": "VNI is required",

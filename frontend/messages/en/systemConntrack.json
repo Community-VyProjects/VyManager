@@ -82,7 +82,6 @@
     "saved": "{family} rule {id} saved",
     "deleted": "{family} rule {id} deleted",
     "deleteConfirm": "Delete {family} rule {id}?",
-    "descriptionTooLong": "The description can have at most {max} characters",
     "stateRequired": "Set at least one timeout; to remove them all, delete the rule",
     "portNeedsTcpOrUdp": "A source or destination port needs protocol tcp or udp"
   }

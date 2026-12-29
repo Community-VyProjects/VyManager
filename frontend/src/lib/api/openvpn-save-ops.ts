@@ -32,6 +32,7 @@ import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -49,8 +50,6 @@ const IP_VERSION_IPV6 = "ipv6";
 const IP_VERSION_DUAL_STACK = "dual-stack";
 /** The smallest IPv4 server subnet a `tun` server takes is a /29. */
 const TUN_SUBNET_MAX_PREFIX = 29;
-
-export const DESCRIPTION_MAX = 255;
 
 const INTERFACE_NAME_RE = /^vtun[0-9]+$/;
 /** A SHA256 digest: 32 hex byte pairs separated by colons. */
@@ -1110,7 +1109,9 @@ export const OPENVPN_PROBLEM_TAB = {
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",
+  descriptionQuote: "basic",
   descriptionTooLong: "basic",
+  descriptionMultiline: "basic",
   modeRequired: "basic",
   protocolForbidden: "basic",
   ipVersionIpv6RemoteHost: "basic",
@@ -1172,7 +1173,8 @@ export const OPENVPN_PROBLEM_TAB = {
   interfaceIdentifierInvalid: "ip",
   mirrorSelf: "mirror",
   mirrorWithRedirect: "mirror",
-} as const satisfies Record<string, OpenvpnTab> & Record<AuthenticationProblemKey, OpenvpnTab>;
+} as const satisfies Record<string, OpenvpnTab> &
+  Record<AuthenticationProblemKey | DescriptionProblemKey, OpenvpnTab>;
 
 export type OpenvpnProblemKey = keyof typeof OPENVPN_PROBLEM_TAB;
 
@@ -1321,7 +1323,8 @@ function* problems(
     else if (!INTERFACE_NAME_RE.test(n.name)) yield problem("namePattern");
     else if ((ctx.existingNames ?? []).includes(n.name)) yield problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) yield problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  const described = descriptionIssue(n.description);
+  if (described) yield problem(described.problem, described.params);
   if (!n.mode) yield problem("modeRequired");
   if (changed("mode", "protocol")) {
     const forbidden = n.mode === MODE_CLIENT ? PROTOCOL_TCP_PASSIVE : n.mode === MODE_SERVER ? PROTOCOL_TCP_ACTIVE : "";

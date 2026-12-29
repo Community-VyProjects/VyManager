@@ -59,6 +59,5 @@
     "disableTitle": "Disable Rule {number}",
     "enableMessage": "Rule {number} will start translating traffic.",
     "disableMessage": "Rule {number} will stop translating traffic until it is enabled again."
-  },
-  "descriptionTooLong": "Description must be at most {max} bytes"
+  }
 }

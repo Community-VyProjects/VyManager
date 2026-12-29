@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  DESCRIPTION_MAX,
   NEW_CLIENT,
   NO_OPENVPN_DRAFTS,
   OPENVPN_PROBLEM_TAB,
@@ -30,6 +29,7 @@ import {
   type OpenvpnProblemKey,
   type OpenvpnSaveContext,
 } from "./openvpn-save-ops";
+import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import {
   openvpnService,
@@ -716,7 +716,6 @@ const FIELD_FILES = [
 /** The placeholders each problem message takes (a key not listed takes none). */
 const PROBLEM_PLACEHOLDERS: Partial<Record<OpenvpnProblemKey, string[]>> = {
   nameExists: ["name"],
-  descriptionTooLong: ["max"],
   protocolForbidden: ["protocol", "mode"],
   localAddressBlank: ["row"],
   localAddressDuplicate: ["address"],
@@ -2099,10 +2098,21 @@ describe("save checks", () => {
     assert.equal(key(null, CAPS14, (f) => { asClient(f); f.name = "vtun8"; }, { existingNames: ["vtun7"] }), undefined);
     // The name is locked on edit: the stored one is not checked again.
     assert.equal(key(client(), CAPS14, (f) => { f.name = "x"; }, { existingNames: ["vtun0"] }), undefined);
-    assert.equal(key(client(), CAPS14, (f) => { f.description = "d".repeat(DESCRIPTION_MAX); }), undefined);
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "d".repeat(DESCRIPTION_MAX + 1); }), CAPS14), {
+    assert.equal(key(client(), CAPS14, (f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES); }), undefined);
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES + 1); }), CAPS14), {
       key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX },
+      values: { max: DESCRIPTION_MAX_BYTES },
+    });
+    // The limit is in UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258.
+    assert.equal(key(client(), CAPS14, (f) => { f.description = "中".repeat(85); }), undefined);
+    assert.equal(key(client(), CAPS14, (f) => { f.description = "中".repeat(86); }), "descriptionTooLong");
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "it's"; }), CAPS14), {
+      key: "descriptionQuote",
+      values: { character: "'" },
+    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "a\nb"; }), CAPS14), {
+      key: "descriptionMultiline",
+      values: {},
     });
     assert.equal(key(null, CAPS14, () => {}), "modeRequired");
   });
@@ -2904,10 +2914,10 @@ describe("source locks", () => {
         ? Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))
         : [prefix];
     assert.deepEqual(flat(zh), flat(en));
-    // The name, capabilities and mask problems reuse the shared common messages, adjust-mss the shared IP section's.
+    // The name, capabilities, mask and description problems reuse the shared common messages, adjust-mss the shared IP section's.
     const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
     const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
-    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k));
+    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !isDescriptionProblem(k));
     const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
     for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
     assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k)).sort(), [...expected].sort());

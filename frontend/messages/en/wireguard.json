@@ -29,7 +29,6 @@
   "validation": {
     "interfaceNameFormat": "Interface name must be in format ''wg0'', ''wg1'', etc.",
     "interfaceExists": "Interface {name} already exists",
-    "descriptionTooLong": "Description must be at most {max} characters",
     "privateKeyRequired": "Private key is required. Generate one or enter an existing key.",
     "privateKeyInvalid": "Private key must be Base64 of {size} bytes",
     "addressRequired": "Server address is required",
@@ -60,7 +59,6 @@
     "allowedIpsRequired": "Peer {name}: at least one allowed IP is required",
     "allowedIpInvalid": "Peer {name}: allowed IP {value} is not an IPv4 or IPv6 prefix with no host bits",
     "presharedKeyInvalid": "Peer {name}: preshared key must be Base64 of {size} bytes",
-    "peerDescriptionTooLong": "Peer {name}: description must be at most {max} characters",
     "peerPortRange": "Peer {name}: endpoint port must be a number from {min} to {max}",
     "keepaliveRange": "Peer {name}: persistent keepalive must be a number from {min} to {max}",
     "hostNameUnsupported": "Peer {name}: this device cannot use a host name as the endpoint; use an IP address",

@@ -32,6 +32,7 @@ import {
   type RouteCapabilitiesResponse,
 } from "./route";
 import { apiClient } from "./client";
+import { isDescriptionProblem } from "../validators/description";
 
 const RANGES = {
   rule: { min: 1, max: 999999 },
@@ -1433,7 +1434,7 @@ describe("save check texts", () => {
     routeRuleProblem(family, null, { ...emptyRuleForm("20"), ...over }, caps, [10]);
   const policy = (over: Partial<PolicyForm>) =>
     policyProblem({ name: "P", description: "", default_log: false, interfaces: [], ...over }, ["PBR"], CAPS15);
-  // One problem of every key the two checks return. The description and quote texts are the policy's.
+  // One problem of every key the two checks return. The quote text is the policy's, a description's is in `common`.
   const POLICY = {
     nameRequired: policy({ name: "" }),
     nameInvalid: policy({ name: "a b" }),
@@ -1499,7 +1500,8 @@ describe("save check texts", () => {
       for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.problem, key, key);
     }
     for (const locale of ["en", "zh-CN"]) {
-      assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), Object.keys(POLICY).sort(), locale);
+      const own = Object.keys(POLICY).filter((key) => !isDescriptionProblem(key));
+      assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), own.sort(), locale);
       assert.deepEqual(
         Object.keys(catalog(locale, "routeRuleModal").errors).filter((key) => !FALLBACKS.includes(key)).sort(),
         Object.keys(RULE).sort(),
@@ -1510,7 +1512,7 @@ describe("save check texts", () => {
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { policyErrors } = catalog(locale, "routePolicy");
+      const policyErrors = { ...catalog(locale, "common"), ...catalog(locale, "routePolicy").policyErrors };
       const { errors } = catalog(locale, "routeRuleModal");
       for (const [texts, problems] of [[policyErrors, POLICY], [policyErrors, SHARED], [errors, RULE]] as const) {
         for (const [key, problem] of Object.entries(problems)) {

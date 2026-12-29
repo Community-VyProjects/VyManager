@@ -102,7 +102,6 @@
     "errors": {
       "contactTooLong": "联系人最多 {max} 个字节",
       "locationTooLong": "位置最多 {max} 个字节",
-      "descriptionTooLong": "描述最多 {max} 个字节",
       "trapSourceInvalid": "陷阱源 {value} 必须是 IPv4 或 IPv6 地址",
       "engineIdInvalid": "引擎 ID {value} 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",
