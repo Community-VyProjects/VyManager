@@ -157,6 +157,8 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
     setSeverityFilter(null);

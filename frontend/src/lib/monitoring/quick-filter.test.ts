@@ -44,6 +44,7 @@ describe("the shared count buttons", () => {
     assert.ok(source.includes("{quickFilterValues(order, counts, active).map((value) => ( <button"));
     assert.ok(source.includes("onClick={() => onChange(toggledFilter(active, value))}"));
     assert.ok(source.includes("aria-pressed={active === value}"));
+    assert.ok(source.includes("active === value ? activeClassName(value) : \"border-border "));
     assert.ok(source.includes("{label ? label(value) : value} {counts[value] ?? 0} </button>"));
     assert.equal(source.split(".filter(").length, 1);
     assert.equal(source.split("<button").length, 2);
@@ -52,13 +53,27 @@ describe("the shared count buttons", () => {
 
 describe("every monitoring table with count buttons", () => {
   const dir = "src/components/monitoring";
-  const tables: Record<string, { state: string; setter: string; counts: string; order: string; label: string | null; disabled: string[] }> = {
+  interface Table {
+    state: string;
+    setter: string;
+    counts: string;
+    order: string;
+    label: string | null;
+    activeClassName: string;
+    kept: string[];
+    disabled: string[];
+  }
+  const tables: Record<string, Table> = {
     "TrafficTable.tsx": {
       state: "protoFilter",
       setter: "setProtoFilter",
       counts: "protoCounts",
       order: "[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]",
       label: null,
+      activeClassName: '(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"',
+      kept: [
+        "const buffered = bufferRef.current; bufferRef.current = []; if (buffered.length > 0) { setEntries((prev) => { const combined = [...prev, ...buffered];",
+      ],
       disabled: [
         "onClick={exportPcap} disabled={filteredEntries.length === 0}",
         "onClick={handleClear} disabled={entries.length === 0 && bufferedCount === 0}",
@@ -70,6 +85,9 @@ describe("every monitoring table with count buttons", () => {
       counts: "severityCounts",
       order: "SEVERITY_ORDER",
       label: "(sev) => t(`log.severities.${sev}`)",
+      activeClassName: "(sev) => SEVERITY_STYLES[sev]",
+      // The search finds the process as its column shows it.
+      kept: ["const haystack = `${e.timestamp} ${e.process}${e.pid && `[${e.pid}]`} ${e.message} "],
       disabled: [
         "onClick={exportCSV} disabled={filteredEntries.length === 0}",
         "onClick={handleClear} disabled={entries.length === 0}",
@@ -82,7 +100,7 @@ describe("every monitoring table with count buttons", () => {
     assert.deepEqual(users.sort(), Object.keys(tables).map((name) => join(dir, name)).sort());
   });
 
-  for (const [name, { state, setter, counts, order, label, disabled }] of Object.entries(tables)) {
+  for (const [name, { state, setter, counts, order, label, activeClassName, kept, disabled }] of Object.entries(tables)) {
     const raw = readFileSync(`${dir}/${name}`, "utf8");
     const source = flat(raw);
 
@@ -92,6 +110,7 @@ describe("every monitoring table with count buttons", () => {
       const tag = source.slice(source.indexOf("<CountFilterButtons "));
       const props = tag.slice(0, tag.indexOf(" />"));
       assert.ok(props.includes(`<CountFilterButtons order={${order}} counts={${counts}} active={${state}} onChange={${setter}} `));
+      assert.ok(props.includes(` activeClassName={${activeClassName}}`));
       if (label) assert.ok(props.includes(` label={${label}}`));
       // The filter is set by those buttons and by Clear, nowhere else.
       assert.equal(source.split(`${setter}(`).length, 2);
@@ -100,6 +119,12 @@ describe("every monitoring table with count buttons", () => {
 
     it(`${name} offers an export only of rows it shows, and Clear while there is something to clear`, () => {
       for (const control of disabled) assert.ok(source.includes(control), control);
+    });
+
+    it(`${name} follows new rows again after Clear and keeps what this change repaired`, () => {
+      const start = raw.indexOf("const handleClear = () => {");
+      assert.match(raw.slice(start, raw.indexOf("\n  };", start)), /\n    autoScrollRef\.current = true;\n/);
+      for (const line of kept) assert.ok(source.includes(line), line);
     });
 
     it(`${name} switches the filter off on Clear`, () => {

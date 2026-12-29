@@ -359,6 +359,8 @@ export function TrafficTable({
 
   const handleClear = () => {
     setEntries([]);
+    // An emptied table follows new rows again, wherever it had been scrolled to.
+    autoScrollRef.current = true;
     bufferRef.current = [];
     setBufferedCount(0);
     parsedOffsetRef.current = output.length;
