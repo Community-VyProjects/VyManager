@@ -46,7 +46,7 @@ import { CreateAccessListModal } from "@/components/policies/CreateAccessListMod
 import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
@@ -254,6 +254,8 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
       else setReorder({ type: selectedListType, list: selectedListData.number, rules: next });
+      // A refused save's error belongs to the order that was sent, not to a new one.
+      setReorderError(null);
     }
   };
 
@@ -330,7 +332,7 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   const refreshButton = (
-    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
       <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
       {tc("refresh")}
     </Button>

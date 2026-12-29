@@ -46,7 +46,7 @@ import { EditRoutePolicyModal } from "@/components/policies/EditRoutePolicyModal
 import { ManagePolicyInterfacesModal } from "@/components/policies/ManagePolicyInterfacesModal";
 import { RouteRuleModal } from "@/components/policies/RouteRuleModal";
 import { RouteRuleRow } from "@/components/policies/RouteRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
@@ -246,6 +246,8 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
       else setReorder({ type: selectedListType, list: selectedListData.name, rules: next });
+      // A refused save's error belongs to the order that was sent, not to a new one.
+      setReorderError(null);
     }
   };
 
@@ -323,7 +325,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   const refreshButton = (
-    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
       <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
       {tc("refresh")}
     </Button>

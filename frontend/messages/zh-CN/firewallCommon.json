@@ -1,8 +1,4 @@
 {
-  "reorderBanner": {
-    "title": "排序待保存",
-    "count": "将重新排序 {count} 条规则"
-  },
   "separatorBar": {
     "drag": "拖动分隔栏 {label}",
     "edit": "编辑分隔栏 {label}",

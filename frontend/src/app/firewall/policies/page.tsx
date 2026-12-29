@@ -44,7 +44,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -153,12 +153,17 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [link, setLink] = useState(linked);
   const [family, setFamily] = useState<FirewallFamily>(link.family);
   const [picked, setPicked] = useState<Partial<Record<FirewallFamily, ChainRef>>>({});
+  const [reordered, setReordered] = useState<FirewallRule[] | null>(null);
+  const [reorderError, setReorderError] = useState<string | null>(null);
   if (seenLink !== linkKey) {
     const next = linked();
     setSeenLink(linkKey);
     setLink(next);
     setFamily(next.family);
     setPicked({});
+    // An unsaved order belongs to the chain it was dragged in: a link to another one drops it.
+    setReordered(null);
+    setReorderError(null);
   }
 
   const [data, setData] = useState<Partial<Record<FirewallFamily, FamilyData>>>({});
@@ -187,10 +192,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const [reordered, setReordered] = useState<FirewallRule[] | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const pickListText = usePickListText();
-  const [reorderError, setReorderError] = useState<string | null>(null);
 
   const columnLabel = useCallback(
     (id: (typeof POLICIES_COLUMNS)[number]["id"]) => {
@@ -428,7 +431,10 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     }
     // Dropped beside a bar without passing a rule, the order is unchanged.
     const order = next.flatMap((entry) => (entry.kind === "rule" ? [entry.rule] : []));
-    if (order.some((rule, i) => rule !== shownRules[i])) setReordered(order);
+    if (order.every((rule, i) => rule === shownRules[i])) return;
+    // An order dragged back to one that renumbers no rule is no pending change.
+    setReorderError(null);
+    setReordered(reorderMoves(order).some((move) => move.old_number !== move.new_number) ? order : null);
   };
 
   const saveReorder = async () => {
@@ -759,6 +765,8 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
 
           <div className="flex-1 space-y-4 overflow-auto p-6">
             <FormErrorLine message={notice} />
+            {/* A save refused after a new link dropped its order has no banner left to say so. */}
+            {!reordered && <FormErrorLine message={reorderError} />}
             {loaded ? (
               <>
                 <FormErrorLine message={loadError ?? null} />

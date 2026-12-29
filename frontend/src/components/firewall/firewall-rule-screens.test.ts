@@ -245,7 +245,7 @@ describe("their catalogs", () => {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],
       firewallZones: [ZONES, "src/lib/api/firewall-zones-save-ops.ts", ...["ZoneRulePanel", "CreateZoneModal", "EditZoneModal", "ZonePolicyModal"].map((name) => `${FIREWALL}/zones/${name}.tsx`)],
-      firewallCommon: [...FILES, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
+      firewallCommon: [...FILES, ZONES, ...checks, ...["SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
     };
     for (const [name, paths] of Object.entries(sources)) {
       const source = paths.map(read).join("\n");

@@ -65,7 +65,7 @@ import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
 import { ActionBadge, RuleAddressMatch, RulePortMatch } from "@/components/firewall/RuleMatchCells";
 import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
@@ -127,6 +127,7 @@ function SortableRuleRow({
   onClick,
   onClone,
   isReordering,
+  dragDisabled,
   groups,
   counter,
 }: {
@@ -135,6 +136,8 @@ function SortableRuleRow({
   onClick: () => void;
   onClone?: (e: React.MouseEvent) => void;
   isReordering: boolean;
+  /** No drag while the order is being saved. */
+  dragDisabled: boolean;
   groups: FirewallGroup[];
   counter?: { packets: number; bytes: number } | null;
 }) {
@@ -148,7 +151,7 @@ function SortableRuleRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id, attributes: { roleDescription: tc("ruleDrag.roleDescription") } });
+  } = useSortable({ id, disabled: dragDisabled, attributes: { roleDescription: tc("ruleDrag.roleDescription") } });
 
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -174,7 +177,12 @@ function SortableRuleRow({
       {/* Drag handle (only in reorder mode) */}
       <TableCell className="w-8 px-2">
         {isReordering ? (
-          <div {...attributes} {...listeners} aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })} className="cursor-grab active:cursor-grabbing p-1">
+          <div
+            {...attributes}
+            {...listeners}
+            aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })}
+            className={cn("p-1", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
+          >
             <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
         ) : (
@@ -623,6 +631,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     // The whole chain is renumbered, not the rules a search shows.
     setSearchQuery("");
     setReorderedRows(buildPolicyRows(""));
+    setReorderError(null);
     setIsReordering(true);
   };
 
@@ -644,10 +653,15 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     setActiveId(String(event.active.id));
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
+  /** Escape, or the window losing the drag: nothing is being dragged any more. */
+  const handleDragCancel = () => {
     setActiveId(null);
     setActiveSeparatorId(null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    handleDragCancel();
     if (!over || active.id === over.id) return;
 
     // Dragging a separator → reposition it (DB only, instant, no VyOS write).
@@ -657,6 +671,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     }
 
     // Dragging a rule → existing reorder (focused pair, reorder mode only).
+    setReorderError(null);
     setReorderedRows((prev) => {
       const oldIdx = prev.findIndex((r) => rowId(r) === active.id);
       const newIdx = prev.findIndex((r) => rowId(r) === over.id);
@@ -666,6 +681,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   };
 
   const reorderedMoves = reorderMoves(reorderedRows.map((row) => row.rule));
+  const renumbered = reorderedMoves.filter((move) => move.old_number !== move.new_number).length;
   const handleSaveReorder = async () => {
     if (!canEditRules || !reorderedRows.length) return;
     setSavingReorder(true);
@@ -787,6 +803,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
             id={id}
             row={row}
             isReordering={isReordering}
+            dragDisabled={savingReorder}
             onClick={() => openEditPanel(row)}
             onClone={canEditRules ? () => openClonePanel(row) : undefined}
             groups={groups}
@@ -871,6 +888,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
           id={id}
           row={row}
           isReordering={isReordering}
+          dragDisabled={savingReorder}
           onClick={() => openEditPanel(row)}
           onClone={canEditRules ? () => openClonePanel(row) : undefined}
           groups={groups}
@@ -906,7 +924,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
               <h1 className="text-2xl font-semibold">{t("page.title")}</h1>
               <p className="text-sm text-muted-foreground mt-1">{t("page.subtitle")}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => loadData(true)} className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={isReordering} className="gap-2">
               <RefreshCw className="h-4 w-4" />
               {tc("refresh")}
             </Button>
@@ -1029,10 +1047,10 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
               {canEdit && (
                 <div className="flex items-center gap-3 px-4 py-3 border-t bg-muted/20">
                   {canProvision && (
-                    <Button size="sm" onClick={() => setCreateOpen(true)}>{t("zoneTable.createZone")}</Button>
+                    <Button size="sm" onClick={() => setCreateOpen(true)} disabled={isReordering}>{t("zoneTable.createZone")}</Button>
                   )}
                   {selectedZone ? (
-                    <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                    <Button variant="outline" size="sm" onClick={() => setEditOpen(true)} disabled={isReordering}>
                       {t("zoneTable.manage", { name: selectedZone.name })}
                     </Button>
                   ) : (
@@ -1068,7 +1086,12 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                           <tr>
                             <th rowSpan={2} className="p-0" style={{ minWidth: "7rem" }}>
                               <button
-                                onClick={() => setPickedPair("all")}
+                                disabled={savingReorder}
+                                onClick={() => {
+                                  setPickedPair("all");
+                                  // Cancel reorder when leaving the pair
+                                  if (isReordering) handleCancelReorder();
+                                }}
                                 className={cn(
                                   "w-full h-full flex items-center justify-center px-3 py-2 text-xs font-semibold border border-border transition-colors",
                                   selectedPair === "all"
@@ -1121,7 +1144,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                                     key={dstZone.name}
                                     className={cn(cell.bgClass, "p-0 border border-black/20", !isLocalSelf && "cursor-pointer")}
                                     onClick={() => {
-                                      if (isLocalSelf) return;
+                                      if (isLocalSelf || savingReorder) return;
                                       const pair = { source: srcZone.name, dest: dstZone.name };
                                       setPickedPair(isSelected ? "all" : pair);
                                       // Cancel reorder when changing pair
@@ -1130,7 +1153,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                                   >
                                     <button
                                       type="button"
-                                      disabled={isLocalSelf}
+                                      disabled={isLocalSelf || savingReorder}
                                       aria-pressed={isSelected}
                                       aria-label={t("matrix.cell", { source: srcZone.name, dest: dstZone.name, ruleset: cell.label })}
                                       className={cn(
@@ -1161,9 +1184,9 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
           {/* ================================================================
               Reorder banner — shown inline above the policy table
           ================================================================ */}
-          {isReordering && (
+          {isReordering && renumbered > 0 && (
             <RuleReorderBanner
-              count={reorderedMoves.filter((move) => move.old_number !== move.new_number).length}
+              count={renumbered}
               saving={savingReorder}
               error={reorderError}
               onSave={() => void handleSaveReorder()}
@@ -1184,6 +1207,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                     variant={ipVersion === "ipv4" ? "default" : "outline"}
                     size="sm"
                     onClick={() => { setIpVersion("ipv4"); if (isReordering) handleCancelReorder(); }}
+                    disabled={savingReorder}
                     className="text-xs h-7"
                   >
                     IPv4
@@ -1192,6 +1216,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                     variant={ipVersion === "ipv6" ? "default" : "outline"}
                     size="sm"
                     onClick={() => { setIpVersion("ipv6"); if (isReordering) handleCancelReorder(); }}
+                    disabled={savingReorder}
                     className="text-xs h-7"
                   >
                     IPv6
@@ -1261,17 +1286,25 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                   </div>
                 )}
 
-                {/* Reorder button */}
-                {canEditRules && !isReordering && (
+                {/* Reorder mode label */}
+                {isReordering && (
+                  <span className="text-xs text-muted-foreground ml-auto">
+                    {t("toolbar.dragHint")}
+                  </span>
+                )}
+
+                {/* Reorder button: enters reorder mode, and leaves it with the order dropped */}
+                {canEditRules && (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="ml-auto" tabIndex={canReorder ? undefined : 0}>
+                      <span className={cn(!isReordering && "ml-auto")} tabIndex={canReorder ? undefined : 0}>
                         <Button
-                          variant="outline"
+                          variant={isReordering ? "default" : "outline"}
                           size="sm"
                           className="h-7 text-xs gap-1"
-                          disabled={!canReorder}
-                          onClick={handleEnterReorder}
+                          aria-pressed={isReordering}
+                          disabled={savingReorder || (!isReordering && !canReorder)}
+                          onClick={isReordering ? handleCancelReorder : handleEnterReorder}
                         >
                           <ArrowUpDown className="h-3.5 w-3.5" />
                           {t("toolbar.reorder")}
@@ -1285,13 +1318,6 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                     )}
                   </Tooltip>
                 )}
-
-                {/* Reorder mode label */}
-                {isReordering && (
-                  <span className="text-xs text-muted-foreground ml-auto">
-                    {t("toolbar.dragHint")}
-                  </span>
-                )}
               </div>
 
               {/* Rule table */}
@@ -1300,6 +1326,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
+                onDragCancel={handleDragCancel}
                 accessibility={ruleDragAccessibility(tc, dragName)}
               >
                 <Table>

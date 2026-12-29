@@ -74,7 +74,7 @@ import { BridgeRuleModal } from "@/components/firewall/BridgeRuleModal";
 import { BridgeChainModal } from "@/components/firewall/BridgeChainModal";
 import { CreateCustomBridgeChainModal } from "@/components/firewall/CreateCustomBridgeChainModal";
 import { BridgeRuleRow } from "@/components/firewall/BridgeRuleRow";
-import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
@@ -439,7 +439,10 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     const oldIndex = items.findIndex((item) => item.rule_number === active.id);
     const newIndex = items.findIndex((item) => item.rule_number === over.id);
     if (oldIndex === -1 || newIndex === -1) return;
-    setReorderedRules(arrayMove(items, oldIndex, newIndex));
+    const moved = arrayMove(items, oldIndex, newIndex);
+    setReorderError(null);
+    // An order dragged back to the stored one is no pending change.
+    setReorderedRules(moved.every((rule, index) => rule === loadedRules[index]) ? null : moved);
   };
 
   const handleCancelReorder = () => {
@@ -448,7 +451,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   };
 
   const handleSaveReorder = async () => {
-    if (!hasWrite || !reorderedRules || renumbered === 0) return;
+    if (!hasWrite || !reorderedRules) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
@@ -761,6 +764,16 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
             </div>
           </div>
 
+          {reorderPending && hasWrite && (
+            <RuleReorderBanner
+              count={renumbered}
+              saving={savingReorder}
+              error={reorderError}
+              onSave={handleSaveReorder}
+              onCancel={handleCancelReorder}
+            />
+          )}
+
           {/* Rules Table with Drag and Drop */}
           <div className="flex-1 overflow-auto p-6 pt-4">
             <DndContext
@@ -843,17 +856,6 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
           </div>
         </SplitPageContent>
       </SplitPage>
-
-      {reorderPending && hasWrite && (
-        <FirewallReorderBanner
-          changesCount={renumbered}
-          onSave={handleSaveReorder}
-          onCancel={handleCancelReorder}
-          saving={savingReorder}
-          saveDisabled={renumbered === 0}
-          error={reorderError}
-        />
-      )}
 
       {hasWrite && ruleEditor && (
         <BridgeRuleModal

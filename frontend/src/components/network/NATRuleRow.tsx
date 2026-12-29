@@ -37,7 +37,7 @@ interface NATRuleRowProps {
   actionsDisabled?: boolean;
   /** Edit only (Delete stays on): the source/destination dialogs need the capabilities. */
   editDisabled?: boolean;
-  /** Dragging is off while the list reloads or an order is saved. */
+  /** Dragging is off while the list reloads, an order is saved, or a search hides rules. */
   dragDisabled?: boolean;
   /** Configured firewall groups for the member tooltips; null when not loaded or not readable. */
   groups?: GroupsConfigResponse | null;
@@ -56,6 +56,7 @@ export function NATRuleRow({
   groups = null,
 }: NATRuleRowProps) {
   const t = useTranslations("nat");
+  const tc = useTranslations("common");
   const draggable = canWrite && !dragDisabled;
   const {
     attributes,
@@ -65,7 +66,11 @@ export function NATRuleRow({
     transition,
     isDragging: isSortableDragging,
     isOver,
-  } = useSortable({ id: rule.rule_number, disabled: !draggable });
+  } = useSortable({
+    id: rule.rule_number,
+    disabled: !draggable,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),

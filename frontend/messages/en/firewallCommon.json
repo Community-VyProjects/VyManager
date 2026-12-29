@@ -1,8 +1,4 @@
 {
-  "reorderBanner": {
-    "title": "Reorder Pending",
-    "count": "{count, plural, one {# rule will be reordered} other {# rules will be reordered}}"
-  },
   "separatorBar": {
     "drag": "Drag separator {label}",
     "edit": "Edit separator {label}",

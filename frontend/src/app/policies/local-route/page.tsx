@@ -40,7 +40,7 @@ import { cn } from "@/lib/utils";
 import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 
 const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
@@ -194,6 +194,8 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
       else setReorder({ type: selectedType, rules: next });
+      // A refused save's error belongs to the order that was sent, not to a new one.
+      setReorderError(null);
     }
   };
 
@@ -268,7 +270,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled}>
+              <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
                 <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
                 {tc("refresh")}
               </Button>

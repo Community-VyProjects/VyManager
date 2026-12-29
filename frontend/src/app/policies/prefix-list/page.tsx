@@ -45,7 +45,7 @@ import { CreatePrefixListModal } from "@/components/policies/CreatePrefixListMod
 import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
@@ -249,6 +249,8 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
       else setReorder({ type: selectedListType, list: selectedListData.name, rules: next });
+      // A refused save's error belongs to the order that was sent, not to a new one.
+      setReorderError(null);
     }
   };
 
@@ -325,7 +327,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   const refreshButton = (
-    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
       <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
       {tc("refresh")}
     </Button>
