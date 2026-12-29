@@ -502,7 +502,8 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_default_information_family_outside_the_lab_list_is_refused(version):
-    mapper = IsisMapper(version)
+    mapper = CommandMapperRegistry.get_mapper("isis", version)
+    assert isinstance(mapper, IsisMapper)
     with pytest.raises(ValueError, match="^default-information originate must be one of: ipv4, ipv6$"):
         mapper.get_default_info_family_path("ipv7")
     with pytest.raises(ValueError, match="^default-information originate must be one of: ipv4, ipv6$"):
@@ -518,3 +519,17 @@ def test_a_redistribute_family_outside_the_two_is_refused_with_the_shared_senten
     with pytest.raises(ValueError, match="^redistribute address family must be one of: ipv4, ipv6$"):
         mapper.get_redistribute_path(af, "connected", "level-1")
     assert mapper.get_redistribute_path("ipv6", "connected", "level-1")[-3:] == ["ipv6", "connected", "level-1"]
+
+
+def test_both_family_checks_read_one_list(monkeypatch):
+    """The redistribute and the default-information family are one module constant."""
+    from vyos_mappers.isis import isis
+
+    assert isis.ADDRESS_FAMILIES == ("ipv4", "ipv6")
+    monkeypatch.setattr(isis, "ADDRESS_FAMILIES", ("ipv4",))
+    mapper = CommandMapperRegistry.get_mapper("isis", "1.5")
+    assert isinstance(mapper, IsisMapper)
+    with pytest.raises(ValueError, match="^default-information originate must be one of: ipv4$"):
+        mapper.get_default_info_family_path("ipv6")
+    with pytest.raises(ValueError, match="^redistribute address family must be one of: ipv4$"):
+        mapper.get_redistribute_path("ipv6", "connected", "level-1")

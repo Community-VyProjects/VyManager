@@ -323,7 +323,10 @@ def test_1_5_multicast_is_multi():
 @pytest.mark.parametrize("version, value", [
     ("1.4", "192.0.2.9"),
     ("1.4", "static"),
+    ("1.4", ""),
     ("1.5", "nhs"),
+    ("1.5", ""),
+    ("1.5", "Dynamic"),
     ("1.5", "192.0.2.0/24"),
     ("1.5", "hub.example.com"),
     ("1.5", "fe80::1%eth0"),
@@ -331,9 +334,9 @@ def test_1_5_multicast_is_multi():
 ])
 def test_multicast_value_follows_the_lab(version, value):
     builder = NhrpBatchBuilder(version=version)
-    # 1.4 takes two keywords; 1.5 takes ``dynamic`` or an address (only an address has a dot or a colon).
-    if version == "1.5" and ("." in value or ":" in value):
-        detail = "Multicast value must be an IPv4 or IPv6 address"
+    # 1.4 takes two keywords; 1.5 takes ``dynamic`` or an address, whatever the shape of the refused value.
+    if version == "1.5":
+        detail = "multicast must be an IPv4 or IPv6 address"
     else:
         detail = f"multicast {value} is not supported on this device"
     with pytest.raises(ValueError, match=f"^{re.escape(detail)}$"):
@@ -355,12 +358,7 @@ def test_multicast_delete_does_not_check_the_value(version, value, set_rejects):
     ]
     builder = NhrpBatchBuilder(version=version)
     if set_rejects:
-        detail = (
-            "Multicast value must be an IPv4 or IPv6 address"
-            if ":" in value
-            else f"multicast {value} is not supported on this device"
-        )
-        with pytest.raises(ValueError, match=f"^{detail}$"):
+        with pytest.raises(ValueError, match="^multicast must be an IPv4 or IPv6 address$"):
             builder.set_multicast("tun0", value)
     else:
         builder.set_multicast("tun0", value)

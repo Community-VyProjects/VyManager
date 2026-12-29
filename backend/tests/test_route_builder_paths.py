@@ -256,6 +256,36 @@ def test_a_policy_route_family_outside_the_lab_list_is_refused(version, family):
     assert builder.get_operations()[0]["path"][:3] == ["policy", "route6", "PBR"]
 
 
+@pytest.mark.parametrize("version", ["1.4.3", "1.5"])
+@pytest.mark.parametrize("method, args", [
+    ("set_match_icmp_type", ("PBR", "10", "8")),
+    ("delete_match_icmp", ("PBR", "10")),
+    ("set_match_icmpv6_type", ("PBR", "10", "echo-request")),
+    ("set_match_ttl", ("PBR", "10", "eq", "64")),
+    ("set_match_hop_limit", ("PBR", "10", "eq", "64")),
+])
+@pytest.mark.parametrize("family", ["route4", "", "Route"])
+def test_a_family_only_match_names_the_families_for_an_unknown_one(version, method, args, family):
+    """An unknown family is refused as one, before the leaf is said to be missing in it."""
+    builder = RouteBatchBuilder(version)
+    with pytest.raises(ValueError, match="^policy route family must be one of: route, route6$"):
+        getattr(builder, method)(family, *args)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method, args, family", [
+    ("set_match_icmp_type", ("PBR", "10", "8"), "route6"),
+    ("set_match_ttl", ("PBR", "10", "eq", "64"), "route6"),
+    ("set_match_icmpv6_type", ("PBR", "10", "echo-request"), "route"),
+    ("set_match_hop_limit", ("PBR", "10", "eq", "64"), "route"),
+])
+def test_a_family_only_match_in_the_other_family_keeps_its_sentence(method, args, family):
+    builder = RouteBatchBuilder("1.5")
+    with pytest.raises(ValueError, match=f"^this match is not available in policy {family}$"):
+        getattr(builder, method)(family, *args)
+    assert builder.get_operations() == []
+
+
 @pytest.mark.parametrize("version,leaf", [("1.4.3", "match-ipsec-in"), ("1.5", "match-ipsec")])
 def test_ipsec_leaf_of_the_other_version_is_value_error(version, leaf):
     with pytest.raises(ValueError):

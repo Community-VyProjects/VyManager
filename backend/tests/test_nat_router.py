@@ -268,9 +268,7 @@ def test_batch_unknown_group_type_is_400(client, service, op, value):
     nat_type = op.split("_")[1]
     resp = _post(client, [{"op": op, "value": value}], nat_type=nat_type)
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == (
-        "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
-    )
+    assert resp.json()["detail"] == GROUP_TYPE
     assert service.device_threads == []
 
 
@@ -698,6 +696,26 @@ def test_batch_redirect_node_ops(client, service):
 def test_reorder_rejects_untyped_or_mismatched_rule_data(client, service, nat_type, rules):
     resp = _reorder(client, rules, nat_type=nat_type)
     assert resp.status_code == 422, resp.text
+    assert service.device_threads == []
+
+
+GROUP_TYPE = "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
+
+
+@pytest.mark.parametrize("nat_type, side, group", [
+    ("source", "source", {"interface-group": "G"}),
+    ("source", "destination", {"address-group": "G", "zzz": "G"}),
+    ("destination", "destination", {"address-group extra": "G"}),
+    ("destination", "source", {"": "G"}),
+    ("source", "source", {"Address-Group": "G"}),
+])
+def test_reorder_unknown_group_type_is_422_with_the_shared_sentence(client, service, nat_type, side, group):
+    """The reorder body and the batch op answer one sentence for a group type neither lab has."""
+    resp = _reorder(client, [{"old_number": 1, "new_number": 2, "rule_data": {side: {"group": group}}}], nat_type=nat_type)
+    assert resp.status_code == 422, resp.text
+    assert [(error["loc"][-2:], error["msg"]) for error in resp.json()["detail"]] == [
+        ([side, "group"], f"Value error, {GROUP_TYPE}"),
+    ]
     assert service.device_threads == []
 
 

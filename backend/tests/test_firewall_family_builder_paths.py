@@ -376,6 +376,16 @@ def test_a_family_outside_the_lab_list_is_refused(make):
     assert make("1.5", "ipv6").family == "ipv6"
 
 
+def test_the_builder_reads_the_mapper_s_family_list(monkeypatch):
+    from vyos_builders.firewall import family_batch_builder
+    from vyos_mappers.firewall import family
+
+    assert family_batch_builder.FAMILIES is family.FAMILIES == ("ipv4", "ipv6")
+    monkeypatch.setattr(family_batch_builder, "FAMILIES", ("ipv4",))
+    with pytest.raises(ValueError, match="^firewall family must be one of: ipv4$"):
+        FirewallFamilyBatchBuilder("1.5", "ipv6")
+
+
 @pytest.mark.parametrize("value, taken", [
     ("2001:db8::1/64", True),
     ("!2001:db8::1-2001:db8::9", True),
@@ -484,8 +494,9 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
     ("set_rule_source_port", "70000", "a port from 1 to 65535, a port range or a service name"),
     ("set_rule_limit_rate", "0/second", "a number from 1 to 4294967295, a slash and one of: second, minute, hour, day"),
     ("set_rule_add_address_to_group_src_timeout", "213504d", "timeout in d must be a number from 1 to 213503"),
-    ("set_rule_add_address_to_group_src_timeout", "5w", "timeout unit must be one of: s, m, h, d"),
-    ("set_rule_add_address_to_group_src_timeout", "", "timeout unit must be one of: s, m, h, d"),
+    ("set_rule_add_address_to_group_src_timeout", "5w", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
+    ("set_rule_add_address_to_group_src_timeout", "", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
+    ("set_rule_add_address_to_group_src_timeout", "30", "timeout must be a number and one of the units s, m, h, d, such as 30m"),
 ])
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):

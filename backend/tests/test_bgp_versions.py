@@ -50,6 +50,32 @@ def test_base_allowlist_does_not_read_version():
     assert on_15.as_notation_values() == []
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_families_that_redistribute_are_the_two_unicast_ones(version):
+    mapper = get_bgp_mapper(version)
+    assert mapper.redistribute_afis() == frozenset({"ipv4-unicast", "ipv6-unicast"})
+    for afi in mapper.address_families():
+        assert (afi in mapper.redistribute_afis()) == bool(mapper.redistribute_protocols(afi))
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_redistribute_node_delete_follows_the_mapper_s_families(monkeypatch, version):
+    """The gate is the shared ``supported`` over ``redistribute_afis``, not a second list."""
+    mapper = type(get_bgp_mapper(version))
+    assert BgpBatchBuilder(version).delete_af_redistribute_all("ipv6-unicast").get_operations()[0]["path"][-2:] == [
+        "ipv6-unicast", "redistribute",
+    ]
+    monkeypatch.setattr(mapper, "redistribute_ipv6_protocols", lambda self: frozenset())
+    builder = BgpBatchBuilder(version)
+    with pytest.raises(ValueError, match="^redistribute address-family ipv6-unicast is not supported on this device$"):
+        builder.delete_af_redistribute_all("ipv6-unicast")
+    assert builder.get_operations() == []
+    monkeypatch.setattr(mapper, "redistribute_afis", lambda self: frozenset({"ipv4-multicast"}))
+    assert BgpBatchBuilder(version).delete_af_redistribute_all("ipv4-multicast").get_operations()[0]["path"][-2:] == [
+        "ipv4-multicast", "redistribute",
+    ]
+
+
 def test_v14_mapper_rejects_1_5_leaves():
     mapper = get_bgp_mapper("1.4.3")
     assert type(mapper) is BgpMapper

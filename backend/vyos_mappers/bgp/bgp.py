@@ -291,6 +291,13 @@ class BgpMapper(BaseFeatureMapper):
     def _require_redistribute(self, afi: str, protocol: str) -> None:
         supported("redistribute", protocol, self.redistribute_protocols(afi))
 
+    def redistribute_afis(self) -> FrozenSet[str]:
+        """The address families that redistribute some protocol on this device."""
+        return frozenset(afi for afi in self.address_families() if self.redistribute_protocols(afi))
+
+    def _require_redistribute_afi(self, afi: str) -> None:
+        supported("redistribute address-family", afi, self.redistribute_afis())
+
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return frozenset(self._TABLE_AFIS)
 
@@ -1701,8 +1708,7 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_af_redistribute_all_delete(self, afi: str) -> List[str]:
         """The ``redistribute`` node of a family that redistributes."""
-        if not self.redistribute_protocols(afi):
-            raise ValueError(f"address-family {afi} redistribute is not supported on this device")
+        self._require_redistribute_afi(afi)
         return self._af(afi) + ["redistribute"]
 
     # Distance

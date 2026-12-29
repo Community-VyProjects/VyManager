@@ -395,3 +395,13 @@ def test_the_router_refuses_a_family_outside_the_lab_list():
     with pytest.raises(ValueError, match="^firewall family must be one of: ipv4, ipv6$"):
         build_router(family)
     assert build_router("ipv6").prefix == "/vyos/firewall/ipv6"
+
+
+def test_the_router_reads_the_mapper_s_family_list(monkeypatch):
+    from routers.firewall import family as router_module
+    from vyos_mappers.firewall import family
+
+    assert router_module.FAMILIES is family.FAMILIES == ("ipv4", "ipv6")
+    monkeypatch.setattr(router_module, "FAMILIES", ("ipv4",))
+    with pytest.raises(ValueError, match="^firewall family must be one of: ipv4$"):
+        build_router("ipv6")

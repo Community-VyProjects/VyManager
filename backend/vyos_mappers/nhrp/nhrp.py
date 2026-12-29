@@ -178,10 +178,13 @@ class NhrpMapper(BaseFeatureMapper):
         return nbma
 
     def _multicast(self, value: str) -> str:
-        # Only an address has a dot or a colon.
-        if self.multicast_address() and ("." in value or ":" in value):
-            return ip_address("Multicast value", value)
-        return supported("multicast", value, self.multicast_values())
+        """A keyword of this version or, where the version takes one, an address."""
+        try:
+            return supported("multicast", value, self.multicast_values())
+        except ValueError:
+            if not self.multicast_address():
+                raise
+        return ip_address("multicast", value)
 
     # ========================================================================
     # Config read

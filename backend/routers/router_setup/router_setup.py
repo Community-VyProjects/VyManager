@@ -26,7 +26,7 @@ from fastapi_permissions import require_every_permission
 from org_scope import org_id_from_state
 from rbac_permissions import PermissionLevel
 from session_vyos_service import get_session_vyos_service
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice as listed_value
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 from vyos_mappers.system.system import SystemMapper
@@ -119,7 +119,7 @@ def _lan(value: IPv4Interface) -> IPv4Interface:
 
 
 def _time_zone(value: str) -> str:
-    return choice("time zone", value, TIME_ZONES)
+    return listed_value("time zone", value, TIME_ZONES)
 
 
 class RouterSetupWan(BaseModel):

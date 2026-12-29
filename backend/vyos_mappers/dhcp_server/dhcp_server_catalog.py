@@ -8,7 +8,7 @@ existing form does not grow a second control for the same node.
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice, supported
 
 VersionKey = str
 Scope = str
@@ -523,7 +523,8 @@ _BY_TOKEN = {leaf.token: leaf for leaf in LEAVES}
 
 
 def leaf_for(token: str) -> CatalogLeaf:
-    return _BY_TOKEN[choice("dhcp option", token, tuple(_BY_TOKEN))]
+    """The leaf of a token some version has under some scope."""
+    return _BY_TOKEN[supported("dhcp option", token, _BY_TOKEN)]
 
 
 def leaves_for(key: VersionKey, scope: str) -> List[CatalogLeaf]:
@@ -568,7 +569,6 @@ def option_ranges(key: VersionKey) -> Dict[str, Dict[str, int]]:
 
 def _anchor(scope: str, anchors: Sequence[str]) -> List[str]:
     base = ["service", "dhcp-server"]
-    choice("dhcp option scope", scope, SCOPES)
     if scope == "global":
         if anchors:
             raise ValueError("global DHCP options do not take a name")
@@ -587,6 +587,7 @@ def _anchor(scope: str, anchors: Sequence[str]) -> List[str]:
         return base + [
             "shared-network-name", anchors[0], "subnet", anchors[1], "range", anchors[2],
         ]
+    # static-mapping: _require has checked the scope.
     if len(anchors) != 3 or not all(anchors):
         raise ValueError("static-mapping option requires a network, subnet, and name")
     return base + [
@@ -596,10 +597,10 @@ def _anchor(scope: str, anchors: Sequence[str]) -> List[str]:
 
 
 def _require(key: VersionKey, scope: str, token: str) -> CatalogLeaf:
-    leaf = leaf_for(token)
-    if leaf.rel(key, scope) is None:
-        raise ValueError(f"{token} is not supported on this device")
-    return leaf
+    """The leaf of a token this version has under the scope."""
+    choice("dhcp option scope", scope, SCOPES)
+    offered = {leaf.token for leaf in LEAVES if leaf.rel(key, scope) is not None}
+    return _BY_TOKEN[supported("dhcp option", token, offered)]
 
 
 def _check_value(leaf: CatalogLeaf, value: str) -> str:

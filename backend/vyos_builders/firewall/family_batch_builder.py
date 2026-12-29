@@ -16,6 +16,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import (
     CHAIN_NAME_PATTERN,
     ETHERTYPE,
+    FAMILIES,
     LIMIT_RATE_UNITS,
     NAMED_CHAIN,
     NEGATED_NUMBER_NODES,
@@ -48,7 +49,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     """Batch builder for firewall ipv4 and ipv6 operations."""
 
     def __init__(self, version: str, family: str = "ipv4"):
-        choice("firewall family", family, ("ipv4", "ipv6"))
+        choice("firewall family", family, FAMILIES)
         super().__init__(version)
         self.family: Literal["ipv4", "ipv6"] = cast(Literal["ipv4", "ipv6"], family)
         self.mapper_key = f"firewall_{family}"
@@ -209,7 +210,12 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def _timeout(self, value: str) -> str:
         """A number and one unit (``30m``), in the unit's own bounds."""
         units = self._m().timeout_ranges()
-        bounds = units[choice("timeout unit", value[-1:], tuple(units))]
+        try:
+            bounds = units[choice("timeout unit", value[-1:], tuple(units))]
+        except ValueError:
+            raise ValueError(
+                f"timeout must be a number and one of the units {', '.join(units)}, such as 30m"
+            ) from None
         number(f"timeout in {value[-1]}", value[:-1], bounds)
         return value
 

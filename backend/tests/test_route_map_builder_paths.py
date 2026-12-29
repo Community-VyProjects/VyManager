@@ -505,22 +505,26 @@ def test_bad_value_raises_before_any_op(method, args):
     assert builder.get_operations() == []
 
 
-WELL_KNOWN = ", ".join(COMMUNITY_WELL_KNOWN)
+# One sentence per leaf, whichever form the value missed: it names the number and the keywords.
+BANDWIDTH = "set extcommunity bandwidth must be 1-25600 or one of: cumulative, num-multipaths"
+COMMUNITY = "must be AA:NN (0-65535:0-65535) or a well-known community"
 
 
 @pytest.mark.parametrize("method, value, message", [
-    ("set_extcommunity_bandwidth", "0", "set extcommunity bandwidth must be a number from 1 to 25600"),
-    ("set_extcommunity_bandwidth", "25601", "set extcommunity bandwidth must be a number from 1 to 25600"),
-    ("set_extcommunity_bandwidth", "\u0663", "set extcommunity bandwidth must be a number from 1 to 25600"),
-    ("set_extcommunity_bandwidth", "max", "set extcommunity bandwidth must be one of: cumulative, num-multipaths"),
-    ("set_extcommunity_bandwidth", "", "set extcommunity bandwidth must be one of: cumulative, num-multipaths"),
-    ("set_community_add", "internet", f"set community add must be one of: {WELL_KNOWN}"),
-    ("set_community_replace", "no-exp", f"set community replace must be one of: {WELL_KNOWN}"),
-    ("set_community_add", "", f"set community add must be one of: {WELL_KNOWN}"),
-    ("set_community_add", "65536:1", "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
-    ("set_community_replace", "1:2:3", "set community replace must be AA:NN (0-65535:0-65535) or a well-known community"),
+    ("set_extcommunity_bandwidth", "0", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "25601", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "\u0663", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "max", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "Cumulative", BANDWIDTH),
+    ("set_extcommunity_bandwidth", "", BANDWIDTH),
+    ("set_community_add", "internet", f"set community add {COMMUNITY}"),
+    ("set_community_replace", "no-exp", f"set community replace {COMMUNITY}"),
+    ("set_community_add", "", f"set community add {COMMUNITY}"),
+    ("set_community_add", "65536:1", f"set community add {COMMUNITY}"),
+    ("set_community_add", "\u0663:1", f"set community add {COMMUNITY}"),
+    ("set_community_replace", "1:2:3", f"set community replace {COMMUNITY}"),
 ])
-def test_a_keyword_outside_the_lab_list_is_refused(method, value, message):
+def test_a_value_that_is_neither_form_of_the_leaf_is_refused_in_one_sentence(method, value, message):
     for version in (V14, "1.5"):
         builder = RouteMapBatchBuilder(version)
         with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):

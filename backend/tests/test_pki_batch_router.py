@@ -364,14 +364,6 @@ def test_bad_requests_are_400_and_send_nothing(client, operations, item_name, st
     assert executed == []
 
 
-@pytest.mark.parametrize("item_name", ["", "   "])
-def test_blank_item_name_is_422(client, item_name):
-    test_client, executed, _generated = client
-    resp = test_client.post("/vyos/pki/batch", json={"item_name": item_name, "operations": [{"op": "create_ca"}]})
-    assert resp.status_code == 422
-    assert executed == []
-
-
 def test_ipv6_listen_address_is_400_on_1_4(client_14):
     test_client, executed, _generated = client_14
     resp = _batch(test_client, [{"op": "set_certificate_acme_listen_address", "value": "2001:db8::1"}], item_name="LE")
@@ -515,15 +507,6 @@ def test_generate_existing_name_is_409(client, path):
     assert executed == [] and generated == []
 
 
-@pytest.mark.parametrize("path", list(GENERATE))
-@pytest.mark.parametrize("name", ["", "   ", ".dot", "a b", "a/b", "a;rm", "\u00e9t\u00e9"])
-def test_generate_invalid_name_is_422(client, path, name):
-    test_client, executed, generated = client
-    resp = test_client.post(path, json={**GENERATE[path][1], "name": name})
-    assert resp.status_code == 422
-    assert executed == [] and generated == []
-
-
 @pytest.mark.parametrize("name", ["a", "-a", "_a", "9", "a.b+c-d_e"])
 def test_lab_tag_names_are_accepted(client, name):
     test_client, executed, _generated = client
@@ -532,19 +515,11 @@ def test_lab_tag_names_are_accepted(client, name):
     assert executed[0][0] == ("set", ["pki", "key-pair", name])
 
 
-@pytest.mark.parametrize("item_name", [".x", "a b", "a,b"])
-def test_batch_item_name_follows_the_lab_tag(client, item_name):
-    test_client, executed, _generated = client
-    resp = test_client.post("/vyos/pki/batch", json={"item_name": item_name, "operations": [{"op": "create_ca"}]})
-    assert resp.status_code == 422
-    assert executed == []
-
-
 NAME_REFUSAL = (
     "name must start with a letter, digit, hyphen or underscore and contain only "
     "letters, digits, hyphen, underscore, dot and plus"
 )
-BAD_NAMES = ["", " ", "   ", "a b", " a", "a ", "a'b", 'a"b', ".dot", "+a", "a,b", "a/b", "a\n", "\u00e9t\u00e9"]
+BAD_NAMES = ["", " ", "   ", "a b", " a", "a ", "a'b", 'a"b', ".dot", ".x", "+a", "a,b", "a/b", "a;rm", "a\n", "\u00e9t\u00e9"]
 
 
 @pytest.fixture
@@ -595,6 +570,42 @@ def test_lab_tag_names_are_accepted_on_batch_and_generate(client, name):
     assert resp.json()["success"] is True, resp.text
     assert executed[0] == [("set", ["pki", "ca", name]), ("delete", ["pki", "dh", name])]
     assert executed[1][0] == ("set", ["pki", "ca", name])
+
+
+# The routes that can encrypt the private key they generate.
+ENCRYPTING = ["/vyos/pki/generate-ca", "/vyos/pki/generate-key-pair", "/vyos/pki/generate-certificate"]
+PROTECTED = {"ca": "ca", "key_pair": "key-pair", "certificate": "certificate"}
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+@pytest.mark.parametrize("passphrase", ["x" * 1024, "\u20ac" * 342], ids=["1024 bytes", "342 characters of 3 bytes"])
+def test_a_passphrase_longer_than_the_encryption_takes_is_400_before_any_key(monkeypatch, client, path, passphrase):
+    """``BestAvailableEncryption`` refuses more than 1023 bytes when the key is serialized."""
+    test_client, executed, generated = client
+    monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
+    monkeypatch.setattr(f"{MODULE}.ec.generate_private_key", _must_not_run)
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "encrypt_key": True, "passphrase": passphrase})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Passphrase must be at most 1023 bytes"
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+@pytest.mark.parametrize("passphrase", ["x" * 1023, "\u20ac" * 341], ids=["1023 bytes", "341 characters of 3 bytes"])
+def test_a_passphrase_of_1023_bytes_encrypts_the_key(client, path, passphrase):
+    test_client, executed, _generated = client
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "encrypt_key": True, "passphrase": passphrase})
+    assert resp.json()["success"] is True, resp.text
+    node = PROTECTED[GENERATE[path][0]]
+    assert ("set", ["pki", node, "NEW", "private", "password-protected"]) in executed[0]
+
+
+@pytest.mark.parametrize("path", ENCRYPTING)
+def test_a_long_passphrase_is_not_read_when_the_key_is_not_encrypted(client, path):
+    test_client, executed, _generated = client
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": "NEW", "passphrase": "x" * 1024})
+    assert resp.json()["success"] is True, resp.text
+    assert len(executed) == 1
 
 
 def test_the_name_check_is_the_mapper_s_and_the_router_keeps_no_regex():

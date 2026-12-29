@@ -45,14 +45,28 @@ class LocalRouteBatchBuilder(BatchBuilder):
         return getattr(mapper, method)(*args)
 
     def _protocol(self, value: str) -> str:
-        if value.isdecimal():
-            return number("protocol", value, RANGES["protocol"])
-        return choice("protocol", value, self.m.protocol_values())
+        """A protocol number, or a name the device routes by."""
+        bounds = RANGES["protocol"]
+        try:
+            if value.isdecimal():
+                return number("protocol", value, bounds)
+            return choice("protocol", value, self.m.protocol_values())
+        except ValueError:
+            raise ValueError(
+                f"protocol {value} is not a protocol name or a number from {bounds['min']} to {bounds['max']}"
+            ) from None
 
     def _table(self, value: str) -> str:
-        if value.isdecimal():
-            return number("table", value, RANGES["table"])
-        return choice("table", value, self.m.table_values())
+        """A table number, or a table name."""
+        bounds, names = RANGES["table"], self.m.table_values()
+        try:
+            if value.isdecimal():
+                return number("table", value, bounds)
+            return choice("table", value, names)
+        except ValueError:
+            raise ValueError(
+                f"table must be a number from {bounds['min']} to {bounds['max']}, or {', '.join(names)}"
+            ) from None
 
     def _vrf(self, value: str) -> str:
         return vrf_name("set vrf", value, self.m.vrf_name_characters())

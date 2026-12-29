@@ -18,6 +18,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
+from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.nat.nat import NAT_GROUP_TYPES, RANGES, NATMapper
 
@@ -91,10 +92,8 @@ class NATRuleMatch(BaseModel):
     @field_validator("group")
     @classmethod
     def _group_types(cls, value: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
-        if value is not None:
-            unknown = sorted(set(value) - set(NAT_GROUP_TYPES))
-            if unknown:
-                raise ValueError(f"group type {unknown[0]} is not a NAT match group type")
+        for group_type in value or ():
+            choice("nat group type", group_type, NAT_GROUP_TYPES)
         return value
 
 

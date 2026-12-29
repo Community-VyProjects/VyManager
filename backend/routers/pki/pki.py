@@ -73,6 +73,7 @@ _EC_CURVES = {256: ec.SECP256R1, 384: ec.SECP384R1, 521: ec.SECP521R1}
 _COUNTRY = re.compile(r"[A-Za-z]{2}")
 MAX_DAYS = 36500
 MAX_COMMON_NAME = 64  # UTF-8 bytes, as x509.NameAttribute counts them
+MAX_PASSPHRASE_BYTES = 1023  # UTF-8 bytes; serialization.BestAvailableEncryption refuses more when the key is written
 
 
 def _block_body(body: str) -> str:
@@ -188,6 +189,8 @@ def _reject_existing(mapper: PKIMapper, full_config: Any, kind: str, name: str) 
 def _check_key(key_type: str, key_size: int, encrypt_key: bool, passphrase: Optional[str]) -> None:
     if encrypt_key and not passphrase:
         raise HTTPException(status_code=400, detail="Passphrase required when encrypt_key is True")
+    if encrypt_key and passphrase and len(passphrase.encode()) > MAX_PASSPHRASE_BYTES:
+        raise HTTPException(status_code=400, detail=f"Passphrase must be at most {MAX_PASSPHRASE_BYTES} bytes")
     if key_type == "rsa" and key_size not in _RSA_SIZES:
         raise HTTPException(status_code=400, detail="RSA key size must be 2048, 3072, or 4096")
     if key_type == "ec" and key_size not in _EC_CURVES:

@@ -273,13 +273,11 @@ def test_gated_op_on_1_4_is_400_and_nothing_runs(client, commit, operation):
     ({"op": "set_set_tag", "value": "1"}, "Unknown operation: set_set_tag"),
     ({"op": "set_tag", "value": "0"}, "set tag must be a number from 1 to 65535"),
     ({"op": "set_community_add", "value": "internet"},
-     "set community add must be one of: local-as, no-advertise, no-export, graceful-shutdown, accept-own, "
-     "route-filter-translated-v4, route-filter-v4, route-filter-translated-v6, route-filter-v6, "
-     "llgr-stale, no-llgr, accept-own-nexthop, blackhole, no-peer"),
+     "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
     ({"op": "set_community_add", "value": "65536:1"},
      "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
     ({"op": "set_extcommunity_bandwidth", "value": "max"},
-     "set extcommunity bandwidth must be one of: cumulative, num-multipaths"),
+     "set extcommunity bandwidth must be 1-25600 or one of: cumulative, num-multipaths"),
     ({"op": "set_ip_nexthop", "value": "peer-address"}, "set ip-next-hop must be an IPv4 address"),
     ({"op": "set_as_path_prepend", "value": "65001,65002"},
      "set as-path prepend must be AS numbers from 1 to 4294967295 separated by spaces"),
