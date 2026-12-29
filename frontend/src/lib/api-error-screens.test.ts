@@ -360,6 +360,10 @@ describe("what a failure does on a screen", () => {
     assert.equal(dashboard.match(/if \(mine !== layoutRead\.current\) return;/g)?.length, 2);
     assert.match(dashboard, /setLayoutLoaded\(true\);\n\s*setLayoutError\(null\);/);
     assert.equal(dashboard.match(/setLayoutLoaded\(/g)?.length, 1);
+    // The stream waits for the first read of the layout, failure included: it opens once, with the channels of the cards read.
+    assert.match(dashboard, /const layoutSettled = layoutLoaded \|\| layoutError !== null;/);
+    assert.match(dashboard, /<DashboardDataProvider interests=\{streamInterests\} enabled=\{layoutSettled\}>/);
+    assert.match(read("src/contexts/DashboardDataContext.tsx"), /const sseState = useDashboardSSE\(\{ interests, enabled \}\);/);
     // A drag is of a card on screen: nothing is drawn for one that is not.
     assert.match(dashboard, /const draggedCard = activeId \? cards\.find\(\(card\) => card\.id === activeId\) : undefined;/);
     assert.match(dashboard, /\{draggedCard \? \([\s\S]*?\{renderCard\(draggedCard\)\}/);

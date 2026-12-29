@@ -96,20 +96,9 @@ function SortableCard({ card, children }: { card: DashboardCard; children: React
 }
 
 // Droppable column overlay (for drag targeting only)
-function DroppableColumnOverlay({
-  columnId,
-  editMode,
-  isDragging,
-}: {
-  columnId: string;
-  editMode: boolean;
-  hasCards: boolean;
-  isDragging: boolean;
-}) {
+function DroppableColumnOverlay({ columnId, isDragging }: { columnId: string; isDragging: boolean }) {
   const t = useTranslations("dashboard");
   const { setNodeRef, isOver } = useDroppable({ id: columnId });
-
-  if (!editMode) return null;
 
   const columnNumber = parseInt(columnId.split("-")[1]) + 1;
 
@@ -572,6 +561,9 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
   // the dashboard: each one costs the router an extra op per cycle. Computed
   // plainly, not memoized: useDashboardSSE keys its connection on the joined names,
   // not array identity.
+  // The stream opens once, with the channels of the cards that were read: it waits for the first
+  // read of the layout to answer or fail, so it is not opened without them and then again with them.
+  const layoutSettled = layoutLoaded || layoutError !== null;
   const streamInterests: string[] = [];
   if (cards.some((card) => card.type === "pppoe-statistics")) streamInterests.push("pppoe-sessions");
   if (cards.some((card) => card.type === "transceiver-health")) streamInterests.push("transceiver-health");
@@ -723,7 +715,7 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
         )}
 
         {/* Dashboard Grid */}
-        <DashboardDataProvider interests={streamInterests}>
+        <DashboardDataProvider interests={streamInterests} enabled={layoutSettled}>
         {cards.length === 0 && !editMode ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground mb-4">
@@ -775,24 +767,9 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
               {/* Droppable column overlays (always visible in edit mode) */}
               {editMode && (
                 <div className={`absolute inset-0 grid grid-cols-3 gap-6 z-0 ${draggedCard ? 'pointer-events-auto' : 'pointer-events-none'}`}>
-                  <DroppableColumnOverlay
-                    columnId="column-0"
-                    editMode={editMode}
-                    hasCards={cards.some(c => c.column === 0)}
-                    isDragging={!!draggedCard}
-                  />
-                  <DroppableColumnOverlay
-                    columnId="column-1"
-                    editMode={editMode}
-                    hasCards={cards.some(c => c.column === 1)}
-                    isDragging={!!draggedCard}
-                  />
-                  <DroppableColumnOverlay
-                    columnId="column-2"
-                    editMode={editMode}
-                    hasCards={cards.some(c => c.column === 2)}
-                    isDragging={!!draggedCard}
-                  />
+                  <DroppableColumnOverlay columnId="column-0" isDragging={!!draggedCard} />
+                  <DroppableColumnOverlay columnId="column-1" isDragging={!!draggedCard} />
+                  <DroppableColumnOverlay columnId="column-2" isDragging={!!draggedCard} />
                 </div>
               )}
             </div>
