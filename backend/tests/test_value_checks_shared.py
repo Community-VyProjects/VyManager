@@ -25,7 +25,8 @@ Limits of the regex scan: it reads four things. The string literal that is the f
 call of any function is given as its ``pattern=`` keyword (``Field``, ``Query``, ``Path``, ``constr``,
 ``StringConstraints``; ``regex=``, the older spelling, too), which is also how the literal of
 ``re.compile(pattern="...")`` is read. Every string literal that an assignment to a name in a module body or a
-class body holds, given to ``re`` or not (capabilities may serve it): the string assigned, or the strings
+class body holds (also one under an ``if``, ``try``, ``with``, loop or ``match`` of that body), given to ``re``
+or not (capabilities may serve it): the string assigned, or the strings
 written in the dict, tuple, list or set display assigned, however deep (the keys and the values of a dict, the
 items of the others). And every string literal a ``return`` statement of a function, method or coroutine holds
 in the same way: the string returned, or the strings written in the display returned. It does not read the
@@ -35,7 +36,8 @@ constant behind it is read where it is assigned at module or class level); a str
 place (``frozenset({...})``, ``dict(name=...)``, ``MappingProxyType({...})``); a string below a conditional
 expression, in an f-string or in a concatenation (a pattern built at run time); an assignment to anything but a
 name (``TABLE["key"] = ...``, ``self.pattern = ...``) or an augmented one (``TABLE += (...)``); a string or a
-table a function keeps in a local variable and does not write out in its ``return`` statement; what a lambda
+table a function keeps in a local variable and does not write out in its ``return`` statement; a string that is
+the default of a parameter; what a lambda
 answers or a generator yields. A string is a copy when the whole of it is a shared pattern once normalised; a
 shared pattern inside a longer one is not. The order inside a character class does not matter, unless the class
 holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``, ``\+`` or opens with ``]``: such a class is compared
@@ -59,7 +61,8 @@ read at a time, so a membership tested in one function and refused in another is
 read with the function around it, and both are reported); a function that reads the shared ``choice`` or
 ``supported`` is not read further, so a second, hand-written list refusal in it is not seen; a refusal raised as
 another exception type (``HTTPException``, ``KeyError``) is not seen. A list tested without ``in`` is seen in
-two spellings. As ``<table>.get(<value>)`` with no default beside a test for ``None``. And as a set operation:
+two spellings. As ``<table>.get(<value>)`` with no default beside a test for ``None`` or a truth test of the lookup or of the
+name it was assigned to (a lookup with a fallback, ``... or {}``, is not that). And as a set operation:
 a ``-`` or an ordering (``<=``, ``>=``, ``<``, ``>``) with a set written out on one side (``set(...)``,
 ``frozenset(...)``, a set display or comprehension, or the keys of a dict, ``<x>.keys()``), a ``-=`` of such a
 set, or a call of ``.difference(...)``, ``.issubset(...)`` or ``.issuperset(...)`` on anything. Not seen: a
@@ -271,12 +274,29 @@ def _held_strings(node: Optional[ast.expr]) -> Iterator[Tuple[int, str]]:
             yield from _held_strings(item)
 
 
+def _body_statements(scope: ast.AST) -> Iterator[ast.stmt]:
+    """Every statement of a module or class body, those under an ``if``, ``try``, ``with``, loop or
+    ``match`` of that body too; a function or class defined in it is yielded and not entered."""
+    stack: List[ast.AST] = list(getattr(scope, "body"))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.stmt):
+            yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            stack.extend(
+                child
+                for child in ast.iter_child_nodes(node)
+                if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
+            )
+
+
 def _string_constants(tree: ast.Module) -> Iterator[Tuple[str, int, str]]:
     """Name, line and value of every string literal a module- or class-level assignment to a name
-    holds: the string assigned, or the strings of the display assigned (``_held_strings``)."""
+    holds (``_body_statements``: also one under an ``if`` or ``try`` of that body): the string
+    assigned, or the strings of the display assigned (``_held_strings``)."""
     scopes: List[ast.AST] = [tree] + [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
     for scope in scopes:
-        for node in getattr(scope, "body"):
+        for node in _body_statements(scope):
             if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
@@ -466,6 +486,10 @@ REMOVED_COPIES = [
     ('class M:\n    def name_pattern(self):\n        return r"^[-_a-zA-Z0-9][\\w\\-\\.\\+]*$"\n', r"^[-_a-zA-Z0-9][\w\-\.\+]*$"),
     ('class M:\n    def patterns(self):\n        return ["x+", (r"[-_a-zA-Z0-9]{1,32}", "y+")]\n', "[-_a-zA-Z0-9]{1,32}"),
     ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"\\d{1,10}", "y+"\n', r"\d{1,10}"),
+    # An assignment under a compound statement of the module or class body.
+    ('import sys\n\nif sys.version_info >= (3, 12):\n    NAME = r"[-_a-zA-Z0-9]+"\nelse:\n    NAME = "x+"\n', "[-_a-zA-Z0-9]+"),
+    ('try:\n    import fast\nexcept ImportError:\n    PATTERNS = {"name": r"[-_a-zA-Z0-9]{1,32}"}\n', "[-_a-zA-Z0-9]{1,32}"),
+    ('class M:\n    if FLAG:\n        NAME = r"\\d{1,10}"\n', r"\d{1,10}"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
 # keeps in a local variable, another module's ``compile``, a ``pattern=`` keyword with another pattern or a name,
@@ -477,6 +501,8 @@ NOT_COPIES = [
     'import re\n\ndef check(v):\n    return re.fullmatch(r"[a-z0-9-]+", v)\n',
     'NAME = "[-_a-zA-Z0-9]+ and more"\nLABEL = "name"\nLIMIT = 10\n',
     'import re\n\ndef check(v):\n    NAME = "[-_a-zA-Z0-9]+"\n    return re.fullmatch(NAME + "x", v)\n',
+    # Stated as not read: a pattern written as a parameter default.
+    'def check(v, pattern="[-_a-zA-Z0-9]+"):\n    return bool(v) and bool(pattern)\n',
     'import re\nX = re.compile(PATTERN)\nY = other.compile(r"\\d{1,10}")\n',
     # Another class: a member less, a member more, a negated one.
     'import re\nX = re.compile(r"[A-Za-z0-9_]+")\n',
@@ -656,13 +682,16 @@ NAME_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, 
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
-def _own_nodes(scope: ast.AST, entered: Tuple[type, ...] = ()) -> Iterator[ast.AST]:
+def _own_nodes(scope: ast.AST, entered: Tuple[type, ...] = (), closed: Tuple[type, ...] = ()) -> Iterator[ast.AST]:
     """Every node below a scope that is not inside a scope nested in it; a nested scope is yielded
-    and not entered, unless it is of a kind in ``entered``."""
+    and not entered, unless it is of a kind in ``entered``. A node of a kind in ``closed`` is
+    yielded and not entered either."""
     stack = list(ast.iter_child_nodes(scope))
     while stack:
         node = stack.pop()
         yield node
+        if isinstance(node, closed):
+            continue
         if not isinstance(node, NAME_SCOPES) or isinstance(node, entered):
             stack.extend(ast.iter_child_nodes(node))
 
@@ -672,7 +701,8 @@ def _bound_names(scope: ast.AST) -> Set[str]:
     parameters (positional-only, keyword-only, ``*args`` and ``**kwargs`` too), every assigned, loop,
     ``with``, ``except`` or walrus name, a walrus name of a comprehension inside it (that one binds
     the name for the function around the comprehension), an inner function, coroutine or class and
-    an inner import (not one from the shared module: that name is the shared check). A name a
+    an inner import (not one from the shared module: that name is the shared check). What the body of
+    an inner class assigns is an attribute of that class, not a name of the function. A name a
     ``match`` pattern captures is not read as bound; ``del`` binds nothing a parameter or an
     assignment has not bound already."""
     bound: Set[str] = set()
@@ -681,9 +711,11 @@ def _bound_names(scope: ast.AST) -> Set[str]:
         every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg]
         bound |= {argument.arg for argument in every if argument is not None}
     bound |= {
-        node.target.id for node in _own_nodes(scope, COMPREHENSIONS) if isinstance(node, ast.NamedExpr)
+        node.target.id
+        for node in _own_nodes(scope, COMPREHENSIONS, closed=(ast.ClassDef,))
+        if isinstance(node, ast.NamedExpr)
     }
-    for node in _own_nodes(scope):
+    for node in _own_nodes(scope, closed=(ast.ClassDef,)):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
             bound.add(node.id)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -1019,21 +1051,42 @@ def _is_list_membership(left: ast.expr, operator: ast.cmpop, right: ast.expr) ->
 
 def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     """``<table>.get(<value>)`` with no default, the value made from an argument, in a function
-    that also tests something against ``None``: the lookup that stands for ``<value> in <table>``."""
+    that also tests something against ``None``, or tests the truth of the lookup itself (``if not
+    TABLE.get(value)``, ``if not (node := TABLE.get(value))``) or of the name it was assigned to
+    (``if not node``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
+    (``TABLE.get(value) or {}``) is not the bare lookup, so a truth test of its name does not count."""
     derived = _from_arguments(function)
-    looked_up = any(
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "get"
-        and len(node.args) == 1
-        and not node.keywords
-        and _mentions(node.args[0], derived)
-        for node in ast.walk(function)
-    )
-    return looked_up and any(
+
+    def is_lookup(node: ast.AST) -> bool:
+        return (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and len(node.args) == 1
+            and not node.keywords
+            and _mentions(node.args[0], derived)
+        )
+
+    if not any(is_lookup(node) for node in ast.walk(function)):
+        return False
+    found = {name for name, value in _assigned(function) if is_lookup(value)}
+
+    def is_found(node: ast.AST) -> bool:
+        """The lookup, the walrus that keeps it, or the name it was assigned to."""
+        if isinstance(node, ast.NamedExpr):
+            node = node.value
+        return is_lookup(node) or (isinstance(node, ast.Name) and node.id in found)
+
+    tested_for_none = any(
         isinstance(operator, (ast.Is, ast.IsNot)) and isinstance(right, ast.Constant) and right.value is None
         for _left, operator, right in _compared(function)
     )
+    tested_for_truth = any(
+        (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) and is_found(node.operand))
+        or (isinstance(node, (ast.If, ast.IfExp, ast.While)) and is_found(node.test))
+        for node in ast.walk(function)
+    )
+    return tested_for_none or tested_for_truth
 
 
 # Set methods that say whether every value is in a table, or which are not.
@@ -1623,6 +1676,26 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         "    raise ValueError(f'Unknown option {token}')\n",
         ["leaf_for"],
     ),
+    (
+        "a table lookup kept in a name that is tested for truth",
+        inline_choices,
+        "class Mapper:\n    def get_access_list_path(self, list_type, name):\n        node = FAMILIES.get(list_type)\n"
+        "        if not node:\n            raise ValueError(f'{list_type} is not an access-list type')\n"
+        "        return ['policy', node, name]\n",
+        ["get_access_list_path"],
+    ),
+    (
+        "a table lookup kept by a walrus and tested for truth",
+        inline_choices,
+        "def path(list_type):\n    if not (node := FAMILIES.get(list_type)):\n        raise ValueError('type')\n    return node\n",
+        ["path"],
+    ),
+    (
+        "a table lookup tested for truth where it is written",
+        inline_choices,
+        "def path(list_type):\n    if FAMILIES.get(list_type):\n        return FAMILIES[list_type]\n    raise ValueError('type')\n",
+        ["path"],
+    ),
     ("nat reorder group types as a set difference on beta", inline_choices, BETA_NAT_REORDER_GROUP_TYPES, ["_group_types"]),
     (
         "a set difference by its method",
@@ -1940,6 +2013,12 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "def label(value, allowed):\n    return 'on this device' if value in allowed else 'elsewhere'\n",
     ),
     (
+        "the shared description called beside an inner class with a field of that name",
+        inline_description_checks,
+        f"from {SHARED_MODULE} import description\n\ndef build(value):\n    class Model:\n        description: str = ''\n\n"
+        "    if len(value.encode()) > 255:\n        raise ValueError\n    return Model, description(value)\n",
+    ),
+    (
         "the shared description beside a length",
         inline_description_checks,
         f"from {SHARED_MODULE} import description\n\ndef check(value):\n"
@@ -2062,9 +2141,15 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "def read(config):\n    node = TABLE.get('ipv4')\n    if node is None:\n        raise ValueError('no table')\n",
     ),
     (
-        "a table lookup that is not tested for None",
+        "a table lookup with a fallback, its name tested for truth",
         inline_choices,
         "def read(config, key):\n    node = config.get(key) or {}\n    if not node:\n        raise ValueError('empty')\n",
+    ),
+    (
+        "a table lookup kept in a name, the truth of another name tested",
+        inline_choices,
+        "def read(config, key, strict):\n    node = config.get(key)\n    if not strict:\n        raise ValueError('strict')\n"
+        "    return node\n",
     ),
     (
         "a table lookup beside the shared choice",
