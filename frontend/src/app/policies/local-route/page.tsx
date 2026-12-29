@@ -268,7 +268,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
               </div>
             </div>
             <div className="flex items-center gap-3">
-              <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled}>
+              <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
                 <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
                 {tc("refresh")}
               </Button>

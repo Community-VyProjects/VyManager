@@ -283,7 +283,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   }
 
   const refreshButton = (
-    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={writeDisabled || hasReorder}>
       <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
       {tc("refresh")}
     </Button>

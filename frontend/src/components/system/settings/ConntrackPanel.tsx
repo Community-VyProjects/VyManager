@@ -660,9 +660,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     setReorderKind(null);
     setReorderError(null);
   };
-  // While an order is unsaved, a save elsewhere would reload and drop it.
+  // A save elsewhere reloads the config under an unsaved order, which would then be stale: nothing
+  // else saves while an order is pending, and no order starts beside a card's draft.
   const ruleBusy = busy || reorderKind !== null;
-  // A card being edited saves through the same `busy`; no order is started beside it.
   const editingCard = sizes.editing || tcp.editing || log.editing || timeouts.editing || addingEvent;
   const dragDisabled = (kind: ConntrackRuleKind) =>
     isReadOnly || busy || editingCard || (reorderKind !== null && reorderKind !== kind);
@@ -753,27 +753,27 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           />
         )}
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {!isReadOnly && <TableHead className="w-8" />}
-                <TableHead className="w-20">{t("ruleId")}</TableHead>
-                <TableHead className="w-20">{t("ipVersion")}</TableHead>
-                <TableHead>{tc("description")}</TableHead>
-                {kind === "ignore" && <TableHead>{t("protocol")}</TableHead>}
-                <TableHead>{t("source")}</TableHead>
-                <TableHead>{t("destination")}</TableHead>
-                <TableHead>{t("inboundInterface")}</TableHead>
-                {kind === "timeout" && <TableHead>{t("custom.timeouts")}</TableHead>}
-                {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
-              </TableRow>
-            </TableHeader>
-            <DndContext
-              sensors={kind === "ignore" ? ignoreSensors : timeoutSensors}
-              collisionDetection={closestCenter}
-              accessibility={ruleDragAccessibility(tc, ruleName)}
-              onDragEnd={handleDragEnd(kind)}
-            >
+          <DndContext
+            sensors={kind === "ignore" ? ignoreSensors : timeoutSensors}
+            collisionDetection={closestCenter}
+            accessibility={ruleDragAccessibility(tc, ruleName)}
+            onDragEnd={handleDragEnd(kind)}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {!isReadOnly && <TableHead className="w-8" />}
+                  <TableHead className="w-20">{t("ruleId")}</TableHead>
+                  <TableHead className="w-20">{t("ipVersion")}</TableHead>
+                  <TableHead>{tc("description")}</TableHead>
+                  {kind === "ignore" && <TableHead>{t("protocol")}</TableHead>}
+                  <TableHead>{t("source")}</TableHead>
+                  <TableHead>{t("destination")}</TableHead>
+                  <TableHead>{t("inboundInterface")}</TableHead>
+                  {kind === "timeout" && <TableHead>{t("custom.timeouts")}</TableHead>}
+                  {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
               <SortableContext items={rules.map(ruleKey)} strategy={verticalListSortingStrategy}>
                 <TableBody>
                   {rules.length === 0 ? (
@@ -798,8 +798,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
                   )}
                 </TableBody>
               </SortableContext>
-            </DndContext>
-          </Table>
+            </Table>
+          </DndContext>
         </CardContent>
       </Card>
     );

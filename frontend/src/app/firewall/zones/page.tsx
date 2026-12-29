@@ -177,7 +177,12 @@ function SortableRuleRow({
       {/* Drag handle (only in reorder mode) */}
       <TableCell className="w-8 px-2">
         {isReordering ? (
-          <div {...attributes} {...listeners} aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })} className="cursor-grab active:cursor-grabbing p-1">
+          <div
+            {...attributes}
+            {...listeners}
+            aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })}
+            className={cn("p-1", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
+          >
             <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
         ) : (
@@ -913,7 +918,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
               <h1 className="text-2xl font-semibold">{t("page.title")}</h1>
               <p className="text-sm text-muted-foreground mt-1">{t("page.subtitle")}</p>
             </div>
-            <Button variant="outline" size="sm" onClick={() => loadData(true)} className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={isReordering} className="gap-2">
               <RefreshCw className="h-4 w-4" />
               {tc("refresh")}
             </Button>
@@ -1036,10 +1041,10 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
               {canEdit && (
                 <div className="flex items-center gap-3 px-4 py-3 border-t bg-muted/20">
                   {canProvision && (
-                    <Button size="sm" onClick={() => setCreateOpen(true)}>{t("zoneTable.createZone")}</Button>
+                    <Button size="sm" onClick={() => setCreateOpen(true)} disabled={isReordering}>{t("zoneTable.createZone")}</Button>
                   )}
                   {selectedZone ? (
-                    <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                    <Button variant="outline" size="sm" onClick={() => setEditOpen(true)} disabled={isReordering}>
                       {t("zoneTable.manage", { name: selectedZone.name })}
                     </Button>
                   ) : (
@@ -1075,7 +1080,12 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                           <tr>
                             <th rowSpan={2} className="p-0" style={{ minWidth: "7rem" }}>
                               <button
-                                onClick={() => setPickedPair("all")}
+                                disabled={savingReorder}
+                                onClick={() => {
+                                  setPickedPair("all");
+                                  // Cancel reorder when leaving the pair
+                                  if (isReordering) handleCancelReorder();
+                                }}
                                 className={cn(
                                   "w-full h-full flex items-center justify-center px-3 py-2 text-xs font-semibold border border-border transition-colors",
                                   selectedPair === "all"
@@ -1287,7 +1297,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                           size="sm"
                           className="h-7 text-xs gap-1"
                           aria-pressed={isReordering}
-                          disabled={!canReorder || savingReorder}
+                          disabled={savingReorder || (!isReordering && !canReorder)}
                           onClick={isReordering ? handleCancelReorder : handleEnterReorder}
                         >
                           <ArrowUpDown className="h-3.5 w-3.5" />

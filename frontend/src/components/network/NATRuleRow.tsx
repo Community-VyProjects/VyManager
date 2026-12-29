@@ -37,7 +37,7 @@ interface NATRuleRowProps {
   actionsDisabled?: boolean;
   /** Edit only (Delete stays on): the source/destination dialogs need the capabilities. */
   editDisabled?: boolean;
-  /** Dragging is off while the list reloads or an order is saved. */
+  /** Dragging is off while the list reloads, an order is saved, or a search hides rules. */
   dragDisabled?: boolean;
   /** Configured firewall groups for the member tooltips; null when not loaded or not readable. */
   groups?: GroupsConfigResponse | null;

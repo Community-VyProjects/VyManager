@@ -144,24 +144,61 @@ describe("the rule reorder banner", () => {
     for (const path of hosts) assert.match(read(path), COUNT[path], path);
   });
 
+  it("keeps Refresh off while an order is unsaved or being saved", () => {
+    // A reload under an unsaved order drops it, or leaves it built on old rule numbers.
+    const lock: Record<string, RegExp> = {
+      "app/firewall/bridge/page.tsx": /disabled=\{refreshing \|\| savingReorder \|\| reorderPending\}/,
+      "app/firewall/policies/page.tsx": /const busy = refreshing \|\| savingReorder \|\| reordered !== null;[^]*onClick=\{\(\) => void reload\(family\)\}\n\s*disabled=\{busy\}/,
+      "app/firewall/zones/page.tsx": /onClick=\{\(\) => loadData\(true\)\} disabled=\{isReordering\}/,
+      "app/network/nat/page.tsx": /const writeBusy = loading \|\| pendingOrder !== null \|\| savingReorder;/,
+      "app/policies/access-list/page.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      "app/policies/local-route/page.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      "app/policies/prefix-list/page.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      "app/policies/route-map/page.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      "app/policies/route/page.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      "components/policies/PolicyListContent.tsx": /disabled=\{writeDisabled \|\| hasReorder\}>\n\s*<RefreshCw/,
+      // The panel has no Refresh of its own; nothing in it saves (and so reloads) beside an order.
+      "components/system/settings/ConntrackPanel.tsx": /const ruleBusy = busy \|\| reorderKind !== null;/,
+    };
+    assert.deepEqual(Object.keys(lock).sort(), hosts);
+    for (const path of hosts) assert.match(read(path), lock[path], path);
+    const nat = read("app/network/nat/page.tsx");
+    assert.equal(nat.match(/onClick=\{\(\) => void reload\(\)\}\n\s*disabled=\{writeBusy\}\n/g)?.length, nat.match(/<RefreshCw\b/g)?.length);
+  });
+
   it("holds the order still while it is saved", () => {
-    // No drag, and no control that drops the order, while the save runs.
+    // No drag while the save runs.
+    const drag: Record<string, RegExp> = {
+      "app/firewall/bridge/page.tsx": /disabled=\{!hasWrite \|\| refreshing \|\| savingReorder \|\| !!query\}/,
+      "app/firewall/policies/page.tsx": /canDrag=\{hasWrite && !searching && !savingReorder && !refreshing\}/,
+      "app/firewall/zones/page.tsx": /useSortable\(\{ id, disabled: dragDisabled, /,
+      "app/network/nat/page.tsx": /dragDisabled=\{loading \|\| savingReorder \|\| !!searchQuery\}/,
+      "app/policies/access-list/page.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}/,
+      "app/policies/local-route/page.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| query !== ""\}/,
+      "app/policies/prefix-list/page.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}/,
+      "app/policies/route-map/page.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}/,
+      "app/policies/route/page.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}/,
+      "components/policies/PolicyListContent.tsx": /const writeDisabled = refreshing \|\| savingReorder;[^]*dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}/,
+      "components/system/settings/ConntrackPanel.tsx": /useSortable\(\{\n\s*id: ruleKey\(rule\),\n\s*disabled: dragDisabled,\n/,
+    };
+    assert.deepEqual(Object.keys(drag).sort(), hosts);
+    for (const path of hosts) assert.match(read(path), drag[path], path);
+
+    // Zones: reorder mode has its own exit, and nothing else leaves it or reloads under it.
     const zones = read("app/firewall/zones/page.tsx");
-    assert.match(zones, /useSortable\(\{ id, disabled: dragDisabled, /);
     assert.equal(zones.match(/\n\s*dragDisabled=\{savingReorder\}\n/g)?.length, zones.match(/<SortableRuleRow\n/g)?.length);
     assert.equal(zones.match(/if \(isReordering\) handleCancelReorder\(\); \}\}\n\s*disabled=\{savingReorder\}\n/g)?.length, 2);
     assert.match(zones, /if \(isLocalSelf \|\| savingReorder\) return;/);
-    assert.match(zones, /disabled=\{!canReorder \|\| savingReorder\}\n\s*onClick=\{isReordering \? handleCancelReorder : handleEnterReorder\}/);
-    const nat = read("app/network/nat/page.tsx");
-    assert.match(nat, /const writeBusy = loading \|\| pendingOrder !== null \|\| savingReorder;/);
-    assert.equal(nat.match(/onClick=\{\(\) => void reload\(\)\}\n\s*disabled=\{writeBusy\}\n/g)?.length, nat.match(/<RefreshCw\b/g)?.length);
-    assert.match(nat, /dragDisabled=\{loading \|\| savingReorder \|\| !!searchQuery\}/);
+    assert.match(zones, /disabled=\{savingReorder\}\n\s*onClick=\{\(\) => \{\n\s*setPickedPair\("all"\);\n[^\n]*\n\s*if \(isReordering\) handleCancelReorder\(\);/);
+    assert.match(zones, /disabled=\{savingReorder \|\| \(!isReordering && !canReorder\)\}\n\s*onClick=\{isReordering \? handleCancelReorder : handleEnterReorder\}/);
+    assert.match(zones, /onClick=\{\(\) => setCreateOpen\(true\)\} disabled=\{isReordering\}/);
+    assert.match(zones, /onClick=\{\(\) => setEditOpen\(true\)\} disabled=\{isReordering\}/);
+
+    // Conntrack: no drag in the other list, beside a card's draft, or for a reader.
     const conntrack = read("components/system/settings/ConntrackPanel.tsx");
     assert.match(conntrack, /const dragDisabled = \(kind: ConntrackRuleKind\) =>\n\s*isReadOnly \|\| busy \|\| editingCard \|\| \(reorderKind !== null && reorderKind !== kind\);/);
+    assert.match(conntrack, /const editingCard = sizes\.editing \|\| tcp\.editing \|\| log\.editing \|\| timeouts\.editing \|\| addingEvent;/);
     assert.match(conntrack, /if \(!over \|\| active\.id === over\.id \|\| dragDisabled\(kind\)\) return;/);
-    assert.match(conntrack, /useSortable\(\{\n\s*id: ruleKey\(rule\),\n\s*disabled: dragDisabled,\n/);
-    // With an order pending nothing else can start a save, so `busy` is the order's own save.
-    assert.match(conntrack, /const ruleBusy = busy \|\| reorderKind !== null;/);
     assert.match(conntrack, /const cardsEditable = canEdit && reorderKind === null;/);
     assert.equal(conntrack.match(/<EditableCard\b[^>]*\bcanEdit=\{cardsEditable\}/g)?.length, conntrack.match(/<EditableCard\b/g)?.length);
     assert.doesNotMatch(conntrack.slice(conntrack.indexOf("const ruleCard = ")), /disabled=\{(?:isReadOnly \|\| )?busy\}(?! onClick=\{\(\) => \{ setAddingEvent\(false\)|>\{busy \? )/);
@@ -170,8 +207,19 @@ describe("the rule reorder banner", () => {
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
     for (const path of hosts) {
       const host = read(path);
-      assert.match(host, /useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\)/, path);
+      assert.equal(
+        host.match(/useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\)/g)?.length,
+        host.match(/\buseSensors\(/g)?.length,
+        path,
+      );
       assert.equal(host.match(/\baccessibility=\{ruleDragAccessibility\(tc(?:, \w+)?\)\}/g)?.length, host.match(/<DndContext\b/g)?.length, path);
+    }
+    // Every sortable row names its role from the catalog.
+    const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && !Object.keys(NOT_RULES).some((exempt) => path === exempt));
+    assert.ok(rows.length >= hosts.length - 2, String(rows.length));
+    for (const path of rows) {
+      const row = read(path);
+      assert.equal(row.match(/\battributes: \{ roleDescription: \w+\("\w+\.roleDescription"\) \}/g)?.length, row.match(/\buseSortable\(/g)?.length, path);
     }
   });
 });
