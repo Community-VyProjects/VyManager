@@ -139,7 +139,7 @@ def test_family_builder_reads_the_registered_subclass(version):
 
 @pytest.mark.parametrize("chain", ["filter", "name", "prerouting raw", ""])
 def test_family_base_chain_rejects_an_unknown_chain(chain):
-    builder = FirewallFamilyBatchBuilder(version="1.5")
+    builder = FirewallFamilyBatchBuilder(version="1.5", family="ipv4")
     with pytest.raises(ValueError, match="base chain .* is not supported on this device$"):
         builder.set_rule_action(chain, 10, "drop", False)
     assert builder.get_operations() == []
@@ -286,7 +286,7 @@ def test_family_protocol_sets_come_from_the_mapper(monkeypatch):
     assert caps["1.4", "ipv4"]["gre_protocols"] == []
     assert caps["1.5", "ipv4"]["gre_protocols"] == ["gre", "47"]
     monkeypatch.setattr(FirewallFamilyMapperV1_5, "gre_protocols", lambda self: ("x",))
-    assert FirewallFamilyBatchBuilder("1.5").get_capabilities()["gre_protocols"] == ["x"]
+    assert FirewallFamilyBatchBuilder("1.5", "ipv4").get_capabilities()["gre_protocols"] == ["x"]
 
 
 def test_family_ipv6_raw_chains_keep_the_dynamic_group():
@@ -297,7 +297,7 @@ def test_family_ipv6_raw_chains_keep_the_dynamic_group():
 
 def test_family_capabilities_and_ops_read_one_table(monkeypatch):
     monkeypatch.setattr(FirewallFamilyMapperV1_5, "rule_nodes", lambda self, chain: frozenset({"log"}))
-    builder = FirewallFamilyBatchBuilder(version="1.5")
+    builder = FirewallFamilyBatchBuilder(version="1.5", family="ipv4")
     assert builder.get_capabilities()["rule_nodes"]["forward"] == ["log"]
     builder.set_rule_log("forward", 10)
     with pytest.raises(ValueError, match="chain forward rule disable is not supported on this device$"):
