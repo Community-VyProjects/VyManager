@@ -2,14 +2,17 @@
 
 The request router exposes the endpoints. Parsing ``show interfaces counters``,
 ``show interfaces ethernet``, and ``show interfaces kernel json`` lives here,
-the same way hardware sensor text lives in ``hardware_status``.
+the same way hardware sensor text lives in ``hardware_status``. So does what
+those endpoints read from the ``interfaces`` config tree.
 """
 
 import json
 import re
-from typing import Dict, FrozenSet, List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional
 
 from pydantic import BaseModel
+
+from vyos_mappers.interface_nodes import interface_nodes
 
 
 class InterfaceCounter(BaseModel):
@@ -160,6 +163,41 @@ class InterfaceName(BaseModel):
     name: str
     type: str
     description: Optional[str] = None
+
+
+def ethernet_without_address(names: List[str], interfaces_config: Any) -> List[str]:
+    """The physical ports among ``names`` that have no address configured, sorted.
+
+    ``interfaces_config`` is the ``interfaces`` node of the config. A port in
+    the config with no address (disabled or empty) still counts as free. Only
+    the port's own address counts, not one on a VLAN of it.
+    """
+    ethernet = interfaces_config.get("ethernet") if isinstance(interfaces_config, dict) else None
+    with_address = {
+        name for name, node in (ethernet.items() if isinstance(ethernet, dict) else ())
+        if isinstance(node, dict) and "address" in node
+    }
+    return sorted(name for name in names if name not in with_address)
+
+
+def _interfaces_from_config(interfaces_config: Any) -> List[InterfaceName]:
+    """Build the interface list from the VyOS ``interfaces`` config tree.
+
+    Every configured interface, up or not, and its VLAN sub-interfaces. An
+    interface has the type it is configured under; a sub-interface has its
+    VLAN level (``vif``, ``vif-s`` or ``vif-c``). Sorted by name.
+    """
+    return sorted(
+        (
+            InterfaceName(
+                name=found.name,
+                type=found.vlan_tag or found.kind,
+                description=found.node.get("description") or None,
+            )
+            for found in interface_nodes(interfaces_config)
+        ),
+        key=lambda interface: interface.name,
+    )
 
 
 # Maps the kernel's ``linkinfo.info_kind`` to the config-style ``type`` value
