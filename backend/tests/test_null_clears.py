@@ -355,10 +355,15 @@ def _update_routes() -> dict[str, tuple[ast.FunctionDef | ast.AsyncFunctionDef, 
 
 
 def _columns() -> dict[str, dict[str, bool]]:
-    """The scalar columns of each model of the schema, and whether each can be null."""
+    """The scalar columns of each model of the schema, and whether each can be null.
+
+    A field whose type is another model is a relation, not a column.
+    """
+    schema = SCHEMA.read_text()
+    relations = set(re.findall(r"^model (\w+) \{", schema, re.M))
     models: dict[str, dict[str, bool]] = {}
     model = None
-    for line in SCHEMA.read_text().splitlines():
+    for line in schema.splitlines():
         opened = re.match(r"model (\w+) \{", line)
         if opened:
             model = opened.group(1)
@@ -367,7 +372,7 @@ def _columns() -> dict[str, dict[str, bool]]:
             model = None
         elif model:
             column = re.match(r"\s+(\w+)\s+(\w+)(\?)?(?:\s|$)", line)
-            if column:
+            if column and column.group(2) not in relations:
                 models[model][column.group(1)] = bool(column.group(3))
     return models
 
@@ -427,8 +432,10 @@ def test_the_schema_read_knows_which_columns_can_be_null():
     assert all(columns["OAuthProvider"][column] for column in PROVIDER_TEXT)
     assert all(columns["OAuthRoleMapping"][column] for column in ("siteRole", "instanceId", "siteId", "instanceRole", "featurePermissions"))
     assert (columns["Site"]["description"], columns["Instance"]["description"], columns["Instance"]["sshUsername"]) == (True, True, True)
-    # A relation is not a column.
+    # A relation is not a column, whether it is a list, a single row or an optional one.
     assert "sites" not in columns["Organization"]
+    assert "org" not in columns["Site"] and "orgId" in columns["Site"]
+    assert "twoFactor" not in columns["User"] and "twoFactorEnabled" in columns["User"]
 
 
 def test_the_route_read_tells_a_field_read_as_sent_from_one_read_for_null():
