@@ -40,8 +40,8 @@ export interface TrafficEntry {
 
 // The UDP services of /etc/services (the same file on VyOS 1.4 and 1.5) whose
 // payload tcpdump 4.99.3 decodes instead of printing "UDP, length N": found by
-// sending one packet per service through it, plus nfs and sunrpc, which it
-// decodes by content. The port a payload was decoded for is one of these
+// sending one packet per service through it, plus nfs, which it decodes by
+// content. The port a payload was decoded for is one of these
 // names, or a number where /etc/services has no name for it (VXLAN's 4789).
 const DECODED_SERVICES = new Set([
   "afs3-bos", "afs3-callback", "afs3-fileserver", "afs3-kaserver",
@@ -49,7 +49,7 @@ const DECODED_SERVICES = new Set([
   "babel", "bootpc", "bootps", "datametrics", "dhcpv6-client", "dhcpv6-server",
   "domain", "ipsec-nat-t", "isakmp", "kerberos", "kerberos4", "l2f", "ldp",
   "mdns", "nfs", "ntp", "ptp-event", "ptp-general", "radius", "radius-acct",
-  "route", "sa-msg-port", "sip", "snmp", "snmp-trap", "sunrpc", "syslog",
+  "route", "sa-msg-port", "sip", "snmp", "snmp-trap", "syslog",
   "tftp", "zephyr-clt", "zephyr-hm",
 ]);
 
@@ -132,11 +132,11 @@ const IP_TRAFFIC_RE = /^(?:truncated-ip6? - \d+ bytes missing! ?)?(\S+)\s+>\s+(\
 // A later fragment is only "frag (1232|1232)".
 const HEADERS_RE = /^(?:(?:HBH|DSTOPT|RT6 \([^)]*\)|frag \([^)]*\)|AH\([^)]*\):)\s*)+/;
 const LATE_PORTS_RE = /^(\S+) > (\S+):\s*(.*)/;
-// Payloads that print no length of their own before the packet they carry,
-// whose length is not the outer packet's: "IP ..." (IP in IP), "Geneve, Flags
-// [none], vni 0x5: ARP, Request ...", "l2tp:[](1/2) {IP ...}". GRE prints its
-// own first ("GREv0, length 44: IP ..."), as TCP does before a decoded payload.
-const CARRIER_RE = /^(?:IP6? |Geneve[^:]*: |l2tp:\S* \{)/;
+// Where the packet a tunnel carries starts; what follows is not the outer
+// packet's: "IP a > b: ..." (IP in IP), "GREv0, length 44: IP a > b: ...",
+// "Geneve, Flags [none], vni 0x5: ARP, Request ...", "MPLS (label 21, ...) IP a > b: ...",
+// "l2tp:[](1/2) {LCP, Echo-Request (0x09), id 1, length 11}".
+const CARRIED_RE = /(?:^| )(?:IP6? \S+ > |ARP, )|^l2tp:\S* \{/;
 // "Request who-has 10.0.0.1 tell 10.0.0.2", "Request who-has 10.0.0.1 (Broadcast) tell 10.0.0.2",
 // "Reply 10.0.0.1 is-at 52:54:00:11:22:33 (oui Unknown)"
 const ARP_REQUEST_RE = /^Request who-has (\S+) (?:\(.*\) )?tell ([^\s,]+)/;
@@ -144,12 +144,15 @@ const ARP_REPLY_RE = /^Reply (\S+) is-at /;
 const FLAGS_RE = /^Flags \[([^\]]*)\]/;
 // "length 10", "length: 24" (RIP, syslog, RADIUS), "length : 772" (PTP); not
 // the size of a bad header ("bad length 392 > 3", "bad hdr length 8",
-// "header length 8 < 16", "truncated-udplength 4").
+// "header length 8 is too small", "truncated-udplength 4").
 const LENGTH_RE = /(?<![\w-])(?<!bad |hdr |header )length ?:? (\d+)/;
-// DNS and mDNS end in the size alone: "... PTR? 4.64.64.100.in-addr.arpa. (42)"
-const TRAILING_LENGTH_RE = / \((\d+)\)$/;
+// DNS-style payloads ("36470+ PTR? 4.64.64.100.in-addr.arpa. (42)") and rx
+// ("rx data (30)") end in the size. Elsewhere a last "(N)" is something else
+// (RIPng ends in a route's metric), and in rx "length" is a call's argument.
+const SIZE_LAST_RE = /^(?:\d+[+*%-]* |rx )/;
+const TRAILING_LENGTH_RE = /\((\d+)\)$/;
 // A protocol tcpdump does not decode is its name and size: "l2tp 12", "ip-proto-99 4".
-const UNDECODED_RE = /^[a-z][a-z0-9.+/-]* (\d+)$/;
+const UNDECODED_RE = /^[a-z0-9][a-z0-9.+/-]* (\d+)$/;
 
 export function parseTrafficLine(line: string, id: number): TrafficEntry | null {
   const trimmed = clean(line);
@@ -192,9 +195,11 @@ export function parseTrafficLine(line: string, id: number): TrafficEntry | null 
   }
 
   const flagsM = payload.match(FLAGS_RE);
-  const own = CARRIER_RE.test(payload) ? "" : payload;
-  const lengthM =
-    own.match(LENGTH_RE) ?? own.match(TRAILING_LENGTH_RE) ?? (srcPort === "" ? own.match(UNDECODED_RE) : null);
+  const carried = payload.match(CARRIED_RE);
+  const own = carried ? payload.slice(0, carried.index) : payload;
+  const lengthM = SIZE_LAST_RE.test(own)
+    ? own.match(TRAILING_LENGTH_RE)
+    : own.match(LENGTH_RE) ?? (srcPort === "" ? own.match(UNDECODED_RE) : null);
 
   return {
     id,
