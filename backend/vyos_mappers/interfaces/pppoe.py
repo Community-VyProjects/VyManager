@@ -9,9 +9,29 @@ Command paths live here; the config walk is ``pppoe_config_parse``.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
+from .ip_ranges import ADJUST_MSS_RANGE
 
 # The lab tag regex for `interfaces pppoe <name>` (same on 1.4 and 1.5).
 PPPOE_NAME_PATTERN = r"pppoe[0-9]+"
+
+# Numeric bounds from the lab validators; ``ip_ranges`` bounds ``adjust-mss``,
+# whose top fails only at apply.
+RANGES: Dict[str, Dict[str, int]] = {
+    # The validator takes 68, but the commit refuses an MTU below the IPv6 minimum.
+    "mtu": {"min": 1280, "max": 1500},
+    "mru": {"min": 128, "max": 16384},
+    "default_route_distance": {"min": 1, "max": 255},
+    # Seconds, as the next one.
+    "holdoff": {"min": 0, "max": 86400},
+    "idle_timeout": {"min": 0, "max": 86400},
+    "adjust_mss": ADJUST_MSS_RANGE,
+    # `numeric --non-negative` with no upper bound; 4294967295 is a chosen maximum,
+    # as for pd_interface_address.
+    "pd_id": {"min": 0, "max": 4294967295},
+    "pd_length": {"min": 32, "max": 64},
+    "pd_interface_address": {"min": 0, "max": 4294967295},
+    "pd_sla_id": {"min": 0, "max": 65535},
+}
 
 
 class PppoeInterfaceMapper(BaseFeatureMapper):
@@ -66,6 +86,12 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
     def address_values(self) -> List[str]:
         """``address`` does not exist on 1.4; the 1.5 subclass lists its values."""
         return []
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def default_values(self) -> Dict[str, str]:
         """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""

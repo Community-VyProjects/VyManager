@@ -21,7 +21,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import {
-  SSTPC_RANGES,
   sstpcNumbers,
   sstpcRangeProblem,
   sstpcService,
@@ -64,12 +63,14 @@ export function SstpcModal({
   open,
   onOpenChange,
   onSuccess,
+  capabilities,
   existingInterfaces,
   existing,
 }: SstpcModalProps) {
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const ranges = capabilities?.ranges;
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
   const [name, setName] = useState("sstpc0");
@@ -144,9 +145,10 @@ export function SstpcModal({
   const typedNumbers = { port, default_route_distance: defaultRouteDistance, mtu };
 
   const validateShared = (): string | null => {
+    if (!ranges) return tc("capabilitiesMissing");
     if (utf8Length(description.trim()) > DESCRIPTION_MAX) return te("errors.descriptionTooLong", { max: DESCRIPTION_MAX });
     if (!server.trim()) return t("validation.serverRequired");
-    const outside = sstpcRangeProblem(typedNumbers);
+    const outside = sstpcRangeProblem(typedNumbers, ranges);
     if (outside) return t(RANGE_MESSAGES[outside.field], outside.params);
     const mask = secretMaskProblem(null, password);
     return mask && tc(mask, { field: tc("password") });
@@ -307,7 +309,7 @@ export function SstpcModal({
                 label={tc("port")}
                 value={port}
                 onChange={setPort}
-                range={SSTPC_RANGES.port}
+                range={ranges?.port}
                 placeholder="443"
               />
 
@@ -391,10 +393,14 @@ export function SstpcModal({
                   label={t("routing.defaultRouteDistance")}
                   value={defaultRouteDistance}
                   onChange={setDefaultRouteDistance}
-                  range={SSTPC_RANGES.default_route_distance}
+                  range={ranges?.default_route_distance}
                   placeholder="210"
                 />
-                <p className="text-xs text-muted-foreground">{t("routing.defaultRouteDistanceHint")}</p>
+                {ranges && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("routing.defaultRouteDistanceHint", ranges.default_route_distance)}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -425,10 +431,10 @@ export function SstpcModal({
                   label="MTU"
                   value={mtu}
                   onChange={setMtu}
-                  range={SSTPC_RANGES.mtu}
+                  range={ranges?.mtu}
                   placeholder="1452"
                 />
-                <p className="text-xs text-muted-foreground">{t("routing.mtuHint")}</p>
+                {ranges && <p className="text-xs text-muted-foreground">{t("routing.mtuHint", ranges.mtu)}</p>}
               </div>
 
               <div className="space-y-2">

@@ -151,7 +151,7 @@ describe("shared NumberField", () => {
 
   it("keeps the decimal keypad for the HA GARP interval", () => {
     assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{signed \? "text" : decimal \? "decimal" : "numeric"\}/);
-    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
+    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{ranges\.garp_interval\}\s+decimal/);
   });
 });
 
@@ -219,12 +219,12 @@ describe("shared range check", () => {
   it("is the only range check in the RIP and RIPng save-ops", () => {
     const rip = read("src/lib/api/rip-save-ops.ts");
     assert.match(rip, /import \{ firstFreeId, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), MD5_KEY_ID_RANGE, \{ id: row\.key_id \}\)/);
+    assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), ranges\.md5_key_id, \{ id: row\.key_id \}\)/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
     assert.match(ripng, /import \{ inRange, wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);
     for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
-      assert.doesNotMatch(source, /\\d\{|n < range\.min|id < MD5_KEY_ID_RANGE|\{ min: number; max: number \}/, file);
+      assert.doesNotMatch(source, /\\d\{|n < range\.min|\{ min: number; max: number \}/, file);
     }
     assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
   });
@@ -259,7 +259,7 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
     for (const file of [
       "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
-      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/isis-feature-flags.ts",
+      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/api/isis.ts",
     ]) {
       const source = read(file);
       assert.doesNotMatch(source, /NumericRange\b/, file);

@@ -36,7 +36,7 @@ interface SyncGroupModalProps {
   existingGroup?: VrrpSyncGroup | null;
   existingNames: string[];
   vrrpGroups: VrrpGroup[];
-  capabilities?: HACapabilities | null;
+  capabilities: HACapabilities;
   onSubmit: (draft: VrrpSyncGroupDraft) => Promise<void>;
 }
 
@@ -56,7 +56,7 @@ export function SyncGroupModal({
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const isEdit = !!existingGroup;
-  const timeoutSupported = capabilities?.features.sync_group_health_check_timeout?.supported ?? false;
+  const timeoutSupported = capabilities.features.sync_group_health_check_timeout.supported;
   const [draft, setDraft] = useState<VrrpSyncGroupDraft>(() => vrrpSyncGroupDraft(existingGroup));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +93,7 @@ export function SyncGroupModal({
       draft,
       existingNames,
       vrrpGroups.filter(hasHealthCheck).map((group) => group.name),
+      capabilities.ranges,
     );
     if (problem) {
       setError(problemText(problem));
@@ -185,6 +186,7 @@ export function SyncGroupModal({
                 value={draft.health_check}
                 onChange={(health_check) => setDraft((p) => ({ ...p, health_check }))}
                 timeoutSupported={timeoutSupported}
+                ranges={capabilities.ranges}
                 disabled={loading}
               />
             </div>

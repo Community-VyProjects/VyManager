@@ -14,8 +14,8 @@ import {
 import { apiClient } from "./client";
 import { MASKED_SECRET } from "../save-ops";
 
-/** The bounds capabilities serve (backend RESOLVER_INTERVAL_RANGE and TIMEOUT_RANGE). */
-const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeouts: { min: 1, max: 21474836 } };
+/** The bounds capabilities serve (`ranges()` of the backend mapper). */
+const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeout: { min: 1, max: 21474836 } };
 
 function emptyConfig(): FirewallGlobalOptionsConfig {
   const state = () => ({ action: null, log: false, log_level: null });
@@ -300,6 +300,13 @@ describe("globalOptionsProblem", () => {
       problem: "timeoutRange",
       params: { min: 1, max: 21474836, timeout: "udp_stream" },
     });
+  });
+
+  it("checks the interval on 1.4, which serves no timeout range and shows no timeout field", () => {
+    const { original, updated } = edit(emptyConfig(), (d) => (d.resolver_interval = "9"));
+    const ranges = { resolver_interval: RANGES.resolver_interval };
+    assert.equal(globalOptionsProblem(original, updated, ranges)?.problem, "resolverIntervalRange");
+    assert.equal(globalOptionsProblem(original, original, ranges), null);
   });
 
   it("refuses a quote in the MaxMind account id and license key", () => {

@@ -25,7 +25,7 @@ import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { wholeText } from "@/lib/validators/number-range";
 import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
-import { WAN_RANGES, wanRuleIdTaken, wanRuleRangeProblem, weightWithoutInterface } from "@/lib/api/load-balancing-wan-ops";
+import { wanRuleIdTaken, wanRuleRangeProblem, weightWithoutInterface } from "@/lib/api/load-balancing-wan-ops";
 
 // ============================================================================
 // Form types
@@ -230,7 +230,11 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
       return;
     }
     const data = formToRule(form);
-    const problem = wanRuleRangeProblem(rule ?? null, data);
+    const problem = wanRuleRangeProblem(rule ?? null, data, capabilities?.ranges);
+    if (problem?.problem === "capabilitiesMissing") {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
     if (problem) {
       const label = t(RANGE_LABELS[problem.field]);
       setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.params }));
@@ -282,7 +286,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                 required
                 value={form.rule_id}
                 onChange={(value) => set("rule_id", value)}
-                range={WAN_RANGES.rule_id}
+                range={capabilities?.ranges.wan_rule_id}
                 placeholder="10"
                 disabled={isEdit}
               />
@@ -374,7 +378,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                     label={t("ruleModal.weight")}
                     value={iface.weight}
                     onChange={(value) => setIface(idx, "weight", value)}
-                    range={WAN_RANGES.weight}
+                    range={capabilities?.ranges.wan_weight}
                     placeholder="1"
                   />
                   {form.interfaces.length > 1 && (
@@ -402,7 +406,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                   label={t("ruleModal.burst")}
                   value={form.limit_burst}
                   onChange={(value) => set("limit_burst", value)}
-                  range={WAN_RANGES.burst}
+                  range={capabilities?.ranges.wan_burst}
                   placeholder={tc("optional")}
                 />
                 <div className="space-y-1.5">
@@ -420,7 +424,7 @@ export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceH
                   label={t("ruleModal.rate")}
                   value={form.limit_rate}
                   onChange={(value) => set("limit_rate", value)}
-                  range={WAN_RANGES.rate}
+                  range={capabilities?.ranges.wan_rate}
                   placeholder={tc("optional")}
                 />
                 <div className="space-y-1.5">

@@ -10,6 +10,8 @@ import pytest
 
 from vyos_builders.nat import NATBatchBuilder
 from vyos_mappers.ip_protocols import IP_PROTOCOLS
+from vyos_mappers.nat.nat import NATMapper
+from vyos_mappers.nat.nat_versions.v1_5 import NATMapper_v1_5
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -70,3 +72,23 @@ def test_capabilities_carry_no_always_true_flags(version):
     capabilities = NATBatchBuilder(version=version).get_capabilities()
     assert "version" not in capabilities
     assert set(capabilities["features"]) == {"fqdn"}
+
+
+def test_ranges_match_the_lab_validators():
+    old = NATBatchBuilder("1.4").get_capabilities()["ranges"]
+    assert old == {
+        "rule_number": {"min": 1, "max": 999999},
+        "backend_weight": {"min": 1, "max": 100},
+    }
+    # The 1.5-only leaves; 1.5 keeps the 1.4 bounds.
+    assert NATBatchBuilder("1.5").get_capabilities()["ranges"] == {**old, **{
+        "cgnat_rule_number": {"min": 1, "max": 999999},
+        "cgnat_range_seq": {"min": 1, "max": 999999},
+        "cgnat_per_user_limit_port": {"min": 1, "max": 65535},
+    }}
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    for mapper, version in ((NATMapper, "1.4"), (NATMapper_v1_5, "1.5")):
+        monkeypatch.setattr(mapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+        assert NATBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

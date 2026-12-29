@@ -20,7 +20,6 @@ import { useTranslations } from "next-intl";
 import type { IsisCapabilities, IsisFrrGlobal, IsisWriteService } from "@/lib/api/isis";
 import {
   ISIS_SPLIT_LEVELS,
-  ISIS_TIEBREAKER_INDEX,
   isisPriorityLimitFreeLevels,
   isisPriorityLimitProblem,
   isisRemotePrefixListFreeLevels,
@@ -270,7 +269,7 @@ export function IsisFrrCard({
                 label={t("advanced.index")}
                 value={tbIndex}
                 onChange={setTbIndex}
-                range={ISIS_TIEBREAKER_INDEX}
+                range={capabilities.ranges.tiebreaker_index}
                 disabled={busy}
                 className="space-y-1"
                 labelClassName="text-xs"
@@ -287,7 +286,7 @@ export function IsisFrrCard({
                 onClick={() => {
                   const index = isisTiebreakerIndex(frr.lfa_tiebreaker, tbType, tbIndex);
                   ask(
-                    isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
+                    isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel, capabilities.ranges),
                     t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
                     tc("apply"),
                     () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),

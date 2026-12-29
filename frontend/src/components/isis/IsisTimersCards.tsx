@@ -7,13 +7,7 @@ import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import { useTranslations } from "next-intl";
 import type { IsisCapabilities, IsisGlobalConfig, IsisWriteService, IsisSpfDelayIetf } from "@/lib/api/isis";
 import {
-  ISIS_LDP_SYNC_HOLDDOWN,
-  ISIS_LSP_GEN_INTERVAL,
-  ISIS_LSP_MTU,
-  ISIS_MAX_LSP_LIFETIME,
-  ISIS_SPF_DELAY,
   ISIS_SPF_DELAY_FIELDS,
-  ISIS_SPF_INTERVAL,
   isisSpfDelayForm,
   isisSpfDelayProblem,
   isisTimersForm,
@@ -23,7 +17,7 @@ import {
   type IsisTimersForm,
 } from "@/lib/api/isis-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { isisLdpSyncSupported, isisLspRefreshRange } from "@/lib/isis-feature-flags";
+import { isisLdpSyncSupported } from "@/lib/isis-feature-flags";
 import { useIsisSection } from "./useIsisSection";
 
 interface CardProps {
@@ -45,28 +39,26 @@ export function IsisTimersCard({
   setupProblem,
   screen,
   onSaved,
-}: CardProps & { global: IsisGlobalConfig; capabilities: IsisCapabilities | null }) {
+}: CardProps & { global: IsisGlobalConfig; capabilities: IsisCapabilities }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   const section = useIsisSection<IsisTimersForm>(t("page.saveTimersFailed"), screen);
   const shown = section.form ?? isisTimersForm(global);
   const off = !section.editing || section.saving;
-  const lspRefresh = isisLspRefreshRange(capabilities);
-  const ldpSync = isisLdpSyncSupported(capabilities?.features);
-  const defaults = capabilities?.lsp_timer_defaults;
-  const defaultText = (value: number | undefined) =>
-    value === undefined ? tc("default") : tc("defaultPlaceholder", { value: String(value) });
+  const ldpSync = isisLdpSyncSupported(capabilities.features);
+  const defaults = capabilities.lsp_timer_defaults;
+  const defaultText = (value: number) => tc("defaultPlaceholder", { value: String(value) });
 
   type TimerKey = "lsp_mtu" | "lsp_gen_interval" | "lsp_refresh_interval" | "max_lsp_lifetime" | "spf_interval";
   const fields: { key: TimerKey; label: string; range: NumberRange; placeholder: string }[] = [
-    { key: "lsp_mtu", label: t("advanced.lspMtu"), range: ISIS_LSP_MTU, placeholder: defaultText(1497) },
-    { key: "lsp_gen_interval", label: t("advanced.lspGenInterval"), range: ISIS_LSP_GEN_INTERVAL,
-      placeholder: defaultText(defaults?.lsp_gen_interval) },
-    { key: "lsp_refresh_interval", label: t("advanced.lspRefreshInterval"), range: lspRefresh,
-      placeholder: defaultText(defaults?.lsp_refresh_interval) },
-    { key: "max_lsp_lifetime", label: t("advanced.maxLspLifetime"), range: ISIS_MAX_LSP_LIFETIME,
-      placeholder: defaultText(defaults?.max_lsp_lifetime) },
-    { key: "spf_interval", label: t("advanced.spfInterval"), range: ISIS_SPF_INTERVAL, placeholder: tc("default") },
+    { key: "lsp_mtu", label: t("advanced.lspMtu"), range: capabilities.ranges.lsp_mtu, placeholder: defaultText(1497) },
+    { key: "lsp_gen_interval", label: t("advanced.lspGenInterval"), range: capabilities.ranges.lsp_gen_interval,
+      placeholder: defaultText(defaults.lsp_gen_interval) },
+    { key: "lsp_refresh_interval", label: t("advanced.lspRefreshInterval"), range: capabilities.ranges.lsp_refresh_interval,
+      placeholder: defaultText(defaults.lsp_refresh_interval) },
+    { key: "max_lsp_lifetime", label: t("advanced.maxLspLifetime"), range: capabilities.ranges.max_lsp_lifetime,
+      placeholder: defaultText(defaults.max_lsp_lifetime) },
+    { key: "spf_interval", label: t("advanced.spfInterval"), range: capabilities.ranges.spf_interval, placeholder: tc("default") },
   ];
 
   return (
@@ -82,7 +74,7 @@ export function IsisTimersCard({
       onSave={() => {
         if (!section.form) return;
         const form = section.form;
-        const problem = setupProblem ?? isisTimersProblem(form, lspRefresh, capabilities);
+        const problem = setupProblem ?? isisTimersProblem(form, capabilities);
         void section.save(problem, async () => {
           await service.updateTimers(global, form);
           await onSaved();
@@ -120,7 +112,7 @@ export function IsisTimersCard({
               label={t("fields.ldpSyncHolddown")}
               value={shown.ldp_sync_holddown}
               onChange={(v) => section.update({ ldp_sync_holddown: v })}
-              range={ISIS_LDP_SYNC_HOLDDOWN}
+              range={capabilities.ranges.ldp_sync_holddown}
               placeholder={tc("notSet")}
               disabled={off || !shown.ldp_sync}
               className="space-y-1"
@@ -135,12 +127,13 @@ export function IsisTimersCard({
 
 export function IsisSpfDelayCard({
   spfDelay,
+  capabilities,
   service,
   canEdit,
   setupProblem,
   screen,
   onSaved,
-}: CardProps & { spfDelay: IsisSpfDelayIetf }) {
+}: CardProps & { spfDelay: IsisSpfDelayIetf; capabilities: IsisCapabilities }) {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   const section = useIsisSection<IsisSpfDelayForm>(t("page.saveSpfDelayFailed"), screen);
@@ -160,7 +153,7 @@ export function IsisSpfDelayCard({
       onSave={() => {
         if (!section.form) return;
         const form = section.form;
-        void section.save(setupProblem ?? isisSpfDelayProblem(form), async () => {
+        void section.save(setupProblem ?? isisSpfDelayProblem(form, capabilities.ranges), async () => {
           await service.updateSpfDelay(spfDelay, form);
           await onSaved();
         });
@@ -174,7 +167,7 @@ export function IsisSpfDelayCard({
             label={t(`advanced.${label}`)}
             value={shown[key]}
             onChange={(v) => section.update({ [key]: v })}
-            range={ISIS_SPF_DELAY}
+            range={capabilities.ranges.spf_delay}
             placeholder={tc("notSet")}
             disabled={off}
             className="space-y-1"

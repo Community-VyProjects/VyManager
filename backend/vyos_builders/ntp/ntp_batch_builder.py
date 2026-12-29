@@ -118,7 +118,7 @@ class NTPBatchBuilder(BatchBuilder):
                     "values": self.m.receive_filter_values(),
                 },
             },
-            "ranges": self.m.value_ranges(),
+            "ranges": self.m.ranges(),
         }
 
     # -----------------------------------------------------------------------

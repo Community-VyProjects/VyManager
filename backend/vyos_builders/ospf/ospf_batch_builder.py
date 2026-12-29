@@ -13,47 +13,9 @@ Handles version-specific differences through the mapper layer.
 from typing import Any, Dict, List, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.ospf.ospf import OspfMapper
+from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import bfd_profile_name, choice, ospf_area_id, padded_number, route_map_name
-
-# area export-list / import-list and the access-list tag name an IPv4
-# access-list by number: the lab takes 0-4294967295.
-ACCESS_LIST_NUMBER = {"min": 0, "max": 4294967295}
-
-
-# Lab syntax bounds (protocols ospf, identical on 1.4 and 1.5; retransmit-window is a 1.5 leaf).
-RANGES: Dict[str, Dict[str, int]] = {
-    "area_id": {"min": 0, "max": 4294967295},
-    "reference_bandwidth": {"min": 1, "max": 4294967},
-    "metric": {"min": 0, "max": 16777214},
-    "maximum_paths": {"min": 1, "max": 64},
-    "distance": {"min": 1, "max": 255},
-    "area_cost": {"min": 0, "max": 16777215},
-    "cost": {"min": 1, "max": 65535},
-    "priority": {"min": 0, "max": 255},
-    "bandwidth": {"min": 1, "max": 100000},
-    "dead_interval": {"min": 1, "max": 65535},
-    "hello_interval": {"min": 1, "max": 65535},
-    "hello_multiplier": {"min": 1, "max": 10},
-    "retransmit_interval": {"min": 1, "max": 65535},
-    "retransmit_window": {"min": 20, "max": 1000},
-    "transmit_delay": {"min": 1, "max": 65535},
-    "md5_key_id": {"min": 1, "max": 255},
-    "ldp_sync_holddown": {"min": 0, "max": 10000},
-    "poll_interval": {"min": 1, "max": 65535},
-    "summary_tag": {"min": 1, "max": 4294967295},
-    "spf_timer": {"min": 0, "max": 600000},
-    "max_metric_on_shutdown": {"min": 5, "max": 100},
-    "max_metric_on_startup": {"min": 5, "max": 86400},
-    "grace_period": {"min": 5, "max": 1800},
-    "supported_grace_time": {"min": 10, "max": 1800},
-    "refresh_timers": {"min": 10, "max": 1800},
-    "aggregation_timer": {"min": 5, "max": 1800},
-    "sr_label": {"min": 16, "max": 1048575},
-    "sr_label_depth": {"min": 1, "max": 16},
-    "sr_prefix_index": {"min": 0, "max": 65535},
-}
 
 
 def _ranged_number(key: str, value: str) -> str:
@@ -69,7 +31,7 @@ def _route_map(value: str) -> str:
 
 
 def _access_list(value: str) -> str:
-    return padded_number("access-list", str(value).strip(), ACCESS_LIST_NUMBER)
+    return padded_number("access-list", str(value).strip(), RANGES["access_list"])
 
 
 def _bfd_profile(value: str) -> str:
@@ -276,9 +238,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_area_virtual_link_transmit_delay_delete(area_id, address))
 
     def set_area_virtual_link_retransmit_window(self, area_id: str, address: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address,
-            _ranged_number("retransmit_window", value)))
+        path = self._versioned_path(
+            "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address, str(value).strip())
+        # After the gate: a version without the leaf has no bounds for it.
+        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        return self.add_set(path)
 
     def delete_area_virtual_link_retransmit_window(self, area_id: str, address: str) -> "OspfBatchBuilder":
         return self.add_delete(self._versioned_path(
@@ -368,9 +332,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_retransmit_interval_delete(iface))
 
     def set_interface_retransmit_window(self, iface: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self._versioned_path(
-            "interface retransmit-window", "get_interface_retransmit_window", iface,
-            _ranged_number("retransmit_window", value)))
+        path = self._versioned_path(
+            "interface retransmit-window", "get_interface_retransmit_window", iface, str(value).strip())
+        # After the gate: a version without the leaf has no bounds for it.
+        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        return self.add_set(path)
 
     def delete_interface_retransmit_window(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self._versioned_path(
@@ -954,7 +920,7 @@ class OspfBatchBuilder(BatchBuilder):
         nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
-            "ranges": RANGES,
+            "ranges": mapper.ranges(),
             "features": {
                 "parameters": {
                     "supported": True,

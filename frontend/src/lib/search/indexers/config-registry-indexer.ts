@@ -10,7 +10,7 @@ export const configRegistryIndexer: SearchIndexer = {
     const chunks = await Promise.all(
       configSources.map((source) =>
         safeIndex(source.id, async () => {
-          const data = await apiClient.background(() => source.fetch());
+          const data = await apiClient.whenFree(() => source.fetch());
           return buildLocalized(i18n, (l) =>
             walkConfig(
               data,

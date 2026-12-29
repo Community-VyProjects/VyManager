@@ -14,12 +14,13 @@ import type {
   VppAnyConfig,
   VppBatchOperation,
   VppBridgeMember,
+  VppCapabilities,
   VppConfigResponse,
+  VppRanges,
   VppSubType,
   VppVif,
 } from "./vpp";
 import { isInterfaceAddress } from "../validators/interface-address";
-import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
@@ -28,25 +29,22 @@ import { isMacAddress, isMulticastMac } from "../validators/mac-address";
 import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
+// Lab bounds and lengths (node.def on 1.5; 1.4 has no `interfaces vpp`)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-/**
- * Bond, GRE, IPIP and VXLAN verify run `verify_mtu_ipv6`, which refuses an MTU
- * below 1280 unless `ipv6 address no-default-link-local` is set; VPP interfaces
- * have no ipv6 node, so the floor always applies. Loopback and vif MTU do not.
- */
-export const IPV6_MTU_RANGE: NumberRange = { min: IPV6_MIN_MTU, max: MTU_RANGE.max };
+/** The sub-types whose `mtu` starts at the IPv6 minimum (their verify runs `verify_mtu_ipv6`). */
 const IPV6_MTU_TYPES: ReadonlySet<VppSubType> = new Set(["bonding", "gre", "ipip", "vxlan"]);
 
-/** The MTU range the lab accepts on this sub-type's own `mtu` leaf. */
-export function vppMtuRange(subType: VppSubType): NumberRange {
-  return IPV6_MTU_TYPES.has(subType) ? IPV6_MTU_RANGE : MTU_RANGE;
+/** The served bounds; null until capabilities load and where the device has no VPP. */
+export function vppRanges(caps: VppCapabilities | null): VppRanges | null {
+  return caps?.supported ? caps.ranges : null;
 }
-export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
-export const GRE_KEY_RANGE: NumberRange = { min: 0, max: 4294967295 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
+
+/** The MTU range the lab accepts on this sub-type's own `mtu` leaf. */
+export function vppMtuRange(subType: VppSubType, ranges: VppRanges): NumberRange {
+  return IPV6_MTU_TYPES.has(subType) ? ranges.ipv6_mtu : ranges.mtu;
+}
+
 /** `description` (interface and vif) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** An xconnect joins exactly two interfaces (conf_mode verify). */
@@ -386,6 +384,8 @@ export interface VppSaveContext {
   settingsInterfaces: string[];
   /** `capabilities.values.vif_address_keywords` (dhcp, dhcpv6). */
   vifAddressKeywords: string[];
+  /** `vppRanges` of the capabilities; a save without them is refused. */
+  ranges: VppRanges | null;
   /** Interfaces a VPP feature already holds (`verify_vpp_interface_not_in_feature`). */
   featureInterfaces: string[];
   /** Names under `service pppoe-server interface`. */
@@ -513,6 +513,7 @@ function bridgesHolding(gre: string, rows: VppRows): string[] {
 // ============================================================================
 
 export type VppProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -598,17 +599,17 @@ function bridgeProblem(n: VppForm, ctx: VppSaveContext): VppProblem | null {
   return null;
 }
 
-function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext): VppProblem | null {
+function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext, ranges: VppRanges): VppProblem | null {
   const seen = new Set<string>();
   for (const v of vifs) {
     if (!v.vlan_id) return problem("vifIdRequired");
-    if (!inRange(v.vlan_id, VLAN_ID_RANGE)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(VLAN_ID_RANGE) });
+    if (!inRange(v.vlan_id, ranges.vlan_id)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(ranges.vlan_id) });
     if (seen.has(v.vlan_id)) return problem("vifIdDuplicate", { vlan: v.vlan_id });
     seen.add(v.vlan_id);
     if (utf8Length(v.description) > DESCRIPTION_MAX) {
       return problem("vifDescriptionTooLong", { vlan: v.vlan_id, max: DESCRIPTION_MAX });
     }
-    if (!inRange(v.mtu, MTU_RANGE)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(MTU_RANGE) });
+    if (!inRange(v.mtu, ranges.mtu)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(ranges.mtu) });
     for (const a of v.addresses) {
       if (!isInterfaceAddress(a) && !ctx.vifAddressKeywords.includes(a)) {
         return problem("vifAddressInvalid", { vlan: v.vlan_id, value: a });
@@ -625,6 +626,8 @@ export function vppProblem(
   updated: VppForm,
   ctx: VppSaveContext,
 ): VppProblem | null {
+  const { ranges } = ctx;
+  if (!ranges) return problem("capabilitiesMissing");
   const n = normalize(subType, updated);
   const loaded = original ? vppForm(subType, original) : null;
   const stored = loaded ? normalize(subType, loaded) : null;
@@ -638,7 +641,7 @@ export function vppProblem(
     if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
   }
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  const mtuRange = vppMtuRange(subType);
+  const mtuRange = vppMtuRange(subType, ranges);
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {
     if (!isMacAddress(n.mac)) return problem("macInvalid");
@@ -654,10 +657,10 @@ export function vppProblem(
     const [bridge] = bridgesHolding(original.name, ctx.rows);
     if (bridge) return problem("greInBridgeNotTeb", { bridge });
   }
-  if (!inRange(n.key, GRE_KEY_RANGE)) return problem("keyRange", bounds(GRE_KEY_RANGE));
+  if (!inRange(n.key, ranges.gre_key)) return problem("keyRange", bounds(ranges.gre_key));
   if (has("vni")) {
     if (!n.vni) return problem("vniRequired");
-    if (!inRange(n.vni, VNI_RANGE)) return problem("vniRange", bounds(VNI_RANGE));
+    if (!inRange(n.vni, ranges.vni)) return problem("vniRange", bounds(ranges.vni));
   }
   for (const value of n.addresses) if (!isInterfaceAddress(value)) return problem("addressInvalid", { value });
 
@@ -686,7 +689,7 @@ export function vppProblem(
       if (hold?.kind === "feature") return problem("vifInFeature", { vlan, held: hold.held });
       if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan, held: hold.held });
     }
-    return vifProblem(n.vifs, ctx);
+    return vifProblem(n.vifs, ctx, ranges);
   }
   return null;
 }

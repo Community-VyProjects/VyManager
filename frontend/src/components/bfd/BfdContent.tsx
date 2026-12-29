@@ -753,26 +753,30 @@ export function BfdContent() {
       </div>
 
       {/* Modals */}
-      <BfdPeerModal
-        key={`peer-${modalKey}`}
-        open={peerModalOpen}
-        onOpenChange={setPeerModalOpen}
-        onSubmit={submitPeer}
-        existingPeer={editingPeer}
-        peerAddresses={peers.map((p) => p.address)}
-        profiles={profileNames}
-        capabilities={capabilities}
-      />
+      {capabilities && (
+        <BfdPeerModal
+          key={`peer-${modalKey}`}
+          open={peerModalOpen}
+          onOpenChange={setPeerModalOpen}
+          onSubmit={submitPeer}
+          existingPeer={editingPeer}
+          peerAddresses={peers.map((p) => p.address)}
+          profiles={profileNames}
+          capabilities={capabilities}
+        />
+      )}
 
-      <BfdProfileModal
-        key={`profile-${modalKey}`}
-        open={profileModalOpen}
-        onOpenChange={setProfileModalOpen}
-        onSubmit={submitProfile}
-        existingProfile={editingProfile}
-        profileNames={profileNames}
-        capabilities={capabilities}
-      />
+      {capabilities && (
+        <BfdProfileModal
+          key={`profile-${modalKey}`}
+          open={profileModalOpen}
+          onOpenChange={setProfileModalOpen}
+          onSubmit={submitProfile}
+          existingProfile={editingProfile}
+          profileNames={profileNames}
+          capabilities={capabilities}
+        />
+      )}
 
       <PageConfirmDialog
         open={confirmOpen}

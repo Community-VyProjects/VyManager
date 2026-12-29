@@ -227,3 +227,42 @@ def test_versions_package_has_no_1_4_file():
 
     files = {p.name for p in Path(inspect.getfile(get_ipoe_server_mapper)).parent.glob("*.py")}
     assert files == {"__init__.py", "v1_5.py"}
+
+
+LAB_RANGES = {
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    "thread_count": {"min": 1, "max": 512},
+    "vlan": {"min": 1, "max": 4094},
+    "rate_limit": {"min": 1, "max": 4294967295},
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+}
+V15_ONLY_RANGES = {
+    "idle_timeout": {"min": 0, "max": 86400},
+}
+
+
+def test_ranges_match_the_lab_validators():
+    from vyos_mappers.ipoe_server.ipoe_server_versions import get_ipoe_server_mapper
+
+    assert get_ipoe_server_mapper("1.4.3").ranges() == LAB_RANGES
+    assert get_ipoe_server_mapper("2026.09.23-0027-rolling").ranges() == {**LAB_RANGES, **V15_ONLY_RANGES}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    from vyos_mappers.ipoe_server.ipoe_server_versions import get_ipoe_server_mapper
+
+    served = {"port": {"min": 7, "max": 9}}
+    monkeypatch.setattr(type(get_ipoe_server_mapper(version)), "ranges", lambda self: served)
+    assert IPoEServerBatchBuilder(version=version).get_capabilities()["ranges"] == served

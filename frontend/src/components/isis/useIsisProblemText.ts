@@ -45,6 +45,7 @@ export function useIsisProblemText(): (problem: IsisProblem) => string {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
   return (problem) => {
+    if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     const label = problem.label ? t(LABEL_KEYS[problem.label]) : "";
     if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: label });
     return t(`errors.${problem.key}`, {

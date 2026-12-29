@@ -52,7 +52,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
 
   const logLevelValues = caps.features.network_event.log_level_values;
   const eventTypes = caps.features.network_event.event_types;
-  const queueSizeRange = caps.features.network_event.queue_size;
+  const queueSizeRange = caps.ranges.network_event_queue_size;
 
   const toggleEvent = (event: string) => {
     setEvents((prev) =>
@@ -112,7 +112,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
               onChange={setQueueSize}
               range={queueSizeRange}
             />
-            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            {queueSizeRange && (
+              <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
+            )}
           </div>
 
           <div className="space-y-3">

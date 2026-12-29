@@ -223,7 +223,6 @@ const EXEMPT: Row[] = [
   ]),
   ...rows("parsed", "a threshold that turns a rule about other fields on; the number itself is not refused by it", [
     ["src/lib/api/bonding-save-ops.ts", "Number(arp.interval) > 0"],
-    ["src/lib/api/wireguard-save-ops.ts", "Number(n.mtu) < ipv6Min"],
     ["src/lib/api/wireless-save-ops.ts", "Number(he.channel_set_width) >= HE_6GHZ_FIRST_CLASS"],
     ["src/lib/validators/ipv6-min-mtu.ts", "Number(state.mtu) >= IPV6_MIN_MTU"],
   ]),
@@ -386,7 +385,7 @@ describe("shared whole-number range check and range type", () => {
     for (const fine of [
       'import { inRange, type NumberRange } from "../validators/number-range";',
       "if (!inRange(updated.port, ranges.port)) return { key: \"portRange\", values: ranges.port };",
-      "return rangeIssue(\"lifetimeRange\", draft.lifetime, IPSEC_RANGES.espLifetime);",
+      "return rangeIssue(\"lifetimeRange\", draft.lifetime, ranges.esp_lifetime);",
       "function rangeProblem(field: HAField, value: string, range: NumberRange): HAProblem<never> | null {",
       "const { inRange: ok } = checks;",
       // A type with more members than the two bounds is not the range type.

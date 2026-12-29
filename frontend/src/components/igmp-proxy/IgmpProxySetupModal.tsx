@@ -15,19 +15,21 @@ import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, ArrowUpFromLine, ArrowDownToLine } from "lucide-react";
-import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
+import type { IgmpProxyInterface, IgmpProxyRanges } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
+import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 
 interface IgmpProxySetupModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (interfaces: IgmpProxyInterface[]) => Promise<void>;
+  /** Numeric bounds, from capabilities. */
+  ranges: IgmpProxyRanges;
 }
 
 /** The parent remounts this modal (new `key`) on every open, so the fields start empty. */
@@ -35,6 +37,7 @@ export function IgmpProxySetupModal({
   open,
   onOpenChange,
   onSubmit,
+  ranges,
 }: IgmpProxySetupModalProps) {
   const t = useTranslations("igmpProxy");
   const tc = useTranslations("common");
@@ -81,12 +84,12 @@ export function IgmpProxySetupModal({
       return t("setupModal.downstreamRequired");
     }
 
-    if (upstreamThreshold.trim() && igmpThreshold(upstreamThreshold) === null) {
-      return t("setupModal.upstreamThresholdRange", IGMP_THRESHOLD);
+    if (upstreamThreshold.trim() && igmpThreshold(upstreamThreshold, ranges.threshold) === null) {
+      return t("setupModal.upstreamThresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
     }
 
-    if (downstreamThreshold.trim() && igmpThreshold(downstreamThreshold) === null) {
-      return t("setupModal.downstreamThresholdRange", IGMP_THRESHOLD);
+    if (downstreamThreshold.trim() && igmpThreshold(downstreamThreshold, ranges.threshold) === null) {
+      return t("setupModal.downstreamThresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
     }
 
     for (const subnet of upAlt) {
@@ -123,14 +126,14 @@ export function IgmpProxySetupModal({
         {
           name: upstreamName,
           role: "upstream",
-          threshold: upstreamThreshold.trim() ? igmpThreshold(upstreamThreshold) : null,
+          threshold: upstreamThreshold.trim() ? igmpThreshold(upstreamThreshold, ranges.threshold) : null,
           alt_subnets: upAlt,
           whitelists: upWl,
         },
         {
           name: downstreamName,
           role: "downstream",
-          threshold: downstreamThreshold.trim() ? igmpThreshold(downstreamThreshold) : null,
+          threshold: downstreamThreshold.trim() ? igmpThreshold(downstreamThreshold, ranges.threshold) : null,
           alt_subnets: [],
           whitelists: downWl,
         },
@@ -182,7 +185,7 @@ export function IgmpProxySetupModal({
               label={t("ttlThreshold")}
               value={upstreamThreshold}
               onChange={setUpstreamThreshold}
-              range={IGMP_THRESHOLD}
+              range={ranges.threshold}
               placeholder={tc("defaultPlaceholder", { value: "1" })}
               disabled={loading}
             />
@@ -236,7 +239,7 @@ export function IgmpProxySetupModal({
               label={t("ttlThreshold")}
               value={downstreamThreshold}
               onChange={setDownstreamThreshold}
-              range={IGMP_THRESHOLD}
+              range={ranges.threshold}
               placeholder={tc("defaultPlaceholder", { value: "1" })}
               disabled={loading}
             />

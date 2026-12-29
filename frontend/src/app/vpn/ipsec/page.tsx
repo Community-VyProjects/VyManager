@@ -248,7 +248,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const onSuccess = () => void reload();
 
-  if (!config) {
+  if (!config || !capabilities) {
     return (
       <AppLayout>
         {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
@@ -392,8 +392,8 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   const ikeKeyExchange = ikeKeyExchanges(config.ike_groups);
   const espGroupNames = config.esp_groups.map((group) => group.name);
   const ppkIds = config.authentication.ppk.flatMap((ppk) => ppk.identities ?? []);
-  const rangeSupported = !!capabilities?.features.pool_range.supported;
-  const retransmissionSupported = !!capabilities?.features.retransmission_options.supported;
+  const rangeSupported = capabilities.features.pool_range.supported;
+  const retransmissionSupported = capabilities.features.retransmission_options.supported;
   const yes = t("page.settings.yes");
   const no = t("page.settings.no");
 
@@ -779,7 +779,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
                       onDelete={(name) => openConfirm({ kind: "psk", name })}
                     />
                   )}
-                  {capabilities?.features.ipsec.ppk && (
+                  {capabilities.features.ipsec.ppk && (
                     <div className="mt-8">
                       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                         <h3 className="font-semibold">{t("page.ppk.title")}</h3>
@@ -1125,6 +1125,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
         open={showRadiusModal}
         onOpenChange={setShowRadiusModal}
         onSuccess={onSuccess}
+        capabilities={capabilities}
         existingServer={editingRadius}
         configuredServers={radiusServers.map((srv) => srv.address)}
       />

@@ -69,14 +69,15 @@ def test_every_builder_op_has_a_case():
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_capabilities_read_the_lab_values_from_the_mapper(version):
-    features = ConsoleServerBatchBuilder(version=version).get_capabilities()["features"]
+    caps = ConsoleServerBatchBuilder(version=version).get_capabilities()
+    features = caps["features"]
     assert features["speed"]["options"] == [
         "300", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200",
     ]
     assert features["data_bits"]["options"] == ["7", "8"]
     assert features["parity"]["options"] == ["even", "odd", "none"]
     assert features["stop_bits"]["options"] == ["1", "2"]
-    assert (features["ssh_port"]["min"], features["ssh_port"]["max"]) == (1, 65535)
+    assert caps["ranges"] == {"ssh_port": {"min": 1, "max": 65535}}
 
 
 def test_service_delete_path_is_a_fresh_list():

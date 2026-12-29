@@ -10,6 +10,32 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "ipoe-server"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, float]] = {
+    "max_concurrent_sessions": {"min": 0, "max": 65535},
+    # Besides the keywords.
+    "thread_count": {"min": 1, "max": 512},
+    # An interface VLAN (an id or each end of a range) and a MAC's VLAN.
+    "vlan": {"min": 1, "max": 4094},
+    # A MAC's rate-limit, download and upload each.
+    "rate_limit": {"min": 1, "max": 4294967295},
+    # RADIUS server port and acct-port, dynamic-author port.
+    "port": {"min": 1, "max": 65535},
+    "radius_fail_time": {"min": 0, "max": 600},
+    "radius_priority": {"min": 1, "max": 255},
+    "radius_timeout": {"min": 1, "max": 60},
+    "radius_max_try": {"min": 1, "max": 20},
+    "radius_acct_interim_interval": {"min": 1, "max": 3600},
+    "radius_acct_interim_jitter": {"min": 1, "max": 60},
+    "radius_acct_timeout": {"min": 0, "max": 60},
+    # A decimal (``--float``).
+    "radius_rate_limit_multiplier": {"min": 0.001, "max": 1000},
+    "shaper_fwmark": {"min": 1, "max": 2147483647},
+    # client-ipv6-pool prefix mask and delegate delegation-prefix.
+    "ipv6_prefix_mask": {"min": 48, "max": 128},
+    "ipv6_delegation_prefix": {"min": 32, "max": 64},
+}
+
 
 class IPoEServerMapper(BaseFeatureMapper):
     """Shared IPoE server commands."""
@@ -56,6 +82,9 @@ class IPoEServerMapper(BaseFeatureMapper):
 
     def start_session_values(self) -> List[str]:
         return ["auto", "dhcp", "unclassified-packet"]
+
+    def ranges(self) -> Dict[str, Dict[str, float]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]

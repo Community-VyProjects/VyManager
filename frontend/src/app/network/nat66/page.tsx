@@ -51,7 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
-import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
+import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
@@ -120,7 +120,8 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
 
   const currentRules = rulesOf(selectedType);
 
-  const nextRuleNumber = nextNAT66RuleNumber(currentRules);
+  const ruleRange = capabilities?.ranges.rule_number;
+  const nextRuleNumber = ruleRange ? nextNAT66RuleNumber(currentRules, ruleRange) : null;
 
   const selectType = (type: NAT66RuleType) => {
     setSelectedType(type);
@@ -384,9 +385,9 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
               <FormErrorLine message={groupsError} />
             </div>
           )}
-          {hasWrite && config && nextRuleNumber === null && (
+          {hasWrite && ruleRange && nextRuleNumber === null && (
             <div className="mb-4">
-              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max })} />
+              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: ruleRange.max })} />
             </div>
           )}
 
@@ -610,7 +611,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
       </div>
 
       {/* Rule Dialog: mounted for writers only, remounted on every open */}
-      {hasWrite && (
+      {hasWrite && capabilities && (
         <NAT66RuleDialog
           key={dialogKey}
           open={ruleDialogOpen}

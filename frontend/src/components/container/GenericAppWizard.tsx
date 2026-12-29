@@ -12,6 +12,7 @@ import { systemSettingsService } from "@/lib/api/system-settings";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,7 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { appFieldValues, appNumberProblem, SECTION_LABEL_KEYS } from "./container-form";
+import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -185,8 +186,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
     }
-    const notWhole = appNumberProblem(ic.fields ?? [], fieldValues);
-    return notWhole && tc("wholeNumber", { field: notWhole.label });
+    const badNumber = appNumberProblem(ic.fields ?? [], fieldValues, capabilities.ranges);
+    return badNumber && tc("rangeError", { field: badNumber.label, ...appNumberRange(badNumber, capabilities.ranges) });
   };
 
   const step2Error = (): string | null => {
@@ -311,6 +312,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (creatingNetwork) {
       const netIssue = networkProblem(null, net, {
         features,
+        ranges: capabilities.ranges,
         existingNames: existingNetNames,
         rules: capabilities,
         containers: config.containers,
@@ -322,6 +324,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     }
     const issue = containerProblem(null, draft, {
       features: capabilities.features,
+      ranges: capabilities.ranges,
       existingNames: existingContainerNames,
       networks: creatingNetwork ? [...config.networks, net] : config.networks,
       values: capabilities.values,
@@ -454,10 +457,23 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
 
             {(ic.fields ?? []).map(f => (
               <div key={f.name} className="space-y-1.5">
-                <Label htmlFor={`wiz-field-${f.name}`}>
-                  {f.label}
-                  {f.required && <span className="text-destructive ml-1">*</span>}
-                </Label>
+                {f.type === "number" ? (
+                  <NumberField
+                    id={`wiz-field-${f.name}`}
+                    className="space-y-1.5"
+                    label={f.label}
+                    required={f.required}
+                    value={fieldValues[f.name] ?? ""}
+                    onChange={v => setFieldValues(prev => ({ ...prev, [f.name]: v }))}
+                    range={appNumberRange(f, capabilities.ranges)}
+                    placeholder={f.placeholder}
+                  />
+                ) : (
+                  <Label htmlFor={`wiz-field-${f.name}`}>
+                    {f.label}
+                    {f.required && <span className="text-destructive ml-1">*</span>}
+                  </Label>
+                )}
 
                 {f.type === "select" && (
                   <NamedListSelect
@@ -491,10 +507,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   />
                 )}
 
-                {(f.type === "text" || f.type === "number") && (
+                {f.type === "text" && (
                   <Input
                     id={`wiz-field-${f.name}`}
-                    inputMode={f.type === "number" ? "numeric" : undefined}
                     value={fieldValues[f.name] ?? ""}
                     onChange={e => setFieldValues(prev => ({ ...prev, [f.name]: e.target.value }))}
                     placeholder={f.placeholder}

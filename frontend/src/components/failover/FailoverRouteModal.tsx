@@ -200,8 +200,8 @@ export function FailoverRouteModal({
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {numberField(`${prefix}-check-port`, tc("port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
-        {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), features.check_timeout)}
+        {numberField(`${prefix}-check-port`, tc("port"), check.port, (port) => updateCheck(kind, index, { port }), capabilities.ranges.check_port)}
+        {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), capabilities.ranges.check_timeout)}
       </div>
 
       <div className="space-y-2">
@@ -282,7 +282,7 @@ export function FailoverRouteModal({
 
   const renderGatewayFields = (kind: Kind, index: number, prefix: string, row: GatewayRow) => (
     <div className="grid grid-cols-2 gap-3 items-end">
-      {numberField(`${prefix}-metric`, t("modal.metric"), row.metric, (metric) => updateRow(kind, index, { metric }), features.metric)}
+      {numberField(`${prefix}-metric`, t("modal.metric"), row.metric, (metric) => updateRow(kind, index, { metric }), capabilities.ranges.metric)}
       <div className="flex items-center space-x-2 pb-1">
         <Checkbox
           id={`${prefix}-onlink`}

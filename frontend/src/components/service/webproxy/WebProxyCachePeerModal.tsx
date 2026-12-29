@@ -19,7 +19,6 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import type { CachePeer, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   cachePeerDraft,
   cachePeerFromDraft,
   cachePeerProblem,
@@ -65,7 +64,7 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
   };
 
   const handleSubmit = async () => {
-    const problem = cachePeerProblem(draft, existingNames, isEdit);
+    const problem = cachePeerProblem(draft, caps.ranges, existingNames, isEdit);
     if (problem) {
       setError(
         problem.key === "range"
@@ -131,7 +130,7 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
             <NumberField
               id="cp-http"
               label={t("content.httpPort")}
-              range={WEBPROXY_RANGES.cachePeerHttpPort}
+              range={caps.ranges.cache_peer_http_port}
               value={draft.httpPort}
               onChange={(httpPort) => update({ httpPort })}
               mono
@@ -139,7 +138,7 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
             <NumberField
               id="cp-icp"
               label={t("content.icpPort")}
-              range={WEBPROXY_RANGES.cachePeerIcpPort}
+              range={caps.ranges.cache_peer_icp_port}
               value={draft.icpPort}
               onChange={(icpPort) => update({ icpPort })}
               mono

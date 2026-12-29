@@ -164,7 +164,7 @@ export function SNMPv3TrapTargetModal({
               id="v3trap-port"
               className="space-y-1.5"
               label={tc("port")}
-              range={v3.port_range}
+              range={capabilities.ranges.v3_trap_port}
               placeholder={tc("defaultPlaceholder", { value: v3.default_trap_port })}
               value={draft.port}
               onChange={(port) => update({ port })}

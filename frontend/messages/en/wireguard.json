@@ -41,12 +41,10 @@
     "mtuBelowIpv6Min": "MTU must be at least {min} while IPv6 link-local addressing is on",
     "mtuIpv6Address": "IPv6 addressing (an IPv6 address, SLAAC or EUI-64) needs an MTU of at least {min}",
     "fwmarkRange": "Firewall mark must be a number from {min} to {max}",
-    "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}, or {keyword}",
     "maxDnsRetryRange": "DNS retries must be a number from {min} to {max}",
     "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
     "mirrorSelf": "Interface {name} cannot mirror its own traffic",
     "arpCacheTimeoutRange": "ARP cache timeout must be a number from {min} to {max}",
-    "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}, or {keyword}",
     "baseReachableTimeRange": "Base reachable time must be a number from {min} to {max}",
     "dadTransmitsRange": "DAD transmits must be a number from {min} to {max}",
     "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no interface bits",
@@ -70,6 +68,7 @@
     "endpointAddressInvalid": "Peer {name}: endpoint address {value} is not an IPv4, IPv6 or IPv6 link-local address",
     "endpointAddressAndHostName": "Peer {name}: set an endpoint address or a host name, not both",
     "endpointIncomplete": "Peer {name}: an endpoint needs both a host and a port",
+    "importValueMissing": "{key} has no value",
     "lastPeer": "{name} needs at least one peer on this device. Delete the interface instead.",
     "endpointRequired": "Public endpoint is required",
     "serverPortRequired": "Server port is required",
@@ -242,7 +241,7 @@
       "unknownIgnored": "{keys} will be ignored"
     },
     "fields": {
-      "unknownFields": "Unknown interface fields"
+      "unknownEntries": "Unknown entries"
     },
     "importFailed": "Import failed",
     "fileReadFailed": "Could not read the file",

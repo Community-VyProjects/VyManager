@@ -4,7 +4,6 @@ import {
   configSyncDeleteOps,
   configSyncOps,
   configSyncProblem,
-  configSyncRanges,
   draftFromConfig,
   normalizeDraft,
   withSectionChild,
@@ -47,25 +46,6 @@ function sections(patch: Record<string, string[] | undefined>): Record<string, s
   }
   return result;
 }
-
-describe("ranges", () => {
-  it("reads the port and timeout bounds from capabilities", () => {
-    const caps = {
-      features: {
-        secondary: {
-          port: { range: { min: 1, max: 65535 }, default: 443 },
-          timeout: { range: { min: 1, max: 3600 }, default: 60 },
-        },
-      },
-    } as unknown as Parameters<typeof configSyncRanges>[0];
-    assert.deepEqual(configSyncRanges(caps), RANGES);
-    assert.equal(configSyncRanges(null), null);
-    assert.equal(
-      configSyncRanges({ features: { secondary: {} } } as unknown as Parameters<typeof configSyncRanges>[0]),
-      null,
-    );
-  });
-});
 
 describe("draft", () => {
   it("loads the stored key as blank and copies the section lists", () => {

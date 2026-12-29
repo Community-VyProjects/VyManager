@@ -56,8 +56,10 @@ class TunnelInterfaceBuilderMixin(BatchBuilder):
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
                 "erspan_direction": mapper.erspan_direction_values(),
                 "erspan_version": mapper.erspan_version_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
             "defaults": mapper.default_values(),
+            "ranges": mapper.ranges(),
         }
 
     # =========================================================================

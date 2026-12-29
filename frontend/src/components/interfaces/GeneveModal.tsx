@@ -21,17 +21,12 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { Layers, Loader2 } from "lucide-react";
 import { geneveService, type GeneveInterface, type GeneveCapabilities } from "@/lib/api/geneve";
 import {
-  ARP_CACHE_TIMEOUT_RANGE,
-  BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  MTU_RANGE,
   NO_DRAFTS,
-  TOS_RANGE,
-  TTL_RANGE,
-  VNI_RANGE,
   geneveForm,
   geneveProblem,
   geneveSupports,
@@ -43,9 +38,7 @@ import {
   type GeneveProblem,
   type GeneveProblemKey,
 } from "@/lib/api/geneve-save-ops";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
@@ -53,6 +46,7 @@ type GeneveTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
 /** The tab holding the field a save problem names. */
 const PROBLEM_TAB: Record<GeneveProblemKey, GeneveTab> = {
+  capabilitiesMissing: "general",
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",
@@ -70,9 +64,9 @@ const PROBLEM_TAB: Record<GeneveProblemKey, GeneveTab> = {
   eui64Invalid: "addresses",
   interfaceIdentifierInvalid: "addresses",
   mtuNeedsIpv6Off: "general",
-  ipAdjustMssRange: "ip",
+  ipAdjustMssInvalid: "ip",
   arpCacheTimeoutRange: "ip",
-  ipv6AdjustMssRange: "ipv6",
+  ipv6AdjustMssInvalid: "ipv6",
   baseReachableTimeRange: "ipv6",
   dadTransmitsRange: "ipv6",
   tosRange: "advanced",
@@ -108,6 +102,8 @@ export function GeneveModal({
 }: GeneveModalProps) {
   const t = useTranslations("geneve");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
+  const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -130,8 +126,14 @@ export function GeneveModal({
   };
 
   // An empty name reuses the shared common message.
-  const problemText = (p: GeneveProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
+  const problemText = (p: GeneveProblem) => {
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    }
+    return t(`modal.errors.${p.key}`, p.values);
+  };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -162,7 +164,9 @@ export function GeneveModal({
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const dfLabels = { set: t("advanced.dfSet"), unset: t("advanced.dfUnset"), inherit: t("advanced.dfInherit") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
-  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const ranges = capabilities?.ranges;
+  /** The served bounds; nothing until capabilities load. */
+  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
   const defaultPort = geneveDefault(capabilities, "port");
 
   const numberField = (
@@ -170,7 +174,7 @@ export function GeneveModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumberRange,
+    range: NumberRange | undefined,
     opts: { required?: boolean; placeholder?: string } = {},
   ) => (
     <div className="space-y-2">
@@ -262,14 +266,14 @@ export function GeneveModal({
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("geneve-vni", "VNI", form.vni, (vni) => update({ vni }), VNI_RANGE, { required: true })}
-                {numberField("geneve-port", tc("port"), form.port, (port) => update({ port }), PORT_RANGE, {
-                  placeholder: defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : rangeText(PORT_RANGE),
+                {numberField("geneve-vni", "VNI", form.vni, (vni) => update({ vni }), ranges?.vni, { required: true })}
+                {numberField("geneve-port", tc("port"), form.port, (port) => update({ port }), ranges?.port, {
+                  placeholder: defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : rangeText(ranges?.port),
                 })}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("geneve-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), MTU_RANGE)}
+                {numberField("geneve-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), ranges?.mtu)}
                 <div className="space-y-2">
                   <Label htmlFor="geneve-vrf">VRF</Label>
                   <VrfSelect id="geneve-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} />
@@ -348,6 +352,8 @@ export function GeneveModal({
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="geneve-ipAdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ip_adjust_mss}
                   onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
                 />
@@ -356,7 +362,7 @@ export function GeneveModal({
                   t("ip.arpCacheTimeout"),
                   form.ip_arp_cache_timeout,
                   (ip_arp_cache_timeout) => update({ ip_arp_cache_timeout }),
-                  ARP_CACHE_TIMEOUT_RANGE,
+                  ranges?.arp_cache_timeout,
                 )}
               </div>
 
@@ -409,6 +415,8 @@ export function GeneveModal({
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="geneve-ipv6AdjustMss"
+                  range={ranges?.adjust_mss}
+                  keywords={capabilities?.values.adjust_mss_keywords}
                   value={form.ipv6_adjust_mss}
                   onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
                 />
@@ -417,7 +425,7 @@ export function GeneveModal({
                   t("ipv6.baseReachableTime"),
                   form.ipv6_base_reachable_time,
                   (ipv6_base_reachable_time) => update({ ipv6_base_reachable_time }),
-                  BASE_REACHABLE_TIME_RANGE,
+                  ranges?.base_reachable_time,
                 )}
               </div>
 
@@ -426,7 +434,7 @@ export function GeneveModal({
                 t("ipv6.dadTransmitCount"),
                 form.ipv6_dup_addr_detect_transmits,
                 (ipv6_dup_addr_detect_transmits) => update({ ipv6_dup_addr_detect_transmits }),
-                DAD_TRANSMITS_RANGE,
+                ranges?.dup_addr_detect_transmits,
               )}
 
               <div className="space-y-2">
@@ -462,11 +470,11 @@ export function GeneveModal({
                     />
                   </div>
                   {numberField("geneve-parametersTos", "TOS", form.parameters_ip_tos,
-                    (parameters_ip_tos) => update({ parameters_ip_tos }), TOS_RANGE)}
+                    (parameters_ip_tos) => update({ parameters_ip_tos }), ranges?.parameters_ip_tos)}
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   {numberField("geneve-parametersTtl", "TTL", form.parameters_ip_ttl,
-                    (parameters_ip_ttl) => update({ parameters_ip_ttl }), TTL_RANGE)}
+                    (parameters_ip_ttl) => update({ parameters_ip_ttl }), ranges?.parameters_ip_ttl)}
                   <div className="space-y-2">
                     <Label htmlFor="geneve-parametersFlowlabel">{t("advanced.flowLabel")}</Label>
                     <Input

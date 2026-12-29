@@ -14,15 +14,7 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number, prefix, prefix_list_name
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.prefix_list.prefix_list import PrefixListMapper
-
-# Lab syntax bounds (the same on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    "rule": {"min": 1, "max": 65535},
-    # ge / le of a prefix-list (ipv4) and a prefix-list6 (ipv6) rule.
-    "prefix_length_ipv4": {"min": 0, "max": 32},
-    "prefix_length_ipv6": {"min": 0, "max": 128},
-}
+from vyos_mappers.prefix_list.prefix_list import RANGES, PrefixListMapper
 
 
 def _ranged_number(key: str, label: str, value: str) -> str:
@@ -136,6 +128,6 @@ class PrefixListBatchBuilder(BatchBuilder):
                 "ipv6_prefix_lists": {"supported": True},
             },
             "values": {"rule_actions": list(self._mapper().rule_action_values())},
-            "ranges": RANGES,
+            "ranges": self._mapper().ranges(),
             "description_max_length": DESCRIPTION_MAX_LENGTH,
         }

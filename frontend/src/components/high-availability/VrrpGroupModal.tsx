@@ -32,7 +32,6 @@ import { cn } from "@/lib/utils";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
-  HA_RANGES,
   vrrpGroupDraft,
   vrrpGroupProblem,
   type HAAddressDraft,
@@ -50,7 +49,7 @@ interface VrrpGroupModalProps {
   existingGroup?: VrrpGroup | null;
   existingNames: string[];
   syncGroups: VrrpSyncGroup[];
-  capabilities?: HACapabilities | null;
+  capabilities: HACapabilities;
   onSubmit: (draft: VrrpGroupDraft) => Promise<void>;
 }
 
@@ -66,8 +65,8 @@ export function VrrpGroupModal({
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const isEdit = !!existingGroup;
-  const timeoutSupported = capabilities?.features.health_check_timeout?.supported ?? false;
-  const authTypes = capabilities?.auth_types || [];
+  const timeoutSupported = capabilities.features.health_check_timeout.supported;
+  const authTypes = capabilities.auth_types;
   const [draft, setDraft] = useState<VrrpGroupDraft>(() => {
     const loaded = vrrpGroupDraft(existingGroup);
     // A new group starts with one empty virtual address row (the lab requires one).
@@ -128,7 +127,7 @@ export function VrrpGroupModal({
     setError(null);
     // A peer address typed but not added with + is saved too, not dropped.
     const saved = { ...draft, peer_addresses: withPendingValue(draft.peer_addresses, pendingPeer) };
-    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups);
+    const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups, capabilities.ranges);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -218,7 +217,7 @@ export function VrrpGroupModal({
                 required
                 value={draft.vrid}
                 onChange={set("vrid")}
-                range={HA_RANGES.vrid}
+                range={capabilities.ranges.vrid}
               />
             </div>
 
@@ -240,7 +239,7 @@ export function VrrpGroupModal({
                 label={t("priority")}
                 value={draft.priority}
                 onChange={set("priority")}
-                range={HA_RANGES.priority}
+                range={capabilities.ranges.priority}
                 placeholder={tc("defaultPlaceholder", { value: "100" })}
               />
             </div>
@@ -253,7 +252,7 @@ export function VrrpGroupModal({
                 label={t("vrrpModal.advertiseInterval")}
                 value={draft.advertise_interval}
                 onChange={set("advertise_interval")}
-                range={HA_RANGES.advertise_interval}
+                range={capabilities.ranges.advertise_interval}
                 placeholder={tc("defaultPlaceholder", { value: "1" })}
               />
               <div className="space-y-1.5">
@@ -348,7 +347,7 @@ export function VrrpGroupModal({
                       label={t("vrrpModal.preemptDelay")}
                       value={draft.preempt_delay}
                       onChange={set("preempt_delay")}
-                      range={HA_RANGES.preempt_delay}
+                      range={capabilities.ranges.preempt_delay}
                     />
                   </div>
                 </div>
@@ -392,13 +391,14 @@ export function VrrpGroupModal({
                     value={draft.health_check}
                     onChange={set("health_check")}
                     timeoutSupported={timeoutSupported}
+                    ranges={capabilities.ranges}
                     disabled={loading}
                   />
                 </div>
 
                 <div className="space-y-3" role="group" aria-labelledby="vrrp-garp">
                   <p id="vrrp-garp" className="text-sm font-medium leading-none">{t("garp")}</p>
-                  <GarpFields value={draft.garp} onChange={set("garp")} disabled={loading} />
+                  <GarpFields value={draft.garp} onChange={set("garp")} ranges={capabilities.ranges} disabled={loading} />
                 </div>
 
                 <div className="space-y-3" role="group" aria-labelledby="vrrp-transition-scripts">

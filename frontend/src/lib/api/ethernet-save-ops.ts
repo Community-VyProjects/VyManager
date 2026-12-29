@@ -22,6 +22,7 @@ import type {
   DHCPv6OptionsConfig,
   EAPoLConfig,
   EthernetCapabilities,
+  EthernetV15RangeKey,
   EthernetFeature,
   EthernetInterface,
   EthernetOp,
@@ -39,7 +40,7 @@ import type {
   VlanParent,
   WireBatchOperation,
 } from "./types/ethernet";
-import { servedAdjustMssProblem } from "../validators/adjust-mss";
+import { adjustMssProblem } from "../validators/adjust-mss";
 import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -130,7 +131,7 @@ type CoalesceFlag = (typeof COALESCE_FLAGS)[number];
 type CoalesceValue = (typeof COALESCE_VALUES)[number];
 
 /** The served range a coalescing value is checked against: `*-usecs` timers, else counts. */
-export function coalesceRangeKey(field: CoalesceValue): "coalesce_usecs" | "coalesce_count" {
+export function coalesceRangeKey(field: CoalesceValue): EthernetV15RangeKey {
   return /^(rx|tx)_usecs/.test(field) || field === "tx_aggr_time_usecs" ? "coalesce_usecs" : "coalesce_count";
 }
 
@@ -1024,12 +1025,12 @@ export function subProblem(
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
-  const ipMss = servedAdjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  const ipMss = adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipMss) return { ...ipMss, area: "ip" };
   if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
     return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
   }
-  const ipv6Mss = servedAdjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
+  const ipv6Mss = adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipv6Mss) return { ...ipv6Mss, area: "ip" };
   if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
     return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);
@@ -1166,7 +1167,7 @@ export function ethernetProblem(
   if (!inRange(n.ring_buffer.tx, rb)) return rangeProblem("ringBufferTx", "advanced", rb);
   for (const k of COALESCE_VALUES) {
     const range = caps.ranges[coalesceRangeKey(k)];
-    if (!inRange(n.interrupt_coalescing[k], range)) return rangeProblem(k, "advanced", range);
+    if (range && !inRange(n.interrupt_coalescing[k], range)) return rangeProblem(k, "advanced", range);
   }
   return eapolProblem(stored?.eapol ?? null, n.eapol);
 }

@@ -18,17 +18,13 @@ import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -272,6 +268,7 @@ export function vtiDeleteOps(): VtiBatchOperation[] {
 // ============================================================================
 
 export type VtiProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -280,9 +277,9 @@ export type VtiProblemKey =
   | "addressInvalid"
   | "eui64Invalid"
   | "mtuNeedsIpv6Off"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "mirrorSelf"
@@ -291,6 +288,8 @@ export type VtiProblemKey =
 export interface VtiProblem {
   key: VtiProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: VtiProblemKey, values?: Record<string, string | number>): VtiProblem {
@@ -334,6 +333,9 @@ export function vtiProblem(
   caps: Caps,
   ctx: VtiSaveContext = {},
 ): VtiProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form);
   const stored = original ? normalize(vtiForm(original)) : null;
   const touched = (...fields: (keyof VtiForm)[]) => !stored || fields.some((f) => !same(stored[f], n[f]));
@@ -351,7 +353,7 @@ export function vtiProblem(
     return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   }
   if (touched("mtu")) {
-    const mtu = rangeProblem(n.mtu, MTU_RANGE, "mtuRange");
+    const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
     if (mtu) return mtu;
   }
 
@@ -381,16 +383,16 @@ export function vtiProblem(
 
   // IP / IPv6
   const ip = first(
-    touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange") : null,
+    touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ip_arp_cache_timeout")
-      ? rangeProblem(n.ip_arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange")
+      ? rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange")
       : null,
-    touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange") : null,
+    touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ipv6_base_reachable_time")
-      ? rangeProblem(n.ipv6_base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange")
+      ? rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange")
       : null,
     touched("ipv6_dup_addr_detect_transmits")
-      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange")
+      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange")
       : null,
   );
   if (ip) return ip;

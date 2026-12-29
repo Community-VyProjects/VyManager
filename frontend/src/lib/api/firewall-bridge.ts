@@ -5,6 +5,7 @@
 
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildChainCreateOps,
   buildChainDeleteOps,
@@ -149,6 +150,49 @@ export interface BridgeFeatureFlag {
   description: string;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type BridgeRangeKey =
+  | "rule_number"
+  | "vlan_id"
+  | "vlan_priority"
+  | "queue"
+  | "log_options_group"
+  | "log_options_queue_threshold"
+  | "log_options_snapshot_length";
+
+/**
+ * The ones of leaves 1.4 lacks; a device without the leaf serves no bounds for it.
+ * `limit_rate_count` is the `<n>` of `limit rate <n>/<unit>`.
+ */
+export type BridgeV15RangeKey =
+  | "mark"
+  | "connection_mark"
+  | "dscp"
+  | "dscp_exclude"
+  | "packet_length"
+  | "packet_length_exclude"
+  | "icmp_type"
+  | "icmp_code"
+  | "icmpv6_type"
+  | "icmpv6_code"
+  | "tcp_mss"
+  | "limit_burst"
+  | "ttl_eq"
+  | "ttl_gt"
+  | "ttl_lt"
+  | "hop_limit_eq"
+  | "hop_limit_gt"
+  | "hop_limit_lt"
+  | "set_dscp"
+  | "set_mark"
+  | "set_connection_mark"
+  | "set_ttl"
+  | "set_hop_limit"
+  | "set_tcp_mss"
+  | "limit_rate_count";
+
+export type BridgeRanges = Record<BridgeRangeKey, NumberRange> & Partial<Record<BridgeV15RangeKey, NumberRange>>;
+
 export interface BridgeCapabilities {
   version: string;
   /** Rule nodes one lab version lacks; a control whose flag is false is hidden. */
@@ -181,6 +225,7 @@ export interface BridgeCapabilities {
   supported_chains: string[];
   supported_actions: string[];
   chain_actions: Record<string, string[]>;
+  ranges: BridgeRanges;
   /** Rule paths (`set connection-mark`) each base chain lacks; key `name` is every named chain. */
   chain_excluded_rule_nodes: Record<string, string[]>;
   base_default_actions: string[];

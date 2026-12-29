@@ -15,14 +15,22 @@ SERVING = {
     "interface_bonding",
     "interface_bridge",
     "interface_ethernet",
+    "interface_geneve",
+    "interface_l2tpv3",
+    "interface_macsec",
     "interface_openvpn",
+    "interface_pppoe",
     "interface_pseudo_ethernet",
+    "interface_tunnel",
     "interface_virtual_ethernet",
+    "interface_vti",
+    "interface_vxlan",
     "interface_wireless",
     "interface_wwan",
     "wireguard",
 }
-DAD_KEYS = ("dup_addr_detect_transmits", "dad_transmits")
+# `interfaces pppoe` has no dup-addr-detect-transmits leaf.
+NO_DAD = {"interface_pppoe"}
 
 
 def _served(version):
@@ -42,5 +50,5 @@ def test_served_bounds_are_the_ones_a_commit_reaches(version):
     assert set(served) == SERVING
     for key, ranges in served.items():
         assert ranges["adjust_mss"] == {"min": 536, "max": 65534}, key
-        dad = [ranges[name] for name in DAD_KEYS if name in ranges]
-        assert dad == [{"min": 0, "max": 2147483647}], key
+        dad = ranges.get("dup_addr_detect_transmits")
+        assert dad == (None if key in NO_DAD else {"min": 0, "max": 2147483647}), key

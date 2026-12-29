@@ -23,6 +23,8 @@ const TAKES_FAILURE = new Set([
   "saveRefusalKey", "conflictPayload", "applyConflict",
   // session-store.ts: answeredMessage with the key to show instead; the status.
   "sessionError", "apiStatus",
+  // router-reads.ts: the read was not sent, the session is on another router.
+  "routerLeft",
 ]);
 
 /** Files that use a caught failure in another way: how many places, and why. */

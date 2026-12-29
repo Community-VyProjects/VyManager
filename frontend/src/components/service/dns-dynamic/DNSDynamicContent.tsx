@@ -298,7 +298,7 @@ export function DNSDynamicContent() {
                     <span className="font-mono">
                       {config.interval !== null
                         ? `${config.interval}s`
-                        : tc("defaultPlaceholder", { value: `${capabilities.ranges.interval.default}s` })}
+                        : tc("defaultPlaceholder", { value: `${capabilities.defaults.interval}s` })}
                     </span>
                   </div>
                   {config.vrf && (

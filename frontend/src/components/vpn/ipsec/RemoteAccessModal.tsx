@@ -24,7 +24,6 @@ import { Loader2, Plus, Trash2, Wifi } from "lucide-react";
 import { ipsecService, RAConnection, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
   IPSEC_PSK,
-  IPSEC_RANGES,
   IPSEC_X509,
   raConnectionDraft,
   raConnectionProblem,
@@ -46,7 +45,7 @@ interface RemoteAccessModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   ikeGroups: string[];
   espGroups: string[];
   /** Configured remote-access pool names. */
@@ -77,7 +76,7 @@ export function RemoteAccessModal({
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingConnection;
-  const ra = capabilities?.features.remote_access;
+  const ra = capabilities.features.remote_access;
   // The required PSK and user passwords load blank (blank keeps); the optional passphrase loads as the mask.
   const [draft, setDraft] = useState<RAConnectionDraft>(() => raConnectionDraft(existingConnection));
   const [pendingPrefix, setPendingPrefix] = useState("");
@@ -95,7 +94,7 @@ export function RemoteAccessModal({
   // The served keywords (dhcp, radius), then every configured pool, then any stored name neither lists.
   const poolChoices = draft.pools.reduce(
     (names, name) => listedNames(names, name),
-    [...(ra?.pool_values || []), ...poolNames.filter((name) => !(ra?.pool_values || []).includes(name))],
+    [...ra.pool_values, ...poolNames.filter((name) => !ra.pool_values.includes(name))],
   );
   const togglePool = (name: string, checked: boolean) =>
     update({ pools: checked ? [...draft.pools, name] : draft.pools.filter((item) => item !== name) });
@@ -106,7 +105,7 @@ export function RemoteAccessModal({
 
   const handleSubmit = async () => {
     const saved: RAConnectionDraft = { ...draft, local_prefixes: withPendingValue(draft.local_prefixes, pendingPrefix) };
-    const issue = raConnectionProblem(existingConnection, saved, context);
+    const issue = raConnectionProblem(existingConnection, saved, capabilities.ranges, context);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -255,7 +254,7 @@ export function RemoteAccessModal({
                 <NamedListSelect
                   id="ra-unique"
                   value={draft.unique}
-                  names={ra?.unique_values || []}
+                  names={ra.unique_values}
                   onValueChange={(unique) => update({ unique })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -266,23 +265,23 @@ export function RemoteAccessModal({
                 label={t("modal.replayWindow")}
                 value={draft.replay_window}
                 onChange={(replay_window) => update({ replay_window })}
-                range={IPSEC_RANGES.replayWindow}
+                range={capabilities.ranges.replay_window}
               />
               <NumberField
                 id="ra-timeout"
                 label={t("page.settings.timeout")}
                 value={draft.timeout}
                 onChange={(timeout) => update({ timeout })}
-                range={IPSEC_RANGES.raTimeout}
+                range={capabilities.ranges.ra_timeout}
               />
               <NumberField
                 id="ra-local-port"
                 label={t("modal.localPort")}
                 value={draft.local_port}
                 onChange={(local_port) => update({ local_port })}
-                range={IPSEC_RANGES.port}
+                range={capabilities.ranges.port}
               />
-              {ra?.bind && (
+              {ra.bind && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-bind">{t("modal.boundInterface")}</Label>
                   <InterfaceSelect
@@ -295,13 +294,13 @@ export function RemoteAccessModal({
                   />
                 </div>
               )}
-              {ra?.childless && (
+              {ra.childless && (
                 <div className="space-y-2">
                   <Label htmlFor="ra-childless">{t("modal.childless")}</Label>
                   <NamedListSelect
                     id="ra-childless"
                     value={draft.childless}
-                    names={ra.childless_values || []}
+                    names={ra.childless_values}
                     onValueChange={(childless) => update({ childless })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -328,7 +327,7 @@ export function RemoteAccessModal({
                   <NamedListSelect
                     id="ra-server-mode"
                     value={draft.server_mode}
-                    names={ra?.server_modes || []}
+                    names={ra.server_modes}
                     onValueChange={(server_mode) => update({ server_mode })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -339,7 +338,7 @@ export function RemoteAccessModal({
                   <NamedListSelect
                     id="ra-client-mode"
                     value={draft.client_mode}
-                    names={ra?.client_modes || []}
+                    names={ra.client_modes}
                     onValueChange={(client_mode) => update({ client_mode })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -366,7 +365,7 @@ export function RemoteAccessModal({
                   />
                 </div>
               </div>
-              {ra?.ppk && (
+              {ra.ppk && (
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label htmlFor="ra-ppk-id">{t("modal.ppk")}</Label>
@@ -428,7 +427,7 @@ export function RemoteAccessModal({
                       onChange={(e) => update({ x509_passphrase: e.target.value })}
                     />
                   </div>
-                  {mode === IPSEC_X509 && capabilities?.features.always_send_cert.supported && (
+                  {mode === IPSEC_X509 && capabilities.features.always_send_cert.supported && (
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="ra-always-send-cert"

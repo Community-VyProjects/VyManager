@@ -4,6 +4,7 @@
   "actions": "Actions",
   "add": "Add",
   "cancel": "Cancel",
+  "capabilitiesMissing": "The device capabilities could not be loaded; reload the page before saving.",
   "close": "Close",
   "columnToggle": {
     "columns": "Columns",

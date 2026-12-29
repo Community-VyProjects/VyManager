@@ -79,8 +79,7 @@ function caps(v15: boolean): EthernetCapabilities {
       pd_length: r(32, 64),
       pd_interface_address: r(0, 4294967295),
       pd_sla_id: r(0, 65535),
-      coalesce_usecs: r(0, 16384),
-      coalesce_count: r(0, 4294967295),
+      ...(v15 && { coalesce_usecs: r(0, 16384), coalesce_count: r(0, 4294967295) }),
     },
   };
 }

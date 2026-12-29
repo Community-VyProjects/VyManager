@@ -24,6 +24,7 @@ import {
   type CGNATConfig,
   type CGNATExternalPool,
   type CGNATInternalPool,
+  type CGNATRanges,
   type CGNATRule,
 } from "@/lib/api/nat";
 import {
@@ -41,6 +42,8 @@ import { CGNATRuleDialog } from "./CGNATRuleDialog";
 interface CGNATViewProps {
   /** Parsed `nat cgnat`: null when the node is absent, undefined before the config loaded. */
   config: CGNATConfig | null | undefined;
+  /** Numeric bounds, from capabilities. */
+  ranges: CGNATRanges;
   onRefresh: () => void;
   canWrite: boolean;
   loading: boolean;
@@ -58,7 +61,7 @@ const NO_CGNAT: CGNATConfig = { log_allocation: false, external_pools: [], inter
 
 // ==================== Component ====================
 
-export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewProps) {
+export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNATViewProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const [activeTab, setActiveTab] = useState<TabValue>("pools");
@@ -434,6 +437,7 @@ export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewPro
           onOpenChange={setDialogOpen}
           pool={dialog.pool}
           existingNames={externalPools.map((pool) => pool.name)}
+          ranges={ranges}
           onSuccess={onRefresh}
         />
       )}
@@ -454,6 +458,7 @@ export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewPro
           onOpenChange={setDialogOpen}
           rule={dialog.rule}
           config={current}
+          ranges={ranges}
           onSuccess={onRefresh}
         />
       )}

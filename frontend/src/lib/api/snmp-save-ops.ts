@@ -563,7 +563,7 @@ export function snmpGeneralProblem(
   if (updated.engineid === null && original.v3.engineid !== null && original.v3.users.length > 0) {
     return { key: "engineIdInUse", values: {} };
   }
-  const range = capabilities.features.mib.interface_max_range;
+  const range = capabilities.ranges.mib_interface_max;
   if (!inRange(updated.mib_interface_max ?? "", range)) {
     return { key: "mibInterfaceMaxRange", values: { min: range.min, max: range.max } };
   }
@@ -605,7 +605,7 @@ export function snmpListenAddressProblem(
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
-  const range = capabilities.features.listen_address.port_range;
+  const range = capabilities.ranges.listen_port;
   if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
@@ -712,7 +712,7 @@ export function snmpTrapTargetProblem(
   if (updated.community === null && !original?.community) return { key: "communityRequired", values: {} };
   const mask = maskIssue("content.community", updated.community);
   if (mask) return mask;
-  const range = capabilities.features.trap_target.port_range;
+  const range = capabilities.ranges.trap_port;
   if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
@@ -887,9 +887,8 @@ export function snmpV3TrapTargetProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
-  if (!inRange(updated.port ?? "", v3.port_range)) {
-    return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
-  }
+  const range = capabilities.ranges.v3_trap_port;
+  if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   const min = v3.password_min_length;
   // A changed auth type invalidates a stored encrypted key: it must be typed again.
   const rekeys = snmpV3TrapTargetRekeys(original, updated.auth.type, capabilities);

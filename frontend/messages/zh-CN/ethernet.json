@@ -137,7 +137,6 @@
     "redirect": "重定向到"
   },
   "errors": {
-    "capabilitiesMissing": "无法加载接口设置，请重新加载页面。",
     "descriptionTooLong": "描述最多 {max} 个字节。",
     "addressInvalid": "{value} 不是有效的接口地址。",
     "macInvalid": "MAC 地址格式应类似 00:11:22:33:44:55。",

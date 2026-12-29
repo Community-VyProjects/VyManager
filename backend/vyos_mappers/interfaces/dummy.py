@@ -12,6 +12,11 @@ from ..base import BaseFeatureMapper
 # The lab tag regex for `interfaces dummy <name>` (same on 1.4 and 1.5).
 DUMMY_NAME_PATTERN = r"dum[0-9]+"
 
+# Numeric bounds from the lab validators (same on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+}
+
 
 class DummyInterfaceMapper(BaseFeatureMapper):
     """Dummy interface mapper with all dummy interface operations."""
@@ -52,6 +57,9 @@ class DummyInterfaceMapper(BaseFeatureMapper):
     def source_validation_values(self) -> List[str]:
         """Lab ``allowed:`` values of ``ip source-validation`` (same on 1.4 and 1.5)."""
         return ["strict", "loose", "disable"]
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host

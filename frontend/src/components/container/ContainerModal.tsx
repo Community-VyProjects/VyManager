@@ -43,15 +43,8 @@ import {
   containerWithDrafts,
   emptyContainer,
   DESCRIPTION_MAX,
-  HEALTH_INTERVAL_RANGE,
-  HEALTH_RETRY_RANGE,
-  HEALTH_TIMEOUT_RANGE,
-  ID_RANGE,
-  MEMORY_RANGE,
   NO_CONTAINER_DRAFTS,
   removableVolumeDirs,
-  SHARED_MEMORY_RANGE,
-  STOP_TIMEOUT_RANGE,
   VOLUME_BASE,
   type ContainerDrafts,
   type ContainerForm,
@@ -115,7 +108,7 @@ export function ContainerModal({
   const tr = useTranslations("containerResources");
   const tc = useTranslations("common");
   const isEditMode = !!container;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
   const [draft, setDraft] = useState<ContainerForm>(() => seed(container));
   const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
@@ -163,6 +156,7 @@ export function ContainerModal({
     const saved = containerWithDrafts(draft, drafts);
     const issue = containerProblem(container, saved, {
       features,
+      ranges,
       existingNames: containers.map((c) => c.name),
       networks: availableNetworks,
       values,
@@ -442,7 +436,7 @@ export function ContainerModal({
                     label={t("modal.memory")}
                     value={draft.memory ?? ""}
                     onChange={(value) => set({ memory: value })}
-                    range={MEMORY_RANGE}
+                    range={ranges.memory}
                     placeholder={t("modal.memoryPlaceholder")}
                     mono
                   />
@@ -451,7 +445,7 @@ export function ContainerModal({
                     label={t("modal.sharedMemory")}
                     value={draft.shared_memory ?? ""}
                     onChange={(value) => set({ shared_memory: value })}
-                    range={SHARED_MEMORY_RANGE}
+                    range={ranges.shared_memory}
                     placeholder={t("modal.sharedMemoryPlaceholder")}
                     mono
                   />
@@ -462,7 +456,7 @@ export function ContainerModal({
                     label={t("modal.uid")}
                     value={draft.uid ?? ""}
                     onChange={(value) => set({ uid: value })}
-                    range={ID_RANGE}
+                    range={ranges.uid}
                     placeholder={t("modal.idPlaceholder")}
                     mono
                   />
@@ -471,7 +465,7 @@ export function ContainerModal({
                     label={t("modal.gid")}
                     value={draft.gid ?? ""}
                     onChange={(value) => set({ gid: value })}
-                    range={ID_RANGE}
+                    range={ranges.gid}
                     placeholder={t("modal.idPlaceholder")}
                     mono
                   />
@@ -486,7 +480,7 @@ export function ContainerModal({
                     label={t("modal.stopTimeout")}
                     value={draft.stop_timeout ?? ""}
                     onChange={(value) => set({ stop_timeout: value })}
-                    range={STOP_TIMEOUT_RANGE}
+                    range={ranges.stop_timeout}
                     mono
                   />
                 )}
@@ -525,7 +519,7 @@ export function ContainerModal({
                           label={t("modal.healthIntervalSeconds")}
                           value={health.interval ?? ""}
                           onChange={(value) => setHealth({ interval: value })}
-                          range={HEALTH_INTERVAL_RANGE}
+                          range={ranges.health_check_interval}
                           mono
                         />
                       )}
@@ -536,7 +530,7 @@ export function ContainerModal({
                         label={t("modal.healthRetry")}
                         value={health.retry ?? ""}
                         onChange={(value) => setHealth({ retry: value })}
-                        range={HEALTH_RETRY_RANGE}
+                        range={ranges.health_check_retry}
                         mono
                       />
                       <NumberField
@@ -544,7 +538,7 @@ export function ContainerModal({
                         label={t("modal.healthTimeout")}
                         value={health.timeout ?? ""}
                         onChange={(value) => setHealth({ timeout: value })}
-                        range={HEALTH_TIMEOUT_RANGE}
+                        range={ranges.health_check_timeout}
                         mono
                       />
                     </div>

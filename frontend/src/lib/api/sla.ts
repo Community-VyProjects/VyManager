@@ -18,16 +18,20 @@ export interface SLAConfig {
 /** The two servers the settings modal edits. */
 export type SLAServers = Pick<SLAConfig, "owamp_server" | "twamp_server">;
 
-/** A measurement server: the lab val_help port range and the default port the lab uses when unset. */
+/** A measurement server and the default port the lab uses when unset. */
 export interface SLAServerFlag {
   supported: boolean;
   description: string;
   default: number;
-  range: NumberRange;
 }
+
+export type SLARangeKey = "owamp_port" | "twamp_port";
+
+export type SLARanges = Record<SLARangeKey, NumberRange>;
 
 export interface SLACapabilities {
   version: string;
+  ranges: SLARanges;
   features: {
     sla: { supported: boolean; description: string };
     owamp_server: SLAServerFlag;

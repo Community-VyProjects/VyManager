@@ -10,6 +10,14 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import BaseFeatureMapper
 
+# Lab syntax bounds (protocols ripng, identical on 1.4 and 1.5).
+RANGES: Dict[str, Dict[str, int]] = {
+    # default-metric and redistribute <proto> metric
+    "metric": {"min": 1, "max": 16},
+    # timers update, timeout and garbage-collection
+    "timer": {"min": 5, "max": 2147483647},
+}
+
 
 class RipNgMapper(BaseFeatureMapper):
     """All RIPng commands (identical on VyOS 1.4 and 1.5)."""
@@ -18,6 +26,9 @@ class RipNgMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_ripng_config
 
         return parse_ripng_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def redistribute_protocol_list(self) -> List[str]:
         """protocols ripng redistribute children (lab node.def list)."""

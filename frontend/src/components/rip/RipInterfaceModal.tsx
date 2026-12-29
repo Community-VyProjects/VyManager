@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import type { RipInterface } from "@/lib/api/rip";
+import type { RipInterface, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -49,6 +49,8 @@ interface RipInterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   onSubmit: (config: RipInterface) => Promise<void>;
   existingInterface?: RipInterface | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
   /** Interfaces RIP already configures; the Add picker leaves them out. */
   configuredInterfaces: string[];
 }
@@ -59,6 +61,7 @@ export function RipInterfaceModal({
   onOpenChange,
   onSubmit,
   existingInterface,
+  ranges,
   configuredInterfaces,
 }: RipInterfaceModalProps) {
   const t = useTranslations("rip");
@@ -87,7 +90,7 @@ export function RipInterfaceModal({
   };
 
   const addMd5Key = () => {
-    const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys);
+    const keyId = ripNextKeyId(md5Keys, existingInterface?.md5_keys, ranges.md5_key_id);
     setMd5Keys([...md5Keys, { uid: nextUid, key_id: keyId, password: "", loadedId: null }]);
     setNextUid(nextUid + 1);
   };
@@ -111,7 +114,7 @@ export function RipInterfaceModal({
       split_horizon: splitHorizon || null,
     };
 
-    const issue = ripInterfaceProblem(existingInterface ?? null, config);
+    const issue = ripInterfaceProblem(existingInterface ?? null, config, ranges);
     if (issue) {
       const { problem, params } = issue;
       if (isSecretMaskProblem(problem)) {

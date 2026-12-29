@@ -68,6 +68,7 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   return (problem) => {
     // An empty name reuses the shared common message.
     if (problem.key === "nameRequired") return tc("interfaceNameRequired");
+    if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
     if (problem.key === "protocolForbidden") {
       return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });

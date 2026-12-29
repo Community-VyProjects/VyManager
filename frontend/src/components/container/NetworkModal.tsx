@@ -26,7 +26,6 @@ import {
   DESCRIPTION_MAX,
   MACVLAN_PARENT_RE,
   MACVLAN_PARENT_TYPES,
-  NETWORK_MTU_RANGE,
   networkProblem,
   networkWithDrafts,
   NO_NETWORK_DRAFTS,
@@ -66,7 +65,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
   const isEditMode = !!network;
-  const { features, values } = capabilities;
+  const { features, values, ranges } = capabilities;
 
   const [draft, setDraft] = useState<ContainerNetworkConfig>(() => ({
     ...(network ?? EMPTY_NETWORK),
@@ -86,7 +85,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
 
   const handleSubmit = async () => {
     const saved = networkWithDrafts(draft, drafts);
-    const issue = networkProblem(network, saved, { features, existingNames, rules: capabilities, containers });
+    const issue = networkProblem(network, saved, { features, ranges, existingNames, rules: capabilities, containers });
     if (issue) {
       setError(t(`networkProblems.${issue.key}`, issue.values));
       return;
@@ -189,7 +188,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 label="MTU"
                 value={draft.mtu ?? ""}
                 onChange={(value) => set({ mtu: value })}
-                range={NETWORK_MTU_RANGE}
+                range={ranges.network_mtu}
                 placeholder={t("networkModal.mtuPlaceholder")}
                 mono
               />

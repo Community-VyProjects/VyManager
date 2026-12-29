@@ -1,4 +1,4 @@
-import type { BatchOperation, ConsoleDevice, ConsoleServerCapabilities } from "./console-server";
+import type { BatchOperation, ConsoleDevice } from "./console-server";
 import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { leaf, text, textOrNull } from "../save-ops";
 
@@ -32,14 +32,6 @@ export interface ConsoleDeviceValues {
   parity: string | null;
   stopBits: string | null;
   sshPort: string | null;
-}
-
-/** The SSH port bounds from capabilities, or null when they are missing. */
-export function consoleSshPortRange(
-  capabilities: Pick<ConsoleServerCapabilities, "features"> | null | undefined,
-): NumberRange | null {
-  const port = capabilities?.features?.ssh_port;
-  return typeof port?.min === "number" && typeof port?.max === "number" ? { min: port.min, max: port.max } : null;
 }
 
 export function deviceDraftFrom(device: ConsoleDevice | null): ConsoleDeviceDraft {

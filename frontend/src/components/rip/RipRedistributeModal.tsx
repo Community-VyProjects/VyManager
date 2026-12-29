@@ -22,10 +22,9 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
-import type { RipRedistribute } from "@/lib/api/rip";
+import type { RipRanges, RipRedistribute } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { METRIC_RANGE } from "@/lib/api/rip-ranges";
 import { ripRedistributeProblem } from "@/lib/api/rip-save-ops";
 
 interface RipRedistributeModalProps {
@@ -37,6 +36,8 @@ interface RipRedistributeModalProps {
   routeMapNames: string[];
   /** Redistribute sources the device offers, from capabilities. */
   protocols: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
 }
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
@@ -48,6 +49,7 @@ export function RipRedistributeModal({
   existingProtocols,
   routeMapNames,
   protocols,
+  ranges,
 }: RipRedistributeModalProps) {
   const t = useTranslations("rip");
   const tc = useTranslations("common");
@@ -75,9 +77,9 @@ export function RipRedistributeModal({
       metric,
       route_map: routeMap || null,
     };
-    const issue = ripRedistributeProblem(entry);
+    const issue = ripRedistributeProblem(entry, ranges);
     if (issue) {
-      setError(t(`validation.${issue.problem}`, { min: METRIC_RANGE.min, max: METRIC_RANGE.max }));
+      setError(t(`validation.${issue.problem}`, { min: ranges.metric.min, max: ranges.metric.max }));
       return;
     }
 
@@ -126,10 +128,10 @@ export function RipRedistributeModal({
           {/* Metric */}
           <NumberField
             id="rip-redist-metric"
-            label={`${t("redistribute.metric")} ${t("redistModal.metricHint", METRIC_RANGE)}`}
+            label={`${t("redistribute.metric")} ${t("redistModal.metricHint", { min: ranges.metric.min, max: ranges.metric.max })}`}
             value={metric}
             onChange={setMetric}
-            range={METRIC_RANGE}
+            range={ranges.metric}
             placeholder={tc("default")}
             disabled={loading}
           />

@@ -7,6 +7,11 @@ from ..base import BaseFeatureMapper
 
 BASE = ["service", "dhcpv6-relay"]
 
+# Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "max_hop_count": {"min": 1, "max": 255},
+}
+
 
 class DHCPv6RelayMapper(BaseFeatureMapper):
     """Mapper for service dhcpv6-relay. Identical on VyOS 1.4 and 1.5."""
@@ -15,6 +20,9 @@ class DHCPv6RelayMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_dhcpv6_relay_config
 
         return parse_dhcpv6_relay_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Global service paths

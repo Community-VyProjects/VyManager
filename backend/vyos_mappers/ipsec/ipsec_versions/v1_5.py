@@ -5,12 +5,27 @@ class's ``_VERSIONED_NODES`` table names them, and the builder checks that
 allowlist before calling them.
 """
 
-from typing import List
+from typing import Dict, List
 
 from ..ipsec import IPSecMapper
 
+# Lab validators of the 1.5-only leaves.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "retransmission_attempts": {"min": 1, "max": 65535},
+    # A decimal (``--float``).
+    "retransmission_base": {"min": 1, "max": 5},
+    "retransmission_timeout": {"min": 1, "max": 1000},
+}
+
+
 class IPSecMapperV1_5(IPSecMapper):
     """VyOS 1.5 IPSec mapper."""
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {
+            **super().ranges(),
+            **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()},
+        }
 
     def connection_types(self) -> List[str]:
         return ["initiate", "trap", "none"]

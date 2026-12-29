@@ -65,11 +65,12 @@ export interface DNSDynamicCapabilities {
   version: string;
   /** The lab `numeric --range` bounds. */
   ranges: {
-    interval: NumberRange & { default: number };
+    interval: NumberRange;
     ttl: NumberRange;
     expiry_time: NumberRange;
     wait_time: NumberRange;
   };
+  defaults: { interval: number };
   /** The lab `allowed:` values for this version. */
   values: {
     protocols: string[];

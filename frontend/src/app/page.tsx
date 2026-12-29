@@ -10,7 +10,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { answeredMessage } from "@/lib/api-error";
 import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
-import { confirmLoggedIn } from "@/lib/session-ready";
+import { askLogin } from "@/lib/session-ready";
 import { useSessionStore } from "@/store/session-store";
 import { sessionService } from "@/lib/api/session";
 import { shouldRedirectToSites } from "@/lib/appliance";
@@ -197,21 +197,10 @@ export default function Home() {
         return;
       }
 
-      if (!(await confirmLoggedIn(session, () => authClient.getSession()))) {
-        try {
-          const data = await sessionService.getOnboardingStatus();
-
-          if (data.needs_onboarding) {
-            console.log("[RootPage] Onboarding needed - redirecting to /onboarding");
-            router.push("/onboarding");
-          } else {
-            console.log("[RootPage] Onboarding complete - redirecting to /login");
-            router.push("/login");
-          }
-        } catch (err) {
-          console.error("[RootPage] Failed to check onboarding status:", err);
-          router.push("/login");
-        }
+      // useSession can be empty for a tick after sign-in, so the server is asked. A login that
+      // is gone leaves nothing to load, and SessionWatch sends the page to the login page; an
+      // ask that failed loads on, and each read below reports its own failure.
+      if (!session?.user && (await askLogin((signal) => authClient.getSession({ fetchOptions: { signal } }))) === "out") {
         return;
       }
 
@@ -262,11 +251,7 @@ export default function Home() {
 
       // Check if user has permission to edit the dashboard layout
       try {
-        const perms = await fetch("/api/vyos/permissions", { credentials: "include" });
-        if (perms.ok) {
-          const data = await perms.json();
-          setCanEditDashboard(data["DASHBOARD"] === "WRITE");
-        }
+        setCanEditDashboard((await dashboardService.getPermissions())["DASHBOARD"] === "WRITE");
       } catch {
         // If permissions check fails, default to no edit access
       }

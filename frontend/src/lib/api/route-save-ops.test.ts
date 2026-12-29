@@ -48,8 +48,6 @@ const RANGES = {
   limit_rate: { min: 0, max: 4294967295 },
   recent_count: { min: 1, max: 255 },
   recent_time: { min: 0, max: 4294967295 },
-  tcp_mss: { min: 1, max: 16384 },
-  geoip_asn: { min: 1, max: 4294967294 },
   set_connection_mark: { min: 0, max: 2147483647 },
   set_dscp: { min: 0, max: 63 },
   set_mark: { min: 1, max: 2147483647 },
@@ -89,6 +87,7 @@ const CAPS14: RouteCapabilitiesResponse = {
 const CAPS15: RouteCapabilitiesResponse = {
   ...CAPS14,
   version: "1.5",
+  ranges: { ...RANGES, tcp_mss: { min: 1, max: 16384 }, geoip_asn: { min: 1, max: 4294967294 }, limit_rate: { min: 1, max: 4294967295 } },
   features: {
     ipv4_policy_route: { supported: true },
     ipv6_policy_route: { supported: true },
@@ -942,12 +941,14 @@ describe("routeRuleProblem", () => {
     const f = base();
     f.limit_rate = "10";
     assert.equal(key(f, CAPS14), "limitRateUnsupported");
-    for (const bad of ["10", "10/week", "x/second", "10/second/1", "4294967296/second"]) {
+    for (const bad of ["10", "10/week", "x/second", "10/second/1", "0/second", "4294967296/second"]) {
       f.limit_rate = bad;
       assert.equal(key(f), "limitRateInvalid", bad);
     }
-    f.limit_rate = " 10/second ";
-    assert.equal(key(f), null);
+    for (const good of [" 10/second ", "1/second"]) {
+      f.limit_rate = good;
+      assert.equal(key(f), null, good);
+    }
     const burst = base();
     burst.limit_burst = "5";
     assert.equal(key(burst, CAPS14), null);

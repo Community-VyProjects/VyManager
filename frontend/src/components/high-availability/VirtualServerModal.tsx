@@ -19,7 +19,6 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import type { HACapabilities, VirtualServer } from "@/lib/api/high-availability";
 import {
-  HA_RANGES,
   virtualServerDraft,
   virtualServerProblem,
   type HAProblem,
@@ -35,7 +34,7 @@ interface VirtualServerModalProps {
   onOpenChange: (open: boolean) => void;
   existingServer?: VirtualServer | null;
   existingNames: string[];
-  capabilities?: HACapabilities | null;
+  capabilities: HACapabilities;
   onSubmit: (draft: VirtualServerDraft) => Promise<void>;
 }
 
@@ -57,7 +56,6 @@ export function VirtualServerModal({
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
-  const persistence = capabilities?.persistence_timeout ?? { min: 1, max: 86400 };
   const [draft, setDraft] = useState<VirtualServerDraft>(() => virtualServerDraft(existingServer));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +91,7 @@ export function VirtualServerModal({
 
   const handleSubmit = async () => {
     setError(null);
-    const problem = virtualServerProblem(existingServer ?? null, draft, existingNames, persistence);
+    const problem = virtualServerProblem(existingServer ?? null, draft, existingNames, capabilities.ranges);
     if (problem) {
       setError(problemText(problem));
       return;
@@ -154,7 +152,7 @@ export function VirtualServerModal({
                 label={tc("port")}
                 value={draft.port}
                 onChange={set("port")}
-                range={HA_RANGES.port}
+                range={capabilities.ranges.port}
               />
               <NumberField
                 id="vs-fwmark"
@@ -163,7 +161,7 @@ export function VirtualServerModal({
                 label={t("vsModal.fwMark")}
                 value={draft.fwmark}
                 onChange={set("fwmark")}
-                range={HA_RANGES.fwmark}
+                range={capabilities.ranges.fwmark}
               />
             </div>
 
@@ -175,7 +173,7 @@ export function VirtualServerModal({
                   value={draft.protocol}
                   disabled={loading}
                   onValueChange={set("protocol")}
-                  names={capabilities?.protocols || []}
+                  names={capabilities.protocols}
                   noneLabel={tc("default")}
                 />
               </div>
@@ -186,7 +184,7 @@ export function VirtualServerModal({
                   value={draft.algorithm}
                   disabled={loading}
                   onValueChange={set("algorithm")}
-                  names={capabilities?.algorithms || []}
+                  names={capabilities.algorithms}
                   noneLabel={tc("default")}
                 />
               </div>
@@ -197,7 +195,7 @@ export function VirtualServerModal({
                   value={draft.forward_method}
                   disabled={loading}
                   onValueChange={set("forward_method")}
-                  names={capabilities?.forward_methods || []}
+                  names={capabilities.forward_methods}
                   noneLabel={tc("default")}
                 />
               </div>
@@ -211,7 +209,7 @@ export function VirtualServerModal({
                 label={t("vsModal.delayLoop")}
                 value={draft.delay_loop}
                 onChange={set("delay_loop")}
-                range={HA_RANGES.delay_loop}
+                range={capabilities.ranges.delay_loop}
               />
               <NumberField
                 id="vs-persistence-timeout"
@@ -220,7 +218,7 @@ export function VirtualServerModal({
                 label={t("vsModal.persistenceTimeout")}
                 value={draft.persistence_timeout}
                 onChange={set("persistence_timeout")}
-                range={persistence}
+                range={capabilities.ranges.persistence_timeout}
               />
             </div>
 
@@ -287,7 +285,7 @@ export function VirtualServerModal({
                           required
                           value={rs.port}
                           onChange={(value) => setRealServer(idx, "port", value)}
-                          range={HA_RANGES.port}
+                          range={capabilities.ranges.port}
                         />
                         <NumberField
                           id={`vs-rs-${idx}-connection-timeout`}
@@ -297,7 +295,7 @@ export function VirtualServerModal({
                           label={t("vsModal.connectionTimeout")}
                           value={rs.connection_timeout}
                           onChange={(value) => setRealServer(idx, "connection_timeout", value)}
-                          range={HA_RANGES.connection_timeout}
+                          range={capabilities.ranges.connection_timeout}
                         />
                         <div className="space-y-1.5">
                           <Label htmlFor={`vs-rs-${idx}-health-check-script`} className="text-xs text-muted-foreground">{t("vsModal.healthCheckScript")}</Label>

@@ -40,6 +40,7 @@ import { firstFreeName } from "../free-name";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-address";
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
@@ -59,7 +60,6 @@ import {
   type SecretMaskProblem,
   text,
   textList,
-  texts,
 } from "../save-ops";
 
 /** Keepalive the generated client peers get (inside every lab range). */
@@ -533,10 +533,14 @@ export interface ParsedConfig {
     mtu?: string;
     fwmark?: string;
     has_dns: boolean;
-    has_scripts: boolean;
-    unknown_keys: string[];
+    /** The hook keys the file has, by their wg-quick names. */
+    scripts: string[];
   };
   peers: ParsedPeer[];
+  /** What the import does not read: unknown keys and lines without a key (`[Peer] ...` in a peer), other sections, lines above the first section. */
+  unknown_entries: string[];
+  /** `[Section] Key` of each `wg` key written without a value, or as an AllowedIPs list with an empty entry. */
+  empty_keys: string[];
 }
 
 /**
@@ -548,85 +552,134 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
   else if (host) peer.endpoint_hostname = host;
 }
 
-function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
-  // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
-  const zone = endpoint.indexOf("%");
-  if (endpoint.includes(":") && isIPAddressOrLinkLocal(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
-    peer.endpoint_address = endpoint;
-    return;
-  }
-  // IPv6 literal: [::1]:51820 (a missing port is left for the save check).
+function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
+  // A host in brackets, as `wg` takes it: [::1]:51820 (a missing port is left for the save check).
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
     if (close < 0) return;
-    peer.endpoint_address = endpoint.slice(1, close);
+    setEndpointHost(peer, endpoint.slice(1, close));
     if (endpoint[close + 1] === ":") peer.endpoint_port = endpoint.slice(close + 2);
     return;
   }
-  // host:port or IPv4:port, split at the last ":"; a bare host keeps no port.
+  // Without brackets `wg` splits at the last ":"; a host with no ":" keeps no port.
   const colon = endpoint.lastIndexOf(":");
   if (colon < 0) {
     setEndpointHost(peer, endpoint);
     return;
   }
+  const host = endpoint.slice(0, colon);
+  // An IPv6 (or link-local fe80::1%eth0) address written without a port would lose its last group
+  // to that split. When what is left is no address, it stays whole and the save check names the missing port.
+  if (!isIPAddressOrLinkLocal(host) && isIPAddressOrLinkLocal(endpoint)) {
+    peer.endpoint_address = endpoint;
+    return;
+  }
   peer.endpoint_port = endpoint.slice(colon + 1);
-  setEndpointHost(peer, endpoint.slice(0, colon));
+  setEndpointHost(peer, host);
 }
 
-/** Read a wg-quick `.conf` file. */
+/** Read an `Endpoint` value into the peer; a repeated line replaces the earlier one. */
+function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
+  delete peer.endpoint_address;
+  delete peer.endpoint_hostname;
+  delete peer.endpoint_port;
+  splitEndpoint(peer, endpoint);
+  // A value with neither a host nor a port to take stays whole as the address, for the save check to refuse.
+  const parts: (string | undefined)[] = [peer.endpoint_address, peer.endpoint_hostname, peer.endpoint_port];
+  if (!parts.some(Boolean)) peer.endpoint_address = endpoint;
+}
+
+/** The wg-quick hook keys, by the lower case this import compares them in. */
+const HOOK_KEYS = new Map([["preup", "PreUp"], ["postup", "PostUp"], ["predown", "PreDown"], ["postdown", "PostDown"]]);
+
+/** The keys `wg` itself reads. It removes all whitespace from their lines and refuses one without a value. */
+const WG_KEYS = {
+  Interface: ["privatekey", "listenport", "fwmark"],
+  Peer: ["publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"],
+};
+
+/**
+ * Read a wg-quick `.conf` file. As in `wg`, a line ends at its first `#`, `[Interface]` and `[Peer]`
+ * are compared without whitespace or case, a repeated key replaces the earlier value and a repeated
+ * list key adds to it. No line is dropped without a trace: one this import does not read is listed
+ * in `unknown_entries` (a section other than those two by its header alone), and a `wg` key without a value (or an AllowedIPs list with an empty entry) in
+ * `empty_keys`.
+ */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
-    interface: { addresses: [], has_dns: false, has_scripts: false, unknown_keys: [] },
+    interface: { addresses: [], has_dns: false, scripts: [] },
     peers: [],
+    unknown_entries: [],
+    empty_keys: [],
   };
-  let section: "Interface" | "Peer" | null = null;
+  // "Other": a section this import does not read. Its header is listed once, its keys are not.
+  let section: "Interface" | "Peer" | "Other" | null = null;
   let peer: ParsedPeer | null = null;
+  const note = (list: string[], entry: string) => {
+    if (!list.includes(entry)) list.push(entry);
+  };
 
   for (const raw of source.split("\n")) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-    if (/^\[Interface\]/i.test(line)) {
-      section = "Interface";
-      peer = null;
-      continue;
-    }
-    if (/^\[Peer\]/i.test(line)) {
-      if (peer) result.peers.push(peer);
-      peer = { allowed_ips: [] };
-      section = "Peer";
-      continue;
-    }
+    // wg-quick keeps the text after a `#` only in the commands of PreUp, PostUp, PreDown and
+    // PostDown; this import records that the file has such a line and nothing of its command.
+    const line = raw.split("#")[0].trim();
+    if (!line) continue;
     if (line.startsWith("[")) {
-      section = null;
+      const header = line.replace(/\s+/g, "").toLowerCase();
+      if (header === "[peer]") {
+        peer = { allowed_ips: [] };
+        result.peers.push(peer);
+        section = "Peer";
+      } else if (header === "[interface]") {
+        section = "Interface";
+      } else {
+        section = "Other";
+        note(result.unknown_entries, line);
+      }
       continue;
     }
+    if (section === "Other") continue;
     const eq = line.indexOf("=");
-    if (eq < 0) continue;
-    const key = line.slice(0, eq).trim().toLowerCase();
-    const value = line.slice(eq + 1).trim();
-    const values = () => texts(value.split(","));
-
-    if (section === "Interface") {
-      if (key === "privatekey") result.interface.private_key = value;
-      else if (key === "address") result.interface.addresses.push(...values());
-      else if (key === "listenport") result.interface.listen_port = value;
-      else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "fwmark") result.interface.fwmark = value;
-      else if (key === "dns") result.interface.has_dns = true;
-      else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
-      else result.interface.unknown_keys.push(line.slice(0, eq).trim());
-    } else if (section === "Peer" && peer) {
-      if (key === "publickey") peer.public_key = value;
-      else if (key === "presharedkey") peer.preshared_key = value;
-      else if (key === "allowedips") peer.allowed_ips.push(...values());
-      else if (key === "endpoint") {
-        peer.raw_endpoint = value;
-        parseEndpoint(peer, value);
-      } else if (key === "persistentkeepalive") peer.persistent_keepalive = value;
+    // The name of the line in a notice: its key, or the whole line when it has none.
+    const name = line.slice(0, Math.max(eq, 0)).trim() || line;
+    const unknown = section === "Peer" ? `[Peer] ${name}` : name;
+    const written = eq < 0 ? "" : line.slice(eq + 1).trim();
+    const wgKey = name.replace(/\s+/g, "").toLowerCase();
+    if (section === null) {
+      note(result.unknown_entries, unknown);
+    } else if (WG_KEYS[section].includes(wgKey)) {
+      const value = written.replace(/\s+/g, "");
+      // `wg` refuses the key without a value, and an AllowedIPs list with an empty entry.
+      if (!value || (wgKey === "allowedips" && value.split(",").includes(""))) {
+        note(result.empty_keys, `[${section}] ${name}`);
+      } else if (section === "Interface") {
+        if (wgKey === "privatekey") result.interface.private_key = value;
+        else if (wgKey === "listenport") result.interface.listen_port = value;
+        else result.interface.fwmark = value;
+      } else if (peer) {
+        if (wgKey === "publickey") peer.public_key = value;
+        else if (wgKey === "presharedkey") peer.preshared_key = value;
+        else if (wgKey === "allowedips") peer.allowed_ips.push(...value.split(","));
+        else if (wgKey === "persistentkeepalive") peer.persistent_keepalive = value;
+        else {
+          peer.raw_endpoint = value;
+          parseEndpoint(peer, value);
+        }
+      }
+    } else if (section === "Peer" || eq < 0) {
+      note(result.unknown_entries, unknown);
+    } else {
+      // The keys wg-quick reads itself, compared as written. An empty Address or DNS adds nothing
+      // and an empty MTU unsets it. (This import lists such a key without `=` instead of reading it.)
+      const key = name.toLowerCase();
+      const hook = HOOK_KEYS.get(key);
+      if (key === "address") result.interface.addresses.push(...written.split(/[,\s]+/).filter(Boolean));
+      else if (key === "mtu") result.interface.mtu = written;
+      else if (key === "dns") result.interface.has_dns ||= written !== "";
+      else if (hook) note(result.interface.scripts, hook);
+      else note(result.unknown_entries, unknown);
     }
   }
-  if (peer) result.peers.push(peer);
   return result;
 }
 
@@ -694,6 +747,7 @@ export function importProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (parsed.empty_keys.length > 0) return problem("importValueMissing", { key: parsed.empty_keys[0] });
   const { iface, peers } = importForms(parsed, interfaceName, peerNames);
   return createProblem(iface, peers, caps, interfaces);
 }
@@ -736,6 +790,7 @@ export function quickSetupForms(
 // ============================================================================
 
 export type WireGuardProblemKey =
+  | "capabilitiesMissing"
   | "interfaceNameRequired"
   | "interfaceNameFormat"
   | "interfaceExists"
@@ -752,12 +807,12 @@ export type WireGuardProblemKey =
   | "mtuBelowIpv6Min"
   | "mtuIpv6Address"
   | "fwmarkRange"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "maxDnsRetryRange"
   | "mirrorWithRedirect"
   | "mirrorSelf"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -786,11 +841,14 @@ export type WireGuardProblemKey =
   | "serverPortRequired"
   | "clientAddressRequired"
   | "clientAddressInvalid"
-  | "clientPrivateKeyRequired";
+  | "clientPrivateKeyRequired"
+  | "importValueMissing";
 
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: WireGuardProblemKey, values?: Record<string, string | number>): WireGuardProblem {
@@ -806,14 +864,12 @@ export function isWireGuardKey(value: string, bytes: number): boolean {
   return new RegExp(`^(?:${c}{4}){${groups}}${tail}$`).test(value);
 }
 
-/** A key is checked once capabilities give the lab size. */
-function keyOk(value: string, caps: Caps): boolean {
-  const bytes = caps?.limits?.key_bytes;
-  return bytes === undefined || isWireGuardKey(value, bytes);
+function keyOk(value: string, caps: WireGuardCapabilities): boolean {
+  return isWireGuardKey(value, caps.limits.key_bytes);
 }
 
-/** The capability range a numeric leaf is outside of, or null (unchecked until capabilities load). */
-function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | null {
+/** The capability range a numeric leaf is outside of, or null (also for a leaf this device does not have). */
+function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey): NumberRange | null {
   const range = wireguardRange(caps, key);
   return range && !inRange(value, range) ? range : null;
 }
@@ -821,13 +877,13 @@ function refusingRange(value: string, caps: Caps, key: RangeKey): NumberRange | 
 /** Description `.{0,N}`, counted in code points. */
 function descriptionProblem(
   value: string,
-  caps: Caps,
+  caps: WireGuardCapabilities,
   tooLong: WireGuardProblemKey,
   name?: string,
 ): WireGuardProblem | null {
-  const max = caps?.limits?.description_max;
+  const max = caps.limits.description_max;
   const named: Record<string, string | number> = name === undefined ? {} : { name };
-  if (max !== undefined && [...value].length > max) return problem(tooLong, { ...named, max });
+  if ([...value].length > max) return problem(tooLong, { ...named, max });
   return null;
 }
 
@@ -839,7 +895,7 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 }
 
 /** Listen port range, and a port another WireGuard interface already listens on. */
-function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[]): WireGuardProblem | null {
+function listenPortProblem(port: string, caps: WireGuardCapabilities, others: WireGuardInterface[]): WireGuardProblem | null {
   const range = refusingRange(port, caps, "port");
   if (range) return problem("portRange", { ...range });
   const owner = port ? others.find((o) => text(o.port) === port) : undefined;
@@ -851,7 +907,7 @@ function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[
  * The first interface address the save adds that the lab refuses: `interface-address` (1.5),
  * and on 1.4 (`ip-host`) also an IPv6 network address below /127. A stored one is not checked.
  */
-function addressProblem(addresses: string[], stored: string[], caps: Caps): WireGuardProblem | null {
+function addressProblem(addresses: string[], stored: string[], caps: WireGuardCapabilities): WireGuardProblem | null {
   const ipv6Network = wireguardSupports(caps, "address_ipv6_network");
   for (const value of addresses) {
     if (stored.includes(value)) continue;
@@ -886,6 +942,7 @@ export function interfaceProblem(
   interfaces: WireGuardInterface[],
   peerCount = 0,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normInterface(form, caps);
   const stored = original ? normInterface(interfaceForm(original), caps) : EMPTY_INTERFACE;
   const others = interfaces.filter((i) => i.name !== original?.name);
@@ -900,7 +957,7 @@ export function interfaceProblem(
   const mask = secretMaskProblem(original?.private_key, n.privateKey);
   if (mask) return problem(mask);
   if (n.privateKey && !isSecretMask(n.privateKey) && !keyOk(n.privateKey, caps)) {
-    return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
+    return problem("privateKeyInvalid", { size: caps.limits.key_bytes });
   }
   const address = addressProblem(n.addresses, stored.addresses, caps);
   if (address) return address;
@@ -915,18 +972,17 @@ export function interfaceProblem(
   }
   // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
   // is no default link-local and no IPv6 address, SLAAC or EUI-64 prefix.
-  const ipv6Min = caps?.limits?.ipv6_min_mtu;
-  if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) {
-    if (!n.ipv6.noDefaultLinkLocal) return problem("mtuBelowIpv6Min", { min: ipv6Min });
-    const v6 = n.addresses.some((a) => a.includes(":")) || n.ipv6.autoconf || n.ipv6.eui64.length > 0;
-    if (v6) return problem("mtuIpv6Address", { min: ipv6Min });
+  const { autoconf, eui64, noDefaultLinkLocal } = n.ipv6;
+  if (mtuBelowIpv6Minimum({ mtu: n.mtu, addresses: n.addresses, eui64, autoconf, noDefaultLinkLocal })) {
+    // With link-local off, what is left to remove is the IPv6 addressing.
+    return problem(noDefaultLinkLocal ? "mtuIpv6Address" : "mtuBelowIpv6Min", { min: IPV6_MIN_MTU });
   }
   if (n.fwmark !== stored.fwmark) {
     const range = refusingRange(n.fwmark, caps, "fwmark");
     if (range) return problem("fwmarkRange", { ...range });
   }
   if (n.mss !== stored.mss) {
-    const mss = adjustMssProblem(n.mss, "ipAdjustMssRange");
+    const mss = adjustMssProblem(n.mss, "ipAdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
@@ -943,7 +999,7 @@ export function interfaceProblem(
 }
 
 /** The `ip` and `ipv6` option checks of an interface save. */
-function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
+function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: WireGuardCapabilities): WireGuardProblem | null {
   // A value the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
     const arp = refusingRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
@@ -951,7 +1007,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
   }
   const v6 = n.ipv6;
   if (v6.mss !== stored.ipv6.mss) {
-    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssRange");
+    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
@@ -959,7 +1015,7 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
     if (reachable) return problem("baseReachableTimeRange", { ...reachable });
   }
   if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
-    const dad = refusingRange(v6.dadTransmits, caps, "dad_transmits");
+    const dad = refusingRange(v6.dadTransmits, caps, "dup_addr_detect_transmits");
     if (dad) return problem("dadTransmitsRange", { ...dad });
   }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
@@ -989,6 +1045,7 @@ export function peerProblem(
   peers: PeerRef[],
   interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const n = normPeer(form, caps);
   const stored = original ? normPeer(peerForm(original), caps) : EMPTY_PEER;
   const name = original ? original.name : n.name;
@@ -996,12 +1053,12 @@ export function peerProblem(
   if (!original) {
     if (!n.name) return problem("peerNameRequired");
     if (n.name.includes(" ")) return problem("peerNameSpaces", { name });
-    const max = caps?.limits?.peer_name_max;
-    if (max !== undefined && [...n.name].length > max) return problem("peerNameTooLong", { name, max });
+    const max = caps.limits.peer_name_max;
+    if ([...n.name].length > max) return problem("peerNameTooLong", { name, max });
     if (others.some((p) => p.name === n.name)) return problem("peerExists", { name });
   }
   if (!n.publicKey) return problem("publicKeyRequired", { name });
-  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+  if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps.limits.key_bytes });
   const twin = others.find((p) => text(p.public_key) === n.publicKey);
   if (twin) return problem("publicKeyDuplicate", { name, other: twin.name });
   if (!n.disabled && interfacePublicKey && n.publicKey === text(interfacePublicKey)) {
@@ -1013,7 +1070,7 @@ export function peerProblem(
   const mask = secretMaskProblem(original?.preshared_key, n.presharedKey);
   if (mask) return problem(mask, { name });
   if (n.presharedKey && !isSecretMask(n.presharedKey) && !keyOk(n.presharedKey, caps)) {
-    return problem("presharedKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
+    return problem("presharedKeyInvalid", { name, size: caps.limits.key_bytes });
   }
   const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
   if (description) return description;
@@ -1091,6 +1148,7 @@ export function clientConfigProblem(
   caps: Caps,
   serverPublicKey: string | null,
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   if (!text(input.endpoint)) return problem("endpointRequired");
   if (!text(iface.port)) {
     const port = text(input.endpointPort);
@@ -1117,7 +1175,7 @@ export interface ClientConfigParts {
   port: string;
 }
 
-/** `host:port`; a bare IPv6 literal gets the brackets wg-quick needs. */
+/** `host:port`; an IPv6 address goes in brackets, so its last group is not read as the port. */
 function endpointText(host: string, port: string): string {
   const h = text(host);
   const bracketed = h.includes(":") && !h.startsWith("[") ? `[${h}]` : h;
@@ -1174,6 +1232,7 @@ export function quickSetupServerProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
   const named = nameProblem(text(input.interfaceName), interfaces.map((i) => i.name));
   if (named) return named;
   if (!text(input.serverAddress)) return problem("addressRequired");
@@ -1190,11 +1249,12 @@ export function quickSetupServerProblem(
 /** The wizard's client step (its key is generated at the end). */
 export function quickSetupClientProblem(input: QuickSetupInput, caps: Caps): WireGuardProblem | null {
   if (!input.createClient) return null;
+  if (!caps) return problem("capabilitiesMissing");
   const name = text(input.clientName);
   if (!name) return problem("peerNameRequired");
   if (name.includes(" ")) return problem("peerNameSpaces", { name });
-  const max = caps?.limits?.peer_name_max;
-  if (max !== undefined && [...name].length > max) return problem("peerNameTooLong", { name, max });
+  const max = caps.limits.peer_name_max;
+  if ([...name].length > max) return problem("peerNameTooLong", { name, max });
   if (!text(input.clientAddress)) return problem("clientAddressRequired");
   return clientAddressProblem(input.clientAddress);
 }

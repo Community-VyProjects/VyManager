@@ -12,6 +12,7 @@ import pytest
 from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
 from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, argument_rows, check_refused_argument, named
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
+from vyos_mappers.bfd import BfdMapper
 
 PEER = "192.0.2.1"
 PROFILE = "CORE"
@@ -426,3 +427,20 @@ def test_a_lab_profile_name_reaches_the_path(version, name):
         ["protocols", "bfd", "peer", PEER, "profile", name],
         ["protocols", "bfd", "profile", name, "passive"],
     ]
+
+
+def test_ranges_match_the_lab_validators():
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert BfdBatchBuilder(version).get_capabilities()["ranges"] == {
+            "transmit": {"min": 10, "max": 60000},
+            "receive": {"min": 10, "max": 60000},
+            "echo_interval": {"min": 10, "max": 60000},
+            "multiplier": {"min": 2, "max": 255},
+            "minimum_ttl": {"min": 1, "max": 254},
+        }
+
+
+def test_capabilities_serve_the_mapper_ranges(monkeypatch):
+    monkeypatch.setattr(BfdMapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
+    for version in ("1.4", "2026.09.23-0027-rolling"):
+        assert BfdBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}

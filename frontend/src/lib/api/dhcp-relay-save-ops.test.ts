@@ -13,23 +13,8 @@ import {
 import { dhcpRelayService, type BatchOperation, type DHCPRelayCapabilities, type DHCPRelayConfig } from "./dhcp-relay";
 import { apiClient } from "./client";
 
-const CAPS: Pick<DHCPRelayCapabilities, "features"> = {
-  features: {
-    dhcp_relay: { supported: true, description: "" },
-    disable: { supported: true, description: "" },
-    interface: { supported: true, description: "" },
-    listen_interface: { supported: true, description: "" },
-    upstream_interface: { supported: true, description: "" },
-    server: { supported: true, description: "" },
-    hop_count: { supported: true, description: "", range: { min: 1, max: 255 }, default: 10 },
-    max_size: { supported: true, description: "", range: { min: 64, max: 1400 }, default: 576 },
-    relay_agents_packets: {
-      supported: true,
-      description: "",
-      options: ["append", "replace", "forward", "discard"],
-      default: "forward",
-    },
-  },
+const CAPS: Pick<DHCPRelayCapabilities, "ranges"> = {
+  ranges: { hop_count: { min: 1, max: 255 }, max_size: { min: 64, max: 1400 } },
 };
 
 /** Every op the backend builder takes (brief op list). */

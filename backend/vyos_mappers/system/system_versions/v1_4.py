@@ -28,6 +28,16 @@ FLOW_ACCOUNTING_SFLOW = FLOW_ACCOUNTING + ["sflow"]
 # Child nodes of ``conntrack timeout udp``.
 CONNTRACK_UDP_STATES: Tuple[str, ...] = ("other", "stream")
 
+# Bounds of the 1.4-only leaves, and those 1.5 has with other bounds.
+RANGES_V1_4: Dict[str, Dict[str, int]] = {
+    # conntrack log queue-size: val_help (the error text) says 100.
+    "conntrack_log_queue_size": {"min": 100, "max": 999999},
+    # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
+    "syslog_marker_interval": {"min": 1, "max": 4294967295},
+    "flow_accounting_sflow_sampling_rate": {"min": 0, "max": 4294967295},
+    "flow_accounting_sflow_server_port": {"min": 1025, "max": 65535},
+}
+
 
 class SystemMapperV1_4(SystemMapper):
     """VyOS 1.4 system mapper."""
@@ -47,16 +57,8 @@ class SystemMapperV1_4(SystemMapper):
     def netflow_is_optional(self) -> bool:
         return True
 
-    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
-        return {
-            **super().value_ranges(),
-            # conntrack log queue-size: val_help (the error text) says 100.
-            "conntrack_log_queue_size": (100, 999999),
-            # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
-            "syslog_marker_interval": (1, 4294967295),
-            "flow_accounting_sflow_sampling_rate": (0, 4294967295),
-            "flow_accounting_sflow_server_port": (1025, 65535),
-        }
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_4.items()}}
 
     # =========================================================================
     # Syslog file and user targets

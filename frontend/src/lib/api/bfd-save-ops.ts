@@ -1,23 +1,23 @@
-import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile } from "./bfd";
-import { inRange, type NumberRange } from "../validators/number-range";
+import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile, BfdRangeKey, BfdRanges } from "./bfd";
+import { inRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { flag, leaf, text } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)
+// Numeric leaves (protocols bfd is the same on VyOS 1.4 and 1.5)
 // ============================================================================
 
 export type BfdNumberKey = "transmit" | "receive" | "echoInterval" | "multiplier" | "minimumTtl";
 
-/** `val_help` bounds of every numeric peer and profile leaf. */
-export const BFD_RANGES: Record<BfdNumberKey, NumberRange> = {
-  transmit: { min: 10, max: 60000 },
-  receive: { min: 10, max: 60000 },
-  echoInterval: { min: 10, max: 60000 },
-  multiplier: { min: 2, max: 255 },
-  minimumTtl: { min: 1, max: 254 },
+/** The served range of every numeric peer and profile field. */
+export const BFD_RANGE_KEYS: Record<BfdNumberKey, BfdRangeKey> = {
+  transmit: "transmit",
+  receive: "receive",
+  echoInterval: "echo_interval",
+  multiplier: "multiplier",
+  minimumTtl: "minimum_ttl",
 };
 
 /** Lab defaults of an unset interval leaf (`help:` "default: 300" / "default: 3"). */
@@ -147,10 +147,10 @@ function first(...problems: (BfdProblem | null)[]): BfdProblem | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
-function timerProblem(fields: BfdTimerFields): BfdProblem | null {
+function timerProblem(fields: BfdTimerFields, ranges: BfdRanges): BfdProblem | null {
   const keys: BfdNumberKey[] = ["transmit", "receive", "echoInterval", "multiplier", "minimumTtl"];
   for (const field of keys) {
-    const range = BFD_RANGES[field];
+    const range = ranges[BFD_RANGE_KEYS[field]];
     if (!inRange(fields[field], range)) return { key: "range", field, ...range };
   }
   return null;
@@ -160,6 +160,7 @@ function timerProblem(fields: BfdTimerFields): BfdProblem | null {
 export function bfdProfileProblem(
   original: BfdProfile | null,
   updated: BfdProfileFields,
+  ranges: BfdRanges,
   existing: string[],
 ): BfdProblem | null {
   const fields = normalizeProfile(updated);
@@ -168,13 +169,14 @@ export function bfdProfileProblem(
     if (!PROFILE_NAME.test(fields.name)) return { key: "nameInvalid" };
     if (existing.includes(fields.name)) return { key: "nameExists", name: fields.name };
   }
-  return timerProblem(fields);
+  return timerProblem(fields, ranges);
 }
 
 /** Peer create or edit; `existing` is every configured peer address. */
 export function bfdPeerProblem(
   original: BfdPeer | null,
   updated: BfdPeerFields,
+  ranges: BfdRanges,
   existing: string[],
 ): BfdProblem | null {
   const fields = normalizePeer(updated);
@@ -186,7 +188,7 @@ export function bfdPeerProblem(
     if (taken !== undefined) return { key: "addressExists", name: taken };
   }
   return first(
-    timerProblem(fields),
+    timerProblem(fields, ranges),
     fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
     isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
       ? { key: "linkLocalSourceRequired" }

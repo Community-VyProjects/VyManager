@@ -20,22 +20,14 @@ import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_MAX, FLOWLABEL_RE } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
-export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
-export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -319,6 +311,7 @@ export function geneveDeleteOps(): GeneveBatchOperation[] {
 // ============================================================================
 
 export type GeneveProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -336,9 +329,9 @@ export type GeneveProblemKey =
   | "eui64Invalid"
   | "interfaceIdentifierInvalid"
   | "mtuNeedsIpv6Off"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "tosRange"
@@ -352,6 +345,8 @@ export type GeneveProblemKey =
 export interface GeneveProblem {
   key: GeneveProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: GeneveProblemKey, values?: Record<string, string | number>): GeneveProblem {
@@ -423,6 +418,9 @@ export function geneveProblem(
   caps: Caps,
   ctx: GeneveSaveContext = {},
 ): GeneveProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values
   // get the checks one version's validator is stricter about.
@@ -441,9 +439,9 @@ export function geneveProblem(
   if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.vni) return problem("vniRequired");
   const general = first(
-    rangeProblem(n.vni, VNI_RANGE, "vniRange"),
-    rangeProblem(n.port, PORT_RANGE, "portRange"),
-    rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
+    rangeProblem(n.vni, ranges.vni, "vniRange"),
+    rangeProblem(n.port, ranges.port, "portRange"),
+    rangeProblem(n.mtu, ranges.mtu, "mtuRange"),
   );
   if (general) return general;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
@@ -467,18 +465,18 @@ export function geneveProblem(
 
   // IP / IPv6
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(n.ip_arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(n.ipv6_base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
+    rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
   );
   if (ip) return ip;
 
   // Advanced: tunnel parameters
   const params = first(
-    rangeProblem(n.parameters_ip_tos, TOS_RANGE, "tosRange"),
-    rangeProblem(n.parameters_ip_ttl, TTL_RANGE, "ttlRange"),
+    rangeProblem(n.parameters_ip_tos, ranges.parameters_ip_tos, "tosRange"),
+    rangeProblem(n.parameters_ip_ttl, ranges.parameters_ip_ttl, "ttlRange"),
   );
   if (params) return params;
   if (n.parameters_ipv6_flowlabel) {

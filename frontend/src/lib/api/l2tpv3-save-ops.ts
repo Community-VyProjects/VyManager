@@ -19,20 +19,13 @@ import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-/** tunnel-id, peer-tunnel-id, session-id and peer-session-id. */
-export const ID_RANGE: NumberRange = { min: 1, max: 429496729 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -317,6 +310,7 @@ export function l2tpv3DeleteOps(): L2TPv3BatchOperation[] {
 // ============================================================================
 
 export type L2TPv3ProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -345,9 +339,9 @@ export type L2TPv3ProblemKey =
   | "eui64Invalid"
   | "interfaceIdentifierInvalid"
   | "mtuNeedsIpv6Off"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "mirrorSelf";
@@ -355,6 +349,8 @@ export type L2TPv3ProblemKey =
 export interface L2TPv3Problem {
   key: L2TPv3ProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: L2TPv3ProblemKey, values?: Record<string, string | number>): L2TPv3Problem {
@@ -366,9 +362,14 @@ function rangeProblem(value: string, range: NumberRange, key: L2TPv3ProblemKey):
   return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
-/** A required id leaf: filled and in ID_RANGE. */
-function idProblem(value: string, requiredKey: L2TPv3ProblemKey, rangeKey: L2TPv3ProblemKey): L2TPv3Problem | null {
-  return value ? rangeProblem(value, ID_RANGE, rangeKey) : problem(requiredKey);
+/** A required id leaf: filled and in range. */
+function idProblem(
+  value: string,
+  range: NumberRange,
+  requiredKey: L2TPv3ProblemKey,
+  rangeKey: L2TPv3ProblemKey,
+): L2TPv3Problem | null {
+  return value ? rangeProblem(value, range, rangeKey) : problem(requiredKey);
 }
 
 function first(...checks: (L2TPv3Problem | null)[]): L2TPv3Problem | null {
@@ -384,8 +385,8 @@ interface SourceEndpoint {
 
 /**
  * The local UDP socket the interface binds (source address and effective
- * source port), or null when it binds none: `encapsulation ip`, or the device
- * defaults are not loaded yet.
+ * source port), or null when it binds none (`encapsulation ip`) or the device
+ * names no default for an unset leaf.
  */
 function udpEndpoint(i: SourceEndpoint, caps: Caps): string | null {
   const encapsulation = text(i.encapsulation) || l2tpv3Default(caps, "encapsulation");
@@ -424,9 +425,10 @@ function mtuIpv6Problem(n: L2TPv3Form): L2TPv3Problem | null {
 function tunnelProblem(
   n: L2TPv3Form,
   stored: L2TPv3Form | null,
-  caps: Caps,
+  caps: L2TPv3Capabilities,
   others: L2TPv3Interface[],
 ): L2TPv3Problem | null {
+  const ranges = caps.ranges;
   if (!n.remote) return problem("remoteRequired");
   if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.source_address) return problem("sourceAddressRequired");
@@ -436,8 +438,8 @@ function tunnelProblem(
   // tunnel-id and session-id cannot change after create, so an edit neither checks nor sends them.
   if (!stored) {
     const ids = first(
-      idProblem(n.tunnel_id, "tunnelIdRequired", "tunnelIdRange"),
-      idProblem(n.session_id, "sessionIdRequired", "sessionIdRange"),
+      idProblem(n.tunnel_id, ranges.tunnel_id, "tunnelIdRequired", "tunnelIdRange"),
+      idProblem(n.session_id, ranges.session_id, "sessionIdRequired", "sessionIdRange"),
     );
     if (ids) return ids;
     // A second interface on the same tunnel-id shares the first one's kernel
@@ -446,10 +448,10 @@ function tunnelProblem(
     if (sameTunnel) return problem("tunnelIdInUse", { id: n.tunnel_id, name: sameTunnel.name });
   }
   const rest = first(
-    idProblem(n.peer_tunnel_id, "peerTunnelIdRequired", "peerTunnelIdRange"),
-    idProblem(n.peer_session_id, "peerSessionIdRequired", "peerSessionIdRange"),
-    rangeProblem(n.destination_port, PORT_RANGE, "destinationPortRange"),
-    rangeProblem(n.source_port, PORT_RANGE, "sourcePortRange"),
+    idProblem(n.peer_tunnel_id, ranges.peer_tunnel_id, "peerTunnelIdRequired", "peerTunnelIdRange"),
+    idProblem(n.peer_session_id, ranges.peer_session_id, "peerSessionIdRequired", "peerSessionIdRange"),
+    rangeProblem(n.destination_port, ranges.destination_port, "destinationPortRange"),
+    rangeProblem(n.source_port, ranges.source_port, "sourcePortRange"),
   );
   if (rest) return rest;
   // Two UDP interfaces cannot bind the same source address and port. A clash
@@ -475,6 +477,9 @@ export function l2tpv3Problem(
   caps: Caps,
   ctx: L2TPv3SaveContext = {},
 ): L2TPv3Problem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values
   // get the checks one version's validator is stricter about.
@@ -490,7 +495,7 @@ export function l2tpv3Problem(
     if (others.some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  const general = first(tunnelProblem(n, stored, caps, others), rangeProblem(n.mtu, MTU_RANGE, "mtuRange"));
+  const general = first(tunnelProblem(n, stored, caps, others), rangeProblem(n.mtu, ranges.mtu, "mtuRange"));
   if (general) return general;
   if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");
 
@@ -514,11 +519,11 @@ export function l2tpv3Problem(
 
   // IP / IPv6
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(n.ip_arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(n.ipv6_base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
+    rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
   );
   if (ip) return ip;
 

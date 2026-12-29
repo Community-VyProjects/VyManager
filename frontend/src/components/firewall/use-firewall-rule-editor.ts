@@ -54,13 +54,13 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   const offered = chain ? offeredRuleNodes(capabilities, chain) : [];
   const actions = chain ? (capabilities.actions[chainKey(chain.name, chain.isCustom)] ?? []) : [];
   // Until the user types a number, a new rule follows the chain picked for it.
-  const numberText = existing ? null : (typedNumber ?? String(nextRuleNumber(rules, capabilities.rule_number) ?? ""));
+  const numberText = existing ? null : (typedNumber ?? String(nextRuleNumber(rules, capabilities.ranges.rule_number) ?? ""));
 
   /** Saves the draft; false when a check or the device refused it. */
   const save = async (): Promise<boolean> => {
     if (!chain) return false;
     const number = numberText?.trim() ?? "";
-    const numberIssue = existing ? null : ruleNumberProblem(number, rules, capabilities.rule_number);
+    const numberIssue = existing ? null : ruleNumberProblem(number, rules, capabilities.ranges.rule_number);
     if (numberIssue) {
       setError(t(`form.${numberIssue.problem}`, numberIssue.params));
       setTab("basic");

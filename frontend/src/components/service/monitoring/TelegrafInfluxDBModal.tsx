@@ -24,7 +24,6 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafInfluxDBModalProps {
@@ -77,7 +76,7 @@ export function TelegrafInfluxDBModal({
       setError(t("common.fieldRequired", { field: t("telegraf.influxdb.organization") }));
       return;
     }
-    const bad = rangeIssue("rangeError", port, PORT_RANGE);
+    const bad = rangeIssue("rangeError", port, caps.ranges.telegraf_influxdb_port);
     if (bad) {
       setError(tc("rangeError", { field: tc("port"), ...bad.params }));
       return;
@@ -124,7 +123,7 @@ export function TelegrafInfluxDBModal({
             label={tc("port")}
             value={port}
             onChange={setPort}
-            range={PORT_RANGE}
+            range={caps.ranges.telegraf_influxdb_port}
             placeholder={String(caps.features.telegraf.outputs.influxdb.default_port)}
           />
           <div className="space-y-2">

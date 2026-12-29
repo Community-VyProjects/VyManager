@@ -1,8 +1,8 @@
 import type {
   BatchOperation,
-  BroadcastRelayCapabilities,
   BroadcastRelayConfig,
   BroadcastRelayInstance,
+  BroadcastRelayRanges,
 } from "./broadcast-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
@@ -16,26 +16,6 @@ export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
  * interfaces, and `disable` does not exempt it.
  */
 export const BROADCAST_RELAY_MIN_INTERFACES = 2;
-
-export interface BroadcastRelayRanges {
-  id: NumberRange;
-  port: NumberRange;
-}
-
-function range(node: unknown): NumberRange | null {
-  if (!node || typeof node !== "object") return null;
-  const { min, max } = node as { min?: unknown; max?: unknown };
-  return typeof min === "number" && typeof max === "number" ? { min, max } : null;
-}
-
-/** The id and port bounds from capabilities, or null when they are missing. */
-export function broadcastRelayRanges(
-  capabilities: Pick<BroadcastRelayCapabilities, "features"> | null | undefined,
-): BroadcastRelayRanges | null {
-  const id = range(capabilities?.features?.instance_id_range);
-  const port = range(capabilities?.features?.port);
-  return id && port ? { id, port } : null;
-}
 
 /** The modal's raw field values. */
 export interface BroadcastRelayDraft {
@@ -94,8 +74,8 @@ export function broadcastRelayProblem(
 ): BroadcastRelayProblem | null {
   const instance = normalizeBroadcastRelayDraft(draft);
   // The id and the port are required: a blank is refused before the shared check, which passes it.
-  if (!instance.id || !inRange(instance.id, ranges.id)) {
-    return { key: "idRange", values: ranges.id };
+  if (!instance.id || !inRange(instance.id, ranges.instance_id)) {
+    return { key: "idRange", values: ranges.instance_id };
   }
   if (existingIds.includes(instance.id)) {
     return { key: "idExists", values: { id: instance.id } };

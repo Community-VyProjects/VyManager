@@ -974,7 +974,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                 {t("advanced.description")}
               </p>
 
-              {config && (
+              {config && capabilities && (
                 <div key={deletes} className="grid grid-cols-2 gap-6">
                   <IsisTimersCard
                     global={config.global_config}
@@ -987,6 +987,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   />
                   <IsisSpfDelayCard
                     spfDelay={config.global_config.spf_delay_ietf}
+                    capabilities={capabilities}
                     service={service}
                     canEdit={canChange}
                     setupProblem={setupProblem}
@@ -1003,19 +1004,17 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     screen={screen}
                     onSaved={reload}
                   />
-                  {capabilities && (
-                    <IsisFrrCard
-                      frr={config.fast_reroute}
-                      capabilities={capabilities}
-                      prefixListNames={lists.prefixLists.ipv4}
-                      service={service}
-                      canEdit={canChange}
-                      setupProblem={setupProblem}
-                      onConfirm={openConfirm}
-                      busy={screen.busy}
-                      reload={reload}
-                    />
-                  )}
+                  <IsisFrrCard
+                    frr={config.fast_reroute}
+                    capabilities={capabilities}
+                    prefixListNames={lists.prefixLists.ipv4}
+                    service={service}
+                    canEdit={canChange}
+                    setupProblem={setupProblem}
+                    onConfirm={openConfirm}
+                    busy={screen.busy}
+                    reload={reload}
+                  />
                   <IsisTrafficEngineeringCard
                     te={config.traffic_engineering}
                     capabilities={capabilities}
@@ -1033,7 +1032,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       </div>
 
       {/* Modals (remounted per open so each reads its entry once) */}
-      {ifaceModal && (
+      {ifaceModal && capabilities && (
         <IsisInterfaceModal
           key={ifaceModal.key}
           open
@@ -1049,7 +1048,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         />
       )}
 
-      {redistModal && (
+      {redistModal && capabilities && (
         <IsisRedistributeModal
           key={redistModal.key}
           open
@@ -1064,7 +1063,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         />
       )}
 
-      {defaultInfoModal && (
+      {defaultInfoModal && capabilities && (
         <IsisDefaultInfoModal
           key={defaultInfoModal.key}
           open
@@ -1073,6 +1072,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           existing={defaultInfoModal.existing}
           entries={defaultInfoEntries}
           routeMapNames={lists.routeMaps}
+          ranges={capabilities.ranges}
           setupProblem={setupProblem}
         />
       )}

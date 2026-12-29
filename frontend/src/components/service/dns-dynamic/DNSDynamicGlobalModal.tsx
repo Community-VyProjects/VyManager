@@ -85,7 +85,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
             range={interval}
             value={draft.interval}
             onChange={(value) => update({ interval: value })}
-            placeholder={tc("defaultPlaceholder", { value: String(interval.default) })}
+            placeholder={tc("defaultPlaceholder", { value: String(capabilities.defaults.interval) })}
             mono
           />
           <div className="space-y-2">

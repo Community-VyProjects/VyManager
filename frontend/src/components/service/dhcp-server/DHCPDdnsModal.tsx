@@ -25,8 +25,6 @@ import {
 } from "@/components/ui/select";
 import { Plus, X } from "lucide-react";
 import {
-  DDNS_DNS_SERVER_ID_RANGE,
-  DDNS_TTL_PERCENT_RANGE,
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPDdnsConfig,
@@ -46,7 +44,7 @@ interface DHCPDdnsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   ddns: DHCPDdnsConfig;
-  capabilities: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
 }
 
 /** The form for the stored config; secrets load blank, which keeps the configured one. */
@@ -87,8 +85,8 @@ export function DHCPDdnsModal({
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
   const [form, setForm] = useState<DdnsForm>(() => ddnsForm(ddns));
-  const leaf = capabilities?.fields.dynamic_dns_update_leaf?.supported ?? false;
-  const keaCaps = capabilities?.fields.dynamic_dns_update_kea;
+  const leaf = capabilities.fields.dynamic_dns_update_leaf?.supported ?? false;
+  const keaCaps = capabilities.fields.dynamic_dns_update_kea;
   const kea = keaCaps?.supported ?? false;
   const toggleValues = keaCaps?.toggle_values || [];
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
@@ -151,11 +149,13 @@ export function DHCPDdnsModal({
   };
 
   const addServer = (kind: "forward_domains" | "reverse_domains", index: number) => {
+    const idRange = capabilities.ranges.ddns_dns_server_id;
+    if (!idRange) return;
     setForm((prev) => ({
       ...prev,
       [kind]: prev[kind].map((d, i) => {
         if (i !== index) return d;
-        const nextId = firstFreeId(d.dns_servers.map((s) => s.id), DDNS_DNS_SERVER_ID_RANGE.min, DDNS_DNS_SERVER_ID_RANGE);
+        const nextId = firstFreeId(d.dns_servers.map((s) => s.id), idRange.min, idRange);
         return {
           ...d,
           dns_servers: [...d.dns_servers, { id: nextId, address: "", port: "" }],
@@ -168,7 +168,7 @@ export function DHCPDdnsModal({
     setLoading(true);
     setError(null);
     try {
-      await dhcpServerService.saveDdns(ddns, form, leaf, kea, problemText);
+      await dhcpServerService.saveDdns(ddns, form, leaf, kea, capabilities.ranges, problemText);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
@@ -401,7 +401,7 @@ export function DHCPDdnsModal({
                       label={t("ddns.ttlPercent")}
                       value={form.ttl_percent ?? ""}
                       onChange={(ttl_percent) => setForm((prev) => ({ ...prev, ttl_percent }))}
-                      range={DDNS_TTL_PERCENT_RANGE}
+                      range={capabilities.ranges.ddns_ttl_percent}
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">

@@ -21,7 +21,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoERadiusSettings } from "@/lib/api/pppoe-server";
-import { PPPOE_RANGES, radiusSettingsProblem, type PPPoERadiusSettingsDraft } from "@/lib/api/pppoe-server-save-ops";
+import { radiusSettingsProblem, type PPPoERadiusSettingsDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
@@ -30,7 +30,7 @@ interface RadiusSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   currentSettings: PPPoERadiusSettings;
-  capabilities: PPPoECapabilities | null;
+  capabilities: PPPoECapabilities;
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
@@ -67,7 +67,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
   };
 
   const handleSubmit = async () => {
-    const issue = radiusSettingsProblem(currentSettings, draft);
+    const issue = radiusSettingsProblem(currentSettings, draft, capabilities.ranges);
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusSettings.daeKey") })
@@ -123,7 +123,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("timeout")}
               value={draft.timeout}
               onChange={(timeout) => update({ timeout })}
-              range={PPPOE_RANGES.radiusTimeout}
+              range={capabilities.ranges.radius_timeout}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -132,7 +132,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.maxTry")}
               value={draft.max_try}
               onChange={(max_try) => update({ max_try })}
-              range={PPPOE_RANGES.radiusMaxTry}
+              range={capabilities.ranges.radius_max_try}
             />
             <div className="space-y-2">
               <Label htmlFor="pppoe-radius-nas-id">{t("radiusSettings.nasIdentifier")}</Label>
@@ -170,21 +170,21 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.interimInterval")}
               value={draft.accounting_interim_interval}
               onChange={(accounting_interim_interval) => update({ accounting_interim_interval })}
-              range={PPPOE_RANGES.radiusAcctInterimInterval}
+              range={capabilities.ranges.radius_acct_interim_interval}
             />
             <NumberField
               id="pppoe-radius-jitter"
               label={t("radiusSettings.interimJitter")}
               value={draft.acct_interim_jitter}
               onChange={(acct_interim_jitter) => update({ acct_interim_jitter })}
-              range={PPPOE_RANGES.radiusAcctInterimJitter}
+              range={capabilities.ranges.radius_acct_interim_jitter}
             />
             <NumberField
               id="pppoe-radius-acct-timeout"
               label={t("radiusSettings.acctTimeout")}
               value={draft.acct_timeout}
               onChange={(acct_timeout) => update({ acct_timeout })}
-              range={PPPOE_RANGES.radiusAcctTimeout}
+              range={capabilities.ranges.radius_acct_timeout}
             />
           </div>
 
@@ -195,7 +195,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
             <NamedListSelect
               id="pppoe-radius-called-sid"
               value={draft.called_sid_format}
-              names={capabilities?.values.called_sid_formats || []}
+              names={capabilities.values.called_sid_formats}
               onValueChange={(called_sid_format) => update({ called_sid_format })}
               noneLabel={tc("default")}
               disabled={loading}
@@ -219,7 +219,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.daePort")}
               value={draft.dae_port}
               onChange={(dae_port) => update({ dae_port })}
-              range={PPPOE_RANGES.port}
+              range={capabilities.ranges.port}
               disabled={daePortLocked}
             />
           </div>
@@ -267,7 +267,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               label={t("radiusSettings.multiplier")}
               value={draft.rate_limit_multiplier}
               onChange={(rate_limit_multiplier) => update({ rate_limit_multiplier })}
-              range={PPPOE_RANGES.radiusRateLimitMultiplier}
+              range={capabilities.ranges.radius_rate_limit_multiplier}
               decimal
             />
           </div>

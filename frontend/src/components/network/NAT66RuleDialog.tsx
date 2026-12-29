@@ -29,7 +29,6 @@ import {
 import {
   NAT66_DESCRIPTION_MAX,
   NAT66_FIRST_RULE,
-  NAT66_RULE_RANGE,
   emptySide,
   groupKey,
   nat66RuleProblem,
@@ -47,7 +46,7 @@ interface NAT66RuleDialogProps {
   onOpenChange: (open: boolean) => void;
   ruleType: NAT66RuleType;
   editingRule?: NAT66SourceRule | NAT66DestinationRule | null;
-  capabilities?: NAT66Capabilities | null;
+  capabilities: NAT66Capabilities;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groupsConfig: GroupsConfigResponse | null;
   /** The number a new rule gets; null when every number is in use. */
@@ -89,12 +88,12 @@ export function NAT66RuleDialog({
   const isEditing = !!editingRule;
   const isSource = ruleType === "source";
   const matchKey = isSource ? "prefix" : "address";
-  const groupsSupported = capabilities?.features?.groups?.supported ?? false;
+  const groupsSupported = capabilities.features.groups.supported;
   const groupTypes = useMemo(
-    () => (groupsSupported ? capabilities?.features.groups.group_types || NO_GROUP_TYPES : NO_GROUP_TYPES),
+    () => (groupsSupported ? capabilities.features.groups.group_types : NO_GROUP_TYPES),
     [groupsSupported, capabilities]
   );
-  const protocols = capabilities?.protocols || [];
+  const protocols = capabilities.protocols;
 
   // Seeded once per open: the page remounts the dialog with a new key.
   const sourceRule = isSource ? (editingRule as NAT66SourceRule | null | undefined) : null;
@@ -140,7 +139,7 @@ export function NAT66RuleDialog({
     };
     const target = editingRule ? editingRule.rule_number : nextRuleNumber;
     if (target === null) {
-      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max }));
+      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: capabilities.ranges.rule_number.max }));
       return;
     }
     const problem = nat66RuleProblem(fields, editingRule ?? null);

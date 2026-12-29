@@ -24,8 +24,8 @@ export const vppTabs = (subType: VppSubType) => ({
   vif: vppHas(subType, "vifs"),
 });
 
-/** The tab holding the field a save problem names. */
-export const VPP_PROBLEM_TAB: Record<VppProblemKey, VppTab> = {
+/** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */
+export const VPP_PROBLEM_TAB: Record<Exclude<VppProblemKey, "capabilitiesMissing">, VppTab> = {
   nameRequired: "basic",
   namePattern: "basic",
   nameExists: "basic",

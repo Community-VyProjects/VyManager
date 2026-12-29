@@ -32,8 +32,7 @@ import {
   TFTPServerCapabilities,
   TFTPServerListenAddress,
 } from "@/lib/api/tftp-server";
-import { tftpCanDeleteListen, tftpPortRange } from "@/lib/api/tftp-server-save-ops";
-import type { NumberRange } from "@/lib/validators/number-range";
+import { tftpCanDeleteListen } from "@/lib/api/tftp-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -56,7 +55,6 @@ export function TFTPServerContent() {
 
   const [config, setConfig] = useState<TFTPServerConfig | null>(null);
   const [capabilities, setCapabilities] = useState<TFTPServerCapabilities | null>(null);
-  const [portRange, setPortRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,14 +74,8 @@ export function TFTPServerContent() {
           tftpServerService.getConfig(refreshData),
           tftpServerService.getCapabilities(),
         ]);
-        const range = tftpPortRange(caps);
-        if (!range) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(cfg);
         setCapabilities(caps);
-        setPortRange(range);
         setError(null);
       } catch (err) {
         setError(caughtMessage(err, t("content.loadFailed")));
@@ -143,7 +135,7 @@ export function TFTPServerContent() {
     return <PageLoading />;
   }
 
-  if (!config || !capabilities || !portRange) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <FormErrorLine message={error ?? t("content.loadFailed")} />
@@ -367,7 +359,7 @@ export function TFTPServerContent() {
           onOpenChange={setGeneralOpen}
           config={config}
           capabilities={capabilities}
-          portRange={portRange}
+          portRange={capabilities.ranges.port}
           onSuccess={() => void refresh()}
         />
       )}

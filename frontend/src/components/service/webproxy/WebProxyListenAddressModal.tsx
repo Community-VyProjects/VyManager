@@ -17,9 +17,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
-import type { ListenAddress } from "@/lib/api/webproxy";
+import type { ListenAddress, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   listenAddressDraft,
   listenAddressFromDraft,
   listenAddressProblem,
@@ -35,10 +34,11 @@ interface Props {
   listenAddress: ListenAddress | null;
   /** The configured listen addresses (Add refuses a taken one). */
   existingAddresses: string[];
+  caps: WebProxyCapabilities;
   onSubmit: (addr: ListenAddress) => Promise<void>;
 }
 
-export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, existingAddresses, onSubmit }: Props) {
+export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, existingAddresses, caps, onSubmit }: Props) {
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
   const isEdit = !!listenAddress;
@@ -62,7 +62,7 @@ export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, 
   };
 
   const handleSubmit = async () => {
-    const problem = listenAddressProblem(draft, existingAddresses, isEdit);
+    const problem = listenAddressProblem(draft, caps.ranges, existingAddresses, isEdit);
     if (problem) {
       setError(
         problem.key === "range"
@@ -106,7 +106,7 @@ export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, 
           <NumberField
             id="la-port"
             label={tc("port")}
-            range={WEBPROXY_RANGES.listenPort}
+            range={caps.ranges.listen_port}
             value={draft.port}
             onChange={(port) => update({ port })}
             mono

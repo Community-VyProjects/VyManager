@@ -62,6 +62,4 @@ def test_capabilities_carry_ranges_and_no_version_info(version):
     """Both labs share the tree, so capabilities carry no version_info."""
     caps = BroadcastRelayBatchBuilder(version=version).get_capabilities()
     assert "version_info" not in caps
-    features = caps["features"]
-    assert (features["instance_id_range"]["min"], features["instance_id_range"]["max"]) == (1, 99)
-    assert (features["port"]["min"], features["port"]["max"]) == (1, 65535)
+    assert caps["ranges"] == {"instance_id": {"min": 1, "max": 99}, "port": {"min": 1, "max": 65535}}

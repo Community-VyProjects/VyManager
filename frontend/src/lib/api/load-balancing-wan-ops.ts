@@ -1,30 +1,24 @@
-import type { BatchOperation, WANInterfaceHealth, WANRule } from "./load-balancing";
+import type { BatchOperation, LBRanges, WANInterfaceHealth, WANRule } from "./load-balancing";
 import { wholeLeaf } from "../save-ops";
-import { rangeIssue, type FieldRangeIssue } from "../save-issue";
+import { rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { firstFreeNumber, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
-/** Lab `numeric` bounds of the WAN leaves, the same on 1.4 and 1.5. */
-export const WAN_RANGES = {
-  failure_count: { min: 1, max: 10 },
-  success_count: { min: 1, max: 10 },
-  test_id: { min: 0, max: 4294967295 },
-  rule_id: { min: 1, max: 9999 },
-  weight: { min: 1, max: 255 },
-  burst: { min: 0, max: 4294967295 },
-  rate: { min: 0, max: 4294967295 },
-} as const satisfies Record<string, NumberRange>;
+/** The WAN fields a range check names; the capabilities serve each as `wan_<field>`. */
+type WanRangeField = "failure_count" | "success_count" | "rule_id" | "weight" | "burst" | "rate";
 
-interface WanRangeIssue<F extends keyof typeof WAN_RANGES> extends FieldRangeIssue<F> {
+interface WanRangeIssue<F extends WanRangeField> extends FieldRangeIssue<F> {
   /** The outbound interface a weight belongs to. */
   interface?: string;
 }
 
-/** The first value outside its lab range, read as the emit sends it. A blank value is unset and passes. */
-function firstWanProblem<F extends keyof typeof WAN_RANGES>(
+/** The first value outside its served range, read as the emit sends it. A blank value is unset and passes. */
+function firstWanProblem<F extends WanRangeField>(
+  ranges: LBRanges | null | undefined,
   checks: [field: F, value: string | null | undefined, iface?: string][],
-): WanRangeIssue<F> | null {
+): WanRangeIssue<F> | SaveIssue<"capabilitiesMissing"> | null {
+  if (!ranges) return saveIssue("capabilitiesMissing");
   for (const [field, value, iface] of checks) {
-    const issue = rangeIssue("rangeError", wholeText(value), WAN_RANGES[field]);
+    const issue = rangeIssue("rangeError", wholeText(value), ranges[`wan_${field}`]);
     if (issue) return { ...issue, field, interface: iface };
   }
   return null;
@@ -32,9 +26,9 @@ function firstWanProblem<F extends keyof typeof WAN_RANGES>(
 
 /** `original` is null for a new rule: only then is the typed number checked, an edit keeps the stored one. */
 export function wanRuleRangeProblem(
-  original: WANRule | null, rule: WANRule,
-): WanRangeIssue<"rule_id" | "weight" | "burst" | "rate"> | null {
-  return firstWanProblem([
+  original: WANRule | null, rule: WANRule, ranges: LBRanges | null | undefined,
+): WanRangeIssue<"rule_id" | "weight" | "burst" | "rate"> | SaveIssue<"capabilitiesMissing"> | null {
+  return firstWanProblem(ranges, [
     ["rule_id", original ? null : rule.rule_id],
     ...rule.interfaces.map((item): ["weight", string | null, string] => ["weight", item.weight, item.interface]),
     ["burst", rule.limit?.burst],
@@ -52,18 +46,20 @@ export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): 
   return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
 }
 
-export function wanInterfaceRangeProblem(iface: WANInterfaceHealth): WanRangeIssue<"failure_count" | "success_count"> | null {
-  return firstWanProblem([
+export function wanInterfaceRangeProblem(
+  iface: WANInterfaceHealth, ranges: LBRanges | null | undefined,
+): WanRangeIssue<"failure_count" | "success_count"> | SaveIssue<"capabilitiesMissing"> | null {
+  return firstWanProblem(ranges, [
     ["failure_count", iface.failure_count],
     ["success_count", iface.success_count],
   ]);
 }
 
 /** The number of a new health test: one past the highest, else the first free one. */
-export function nextWanTestId(testIds: string[]): number | null {
+export function nextWanTestId(testIds: string[], range: NumberRange): number | null {
   const used = testIds.map((id) => Number(wholeText(id)));
   const next = Math.max(0, ...used) + 1;
-  return firstFreeNumber(used, next, WAN_RANGES.test_id) ?? firstFreeNumber(used, 1, WAN_RANGES.test_id);
+  return firstFreeNumber(used, next, range) ?? firstFreeNumber(used, 1, range);
 }
 
 /** The two health counters of a WAN interface; `original` is null for a new one. */

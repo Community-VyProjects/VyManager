@@ -19,7 +19,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.route_map import RouteMapBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.route_map.route_map import RouteMapMapper
+from vyos_mappers.route_map.route_map import RANGES, RouteMapMapper
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +168,7 @@ class RouteMapBatchOperation(BaseModel):
 class RouteMapBatchRequest(BaseModel):
     """One commit on one route-map. Rule ops need rule_number; route-map ops take none."""
     name: str = Field(..., min_length=1, description="Route-map name")
-    rule_number: Optional[int] = Field(None, ge=1, le=65535)
+    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
     operations: List[RouteMapBatchOperation]
 
     @field_validator("name")

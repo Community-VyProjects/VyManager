@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { geneveCreateOps, geneveDeleteOps, geneveUpdateOps, type GeneveForm } from "./geneve-save-ops";
 
 // ============================================================================
@@ -65,6 +66,20 @@ export interface GeneveConfigResponse {
   by_vrf: Record<string, number>;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type GeneveRangeKey =
+  | "mtu"
+  | "vni"
+  | "port"
+  | "parameters_ip_tos"
+  | "parameters_ip_ttl"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type GeneveRanges = Record<GeneveRangeKey, NumberRange>;
+
 export interface GeneveCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -73,11 +88,13 @@ export interface GeneveCapabilities {
     source_validation: string[];
     parameters_ip_df: string[];
     ipv6_accept_dad: string[];
+    adjust_mss_keywords: string[];
   };
   /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
   defaults: {
     port: string;
   };
+  ranges: GeneveRanges;
 }
 
 export interface VyOSResponse {

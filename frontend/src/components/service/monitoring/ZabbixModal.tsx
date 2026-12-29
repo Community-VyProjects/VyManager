@@ -32,8 +32,6 @@ import { caughtMessage } from "@/lib/api-error";
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
@@ -89,13 +87,11 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const authModes = caps.features.zabbix_agent.auth_modes;
   const debugLevels = caps.features.zabbix_agent.log_debug_levels;
-  const timeoutRange = caps.features.zabbix_agent.timeout;
-  const flushRange = caps.features.zabbix_agent.limits.buffer_flush_interval;
-  const bufferSizeRange = caps.features.zabbix_agent.limits.buffer_size;
+  const defaults = caps.features.zabbix_agent.defaults;
 
-  /** The active-server port typed in the add row, when it is outside the lab range. */
+  /** The active-server port typed in the add row, when it is outside its range. */
   const activePortProblem = () =>
-    rangeIssue("rangeError", activePortInput, PORT_RANGE);
+    rangeIssue("rangeError", activePortInput, caps.ranges.zabbix_server_active_port);
 
   const addActiveServer = () => {
     const bad = activePortProblem();
@@ -128,11 +124,11 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     const bad = firstRangeIssue(
       { port, timeout, bufferFlushInterval, bufferSize, logSize },
       {
-        port: PORT_RANGE,
-        timeout: timeoutRange,
-        bufferFlushInterval: flushRange,
-        bufferSize: bufferSizeRange,
-        logSize: ZABBIX_LOG_SIZE_RANGE,
+        port: caps.ranges.zabbix_port,
+        timeout: caps.ranges.zabbix_timeout,
+        bufferFlushInterval: caps.ranges.zabbix_buffer_flush_interval,
+        bufferSize: caps.ranges.zabbix_buffer_size,
+        logSize: caps.ranges.zabbix_log_size,
       }
     );
     if (bad) {
@@ -226,7 +222,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 label={tc("port")}
                 value={port}
                 onChange={setPort}
-                range={PORT_RANGE}
+                range={caps.ranges.zabbix_port}
                 placeholder={String(caps.features.zabbix_agent.default_port)}
               />
             </div>
@@ -252,8 +248,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             inputClassName="max-w-[120px]"
             value={timeout}
             onChange={setTimeout}
-            range={timeoutRange}
-            placeholder={String(timeoutRange.default)}
+            range={caps.ranges.zabbix_timeout}
+            placeholder={String(defaults.timeout)}
           />
 
           <Separator />
@@ -373,16 +369,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 label={t("zabbix.flushInterval")}
                 value={bufferFlushInterval}
                 onChange={setBufferFlushInterval}
-                range={flushRange}
-                placeholder={String(flushRange.default)}
+                range={caps.ranges.zabbix_buffer_flush_interval}
+                placeholder={String(defaults.buffer_flush_interval)}
               />
               <NumberField
                 id="z-buf-size"
                 label={t("zabbix.bufferSize")}
                 value={bufferSize}
                 onChange={setBufferSize}
-                range={bufferSizeRange}
-                placeholder={String(bufferSizeRange.default)}
+                range={caps.ranges.zabbix_buffer_size}
+                placeholder={String(defaults.buffer_size)}
               />
             </div>
           </div>
@@ -409,7 +405,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 label={t("zabbix.logSizeMb")}
                 value={logSize}
                 onChange={setLogSize}
-                range={ZABBIX_LOG_SIZE_RANGE}
+                range={caps.ranges.zabbix_log_size}
               />
             </div>
             <div className="flex items-center gap-2">

@@ -28,8 +28,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Database, Globe, Info, Loader2, Plus, Trash2 } from "lucide-react";
-import { lbService } from "@/lib/api/load-balancing";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { lbService, LBCapabilities } from "@/lib/api/load-balancing";
 import {
   backendRangeProblem, emptyQuickSetupForm, emptyQuickSetupServer, quickSetupObjects, servicePortProblem,
   type QuickSetupForm, type QuickSetupServerForm,
@@ -43,6 +42,7 @@ import {
 interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  capabilities: LBCapabilities | null;
   onSuccess: () => void;
 }
 
@@ -50,7 +50,7 @@ interface Props {
 // Component
 // ============================================================================
 
-export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props) {
+export function HAProxyQuickSetupModal({ open, onOpenChange, capabilities, onSuccess }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
   const [form, setForm] = useState<QuickSetupForm>(emptyQuickSetupForm);
@@ -88,7 +88,11 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
       return;
     }
     const { backend, service } = quickSetupObjects(form);
-    const problem = servicePortProblem(form.servicePort) ?? backendRangeProblem(backend);
+    const problem = servicePortProblem(form.servicePort, capabilities?.ranges) ?? backendRangeProblem(backend, capabilities?.ranges);
+    if (problem?.problem === "capabilitiesMissing") {
+      setError(tc("capabilitiesMissing"));
+      return;
+    }
     if (problem) {
       setError(tc("rangeError", { field: problem.server ? `${problem.server}: ${tc("port")}` : tc("port"), ...problem.params }));
       return;
@@ -276,7 +280,7 @@ export function HAProxyQuickSetupModal({ open, onOpenChange, onSuccess }: Props)
                     required
                     value={form.servicePort}
                     onChange={(value) => set("servicePort", value)}
-                    range={PORT_RANGE}
+                    range={capabilities?.ranges.rp_service_port}
                     placeholder="80"
                   />
                 </div>

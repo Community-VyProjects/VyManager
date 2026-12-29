@@ -15,11 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { nat64Service, type NAT64TranslationPool } from "@/lib/api/nat64";
+import { nat64Service, type NAT64Ranges, type NAT64TranslationPool } from "@/lib/api/nat64";
 import {
   NAT64_DESCRIPTION_MAX,
   NAT64_FIRST_POOL,
-  NAT64_NUMBER_RANGE,
   nat64PoolProblem,
   type NAT64PoolFields,
 } from "@/lib/api/nat64-save-ops";
@@ -32,6 +31,8 @@ interface NAT64PoolDialogProps {
   pool: NAT64TranslationPool | null;
   /** First free pool number of the rule; null when every number is in use. */
   nextPoolNumber: number | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: NAT64Ranges;
   onSuccess: () => void;
 }
 
@@ -44,6 +45,7 @@ export function NAT64PoolDialog({
   ruleNumber,
   pool,
   nextPoolNumber,
+  ranges,
   onSuccess,
 }: NAT64PoolDialogProps) {
   const t = useTranslations("nat64");
@@ -74,7 +76,7 @@ export function NAT64PoolDialog({
     event.preventDefault();
     const target = pool ? pool.pool_number : nextPoolNumber;
     if (target === null) {
-      setError(t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: NAT64_NUMBER_RANGE.max }));
+      setError(t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: ranges.pool_number.max }));
       return;
     }
     const problem = nat64PoolProblem(fields, pool);

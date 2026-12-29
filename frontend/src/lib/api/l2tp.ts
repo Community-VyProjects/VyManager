@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { text } from "@/lib/save-ops";
 import {
   advancedOps,
@@ -199,6 +200,32 @@ export interface L2TPConfigResponse {
   };
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type L2TPRangeKey =
+  | "mtu"
+  | "max_concurrent_sessions"
+  | "thread_count"
+  | "interface_cache"
+  | "ppp_min_mtu"
+  | "ppp_mru"
+  | "shaper_fwmark"
+  | "ipsec_lifetime"
+  | "ipv6_prefix_mask"
+  | "ipv6_delegation_prefix"
+  | "radius_timeout"
+  | "radius_max_try"
+  | "radius_acct_interim_interval"
+  | "radius_acct_interim_jitter"
+  | "radius_acct_timeout"
+  | "radius_rate_limit_multiplier"
+  | "port"
+  | "radius_fail_time"
+  | "radius_priority"
+  | "rate_limit"
+  | "lcp_echo";
+
+export type L2TPRanges = Record<L2TPRangeKey, NumberRange>;
+
 export interface L2TPCapabilities {
   version: string;
   features: {
@@ -221,6 +248,7 @@ export interface L2TPCapabilities {
     thread_count_keywords: string[];
     log_levels: string[];
   };
+  ranges: L2TPRanges;
 }
 
 export interface VyOSResponse {

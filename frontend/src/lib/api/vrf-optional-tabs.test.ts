@@ -40,7 +40,9 @@ describe("VrfContent optional tab wiring", () => {
         const hits = [...src.matchAll(opening)];
         assert.equal(hits.length, 1, `one ${el} for ${tab}`);
         const before = src.slice(0, hits[0].index).trimEnd();
-        assert.ok(before.endsWith(`{optionalTabs.${tab} && (`), `${el} ${tab} is guarded by its flag`);
+        // The DHCP editors also need the served bounds.
+        const bounds = el === "TabsContent" && tab.startsWith("dhcp") ? `capabilities.${tab} && ` : "";
+        assert.ok(before.endsWith(`{optionalTabs.${tab} && ${bounds}(`), `${el} ${tab} is guarded by its flag`);
       });
     }
   }

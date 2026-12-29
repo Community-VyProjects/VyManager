@@ -10,6 +10,8 @@ failover, RPKI, DHCP, and DHCPv6 (vrf name <vrf> + the global feature tree).
 
 from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
+from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
 from vyos_mappers.vrf import VrfMapper
 from .vrf_protocol import (
@@ -41,6 +43,8 @@ class VrfBatchBuilder(BatchBuilder):
             (
                 "vrf",
                 "static_routes",
+                "dhcp_server",
+                "dhcpv6_server",
             ),
             version,
         )
@@ -216,6 +220,8 @@ class VrfBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         vrf_mapper = self.m
         static_mapper = cast(StaticRoutesMapper, self.mappers["static_routes"])
+        dhcp_mapper = cast(DHCPServerMapper, self.mappers["dhcp_server"])
+        dhcpv6_mapper = cast(DHCPv6ServerMapper, self.mappers["dhcpv6_server"])
 
         return {
             "version": self.version,
@@ -305,6 +311,21 @@ class VrfBatchBuilder(BatchBuilder):
                 "description_max_length": DESCRIPTION_MAX_LENGTH,
             },
             "ranges": vrf_mapper.ranges(),
+            # `vrf name <vrf> protocols static` has the global route and route6 trees only.
+            "static": {"ranges": static_mapper.route_ranges()},
+            # The VRF DHCP and DHCPv6 trees are the global ones; None where the device has no such tree.
+            "dhcp": (
+                {
+                    "ranges": {**dhcp_mapper.option_ranges(), **dhcp_mapper.ranges()},
+                    "values": {
+                        "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
+                        "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
+                    },
+                }
+                if vrf_mapper.supports_feature("dhcp")
+                else None
+            ),
+            "dhcpv6": {"ranges": dhcpv6_mapper.ranges()} if vrf_mapper.supports_feature("dhcpv6") else None,
             # VRF OSPF, OSPFv3, IS-IS, BGP, RPKI and failover ops run the global
             # builders, so the VRF tabs read those builders' capabilities as
             # they hold below a VRF.

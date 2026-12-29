@@ -94,7 +94,7 @@ describe("named list select", () => {
     const modal = readFileSync(join(FRONTEND, "src/components/rip/RipRedistributeModal.tsx"), "utf8");
     assert.doesNotMatch(modal, /ALL_PROTOCOLS|"nhrp"/);
     const page = readFileSync(join(FRONTEND, "src/components/rip/RipContent.tsx"), "utf8");
-    assert.match(page, /protocols=\{capabilities\?\.features\.redistribute\.protocols \|\| \[\]\}/);
+    assert.match(page, /protocols=\{capabilities\.features\.redistribute\.protocols\}/);
   });
 
   it("does not keep a route-map copy in RIP, RIPng, OSPF, OSPFv3, IS-IS or BGP", () => {
@@ -296,7 +296,7 @@ describe("named list select", () => {
     assert.match(src, /onClick=\{cancelEditOverview\} disabled=\{overviewSaving\}/);
     assert.match(src, /onClick=\{cancelEditDlGlobal\} disabled=\{dlGlobalSaving\}/);
     const save = src.slice(src.indexOf("const saveOverview"), src.indexOf("// Networks tab handlers"));
-    assert.match(save, /overviewProblem\(/);
+    assert.match(save, /ripOverviewProblem\(/);
     assert.match(save, /ripService\.updateSettings\(/);
     assert.doesNotMatch(save, /updateTimers|updateGlobalSettings/);
     assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{writeBusy\}/);

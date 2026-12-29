@@ -21,7 +21,6 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import type { WebProxyAuthentication, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   webProxyAuthDraft,
   webProxyAuthFromDraft,
   webProxyAuthProblem,
@@ -64,7 +63,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
   };
 
   const handleSubmit = async () => {
-    const problem = webProxyAuthProblem(draft);
+    const problem = webProxyAuthProblem(draft, caps.ranges);
     if (problem) {
       setError(tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] }));
       return;
@@ -115,7 +114,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
             <NumberField
               id="wp-children"
               label={t("content.helperProcesses")}
-              range={WEBPROXY_RANGES.authChildren}
+              range={caps.ranges.auth_children}
               value={draft.children}
               onChange={(children) => update({ children })}
               mono
@@ -123,7 +122,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
             <NumberField
               id="wp-ttl"
               label={t("auth.credentialsTtlMin")}
-              range={WEBPROXY_RANGES.authCredentialsTtl}
+              range={caps.ranges.auth_credentials_ttl}
               value={draft.credentialsTtl}
               onChange={(credentialsTtl) => update({ credentialsTtl })}
               mono
@@ -140,7 +139,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
               <NumberField
                 id="wp-ldap-port"
                 label={tc("port")}
-                range={WEBPROXY_RANGES.ldapPort}
+                range={caps.ranges.ldap_port}
                 value={draft.port}
                 onChange={(port) => update({ port })}
                 mono

@@ -324,6 +324,7 @@ def test_capabilities_serve_the_lab_value_lists(version):
         "source_validation": ["strict", "loose", "disable"],
         "ipv6_accept_dad": ["0", "1", "2"],
         "parameters_ip_df": ["set", "unset", "inherit"],
+        "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
     }
     # node.def `help: ... (default: 4789)` on both labs.
     assert VxlanInterfaceBuilderMixin(version=version).get_capabilities()["defaults"] == {"port": "4789"}
@@ -336,3 +337,27 @@ def test_capabilities_serve_the_address_validator_difference(version, supported)
     caps = VxlanInterfaceBuilderMixin(version=version).get_capabilities()
     assert caps["features"]["address_ipv6_network"]["supported"] is supported
 
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_ranges_match_the_lab_validators(version):
+    assert get_vxlan_mapper(version).ranges() == {
+        "mtu": {"min": 1200, "max": 16000},
+        "vni": {"min": 0, "max": 16777214},
+        "vlan_id": {"min": 0, "max": 4094},
+        "port": {"min": 1, "max": 65535},
+        "parameters_ip_tos": {"min": 0, "max": 99},
+        "parameters_ip_ttl": {"min": 0, "max": 255},
+        "adjust_mss": {"min": 536, "max": 65534},
+        "arp_cache_timeout": {"min": 1, "max": 86400},
+        "base_reachable_time": {"min": 1, "max": 86400},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_capabilities_serve_the_mapper_ranges(monkeypatch, version):
+    monkeypatch.setattr(VxlanInterfaceMapper, "ranges", lambda self: {"mtu": {"min": 7, "max": 9}})
+    monkeypatch.setattr(VxlanInterfaceMapper, "adjust_mss_keywords", lambda self: ["kw"])
+    caps = VxlanInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["ranges"] == {"mtu": {"min": 7, "max": 9}}
+    assert caps["values"]["adjust_mss_keywords"] == ["kw"]

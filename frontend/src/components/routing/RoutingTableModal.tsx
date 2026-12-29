@@ -16,9 +16,8 @@ import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { staticRoutesService, type RoutingTable } from "@/lib/api/static-routes";
+import { staticRoutesService, type RoutingTable, type StaticRouteRanges } from "@/lib/api/static-routes";
 import {
-  TABLE_RANGE,
   routingTableProblem,
   type RoutingTableFields,
   type RoutingTableProblem,
@@ -33,6 +32,8 @@ interface RoutingTableModalProps {
   existing?: RoutingTable | null;
   /** Table ids the device already has. */
   configured: number[];
+  /** Numeric bounds, from capabilities. */
+  ranges: StaticRouteRanges;
 }
 
 function tableFields(table: RoutingTable | null | undefined): RoutingTableFields {
@@ -45,6 +46,7 @@ export function RoutingTableModal({
   onSuccess,
   existing,
   configured,
+  ranges,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
   const ts = useTranslations("staticRoutes");
@@ -86,7 +88,7 @@ export function RoutingTableModal({
 
   const handleSubmit = async () => {
     const original = isEdit ? initial : null;
-    const problem = routingTableProblem(original, draft, configured);
+    const problem = routingTableProblem(original, draft, configured, ranges);
     if (problem) {
       setError(problemMessage(problem));
       return;
@@ -122,10 +124,10 @@ export function RoutingTableModal({
         <div className="space-y-4 py-4">
           <NumberField
             id="table-id"
-            label={t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}
+            label={t("routingTableModal.tableId", { min: ranges.table.min, max: ranges.table.max })}
             value={lockedTableId.value}
             onChange={(v) => patch({ tableId: v })}
-            range={TABLE_RANGE}
+            range={ranges.table}
             placeholder={ts("modal.example", { value: "100" })}
             disabled={lockedTableId.disabled}
             inputClassName={lockedTableId.disabled ? "bg-muted" : undefined}

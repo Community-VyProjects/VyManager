@@ -7,14 +7,17 @@ together with ``prepend-last-as``. Path methods do not
 re-check the node: the builder already called ``require_node``.
 """
 
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..route_map import RouteMapMapper
 
 # ``match evpn route-type`` on 1.5 adds ead, es and the numeric 1-5 aliases.
 EVPN_ROUTE_TYPES_V1_5: Tuple[str, ...] = ("ead", "macip", "multicast", "es", "prefix", "1", "2", "3", "4", "5")
-TABLE_RANGE_V1_5: Tuple[int, int] = (1, 4294967295)
+# ``set table`` takes a wider range on 1.5.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "table": {"min": 1, "max": 4294967295},
+}
 
 
 class RouteMapMapperV1_5(RouteMapMapper):
@@ -23,8 +26,8 @@ class RouteMapMapperV1_5(RouteMapMapper):
     def evpn_route_types(self) -> Tuple[str, ...]:
         return EVPN_ROUTE_TYPES_V1_5
 
-    def table_range(self) -> Tuple[int, int]:
-        return TABLE_RANGE_V1_5
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def as_path_prepend_exclusive(self) -> bool:
         return True

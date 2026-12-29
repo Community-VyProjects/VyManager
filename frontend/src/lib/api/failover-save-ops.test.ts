@@ -25,6 +25,7 @@ function caps(v15: boolean): FailoverCapabilities {
   const f = (supported: boolean) => ({ supported });
   return {
     version: v15 ? "1.5" : "1.4",
+    ranges: { check_port: { min: 1, max: 65535 }, check_timeout: { min: 1, max: 255 }, metric: { min: 1, max: 255 } },
     features: {
       routes: f(true),
       next_hop: f(true),
@@ -33,9 +34,9 @@ function caps(v15: boolean): FailoverCapabilities {
       check_target_vrf: f(v15),
       check_policy: { supported: true, values: ["any-available", "all-available"] },
       check_type: { supported: true, values: ["arp", "icmp", "tcp"] },
-      check_port: { supported: true, min: 1, max: 65535 },
-      check_timeout: { supported: true, min: 1, max: 255 },
-      metric: { supported: true, min: 1, max: 255 },
+      check_port: f(true),
+      check_timeout: f(true),
+      metric: f(true),
     },
   };
 }

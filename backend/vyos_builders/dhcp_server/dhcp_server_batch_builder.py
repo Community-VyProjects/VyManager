@@ -1241,4 +1241,5 @@ class DHCPServerBatchBuilder(BatchBuilder):
                 },
             },
             "catalog": mapper.catalog(),
+            "ranges": mapper.ranges(),
         }

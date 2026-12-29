@@ -30,12 +30,11 @@ import {
   broadcastRelayService,
   BroadcastRelayConfig,
   BroadcastRelayInstance,
+  type BroadcastRelayRanges,
 } from "@/lib/api/broadcast-relay";
 import {
   broadcastRelayCanDisable,
   broadcastRelayInstanceActive,
-  broadcastRelayRanges,
-  type BroadcastRelayRanges,
 } from "@/lib/api/broadcast-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { BroadcastRelayInstanceModal } from "./BroadcastRelayInstanceModal";
@@ -76,13 +75,8 @@ export function BroadcastRelayContent() {
           broadcastRelayService.getConfig(refresh),
           broadcastRelayService.getCapabilities(),
         ]);
-        const loadedRanges = broadcastRelayRanges(capabilities);
-        if (!loadedRanges) {
-          setError(t("content.loadFailed"));
-          return;
-        }
         setConfig(configData);
-        setRanges(loadedRanges);
+        setRanges(capabilities.ranges);
         setError(null);
       } catch (err) {
         setError(caughtMessage(err, t("content.loadFailed")));

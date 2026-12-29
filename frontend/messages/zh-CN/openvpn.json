@@ -191,7 +191,6 @@
   "errors": {
     "createFailed": "创建 OpenVPN 接口失败",
     "updateFailed": "更新 OpenVPN 接口失败",
-    "capabilitiesMissing": "无法加载设备能力；请先重新加载页面再保存",
     "namePattern": "名称必须为 vtun0、vtun1 等",
     "nameExists": "接口 {name} 已存在",
     "descriptionTooLong": "描述最多 {max} 个字符",

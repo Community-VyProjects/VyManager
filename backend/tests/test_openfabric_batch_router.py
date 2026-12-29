@@ -360,7 +360,7 @@ def test_capabilities_route(client, commit, version, supported):
     resp = client.http.get("/vyos/openfabric/capabilities")
     assert resp.status_code == 200, resp.text
     assert resp.json()["features"]["openfabric"]["supported"] is supported
-    assert resp.json()["ranges"]["metric"] == {"min": 0, "max": 16777215}
+    assert resp.json()["ranges"].get("metric") == ({"min": 0, "max": 16777215} if supported else None)
     assert client.permissions == [("read", "OPENFABRIC")]
 
 

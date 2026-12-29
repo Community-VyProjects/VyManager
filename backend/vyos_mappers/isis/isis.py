@@ -15,6 +15,34 @@ from ..base import BaseFeatureMapper
 
 BASE = ["protocols", "isis"]
 
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    "hello_interval": {"min": 1, "max": 600},
+    "hello_multiplier": {"min": 2, "max": 100},
+    "interface_metric": {"min": 0, "max": 16777215},
+    "priority": {"min": 0, "max": 127},
+    "psnp_interval": {"min": 0, "max": 127},
+    # Router-level and interface ldp-sync.
+    "ldp_sync_holddown": {"min": 0, "max": 10000},
+    "lsp_gen_interval": {"min": 1, "max": 120},
+    "lsp_mtu": {"min": 128, "max": 4352},
+    # The 1.4 validator takes 1, but the generation interval must be lower and is at least 1.
+    "lsp_refresh_interval": {"min": 2, "max": 65235},
+    # The validator takes 1-65535, but both labs refuse a commit below 350.
+    "max_lsp_lifetime": {"min": 350, "max": 65535},
+    "spf_interval": {"min": 1, "max": 120},
+    # Milliseconds, every spf-delay-ietf timer.
+    "spf_delay": {"min": 0, "max": 60000},
+    # Global and local block labels.
+    "sr_label": {"min": 16, "max": 1048575},
+    "sr_max_label_depth": {"min": 1, "max": 16},
+    "sr_prefix_index": {"min": 0, "max": 65535},
+    "sr_prefix_absolute": {"min": 16, "max": 1048575},
+    # redistribute and default-information metric
+    "route_metric": {"min": 0, "max": 16777215},
+    "tiebreaker_index": {"min": 1, "max": 255},
+}
+
 
 class IsisMapper(BaseFeatureMapper):
     """Mapper for the IS-IS paths both VyOS 1.4 and 1.5 have."""
@@ -131,9 +159,8 @@ class IsisMapper(BaseFeatureMapper):
         """``topology`` allowed values (both labs)."""
         return ["ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc"]
 
-    def lsp_refresh_interval_range(self) -> Tuple[int, int]:
-        """``lsp-refresh-interval`` val_help bounds."""
-        return (1, 65235)
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def area_password_modes(self) -> List[str]:
         """``area-password`` children this device commits (one at a time)."""
@@ -157,17 +184,13 @@ class IsisMapper(BaseFeatureMapper):
         return []
 
     def lsp_timer_defaults(self) -> Dict[str, int]:
-        """FRR defaults for the LSP timers (the same on both labs)."""
-        return {"lsp_gen_interval": 30, "lsp_refresh_interval": 900, "max_lsp_lifetime": 1200}
+        """FRR defaults for the LSP timers (the same on both labs).
 
-    def lsp_timer_checks(self) -> bool:
-        """Whether verify cross-checks the LSP timers.
-
-        1.5 verify rejects ``lsp-gen-interval >= lsp-refresh-interval`` and
-        ``max-lsp-lifetime < lsp-refresh-interval + 300``, filling unset
-        timers with ``lsp_timer_defaults``. 1.4 verify has neither check.
+        Both labs refuse a commit with ``lsp-gen-interval >= lsp-refresh-interval``
+        or ``max-lsp-lifetime < lsp-refresh-interval + 300``, and count an unset
+        timer as its default.
         """
-        return False
+        return {"lsp_gen_interval": 30, "lsp_refresh_interval": 900, "max_lsp_lifetime": 1200}
 
     def _route_level(self, level: str) -> str:
         return choice("level", level, tuple(self._ROUTE_LEVELS))

@@ -11,31 +11,22 @@
  * argument sends it as `value`; the prefix-delegation ops pack theirs
  * colon-separated (`<instance>:<interface>:<value>`).
  */
-import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface } from "./pppoe";
+import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface, PppoeRanges } from "./pppoe";
 import { authenticationOps, authenticationProblem, type AuthenticationProblemKey } from "./authentication-save-ops";
 import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { ANY_WHOLE, firstFreeId, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeId, inRange, type NumberRange } from "../validators/number-range";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
-import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { isDuid } from "../validators/dhcp-option";
 import { isPlainName } from "../validators/tag-name";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def validators and commit checks on 1.4 and 1.5)
+// Lab lengths and syntax (node.def validators on 1.4 and 1.5)
 // ============================================================================
 
-/** The validator takes 68-1500, but the device rejects every MTU below the IPv6 minimum. */
-export const MTU_RANGE: NumberRange = { min: IPV6_MIN_MTU, max: 1500 };
-export const MRU_RANGE: NumberRange = { min: 128, max: 16384 };
-export const DEFAULT_ROUTE_DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
-export const HOLDOFF_RANGE: NumberRange = { min: 0, max: 86400 };
-export const IDLE_TIMEOUT_RANGE: NumberRange = { min: 0, max: 86400 };
-export const PD_LENGTH_RANGE: NumberRange = { min: 32, max: 64 };
-export const SLA_ID_RANGE: NumberRange = { min: 0, max: 65535 };
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** `host-uniq` is this many hex byte pairs at most. */
@@ -205,10 +196,13 @@ export function pppoeForm(existing: PppoeInterface | null, existingNames: string
  * The id of a new prefix-delegation row: the lowest number that neither a
  * current row nor a loaded instance uses. A loaded instance the edit removed
  * keeps its id reserved, or the diff would treat the new row as an edit of the
- * stored instance instead of a delete plus a create.
+ * stored instance instead of a delete plus a create. Blank until capabilities
+ * load.
  */
-export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[] = []): string {
-  return firstFreeId([...rows, ...loaded].map((row) => row.instance), 0, ANY_WHOLE);
+export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[], caps: Caps): string {
+  const range = caps?.ranges.pd_id;
+  if (!range) return "";
+  return firstFreeId([...rows, ...loaded].map((row) => row.instance), range.min, range);
 }
 
 // ============================================================================
@@ -463,6 +457,7 @@ export function pppoeDeleteOps(): PppoeBatchOperation[] {
 // ============================================================================
 
 export type PppoeProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -482,17 +477,17 @@ export type PppoeProblemKey =
   | "hostUniqInvalid"
   | "onDemandWithVrf"
   | "defaultRouteDistanceRange"
-  | "ipAdjustMssRange"
-  | "ipv6AdjustMssRange"
+  | "ipAdjustMssInvalid"
+  | "ipv6AdjustMssInvalid"
   | "interfaceIdentifierInvalid"
   | "duidInvalid"
   | "pdInstanceRequired"
-  | "pdInstanceInvalid"
+  | "pdInstanceRange"
   | "pdInstanceDuplicate"
   | "pdLengthRange"
   | "pdInterfaceRequired"
   | "pdInterfaceDuplicate"
-  | "pdAddressInvalid"
+  | "pdAddressRange"
   | "pdSlaIdRange"
   | "mirrorSelf"
   | "mirrorWithRedirect";
@@ -500,6 +495,8 @@ export type PppoeProblemKey =
 export interface PppoeProblem {
   key: PppoeProblemKey;
   values?: Record<string, string | number>;
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 function problem(key: PppoeProblemKey, values?: Record<string, string | number>): PppoeProblem {
@@ -533,11 +530,11 @@ function authenticationLimits(caps: Caps) {
  * so the range applies to a changed MTU only. An MRU above the effective MTU
  * (the field, or the device default while unset) fails the commit.
  */
-function mtuProblem(n: PppoeForm, stored: PppoeForm, caps: Caps): PppoeProblem | null {
+function mtuProblem(n: PppoeForm, stored: PppoeForm, caps: PppoeCapabilities): PppoeProblem | null {
   const mtuChanged = n.mtu !== stored.mtu;
   const ranges = first(
-    mtuChanged ? rangeProblem(n.mtu, MTU_RANGE, "mtuRange") : null,
-    rangeProblem(n.mru, MRU_RANGE, "mruRange"),
+    mtuChanged ? rangeProblem(n.mtu, caps.ranges.mtu, "mtuRange") : null,
+    rangeProblem(n.mru, caps.ranges.mru, "mruRange"),
   );
   if (ranges) return ranges;
   if (!n.mru || (!mtuChanged && n.mru === stored.mru)) return null;
@@ -547,16 +544,17 @@ function mtuProblem(n: PppoeForm, stored: PppoeForm, caps: Caps): PppoeProblem |
 }
 
 /** The prefix-delegation rows: ids, lengths and delegated interfaces. */
-function pdProblem(rows: PppoePdInstanceForm[]): PppoeProblem | null {
+function pdProblem(rows: PppoePdInstanceForm[], ranges: PppoeRanges): PppoeProblem | null {
   const seen = new Set<string>();
   for (const row of rows) {
     const instance = row.instance;
     // A row whose id was cleared still holds data: refuse it rather than drop it.
     if (!instance) return problem("pdInstanceRequired");
-    if (!DIGITS_RE.test(instance)) return problem("pdInstanceInvalid", { instance });
+    const id = rangeProblem(instance, ranges.pd_id, "pdInstanceRange", { instance });
+    if (id) return id;
     if (seen.has(instance)) return problem("pdInstanceDuplicate", { instance });
     seen.add(instance);
-    const length = rangeProblem(row.length, PD_LENGTH_RANGE, "pdLengthRange", { instance });
+    const length = rangeProblem(row.length, ranges.pd_length, "pdLengthRange", { instance });
     if (length) return length;
     const names = new Set<string>();
     for (const iface of row.interfaces) {
@@ -564,9 +562,11 @@ function pdProblem(rows: PppoePdInstanceForm[]): PppoeProblem | null {
       if (!name) return problem("pdInterfaceRequired", { instance });
       if (names.has(name)) return problem("pdInterfaceDuplicate", { instance, name });
       names.add(name);
-      if (iface.address && !DIGITS_RE.test(iface.address)) return problem("pdAddressInvalid", { instance, name });
-      const sla = rangeProblem(iface.sla_id, SLA_ID_RANGE, "pdSlaIdRange", { instance, name });
-      if (sla) return sla;
+      const issue = first(
+        rangeProblem(iface.address, ranges.pd_interface_address, "pdAddressRange", { instance, name }),
+        rangeProblem(iface.sla_id, ranges.pd_sla_id, "pdSlaIdRange", { instance, name }),
+      );
+      if (issue) return issue;
     }
   }
   return null;
@@ -585,6 +585,8 @@ export function pppoeProblem(
   caps: Caps,
   ctx: PppoeSaveContext = {},
 ): PppoeProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const { ranges } = caps;
   const { before: stored, after: n } = sides(original, form, caps);
   const ownName = original ? original.name : n.name;
 
@@ -610,21 +612,22 @@ export function pppoeProblem(
     return problem("remoteAddressInvalid", { value: n.remote_address });
   }
   const timers = first(
-    rangeProblem(n.holdoff, HOLDOFF_RANGE, "holdoffRange"),
-    rangeProblem(n.idle_timeout, IDLE_TIMEOUT_RANGE, "idleTimeoutRange"),
+    rangeProblem(n.holdoff, ranges.holdoff, "holdoffRange"),
+    rangeProblem(n.idle_timeout, ranges.idle_timeout, "idleTimeoutRange"),
   );
   if (timers) return timers;
   if (n.host_uniq && !HOST_UNIQ_RE.test(n.host_uniq)) return problem("hostUniqInvalid", { max: HOST_UNIQ_MAX_BYTES });
 
   // Routing
   if (n.connect_on_demand && n.vrf) return problem("onDemandWithVrf");
-  const distance = rangeProblem(n.default_route_distance, DEFAULT_ROUTE_DISTANCE_RANGE, "defaultRouteDistanceRange");
+  const distance = rangeProblem(n.default_route_distance, ranges.default_route_distance, "defaultRouteDistanceRange");
   if (distance) return distance;
 
   // IP / IPv6
+  const keywords = caps.values.adjust_mss_keywords;
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssRange"),
+    adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, keywords),
+    adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, keywords),
   );
   if (ip) return ip;
   if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
@@ -633,7 +636,7 @@ export function pppoeProblem(
 
   // DHCPv6
   if (n.dhcpv6_duid && !isDuid(n.dhcpv6_duid)) return problem("duidInvalid");
-  const pd = pdProblem(n.pd);
+  const pd = pdProblem(n.pd, ranges);
   if (pd) return pd;
 
   // Mirror / redirect

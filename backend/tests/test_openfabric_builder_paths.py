@@ -147,6 +147,7 @@ def test_capabilities_follow_the_device():
     }
     assert set(v15) == {"version", "features", "ranges", "patterns"}
     assert v15["ranges"] == EXPECTED_RANGES
+    assert OpenfabricBatchBuilder(version="1.4").get_capabilities()["ranges"] == {}
     assert v15["patterns"] == {"net": r"[a-fA-F0-9]{2}(\.[a-fA-F0-9]{4}){3,9}\.[a-fA-F0-9]{2}"}
 
 

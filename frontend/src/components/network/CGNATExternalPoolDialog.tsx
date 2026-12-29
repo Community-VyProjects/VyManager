@@ -16,11 +16,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
-import { natService, type CGNATExternalPool } from "@/lib/api/nat";
+import { natService, type CGNATExternalPool, type CGNATRanges } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import {
-  CGNAT_SEQ_RANGE,
   externalPoolProblem,
   type CGNATExternalPoolFields,
   type CGNATExternalRangeRow,
@@ -33,6 +31,8 @@ interface CGNATExternalPoolDialogProps {
   pool: CGNATExternalPool | null;
   /** Configured external pool names, for the create name check. */
   existingNames: string[];
+  /** Numeric bounds, from capabilities. */
+  ranges: CGNATRanges;
   onSuccess: () => void;
 }
 
@@ -55,6 +55,7 @@ export function CGNATExternalPoolDialog({
   onOpenChange,
   pool,
   existingNames,
+  ranges,
   onSuccess,
 }: CGNATExternalPoolDialogProps) {
   const t = useTranslations("nat");
@@ -76,7 +77,7 @@ export function CGNATExternalPoolDialog({
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = externalPoolProblem(fields, pool ? null : existingNames);
+    const problem = externalPoolProblem(fields, ranges, pool ? null : existingNames);
     if (problem) {
       setError(t(`cgnat.problems.${problem.key}`, problem.values));
       return;
@@ -135,7 +136,7 @@ export function CGNATExternalPoolDialog({
                   label={t("cgnat.perUserPortLimit")}
                   value={fields.perUserLimitPort}
                   onChange={(perUserLimitPort) => setFields((f) => ({ ...f, perUserLimitPort }))}
-                  range={PORT_RANGE}
+                  range={ranges.cgnat_per_user_limit_port}
                   disabled={saving}
                   mono
                 />
@@ -175,7 +176,7 @@ export function CGNATExternalPoolDialog({
                         label={t("cgnat.seqLabel", { number: index + 1 })}
                         value={row.seq}
                         onChange={(seq) => setRow(index, { seq })}
-                        range={CGNAT_SEQ_RANGE}
+                        range={ranges.cgnat_range_seq}
                         disabled={saving}
                         className="w-32 shrink-0"
                         labelClassName="sr-only"

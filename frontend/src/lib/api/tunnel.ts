@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { tunnelCreateOps, tunnelDeleteOps, tunnelUpdateOps, type TunnelForm } from "./tunnel-save-ops";
 
 // ============================================================================
@@ -71,6 +72,23 @@ export interface TunnelConfigResponse {
   total: number;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type TunnelRangeKey =
+  | "mtu"
+  | "parameters_ip_tos"
+  | "parameters_ip_ttl"
+  | "parameters_ip_key"
+  | "parameters_ipv6_encaplimit"
+  | "parameters_ipv6_hoplimit"
+  | "parameters_erspan_index"
+  | "parameters_erspan_hw_id"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits";
+
+export type TunnelRanges = Record<TunnelRangeKey, NumberRange>;
+
 export interface TunnelCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
@@ -81,6 +99,7 @@ export interface TunnelCapabilities {
     ipv6_accept_dad: string[];
     erspan_direction: string[];
     erspan_version: string[];
+    adjust_mss_keywords: string[];
   };
   /** The value the device uses while a leaf is unset. */
   defaults: {
@@ -90,6 +109,7 @@ export interface TunnelCapabilities {
     parameters_ipv6_encaplimit: string;
     parameters_ipv6_hoplimit: string;
   };
+  ranges: TunnelRanges;
 }
 
 export interface VyOSResponse {

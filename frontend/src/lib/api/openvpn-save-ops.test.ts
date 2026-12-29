@@ -2904,9 +2904,9 @@ describe("source locks", () => {
         ? Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))
         : [prefix];
     assert.deepEqual(flat(zh), flat(en));
-    // The name and mask problems reuse the shared common messages, adjust-mss the shared IP section's.
+    // The name, capabilities and mask problems reuse the shared common messages, adjust-mss the shared IP section's.
     const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
-    const elsewhere = ["nameRequired", "secretIsMask", "secretContainsMask", ...adjustMss];
+    const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
     const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k));
     const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
     for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);

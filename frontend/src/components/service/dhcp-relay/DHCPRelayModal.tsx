@@ -161,7 +161,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               label={t("content.hopCount")}
               value={draft.hopCount}
               onChange={(hopCount) => update({ hopCount })}
-              range={hopCount.range}
+              range={capabilities.ranges.hop_count}
               placeholder={tc("defaultPlaceholder", { value: String(hopCount.default) })}
               mono
             />
@@ -171,7 +171,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               label={t("content.maxPacketSize")}
               value={draft.maxSize}
               onChange={(maxSize) => update({ maxSize })}
-              range={maxSize.range}
+              range={capabilities.ranges.max_size}
               placeholder={tc("defaultPlaceholder", { value: String(maxSize.default) })}
               mono
             />

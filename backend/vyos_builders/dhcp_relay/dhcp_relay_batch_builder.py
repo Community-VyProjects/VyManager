@@ -25,10 +25,6 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcp_relay import DHCPRelayMapper
 from vyos_builders.base import BatchBuilder
 
-# val_help on both labs
-HOP_COUNT_RANGE = {"min": 1, "max": 255}
-MAX_SIZE_RANGE = {"min": 64, "max": 1400}
-
 
 class DHCPRelayBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
@@ -42,6 +38,7 @@ class DHCPRelayBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "dhcp_relay": {
                     "supported": True,
@@ -70,13 +67,11 @@ class DHCPRelayBatchBuilder(BatchBuilder):
                 "hop_count": {
                     "supported": True,
                     "description": "Hop-count limit before discarding packets",
-                    "range": dict(HOP_COUNT_RANGE),
                     "default": 10,
                 },
                 "max_size": {
                     "supported": True,
                     "description": "Maximum packet size sent to DHCP server",
-                    "range": dict(MAX_SIZE_RANGE),
                     "default": 576,
                 },
                 "relay_agents_packets": {

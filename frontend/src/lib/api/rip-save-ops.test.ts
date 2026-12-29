@@ -10,17 +10,27 @@ import {
   ripNetworkDistanceOps,
   ripNetworkDistanceProblem,
   ripNextKeyId,
+  ripOverviewProblem,
   ripRedistributeOps,
   ripRedistributeProblem,
   ripSettingsOps,
   ripTimersOps,
+  type RipOverviewField,
 } from "./rip-save-ops";
 import { apiClient } from "./client";
-import { ripService, type RipBatchOperation, type RipConfig, type RipInterface } from "./rip";
+import { ripService, type RipBatchOperation, type RipConfig, type RipInterface, type RipRanges } from "./rip";
 import { MASKED_SECRET } from "../save-ops";
 
 /** Text a number input reported as "" or a parse turned into another number. */
 const BAD_NUMBERS = ["64e", "1e3", "2.5", "-1", "50abc"];
+
+/** As the capabilities serve them. */
+const RANGES: RipRanges = {
+  distance: { min: 1, max: 255 },
+  metric: { min: 1, max: 16 },
+  timer: { min: 5, max: 2147483647 },
+  md5_key_id: { min: 1, max: 255 },
+};
 
 const CONFIG: RipConfig = {
   configured: true,
@@ -72,7 +82,10 @@ const MD5_STORED = iface({
 
 const PLAIN_STORED = iface({ authentication_type: "plaintext", plaintext_password: MASKED_SECRET });
 
-const interfaceProblem = (...args: Parameters<typeof ripInterfaceProblem>) => ripInterfaceProblem(...args)?.problem ?? null;
+const interfaceProblem = (
+  stored: Parameters<typeof ripInterfaceProblem>[0],
+  updated: Parameters<typeof ripInterfaceProblem>[1],
+) => ripInterfaceProblem(stored, updated, RANGES)?.problem ?? null;
 
 describe("global settings and timers", () => {
   it("emits nothing for an untouched form", () => {
@@ -253,7 +266,7 @@ describe("interface save check", () => {
       assert.equal(interfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
     }
     const rows = md5([{ key_id: "1", password: "A" }, { key_id: "64e", password: "B" }]);
-    assert.deepEqual(ripInterfaceProblem(null, rows), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
+    assert.deepEqual(ripInterfaceProblem(null, rows, RANGES), { problem: "md5KeyIdRange", params: { min: 1, max: 255, id: "64e" } });
     assert.equal(
       interfaceProblem(null, md5([{ key_id: "1", password: "A" }, { key_id: " 1 ", password: "B" }])),
       "md5KeyIdDuplicate",
@@ -278,12 +291,12 @@ describe("interface save check", () => {
   it("refuses text around the loaded mask after the key id changed, naming the row", () => {
     const row = (key_id: string, password: string, loadedId: string | null) =>
       ({ ...md5([]), md5_keys: [{ key_id, password, loadedId }] });
-    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", "***new", "1")), { problem: "secretContainsMask", params: { id: "9" } });
-    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", MASKED_SECRET, "1")), { problem: "secretIsMask", params: { id: "9" } });
-    assert.equal(ripInterfaceProblem(MD5_STORED, row("9", "a***b", null)), null);
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", "***new", "1"), RANGES), { problem: "secretContainsMask", params: { id: "9" } });
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("9", MASKED_SECRET, "1"), RANGES), { problem: "secretIsMask", params: { id: "9" } });
+    assert.equal(ripInterfaceProblem(MD5_STORED, row("9", "a***b", null), RANGES), null);
     // Row 1 moved onto the id of the removed row 2 would keep the password of key 2.
-    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "1")), { problem: "secretIsMask", params: { id: "2" } });
-    assert.equal(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "2")), null);
+    assert.deepEqual(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "1"), RANGES), { problem: "secretIsMask", params: { id: "2" } });
+    assert.equal(ripInterfaceProblem(MD5_STORED, row("2", MASKED_SECRET, "2"), RANGES), null);
   });
 
   it("keeps a stored key that has no password and requires one on a new key", () => {
@@ -349,16 +362,16 @@ describe("zero-padded md5 key ids", () => {
   });
 
   it("the next free id skips the number of a padded one", () => {
-    assert.equal(ripNextKeyId([], stored.md5_keys), "2");
+    assert.equal(ripNextKeyId([], stored.md5_keys, RANGES.md5_key_id), "2");
   });
 });
 
 describe("next md5 key id", () => {
   it("skips ids used by a row or a stored key", () => {
-    assert.equal(ripNextKeyId([], []), "1");
-    assert.equal(ripNextKeyId([{ key_id: "1", password: "" }, { key_id: "3", password: "" }], []), "2");
+    assert.equal(ripNextKeyId([], [], RANGES.md5_key_id), "1");
+    assert.equal(ripNextKeyId([{ key_id: "1", password: "" }, { key_id: "3", password: "" }], [], RANGES.md5_key_id), "2");
     // Key 2 was removed in this edit; reusing it would read as the stored key kept.
-    assert.equal(ripNextKeyId([{ key_id: "1", password: MASKED_SECRET }], MD5_STORED.md5_keys), "3");
+    assert.equal(ripNextKeyId([{ key_id: "1", password: MASKED_SECRET }], MD5_STORED.md5_keys, RANGES.md5_key_id), "3");
   });
 });
 
@@ -386,12 +399,12 @@ describe("redistribute", () => {
 
 describe("redistribute save check", () => {
   it("needs a protocol and a whole metric in 1-16", () => {
-    assert.deepEqual(ripRedistributeProblem({ protocol: "", metric: "" }), { problem: "selectProtocol", params: {} });
+    assert.deepEqual(ripRedistributeProblem({ protocol: "", metric: "" }, RANGES), { problem: "selectProtocol", params: {} });
     for (const metric of [...BAD_NUMBERS, "0", "17"]) {
-      assert.deepEqual(ripRedistributeProblem({ protocol: "bgp", metric }), { problem: "metricRange", params: { min: 1, max: 16 } }, metric);
+      assert.deepEqual(ripRedistributeProblem({ protocol: "bgp", metric }, RANGES), { problem: "metricRange", params: { min: 1, max: 16 } }, metric);
     }
     for (const metric of ["", " ", null, "1", "16", "016"]) {
-      assert.equal(ripRedistributeProblem({ protocol: "bgp", metric }), null, String(metric));
+      assert.equal(ripRedistributeProblem({ protocol: "bgp", metric }, RANGES), null, String(metric));
     }
   });
 
@@ -404,18 +417,18 @@ describe("redistribute save check", () => {
 
 describe("network distance", () => {
   it("needs a new, valid prefix and a whole distance in 1-255", () => {
-    const problem = (prefix: string, distance: string) => ripNetworkDistanceProblem(null, { prefix, distance }, ["10.0.0.0/8"])?.problem;
+    const problem = (prefix: string, distance: string) => ripNetworkDistanceProblem(null, { prefix, distance }, RANGES, ["10.0.0.0/8"])?.problem;
     assert.equal(problem(" ", "5"), "prefixRequired");
     assert.equal(problem("10.0.0.1/8", "5"), "prefixInvalid");
     assert.equal(problem(" 10.0.0.0/8 ", "5"), "prefixExists");
     assert.equal(problem("10.1.0.0/16", " "), "distanceRequired");
     for (const distance of [...BAD_NUMBERS, "0", "256"]) {
-      assert.deepEqual(ripNetworkDistanceProblem(null, { prefix: "10.1.0.0/16", distance }, []),
+      assert.deepEqual(ripNetworkDistanceProblem(null, { prefix: "10.1.0.0/16", distance }, RANGES, []),
         { problem: "distanceRange", params: { min: 1, max: 255 } }, distance);
     }
     for (const distance of ["1", "255", "0255"]) assert.equal(problem("10.1.0.0/16", distance), undefined, distance);
     const stored = { prefix: "10.0.0.0/8", distance: 50 };
-    assert.equal(ripNetworkDistanceProblem(stored, { ...stored, distance: "60" }, ["10.0.0.0/8"]), null);
+    assert.equal(ripNetworkDistanceProblem(stored, { ...stored, distance: "60" }, RANGES, ["10.0.0.0/8"]), null);
   });
 
   it("a padded distance is compared and sent as its number", () => {
@@ -550,5 +563,36 @@ describe("page delete subjects", () => {
       assert.equal(ripDeleteSubjectPresent(loaded, { ...subject, name: "gone" }), subject.kind === "rip", subject.kind);
     }
     assert.equal(ripDeleteSubjectPresent({ ...loaded, configured: false }, { kind: "rip", name: "" }), false);
+  });
+});
+
+describe("RIP overview numbers", () => {
+  const FIELDS: [RipOverviewField, RipRanges[keyof RipRanges]][] = [
+    ["default_distance", RANGES.distance],
+    ["default_metric", RANGES.metric],
+    ["update", RANGES.timer],
+    ["timeout", RANGES.timer],
+    ["garbage_collection", RANGES.timer],
+  ];
+  const overview = (values: Partial<Record<RipOverviewField, string>>) =>
+    ripOverviewProblem(
+      { default_distance: "", default_metric: "", update: "", timeout: "", garbage_collection: "", ...values },
+      RANGES,
+    );
+
+  it("refuses text that is not a whole number in range in every overview field, naming the field", () => {
+    for (const [field, range] of FIELDS) {
+      for (const bad of ["64e", "1e3", "2.5", "-1", "50abc", String(range.min - 1), String(range.max + 1)]) {
+        assert.deepEqual(overview({ [field]: bad }), { problem: "rangeError", params: range, field }, `${field} ${bad}`);
+      }
+      for (const ok of [String(range.min), `000000000${range.max}`]) assert.equal(overview({ [field]: ok }), null, `${field} ${ok}`);
+    }
+    assert.equal(overview({}), null);
+  });
+
+  it("names the first overview problem", () => {
+    assert.equal(overview({ default_distance: "0", default_metric: "17", update: "4" })?.field, "default_distance");
+    assert.equal(overview({ default_distance: "120", default_metric: "17", update: "4" })?.field, "default_metric");
+    assert.equal(overview({ update: "30", timeout: "4", garbage_collection: "120" })?.field, "timeout");
   });
 });
