@@ -207,19 +207,20 @@ describe("the rule reorder banner", () => {
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
     for (const path of hosts) {
       const host = read(path);
-      assert.equal(
-        host.match(/useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\)/g)?.length,
-        host.match(/\buseSensors\(/g)?.length,
-        path,
-      );
-      assert.equal(host.match(/\baccessibility=\{ruleDragAccessibility\(tc(?:, \w+)?\)\}/g)?.length, host.match(/<DndContext\b/g)?.length, path);
+      const count = (pattern: RegExp) => host.match(pattern)?.length ?? 0;
+      const contexts = count(/<DndContext\b/g);
+      // Every sensor set has the keyboard sensor, and every drag context takes a sensor set.
+      assert.ok(count(/\buseSensors\(/g) >= 1, path);
+      assert.equal(count(/useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\)/g), count(/\buseSensors\(/g), path);
+      assert.equal(count(/<DndContext\n\s*sensors=\{/g), contexts, path);
+      assert.equal(count(/\baccessibility=\{ruleDragAccessibility\(tc(?:, \w+)?\)\}/g), contexts, path);
     }
     // Every sortable row names its role from the catalog.
     const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && !Object.keys(NOT_RULES).some((exempt) => path === exempt));
     assert.ok(rows.length >= hosts.length - 2, String(rows.length));
     for (const path of rows) {
       const row = read(path);
-      assert.equal(row.match(/\battributes: \{ roleDescription: \w+\("\w+\.roleDescription"\) \}/g)?.length, row.match(/\buseSortable\(/g)?.length, path);
+      assert.equal(row.match(/\battributes: \{ roleDescription: \w+\("\w+\.roleDescription"\) \}/g)?.length ?? 0, row.match(/\buseSortable\(/g)?.length, path);
     }
   });
 });
