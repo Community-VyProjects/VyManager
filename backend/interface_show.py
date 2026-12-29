@@ -61,7 +61,7 @@ def parse_gql_interface_counters(ifaces: list) -> List["InterfaceCounter"]:
 
 def parse_interface_counters(output: str) -> List[InterfaceCounter]:
     """
-    Parse VyOS 'show interface counters' output into structured data.
+    Parse VyOS 'show interfaces counters' output into structured data.
     
     Example output:
     Interface    Rx Packets    Rx Bytes      Tx Packets    Tx Bytes      Rx Dropped    Tx Dropped    Rx Errors    Tx Errors

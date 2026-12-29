@@ -3,6 +3,8 @@
 from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 
 _VLAN_TAGS = ("vif", "vif-s", "vif-c")
+# The types that hold their interfaces one level down: ``interfaces vpp <sub-type> <name>``.
+_GROUPED_KINDS = frozenset({"vpp"})
 
 
 class InterfaceNode(NamedTuple):
@@ -20,7 +22,8 @@ class InterfaceNode(NamedTuple):
     @property
     def vlan_tag(self) -> Optional[str]:
         """``vif``, ``vif-s`` or ``vif-c`` for a sub-interface, None for an interface."""
-        return self.path[-2] if len(self.path) > 3 else None
+        own = 4 if self.kind in _GROUPED_KINDS else 3
+        return self.path[-2] if len(self.path) > own else None
 
 
 def interface_nodes(interfaces: Any) -> Iterator[InterfaceNode]:
@@ -41,8 +44,15 @@ def interface_nodes(interfaces: Any) -> Iterator[InterfaceNode]:
                 for child, child_node in children.items():
                     yield from visit(f"{name}.{child}", (*path, key, child), child_node)
 
+    def named(path: Tuple[str, ...], entries: Any) -> Iterator[InterfaceNode]:
+        if isinstance(entries, dict):
+            for name, node in entries.items():
+                yield from visit(name, (*path, name), node)
+
     if isinstance(interfaces, dict):
         for kind, entries in interfaces.items():
-            if isinstance(entries, dict):
-                for name, node in entries.items():
-                    yield from visit(name, ("interfaces", kind, name), node)
+            if kind not in _GROUPED_KINDS:
+                yield from named(("interfaces", kind), entries)
+            elif isinstance(entries, dict):
+                for sub_type, grouped in entries.items():
+                    yield from named(("interfaces", kind, sub_type), grouped)

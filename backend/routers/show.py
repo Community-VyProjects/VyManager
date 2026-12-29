@@ -317,7 +317,7 @@ async def get_all_interfaces(request: Request):
 
 
 # ========================================================================
-# Endpoint: Available Ethernet Interfaces (unconfigured physical ports)
+# Endpoint: Available Ethernet Interfaces (physical ports with no address)
 # ========================================================================
 
 
@@ -329,8 +329,9 @@ class AvailableEthernetInterfacesResponse(BaseModel):
 @router.get("/available-ethernet-interfaces", response_model=AvailableEthernetInterfacesResponse)
 async def get_available_ethernet_interfaces(request: Request):
     """
-    Return physical ethernet interfaces that exist on the router but are not
-    yet configured in VyOS. Used to populate the create-interface dropdown.
+    Return the physical ethernet ports of the router that have no address
+    configured, ports with other settings included. Used to populate the
+    create-interface dropdown.
     """
     await require_read_permission(request, FeatureGroup.ETHERNET)
     try:

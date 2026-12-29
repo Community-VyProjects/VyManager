@@ -139,6 +139,11 @@ def test_config_list_names_every_interface_and_vlan_level():
     ]
     for odd in (None, {}, "x", []):
         assert _interfaces_from_config(odd) == []
+    # 1.5 holds VPP interfaces one level down; the list names them, not their sub-types.
+    vpp = {"vpp": {"bonding": {"vppbond0": {"description": "lag", "vif": {"10": {}}}}, "gre": {"vppgre0": {}}}}
+    assert [(found.name, found.type, found.description) for found in _interfaces_from_config(vpp)] == [
+        ("vppbond0", "vpp", "lag"), ("vppbond0.10", "vif", None), ("vppgre0", "vpp", None),
+    ]
 
 
 def test_a_port_is_free_until_it_has_an_address_of_its_own():

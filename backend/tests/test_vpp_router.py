@@ -128,7 +128,8 @@ def _tree():
         "eth1": {
             "address": ["203.0.113.1/24", "dhcp", "2001:db8::1/64"],
             "vif": {"10": {"address": "198.51.100.5/24"}},
-            "vif-s": {"20": {"address": ["192.0.2.33/28", "dhcpv6"]}},
+            # A vif-c address is no tunnel source either.
+            "vif-s": {"20": {"address": ["192.0.2.33/28", "dhcpv6"], "vif-c": {"30": {"address": "192.0.2.65/28"}}}},
         },
         "eth2": {"address": "dhcp"},
         # Not a VPP settings interface: its address is no tunnel source.
