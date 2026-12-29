@@ -86,9 +86,6 @@ class PolicyListMapper(BaseFeatureMapper):
     def _path(self, *parts: str) -> List[str]:
         return ["policy", self.kind, *parts]
 
-    def get_list(self, name: str) -> List[str]:
-        return self._path(name)
-
     def get_list_path(self, name: str) -> List[str]:
         return self._path(name)
 
@@ -97,9 +94,6 @@ class PolicyListMapper(BaseFeatureMapper):
 
     def get_list_description_path(self, name: str) -> List[str]:
         return self._path(name, "description")
-
-    def get_rule(self, name: str, rule: str) -> List[str]:
-        return self._path(name, "rule", rule)
 
     def get_rule_path(self, name: str, rule: str) -> List[str]:
         return self._path(name, "rule", rule)

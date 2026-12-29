@@ -7,7 +7,8 @@ set paths.
 1. ``tree_set_paths`` keeps every leaf: a value, each value of a ``multi:``
    leaf, a leaf without a value and an empty node.
 2. Every mapper method that hands out those paths (a name ending in
-   ``rule_tree_paths``) only calls ``tree_set_paths`` on a rule path of its own.
+   ``rule_tree_paths``) only returns ``tree_set_paths`` of a path built from
+   its rule number and of the subtree it was given.
 3. No other backend function walks a config subtree into paths.
 
 The tests enumerate the project; the only hand-kept list is ``EXEMPT`` (each
@@ -15,9 +16,9 @@ row with its reason).
 
 Limits of the scan: one function is read at a time. A copy is a function that
 tests a value with ``isinstance(..., dict)`` and extends a path with a
-stringified part (``path + [str(key)]``); a walk that never calls ``str`` on
-the part it appends, or that is split over two functions so that neither holds
-both, is not seen.
+stringified part (``path + [str(key)]`` or ``[*path, str(key)]``); a walk
+that never calls ``str`` on the part it appends, or that is split over two
+functions so that neither holds both, is not seen.
 """
 
 import ast
@@ -33,9 +34,12 @@ BACKEND = Path(__file__).resolve().parents[1]
 SHARED = "vyos_mappers/rule_tree.py"
 SKIPPED_DIRECTORIES = ("tests", "venv", ".venv", "node_modules")
 
-# file -> function -> why it is not a copy of the reorder walk. They compare two
-# whole configs (a diff or its undo); none recreates a rule under a new number.
+# file -> function -> why it is not a copy of the reorder walk. None recreates a
+# rule under a new number.
 EXEMPT: Dict[str, Dict[str, str]] = {
+    "config_candidate/masking.py": {
+        "masked_node": "returns a config tree with its secrets hidden, not set paths",
+    },
     "config_candidate/net.py": {
         "entry": "writes the lines of the pending-changes diff view, not set paths",
         "compare": "writes the lines of the pending-changes diff view, not set paths",
@@ -87,12 +91,26 @@ def test_a_rule_with_nothing_below_it_is_its_own_node(tree):
     assert tree_set_paths(BASE, tree) == [BASE]
 
 
+def test_a_null_below_a_rule_is_no_path():
+    # The router's config JSON holds no null; one is not written as the word "None".
+    assert tree_set_paths(BASE, {"action": None, "match": {"rpki": None}, "log": {}}) == [BASE, BASE + ["log"]]
+
+
+def test_every_part_of_a_path_is_text():
+    assert tree_set_paths(BASE, {7: 9, "set": {"tag": [1, 2]}, 3: {}}) == [
+        BASE,
+        BASE + ["7", "9"],
+        BASE + ["set", "tag", "1"],
+        BASE + ["set", "tag", "2"],
+        BASE + ["3"],
+    ]
+
+
 def test_the_base_path_is_not_changed():
     base = list(BASE)
     paths = tree_set_paths(base, {"action": "deny", "source": {"any": {}}})
     assert base == BASE
-    assert all(path[: len(BASE)] == BASE for path in paths)
-    assert all(isinstance(part, str) for path in paths for part in path)
+    assert [path[: len(BASE)] for path in paths] == [BASE] * 3
 
 
 # =============================================================================
@@ -126,13 +144,18 @@ def _tests_for_a_dict(node: ast.AST) -> bool:
     )
 
 
+def _holds_a_text_part(node: ast.AST) -> bool:
+    return isinstance(node, (ast.List, ast.Tuple)) and any(_is_call_of(part, "str") for part in node.elts)
+
+
 def _extends_a_path(node: ast.AST) -> bool:
-    """``path + [str(part)]``, in either order and with other parts beside it."""
-    if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)):
-        return False
-    return any(
-        isinstance(side, (ast.List, ast.Tuple)) and any(_is_call_of(part, "str") for part in side.elts)
-        for side in (node.left, node.right)
+    """``path + [str(part)]`` in either order, or ``[*path, str(part)]``, with other parts beside it."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _holds_a_text_part(node.left) or _holds_a_text_part(node.right)
+    return (
+        isinstance(node, (ast.List, ast.Tuple))
+        and _holds_a_text_part(node)
+        and any(isinstance(part, ast.Starred) for part in node.elts)
     )
 
 
@@ -152,7 +175,8 @@ def _walks_of(source: str) -> Set[str]:
     return _walks(ast.parse(source))
 
 
-# The copies the project held, one per form, and code that is not one.
+# The four forms the removed copies had, two more spellings of the same walk,
+# and code that is not one.
 COPIES: Dict[str, str] = {
     "nested walk under a base": '''
 def rule_tree_paths(self, name, rule, tree):
@@ -219,6 +243,20 @@ def paths_below(tree):
         return [[str(key)] + rest for key, child in tree.items() for rest in paths_below(child)]
     return [[]]
 ''',
+    "a starred path": '''
+def rule_tree_paths(self, name, rule, tree):
+    paths = [self.get_rule_path(name, rule)]
+
+    def walk(path, node):
+        if isinstance(node, dict):
+            for key, child in node.items():
+                walk([*path, str(key)], child)
+        else:
+            paths.append([*path, str(node)])
+
+    walk(paths[0], tree)
+    return paths
+''',
 }
 NOT_COPIES: Dict[str, str] = {
     "a mapper method that calls the shared walk": '''
@@ -226,8 +264,12 @@ def rule_tree_paths(self, name, rule, tree):
     return tree_set_paths(self.get_rule_path(name, rule), tree)
 ''',
     "a path method": '''
-def conntrack_rule_path(self, table, af, rule_number):
-    return self.conntrack_rule_table_path(table, af) + [str(rule_number)]
+def conntrack_rule_path(self, table, af, rule):
+    return self.conntrack_rule_table_path(table, af) + [str(rule)]
+''',
+    "a starred path method": '''
+def rule_path(self, chain, rule_number, is_custom):
+    return [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
 ''',
     "a parse that reads a dict": '''
 def rule_trees(full_config, node):
@@ -238,7 +280,7 @@ def rule_trees(full_config, node):
 
 
 @pytest.mark.parametrize("source", COPIES.values(), ids=COPIES.keys())
-def test_the_scan_sees_each_form_the_copies_had(source):
+def test_the_scan_sees_each_spelling_of_the_walk(source):
     assert _walks_of(source), "a copy of the reorder walk went unseen"
 
 
@@ -264,25 +306,96 @@ def _tree_path_methods() -> List[Tuple[str, ast.FunctionDef]]:
     ]
 
 
+def _names(node: ast.AST) -> Set[str]:
+    return {name.id for name in ast.walk(node) if isinstance(name, ast.Name)}
+
+
+def _shared_walk_problem(function: ast.FunctionDef) -> str:
+    """Why ``function`` is not ``return tree_set_paths(<its rule's path>, tree)``; empty when it is.
+
+    Before the return it may only name parts of the path (``base = ...``).
+    """
+    parameters = [argument.arg for argument in function.args.args]
+    rules = [name for name in parameters if name in ("rule", "rule_number")]
+    if parameters[0] != "self" or parameters[-1] != "tree" or len(rules) != 1:
+        return "takes self, one rule number and, last, the subtree"
+    body = [
+        statement
+        for statement in function.body
+        if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+    ]
+    if not body or not isinstance(body[-1], ast.Return):
+        return "ends in one return"
+    named: Dict[str, Set[str]] = {}
+    for statement in body[:-1]:
+        target = statement.targets[0] if isinstance(statement, ast.Assign) and len(statement.targets) == 1 else None
+        if not (isinstance(statement, ast.Assign) and isinstance(target, ast.Name)) or target.id in parameters:
+            return "does nothing before the return but name a part of the path"
+        named[target.id] = _names(statement.value)
+    returned = body[-1].value
+    if not (isinstance(returned, ast.Call) and _is_call_of(returned, "tree_set_paths")):
+        return "returns tree_set_paths(...)"
+    if len(returned.args) != 2 or returned.keywords:
+        return "calls tree_set_paths(path, tree)"
+    path, tree = returned.args
+    if not (isinstance(tree, ast.Name) and tree.id == "tree"):
+        return "hands the subtree on unchanged"
+    reaching = _names(path)
+    for name in sorted(reaching):
+        reaching |= named.get(name, set())
+    if rules[0] not in reaching:
+        return "builds the path from its rule number"
+    return ""
+
+
+METHOD = """
+def rule_tree_paths(self, list_type, name, rule, tree):
+    {body}
+"""
+SOUND_METHODS: Dict[str, str] = {
+    "one return": "return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)",
+    "a named base": "base = self.a(rule) if list_type == 'ipv4' else self.b(rule)\n    return tree_set_paths(base, tree)",
+}
+UNSOUND_METHODS: Dict[str, str] = {
+    "a private walk": "return [self.get_rule_path(list_type, name, rule)]",
+    "a filtered subtree": (
+        "tree = {k: v for k, v in tree.items() if k != 'description'}\n"
+        "    return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)"
+    ),
+    "an early return": (
+        "if list_type == 'ipv6':\n        return [self.get_rule_path(list_type, name, rule)]\n"
+        "    return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)"
+    ),
+    "another subtree": "return tree_set_paths(self.get_rule_path(list_type, name, rule), dict(tree))",
+    "the path of the list": "return tree_set_paths(self.get_access_list_path(list_type, name), tree)",
+    "a base that leaves the rule out": (
+        "base = self.get_access_list_path(list_type, name)\n    return tree_set_paths(base, tree)"
+    ),
+    "a third argument": "return tree_set_paths(self.get_rule_path(list_type, name, rule), tree, True)",
+}
+
+
+def _method(body: str) -> ast.FunctionDef:
+    function = ast.parse(METHOD.format(body=body)).body[0]
+    assert isinstance(function, ast.FunctionDef)
+    return function
+
+
+@pytest.mark.parametrize("body", SOUND_METHODS.values(), ids=SOUND_METHODS.keys())
+def test_the_method_check_accepts_the_shared_walk(body):
+    assert _shared_walk_problem(_method(body)) == ""
+
+
+@pytest.mark.parametrize("body", UNSOUND_METHODS.values(), ids=UNSOUND_METHODS.keys())
+def test_the_method_check_refuses_anything_else(body):
+    assert _shared_walk_problem(_method(body)) != ""
+
+
 def test_every_mapper_that_reorders_hands_out_the_shared_walk():
     methods = _tree_path_methods()
     # Policy route, route-map, access-list, prefix-list, the policy lists,
     # local route, the firewall families and system conntrack.
     assert len(methods) >= 8
     for file, function in methods:
-        where = f"{file}:{function.name}"
-        assert file.startswith("vyos_mappers/"), f"{where}: the paths of a rule come from its mapper"
-        body = [
-            statement
-            for statement in function.body
-            if not (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
-        ]
-        returned = body[-1].value if body and isinstance(body[-1], ast.Return) else None
-        assert _is_call_of(returned, "tree_set_paths") if returned is not None else False, (
-            f"{where}: must return tree_set_paths(<rule path>, tree)"
-        )
-        assert isinstance(returned, ast.Call) and len(returned.args) == 2 and not returned.keywords, where
-        tree = returned.args[1]
-        assert isinstance(tree, ast.Name) and tree.id == function.args.args[-1].arg == "tree", (
-            f"{where}: the subtree is handed on unchanged"
-        )
+        assert file.startswith("vyos_mappers/"), f"{file}:{function.name}: the paths of a rule come from its mapper"
+        assert _shared_walk_problem(function) == "", f"{file}:{function.name}"

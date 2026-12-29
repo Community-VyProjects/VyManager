@@ -22,7 +22,7 @@ one version has (``netflow_is_optional``). The base returns one version's
 answer and the other version's subclass overrides it.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple, Union
 
 from .archive_location import archive_locations as _archive_locations
 
@@ -420,8 +420,8 @@ class SystemMapper(BaseFeatureMapper):
             return {}
         return {str(number): subtree for number, subtree in node.items()}
 
-    def conntrack_rule_path(self, table: str, af: str, rule_number: int) -> List[str]:
-        return self.conntrack_rule_table_path(table, af) + [str(rule_number)]
+    def conntrack_rule_path(self, table: str, af: str, rule: Union[int, str]) -> List[str]:
+        return self.conntrack_rule_table_path(table, af) + [str(rule)]
 
     def conntrack_rule_tree_paths(self, table: str, af: str, rule_number: int, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
@@ -734,7 +734,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack ignore rules
     def get_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
-        return self.conntrack_rule_table_path("ignore", af) + [rule]
+        return self.conntrack_rule_path("ignore", af, rule)
 
     def get_conntrack_ignore_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_ignore_rule_description_path(af, rule) + [desc]
@@ -780,7 +780,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack timeout custom rules
     def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
-        return self.conntrack_rule_table_path("timeout", af) + [rule]
+        return self.conntrack_rule_path("timeout", af, rule)
 
     def get_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_timeout_custom_rule_description_path(af, rule) + [desc]
