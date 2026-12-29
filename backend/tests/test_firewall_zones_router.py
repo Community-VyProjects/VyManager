@@ -462,6 +462,10 @@ def test_provision_wires_chains_to_the_device_local_zone(zoned):
     ]
     assert ("set", _zone("WAN") + ["from", "LAN", "firewall", "name", "LAN-WAN"]) in ops
     assert ("set", ["firewall", "ipv4", "name", "DMZ-LAN", "default-action", "drop"]) in ops
+    # Each pair's -V6 ruleset is written under the ipv6 family, with its accept rule.
+    assert ("set", ["firewall", "ipv6", "name", "DMZ-LAN-V6", "default-action", "drop"]) in ops
+    assert ("set", ["firewall", "ipv6", "name", "DMZ-LAN-V6", "rule", "10", "action", "accept"]) in ops
+    assert not [path for _op, path in ops if path[:2] == ["firewall", "ipv4"] and path[3].endswith("-V6")]
     assert ("set", LAN + ["from", "ROUTER", "firewall", "name", "ROUTER-LAN"]) in ops
     assert ("set", _zone("ROUTER") + ["from", "LAN", "firewall", "ipv6-name", "LAN-ROUTER-V6"]) in ops
     # The existing local zone is reused under its own name.

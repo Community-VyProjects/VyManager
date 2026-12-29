@@ -1,8 +1,11 @@
 """Firewall ipv4/ipv6 router: capabilities, config, batch and reorder."""
 
+import importlib
 import inspect
+import pkgutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -10,6 +13,9 @@ from fastapi.testclient import TestClient
 
 from batch_dispatch import internal_builder_methods
 from routers.firewall.family import build_router
+from routers.operations.operations import _BUILDER_REGISTRY
+from vyos_builders.firewall import __all__ as FIREWALL_BUILDER_NAMES
+from vyos_builders.firewall import __path__ as FIREWALL_BUILDERS_PATH
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_mappers.firewall.family import FirewallFamilyMapper
 from vyos_mappers.firewall.family_versions import get_firewall_family_mapper
@@ -41,7 +47,7 @@ def firewall(monkeypatch, commit):
     async def allow(*_args, **_kwargs):
         return None
 
-    def make(family="ipv4", version="1.5", tree=None):
+    def make(family: Literal["ipv4", "ipv6"] = "ipv4", version="1.5", tree=None):
         class Service:
             def get_version(self):
                 return version
@@ -361,10 +367,24 @@ def test_an_http_error_passes_through(firewall, monkeypatch, method, path, body)
 
 def test_family_modules_do_not_reimplement_the_stack():
     root = Path(__file__).resolve().parents[1]
-    for rel in (
-        "vyos_builders/firewall/ipv4.py",
-        "vyos_builders/firewall/ipv6.py",
-        "routers/firewall/ipv4.py",
-        "routers/firewall/ipv6.py",
-    ):
+    for rel in ("routers/firewall/ipv4.py", "routers/firewall/ipv6.py"):
         assert len((root / rel).read_text().splitlines()) < 20, rel
+
+
+def test_one_builder_class_serves_both_families():
+    """Callers name the family; no per-family builder module or subclass fixes it for them."""
+    root = Path(__file__).resolve().parents[1]
+    for rel in ("vyos_builders/firewall/ipv4.py", "vyos_builders/firewall/ipv6.py"):
+        assert not (root / rel).exists(), rel
+    assert "FirewallFamilyBatchBuilder" in FIREWALL_BUILDER_NAMES
+    assert not [name for name in FIREWALL_BUILDER_NAMES if "IPv" in name]
+    subclasses = [
+        f"{info.name}.{name}"
+        for info in pkgutil.walk_packages(FIREWALL_BUILDERS_PATH, "vyos_builders.firewall.")
+        for name, cls in inspect.getmembers(importlib.import_module(info.name), inspect.isclass)
+        if issubclass(cls, FirewallFamilyBatchBuilder) and cls is not FirewallFamilyBatchBuilder
+    ]
+    assert subclasses == []
+    assert {"firewall/ipv4": FirewallFamilyBatchBuilder, "firewall/ipv6": FirewallFamilyBatchBuilder}.items() <= (
+        _BUILDER_REGISTRY.items()
+    )

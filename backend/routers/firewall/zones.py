@@ -18,9 +18,8 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall import (
+    FirewallFamilyBatchBuilder,
     FirewallZonesBatchBuilder,
-    FirewallIPv4BatchBuilder,
-    FirewallIPv6BatchBuilder,
 )
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall import FirewallFamilyMapper, FirewallZonesMapper
@@ -401,8 +400,8 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
                 )
 
         z_batch = FirewallZonesBatchBuilder(version=version)
-        v4_batch = FirewallIPv4BatchBuilder(version=version)
-        v6_batch = FirewallIPv6BatchBuilder(version=version)
+        v4_batch = FirewallFamilyBatchBuilder(version=version, family="ipv4")
+        v6_batch = FirewallFamilyBatchBuilder(version=version, family="ipv6")
 
         # 1. Create the zone (and the local zone when the device has none)
         z_batch.set_zone(name)
@@ -510,8 +509,8 @@ async def deprovision_zone(http_request: Request, request: ZoneDeprovisionReques
             )
 
         z_batch = FirewallZonesBatchBuilder(version=version)
-        v4_batch = FirewallIPv4BatchBuilder(version=version)
-        v6_batch = FirewallIPv6BatchBuilder(version=version)
+        v4_batch = FirewallFamilyBatchBuilder(version=version, family="ipv4")
+        v6_batch = FirewallFamilyBatchBuilder(version=version, family="ipv6")
 
         # 1. Delete the zone, and the local zone with the last non-local zone
         z_batch.delete_zone(name)
