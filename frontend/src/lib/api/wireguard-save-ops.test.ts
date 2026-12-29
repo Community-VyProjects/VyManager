@@ -1143,7 +1143,7 @@ PersistentKeepalive = 25`;
     // `wg` takes the brackets off any host, not only an IPv6 address.
     assert.deepEqual(endpoint("[vpn.example.com]:51820"), { address: undefined, hostName: "vpn.example.com", port: "51820" });
     assert.deepEqual(endpoint("[203.0.113.1]:51820"), { address: "203.0.113.1", hostName: undefined, port: "51820" });
-    // A bare IPv6 or link-local literal is not split at its last colon.
+    // An IPv6 or link-local address stays whole when the text before its last colon is no address.
     assert.deepEqual(endpoint("2001:db8::1"), { address: "2001:db8::1", hostName: undefined, port: undefined });
     assert.deepEqual(endpoint("fe80::1%eth0"), { address: "fe80::1%eth0", hostName: undefined, port: undefined });
     assert.deepEqual(endpoint("::1"), { address: "::1", hostName: undefined, port: undefined });

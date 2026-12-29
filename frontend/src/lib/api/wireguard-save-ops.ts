@@ -1175,7 +1175,7 @@ export interface ClientConfigParts {
   port: string;
 }
 
-/** `host:port`; a bare IPv6 literal gets the brackets wg-quick needs. */
+/** `host:port`; an IPv6 address goes in brackets, so its last group is not read as the port. */
 function endpointText(host: string, port: string): string {
   const h = text(host);
   const bracketed = h.includes(":") && !h.startsWith("[") ? `[${h}]` : h;
