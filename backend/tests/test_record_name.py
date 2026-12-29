@@ -78,11 +78,13 @@ def _own_fields(model: ast.ClassDef) -> list[ast.AnnAssign]:
 
 def _sent_in_the_body(argument: ast.arg, default: ast.expr | None) -> bool:
     """Whether a route parameter is read from the request body or form, not from the path."""
-    return (
+    marked_by_default = (
         isinstance(default, ast.Call)
         and isinstance(default.func, ast.Name)
         and default.func.id in ("Body", "Form")
     )
+    # `title: Annotated[str, Body()]`
+    return marked_by_default or bool({"Body", "Form"} & _names(cast(ast.expr, argument.annotation)))
 
 
 def _request_name_fields() -> dict[tuple[str, str], str]:
@@ -91,8 +93,9 @@ def _request_name_fields() -> dict[tuple[str, str], str]:
     Of every router module that holds a write statement: the models its routes
     take, however the annotation wraps them (``List[Model]``, ``Optional``),
     the models those nest and the base classes they inherit fields from, also
-    when the model is defined in another router module, and a name a route
-    takes as a body or form parameter of its own (keyed by the route).
+    when the model is defined in another router module (every module that
+    defines a class of that name is read), and a name a route takes as a body
+    or form parameter of its own (keyed by the route).
     """
     trees = {path: ast.parse(path.read_text()) for path in sorted(ROUTERS.rglob("*.py"))}
     defined: dict[str, list[ast.ClassDef]] = {}
@@ -107,11 +110,8 @@ def _request_name_fields() -> dict[tuple[str, str], str]:
             continue
         local = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
 
-        def resolve(name: str) -> ast.ClassDef | None:
-            if name in local:
-                return local[name]
-            elsewhere = defined.get(name, [])
-            return elsewhere[0] if len(elsewhere) == 1 else None
+        def resolve(name: str) -> list[ast.ClassDef]:
+            return [local[name]] if name in local else defined.get(name, [])
 
         pending: list[str] = []
         for node in ast.walk(tree):
@@ -128,18 +128,22 @@ def _request_name_fields() -> dict[tuple[str, str], str]:
         seen: set[str] = set()
         while pending:
             name = pending.pop()
-            model = resolve(name)
-            if name in seen or model is None:
+            if name in seen:
                 continue
             seen.add(name)
-            for base in model.bases:
-                pending.extend(_names(base))
-            for statement in _own_fields(model):
-                pending.extend(_names(statement.annotation))
-            # A field is the model's own or the nearest base's that declares it.
-            for field in NAME_FIELDS:
-                annotation = _field_annotation(model, field, resolve)
-                if annotation is not None:
+            for model in resolve(name):
+                for base in model.bases:
+                    pending.extend(_names(base))
+                for statement in _own_fields(model):
+                    pending.extend(_names(statement.annotation))
+                # A field is the model's own or the nearest base's that declares it.
+                for field in NAME_FIELDS:
+                    annotation = _field_annotation(model, field, resolve)
+                    if annotation is None:
+                        continue
+                    # Two classes of one name that disagree: the one off the shared type is kept.
+                    if found.get((name, field)) not in (None, "RecordName", "Optional[RecordName]"):
+                        continue
                     found[(name, field)] = annotation
     return found
 
@@ -150,8 +154,7 @@ def _field_annotation(model: ast.ClassDef, field: str, resolve) -> str | None:
             return ast.unparse(statement.annotation)
     for base in model.bases:
         for name in _names(base):
-            parent = resolve(name)
-            if parent is not None:
+            for parent in resolve(name):
                 inherited = _field_annotation(parent, field, resolve)
                 if inherited is not None:
                     return inherited
@@ -191,12 +194,20 @@ def test_the_scan_sees_an_inherited_name_and_a_name_sent_as_a_parameter(tmp_path
         "@router.put('/{thing_id}')\n"
         "async def rename_thing(thing_id: str, title: str = Body(...), name: str = ''):\n"
         "    await conn.execute('UPDATE things SET title = $2 WHERE id = $1', thing_id, title)\n"
+        "@router.put('/{thing_id}/label')\n"
+        "async def label_thing(thing_id: str, label: Annotated[str, Body()], body: Twice):\n"
+        "    await conn.execute('UPDATE things SET label = $2 WHERE id = $1', thing_id, label)\n"
     )
+    # A class name two other modules define: both are read, and the one off the shared type is kept.
+    (tmp_path / "one.py").write_text("class Twice(BaseModel):\n    name: RecordName\n")
+    (tmp_path / "two.py").write_text("class Twice(BaseModel):\n    name: str\n")
     monkeypatch.setitem(globals(), "ROUTERS", tmp_path)
     assert _request_name_fields() == {
         ("ThingCreate", "name"): "str",
         ("Named", "name"): "str",
         ("rename_thing", "title"): "str",
+        ("label_thing", "label"): "Annotated[str, Body()]",
+        ("Twice", "name"): "str",
     }
 
 
