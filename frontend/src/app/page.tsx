@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus, Save, Edit3, X } from "lucide-react";
@@ -144,20 +144,29 @@ export default function Home() {
   const router = useRouter();
   const [isChecking, setIsChecking] = useState(true);
   const { data: session, isPending } = useSession();
+  // The login by its user, not by the hook's object: that is a new one on each of its reads (a
+  // return to the browser tab is one), and none of them may load the page again over unsaved cards.
+  const userId = session?.user?.id;
   const { activeSession, loadSession, appliance, error: sessionError, errorKey: sessionErrorKey } = useSessionStore();
+  const instanceId = activeSession?.instance_id ?? null;
   // null = not determined yet; true = no instance exists anywhere the user can see
   const [noInstances, setNoInstances] = useState<boolean | null>(null);
 
   // Dashboard state
-  const [cards, setCards] = useState<DashboardCard[]>(NO_CARDS);
+  const [heldCards, setCards] = useState<DashboardCard[]>(NO_CARDS);
   // The cards as last read or saved: any other list on screen is an unsaved change.
   const [savedCards, setSavedCards] = useState<DashboardCard[]>(NO_CARDS);
-  const hasUnsavedChanges = cards !== savedCards;
+  // The router the held layout was read for. An unread layout is not an empty one, and another
+  // router's is not this one's: nothing of it is shown, edited, or saved over this one's.
+  const [layoutFor, setLayoutFor] = useState<string | null>(null);
+  const layoutLoaded = layoutFor !== null && layoutFor === instanceId;
+  const cards = layoutLoaded ? heldCards : NO_CARDS;
+  const hasUnsavedChanges = layoutLoaded && heldCards !== savedCards;
+  // Only the newest read of the layout answers: one for a router that is no longer the active one is dropped.
+  const layoutRead = useRef(0);
   const [editOn, setEditMode] = useState(false);
   const [addCardModalOpen, setAddCardModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  // An unread layout is not an empty one: nothing may be edited, or saved over it.
-  const [layoutLoaded, setLayoutLoaded] = useState(false);
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
@@ -174,7 +183,7 @@ export default function Home() {
   } = usePermissions();
   const canEditDashboard = canWrite(FeatureGroup.DASHBOARD);
   // Editing ends with the permission: an answer that takes it away leaves no card to drag and no save to lose.
-  const editMode = editOn && canEditDashboard;
+  const editMode = editOn && canEditDashboard && layoutLoaded;
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
 
   const sensors = useSensors(
@@ -185,10 +194,13 @@ export default function Home() {
     })
   );
 
-  // Load dashboard layout
-  const loadDashboard = useCallback(async (): Promise<void> => {
+  // Load the dashboard layout of the router `instance`
+  const loadDashboard = useCallback(async (instance: string): Promise<void> => {
+    layoutRead.current += 1;
+    const mine = layoutRead.current;
     try {
       const response = await dashboardService.getLayout();
+      if (mine !== layoutRead.current) return;
       if (response.exists && response.layout) {
         // Backfill span/height for cards saved before those fields existed,
         // then compact so legacy row-index positions reflow into the row-unit grid.
@@ -206,9 +218,10 @@ export default function Home() {
         setCards(NO_CARDS);
         setSavedCards(NO_CARDS);
       }
-      setLayoutLoaded(true);
+      setLayoutFor(instance);
       setLayoutError(null);
     } catch (err) {
+      if (mine !== layoutRead.current) return;
       setLayoutError({ failed: "load", text: answeredMessage(err, "") });
     }
   }, []);
@@ -222,7 +235,7 @@ export default function Home() {
       // useSession can be empty for a tick after sign-in, so the server is asked. A login that
       // is gone leaves nothing to load, and SessionWatch sends the page to the login page; an
       // ask that failed loads on, and each read below reports its own failure.
-      if (!session?.user && (await askLogin((signal) => authClient.getSession({ fetchOptions: { signal } }))) === "out") {
+      if (!userId && (await askLogin((signal) => authClient.getSession({ fetchOptions: { signal } }))) === "out") {
         return;
       }
 
@@ -265,9 +278,6 @@ export default function Home() {
         return;
       }
 
-      // Always try to load dashboard - the API will return empty if no layout exists
-      await loadDashboard();
-
       // Check for version updates
       versionService.checkVersion().then(setVersionInfo).catch(() => {});
 
@@ -275,7 +285,13 @@ export default function Home() {
     };
 
     checkAndRedirect();
-  }, [router, session, isPending, loadSession, loadDashboard]);
+  }, [router, userId, isPending, loadSession]);
+
+  // The layout is the active router's: read once the session is known, and again when the router
+  // changes under the page (another tab connected elsewhere). The API answers empty when none is saved.
+  useEffect(() => {
+    if (instanceId) void loadDashboard(instanceId);
+  }, [instanceId, loadDashboard]);
 
   if (isPending || isChecking) {
     return <ScreenLoading />;
@@ -435,8 +451,10 @@ export default function Home() {
     try {
       // What was sent is what is saved: a card changed while the save ran is still unsaved.
       const layout: DashboardLayout = { cards };
+      const read = layoutRead.current;
       await dashboardService.saveLayout(layout);
-      setSavedCards(layout.cards);
+      // Not when another layout was read meanwhile (the router changed): that one is not what was sent.
+      if (read === layoutRead.current) setSavedCards(layout.cards);
     } catch (err) {
       setLayoutError({ failed: "save", text: answeredMessage(err, "") });
     } finally {
@@ -450,7 +468,7 @@ export default function Home() {
     setLayoutReading(true);
     // An outage fails both reads: asking for the layout again asks for the permissions again too.
     if (permissionsError) void retryPermissions();
-    await loadDashboard();
+    if (instanceId) await loadDashboard(instanceId);
     setLayoutReading(false);
   };
 

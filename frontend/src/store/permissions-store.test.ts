@@ -402,7 +402,7 @@ describe("the permission read in the sources", () => {
     );
     // Editing ends with the permission, and nothing is called empty or read-only before the answer.
     assert.match(dashboard, /const \[editOn, setEditMode\] = useState\(false\);/);
-    assert.match(dashboard, /const editMode = editOn && canEditDashboard;/);
+    assert.match(dashboard, /const editMode = editOn && canEditDashboard && layoutLoaded;/);
     assert.match(dashboard, /<AddCardModal\n\s*open=\{addCardModalOpen && editMode\}/);
     assert.doesNotMatch(dashboard, /\beditOn\b(?! && canEditDashboard|, setEditMode)/);
     assert.match(dashboard, /\{layoutLoaded && !permissionsLoading && \(canEditDashboard \? t\("page\.emptyEditable"\) : t\("page\.empty"\)\)\}/);
