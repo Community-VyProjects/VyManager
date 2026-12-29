@@ -884,14 +884,20 @@ function shownUnder(node: ts.Node): string[] {
 
 /**
  * The calls in a file that read a catalog text offering to ask again: a translator called with a key
- * whose last part is `retry` or `tryAgain`. Not followed: a key built at run time, and an offer
- * worded another way (an icon alone, a "refresh").
+ * whose last part is `retry` or `tryAgain`, written out or picked by a condition. Not followed: a
+ * key built at run time, and an offer worded another way (an icon alone, a "refresh").
  */
 function retryCalls(source: ts.SourceFile): string[] {
   const calls: string[] = [];
+  /** The keys an argument can be: itself, or either side of a condition. */
+  const keysOf = (key: ts.Expression): string[] => {
+    const inner = unwrapped(key);
+    if (ts.isConditionalExpression(inner)) return [...keysOf(inner.whenTrue), ...keysOf(inner.whenFalse)];
+    return ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner) ? [inner.text] : [];
+  };
   const walk = (node: ts.Node) => {
     const key = ts.isCallExpression(node) ? node.arguments[0] : undefined;
-    if (key && (ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)) && /(^|\.)(retry|tryAgain)$/.test(key.text)) calls.push(textOf(node));
+    if (key && keysOf(key).some((text) => /(^|\.)(retry|tryAgain)$/.test(text))) calls.push(textOf(node));
     ts.forEachChild(node, walk);
   };
   walk(source);
@@ -1608,6 +1614,10 @@ describe("a failed read", () => {
     assert.deepEqual(found('const a = <Button>{t("page.tryAgain")}</Button>;'), ['t("page.tryAgain")']);
     assert.deepEqual(found("const a = ok ? common(`retry`) : null;"), ["common(`retry`)"]);
     assert.deepEqual(found('const label = failed ? tc("retry") : t("connect");'), ['tc("retry")']);
+    // The key picked inside the call, either side, bracketed or nested.
+    assert.deepEqual(found('const a = tc(busy ? "loading" : "retry");'), ['tc(busy ? "loading" : "retry")']);
+    assert.deepEqual(found('const a = t(done ? "page.tryAgain" : (busy ? "page.wait" : "page.go"));'), ['t(done ? "page.tryAgain" : (busy ? "page.wait" : "page.go"))']);
+    assert.deepEqual(found('const a = tc(busy ? "loading" : "refresh");'), []);
     // Another word that holds one of the two, a field's name, and a retry that is no text.
     assert.deepEqual(found('const a = t("labels.retryInterval"); const b = t("modal.healthRetry"); const c = t("errors.loginCancelledRetry"); retry(); const d = tc("refresh");'), []);
   });
@@ -1628,6 +1638,46 @@ describe("a failed read", () => {
       assert.deepEqual(shown, SHOWN_WHILE[view]);
     });
   }
+
+  it("stands for the page only after the page's spinner: nothing else leaves the screen ahead of the failed view", () => {
+    for (const path of Object.keys(SHOWN_WHILE.PageLoadFailed)) {
+      const elements = jsxElements(parsed[path]);
+      let screen: ts.Node | undefined = elements.find((element) => tagOf(element) === "PageLoadFailed");
+      while (screen && !ts.isFunctionDeclaration(screen)) screen = screen.parent;
+      assert.ok(screen && ts.isFunctionDeclaration(screen) && screen.body, path);
+      // The failed view is the first or second way out, and the one ahead of it is the spinner: a way
+      // out of another kind ahead of it would leave a failed first load blank.
+      const ways = screen.body.statements.filter((statement) => returns(statement)).slice(0, 2);
+      const holds = (statement: ts.Statement, tag: string) => jsxElements(statement).some((element) => tagOf(element) === tag);
+      const at = ways.findIndex((statement) => holds(statement, "PageLoadFailed"));
+      assert.ok(at >= 0, path);
+      assert.ok(holds(ways[0], "PageLoading"), path);
+    }
+  });
+
+  it("asks again on the two detail pages listed as keeping their way back, under that way back", () => {
+    for (const [path, missing] of [
+      ["src/components/load-balancing/HAProxyBackendDetail.tsx", "!backend"],
+      ["src/components/load-balancing/HAProxyServiceDetail.tsx", "!service"],
+    ]) {
+      assert.ok(path in NO_FAILED_LOAD, path);
+      const lines = jsxElements(parsed[path]).filter((element) => tagOf(element) === "LoadFailedLine");
+      assert.equal(lines.length, 1, path);
+      assert.deepEqual(attributesOf(lines[0]), { message: "error", onRetry: "() => void handleRefresh()", busy: "refreshing" }, path);
+      assert.deepEqual(shownUnder(lines[0]), [missing, "error"], path);
+    }
+  });
+
+  it("runs the first load again on the two pages whose load lives in their mount effect", () => {
+    for (const path of ["src/app/console/page.tsx", "src/app/monitoring/page.tsx"]) {
+      const text = readFileSync(path, "utf8");
+      // The retry counts up, and the count is what the effect that loads depends on.
+      assert.deepEqual(attributesOf(jsxElements(parsed[path]).filter((element) => tagOf(element) === "PageLoadFailed")[0]), { message: "loadError", onRetry: "() => setAttempt((count) => count + 1)" }, path);
+      assert.match(text, /const \[attempt, setAttempt\] = useState\(0\);/, path);
+      assert.match(text, /const load = async \(\) => \{\s*try \{\s*setLoading\(true\);\s*setLoadError\(null\);[\s\S]*?\n    load\(\);\n[^\n]*\n  \}, \[attempt\]\);/, path);
+      assert.equal(text.match(/\battempt\b/g)?.length, 2, path);
+    }
+  });
 
   it("is told the same way in every pane of a frame: the pane's spinner first, then the pane's failed view", () => {
     // A frame is a page that mounts more than one content component: each of them is a pane of it.
