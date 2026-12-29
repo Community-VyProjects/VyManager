@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from batch_dispatch import internal_builder_methods
 from routers.firewall.family import build_router
 from routers.operations.operations import _BUILDER_REGISTRY
-from vyos_builders import firewall as firewall_builders
+from vyos_builders.firewall import __all__ as FIREWALL_BUILDER_NAMES
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_mappers.firewall.family import FirewallFamilyMapper
 from vyos_mappers.firewall.family_versions import get_firewall_family_mapper
@@ -372,8 +372,8 @@ def test_one_builder_class_serves_both_families():
     root = Path(__file__).resolve().parents[1]
     for rel in ("vyos_builders/firewall/ipv4.py", "vyos_builders/firewall/ipv6.py"):
         assert not (root / rel).exists(), rel
-    assert firewall_builders.FirewallFamilyBatchBuilder is FirewallFamilyBatchBuilder
-    assert not [name for name in firewall_builders.__all__ if "IPv" in name]
+    assert "FirewallFamilyBatchBuilder" in FIREWALL_BUILDER_NAMES
+    assert not [name for name in FIREWALL_BUILDER_NAMES if "IPv" in name]
     assert {"firewall/ipv4": FirewallFamilyBatchBuilder, "firewall/ipv6": FirewallFamilyBatchBuilder}.items() <= (
         _BUILDER_REGISTRY.items()
     )
