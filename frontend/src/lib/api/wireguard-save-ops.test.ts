@@ -1146,6 +1146,14 @@ PersistentKeepalive = 25`;
     // A bare IPv6 or link-local literal is not split at its last colon.
     assert.deepEqual(endpoint("2001:db8::1"), { address: "2001:db8::1", hostName: undefined, port: undefined });
     assert.deepEqual(endpoint("fe80::1%eth0"), { address: "fe80::1%eth0", hostName: undefined, port: undefined });
+    assert.deepEqual(endpoint("::1"), { address: "::1", hostName: undefined, port: undefined });
+    // When the text before the last colon is itself an address, the rest is the port, as `wg` reads it.
+    assert.deepEqual(endpoint("2001:db8::1:443"), { address: "2001:db8::1", hostName: undefined, port: "443" });
+    assert.deepEqual(endpoint("2001:db8::1:51820"), { address: "2001:db8::1", hostName: undefined, port: "51820" });
+    assert.deepEqual(endpoint("::1:7"), { address: "::1", hostName: undefined, port: "7" });
+    assert.deepEqual(endpoint("fe80::1%eth0:443"), { address: "fe80::1%eth0", hostName: undefined, port: "443" });
+    // Text with colons that is no address either way is split, and the save check refuses the host.
+    assert.deepEqual(endpoint("a:b:c"), { address: "a:b", hostName: undefined, port: "c" });
     // An unbracketed link-local with a port splits at the last colon, as `wg` does.
     assert.deepEqual(endpoint("fe80::1%eth0:51820"), { address: "fe80::1%eth0", hostName: undefined, port: "51820" });
     for (const c of [CAPS14, CAPS15]) {

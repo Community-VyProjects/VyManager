@@ -553,14 +553,7 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
 }
 
 function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
-  // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
-  const zone = endpoint.indexOf("%");
-  if (endpoint.includes(":") && isIPAddressOrLinkLocal(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
-    peer.endpoint_address = endpoint;
-    return;
-  }
-  // IPv6 literal: [::1]:51820 (a missing port is left for the save check).
+  // A host in brackets, as `wg` takes it: [::1]:51820 (a missing port is left for the save check).
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
     if (close < 0) return;
@@ -568,14 +561,21 @@ function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
     if (endpoint[close + 1] === ":") peer.endpoint_port = endpoint.slice(close + 2);
     return;
   }
-  // host:port or IPv4:port, split at the last ":"; a bare host keeps no port.
+  // Without brackets `wg` splits at the last ":"; a host with no ":" keeps no port.
   const colon = endpoint.lastIndexOf(":");
   if (colon < 0) {
     setEndpointHost(peer, endpoint);
     return;
   }
+  const host = endpoint.slice(0, colon);
+  // An IPv6 (or link-local fe80::1%eth0) address written without a port would lose its last group
+  // to that split. When what is left is no address, it stays whole and the save check names the missing port.
+  if (!isIPAddressOrLinkLocal(host) && isIPAddressOrLinkLocal(endpoint)) {
+    peer.endpoint_address = endpoint;
+    return;
+  }
   peer.endpoint_port = endpoint.slice(colon + 1);
-  setEndpointHost(peer, endpoint.slice(0, colon));
+  setEndpointHost(peer, host);
 }
 
 /** Read an `Endpoint` value into the peer; a repeated line replaces the earlier one. */
@@ -602,7 +602,7 @@ const WG_KEYS = {
  * Read a wg-quick `.conf` file. As in `wg`, a line ends at its first `#`, `[Interface]` and `[Peer]`
  * are compared without whitespace or case, a repeated key replaces the earlier value and a repeated
  * list key adds to it. No line is dropped without a trace: one this import does not read is listed
- * in `unknown_entries`, and a `wg` key without a value (or an AllowedIPs list with an empty entry) in
+ * in `unknown_entries` (a section other than those two by its header alone), and a `wg` key without a value (or an AllowedIPs list with an empty entry) in
  * `empty_keys`.
  */
 export function parseWireGuardConfig(source: string): ParsedConfig {
