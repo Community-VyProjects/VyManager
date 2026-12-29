@@ -9,7 +9,7 @@ import {
 } from "@/lib/api/pppoe-server";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { decimalInRange, type NumberRange } from "@/lib/validators/number-range";
-import { firstDuplicate } from "@/lib/save-ops";
+import { firstDuplicate, textOrNull } from "@/lib/save-ops";
 
 /** A ratio factor the backend accepts: any finite number of 0 or more. */
 const FACTOR_RANGE: NumberRange = { min: 0, max: Number.MAX_VALUE };
@@ -135,13 +135,13 @@ export function sessionLabelsProblem(drafts: SessionLabelDraft[]): SaveIssue<Ses
   return null;
 }
 
-/** The catalog a checked editor saves: trimmed text, numbers read from the typed text. */
+/** The catalog a checked editor saves: trimmed text, no description as null, numbers read from the typed text. */
 export function sessionLabelDefinitions(drafts: SessionLabelDraft[]): PPPoESessionLabelDefinition[] {
   return drafts.map((label) => ({
     ...label,
     code: label.code.trim(),
     name: label.name.trim(),
-    description: label.description?.trim() ?? "",
+    description: textOrNull(label.description),
     severity: label.severity || "info",
     priority: Number(label.priority.trim()),
     enabled: label.enabled !== false,

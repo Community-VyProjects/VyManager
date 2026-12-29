@@ -74,10 +74,11 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     """Request to update a user. A name that is not sent is kept; a null one clears it.
 
-    A field the model does not have is refused: a password is not changed here but through the
-    password reset flow, and a request that carries one must not be answered as saved.
+    There is no password field: a password is changed through the password reset flow. What a
+    request sends beside the fields is kept, so that `update_user` can refuse one that carries a
+    password instead of answering it as saved.
     """
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="allow")
 
     name: Optional[RecordName] = None
     email: Optional[AccountEmail] = None
@@ -412,6 +413,12 @@ async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.C
 async def update_user(request: Request, user_id: str, body: UpdateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Update a user's name, email or site role."""
     await require_super_admin(request)
+
+    if (body.model_extra or {}).get("password") is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Password updates not supported. Please use the password reset flow."
+        )
 
     # Check if user exists
     existing = await conn.fetchval("SELECT id FROM users WHERE id = $1", user_id)

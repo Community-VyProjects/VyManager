@@ -312,6 +312,11 @@ def _check_reply(response) -> None:
         raise HTTPException(status_code=400, detail=response.result.strip())
 
 
+def _shown_name(user) -> Optional[str]:
+    """The name an action is recorded under: a user without a name is shown by their email."""
+    return user.get("name") or user.get("email")
+
+
 async def _mark_cancelled(request: Request, user, instance_id) -> None:
     """Mark every pending action cancelled: powerctrl cancel runs shutdown -c,
     which drops whichever reboot or poweroff is scheduled."""
@@ -327,7 +332,7 @@ async def _mark_cancelled(request: Request, user, instance_id) -> None:
               AND cancelled = false
             """,
             user["id"],
-            user["name"],
+            _shown_name(user),
             instance_id,
             _utcnow(),
         )
@@ -359,7 +364,7 @@ async def _store_schedule(request: Request, kind: str, scheduled_time: datetime,
             kind,
             scheduled_time,
             user["id"],
-            user["name"],
+            _shown_name(user),
         )
 
 

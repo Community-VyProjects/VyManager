@@ -144,7 +144,7 @@ def _grant_shape_error(
 async def _target_error(
     conn: asyncpg.Connection, instance_id: Optional[str], site_id: Optional[str]
 ) -> Optional[str]:
-    """Return an error string if a new rule's site or instance does not exist, otherwise None."""
+    """Return an error string if the site or instance a rule is given does not exist, otherwise None."""
     if site_id and not await conn.fetchval("SELECT 1 FROM sites WHERE id = $1", site_id):
         return "Site not found"
     if instance_id and not await conn.fetchval(
@@ -261,12 +261,17 @@ async def update_role_mapping(
         feature_permissions = json.dumps(
             grant_feature_rows(existing["instanceRole"], _stored_rows(existing["featurePermissions"]))
         )
-    # The rule as it will be stored, checked whole: a field left unset keeps a value the sent
-    # ones may not go with (a role changed to a read-only one over stored edit rows). Its target
-    # is not looked up: a rule whose instance or site is gone can still be edited.
+    # The rule as it will be stored, checked whole: a field that is not sent keeps a value the
+    # sent ones may not go with (a role changed to a read-only one over stored edit rows). A
+    # target the rule already has is not looked up: a rule whose instance or site is gone can
+    # still be edited. One it is moved to has to exist, as for a new rule.
     error = _grant_shape_error(
         claim_value, site_role, instance_id, site_id, instance_role,
         grant_feature_rows(None, _stored_rows(feature_permissions)),
+    ) or await _target_error(
+        conn,
+        instance_id if instance_id != existing["instanceId"] else None,
+        site_id if site_id != existing["siteId"] else None,
     )
     if error:
         raise HTTPException(status_code=400, detail=error)

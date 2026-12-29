@@ -7,13 +7,17 @@ role kept the stored value for a null and were cleared with an empty text.
 They read the field the same way now.
 """
 
+import ast
+import importlib
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import BaseModel
 
 import org_scope
 from routers import user_management
@@ -34,9 +38,13 @@ class _Conn:
         self.stored = stored
         self.query = None
         self.written = None
+        self.missing = False
+        self.looked_up = []
 
     async def fetchval(self, query, *args):
-        return 1
+        """Whether a looked-up row exists; `missing` answers that none does."""
+        self.looked_up.append(args)
+        return None if self.missing else 1
 
     async def fetchrow(self, query, *args):
         if query.lstrip().startswith("SELECT"):
@@ -125,16 +133,27 @@ def test_a_user_name_of_only_spaces_is_refused_on_create_and_update(monkeypatch,
 
 @pytest.mark.parametrize("sent", [
     {"password": "correct-horse"},
-    {"password": None},
+    {"password": "short"},
     {"name": "Jane Doe", "password": "correct-horse"},
 ])
 def test_a_user_update_that_carries_a_password_is_refused_before_any_write(monkeypatch, sent):
+    """The model has no password field, and a request with one is still not answered as saved."""
     client, conn = _client(monkeypatch, user_management, USER)
     refused = client.put("/user-management/users/u1", json=sent)
-    assert refused.status_code == 422
-    assert [item["loc"][-1] for item in refused.json()["detail"]] == ["password"]
+    assert refused.status_code == 400
+    assert refused.json() == {"detail": "Password updates not supported. Please use the password reset flow."}
+    assert sent["password"] not in refused.text
     assert conn.written is None
     assert "password" not in user_management.UpdateUserRequest.model_fields
+
+
+def test_a_user_update_keeps_no_other_field_it_is_sent(monkeypatch):
+    """A record read and sent back whole is taken, and only the fields of the model are stored."""
+    client, conn = _client(monkeypatch, user_management, USER)
+    sent = {"id": "u2", "name": "Jane Doe", "email_verified": False, "created_at": "2020-01-01T00:00:00", "password": None}
+    assert client.put("/user-management/users/u1", json=sent).status_code == 200
+    assert conn.stored_as("name") == "Jane Doe"
+    assert re.findall(r'"?(\w+)"? = \$\d', conn.query) == ["name", "id"]
 
 
 # --- a sign-in provider ------------------------------------------------------------
@@ -206,6 +225,49 @@ def test_a_rule_moves_from_an_instance_to_a_site_when_the_instance_is_sent_as_nu
     assert _rule_columns(conn) == {"siteRole": "VIEWER", "instanceId": None, "siteId": "s1", "instanceRole": "VIEWER"}
 
 
+SITE_RULE = {**RULE, "instanceId": None, "siteId": "s1"}
+
+
+def test_a_site_rule_keeps_its_site_when_it_is_not_sent(monkeypatch):
+    """What a bulk edit sends: the role and the rows, and no target."""
+    client, conn = _client(monkeypatch, oauth_config, SITE_RULE)
+    assert client.put(RULE_URL, json={"instanceRole": "VIEWER", "featurePermissions": [VIEW]}).status_code == 200
+    assert _rule_columns(conn) == {"siteRole": "VIEWER", "instanceId": None, "siteId": "s1", "instanceRole": "VIEWER"}
+
+
+def test_a_rule_moves_from_a_site_to_an_instance_when_the_site_is_sent_as_null(monkeypatch):
+    client, conn = _client(monkeypatch, oauth_config, SITE_RULE)
+    assert client.put(RULE_URL, json={"instanceId": "i1", "siteId": None}).status_code == 200
+    assert _rule_columns(conn) == {"siteRole": "VIEWER", "instanceId": "i1", "siteId": None, "instanceRole": "VIEWER"}
+
+
+@pytest.mark.parametrize("stored, sent, detail", [
+    (RULE, {"instanceId": "gone"}, "Instance not found"),
+    (RULE, {"instanceId": None, "siteId": "gone"}, "Site not found"),
+    (SITE_RULE, {"siteId": "gone"}, "Site not found"),
+    (SITE_RULE, {"instanceId": "gone", "siteId": None}, "Instance not found"),
+])
+def test_a_rule_is_not_moved_to_a_target_that_does_not_exist(monkeypatch, stored, sent, detail):
+    client, conn = _client(monkeypatch, oauth_config, stored)
+    conn.missing = True
+    refused = client.put(RULE_URL, json=sent)
+    assert (refused.status_code, refused.json()["detail"]) == (400, detail)
+    assert conn.written is None
+
+
+@pytest.mark.parametrize("stored, sent", [
+    (RULE, {"priority": 3}),
+    (RULE, {"instanceId": "i1", "siteId": None}),
+    (SITE_RULE, {"instanceRole": "ADMIN", "featurePermissions": []}),
+    (SITE_RULE, {"instanceId": None, "siteId": "s1"}),
+])
+def test_a_rule_whose_target_is_gone_can_still_be_edited_while_it_keeps_it(monkeypatch, stored, sent):
+    client, conn = _client(monkeypatch, oauth_config, stored)
+    conn.missing = True
+    assert client.put(RULE_URL, json=sent).status_code == 200
+    assert conn.looked_up == []
+
+
 def test_a_rule_target_and_role_cleared_by_null_leave_a_site_role_rule(monkeypatch):
     client, conn = _client(monkeypatch, oauth_config, RULE)
     sent = {"instanceId": None, "instanceRole": None, "featurePermissions": None}
@@ -226,86 +288,149 @@ def test_a_rule_instance_role_cleared_by_null_under_a_kept_target_is_refused(mon
 
 # A statement that writes a row of the application database.
 WRITES = re.compile(r'\b(?:INSERT INTO|UPDATE)\s+"?[a-z_]+"?\s')
-NULL_KEEPS = re.compile(r"\bbody\.(\w+) is not None\b")
 
-# Each field a database-writing router keeps for a null, with the columns it stores. A null can
-# only mean "not sent" for a column that cannot be null; one that can is read through
-# `model_fields_set`, so that a null clears it.
-KEPT_FOR_NULL = {
-    ("organizations/organizations.py", "name"): [("Organization", "name")],
-    ("user_management.py", "email"): [("User", "email")],
-    ("user_management.py", "site_role"): [("User", "role")],
-    ("oauth_config/oauth_config.py", "claimValue"): [("OAuthRoleMapping", "claimValue")],
-    ("oauth_config/oauth_config.py", "displayName"): [("OAuthProvider", "displayName")],
-    ("oauth_config/oauth_config.py", "clientId"): [("OAuthProvider", "clientId")],
-    ("oauth_config/oauth_config.py", "enabled"): [("OAuthProvider", "enabled")],
-    ("oauth_config/oauth_config.py", "pkce"): [("OAuthProvider", "pkce")],
-    ("oauth_config/oauth_config.py", "roleMappingEnabled"): [("OAuthProvider", "roleMappingEnabled")],
-    ("session/session.py", "name"): [("Site", "name"), ("Instance", "name")],
-    ("session/session.py", "site_id"): [("Instance", "siteId")],
-    ("session/session.py", "host"): [("Instance", "host")],
-    ("session/session.py", "port"): [("Instance", "port")],
-    ("session/session.py", "protocol"): [("Instance", "protocol")],
-    ("session/session.py", "verify_ssl"): [("Instance", "verifySsl")],
-    ("session/session.py", "is_active"): [("Instance", "isActive")],
-    ("session/session.py", "ssh_port"): [("Instance", "sshPort")],
-    ("session/session.py", "commit_confirm_enabled"): [("Instance", "commitConfirmEnabled")],
-    ("session/session.py", "commit_confirm_minutes"): [("Instance", "commitConfirmMinutes")],
-    ("session/session.py", "timeout"): [("Instance", "timeout")],
+# The row each update route changes, and the columns of its fields that are not the field's
+# name in camel case. Read from the routers that hold a write statement: a route that only
+# hands its body to a helper in another module is not seen.
+UPDATES = {
+    "organizations/organizations.py:update_organization": ("Organization", {}),
+    "organizations/organizations.py:set_member_role": ("OrgMembership", {}),
+    "user_management.py:update_user": ("User", {"site_role": "role"}),
+    "oauth_config/oauth_config.py:update_role_mapping": ("OAuthRoleMapping", {}),
+    "oauth_config/oauth_config.py:update_provider": ("OAuthProvider", {}),
+    "oauth_config/oauth_config.py:set_provider_enabled": ("OAuthProvider", {}),
+    "session/session.py:update_site": ("Site", {}),
+    "session/session.py:update_instance": ("Instance", {}),
+    "session/session.py:set_two_factor_policy": ("Organization", {}),
 }
 
-# Fields kept for a null whose column can be null, each with its reason.
+# Update routes that change no column from a field of their body, each with its reason.
+NOT_A_PATCH = {
+    "table_layouts.py:save_table_layout":
+        "replaces the stored layout of one table whole; `basedOn` is the revision read, not a column",
+}
+
+# Fields of an update that are not read through `model_fields_set`, though their column can be
+# null (or is none), each with its reason.
 EXEMPT = {
-    ("session/session.py", "api_key"):
+    ("session/session.py:update_instance", "api_key"):
         "an instance is not reachable without its key: the request model refuses an empty one, and nothing clears it",
-    ("session/session.py", "vyos_version"):
+    ("session/session.py:update_instance", "vyos_version"):
         "an instance always has a version: the request model refuses an empty one, and nothing clears it",
-    ("tokens/tokens.py", "expires_in_days"):
-        "read by the create, not an update: a token without days does not expire, and the null is what is stored",
+    ("oauth_config/oauth_config.py:update_provider", "providerId"):
+        "the route is addressed by it and never stores the one in the body",
 }
 
 
-def _fields_kept_for_null() -> set[tuple[str, str]]:
-    found = set()
+def _update_routes() -> dict[str, tuple[ast.AsyncFunctionDef, type[BaseModel]]]:
+    """Every PUT and PATCH route of a database-writing router that takes a model, with that model."""
+    found = {}
     for path in sorted(ROUTERS.rglob("*.py")):
         source = path.read_text()
-        if WRITES.search(source):
-            found |= {(path.relative_to(ROUTERS).as_posix(), field) for field in NULL_KEEPS.findall(source)}
+        if not WRITES.search(source):
+            continue
+        relative = path.relative_to(ROUTERS)
+        module = importlib.import_module("routers." + ".".join(relative.with_suffix("").parts))
+        for node in ast.walk(ast.parse(source)):
+            if not isinstance(node, ast.AsyncFunctionDef):
+                continue
+            methods = {
+                decorator.func.attr for decorator in node.decorator_list
+                if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute)
+            }
+            if not methods & {"put", "patch"}:
+                continue
+            body = get_type_hints(getattr(module, node.name)).get("body")
+            if isinstance(body, type) and issubclass(body, BaseModel):
+                found[f"{relative.as_posix()}:{node.name}"] = (node, body)
     return found
 
 
-def _nullable_columns() -> dict[str, set[str]]:
-    """The columns of each model of the schema that can be null."""
-    nullable: dict[str, set[str]] = {}
+def _columns() -> dict[str, dict[str, bool]]:
+    """The scalar columns of each model of the schema, and whether each can be null."""
+    models: dict[str, dict[str, bool]] = {}
     model = None
     for line in SCHEMA.read_text().splitlines():
         opened = re.match(r"model (\w+) \{", line)
         if opened:
             model = opened.group(1)
-            nullable[model] = set()
+            models[model] = {}
         elif line.startswith("}"):
             model = None
         elif model:
-            column = re.match(r"\s+(\w+)\s+\w+\?", line)
+            column = re.match(r"\s+(\w+)\s+(\w+)(\?)?(?:\s|$)", line)
             if column:
-                nullable[model].add(column.group(1))
-    return nullable
+                models[model][column.group(1)] = bool(column.group(3))
+    return models
+
+
+def _camel(field: str) -> str:
+    first, *rest = field.split("_")
+    return first + "".join(part.capitalize() for part in rest)
+
+
+def _reads_whether_sent(route: ast.AsyncFunctionDef, field: str) -> bool:
+    """Whether the route reads the field through `model_fields_set`, itself or through `_sent_or_stored`."""
+    for node in ast.walk(route):
+        if (
+            isinstance(node, ast.Compare)
+            and isinstance(node.left, ast.Constant) and node.left.value == field
+            and isinstance(node.ops[0], ast.In)
+            and ast.unparse(node.comparators[0]) == "body.model_fields_set"
+        ):
+            return True
+        if (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func) == "_sent_or_stored"
+            and [ast.unparse(argument) for argument in node.args[:2]] == ["body", repr(field)]
+        ):
+            return True
+    return False
+
+
+def test_every_update_route_is_known():
+    # The scan and the two tables name the same routes, so a new update cannot be left out.
+    assert set(_update_routes()) == set(UPDATES) | set(NOT_A_PATCH)
+    assert not set(UPDATES) & set(NOT_A_PATCH)
 
 
 def test_no_update_keeps_a_column_that_can_be_null_for_a_null():
-    # The scan and the two tables name the same fields, so a new one cannot be left out.
-    assert _fields_kept_for_null() == set(KEPT_FOR_NULL) | set(EXEMPT)
-    nullable = _nullable_columns()
-    for key, columns in KEPT_FOR_NULL.items():
-        for model, column in columns:
-            assert column not in nullable[model], key
-    assert not set(KEPT_FOR_NULL) & set(EXEMPT)
+    """A null can only mean "not sent" for a column that cannot be null. One that can is read
+    through `model_fields_set`, so that a null clears it."""
+    routes, columns = _update_routes(), _columns()
+    seen = set()
+    for key, (model, renamed) in UPDATES.items():
+        route, body = routes[key]
+        for field in body.model_fields:
+            seen.add((key, field))
+            if (key, field) in EXEMPT:
+                assert not _reads_whether_sent(route, field), (key, field)
+                continue
+            column = renamed.get(field, _camel(field))
+            assert column in columns[model], (key, field)
+            assert _reads_whether_sent(route, field) == columns[model][column], (key, field)
+    assert set(EXEMPT) <= seen
 
 
 def test_the_schema_read_knows_which_columns_can_be_null():
-    nullable = _nullable_columns()
-    assert {"description"} <= nullable["Organization"] and "name" not in nullable["Organization"]
-    assert "name" in nullable["User"] and "email" not in nullable["User"]
-    assert set(PROVIDER_TEXT) <= nullable["OAuthProvider"]
-    assert {"siteRole", "instanceId", "siteId", "instanceRole", "featurePermissions"} <= nullable["OAuthRoleMapping"]
-    assert {"description", "sshUsername"} <= nullable["Site"] | nullable["Instance"]
+    columns = _columns()
+    assert (columns["Organization"]["description"], columns["Organization"]["name"]) == (True, False)
+    assert (columns["User"]["name"], columns["User"]["email"]) == (True, False)
+    assert all(columns["OAuthProvider"][column] for column in PROVIDER_TEXT)
+    assert all(columns["OAuthRoleMapping"][column] for column in ("siteRole", "instanceId", "siteId", "instanceRole", "featurePermissions"))
+    assert (columns["Site"]["description"], columns["Instance"]["description"], columns["Instance"]["sshUsername"]) == (True, True, True)
+    # A relation is not a column.
+    assert "sites" not in columns["Organization"]
+
+
+def test_the_route_read_tells_a_field_read_as_sent_from_one_read_for_null():
+    route = ast.parse(
+        "async def update(body):\n"
+        "    if 'a' in body.model_fields_set: pass\n"
+        "    b = _sent_or_stored(body, 'b', existing)\n"
+        "    c = body.c if body.c is not None else existing['c']\n"
+        "    d = keep(body.d, 'd')\n"
+        "    e = _sent_or_stored(other, 'e', existing)\n"
+    ).body[0]
+    assert isinstance(route, ast.AsyncFunctionDef)
+    assert [field for field in "abcde" if _reads_whether_sent(route, field)] == ["a", "b"]

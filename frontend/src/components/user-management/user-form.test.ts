@@ -223,8 +223,8 @@ describe("the password rule", () => {
     assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}, max_length=${PASSWORD_MAX}\\)`));
     // An update has no password field and refuses a field it does not have, which is why the edit dialog has none.
     const update = models.slice(models.indexOf("class UpdateUserRequest("), models.indexOf("class FeaturePermissionItem("));
-    assert.match(update, /model_config = ConfigDict\(extra="forbid"\)/);
     assert.doesNotMatch(update, /^\s+password:/m);
+    assert.match(models, /if \(body\.model_extra or \{\}\)\.get\("password"\) is not None:[\s\S]{0,120}?status_code=400,\s*detail="Password updates not supported/);
     // A name is cleared with null: only a field that is left out is kept.
     assert.match(models, /if "name" in body\.model_fields_set:/);
   });
