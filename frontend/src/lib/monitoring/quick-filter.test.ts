@@ -30,6 +30,13 @@ describe("the count buttons of a monitoring table", () => {
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
+const screens = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return screens(path);
+    return entry.name.endsWith(".tsx") ? [path] : [];
+  });
+
 describe("the shared count buttons", () => {
   const source = flat(readFileSync("src/components/monitoring/CountFilterButtons.tsx", "utf8"));
 
@@ -45,12 +52,37 @@ describe("the shared count buttons", () => {
 
 describe("every monitoring table with count buttons", () => {
   const dir = "src/components/monitoring";
-  const tables: Record<string, { state: string; setter: string; counts: string }> = {
-    "TrafficTable.tsx": { state: "protoFilter", setter: "setProtoFilter", counts: "protoCounts" },
-    "LogTable.tsx": { state: "severityFilter", setter: "setSeverityFilter", counts: "severityCounts" },
+  const tables: Record<string, { state: string; setter: string; counts: string; order: string; label: string | null; disabled: string[] }> = {
+    "TrafficTable.tsx": {
+      state: "protoFilter",
+      setter: "setProtoFilter",
+      counts: "protoCounts",
+      order: "[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]",
+      label: null,
+      disabled: [
+        "onClick={exportPcap} disabled={filteredEntries.length === 0}",
+        "onClick={handleClear} disabled={entries.length === 0 && bufferedCount === 0}",
+      ],
+    },
+    "LogTable.tsx": {
+      state: "severityFilter",
+      setter: "setSeverityFilter",
+      counts: "severityCounts",
+      order: "SEVERITY_ORDER",
+      label: "(sev) => t(`log.severities.${sev}`)",
+      disabled: [
+        "onClick={exportCSV} disabled={filteredEntries.length === 0}",
+        "onClick={handleClear} disabled={entries.length === 0}",
+      ],
+    },
   };
 
-  for (const [name, { state, setter, counts }] of Object.entries(tables)) {
+  it("is one of the tables checked here", () => {
+    const users = screens("src").filter((path) => readFileSync(path, "utf8").includes("<CountFilterButtons"));
+    assert.deepEqual(users.sort(), Object.keys(tables).map((name) => join(dir, name)).sort());
+  });
+
+  for (const [name, { state, setter, counts, order, label, disabled }] of Object.entries(tables)) {
     const raw = readFileSync(`${dir}/${name}`, "utf8");
     const source = flat(raw);
 
@@ -59,10 +91,15 @@ describe("every monitoring table with count buttons", () => {
       assert.equal(source.split("<CountFilterButtons ").length, 2);
       const tag = source.slice(source.indexOf("<CountFilterButtons "));
       const props = tag.slice(0, tag.indexOf(" />"));
-      assert.ok(props.includes(` counts={${counts}} active={${state}} onChange={${setter}} `));
+      assert.ok(props.includes(`<CountFilterButtons order={${order}} counts={${counts}} active={${state}} onChange={${setter}} `));
+      if (label) assert.ok(props.includes(` label={${label}}`));
       // The filter is set by those buttons and by Clear, nowhere else.
       assert.equal(source.split(`${setter}(`).length, 2);
       assert.equal(source.split(`${setter}`).length, 4);
+    });
+
+    it(`${name} offers an export only of rows it shows, and Clear while there is something to clear`, () => {
+      for (const control of disabled) assert.ok(source.includes(control), control);
     });
 
     it(`${name} switches the filter off on Clear`, () => {
@@ -78,6 +115,18 @@ describe("every monitoring table with count buttons", () => {
   }
 });
 
+describe("the severity buttons of the log table", () => {
+  it("have a place for every severity", () => {
+    const source = readFileSync("src/components/monitoring/LogTable.tsx", "utf8");
+    const styles = source.slice(source.indexOf("const SEVERITY_STYLES"), source.indexOf("};", source.indexOf("const SEVERITY_STYLES")));
+    const order = source.slice(source.indexOf("const SEVERITY_ORDER"), source.indexOf("];", source.indexOf("const SEVERITY_ORDER")));
+    const styled = [...styles.matchAll(/^  (\w+):/gm)].map((match) => match[1]);
+    const ordered = [...order.matchAll(/"(\w+)"/g)].map((match) => match[1]);
+    assert.ok(styled.length > 0);
+    assert.deepEqual([...ordered].sort(), styled.sort());
+  });
+});
+
 describe("a filter that is switched off by pressing its own button", () => {
   // Such a button must stay on screen while its filter is set. The shared buttons see to
   // that; a screen that toggles a filter itself has to say here why it can always be reset.
@@ -86,18 +135,13 @@ describe("a filter that is switched off by pressing its own button", () => {
     "src/components/search/SearchOverlay.tsx": /onClick=\{\(\) => setFeatureFilter\(null\)\}/,
   };
 
-  const screens = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) return screens(path);
-      return entry.name.endsWith(".tsx") ? [path] : [];
-    });
-
-  // `x === value ? null : value` handed to a setter of a filter, or the same through the shared toggle.
-  const toggles = /set\w*Filter\w*\(\s*(?:\(\w+\) =>\s*)?(?:\w+ === (\w+) \? null : \1\b|toggledFilter\()/;
+  // A filter setter handed a comparison that ends in "none" (`x === value ? null : value`, either way
+  // round, as an updater, with "" or undefined), or the shared toggle used outside the shared buttons.
+  const toggles = /set\w*Filter\w*\([^;]{0,60}[!=]==[^;]{0,60}\?[^;]{0,60}(?:\bnull\b|\bundefined\b|"")|toggledFilter\(/;
+  const shared = join("src", "components", "monitoring", "CountFilterButtons.tsx");
 
   it("is drawn by the shared buttons everywhere else", () => {
-    const own = screens("src").filter((path) => toggles.test(readFileSync(path, "utf8")));
+    const own = screens("src").filter((path) => path !== shared && toggles.test(readFileSync(path, "utf8")));
     assert.deepEqual(own.sort(), Object.keys(ownReset).sort());
   });
 
