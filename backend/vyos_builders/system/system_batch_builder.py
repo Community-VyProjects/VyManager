@@ -1783,11 +1783,10 @@ class SystemBatchBuilder(BatchBuilder):
             raise ValueError("order must list every configured rule number exactly once")
         raw = {int(number): subtree for number, subtree in rules.items()}
         moves = [(old, new) for old, new in zip(order, configured) if old != new]
-        table_path = self.mapper.conntrack_rule_table_path(table, family)
         for old, _new in moves:
-            self.add_delete(table_path + [str(old)])
+            self.add_delete(self.mapper.conntrack_rule_path(table, family, old))
         for old, new in moves:
-            for path in _set_paths(table_path + [str(new)], raw[old]):
+            for path in self.mapper.conntrack_rule_tree_paths(table, family, new, raw[old]):
                 self.add_set(path)
         return bool(moves)
 
@@ -1850,19 +1849,3 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_acceleration_qat(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_acceleration_qat_path())
-
-
-def _set_paths(prefix: List[str], node: Any) -> List[List[str]]:
-    """Every set path that re-creates a raw config subtree below ``prefix``.
-
-    A dict is a node (a bare one, ``{}`` or None, is a flag or an empty tag
-    entry and is set as is); a list is a multi leaf; anything else is a
-    leaf value.
-    """
-    if node is None or node == {}:
-        return [prefix]
-    if isinstance(node, dict):
-        return [path for key, child in node.items() for path in _set_paths(prefix + [str(key)], child)]
-    if isinstance(node, list):
-        return [prefix + [str(item)] for item in node]
-    return [prefix + [str(node)]]

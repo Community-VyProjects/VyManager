@@ -16,6 +16,7 @@ from vyos_builders.value_checks import choice
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
+from ..rule_tree import tree_set_paths
 
 FAMILIES = ("route", "route6")
 
@@ -194,23 +195,7 @@ class RouteMapper(BaseFeatureMapper):
 
     def rule_tree_paths(self, policy_type: str, name: str, rule: str, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
-        paths: List[List[str]] = []
-
-        def walk(prefix: List[str], node: Any) -> None:
-            if isinstance(node, dict):
-                if not node and prefix:
-                    paths.append(prefix)
-                for key, child in node.items():
-                    walk(prefix + [str(key)], child)
-            elif isinstance(node, list):
-                for item in node:
-                    paths.append(prefix + [str(item)])
-            elif node is not None:
-                paths.append(prefix + [str(node)])
-
-        base = self.get_rule_path(policy_type, name, rule)
-        walk([], tree if isinstance(tree, dict) else {})
-        return [base] + [base + path for path in paths]
+        return tree_set_paths(self.get_rule_path(policy_type, name, rule), tree)
 
     # ========================================================================
     # Policy

@@ -1041,7 +1041,9 @@ def test_reorder_moves_only_the_rules_whose_number_changes_with_every_child():
     assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
         ("delete", root + ["30"]),
         ("delete", root + ["20"]),
+        ("set", root + ["20"]),
         ("set", root + ["20", "inbound-interface", "name", "eth0"]),
+        ("set", root + ["30"]),
         ("set", root + ["30", "description", "twenty"]),
         ("set", root + ["30", "tcp", "flags", "syn"]),
     ]
@@ -1056,6 +1058,7 @@ def test_reorder_of_custom_timeout_rules_keeps_the_numbering_scheme():
         ("delete", root + ["100"]),
         ("delete", root + ["5"]),
         ("set", root + ["5"]),
+        ("set", root + ["100"]),
         ("set", root + ["100", "protocol", "udp", "replied", "30"]),
     ]
 

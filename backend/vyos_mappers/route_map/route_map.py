@@ -16,6 +16,7 @@ set and deleted on the same path.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from ..rule_tree import tree_set_paths
 
 # Version-only rule nodes (keys of RouteMapMapper._VERSIONED_NODES).
 MATCH_RPKI_EXTCOMMUNITY = "match rpki-extcommunity"
@@ -176,29 +177,8 @@ class RouteMapMapper(BaseFeatureMapper):
         return retarget_rule_tree(tree, renumber)
 
     def rule_tree_paths(self, name: str, rule: str, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        A value leaf is one path with its value, a ``multi:`` leaf one path
-        per value, and a flag (``{}``) the path itself, so every leaf the
-        device holds is kept.
-        """
-        paths: List[List[str]] = []
-
-        def walk(prefix: List[str], node: Any) -> None:
-            if isinstance(node, dict):
-                if not node and prefix:
-                    paths.append(prefix)
-                for key, child in node.items():
-                    walk(prefix + [str(key)], child)
-            elif isinstance(node, list):
-                for item in node:
-                    paths.append(prefix + [str(item)])
-            elif node is not None:
-                paths.append(prefix + [str(node)])
-
-        base = self.get_rule_path(name, rule)
-        walk([], tree if isinstance(tree, dict) else {})
-        return [base] + [base + path for path in paths]
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(name, rule), tree)
 
     # ========================================================================
     # Route-map

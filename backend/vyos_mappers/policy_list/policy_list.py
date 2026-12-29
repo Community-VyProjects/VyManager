@@ -3,6 +3,7 @@
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from ..rule_tree import tree_set_paths
 
 POLICY_LIST_KINDS: Tuple[str, ...] = (
     "as-path-list",
@@ -79,17 +80,8 @@ class PolicyListMapper(BaseFeatureMapper):
         return rule_trees(self, full_config, name)
 
     def rule_tree_paths(self, name: str, rule: str, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        Every rule leaf is a single value, so one path per leaf.
-        """
-        base = self.get_rule_path(name, rule)
-        node = tree if isinstance(tree, dict) else {}
-        paths = [base]
-        for leaf, value in node.items():
-            if isinstance(value, (str, int)) and not isinstance(value, bool):
-                paths.append(base + [str(leaf), str(value)])
-        return paths
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(name, rule), tree)
 
     def _path(self, *parts: str) -> List[str]:
         return ["policy", self.kind, *parts]

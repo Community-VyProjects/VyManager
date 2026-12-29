@@ -28,6 +28,7 @@ from .archive_location import archive_locations as _archive_locations
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
+from ..rule_tree import tree_set_paths
 
 SYSTEM = ["system"]
 SYSLOG = SYSTEM + ["syslog"]
@@ -418,6 +419,13 @@ class SystemMapper(BaseFeatureMapper):
         if not isinstance(node, dict):
             return {}
         return {str(number): subtree for number, subtree in node.items()}
+
+    def conntrack_rule_path(self, table: str, af: str, rule_number: int) -> List[str]:
+        return self.conntrack_rule_table_path(table, af) + [str(rule_number)]
+
+    def conntrack_rule_tree_paths(self, table: str, af: str, rule_number: int, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.conntrack_rule_path(table, af, rule_number), tree)
 
     # =========================================================================
     # Config parsing (for READ)
