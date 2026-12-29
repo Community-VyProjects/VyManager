@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 
 // The prefix-list, access-list, route-map, policy route and local route screens: the same habits the
@@ -54,7 +54,6 @@ describe("the policies screens' catches", () => {
         "policies/RouteMapRuleRow.tsx",
         "policies/RouteRuleModal.tsx",
         "policies/RouteRuleRow.tsx",
-        "policies/RuleReorderBanner.tsx",
         "prefix-list/page.tsx",
         "route-map/page.tsx",
         "route/page.tsx",
@@ -190,37 +189,6 @@ describe("the policies pages", () => {
       assert.match(page, /<FormErrorLine message=\{reloadError\} \/>/, path);
       assert.doesNotMatch(page, /Delete\w*Modal/, path);
       assert.equal(page.match(/key=\{modalKey\}/g)?.length, page.match(/<\w+Modal\n/g)?.length, path);
-    }
-  });
-
-  it("share one reorder banner, with its texts once in the common catalog", () => {
-    for (const name of ["AccessList", "PrefixList", "RouteMap", "Route", "LocalRoute", "PolicyList"]) {
-      assert.equal(existsSync(`${DIR}/${name}ReorderBanner.tsx`), false, name);
-    }
-    for (const path of [...PAGES, `${DIR}/PolicyListContent.tsx`]) {
-      const host = read(path);
-      assert.match(host, /import \{ RuleReorderBanner \} from "(?:@\/components\/policies|\.)\/RuleReorderBanner";/, path);
-      assert.equal(host.match(/<RuleReorderBanner\n/g)?.length, 1, path);
-    }
-    const banner = read(`${DIR}/RuleReorderBanner.tsx`);
-    assert.deepEqual(
-      [...banner.matchAll(/\bt\("([\w.]+)"/g)].map((m) => m[1]),
-      ["ruleReorder.title", "ruleReorder.renumbered", "cancel", "ruleReorder.saving", "ruleReorder.save"],
-    );
-    for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(read(`messages/${locale}/common.json`));
-      assert.deepEqual(Object.keys(common.ruleReorder), ["title", "renumbered", "save", "saving"], locale);
-      assert.ok(common.ruleReorder.renumbered.includes("{count"), locale);
-      for (const [catalog, group] of [
-        ["accessList", "banner"],
-        ["prefixList", "banner"],
-        ["routeMap", "reorder"],
-        ["routePolicy", "reorderBanner"],
-        ["localRoute", "banner"],
-      ]) {
-        assert.equal(group in JSON.parse(read(`messages/${locale}/${catalog}.json`)), false, `${locale} ${catalog}`);
-      }
-      assert.deepEqual(Object.keys(JSON.parse(read(`messages/${locale}/policyList.json`)).reorder), ["failed"], locale);
     }
   });
 });

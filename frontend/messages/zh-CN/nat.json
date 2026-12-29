@@ -65,10 +65,6 @@
     "delete": "删除规则 {number}",
     "drag": "拖动规则 {number}"
   },
-  "reorder": {
-    "title": "规则顺序已更改",
-    "count": "已移动 {count} 条规则"
-  },
   "deleteModal": {
     "failed": "删除 NAT 规则失败",
     "excluded": "已排除",

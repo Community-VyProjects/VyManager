@@ -45,7 +45,7 @@ import { CreatePrefixListModal } from "@/components/policies/CreatePrefixListMod
 import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 

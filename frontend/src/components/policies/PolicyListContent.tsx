@@ -38,7 +38,7 @@ import { CreatePolicyListModal } from "./CreatePolicyListModal";
 import { EditPolicyListModal } from "./EditPolicyListModal";
 import { PolicyListRuleModal } from "./PolicyListRuleModal";
 import { PolicyListRuleRow } from "./PolicyListRuleRow";
-import { RuleReorderBanner } from "./RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { KIND_FEATURE, KIND_MESSAGES } from "./policy-list-kinds";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";

@@ -81,7 +81,8 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
+import { reorderMoveCount } from "@/lib/rule-list";
 import {
   EditableCard,
   FlagField,
@@ -626,9 +627,15 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const timeoutSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const loadedRules = (kind: ConntrackRuleKind): AnyRule[] => (kind === "ignore" ? ignoreRules : timeoutRules);
   const shown = (kind: ConntrackRuleKind): AnyRule[] => (reorderKind === kind ? reordered : loadedRules(kind));
-  const movedCount = (kind: ConntrackRuleKind) => {
-    const loaded = loadedRules(kind);
-    return reordered.filter((rule, index) => ruleKey(rule) !== ruleKey(loaded[index])).length;
+  const orderOf = (rules: AnyRule[], family: string) =>
+    rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
+  const familiesOf = (rules: AnyRule[]) => [...new Set(rules.map((rule) => rule.ip_version))];
+  /** Rules an order renumbers: each family's numbers are handed out again in the new order. */
+  const renumberedCount = (rules: AnyRule[]) =>
+    familiesOf(rules).reduce((count, family) => count + reorderMoveCount(orderOf(rules, family)), 0);
+  const clearReorder = () => {
+    setReorderKind(null);
+    setReorderError(null);
   };
 
   const handleDragEnd = (kind: ConntrackRuleKind) => (event: DragEndEvent) => {
@@ -639,7 +646,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     const from = source.findIndex((rule) => ruleKey(rule) === String(active.id));
     const to = source.findIndex((rule) => ruleKey(rule) === String(over.id));
     if (from === -1 || to === -1 || source[from].ip_version !== source[to].ip_version) return;
-    setReordered(arrayMove(source, from, to));
+    const moved = arrayMove(source, from, to);
+    // An order dragged back to the stored one is no pending change.
+    if (renumberedCount(moved) === 0) {
+      clearReorder();
+      return;
+    }
+    setReordered(moved);
     setReorderKind(kind);
     setReorderError(null);
   };
@@ -651,9 +664,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const saveReorder = async () => {
     if (!reorderKind) return;
     const table = reorderKind;
-    const orderOf = (rules: AnyRule[], family: string) =>
-      rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
-    const families = [...new Set(reordered.map((rule) => rule.ip_version))].filter(
+    const families = familiesOf(reordered).filter(
       (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
     let renumbered = false;
@@ -678,8 +689,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       // An earlier family is already renumbered on the device (`send` reloaded it): drop the draft,
       // so a retry starts from the device order instead of re-sending that family's permutation.
       toast.error(tc("saveFailed"), message);
-      setReorderKind(null);
-      setReorderError(null);
+      clearReorder();
     };
     if (await run(send, t("orderSaved"), fail)) setReorderKind(null);
   };
@@ -701,8 +711,16 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             )}
           </div>
         </CardHeader>
+        {reorderKind === kind && (
+          <RuleReorderBanner
+            count={renumberedCount(reordered)}
+            saving={busy}
+            error={reorderError}
+            onSave={saveReorder}
+            onCancel={clearReorder}
+          />
+        )}
         <CardContent className="space-y-3">
-          {reorderKind === kind && <FormErrorLine message={reorderError} />}
           <Table>
             <TableHeader>
               <TableRow>
@@ -1042,15 +1060,6 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       />
 
       <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
-
-      {reorderKind && (
-        <FirewallReorderBanner
-          changesCount={movedCount(reorderKind)}
-          onSave={saveReorder}
-          onCancel={() => { setReorderKind(null); setReorderError(null); }}
-          saving={busy}
-        />
-      )}
     </div>
   );
 }

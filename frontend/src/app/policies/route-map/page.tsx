@@ -42,7 +42,7 @@ import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
 import { RouteMapRuleRow, useOverviewBadgeText } from "@/components/policies/RouteMapRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import {
   routeMapMatchOverviewBadges,
   routeMapRuleCounts,

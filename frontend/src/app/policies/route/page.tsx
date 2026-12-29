@@ -46,7 +46,7 @@ import { EditRoutePolicyModal } from "@/components/policies/EditRoutePolicyModal
 import { ManagePolicyInterfacesModal } from "@/components/policies/ManagePolicyInterfacesModal";
 import { RouteRuleModal } from "@/components/policies/RouteRuleModal";
 import { RouteRuleRow } from "@/components/policies/RouteRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 

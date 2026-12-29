@@ -65,10 +65,6 @@
     "delete": "Delete rule {number}",
     "drag": "Drag rule {number}"
   },
-  "reorder": {
-    "title": "Rules have been reordered",
-    "count": "{count, plural, one {# rule moved} other {# rules moved}}"
-  },
   "deleteModal": {
     "failed": "Failed to delete NAT rule",
     "excluded": "Excluded",

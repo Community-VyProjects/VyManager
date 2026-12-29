@@ -46,7 +46,7 @@ import { CreateAccessListModal } from "@/components/policies/CreateAccessListMod
 import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 

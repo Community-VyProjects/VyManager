@@ -40,7 +40,7 @@ import { cn } from "@/lib/utils";
 import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
-import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoading } from "@/components/layout/PageStates";
 
 const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];

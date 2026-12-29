@@ -59,7 +59,8 @@ import { SourceNATModal } from "@/components/network/SourceNATModal";
 import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
 import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
-import { NATReorderBanner } from "@/components/network/NATReorderBanner";
+import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
+import { reorderMoveCount } from "@/lib/rule-list";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -207,10 +208,6 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   // The rule dialogs need the capabilities (fqdn, value lists, number bounds): without them an edit
   // could set an address beside a stored fqdn. Deletes do not.
   const ruleDialogBlocked = capabilities === null;
-  // Rules whose position the unsaved order changes.
-  const movedCount = pendingOrder
-    ? pendingOrder.filter((rule, i) => rule.rule_number !== rulesOf(listType ?? "source")[i]?.rule_number).length
-    : 0;
 
   // Drag and drop handlers
   const handleDragStart = (event: DragStartEvent) => {
@@ -793,6 +790,16 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
             </div>
           </div>
 
+          {pendingOrder && hasWrite && (
+            <RuleReorderBanner
+              count={reorderMoveCount(pendingOrder.map((rule) => rule.rule_number))}
+              saving={savingReorder}
+              error={reorderError}
+              onSave={handleSaveReorder}
+              onCancel={handleCancelReorder}
+            />
+          )}
+
           {/* Rules Table */}
           <div className="flex-1 overflow-auto">
             {loading ? (
@@ -1014,17 +1021,6 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           )}
         </SplitPageContent>
       </SplitPage>
-
-      {/* Reorder Banner */}
-      {pendingOrder && hasWrite && (
-        <NATReorderBanner
-          changesCount={movedCount}
-          onSave={handleSaveReorder}
-          onCancel={handleCancelReorder}
-          saving={savingReorder}
-          error={reorderError}
-        />
-      )}
 
       {/* Modals: mounted for writers only, remounted on every open */}
       {hasWrite && capabilities && ruleModal?.type === "source" && (
