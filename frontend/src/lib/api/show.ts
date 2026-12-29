@@ -95,8 +95,9 @@ class ShowService {
   }
 
   /**
-   * Get physical ethernet interfaces that exist on the router but are not yet
-   * configured in VyOS. Used to populate the create ethernet interface dropdown.
+   * Get the physical ethernet ports of the router that have no address
+   * configured, ports with other settings included. Used to populate the
+   * create ethernet interface dropdown.
    */
   async getAvailableEthernetInterfaces(): Promise<{ interfaces: string[] }> {
     return apiClient.get<{ interfaces: string[] }>("/vyos/show/available-ethernet-interfaces");

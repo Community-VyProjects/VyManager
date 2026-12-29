@@ -118,9 +118,10 @@ def test_nothing_else_walks_the_vlan_levels():
     """
     holders, borrowers = set(), set()
     for path in BACKEND.rglob("*.py"):
-        rel = path.relative_to(BACKEND).as_posix()
-        if rel.startswith("tests/"):
+        relative = path.relative_to(BACKEND)
+        if relative.parts[0] in ("tests", "venv", ".venv"):
             continue
+        rel = relative.as_posix()
         nodes = list(ast.walk(ast.parse(path.read_text())))
         if any(_names_a_vlan_level(node) for node in nodes):
             holders.add(rel)
