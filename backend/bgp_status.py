@@ -24,21 +24,17 @@ The op returns a JSON object keyed by address family, e.g.::
       }
     }
 
-The VyOS GraphQL serializer replaces each run of dots/colons in dict keys with
-one underscore, so the neighbor address only survives in the peer key
-(``192_168_9_1``). That loses where the ``::`` of an IPv6 address was
-(``2001:db8::1`` arrives as ``2001_db8_1``), so a configured neighbor is named
-from the configuration. Any other peer is rebuilt from the key using its
-``id_type``.
+VyOS rewrites the keys of the result (``gql_show.op_result_key``), so the peer
+``2001:db8::1`` arrives under ``2001_db8_1`` and nothing else in the result
+holds its address. ``BgpPeerNames`` names each peer from the configuration.
 """
 
 import ipaddress
-import re
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from pydantic import BaseModel
 
-from gql_show import gql_result, op_field
+from gql_show import gql_result, op_field, op_result_key
 from vyos_mappers.bgp import BgpMapper
 
 BGP_ALIAS = "Bgp"
@@ -89,37 +85,70 @@ def _int(value) -> Optional[int]:
         return None
 
 
-def _peer_key(neighbor: str) -> str:
-    """The key VyOS gives this neighbor in the op result."""
-    return re.sub(r"[.:_]+", "_", neighbor.lower()).strip("_")
+def _decode_peer_addr(key: str, id_type: str) -> str:
+    """The address of a peer from its key alone.
 
-
-def bgp_neighbor_names(full_config) -> Dict[str, str]:
-    """Configured neighbors by their key in the op result."""
-    bgp = ((full_config or {}).get("protocols", {}) or {}).get("bgp") or {}
-    names: Dict[str, str] = {}
-    for neighbor in bgp.get("neighbor") or {}:
-        try:
-            # FRR reports the compressed form, however the address was typed
-            name = ipaddress.ip_address(neighbor).compressed
-        except ValueError:
-            name = neighbor  # an interface
-        names[_peer_key(name)] = name
-    return names
-
-
-def _decode_peer_addr(key: str, id_type: Optional[str]) -> str:
-    """Recover the address of a peer that is not a configured neighbor.
-
-    VyOS replaces ``.`` (IPv4) and ``:`` (IPv6) in JSON keys with ``_``; the
-    peer's ``id_type`` tells us which separator to restore. Interface / hostname
-    peers (no separators) round-trip unchanged.
+    An IPv4 address has one text form, so its key gives it back. An IPv6 key
+    is shown with ``:`` between its groups: where a ``::`` stood is not in it.
     """
     if id_type == "ipv4":
         return key.replace("_", ".")
     if id_type == "ipv6":
         return key.replace("_", ":")
     return key
+
+
+class BgpPeerNames:
+    """Names the peers of ``show bgp summary`` from ``BgpMapper.summary_peers``.
+
+    A configured neighbor is found by the key of the name FRR reports for it:
+    an address in its compressed form however it was typed, an interface as
+    it is. A dynamic peer is not in the configuration: its key fits several
+    addresses, and it is the one inside a listen range.
+    """
+
+    def __init__(self, neighbors: Iterable[str] = (), listen_ranges: Iterable[str] = ()):
+        reported: Dict[Tuple[str, str], Set[str]] = {}
+        for neighbor in neighbors:
+            try:
+                address = ipaddress.ip_address(neighbor)
+                kind, name = f"ipv{address.version}", address.compressed
+            except ValueError:
+                kind, name = "interface", neighbor
+            reported.setdefault((kind, op_result_key(name)), set()).add(name)
+        # Two neighbors with one key cannot be told apart.
+        self._configured = {peer: names.pop() for peer, names in reported.items() if len(names) == 1}
+        self._ranges = []
+        for prefix in listen_ranges:
+            try:
+                self._ranges.append(ipaddress.ip_network(prefix, strict=False))
+            except ValueError:
+                continue
+
+    def _dynamic_ipv6(self, key: str) -> Optional[str]:
+        """The one address in a listen range that FRR prints under ``key``.
+
+        FRR prints the compressed form, so a key of fewer than eight groups
+        had a ``::`` at one of its group boundaries.
+        """
+        groups = key.split("_")
+        fitting: Set[ipaddress.IPv6Address] = set()
+        for at in range(len(groups) + 1):
+            try:
+                address = ipaddress.IPv6Address(":".join(groups[:at]) + "::" + ":".join(groups[at:]))
+            except ValueError:
+                continue
+            if op_result_key(address.compressed) == key and any(address in network for network in self._ranges):
+                fitting.add(address)
+        return fitting.pop().compressed if len(fitting) == 1 else None
+
+    def name(self, key: str, peer: dict) -> str:
+        kind = str(peer.get("id_type"))
+        if not peer.get("dynamic_peer"):
+            name = self._configured.get((kind, key))
+        else:
+            name = self._dynamic_ipv6(key) if kind == "ipv6" else None
+        return name or _decode_peer_addr(key, kind)
 
 
 # Pretty labels for the address-family key fragments.
@@ -140,14 +169,14 @@ def _afi_label(afi: str) -> str:
     return " ".join(_AFI_WORDS.get(part, part.title()) for part in afi.split("_"))
 
 
-def _parse_address_family(afi: str, section: dict, names: Dict[str, str]) -> BgpAddressFamilyStatus:
+def _parse_address_family(afi: str, section: dict, names: BgpPeerNames) -> BgpAddressFamilyStatus:
     peers: List[BgpPeerStatus] = []
     for key, peer in (section.get("peers") or {}).items():
         if not isinstance(peer, dict):
             continue
         state = peer.get("state")
         peers.append(BgpPeerStatus(
-            neighbor=names.get(key) or _decode_peer_addr(key, peer.get("id_type")),
+            neighbor=names.name(key, peer),
             remote_as=_int(peer.get("remote_as")),
             state=state,
             established=(isinstance(state, str) and state.lower() == "established"),
@@ -170,16 +199,19 @@ def _parse_address_family(afi: str, section: dict, names: Dict[str, str]) -> Bgp
     )
 
 
-def build_bgp_status(gql: Optional[dict], neighbor_names: Optional[Dict[str, str]] = None) -> Optional[dict]:
-    """Build the ``bgp-status`` SSE payload, or ``None`` when the read failed."""
+def build_bgp_status(gql: Optional[dict], summary_peers: Optional[Dict[str, List[str]]] = None) -> Optional[dict]:
+    """Build the ``bgp-status`` SSE payload, or ``None`` when the read failed.
+
+    ``summary_peers`` is ``BgpMapper.summary_peers`` of the router's
+    configuration; without it a peer is named from its key alone.
+    """
     result = gql_result(gql, BGP_ALIAS)
     if not isinstance(result, dict):
         return None
+    names = BgpPeerNames(**(summary_peers or {}))
     return bgp_status_payload([
-        _parse_address_family(afi, section, neighbor_names or {})
-        for afi, section in result.items() if isinstance(section, dict)
+        _parse_address_family(afi, section, names) for afi, section in result.items() if isinstance(section, dict)
     ])
-
 
 
 def bgp_status_payload(families: List[BgpAddressFamilyStatus]) -> dict:

@@ -13,6 +13,7 @@ marker; a mutation leaves ``errors`` null (both labs).
 
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -60,6 +61,21 @@ def op_field(
 def show_field(alias: str, key_literal: str, path: List[str]) -> str:
     """One aliased ``Show`` field for a mapper op path."""
     return _field(alias, "Show", key_literal, {"path": path}, RESULT_SELECTION)
+
+
+def op_result_key(name: Any) -> str:
+    """The key VyOS gives ``name`` in the result of a typed op.
+
+    VyOS rewrites every dict key of such a result (``_normalize_field_name``
+    in ``vyos/opmode.py``, the same on both labs): ``eth1.91`` arrives as
+    ``eth1_91`` and ``2001:db8::1`` as ``2001_db8_1``. Values are left alone.
+    The name cannot be rebuilt from the key, so a reader that knows the name
+    looks its key up with this, and never shows a key as a name.
+    """
+    key = re.sub(r"""(\s|[\(\)\[\]\{\}\-\.\,:\"\'\`])+""", "_", str(name))
+    key = key.replace("@", "_at_").replace("%", "_percentage_").replace("~", "_tilde_")
+    key = re.sub(r"(^(_+)(?=[^_])|_+$)", "", key.lower())
+    return re.sub(r"_+", "_", key)
 
 
 def gql_result(gql: Optional[dict], alias: str) -> Optional[Any]:

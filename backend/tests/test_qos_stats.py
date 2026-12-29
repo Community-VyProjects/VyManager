@@ -55,16 +55,17 @@ SHAPER_JSON = {
 
 
 def test_shaper_interface_and_classes():
-    interfaces = parse_shaper_qos_json(SHAPER_JSON)
-    assert len(interfaces) == 1
-    iface = interfaces[0]
+    iface = parse_shaper_qos_json(SHAPER_JSON, "eth3")
+    assert iface is not None
     assert iface.interface == "eth3"
     assert iface.policy_name == "VYMGR_PROBE"
     assert [c.class_name for c in iface.classes] == ["root", "10", "default"]
 
 
 def test_shaper_class_fields_and_counters():
-    by_name = {c.class_name: c for c in parse_shaper_qos_json(SHAPER_JSON)[0].classes}
+    iface = parse_shaper_qos_json(SHAPER_JSON, "eth3")
+    assert iface is not None
+    by_name = {c.class_name: c for c in iface.classes}
 
     root = by_name["root"]
     assert root.queue_type == "htb"
@@ -84,11 +85,14 @@ def test_shaper_class_fields_and_counters():
 
 def test_shaper_not_applied_or_empty():
     # ShowShaperQos returns success:false when nothing is applied -> None result.
-    assert parse_shaper_qos_json(None) == []
-    assert parse_shaper_qos_json({}) == []
-    assert parse_shaper_qos_json({"qos": {}}) == []
+    assert parse_shaper_qos_json(None, "eth3") is None
+    assert parse_shaper_qos_json({}, "eth3") is None
+    assert parse_shaper_qos_json({"qos": {}}, "eth3") is None
+    assert parse_shaper_qos_json({"qos": None}, "eth3") is None
     # A cake-only interface is listed with no shaper classes.
-    assert parse_shaper_qos_json({"qos": {"eth3": {}}}) == []
+    assert parse_shaper_qos_json({"qos": {"eth3": {}}}, "eth3") is None
+    # Only the interface that was asked for is read.
+    assert parse_shaper_qos_json(SHAPER_JSON, "eth4") is None
 
 
 # ``ShowCakeQos(ifname).result`` — wrapped as {"qos": {ifname: <qdisc>}};
@@ -161,6 +165,8 @@ def test_cake_non_cake_or_none_returns_none():
     assert parse_cake_qos_json(None, "eth3") is None
     assert parse_cake_qos_json({}, "eth3") is None
     assert parse_cake_qos_json({"qos": {}}, "eth3") is None
+    assert parse_cake_qos_json({"qos": None}, "eth3") is None
+    assert parse_cake_qos_json(CAKE_JSON, "eth4") is None
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +261,18 @@ def test_qos_stats_payload_is_the_event_contract():
     assert [c["class_name"] for c in iface["classes"]] == ["root", "10", "default"]
     assert iface["classes"][1] == SHAPER_CLASS_10
     assert data["cake"] == [CAKE_STATS]
+
+
+def test_a_vlan_interface_is_read_by_its_result_key():
+    """Both labs key the result ``eth1_91`` for ``eth1.91``; only the values keep the name."""
+    classes = {name: {**row, "interface_name": "eth1.91"} for name, row in SHAPER_JSON["qos"]["eth3"].items()}
+    gql = {"Shaper_0": _ok({"qos": {"eth1_91": classes}}), "Cake_0": _ok({"qos": {"eth1_92": CAKE_QDISC}})}
+    data = build_qos_stats(gql, {"shaper": [("eth1.91", "VYMGR_PROBE")], "cake": [("eth1.92", "CAKE_PROBE")]})
+    assert data is not None
+    [iface] = data["interfaces"]
+    assert (iface["interface"], iface["policy_name"]) == ("eth1.91", "VYMGR_PROBE")
+    assert iface["classes"][1] == SHAPER_CLASS_10
+    assert data["cake"] == [{**CAKE_STATS, "interface": "eth1.92"}]
 
 
 def test_cake_only_device_is_applied():

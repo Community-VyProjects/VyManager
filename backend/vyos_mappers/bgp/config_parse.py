@@ -78,6 +78,19 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def find_summary_peers(_mapper, full_config: Dict[str, Any]) -> Dict[str, List[str]]:
+    """``{"neighbors": [...], "listen_ranges": [...]}`` for naming the peers of ``show bgp summary``.
+
+    The neighbors and the dynamic-neighbor listen ranges of the default VRF,
+    as they were typed. The summary read covers the default VRF only.
+    """
+    bgp = _dict(_dict(_dict(full_config).get("protocols")).get("bgp"))
+    return {
+        "neighbors": list(_dict(bgp.get("neighbor"))),
+        "listen_ranges": list(_dict(_dict(bgp.get("listen")).get("range"))),
+    }
+
+
 def parse_dependent_vrfs(full_config: Dict[str, Any]) -> List[str]:
     """VRFs with a ``vrf name <x> protocols bgp`` node, sorted.
 
