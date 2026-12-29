@@ -3,7 +3,6 @@
   "page": {
     "title": "Prefix Lists",
     "totals": "{ipv4} IPv4 · {ipv6} IPv6",
-    "errorLoading": "Error Loading Prefix Lists",
     "loadFailed": "Failed to load prefix-list configuration",
     "reorderFailed": "Failed to save reordered rules",
     "searchLists": "Search lists...",

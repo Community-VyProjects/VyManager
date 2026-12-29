@@ -2,7 +2,6 @@
   "page": {
     "title": "策略路由",
     "summary": "{policies} 个策略 · {rules} 条规则",
-    "errorLoading": "加载策略路由出错",
     "loadFailed": "加载策略路由失败",
     "reorderFailed": "保存规则顺序失败",
     "searchLists": "搜索策略...",

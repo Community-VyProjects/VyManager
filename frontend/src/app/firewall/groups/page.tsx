@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Plus, RefreshCw, AlertCircle, Search, Shield, Pencil, Trash2, Link2 } from "lucide-react";
+import { Plus, RefreshCw, Search, Shield, Pencil, Trash2, Link2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
@@ -204,17 +204,7 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loadError !== null) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("page.title")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
-            <Button onClick={retry} variant="outline">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={loadError} onRetry={retry} />
       </AppLayout>
     );
   }

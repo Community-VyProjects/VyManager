@@ -40,7 +40,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FailoverRouteModal } from "./FailoverRouteModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** True when any of the values contains the trimmed, lowercased query. */
 function matches(query: string, ...values: (string | null | undefined)[]): boolean {
@@ -195,14 +195,7 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={() => void retry()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => void retry()} />;
   }
 
   return (

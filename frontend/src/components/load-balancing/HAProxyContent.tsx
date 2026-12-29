@@ -32,7 +32,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyQuickSetupModal } from "./HAProxyQuickSetupModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Delete Dialog
@@ -157,6 +157,10 @@ export function HAProxyContent() {
 
   if (loading) {
     return <PageLoading />;
+  }
+
+  if (error && !config) {
+    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
   }
 
   return (

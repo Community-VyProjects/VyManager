@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -79,6 +79,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
   const [linesError, setLinesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Counts the asks: a retry after a failed first load runs the load again.
+  const [attempt, setAttempt] = useState(0);
 
   // monitor_traffic specific capture params
   const [captureIface, setCaptureIface] = useState("");
@@ -126,8 +128,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
       }
     };
     load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
+  }, [attempt]);
 
   const startSession = (command: string, params: Record<string, string>) => {
     setSessionKey((k) => k + 1);
@@ -211,6 +213,14 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
     );
   }
 
+  if (loadError) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={loadError} onRetry={() => setAttempt((count) => count + 1)} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="p-6 space-y-4">
@@ -235,10 +245,8 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
           )}
         </div>
 
-        {/* Error / No Session states */}
-        {loadError ? (
-          <FormErrorLine message={loadError} />
-        ) : !session ? (
+        {/* No Session states */}
+        {!session ? (
           <Card>
             <CardContent className="py-12 text-center space-y-2">
               <AlertCircle className="h-8 w-8 text-muted-foreground mx-auto" />

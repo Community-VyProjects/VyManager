@@ -78,7 +78,7 @@ import { GarpFields } from "./HaSectionFields";
 import { VrrpGroupModal } from "./VrrpGroupModal";
 import { SyncGroupModal } from "./SyncGroupModal";
 import { VirtualServerModal } from "./VirtualServerModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Page confirm subject
@@ -500,12 +500,7 @@ export function HighAvailabilityContent() {
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={retry} />;
   }
 
   // A refresh that dropped or changed what the confirm was opened for closes it.

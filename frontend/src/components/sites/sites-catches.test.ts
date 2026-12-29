@@ -135,8 +135,7 @@ describe("the sites screens' catches", () => {
 
   it("can retry a failed read of the appliance's instance", () => {
     const admin = readFileSync(ADMIN_PAGE, "utf8");
-    assert.match(admin, /<FormErrorLine message=\{error\} \/>\n\s*<\/div>\n\s*<Button variant="ghost" size="sm" onClick=\{reloadInstance\} disabled=\{loading\}>/);
-    assert.match(admin, /\{tc\("retry"\)\}/);
+    assert.match(admin, /<LoadFailedLine message=\{error\} onRetry=\{reloadInstance\} busy=\{loading\} \/>/);
     // The error is kept while the retry runs.
     assert.ok(admin.indexOf("{error ? (") < admin.indexOf(") : loading ? ("));
   });

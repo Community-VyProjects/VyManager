@@ -25,7 +25,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Helpers
@@ -155,6 +155,10 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
 
   if (loading) {
     return <PageLoading />;
+  }
+
+  if (error && !config) {
+    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
   }
 
   const service = config?.reverse_proxy.services.find((s) => s.name === serviceName);

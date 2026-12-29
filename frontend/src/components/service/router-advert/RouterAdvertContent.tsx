@@ -34,7 +34,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "removeService" };
@@ -113,14 +113,7 @@ export function RouterAdvertContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={retry} />;
   }
 
   const defaults = capabilities.defaults;

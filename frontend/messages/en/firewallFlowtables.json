@@ -8,7 +8,6 @@
     "searchPlaceholder": "Search flowtables...",
     "count": "{count, plural, one {# flowtable} other {# flowtables}}",
     "loadFailed": "Failed to load flowtables configuration",
-    "errorTitle": "Error Loading Configuration",
     "noMatching": "No matching flowtables",
     "noConfigured": "No flowtables configured",
     "adjustSearch": "Try adjusting your search query",

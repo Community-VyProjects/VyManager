@@ -40,7 +40,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { BroadcastRelayInstanceModal } from "./BroadcastRelayInstanceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** A page-level change that commits at once, so it is confirmed first. */
 type PageAction =
@@ -132,14 +132,7 @@ export function BroadcastRelayContent() {
   }
 
   if (!config || !ranges) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const mono = (chunks: React.ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;

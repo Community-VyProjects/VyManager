@@ -7,7 +7,6 @@
     "tabDestination": "Destination",
     "searchPlaceholder": "Search rules...",
     "loadingRules": "Loading NAT66 rules...",
-    "tryAgain": "Try Again",
     "ruleNumber": "Rule #",
     "sourcePrefix": "Source Prefix",
     "srcPort": "Src Port",

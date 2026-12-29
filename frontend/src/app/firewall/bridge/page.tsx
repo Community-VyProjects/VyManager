@@ -78,7 +78,7 @@ import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
@@ -484,17 +484,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   if (!config || !capabilities) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("page.title")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => void reload()} busy={refreshing} />
       </AppLayout>
     );
   }

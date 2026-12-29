@@ -561,12 +561,8 @@ describe("the administration panels' reloads", () => {
   it("show a failed read with a retry instead of an empty list", () => {
     for (const [path, reload] of Object.entries(PANELS)) {
       const source = read(path);
-      assert.match(
-        source,
-        new RegExp(`<FormErrorLine message=\\{\\w*[eE]rror\\} />\\n\\s*</div>\\n\\s*(?:\\{retry\\}|<Button variant="ghost" size="sm" onClick=\\{${reload}\\} disabled=\\{refreshing\\}>)`),
-        path,
-      );
-      assert.match(source, /\{tc\("retry"\)\}/, path);
+      // The shared line of a failed part: the message, with the retry beside it, busy while the read runs again.
+      assert.match(source, new RegExp(`<LoadFailedLine message=\\{\\w*[eE]rror\\} onRetry=\\{${reload}\\} busy=\\{refreshing\\} />`), path);
     }
     // The first read's spinner shows only before the first answer.
     for (const path of Object.keys(PANELS)) {
@@ -610,14 +606,14 @@ describe("the administration panels' reloads", () => {
     assert.equal(selector.match(/target\.allGranted/g)?.length, 1);
     for (const path of ["src/components/user-management/ManageUserAccessView.tsx", "src/components/authentication/RoleMappingManager.tsx"]) {
       const source = read(path);
-      assert.match(source, /<FormErrorLine message=\{targetsError\} \/>/, path);
+      assert.match(source, /<LoadFailedLine message=\{targetsError\} onRetry=\{reload(?:Access|Mappings)\} busy=\{refreshing\} \/>/, path);
     }
     const orgs = read("src/components/organizations/OrgManagement.tsx");
     assert.match(orgs, /answeredMessage\(err, tu\("users\.loadFailed"\)\)/);
-    assert.match(orgs, /<FormErrorLine message=\{usersError\} \/>/);
+    assert.match(orgs, /<LoadFailedLine message=\{usersError\} onRetry=\{reloadAll\} busy=\{refreshing\} \/>/);
     const token = read("src/components/tokens/CreateTokenDialog.tsx");
     assert.match(token, /answeredMessage\(err, t\("createToken\.loadScopeFailed"\)\)/);
-    assert.match(token, /<FormErrorLine message=\{scope\.error\} \/>/);
+    assert.match(token, /<LoadFailedLine message=\{scope\.error\} onRetry=\{/);
     assert.match(token, /setScope\(listReadFailed\(scopeReload, answeredMessage\(err, t\("createToken\.loadScopeFailed"\)\)\)\);/);
   });
 

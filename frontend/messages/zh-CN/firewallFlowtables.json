@@ -8,7 +8,6 @@
     "searchPlaceholder": "搜索流表...",
     "count": "{count, plural, one {# 个流表} other {# 个流表}}",
     "loadFailed": "加载流表配置失败",
-    "errorTitle": "加载配置出错",
     "noMatching": "没有匹配的流表",
     "noConfigured": "尚未配置流表",
     "adjustSearch": "请尝试调整搜索条件",

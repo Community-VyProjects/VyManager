@@ -24,7 +24,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { DHCPv6RelayModal } from "./DHCPv6RelayModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type ConfirmKind = "disable" | "enable" | "delete";
 
@@ -109,14 +109,7 @@ export function DHCPv6RelayContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={retry} />;
   }
 
   const configured = config.configured;

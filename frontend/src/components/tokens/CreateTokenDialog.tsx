@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
+import { Check, Copy, KeyRound } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -239,21 +240,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                   {scope === null ? (
                     <p className="text-sm text-muted-foreground">{tc("loading")}</p>
                   ) : scope.error ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <FormErrorLine message={scope.error} />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setScopeReload((count) => count + 1)}
-                        disabled={scope.reload !== scopeReload}
-                      >
-                        <RefreshCw className={scope.reload !== scopeReload ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                        {tc("retry")}
-                      </Button>
-                    </div>
+                    <LoadFailedLine message={scope.error} onRetry={() => setScopeReload((count) => count + 1)} busy={scope.reload !== scopeReload} />
                   ) : scope.rows.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
                   ) : draft.accessMode === "sites" ? (

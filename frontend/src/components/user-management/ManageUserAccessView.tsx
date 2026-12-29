@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -20,7 +21,6 @@ import {
   Plus,
   Trash2,
   Pencil,
-  RefreshCw,
   Server,
   Building2,
   UserCircle,
@@ -366,15 +366,7 @@ export function ManageUserAccessView({
 
       {error ? (
         // Kept while the retry runs, so the view does not flash back to the spinner.
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <FormErrorLine message={error} />
-          </div>
-          <Button variant="ghost" size="sm" onClick={reloadAccess} disabled={refreshing}>
-            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            {tc("retry")}
-          </Button>
-        </div>
+        <LoadFailedLine message={error} onRetry={reloadAccess} busy={refreshing} />
       ) : load === null ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -400,15 +392,7 @@ export function ManageUserAccessView({
           </div>
 
           {targetsError && (
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <FormErrorLine message={targetsError} />
-              </div>
-              <Button variant="ghost" size="sm" onClick={reloadAccess} disabled={refreshing}>
-                <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                {tc("retry")}
-              </Button>
-            </div>
+            <LoadFailedLine message={targetsError} onRetry={reloadAccess} busy={refreshing} />
           )}
 
           {selected.length > 0 && (

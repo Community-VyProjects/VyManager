@@ -169,6 +169,135 @@ const NO_FIRST_LOAD: Record<string, string> = {
   "src/app/routing/static-failover/layout.tsx": "frame of two tabs: the layout reads nothing itself, and each tab is a gated page with a first load of its own",
 };
 
+// The gated screens with no page-wide view of a failed first load, each with why. Every other gated
+// screen with a first load shows the shared one when that load failed and left it nothing to show.
+const NO_FAILED_LOAD: Record<string, string> = {
+  "src/app/firewall/policies/page.tsx": "each family is read on its own under the family tabs: a failed one shows the pane's failed view, and the other families stay in reach",
+  "src/app/routing/infrastructure/page.tsx": "its one read asks whether the router has traffic engineering: a failed one hides that entry, and each pane has a failed view of its own",
+};
+
+// What each shared view of a load is shown under, by the file that shows it: every condition on the
+// way down to the view from its component, outermost first. A wider one would put the view in place
+// of a page that has something to show. The gate's own use is pinned with the gate.
+const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", Record<string, string[]>> = {
+  PageLoadFailed: {
+    "src/app/console/page.tsx": ["loadError"],
+    "src/app/firewall/bridge/page.tsx": ["!config || !capabilities"],
+    "src/app/firewall/flowtables/page.tsx": ["!config"],
+    "src/app/firewall/global-options/page.tsx": ["!draft || !capabilities"],
+    "src/app/firewall/groups/page.tsx": ["loadError !== null"],
+    "src/app/firewall/zones/page.tsx": ["error && !capabilities"],
+    "src/app/monitoring/page.tsx": ["loadError"],
+    "src/app/network/interfaces/page.tsx": ["error"],
+    "src/app/network/nat/page.tsx": ["error && !config"],
+    "src/app/network/nat64/page.tsx": ["error && !config"],
+    "src/app/network/nat66/page.tsx": ["error && !config"],
+    "src/app/network/vrf/page.tsx": ["error && !config"],
+    "src/app/pki/page.tsx": ["!config || !capabilities"],
+    "src/app/policies/access-list/page.tsx": ["loadError !== null"],
+    "src/app/policies/local-route/page.tsx": ["loadError !== null"],
+    "src/app/policies/prefix-list/page.tsx": ["loadError !== null"],
+    "src/app/policies/route-map/page.tsx": ["loadError !== null"],
+    "src/app/policies/route/page.tsx": ["loadError !== null"],
+    "src/app/routing/static-failover/static-routes/page.tsx": ["error"],
+    "src/app/service/ipoe-server/page.tsx": ["!config || !capabilities", "!(loading)"],
+    "src/app/service/pppoe-server/page.tsx": ["!config || !capabilities", "!(loading)"],
+    "src/app/system/settings/page.tsx": ["error && (!config || !capabilities)"],
+    "src/app/vpn/ipsec/page.tsx": ["!config || !capabilities", "!(loading)"],
+    "src/app/vpn/l2tp/page.tsx": ["!config || !capabilities", "!(loading)"],
+    "src/app/vpn/openvpn/page.tsx": ["error && !config"],
+    "src/app/vpn/wireguard/page.tsx": ["error && !config"],
+    "src/components/container/ContainerContent.tsx": ["error && (!config || !capabilities)", "error !== SSH_KEY_NOT_CONFIGURED"],
+    "src/components/failover/FailoverContent.tsx": ["error && !config"],
+    "src/components/high-availability/HighAvailabilityContent.tsx": ["error && !config"],
+    "src/components/load-balancing/HAProxyBackendDetail.tsx": ["error && !config"],
+    "src/components/load-balancing/HAProxyContent.tsx": ["error && !config"],
+    "src/components/load-balancing/HAProxyServiceDetail.tsx": ["error && !config"],
+    "src/components/load-balancing/WANContent.tsx": ["error && !config"],
+    "src/components/policies/PolicyListContent.tsx": ["loadError !== null"],
+    "src/components/qos/QoSContent.tsx": ["!config || !capabilities"],
+    "src/components/service/broadcast-relay/BroadcastRelayContent.tsx": ["!config || !ranges"],
+    "src/components/service/config-sync/ConfigSyncContent.tsx": ["!config || !capabilities"],
+    "src/components/service/conntrack-sync/ConntrackSyncContent.tsx": ["!config || !capabilities"],
+    "src/components/service/console-server/ConsoleServerContent.tsx": ["!config || !capabilities"],
+    "src/components/service/dhcp-relay/DHCPRelayContent.tsx": ["!config || !capabilities"],
+    "src/components/service/dhcp-server/DHCPServerContent.tsx": ["!config || !capabilities"],
+    "src/components/service/dhcpv6-relay/DHCPv6RelayContent.tsx": ["!config || !capabilities"],
+    "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx": ["!config || !caps"],
+    "src/components/service/dns-dynamic/DNSDynamicContent.tsx": ["!config || !capabilities"],
+    "src/components/service/dns-forwarding/DNSForwardingContent.tsx": ["!config || !caps"],
+    "src/components/service/event-handler/EventHandlerContent.tsx": ["!config"],
+    "src/components/service/https/HTTPSContent.tsx": ["error && !config"],
+    "src/components/service/lldp/LLDPContent.tsx": ["!config || !capabilities"],
+    "src/components/service/mdns/MdnsContent.tsx": ["!config || !capabilities || !cacheEntriesRange"],
+    "src/components/service/monitoring/ServiceMonitoringContent.tsx": ["error && !config"],
+    "src/components/service/ndp-proxy/NdpProxyContent.tsx": ["!config || !capabilities"],
+    "src/components/service/ntp/NTPContent.tsx": ["!config || !capabilities"],
+    "src/components/service/router-advert/RouterAdvertContent.tsx": ["!config || !capabilities"],
+    "src/components/service/salt-minion/SaltMinionContent.tsx": ["!config || !capabilities"],
+    "src/components/service/sla/SLAContent.tsx": ["!config || !capabilities"],
+    "src/components/service/snmp/SNMPContent.tsx": ["!config || !capabilities"],
+    "src/components/service/ssh/SSHContent.tsx": ["!config || !capabilities || !ranges"],
+    "src/components/service/suricata/SuricataContent.tsx": ["error && !original"],
+    "src/components/service/tftp-server/TFTPServerContent.tsx": ["!config || !capabilities"],
+    "src/components/service/webproxy/WebProxyContent.tsx": ["!config || !caps"],
+  },
+  PaneLoadFailed: {
+    "src/app/firewall/policies/page.tsx": ["!(loaded)", "loadError"],
+    "src/app/network/nat/page.tsx": ["!(selectedType === \"cgnat\")", "!(loading)", "error"],
+    "src/app/network/nat66/page.tsx": ["!(loading)", "error"],
+    "src/components/babel/BabelContent.tsx": ["error && !config"],
+    "src/components/bfd/BfdContent.tsx": ["error && !config"],
+    "src/components/bgp/BgpContent.tsx": ["error && !config"],
+    "src/components/igmp-proxy/IgmpProxyContent.tsx": ["error && !config"],
+    "src/components/isis/IsisContent.tsx": ["error && !config"],
+    "src/components/mpls/MplsContent.tsx": ["!config || !capabilities"],
+    "src/components/nhrp/NhrpContent.tsx": ["!config || !capabilities"],
+    "src/components/openfabric/OpenfabricContent.tsx": ["!config || !capabilities"],
+    "src/components/ospf/OspfContent.tsx": ["error && !config"],
+    "src/components/ospfv3/Ospfv3Content.tsx": ["error && !config"],
+    "src/components/pim/PimContent.tsx": ["error && !config"],
+    "src/components/pim6/Pim6Content.tsx": ["error && !config"],
+    "src/components/rip/RipContent.tsx": ["error && !config"],
+    "src/components/ripng/RipngContent.tsx": ["error && !config"],
+    "src/components/rpki/RpkiContent.tsx": ["error && !config"],
+    "src/components/traffic-engineering/TrafficEngineeringContent.tsx": ["error && !config"],
+  },
+  PaneLoading: {
+    "src/app/firewall/policies/page.tsx": ["!(loaded)", "!(loadError)"],
+    "src/components/babel/BabelContent.tsx": ["loading && !config"],
+    "src/components/bfd/BfdContent.tsx": ["loading && !config"],
+    "src/components/bgp/BgpContent.tsx": ["loading && !config"],
+    "src/components/igmp-proxy/IgmpProxyContent.tsx": ["loading"],
+    "src/components/isis/IsisContent.tsx": ["loading && !config"],
+    "src/components/mpls/MplsContent.tsx": ["loading"],
+    "src/components/nhrp/NhrpContent.tsx": ["loading"],
+    "src/components/openfabric/OpenfabricContent.tsx": ["loading"],
+    "src/components/ospf/OspfContent.tsx": ["loading && !config"],
+    "src/components/ospfv3/Ospfv3Content.tsx": ["loading && !config"],
+    "src/components/pim/PimContent.tsx": ["loading && !config"],
+    "src/components/pim6/Pim6Content.tsx": ["loading && !config"],
+    "src/components/rip/RipContent.tsx": ["loading && !config"],
+    "src/components/ripng/RipngContent.tsx": ["loading && !config"],
+    "src/components/rpki/RpkiContent.tsx": ["loading && !config"],
+    "src/components/traffic-engineering/TrafficEngineeringContent.tsx": ["loading && !config"],
+  },
+};
+
+// The pages that are a frame of several panes: every content component one mounts is a pane.
+const PANE_FRAMES = ["src/app/routing/unicast-protocols/page.tsx", "src/app/routing/multicast/page.tsx", "src/app/routing/infrastructure/page.tsx"];
+
+// The two files that word the offer to ask again: the views of a failed read.
+const LINE = "src/components/ui/load-failed-line.tsx";
+
+// The files that word that offer themselves, each with the call and why it is no view of a failed read.
+const OWN_RETRY: Record<string, { call: string; reason: string }> = {
+  "src/app/console/page.tsx": { call: 'tc("retry")', reason: "the connect button's label after a connection failed: it opens the terminal connection again, and no read is asked for" },
+  "src/components/error/ErrorBoundary.tsx": { call: 't("error.tryAgain")', reason: "draws a crashed part of the page again: nothing was read" },
+  "src/components/sites/RouterAccessPanel.tsx": { call: 'tc("retry")', reason: "the label of the next setup step, when that step is the failed one again" },
+  "src/components/sites/WanLimitFields.tsx": { call: 'tc("retry")', reason: "asks for the command preview again inside a form: it is disabled with the form, which is not a retry in flight" },
+};
+
 // Exemptions that are a redirect: they stay one, and render nothing.
 const REDIRECTS = ["src/app/firewall/chains/page.tsx", "src/app/network/load-balancing/page.tsx", "src/app/routing/static-failover/page.tsx"];
 
@@ -740,6 +869,34 @@ function firstLoadView(source: ts.SourceFile, name: string): { statement: ts.IfS
   return { statement: first, spinner: shown && isJsx(shown) && textOf(shown) === "<PageLoading />" ? shown : undefined };
 }
 
+/** What a node is shown under: every condition on the way down to it from its component, outermost first. */
+function shownUnder(node: ts.Node): string[] {
+  const conditions: string[] = [];
+  let child = node;
+  for (let parent = node.parent; parent && !ts.isFunctionDeclaration(parent); child = parent, parent = parent.parent) {
+    if (ts.isIfStatement(parent) && child !== parent.expression) conditions.unshift(child === parent.thenStatement ? textOf(parent.expression) : `!(${textOf(parent.expression)})`);
+    else if (ts.isConditionalExpression(parent) && child !== parent.condition) conditions.unshift(child === parent.whenTrue ? textOf(parent.condition) : `!(${textOf(parent.condition)})`);
+    else if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && child === parent.right) conditions.unshift(textOf(parent.left));
+  }
+  return conditions;
+}
+
+/**
+ * The calls in a file that read a catalog text offering to ask again: a translator called with a key
+ * whose last part is `retry` or `tryAgain`. Not followed: a key built at run time, and an offer
+ * worded another way (an icon alone, a "refresh").
+ */
+function retryCalls(source: ts.SourceFile): string[] {
+  const calls: string[] = [];
+  const walk = (node: ts.Node) => {
+    const key = ts.isCallExpression(node) ? node.arguments[0] : undefined;
+    if (key && (ts.isStringLiteral(key) || ts.isNoSubstitutionTemplateLiteral(key)) && /(^|\.)(retry|tryAgain)$/.test(key.text)) calls.push(textOf(node));
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  return calls;
+}
+
 /** The initializer of a constant a function declares at its top level, as source text. */
 function initializerIn(declaration: ts.FunctionDeclaration | undefined, name: string): string | undefined {
   const found = declaration?.body?.statements
@@ -991,8 +1148,9 @@ describe("a page behind one read permission", () => {
     const screen = functionsOf(source).find((declaration) => declaration.name?.text === "FirewallPoliciesScreen");
     // The page-wide spinner is for the time before any family has answered or failed; a family read later waits in the rules pane.
     assert.equal(initializerIn(screen, "unanswered"), "Object.keys(data).length === 0 && !Object.values(loadErrors).some(Boolean)");
-    const pane = jsxElements(source).filter((element) => tagOf(element) === "LoadingSpinner");
-    assert.deepEqual(pane.map((element) => attributesOf(element)), [{ message: 'tc("loading")' }]);
+    const tags = jsxElements(source).map(tagOf);
+    assert.equal(tags.filter((tag) => tag === "PaneLoading").length, 1);
+    assert.ok(!tags.includes("LoadingSpinner"));
   });
 
   it("keeps no accessDenied, accessDeniedMessage or noPermission key in any catalog but the common one", () => {
@@ -1188,7 +1346,6 @@ describe("every page and layout", () => {
   }
 
   it("is the only user of the gate and its views, and the gate the only taker of the permission wait, the named files aside", () => {
-    const failedView = GATED.filter((page) => page.firstLoad[1] === LOADING_OR_FAILED).map(pathOf);
     const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageNoSession: [], PageLoadFailed: [], PageLoading: [] };
     const takers: string[] = [];
     for (const path of sourceFiles("src")) {
@@ -1215,10 +1372,12 @@ describe("every page and layout", () => {
     assert.deepEqual(users.ReadGate.sort(), gatedFiles);
     assert.deepEqual(users.PageDenied, [GATE]);
     assert.deepEqual(users.PageNoSession, [GATE]);
-    assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
     // The spinner is the gate's, the first load of every screen a gate mounts (the listed ones without one aside), and the tab layout's while its redirect lands.
-    const screens = gatedFiles.filter((path) => !(path in NO_FIRST_LOAD)).map((path) => mountedScreen(path, readFileSync(path, "utf8"))?.file ?? `${path}: no screen`);
+    const screens = [...new Set(gatedFiles.filter((path) => !(path in NO_FIRST_LOAD)).map((path) => mountedScreen(path, readFileSync(path, "utf8"))?.file ?? `${path}: no screen`))];
     assert.deepEqual(users.PageLoading.sort(), [...new Set([...screens, TAB_LAYOUT, GATE])].sort());
+    // The failed view is the gate's, and that of every such screen when its first load failed, the listed ones aside.
+    for (const [path, reason] of Object.entries(NO_FAILED_LOAD)) assert.ok(screens.includes(path) && reason.trim() !== "", path);
+    assert.deepEqual(users.PageLoadFailed.sort(), [...screens.filter((path) => !(path in NO_FAILED_LOAD)), GATE].sort());
     assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });
@@ -1299,19 +1458,25 @@ describe("the read gate", () => {
       Button: "@/components/ui/button",
       FormErrorLine: "@/components/ui/form-error-line",
       LoadingSpinner: "@/components/ui/loading-spinner",
+      cn: "@/lib/utils",
       useSessionStore: "@/store/session-store",
     });
-    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "RetryButton", "PageLoadFailed", "PageNoSession", "PageDenied"]);
+    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "PaneLoading", "RetryButton", "PageLoadFailed", "PaneLoadFailed", "PageNoSession", "PageDenied"]);
     assert.deepEqual(
       functionsOf(states).map((declaration) => declaration.parameters.map(textOf)),
       [
         [],
-        ["{ onRetry }: { onRetry: () => void }"],
-        ["{ message, onRetry }: { message: string | null; onRetry: () => void }"],
+        [],
+        ['{ onRetry, busy }: Pick<LoadFailedProps, "onRetry" | "busy">'],
+        ["{ message, onRetry, busy }: LoadFailedProps"],
+        ["{ message, onRetry, busy }: LoadFailedProps"],
         ["{ onRetry }: { onRetry: () => void }"],
         ["{ page }: { page: string }"],
       ],
     );
+    // What a failed read hands its view: the message, the way to ask again, and whether that is running.
+    const props = states.statements.filter(ts.isInterfaceDeclaration);
+    assert.deepEqual(props.map((declaration) => [declaration.name.text, declaration.members.map(textOf)]), [["LoadFailedProps", ["message: string | null;", "onRetry: () => void;", "busy?: boolean;"]]]);
     // The retry button stays private to the views.
     assert.deepEqual(
       functionsOf(states).filter((declaration) => !declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)).map((declaration) => declaration.name?.text),
@@ -1337,11 +1502,15 @@ describe("the read gate", () => {
       ["div", { className: "CENTERED" }],
       ["LoadingSpinner", { message: 'tc("loading")', size: '"lg"' }],
     ]);
+    // A pane's spinner is the plain one, which centres itself in the pane.
+    const paneLoading = view("PaneLoading", null);
+    assert.deepEqual(paneLoading.parts, [["LoadingSpinner", {}]]);
+    // The retry waits while the asking runs: it cannot be pressed twice, and it shows that it is busy.
     const retry = view("RetryButton");
     assert.deepEqual(retry.shown, ['tc("retry")']);
     assert.deepEqual(retry.parts, [
-      ["Button", { onClick: "onRetry" }],
-      ["RefreshCw", { className: '"h-4 w-4 mr-2"' }],
+      ["Button", { onClick: "onRetry", disabled: "busy" }],
+      ["RefreshCw", { className: 'cn("h-4 w-4 mr-2", busy && "animate-spin")' }],
     ]);
     const failed = view("PageLoadFailed", null);
     assert.deepEqual(failed.tags, ["div", "div", "FormErrorLine", "RetryButton"]);
@@ -1350,7 +1519,15 @@ describe("the read gate", () => {
       ["div", { className: "CENTERED" }],
       ["div", { className: '"flex flex-col items-center gap-4"' }],
       ["FormErrorLine", { message: "message" }],
-      ["RetryButton", { onRetry: "onRetry" }],
+      ["RetryButton", { onRetry: "onRetry", busy: "busy" }],
+    ]);
+    // A pane's failed view is the same message and retry, centred in the pane instead of the page.
+    const paneFailed = view("PaneLoadFailed", null);
+    assert.deepEqual(paneFailed.shown, []);
+    assert.deepEqual(paneFailed.parts, [
+      ["div", { className: '"flex flex-col items-center justify-center h-full gap-4"' }],
+      ["FormErrorLine", { message: "message" }],
+      ["RetryButton", { onRetry: "onRetry", busy: "busy" }],
     ]);
     // No router session: the title and sentence the app already has for it (an appliance's one router did not answer;
     // elsewhere none was picked), and the retry; no refusal title or sentence beside it.
@@ -1388,6 +1565,99 @@ describe("the read gate", () => {
       // Exactly the three the view reads: a fourth would be a string nothing shows.
       assert.deepEqual(Object.keys(shared.noInstance ?? {}), ["title", "message", "unreachable"], `${locale} noInstance`);
       for (const text of Object.values(shared.noInstance)) assert.ok(typeof text === "string" && text.trim() !== "", `${locale} noInstance`);
+    }
+  });
+});
+
+describe("a failed read", () => {
+  const files = sourceFiles("src").filter((path) => path.endsWith(".tsx"));
+  const parsed = Object.fromEntries(files.map((path) => [path, parse(readFileSync(path, "utf8")).source]));
+
+  it("is offered again only by the shared views, the named files aside", () => {
+    const own: Record<string, string[]> = {};
+    for (const path of files) {
+      const calls = retryCalls(parsed[path]);
+      if (calls.length > 0) own[path] = calls;
+    }
+    // The views word the offer once each, from the common catalog.
+    assert.deepEqual(own[STATES], ['tc("retry")']);
+    assert.deepEqual(own[LINE], ['tc("retry")']);
+    delete own[STATES];
+    delete own[LINE];
+    assert.deepEqual(own, Object.fromEntries(Object.entries(OWN_RETRY).map(([path, { call }]) => [path, [call]])));
+    for (const [path, { reason }] of Object.entries(OWN_RETRY)) assert.ok(reason.trim() !== "", `${path} needs a reason`);
+    // No catalog but the common one keeps a retry text of its own, the crash boundary's aside.
+    for (const locale of ["en", "zh-CN"]) {
+      for (const name of readdirSync(`messages/${locale}`)) {
+        const keys = [...readFileSync(`messages/${locale}/${name}`, "utf8").matchAll(/"(retry|tryAgain)":/g)].map((match) => match[1]);
+        assert.deepEqual(keys, name === "common.json" ? ["retry"] : name === "sharedMisc.json" ? ["tryAgain"] : [], `${locale}/${name}`);
+      }
+    }
+  });
+
+  it("finds an offer under any translator and key path, and nothing else", () => {
+    const found = (text: string) => retryCalls(parse(text).source);
+    assert.deepEqual(found('const a = <Button>{tc("retry")}</Button>;'), ['tc("retry")']);
+    assert.deepEqual(found('const a = <Button>{t("page.tryAgain")}</Button>;'), ['t("page.tryAgain")']);
+    assert.deepEqual(found("const a = ok ? common(`retry`) : null;"), ["common(`retry`)"]);
+    assert.deepEqual(found('const label = failed ? tc("retry") : t("connect");'), ['tc("retry")']);
+    // Another word that holds one of the two, a field's name, and a retry that is no text.
+    assert.deepEqual(found('const a = t("labels.retryInterval"); const b = t("modal.healthRetry"); const c = t("errors.loginCancelledRetry"); retry(); const d = tc("refresh");'), []);
+  });
+
+  for (const view of ["PageLoadFailed", "PaneLoadFailed", "PaneLoading"] as const) {
+    it(`shows ${view} only where it is listed, each under the conditions listed`, () => {
+      const shown: Record<string, string[]> = {};
+      for (const path of files) {
+        if (path === STATES || path === GATE) continue;
+        const elements = jsxElements(parsed[path]).filter((element) => tagOf(element) === view);
+        if (elements.length === 0) continue;
+        // The view is the shared one, shown once, with nothing of the same name made in the file.
+        assert.equal(importedNames(parsed[path])[view], "@/components/layout/PageStates", path);
+        assert.ok(!declaredAnywhere(parsed[path]).has(view), path);
+        assert.equal(elements.length, 1, path);
+        shown[path] = shownUnder(elements[0]);
+      }
+      assert.deepEqual(shown, SHOWN_WHILE[view]);
+    });
+  }
+
+  it("is told the same way in every pane of a frame: the pane's spinner, then the pane's failed view", () => {
+    const panes = new Set<string>();
+    for (const frame of PANE_FRAMES) {
+      const imported = importedNames(parsed[frame]);
+      const mounted = jsxElements(parsed[frame]).map(tagOf).filter((tag) => /Content$/.test(tag) && imported[tag]?.startsWith("@/components/") && !imported[tag].startsWith("@/components/layout/"));
+      assert.ok(mounted.length > 0, frame);
+      for (const tag of mounted) panes.add(`${imported[tag].replace(/^@\//, "src/")}.tsx`);
+    }
+    for (const path of panes) {
+      assert.ok(path in SHOWN_WHILE.PaneLoading && path in SHOWN_WHILE.PaneLoadFailed, path);
+      // Neither the page-wide views, which are as tall as the page, nor a spinner of its own.
+      const tags = jsxElements(parsed[path]).map(tagOf);
+      for (const tag of ["PageLoading", "PageLoadFailed", "LoadingSpinner"]) assert.ok(!tags.includes(tag), `${path}: ${tag}`);
+    }
+  });
+
+  it("keeps the line of a failed part to the message and the retry beside it", () => {
+    const source = parsed[LINE];
+    assert.deepEqual(declaredBy(source), ["LoadFailedLine"]);
+    const [line] = functionsOf(source);
+    assert.deepEqual(line.parameters.map(textOf), ["{ message, onRetry, busy }: { message: string | null; onRetry: () => void; busy?: boolean }"]);
+    const returned = returnedBy(line.body?.statements ?? []);
+    assert.ok(returned && isJsx(returned));
+    assert.deepEqual(jsxElements(returned).map((element) => [tagOf(element), attributesOf(element)]), [
+      ["div", { className: '"flex items-center justify-between gap-3"' }],
+      ["div", { className: '"min-w-0 flex-1"' }],
+      ["FormErrorLine", { message: "message" }],
+      ["Button", { type: '"button"', variant: '"ghost"', size: '"sm"', onClick: "onRetry", disabled: "busy" }],
+      ["RefreshCw", { className: 'cn("h-4 w-4", busy && "animate-spin")' }],
+    ]);
+    // Every user takes it from the one file.
+    const users = files.filter((path) => path !== LINE && jsxElements(parsed[path]).some((element) => tagOf(element) === "LoadFailedLine"));
+    assert.ok(users.length > 0);
+    for (const path of users) {
+      assert.equal(importedNames(parsed[path]).LoadFailedLine, "@/components/ui/load-failed-line", path);
+      assert.ok(!declaredAnywhere(parsed[path]).has("LoadFailedLine"), path);
     }
   });
 });

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -37,6 +37,8 @@ function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
   const [sshStatus, setSshStatus] = useState<ConsoleStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Counts the asks: a retry after a failed first load runs the load again.
+  const [attempt, setAttempt] = useState(0);
 
   const [wsStatus, setWsStatus] = useState<WsStatus>("disconnected");
   const [wsError, setWsError] = useState<string | null>(null);
@@ -68,13 +70,21 @@ function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
       }
     };
     load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
+  }, [attempt]);
 
   if (loading) {
     return (
       <AppLayout>
         <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={loadError} onRetry={() => setAttempt((count) => count + 1)} />
       </AppLayout>
     );
   }
@@ -132,9 +142,7 @@ function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
         </div>
 
         {/* Body */}
-        {loadError ? (
-          <FormErrorLine message={loadError} />
-        ) : !sshStatus?.configured ? (
+        {!sshStatus?.configured ? (
           <SSHNotConfigured />
         ) : hasWrite && (
           <>

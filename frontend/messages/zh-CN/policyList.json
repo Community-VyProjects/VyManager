@@ -2,7 +2,6 @@
   "kinds": {
     "asPath": {
       "pageTitle": "AS 路径列表",
-      "errorLoading": "加载 AS 路径列表出错",
       "noListsMatch": "没有匹配搜索的 AS 路径列表",
       "noListsConfigured": "未配置 AS 路径列表",
       "createToStart": "创建一个 AS 路径列表以开始使用",
@@ -20,7 +19,6 @@
     },
     "community": {
       "pageTitle": "团体列表",
-      "errorLoading": "加载团体列表出错",
       "noListsMatch": "没有匹配搜索的团体列表",
       "noListsConfigured": "未配置团体列表",
       "createToStart": "创建一个团体列表以开始使用",
@@ -38,7 +36,6 @@
     },
     "extcommunity": {
       "pageTitle": "扩展团体列表",
-      "errorLoading": "加载扩展团体列表出错",
       "noListsMatch": "没有匹配搜索的扩展团体列表",
       "noListsConfigured": "未配置扩展团体列表",
       "createToStart": "创建一个扩展团体列表以开始使用",
@@ -56,7 +53,6 @@
     },
     "largeCommunity": {
       "pageTitle": "大型团体列表",
-      "errorLoading": "加载大型团体列表出错",
       "noListsMatch": "没有匹配搜索的大型团体列表",
       "noListsConfigured": "未配置大型团体列表",
       "createToStart": "创建一个大型团体列表以开始使用",

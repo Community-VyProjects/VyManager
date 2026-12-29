@@ -9,9 +9,8 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Loader2, RefreshCw } from "lucide-react";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
+import { Loader2 } from "lucide-react";
 import { oauthConfigService, type OAuthProviderConfig } from "@/lib/api/oauth";
 import { answeredMessage } from "@/lib/api-error";
 import { ProviderIcon, useProviderDescription } from "./ProviderIcon";
@@ -35,7 +34,6 @@ interface ProviderLoad {
 
 export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: ConfigureProviderModalProps) {
   const t = useTranslations("authentication");
-  const tc = useTranslations("common");
   const describe = useProviderDescription();
   const [busy, setBusy] = useState(false);
 
@@ -102,15 +100,7 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
             onBusyChange={setBusy}
           />
         ) : load?.error ? (
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <FormErrorLine message={load.error} />
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => setReload((count) => count + 1)} disabled={loading}>
-              <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              {tc("retry")}
-            </Button>
-          </div>
+          <LoadFailedLine message={load.error} onRetry={() => setReload((count) => count + 1)} busy={loading} />
         ) : (
           <div className="flex items-center justify-center py-8">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />

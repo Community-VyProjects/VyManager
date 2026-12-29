@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { VrfContent } from "@/components/vrf/VrfContent";
@@ -13,7 +13,6 @@ import {
   Network,
   ChevronRight,
   Plus,
-  AlertCircle,
   ToggleLeft,
   ToggleRight,
 } from "lucide-react";
@@ -111,14 +110,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   if (error && !config) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.errorLoading")}</h2>
-            <p className="text-muted-foreground mb-4">{error}</p>
-            <Button onClick={() => loadData(true)}>{tc("retry")}</Button>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => loadData(true)} />
       </AppLayout>
     );
   }

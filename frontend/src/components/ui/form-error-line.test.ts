@@ -75,7 +75,6 @@ const SAVE_ERROR = /(?<![\w])(?:error|saveError|submitError|apiError|deployError
 /** Errors by those names that are not of a save, so they stay where they are. */
 const ABOVE_FIELDS = [
   "components/config/PendingChangesBanner.tsx: <FormErrorLine message={error} />", // the tabs under it are views, not fields
-  "components/tokens/CreateTokenDialog.tsx: <FormErrorLine message={scope.error} />", // the list it stands for did not load
 ];
 
 /** Save-error lines of a dialog with a field of that dialog after them. */

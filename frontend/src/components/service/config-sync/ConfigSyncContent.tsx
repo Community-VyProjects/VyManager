@@ -17,7 +17,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function ConfigSyncContent() {
   const t = useTranslations("configSync");
@@ -77,14 +77,7 @@ export function ConfigSyncContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const tree = capabilities.features.sections.tree;

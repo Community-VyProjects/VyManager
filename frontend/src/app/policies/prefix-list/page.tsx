@@ -18,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
+import { Plus, Search, RefreshCw, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
   DndContext,
   type DragEndEvent,
@@ -46,7 +46,7 @@ import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
@@ -311,17 +311,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loadError !== null) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("page.errorLoading")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
-            <Button onClick={retry} variant="outline">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={loadError} onRetry={retry} />
       </AppLayout>
     );
   }

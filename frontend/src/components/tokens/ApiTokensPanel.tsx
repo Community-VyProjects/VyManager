@@ -3,9 +3,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { KeyRound, Plus, RefreshCw } from "lucide-react";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
@@ -133,15 +133,7 @@ export function ApiTokensPanel() {
 
       {error ? (
         // Kept while the retry runs, so the panel does not flash back to the loading row.
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <FormErrorLine message={error} />
-          </div>
-          <Button variant="ghost" size="sm" onClick={reloadTokens} disabled={refreshing}>
-            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            {tc("retry")}
-          </Button>
-        </div>
+        <LoadFailedLine message={error} onRetry={reloadTokens} busy={refreshing} />
       ) : (
         <div className="rounded-md border">
           <Table>

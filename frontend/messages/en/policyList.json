@@ -2,7 +2,6 @@
   "kinds": {
     "asPath": {
       "pageTitle": "AS Path List",
-      "errorLoading": "Error Loading AS Path Lists",
       "noListsMatch": "No AS path lists match your search",
       "noListsConfigured": "No AS path lists configured",
       "createToStart": "Create an AS path list to get started",
@@ -20,7 +19,6 @@
     },
     "community": {
       "pageTitle": "Community List",
-      "errorLoading": "Error Loading Community Lists",
       "noListsMatch": "No community lists match your search",
       "noListsConfigured": "No community lists configured",
       "createToStart": "Create a community list to get started",
@@ -38,7 +36,6 @@
     },
     "extcommunity": {
       "pageTitle": "ExtCommunity List",
-      "errorLoading": "Error Loading ExtCommunity Lists",
       "noListsMatch": "No extcommunity lists match your search",
       "noListsConfigured": "No extcommunity lists configured",
       "createToStart": "Create an extcommunity list to get started",
@@ -56,7 +53,6 @@
     },
     "largeCommunity": {
       "pageTitle": "Large Community List",
-      "errorLoading": "Error Loading Large Community Lists",
       "noListsMatch": "No large community lists match your search",
       "noListsConfigured": "No large community lists configured",
       "createToStart": "Create a large community list to get started",

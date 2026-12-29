@@ -11,7 +11,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
+import { Plus, Search, RefreshCw, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
   DndContext,
   type DragEndEvent,
@@ -40,7 +40,7 @@ import { PolicyListRuleModal } from "./PolicyListRuleModal";
 import { PolicyListRuleRow } from "./PolicyListRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { KIND_FEATURE, KIND_MESSAGES } from "./policy-list-kinds";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
@@ -269,19 +269,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   }
 
   if (loadError !== null) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center space-y-4">
-          <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-          <h2 className="text-xl font-semibold text-foreground">{t(`kinds.${family}.errorLoading`)}</h2>
-          <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
-          <Button onClick={retry} variant="outline">
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {tc("retry")}
-          </Button>
-        </div>
-      </div>
-    );
+    return <PageLoadFailed message={loadError} onRetry={retry} />;
   }
 
   const refreshButton = (

@@ -30,7 +30,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { WANInterfaceModal } from "./WANInterfaceModal";
 import { WANRuleModal } from "./WANRuleModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Delete Dialog
@@ -307,6 +307,10 @@ export function WANContent() {
 
   if (loading) {
     return <PageLoading />;
+  }
+
+  if (error && !config) {
+    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
   }
 
   return (

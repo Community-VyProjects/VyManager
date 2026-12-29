@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoadFailed } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
@@ -408,6 +408,14 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     );
   }
 
+  if (error && !config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <SplitPage>
@@ -808,14 +816,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
             {loading ? (
               <LoadingSpinner message={t("page.loadingRules")} />
             ) : error ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="max-w-md w-full space-y-4 p-6">
-                  <FormErrorLine message={error} />
-                  <Button onClick={() => void reload()} variant="outline">
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
-              </div>
+              <PaneLoadFailed message={error} onRetry={() => void reload()} />
             ) : (
               <div className="p-6 pt-0">
                 <div className="rounded-lg border border-border bg-card">

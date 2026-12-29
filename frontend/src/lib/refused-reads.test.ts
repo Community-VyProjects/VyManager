@@ -119,11 +119,11 @@ describe("the interfaces page after a load that failed", () => {
     const guard = inner.lastIndexOf("\n  if (error) {\n    return (", layout);
     assert.ok(guard > 0, "the error is returned before the page's layout");
     const shown = inner.slice(guard, layout);
-    assert.match(shown, /\{error\}/);
+    assert.match(shown, /<PageLoadFailed\s+message=\{error\}/);
     assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
-    assert.match(shown, /disabled=\{loading\}/);
-    // Whatever else the page holds is of an earlier load: the box may use these names and no other.
-    const may = "if error return AppLayout div className FormErrorLine message t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
+    assert.match(shown, /busy=\{loading\}/);
+    // Whatever else the page holds is of an earlier load: the view may use these names and no other.
+    const may = "if error return AppLayout PageLoadFailed message onRetry busy loading setLoading true void loadData".split(" ");
     const names = shown.replace(/"[^"]*"/g, "").replace(/`[^`$]*\$\{([^}]*)\}[^`]*`/g, "$1").match(/[A-Za-z_]\w*/g) ?? [];
     assert.deepEqual([...new Set(names)].filter((name) => !may.includes(name)), []);
     // Nothing between the two returns but the end of the guard.

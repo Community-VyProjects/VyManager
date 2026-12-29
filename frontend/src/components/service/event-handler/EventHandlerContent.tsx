@@ -26,7 +26,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { EventHandlerEventModal } from "./EventHandlerEventModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject = { kind: "deleteEvent"; name: string } | { kind: "removeService" };
@@ -130,12 +130,7 @@ export function EventHandlerContent() {
   }
 
   if (!config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const events = config.events;

@@ -50,7 +50,6 @@
     "totalRules": "规则总数",
     "searchPlaceholder": "搜索规则...",
     "loadingRules": "正在加载 NAT 规则...",
-    "tryAgain": "重试",
     "noMatchingRules": "没有匹配的规则",
     "noRules": "{type, select, source {暂无源 NAT 规则} destination {暂无目标 NAT 规则} other {暂无静态 NAT 规则}}",
     "tryAdjustingSearch": "请尝试调整搜索条件",

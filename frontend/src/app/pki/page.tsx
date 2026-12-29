@@ -6,7 +6,6 @@ import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
-  AlertCircle,
   Eraser,
   Eye,
   FileText,
@@ -20,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Badge } from "@/components/ui/badge";
@@ -172,14 +171,7 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
   if (!config || !capabilities) {
     return (
       <AppLayout>
-        <div className="flex flex-col items-center justify-center h-full gap-4">
-          <AlertCircle className="h-12 w-12 text-destructive" />
-          <FormErrorLine message={error} />
-          <Button variant="outline" onClick={retry}>
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {tc("retry")}
-          </Button>
-        </div>
+        <PageLoadFailed message={error} onRetry={retry} />
       </AppLayout>
     );
   }

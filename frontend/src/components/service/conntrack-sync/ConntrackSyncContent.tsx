@@ -29,7 +29,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ConntrackSyncModal } from "./ConntrackSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function ConntrackSyncContent() {
   const t = useTranslations("conntrackSync");
@@ -94,14 +94,7 @@ export function ConntrackSyncContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => loadData()} />;
   }
 
   const { features, defaults } = capabilities;

@@ -9,9 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import {
   ArrowUpCircle,
@@ -117,15 +117,7 @@ export function SiteUpdatesPanel({
 
   if (error && !summary) {
     return (
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <FormErrorLine message={error} />
-        </div>
-        <Button variant="ghost" size="sm" onClick={onRefresh} disabled={loading}>
-          <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-          {tc("retry")}
-        </Button>
-      </div>
+      <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
     );
   }
 

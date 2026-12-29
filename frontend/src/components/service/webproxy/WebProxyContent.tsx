@@ -52,7 +52,7 @@ import { WebProxyTimePeriodModal } from "./WebProxyTimePeriodModal";
 import { timePeriodDayKey } from "./time-period-days";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "general" | "authentication" | "cache-peers" | "listen" | "url-filtering";
 
@@ -210,12 +210,7 @@ export function WebProxyContent() {
   }
 
   if (!config || !caps) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const sg = config.url_filtering.squidguard;

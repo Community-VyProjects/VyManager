@@ -2,7 +2,6 @@
   "page": {
     "loadFailed": "加载路由映射配置失败",
     "reorderFailed": "保存规则顺序失败",
-    "errorTitle": "加载路由映射出错",
     "title": "路由映射",
     "summary": "{mapCount} 个映射 · {ruleCount} 条规则",
     "searchPlaceholder": "搜索路由映射...",

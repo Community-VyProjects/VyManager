@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Building2, ChevronRight, Pencil, Plus, RefreshCw, Trash2, Users, X } from "lucide-react";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -273,13 +274,6 @@ export function OrgManagement() {
 
   const shownMemberError = memberError && memberError.orgId === expandedOrgId ? memberError.message : null;
 
-  const retry = (
-    <Button variant="ghost" size="sm" onClick={reloadAll} disabled={refreshing}>
-      <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-      {tc("retry")}
-    </Button>
-  );
-
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -312,12 +306,7 @@ export function OrgManagement() {
 
       {orgsError ? (
         // Kept while the retry runs, so the panel does not flash back to the loading line.
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <FormErrorLine message={orgsError} />
-          </div>
-          {retry}
-        </div>
+        <LoadFailedLine message={orgsError} onRetry={reloadAll} busy={refreshing} />
       ) : orgsLoad === null ? (
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
       ) : (
@@ -377,12 +366,7 @@ export function OrgManagement() {
                 {open && (
                   <div className="border-t border-border p-4 space-y-3">
                     {membersError ? (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <FormErrorLine message={membersError} />
-                        </div>
-                        {retry}
-                      </div>
+                      <LoadFailedLine message={membersError} onRetry={reloadAll} busy={refreshing} />
                     ) : !membersCurrent ? (
                       <p className="text-sm text-muted-foreground">{t("orgs.loadingMembers")}</p>
                     ) : (
@@ -456,12 +440,7 @@ export function OrgManagement() {
 
                         <div className="pt-3 border-t border-border">
                           {usersError ? (
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0 flex-1">
-                                <FormErrorLine message={usersError} />
-                              </div>
-                              {retry}
-                            </div>
+                            <LoadFailedLine message={usersError} onRetry={reloadAll} busy={refreshing} />
                           ) : usersLoad === null ? (
                             <p className="text-sm text-muted-foreground">{tc("loading")}</p>
                           ) : addable.length === 0 ? (

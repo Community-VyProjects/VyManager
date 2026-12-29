@@ -50,7 +50,6 @@
     "totalRules": "Total Rules",
     "searchPlaceholder": "Search rules...",
     "loadingRules": "Loading NAT rules...",
-    "tryAgain": "Try Again",
     "noMatchingRules": "No matching rules",
     "noRules": "{type, select, source {No source NAT rules} destination {No destination NAT rules} other {No static NAT rules}}",
     "tryAdjustingSearch": "Try adjusting your search",

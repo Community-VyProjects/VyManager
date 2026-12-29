@@ -18,7 +18,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import {
   RefreshCw,
-  AlertCircle,
   Save,
   Info,
   CheckCircle2,
@@ -52,7 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
 import { isSecretMaskProblem } from "@/lib/save-ops";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 const TIMEOUT_LABEL_KEYS = {
   icmp: "timeouts.icmp",
@@ -202,17 +201,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   if (!draft || !capabilities) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("title")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={() => void loadData()} variant="outline">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => void loadData()} />
       </AppLayout>
     );
   }

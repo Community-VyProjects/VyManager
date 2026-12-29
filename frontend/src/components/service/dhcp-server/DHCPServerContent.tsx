@@ -64,7 +64,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function formatLease(
@@ -346,19 +346,7 @@ export function DHCPServerContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("page.errorTitle")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={reloadConfig} variant="outline" disabled={refreshing}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
-    );
+    return <PageLoadFailed message={error} onRetry={reloadConfig} busy={refreshing} />;
   }
 
   return (

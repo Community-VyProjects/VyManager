@@ -85,7 +85,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Types
@@ -745,6 +745,14 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     return (
       <AppLayout>
         <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (error && !capabilities) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void loadData(true)} />
       </AppLayout>
     );
   }

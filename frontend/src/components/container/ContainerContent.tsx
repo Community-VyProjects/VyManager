@@ -23,7 +23,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import { useSessionStore } from "@/store/session-store";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** The router's text when the instance has no SSH key; it opens the set-up screen. */
 const SSH_KEY_NOT_CONFIGURED = "SSH key not configured.";
@@ -114,10 +114,11 @@ export function ContainerContent() {
   }
 
   if (error && (!config || !capabilities)) {
+    // No SSH key is a setup step to take, not a read to ask for again.
+    if (error !== SSH_KEY_NOT_CONFIGURED) return <PageLoadFailed message={error} onRetry={retry} />;
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        {error === SSH_KEY_NOT_CONFIGURED ? <SSHNotConfigured /> : <FormErrorLine message={error} />}
-        {error !== SSH_KEY_NOT_CONFIGURED && <Button variant="outline" onClick={retry}>{tc("retry")}</Button>}
+        <SSHNotConfigured />
       </div>
     );
   }
