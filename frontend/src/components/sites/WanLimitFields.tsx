@@ -4,8 +4,8 @@ import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -82,7 +82,6 @@ interface WanLimitFieldsProps {
 /** The WAN interface, the addresses that keep access, and the commands this choice sends. */
 export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonText, disabled }: WanLimitFieldsProps) {
   const t = useTranslations("sites");
-  const tc = useTranslations("common");
   const id = useId();
   // The add box's text as it was when the user last left the box.
   const [leftWith, setLeftWith] = useState("");
@@ -117,12 +116,7 @@ export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonTex
       <FormErrorLine message={invalid === null ? null : t("routerAccess.wan.addressInvalid", { value: invalid })} />
       <p className="text-sm text-muted-foreground">{t("routerAccess.wan.addressChange")}</p>
       {shown.loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
-      <FormErrorLine message={shown.error ?? (preview?.reason ? failureText(preview, reasonText) : null)} />
-      {(shown.error !== null || preview?.reason) && (
-        <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={disabled}>
-          {tc("retry")}
-        </Button>
-      )}
+      <LoadFailedLine message={shown.error ?? (preview?.reason ? failureText(preview, reasonText) : null)} onRetry={onRetry} disabled={disabled} />
       {preview?.reason === null && preview.commands.length === 0 && (
         <Badge variant="outline">{t("routerAccess.alreadyInPlace")}</Badge>
       )}

@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { ScreenLoading } from "@/components/layout/PageStates";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
@@ -264,14 +265,7 @@ export default function OnboardingPage() {
 
   // Show loading state while checking if onboarding is allowed
   if (isCheckingAccess) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 flex items-center justify-center p-4">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{t("verifyingAccess")}</p>
-        </div>
-      </div>
-    );
+    return <ScreenLoading message={t("verifyingAccess")} />;
   }
 
   return (

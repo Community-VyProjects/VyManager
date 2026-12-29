@@ -17,6 +17,11 @@ interface LoadFailedProps {
   busy?: boolean;
 }
 
+/** The whole window with nothing to show yet: before the session is known there is no layout to put a page in. */
+export function ScreenLoading({ message }: { message?: string }) {
+  return <LoadingSpinner className="h-screen bg-background" message={message} />;
+}
+
 /** A page with nothing to show yet. The read gate and a screen's first load show this same view, so one runs into the other. */
 export function PageLoading() {
   const tc = useTranslations("common");

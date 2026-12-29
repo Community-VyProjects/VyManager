@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { ScreenLoading } from "./PageStates";
 import { Sidebar } from "./Sidebar";
 import { SplitPage, SplitPageContent } from "./SplitPage";
 import { UnsavedChangesBanner } from "../config/UnsavedChangesBanner";
@@ -12,7 +13,6 @@ import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
 import { isPublicRoute } from "@/lib/public-routes";
 import { shouldRedirectToSites } from "@/lib/appliance";
-import { Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { UnifiedView } from "../ui/unified-view";
 import { useUnifiedView } from "@/contexts/UnifiedViewContext";
@@ -41,7 +41,6 @@ function hasNoAppFrame(pathname: string) {
 function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutProps) {
   const router = useRouter();
   const t = useTranslations("sharedUi");
-  const tc = useTranslations("common");
   const { activeSession, loadSession, appliance } = useSessionStore();
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
@@ -75,26 +74,12 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
 
   // Show loading while checking session
   if (isChecking) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{tc("loading")}</p>
-        </div>
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   // Show nothing while redirecting (when no active session on VPS)
   if (!activeSession && !allowWithoutInstance && shouldRedirectToSites(appliance, false)) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-sm text-muted-foreground">{t("appLayout.redirecting")}</p>
-        </div>
-      </div>
-    );
+    return <ScreenLoading message={t("appLayout.redirecting")} />;
   }
 
   // Render the layout only if user has an active session

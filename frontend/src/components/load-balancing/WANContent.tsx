@@ -325,7 +325,7 @@ export function WANContent() {
         </div>
         <div className="flex gap-2">
           {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)} disabled={!config}>
+            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)}>
               <Settings2 className="h-4 w-4 mr-2" />
               {t("globalSettings")}
             </Button>

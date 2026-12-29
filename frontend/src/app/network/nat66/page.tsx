@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoadFailed, PageLoading, PaneLoadFailed } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import {
@@ -43,7 +43,6 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT66RuleDialog } from "@/components/network/NAT66RuleDialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -414,7 +413,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
         {/* Table */}
         <div className="flex-1 overflow-auto">
           {loading ? (
-            <LoadingSpinner message={t("page.loadingRules")} />
+            <PaneLoading />
           ) : error ? (
             <PaneLoadFailed message={error} onRetry={() => void reload()} />
           ) : (

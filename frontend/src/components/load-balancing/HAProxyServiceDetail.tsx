@@ -25,7 +25,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
-import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { PageLoading } from "@/components/layout/PageStates";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 
 // ============================================================================
 // Helpers
@@ -157,10 +158,6 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
     return <PageLoading />;
   }
 
-  if (error && !config) {
-    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
-  }
-
   const service = config?.reverse_proxy.services.find((s) => s.name === serviceName);
   const allBackends = config?.reverse_proxy.backends ?? [];
 
@@ -170,7 +167,11 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
         <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
-        <FormErrorLine message={error ?? t("serviceDetail.notFound", { name: serviceName })} />
+        {error ? (
+          <LoadFailedLine message={error} onRetry={() => void handleRefresh()} busy={refreshing} />
+        ) : (
+          <FormErrorLine message={t("serviceDetail.notFound", { name: serviceName })} />
+        )}
       </div>
     );
   }

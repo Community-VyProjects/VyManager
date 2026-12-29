@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Loader2, Plus, Save, Edit3, X } from "lucide-react";
+import { Plus, Save, Edit3, X } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
+import { ScreenLoading } from "@/components/layout/PageStates";
 import { answeredMessage } from "@/lib/api-error";
 import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
@@ -263,11 +265,7 @@ export default function Home() {
   }, [router, session, isPending, loadSession, loadDashboard]);
 
   if (isPending || isChecking) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   if (!activeSession) {
@@ -290,11 +288,7 @@ export default function Home() {
       );
     }
     // Instances exist but none is connected - redirect to /sites is in flight
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   // Handler functions
@@ -652,9 +646,12 @@ export default function Home() {
 
         {layoutError && (
           <div className="mb-6">
-            <FormErrorLine
-              message={layoutError.text || (layoutError.failed === "load" ? t("page.loadFailed") : tc("saveFailed"))}
-            />
+            {layoutError.failed === "load" ? (
+              // Asking again reads the saved layout, as Cancel does.
+              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void handleCancel()} />
+            ) : (
+              <FormErrorLine message={layoutError.text || tc("saveFailed")} />
+            )}
           </div>
         )}
 

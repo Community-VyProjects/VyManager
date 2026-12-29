@@ -316,7 +316,8 @@ describe("what a failure does on a screen", () => {
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     assert.match(page, /if \(await loadDashboard\(\)\) setHasUnsavedChanges\(false\);/);
     assert.match(page, /onClick=\{\(\) => setEditMode\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
-    assert.match(page, /message=\{layoutError\.text \|\| \(layoutError\.failed === "load" \? t\("page\.loadFailed"\) : tc\("saveFailed"\)\)\}/);
+    // A failed read offers to ask again, which reads the saved layout as Cancel does; a failed save is the line alone.
+    assert.match(page, /layoutError\.failed === "load" \? \(\s*(?:\/\/[^\n]*\n\s*)?<LoadFailedLine message=\{layoutError\.text \|\| t\("page\.loadFailed"\)\} onRetry=\{\(\) => void handleCancel\(\)\} \/>\s*\) : \(\s*<FormErrorLine message=\{layoutError\.text \|\| tc\("saveFailed"\)\} \/>/);
   });
 
   it("is said in the config banner's line and in its toast", () => {

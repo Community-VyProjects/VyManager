@@ -174,6 +174,8 @@ const NO_FIRST_LOAD: Record<string, string> = {
 const NO_FAILED_LOAD: Record<string, string> = {
   "src/app/firewall/policies/page.tsx": "each family is read on its own under the family tabs: a failed one shows the pane's failed view, and the other families stay in reach",
   "src/app/routing/infrastructure/page.tsx": "its one read asks whether the router has traffic engineering: a failed one hides that entry, and each pane has a failed view of its own",
+  "src/components/load-balancing/HAProxyBackendDetail.tsx": "a detail page keeps its way back to the list: the failed line and its retry stand under it",
+  "src/components/load-balancing/HAProxyServiceDetail.tsx": "a detail page keeps its way back to the list: the failed line and its retry stand under it",
 };
 
 // What each shared view of a load is shown under, by the file that shows it: every condition on the
@@ -210,9 +212,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
     "src/components/container/ContainerContent.tsx": ["error && (!config || !capabilities)", "error !== SSH_KEY_NOT_CONFIGURED"],
     "src/components/failover/FailoverContent.tsx": ["error && !config"],
     "src/components/high-availability/HighAvailabilityContent.tsx": ["error && !config"],
-    "src/components/load-balancing/HAProxyBackendDetail.tsx": ["error && !config"],
     "src/components/load-balancing/HAProxyContent.tsx": ["error && !config"],
-    "src/components/load-balancing/HAProxyServiceDetail.tsx": ["error && !config"],
     "src/components/load-balancing/WANContent.tsx": ["error && !config"],
     "src/components/policies/PolicyListContent.tsx": ["loadError !== null"],
     "src/components/qos/QoSContent.tsx": ["!config || !capabilities"],
@@ -246,6 +246,7 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
     "src/app/firewall/policies/page.tsx": ["!(loaded)", "loadError"],
     "src/app/network/nat/page.tsx": ["!(selectedType === \"cgnat\")", "!(loading)", "error"],
     "src/app/network/nat66/page.tsx": ["!(loading)", "error"],
+    "src/app/sites/page.tsx": ["shownSection === \"sites\" && selectedSite", "!(!instancesCurrent)", "instancesError"],
     "src/components/babel/BabelContent.tsx": ["error && !config"],
     "src/components/bfd/BfdContent.tsx": ["error && !config"],
     "src/components/bgp/BgpContent.tsx": ["error && !config"],
@@ -265,6 +266,9 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
   },
   PaneLoading: {
     "src/app/firewall/policies/page.tsx": ["!(loaded)", "!(loadError)"],
+    "src/app/network/nat/page.tsx": ["!(selectedType === \"cgnat\")", "loading"],
+    "src/app/network/nat66/page.tsx": ["loading"],
+    "src/app/sites/page.tsx": ["shownSection === \"sites\" && selectedSite", "!instancesCurrent"],
     "src/components/babel/BabelContent.tsx": ["loading && !config"],
     "src/components/bfd/BfdContent.tsx": ["loading && !config"],
     "src/components/bgp/BgpContent.tsx": ["loading && !config"],
@@ -284,18 +288,14 @@ const SHOWN_WHILE: Record<"PageLoadFailed" | "PaneLoadFailed" | "PaneLoading", R
   },
 };
 
-// The pages that are a frame of several panes: every content component one mounts is a pane.
-const PANE_FRAMES = ["src/app/routing/unicast-protocols/page.tsx", "src/app/routing/multicast/page.tsx", "src/app/routing/infrastructure/page.tsx"];
-
-// The two files that word the offer to ask again: the views of a failed read.
+// The view of a failed part: with the page-wide and pane-wide ones, the only wording of the offer to ask again.
 const LINE = "src/components/ui/load-failed-line.tsx";
 
 // The files that word that offer themselves, each with the call and why it is no view of a failed read.
 const OWN_RETRY: Record<string, { call: string; reason: string }> = {
   "src/app/console/page.tsx": { call: 'tc("retry")', reason: "the connect button's label after a connection failed: it opens the terminal connection again, and no read is asked for" },
   "src/components/error/ErrorBoundary.tsx": { call: 't("error.tryAgain")', reason: "draws a crashed part of the page again: nothing was read" },
-  "src/components/sites/RouterAccessPanel.tsx": { call: 'tc("retry")', reason: "the label of the next setup step, when that step is the failed one again" },
-  "src/components/sites/WanLimitFields.tsx": { call: 'tc("retry")', reason: "asks for the command preview again inside a form: it is disabled with the form, which is not a retry in flight" },
+  "src/components/sites/RouterAccessPanel.tsx": { call: 'tc("retry")', reason: "the label of the panel's one go-on button in its footer, when the next step is to run a failed step or read again: the button is the same one that applies and continues" },
 };
 
 // Exemptions that are a redirect: they stay one, and render nothing.
@@ -1346,7 +1346,7 @@ describe("every page and layout", () => {
   }
 
   it("is the only user of the gate and its views, and the gate the only taker of the permission wait, the named files aside", () => {
-    const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageNoSession: [], PageLoadFailed: [], PageLoading: [] };
+    const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageNoSession: [], PageLoadFailed: [], PageLoading: [], ScreenLoading: [] };
     const takers: string[] = [];
     for (const path of sourceFiles("src")) {
       if (path === STATES) continue;
@@ -1378,6 +1378,8 @@ describe("every page and layout", () => {
     // The failed view is the gate's, and that of every such screen when its first load failed, the listed ones aside.
     for (const [path, reason] of Object.entries(NO_FAILED_LOAD)) assert.ok(screens.includes(path) && reason.trim() !== "", path);
     assert.deepEqual(users.PageLoadFailed.sort(), [...screens.filter((path) => !(path in NO_FAILED_LOAD)), GATE].sort());
+    // The whole-window spinner is for the time before a layout exists: the layout itself, and the two pages that wait outside it.
+    assert.deepEqual(users.ScreenLoading.sort(), ["src/app/onboarding/page.tsx", "src/app/page.tsx", "src/components/layout/AppLayout.tsx"]);
     assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });
@@ -1461,10 +1463,11 @@ describe("the read gate", () => {
       cn: "@/lib/utils",
       useSessionStore: "@/store/session-store",
     });
-    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "PaneLoading", "RetryButton", "PageLoadFailed", "PaneLoadFailed", "PageNoSession", "PageDenied"]);
+    assert.deepEqual(declaredBy(states), ["CENTERED", "ScreenLoading", "PageLoading", "PaneLoading", "RetryButton", "PageLoadFailed", "PaneLoadFailed", "PageNoSession", "PageDenied"]);
     assert.deepEqual(
       functionsOf(states).map((declaration) => declaration.parameters.map(textOf)),
       [
+        ["{ message }: { message?: string }"],
         [],
         [],
         ['{ onRetry, busy }: Pick<LoadFailedProps, "onRetry" | "busy">'],
@@ -1502,6 +1505,9 @@ describe("the read gate", () => {
       ["div", { className: "CENTERED" }],
       ["LoadingSpinner", { message: 'tc("loading")', size: '"lg"' }],
     ]);
+    // The whole window's spinner is the plain one as tall as the window, with the caller's text or the common one.
+    const screenLoading = view("ScreenLoading", null);
+    assert.deepEqual(screenLoading.parts, [["LoadingSpinner", { className: '"h-screen bg-background"', message: "message" }]]);
     // A pane's spinner is the plain one, which centres itself in the pane.
     const paneLoading = view("PaneLoading", null);
     assert.deepEqual(paneLoading.parts, [["LoadingSpinner", {}]]);
@@ -1622,19 +1628,31 @@ describe("a failed read", () => {
     });
   }
 
-  it("is told the same way in every pane of a frame: the pane's spinner, then the pane's failed view", () => {
+  it("is told the same way in every pane of a frame: the pane's spinner first, then the pane's failed view", () => {
+    // A frame is a page that mounts more than one content component: each of them is a pane of it.
     const panes = new Set<string>();
-    for (const frame of PANE_FRAMES) {
-      const imported = importedNames(parsed[frame]);
-      const mounted = jsxElements(parsed[frame]).map(tagOf).filter((tag) => /Content$/.test(tag) && imported[tag]?.startsWith("@/components/") && !imported[tag].startsWith("@/components/layout/"));
-      assert.ok(mounted.length > 0, frame);
-      for (const tag of mounted) panes.add(`${imported[tag].replace(/^@\//, "src/")}.tsx`);
+    for (const path of files.filter((file) => /^src\/app\/.*\/page\.tsx$/.test(file))) {
+      const imported = importedNames(parsed[path]);
+      const mounted = new Set(jsxElements(parsed[path]).map(tagOf).filter((tag) => /Content$/.test(tag) && imported[tag]?.startsWith("@/components/") && !/^@\/components\/(layout|ui)\//.test(imported[tag])));
+      if (mounted.size > 1) for (const tag of mounted) panes.add(`${imported[tag].replace(/^@\//, "src/")}.tsx`);
     }
+    assert.ok(panes.size > 0);
     for (const path of panes) {
       assert.ok(path in SHOWN_WHILE.PaneLoading && path in SHOWN_WHILE.PaneLoadFailed, path);
       // Neither the page-wide views, which are as tall as the page, nor a spinner of its own.
-      const tags = jsxElements(parsed[path]).map(tagOf);
-      for (const tag of ["PageLoading", "PageLoadFailed", "LoadingSpinner"]) assert.ok(!tags.includes(tag), `${path}: ${tag}`);
+      const elements = jsxElements(parsed[path]);
+      for (const tag of ["PageLoading", "PageLoadFailed", "LoadingSpinner"]) assert.ok(!elements.some((element) => tagOf(element) === tag), `${path}: ${tag}`);
+      // The first two ways out of the pane are the spinner, then the failed view: a failed view ahead of the spinner would flash before the first answer.
+      const spinner = elements.find((element) => tagOf(element) === "PaneLoading");
+      let pane: ts.Node | undefined = spinner;
+      while (pane && !ts.isFunctionDeclaration(pane)) pane = pane.parent;
+      assert.ok(pane && ts.isFunctionDeclaration(pane) && pane.body, path);
+      const ways = pane.body.statements.filter((statement) => returns(statement)).slice(0, 2);
+      assert.deepEqual(
+        ways.map((statement) => ts.isIfStatement(statement) && !statement.elseStatement && jsxElements(statement).map(tagOf)),
+        [["PaneLoading"], ["PaneLoadFailed"]],
+        path,
+      );
     }
   });
 
@@ -1642,14 +1660,18 @@ describe("a failed read", () => {
     const source = parsed[LINE];
     assert.deepEqual(declaredBy(source), ["LoadFailedLine"]);
     const [line] = functionsOf(source);
-    assert.deepEqual(line.parameters.map(textOf), ["{ message, onRetry, busy }: { message: string | null; onRetry: () => void; busy?: boolean }"]);
+    assert.deepEqual(line.parameters.map(textOf), ["{ message, onRetry, busy, disabled }: LoadFailedLineProps"]);
+    const props = source.statements.filter(ts.isInterfaceDeclaration);
+    assert.deepEqual(props.map((declaration) => [declaration.name.text, declaration.members.map(textOf)]), [["LoadFailedLineProps", ["message: string | null;", "onRetry: () => void;", "busy?: boolean;", "disabled?: boolean;"]]]);
+    // Nothing without a message, and nothing else decides whether it shows: it stays while the asking runs.
+    assert.deepEqual(line.body?.statements.slice(0, -1).map(textOf), ['const tc = useTranslations("common");', "if (!message) return null;"]);
     const returned = returnedBy(line.body?.statements ?? []);
     assert.ok(returned && isJsx(returned));
     assert.deepEqual(jsxElements(returned).map((element) => [tagOf(element), attributesOf(element)]), [
       ["div", { className: '"flex items-center justify-between gap-3"' }],
       ["div", { className: '"min-w-0 flex-1"' }],
       ["FormErrorLine", { message: "message" }],
-      ["Button", { type: '"button"', variant: '"ghost"', size: '"sm"', onClick: "onRetry", disabled: "busy" }],
+      ["Button", { type: '"button"', variant: '"ghost"', size: '"sm"', onClick: "onRetry", disabled: "busy || disabled" }],
       ["RefreshCw", { className: 'cn("h-4 w-4", busy && "animate-spin")' }],
     ]);
     // Every user takes it from the one file.

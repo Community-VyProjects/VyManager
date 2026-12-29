@@ -187,7 +187,7 @@ export function HAProxyContent() {
       <FormErrorLine message={error} />
 
       {/* VyOS constraint: both backend + service must exist together */}
-      {config && backends.length === 0 && services.length === 0 && (
+      {backends.length === 0 && services.length === 0 && (
         <div className="flex items-start gap-3 rounded-lg border border-blue-500/30 bg-blue-500/5 p-4">
           <Info className="h-4 w-4 text-blue-500 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
@@ -206,7 +206,7 @@ export function HAProxyContent() {
       )}
 
       {/* Imbalance warning */}
-      {config && ((backends.length > 0 && services.length === 0) || (backends.length === 0 && services.length > 0)) && (
+      {((backends.length > 0 && services.length === 0) || (backends.length === 0 && services.length > 0)) && (
         <div className="flex items-start gap-3 rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-4">
           <AlertCircle className="h-4 w-4 text-yellow-600 dark:text-yellow-400 shrink-0 mt-0.5" />
           <div>

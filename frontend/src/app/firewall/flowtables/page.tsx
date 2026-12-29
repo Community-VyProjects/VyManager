@@ -56,7 +56,7 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  /** A failed first load replaces the list; a failed re-read is a line above it. */
+  /** A failed first load replaces the screen; a failed re-read is a line above the list. */
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
