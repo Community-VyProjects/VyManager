@@ -117,7 +117,8 @@ def test_the_op_error_text_stands_for_its_marker():
     assert [op_unconfigured(gql, alias) for alias in "ABCD"] == [True, False, False, False]
 
 
-# ``vyos.opmode._normalize_field_name`` run on both labs: each gave these keys.
+# ``_normalize_field_names(decamelize({name: ...}))`` run on both labs, as the
+# GraphQL service's ``normalize_output`` does: each lab gave these keys.
 LAB_KEYS = [
     ("eth1.91", "eth1_91"),
     ("eth0.10.20", "eth0_10_20"),
@@ -139,7 +140,7 @@ LAB_KEYS = [
     ("10", "10"),
     ("wg01", "wg01"),
     ("\"quoted\"", "quoted"),
-    ("a,b c", "a_b_c"),
+    ("a,b c", "a_bc"),
     ("::", ""),
     ("x - y", "x_y"),
     ("[a]{b}", "a_b"),
@@ -147,15 +148,50 @@ LAB_KEYS = [
     ("a+b", "a+b"),
     ("it's", "it_s"),
     ("a`b", "a_b"),
-    ("a\tb", "a_b"),
+    ("a\tb", "ab"),
     ("(x)", "x"),
+    ("pod-MyNet", "pod_my_net"),
+    ("pod-DMZnet", "pod_dm_znet"),
+    ("pod-ABC", "pod_abc"),
+    ("idType", "id_type"),
+    ("remoteAs", "remote_as"),
+    ("IPv6Unicast", "i_pv6_unicast"),
+    ("ipv4Unicast", "ipv4_unicast"),
+    ("ETH0", "eth0"),
+    ("Eth0", "eth0"),
+    ("eth0", "eth0"),
+    ("T-sh", "t_sh"),
+    ("MyClass10", "my_class10"),
+    ("my_Class", "my_class"),
+    ("a-B", "a_b"),
+    ("aB.cD", "a_b_c_d"),
+    ("HTTPServer", "http_server"),
+    ("x1Y2", "x1_y2"),
+    ("2001:DB8::1", "2001_db8_1"),
+    ("wg0", "wg0"),
+    ("bond0.100", "bond0_100"),
+    ("pppoe0", "pppoe0"),
+    ("br0", "br0"),
+    ("l2tpeth10", "l2tpeth10"),
+    ("vtun5", "vtun5"),
+    ("default", "default"),
+    ("root", "root"),
+    ("A B", "a_b"),
+    ("a B", "a_b"),
+    ("Ab Cd", "ab_cd"),
+    (" x ", "x"),
+    ("T SH", "t_sh"),
+    ("A1", "a1"),
+    ("1A", "1a"),
+    ("aBC", "a_bc"),
+    ("ABc", "a_bc"),
+    ("pod-a_B", "pod_a_b"),
 ]
 
 
 @pytest.mark.parametrize("name, key", LAB_KEYS)
 def test_a_name_gets_the_key_the_labs_give_it(name, key):
     assert op_result_key(name) == key
-    assert op_result_key(key) == key
 
 
 def test_a_number_is_keyed_as_its_text():

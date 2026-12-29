@@ -30,7 +30,7 @@ holds its address. ``BgpPeerNames`` names each peer from the configuration.
 """
 
 import ipaddress
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from pydantic import BaseModel
 
@@ -85,11 +85,31 @@ def _int(value) -> Optional[int]:
         return None
 
 
+def _frr_texts(address: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> List[str]:
+    """Every text FRR prints for ``address`` in the summary (both labs).
+
+    The compressed lower-case form, with two exceptions. After six zero
+    groups the rest is dotted (``::c000:201`` is ``::192.0.2.1``, while
+    ``::2`` stays). An IPv4-mapped address is hex on the 1.4 lab
+    (``::ffff:c000:201``) and dotted on the 1.5 lab (``::ffff:192.0.2.1``).
+    """
+    if isinstance(address, ipaddress.IPv4Address):
+        return [str(address)]
+    high, low = divmod(int(address), 1 << 32)
+    dotted = str(ipaddress.IPv4Address(low))
+    if high == 0xFFFF:
+        return [f"::ffff:{low >> 16:x}:{low & 0xFFFF:x}", f"::ffff:{dotted}"]
+    if high == 0 and low >> 16:
+        return [f"::{dotted}"]
+    return [address.compressed]
+
+
 def _decode_peer_addr(key: str, id_type: str) -> str:
-    """The address of a peer from its key alone.
+    """The name of a peer from its key alone.
 
     An IPv4 address has one text form, so its key gives it back. An IPv6 key
-    is shown with ``:`` between its groups: where a ``::`` stood is not in it.
+    is shown with ``:`` between its groups: where a ``::`` stood is not in
+    it. Any other peer keeps its key.
     """
     if id_type == "ipv4":
         return key.replace("_", ".")
@@ -102,21 +122,26 @@ class BgpPeerNames:
     """Names the peers of ``show bgp summary`` from ``BgpMapper.summary_peers``.
 
     A configured neighbor is found by the key of the name FRR reports for it:
-    an address in its compressed form however it was typed, an interface as
-    it is. A dynamic peer is not in the configuration: its key fits several
-    addresses, and it is the one inside a listen range.
+    an address in FRR's text however it was typed, an interface as it is. A
+    dynamic peer is not in the configuration: its key fits several addresses,
+    and it is the one inside a listen range.
     """
 
     def __init__(self, neighbors: Iterable[str] = (), listen_ranges: Iterable[str] = ()):
         reported: Dict[Tuple[str, str], Set[str]] = {}
+        self._neighbors: Set[ipaddress.IPv6Address] = set()
         for neighbor in neighbors:
             try:
                 address = ipaddress.ip_address(neighbor)
-                kind, name = f"ipv{address.version}", address.compressed
+                kind, names = f"ipv{address.version}", _frr_texts(address)
             except ValueError:
-                kind, name = "interface", neighbor
-            reported.setdefault((kind, op_result_key(name)), set()).add(name)
-        # Two neighbors with one key cannot be told apart.
+                kind, names = "interface", [neighbor]
+            else:
+                if isinstance(address, ipaddress.IPv6Address):
+                    self._neighbors.add(address)
+            for name in names:
+                reported.setdefault((kind, op_result_key(name)), set()).add(name)
+        # A key that two neighbors share does not say which of them a peer is.
         self._configured = {peer: names.pop() for peer, names in reported.items() if len(names) == 1}
         self._ranges = []
         for prefix in listen_ranges:
@@ -128,19 +153,25 @@ class BgpPeerNames:
     def _dynamic_ipv6(self, key: str) -> Optional[str]:
         """The one address in a listen range that FRR prints under ``key``.
 
-        FRR prints the compressed form, so a key of fewer than eight groups
-        had a ``::`` at one of its group boundaries.
+        A key of fewer than eight groups had a ``::`` at one of its group
+        boundaries, or is a dotted tail after ``::`` or ``::ffff:``. A
+        configured neighbor is not a dynamic peer.
         """
         groups = key.split("_")
-        fitting: Set[ipaddress.IPv6Address] = set()
-        for at in range(len(groups) + 1):
+        texts = [":".join(groups[:at]) + "::" + ":".join(groups[at:]) for at in range(len(groups) + 1)]
+        texts += ["::" + ".".join(groups), "::ffff:" + ".".join(groups[1:])]
+        fitting: Dict[ipaddress.IPv6Address, str] = {}
+        for text in texts:
             try:
-                address = ipaddress.IPv6Address(":".join(groups[:at]) + "::" + ":".join(groups[at:]))
+                address = ipaddress.IPv6Address(text)
             except ValueError:
                 continue
-            if op_result_key(address.compressed) == key and any(address in network for network in self._ranges):
-                fitting.add(address)
-        return fitting.pop().compressed if len(fitting) == 1 else None
+            if address in self._neighbors or not any(address in network for network in self._ranges):
+                continue
+            for name in _frr_texts(address):
+                if op_result_key(name) == key:
+                    fitting[address] = name
+        return next(iter(fitting.values())) if len(fitting) == 1 else None
 
     def name(self, key: str, peer: dict) -> str:
         kind = str(peer.get("id_type"))

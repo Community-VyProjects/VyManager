@@ -138,9 +138,9 @@ def parse_shaper_qos_json(result: Optional[dict], interface: str) -> Optional[Qo
 
     Shape: ``{"qos": {iface: {class_name: {rate, ceil, bytes, packets, drops,
     queued, overlimits, requeues, lended, borrowed, giants, queue_type,
-    direction, policy_name, ...}}}}``, keyed by the interface it was asked
-    for. Shaper ``rate``/``ceil`` are already in bits/s (the op-mode
-    multiplies tc's bytes/s by 8).
+    direction, policy_name, ...}}}}``, where ``iface`` is the result key of
+    the interface it was asked for. Shaper ``rate``/``ceil`` are already in
+    bits/s (the op-mode multiplies tc's bytes/s by 8).
     """
     iface = QoSInterfaceStats(interface=interface, policy_name=None, classes=[])
     for cls_name, c in (_interface_result(result, interface) or {}).items():
@@ -175,8 +175,8 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     ``{"qos": {ifname: {kind, options{bandwidth, diffserv, flowmode, ...}, bytes,
     packets, drops, overlimits, requeues, backlog, memory_used, memory_limit,
     capacity_estimate, tins:[{threshold_rate, sent_bytes, sent_packets, drops,
-    ecn_mark, backlog_bytes, ...}]}}}``, keyed by the interface it was asked
-    for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
+    ecn_mark, backlog_bytes, ...}]}}}``, where ``ifname`` is the result key of
+    the interface it was asked for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
     derived from the diffserv mode (the JSON tins are unnamed). Returns None if
     not a cake qdisc.
     """

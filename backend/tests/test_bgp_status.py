@@ -1,9 +1,10 @@
 """Neighbor names in the live BGP summary.
 
 VyOS rewrites the keys of an op result, so the peer ``2001:db8::1`` arrives as
-``2001_db8_1``. The summary below is what both labs answered (the fields the
-card reads) for the configuration in ``CONFIG``, with the 1.5 lab's interface
-name; ``NAMES`` is what FRR itself printed for each key.
+``2001_db8_1``. ``SUMMARY`` is the 1.5 lab's answer for the neighbors and
+listen ranges in ``CONFIG``, cut down to the fields the parser reads; the 1.4
+lab answered the same keys with its own interface name. ``NAMES`` is what FRR
+itself printed for each key.
 """
 
 import asyncio
@@ -16,7 +17,7 @@ from dashboard_broadcaster import DeviceDataBroadcaster
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.bgp import BgpMapper
 
-# ``protocols bgp`` as it was typed on the labs.
+# The neighbors, peer group and listen ranges as they were typed on the labs.
 CONFIG = {
     "protocols": {
         "bgp": {
@@ -41,11 +42,19 @@ CONFIG = {
 
 
 def _peer(id_type, state="Active", **more):
-    return {"remote_as": 65001, "state": state, "peer_uptime": "never", "id_type": id_type, **more}
+    """A configured neighbor that never came up, as the lab reports it."""
+    counters = {"msg_rcvd": 0, "msg_sent": 0, "pfx_rcd": 0, "pfx_snt": 0}
+    return {"remote_as": 65001, "state": state, "peer_uptime": "never", **counters, "id_type": id_type, **more}
 
 
-DYNAMIC_V4 = _peer("ipv4", "Established", dynamic_peer=True, remote_as=65091)
-DYNAMIC_V6 = _peer("ipv6", "Established", dynamic_peer=True, remote_as=65091)
+def _dynamic(id_type):
+    """A dynamic neighbor that is up, as the lab reports it."""
+    up = {"remote_as": 65091, "peer_uptime": "00:00:53", "msg_rcvd": 3, "msg_sent": 3, "dynamic_peer": True}
+    return _peer(id_type, "Established", **up)
+
+
+DYNAMIC_V4 = _dynamic("ipv4")
+DYNAMIC_V6 = _dynamic("ipv6")
 
 SUMMARY = {
     "ipv4_unicast": {
@@ -198,6 +207,55 @@ def test_a_dynamic_peer_is_not_named_after_a_configured_neighbor():
     ],
 )
 def test_a_dynamic_ipv6_peer_is_the_address_in_a_listen_range(key, ranges, name):
+    assert _names([], ranges, {key: DYNAMIC_V6}) == [name]
+
+
+# A second probe on both labs: how FRR prints neighbors that start with zero groups.
+ZERO_GROUP_NEIGHBORS = ["::c000:201", "::ffff:c000:201", "::2", "::1:2", "2001:db8:0:1::", "0:0:1::", "1:0:0:2:0:0:0:3"]
+
+
+@pytest.mark.parametrize(
+    "keys, names",
+    [
+        (  # 1.4 lab
+            ["2", "0_1_0_2", "192_0_2_1", "ffff_c000_201", "0_0_1", "1_0_0_2_3", "2001_db8_0_1"],
+            ["0:0:1::", "1:0:0:2::3", "2001:db8:0:1::", "::0.1.0.2", "::192.0.2.1", "::2", "::ffff:c000:201"],
+        ),
+        (  # 1.5 lab: the IPv4-mapped neighbor is dotted
+            ["2", "0_1_0_2", "192_0_2_1", "ffff_192_0_2_1", "0_0_1", "1_0_0_2_3", "2001_db8_0_1"],
+            ["0:0:1::", "1:0:0:2::3", "2001:db8:0:1::", "::0.1.0.2", "::192.0.2.1", "::2", "::ffff:192.0.2.1"],
+        ),
+    ],
+)
+def test_neighbors_that_start_with_zero_groups_are_named_as_each_lab_names_them(keys, names):
+    assert _names(ZERO_GROUP_NEIGHBORS, [], {key: _peer("ipv6") for key in keys}) == names
+
+
+def test_an_interface_neighbor_with_capitals_is_found_by_its_key():
+    # A container network interface; both labs key ``pod-MyNet`` as ``pod_my_net``.
+    assert _names(["pod-MyNet"], [], {"pod_my_net": _peer("interface")}) == ["pod-MyNet"]
+
+
+def test_a_dynamic_peer_is_not_a_configured_neighbor():
+    ranges = ["2001:db8::/64", "2001:db8:91::/64"]
+    # Both ranges hold an address the key fits; one of the two is a configured neighbor.
+    assert _names(["2001:db8::91:2"], ranges, {"2001_db8_91_2": DYNAMIC_V6}) == ["2001:db8:91::2"]
+    assert _names(["2001:db8:91::2"], ranges, {"2001_db8_91_2": DYNAMIC_V6}) == ["2001:db8::91:2"]
+    assert _names([], ranges, {"2001_db8_91_2": DYNAMIC_V6}) == ["2001:db8:91:2"]
+
+
+@pytest.mark.parametrize(
+    "key, ranges, name",
+    [
+        ("192_0_2_1", ["::/96"], "::192.0.2.1"),
+        ("192_0_2_1", ["192::/16"], "192:0:2:1"),
+        ("192_0_2_1", ["192:0:2::/64"], "192:0:2::1"),
+        ("ffff_192_0_2_1", ["::ffff:0:0/96"], "::ffff:192.0.2.1"),
+        ("ffff_c000_201", ["::ffff:0:0/96"], "::ffff:c000:201"),
+        ("2", ["::/96"], "::2"),
+    ],
+)
+def test_a_dynamic_peer_after_zero_groups_is_named_as_frr_prints_it(key, ranges, name):
     assert _names([], ranges, {key: DYNAMIC_V6}) == [name]
 
 

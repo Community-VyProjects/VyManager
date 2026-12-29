@@ -63,16 +63,30 @@ def show_field(alias: str, key_literal: str, path: List[str]) -> str:
     return _field(alias, "Show", key_literal, {"path": path}, RESULT_SELECTION)
 
 
+# ``humps.decamelize`` 3.8.0, the version on both labs.
+_ACRONYM = re.compile(r"([A-Z\d]+)(?=[A-Z\d]|$)")
+_CAMEL_WORD = re.compile(r"([\-_]*[A-Z][^A-Z]*[\-_]*)")
+
+
+def _decamelized(name: Any) -> str:
+    text = re.sub(r"\s+", "", str(name))
+    if text.isupper() or text.isnumeric():
+        return str(name)
+    text = _ACRONYM.sub(lambda match: match.group(0).title(), text)
+    return "_".join(word for word in _CAMEL_WORD.split(text) if word).lower()
+
+
 def op_result_key(name: Any) -> str:
     """The key VyOS gives ``name`` in the result of a typed op.
 
-    VyOS rewrites every dict key of such a result (``_normalize_field_name``
-    in ``vyos/opmode.py``, the same on both labs): ``eth1.91`` arrives as
-    ``eth1_91`` and ``2001:db8::1`` as ``2001_db8_1``. Values are left alone.
-    The name cannot be rebuilt from the key, so a reader that knows the name
-    looks its key up with this, and never shows a key as a name.
+    VyOS rewrites every dict key of such a result, the same on both labs:
+    ``humps.decamelize``, then ``_normalize_field_name`` of ``vyos/opmode.py``
+    (``normalize_output`` in the GraphQL service). ``eth1.91`` arrives as
+    ``eth1_91``, ``2001:db8::1`` as ``2001_db8_1`` and ``pod-MyNet`` as
+    ``pod_my_net``. Values are left alone. The name cannot be rebuilt from
+    the key, so a reader that knows the name looks its key up with this.
     """
-    key = re.sub(r"""(\s|[\(\)\[\]\{\}\-\.\,:\"\'\`])+""", "_", str(name))
+    key = re.sub(r"""(\s|[\(\)\[\]\{\}\-\.\,:\"\'\`])+""", "_", _decamelized(name))
     key = key.replace("@", "_at_").replace("%", "_percentage_").replace("~", "_tilde_")
     key = re.sub(r"(^(_+)(?=[^_])|_+$)", "", key.lower())
     return re.sub(r"_+", "_", key)

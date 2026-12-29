@@ -266,7 +266,7 @@ def test_qos_stats_payload_is_the_event_contract():
 
 
 def test_a_vlan_interface_is_read_by_its_result_key():
-    """Both labs key the result ``eth1_91`` for ``eth1.91``; only the values keep the name."""
+    """Both labs key the result ``eth1_91`` for ``eth1.91``."""
     classes = {name: {**row, "interface_name": "eth1.91"} for name, row in SHAPER_JSON["qos"]["eth3"].items()}
     gql = {"Shaper_0": _ok({"qos": {"eth1_91": classes}}), "Cake_0": _ok({"qos": {"eth1_92": CAKE_QDISC}})}
     data = build_qos_stats(gql, {"shaper": [("eth1.91", "VYMGR_PROBE")], "cake": [("eth1.92", "CAKE_PROBE")]})
@@ -275,6 +275,15 @@ def test_a_vlan_interface_is_read_by_its_result_key():
     assert (iface["interface"], iface["policy_name"]) == ("eth1.91", "VYMGR_PROBE")
     assert iface["classes"][1] == SHAPER_CLASS_10
     assert data["cake"] == [{**CAKE_STATS, "interface": "eth1.92"}]
+
+
+def test_an_interface_with_capitals_is_read_by_its_result_key():
+    """A container network interface: both labs key ``pod-MyNet`` as ``pod_my_net``."""
+    gql = {"Shaper_0": _ok({"qos": {"pod_my_net": SHAPER_JSON["qos"]["eth3"]}}), "Cake_0": _ok({"qos": {"pod_dm_znet": CAKE_QDISC}})}
+    data = build_qos_stats(gql, {"shaper": [("pod-MyNet", "VYMGR_PROBE")], "cake": [("pod-DMZnet", "CAKE_PROBE")]})
+    assert data is not None
+    assert [iface["interface"] for iface in data["interfaces"]] == ["pod-MyNet"]
+    assert data["cake"] == [{**CAKE_STATS, "interface": "pod-DMZnet"}]
 
 
 def test_cake_only_device_is_applied():
