@@ -22,7 +22,7 @@ one version has (``netflow_is_optional``). The base returns one version's
 answer and the other version's subclass overrides it.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 from .archive_location import archive_locations as _archive_locations
 
@@ -420,12 +420,12 @@ class SystemMapper(BaseFeatureMapper):
             return {}
         return {str(number): subtree for number, subtree in node.items()}
 
-    def conntrack_rule_path(self, table: str, af: str, rule: Union[int, str]) -> List[str]:
-        return self.conntrack_rule_table_path(table, af) + [str(rule)]
+    def conntrack_rule_path(self, table: str, af: str, rule: str) -> List[str]:
+        return self.conntrack_rule_table_path(table, af) + [rule]
 
-    def conntrack_rule_tree_paths(self, table: str, af: str, rule_number: int, tree: Any) -> List[List[str]]:
+    def conntrack_rule_tree_paths(self, table: str, af: str, rule: str, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
-        return tree_set_paths(self.conntrack_rule_path(table, af, rule_number), tree)
+        return tree_set_paths(self.conntrack_rule_path(table, af, rule), tree)
 
     # =========================================================================
     # Config parsing (for READ)

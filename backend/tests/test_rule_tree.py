@@ -264,8 +264,8 @@ def rule_tree_paths(self, name, rule, tree):
     return tree_set_paths(self.get_rule_path(name, rule), tree)
 ''',
     "a path method": '''
-def conntrack_rule_path(self, table, af, rule):
-    return self.conntrack_rule_table_path(table, af) + [str(rule)]
+def rule_path(self, table, af, rule_number):
+    return self.table_path(table, af) + [str(rule_number)]
 ''',
     "a starred path method": '''
 def rule_path(self, chain, rule_number, is_custom):

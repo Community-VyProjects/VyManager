@@ -1772,21 +1772,23 @@ class SystemBatchBuilder(BatchBuilder):
         order. The sorted numbers are handed out in that order, so the
         numbering scheme stays. A rule whose number changes is deleted and
         re-created from its raw subtree under the new number, so every child
-        survives, including the ones the config parse ignores. Returns False
-        (and adds nothing) when no number changes. ValueError when ``order``
-        is not exactly the configured numbers.
+        survives, including the ones the config parse ignores. Each rule is
+        named as the device stores it (``010`` is not ``10`` there). Returns
+        False (and adds nothing) when no number changes. ValueError when
+        ``order`` is not exactly the configured numbers.
         """
         choice("conntrack rule table", table, CONNTRACK_RULE_TABLES)
         family = self._family(ip_version)
-        configured = sorted(int(number) for number in rules)
+        stored = sorted(rules, key=int)
+        configured = [int(rule) for rule in stored]
         if len(order) != len(set(order)) or sorted(order) != configured:
             raise ValueError("order must list every configured rule number exactly once")
-        raw = {int(number): subtree for number, subtree in rules.items()}
-        moves = [(old, new) for old, new in zip(order, configured) if old != new]
+        by_number = dict(zip(configured, stored))
+        moves = [(by_number[old], new) for old, new in zip(order, stored) if by_number[old] != new]
         for old, _new in moves:
             self.add_delete(self.mapper.conntrack_rule_path(table, family, old))
         for old, new in moves:
-            for path in self.mapper.conntrack_rule_tree_paths(table, family, new, raw[old]):
+            for path in self.mapper.conntrack_rule_tree_paths(table, family, new, rules[old]):
                 self.add_set(path)
         return bool(moves)
 

@@ -93,6 +93,23 @@ def test_custom_timeout_rules_keep_the_numbering_scheme(monkeypatch):
     ]
 
 
+def test_a_zero_padded_rule_is_deleted_and_recreated_under_its_stored_number(monkeypatch):
+    service = ReorderService()
+    service.config["system"]["conntrack"]["ignore"]["ipv6"] = {"rule": {"010": {"description": "ten"}, "20": {}}}
+    response = _reorder(system_client(monkeypatch, service), "ignore", "ipv6", [20, 10])
+    assert response.status_code == 200, response.text
+    root = ["system", "conntrack", "ignore", "ipv6", "rule"]
+    assert service.batches == [
+        [
+            {"op": "delete", "path": root + ["20"]},
+            {"op": "delete", "path": root + ["010"]},
+            {"op": "set", "path": root + ["010"]},
+            {"op": "set", "path": root + ["20"]},
+            {"op": "set", "path": root + ["20", "description", "ten"]},
+        ]
+    ]
+
+
 def test_an_unchanged_order_commits_nothing(monkeypatch):
     service = ReorderService()
     response = _reorder(system_client(monkeypatch, service), "ignore", "ipv4", [10, 20, 30])
