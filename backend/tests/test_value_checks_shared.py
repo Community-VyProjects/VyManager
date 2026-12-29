@@ -40,10 +40,12 @@ table a function keeps in a local variable and does not write out in its ``retur
 the default of a parameter; what a lambda
 answers or a generator yields. A string is a copy when the whole of it is a shared pattern once normalised; a
 shared pattern inside a longer one is not. The order inside a character class does not matter, unless the class
-holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``, ``\+`` or opens with ``]``: such a class is compared
+holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``, ``\+``, holds a ``[`` or opens with ``]``: such a class is compared
 as written. ``0-9`` and ``\d`` inside a larger class are not one spelling.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
+the scans of a private copy, a description length, a hand-written number range and an allowlist gate read
+``def`` and not ``async def`` (no builder or mapper has a coroutine; the inline-choice scan reads both);
 a function counts as calling a shared check only when it reads the imported name and does not bind that name
 itself (a parameter of any kind, a local variable, a loop, ``with``, ``except`` or walrus target, also a walrus
 inside one of its comprehensions, an inner function or class, an inner import from another module; a scope
@@ -61,8 +63,9 @@ is neither a string constant (a substring test) nor the ``versioned_nodes()`` ca
 read at a time, so a membership tested in one function and refused in another is not seen (a nested function is
 read with the function around it, and both are reported); a function that reads the shared ``choice`` or
 ``supported`` is not read further, so a second, hand-written list refusal in it is not seen; a refusal raised as
-another exception type (``HTTPException``, ``KeyError``) is not seen. A list tested without ``in`` is seen in
-two spellings. As ``<table>.get(<value>)`` with no default beside a test for ``None`` or a truth test of the lookup or of the
+another exception type (``HTTPException``, ``KeyError``) is not seen, nor is a ``ValueError`` kept in a name and
+raised by that name (``error = ValueError(...)``, ``raise error``). A list tested without ``in`` is seen in
+two spellings. As ``<table>.get(<value>)`` with no default, the value anything but a constant, beside a test for ``None`` or a truth test of the lookup or of the
 name it was assigned to: the operand of a ``not``, or the test of an ``if``, a conditional expression or a
 ``while``, read through ``and`` / ``or`` (a lookup with a fallback, ``... or {}``, is not that; nor is the truth
 of an ``and`` / ``or`` result kept in a name first, ``bool(node)``, ``assert node``, the ``if`` of a
@@ -934,6 +937,7 @@ def _from_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Set[str
     """Names that hold an argument of the function (not a leading ``self`` / ``cls``) or a value made from one."""
     taken = [argument.arg for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]]
     names = set(taken[1:] if taken[:1] in (["self"], ["cls"]) else taken)
+    names |= {argument.arg for argument in (function.args.vararg, function.args.kwarg) if argument is not None}
     bindings: List[Tuple[Set[str], ast.expr]] = []
     for node in ast.walk(function):
         if isinstance(node, ast.Assign):
@@ -1065,13 +1069,11 @@ def _is_list_membership(left: ast.expr, operator: ast.cmpop, right: ast.expr) ->
 
 
 def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """``<table>.get(<value>)`` with no default, the value made from an argument, in a function
-    that also tests something against ``None``, or tests the truth of the lookup itself (``if not
+    """``<table>.get(<value>)`` with no default, the value anything but a constant (an argument,
+    ``self.kind``), in a function that also tests something against ``None``, or tests the truth of the lookup itself (``if not
     TABLE.get(value)``, ``if not (node := TABLE.get(value))``) or of the name it was assigned to
     (``if not node``, ``if node and node.enabled``, ``if not (node and node.enabled)``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
     (``TABLE.get(value) or {}``) is not the bare lookup, so a truth test of its name does not count."""
-    derived = _from_arguments(function)
-
     def is_lookup(node: ast.AST) -> bool:
         return (
             isinstance(node, ast.Call)
@@ -1079,7 +1081,7 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
             and node.func.attr == "get"
             and len(node.args) == 1
             and not node.keywords
-            and _mentions(node.args[0], derived)
+            and not isinstance(node.args[0], ast.Constant)
         )
 
     if not any(is_lookup(node) for node in ast.walk(function)):
@@ -1724,6 +1726,37 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["path"],
     ),
     (
+        "a table lookup by an attribute of self",
+        inline_choices,
+        "class Builder:\n    def __init__(self, kind):\n        self.kind = kind\n        node = KINDS.get(self.kind)\n"
+        "        if node is None:\n            raise ValueError(f'unsupported kind: {kind}')\n        self.node = node\n",
+        ["__init__"],
+    ),
+    (
+        "a table lookup tested for None in a comprehension",
+        inline_choices,
+        "def check(values):\n    if any(TABLE.get(v) is None for v in values):\n        raise ValueError('unknown')\n",
+        ["check"],
+    ),
+    (
+        "a number parsed from a starred argument",
+        hand_written_decimal_checks,
+        "def check(*v):\n    if int(v[0]) > 5:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "a number parsed from a keyword-arguments value",
+        hand_written_decimal_checks,
+        "def check(**options):\n    if int(options['mtu']) > 9000:\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
+        "a number parsed from a comprehension over an argument",
+        hand_written_decimal_checks,
+        "def check(values):\n    if any(int(v) > 5 for v in values):\n        raise ValueError\n",
+        ["check"],
+    ),
+    (
         "a table lookup tested for truth by a conditional expression",
         inline_choices,
         "def leaf(token):\n    node = TABLE.get(token)\n    path = node.path if node else None\n    if path is ...:\n"
@@ -2235,7 +2268,7 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "def bounds(unit):\n    found = UNITS.get(unit, DEFAULT)\n    if found is None:\n        raise ValueError('unit')\n",
     ),
     (
-        "a table lookup by a key that is no argument",
+        "a table lookup by a constant key",
         inline_choices,
         "def read(config):\n    node = TABLE.get('ipv4')\n    if node is None:\n        raise ValueError('no table')\n",
     ),
