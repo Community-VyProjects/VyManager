@@ -259,7 +259,7 @@ describe("parseTrafficLine protocol, flags and length", () => {
       // TCP options print braces and words before the length.
       ["IP 192.0.2.1.microsoft-ds > 192.0.2.2.52344: Flags [.], seq 0:100, ack 0, win 8192, options [nop,nop,sack 1 {1450:2898}], length 100", "100"],
       ["IP 192.168.1.10.445 > 10.0.0.1.52344: Flags [S], seq 0, win 8192, options [mptcp 12 capable v1 csum {0x202020202020202}], length 0", "0"],
-      ["IP6 2001:db8::1 > 2001:db8::2: HBH 40000 > https: Flags [.], ack 1, win 512, options [nop,nop,sack 1 {1449:2897}], length 100", "100"],
+      ["IP6 2001:db8::1 > 2001:db8::2: HBH 40000 > https: Flags [.], seq 0:100, ack 1, win 512, options [nop,nop,sack 1 {1449:2897}], length 100", "100"],
       // A protocol tcpdump does not decode: its name and size.
       ["IP 192.0.2.1 > 192.0.2.2:  l2tp 12", "12"],
       ["IP 192.0.2.1 > 192.0.2.2:  ip-proto-99 4", "4"],
@@ -296,15 +296,27 @@ describe("parseTrafficLine protocol, flags and length", () => {
       ["IP 192.0.2.1.afs3-fileserver > 192.0.2.2.40000:  rx type 0 (64)", "64"],
       ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435 NXDomain* 0/1/0 (92)", "92"],
       ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435*- 1/0/0 A 192.0.2.9 (45)", "45"],
+      // Each mark tcpdump puts after a DNS id.
+      ["IP 192.0.2.1.40000 > 192.0.2.2.domain: 36470+ PTR? 4.64.64.100.in-addr.arpa. (42)", "42"],
+      ["IP 192.0.2.1.40000 > 192.0.2.2.domain: 7435% [1au] A? example.com. (40)", "40"],
+      ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435* 1/0/0 A 192.0.2.9 (45)", "45"],
+      ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435- 1/0/0 A 192.0.2.9 (45)", "45"],
+      ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435| 0/0/0 (29)", "29"],
+      ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435$ 1/0/1 A 192.0.2.9 (56)", "56"],
+      ["IP 192.0.2.1.domain > 192.0.2.2.40000: 7435*-|$ 1/0/0 TXT \"length 255\" (45)", "45"],
       ["IP 192.0.2.1.mdns > 224.0.0.251.mdns: 0*- [0q] 1/0/0 TXT \"rev (2) model=x\" (53)", "53"],
       // Behind an IPv6 extension header, as ip6tnl sends it with an encapsulation limit.
       ["IP6 2001:db8::1 > 2001:db8::2: DSTOPT IP 10.0.0.1.443 > 10.0.0.2.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
       ["IP6 2001:db8::1 > 2001:db8::2: RT6 (len=2, type=4, segleft=0, last-entry=0, tag=0, [0]fc00::1) IP6 fc00::2.443 > fc00::3.40000: Flags [P.], seq 0:100, ack 1, win 8192, length 100", ""],
-      ["IP6 2001:db8::1 > 2001:db8::2: frag (0|1432) IP 10.0.0.1 > 10.0.0.2: ICMP echo request, id 0, seq 0, length 1400", ""],
+      ["IP6 2001:db8::1 > 2001:db8::2: frag (0|1432) IP truncated-ip - 48 bytes missing! 10.0.0.1 > 10.0.0.2: ICMP echo request, id 0, seq 0, length 1460", ""],
+      // The first fragment of a tunnel packet carries a cut-off one.
+      ["IP 192.0.2.1 > 192.0.2.2: IP truncated-ip - 80 bytes missing! 10.0.0.1 > 10.0.0.2: ICMP echo request, id 0, seq 0, length 1460", ""],
+      ["IP 192.0.2.1 > 192.0.2.2: IP6 truncated-ip6 - 80 bytes missing!2001:db8::1 > 2001:db8::2: ICMP6, echo request, id 0, seq 0, length 1460", ""],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.6081: Geneve, Flags [none], vni 0x5: IP truncated-ip - 80 bytes missing! 10.0.0.1 > 10.0.0.2: ICMP echo request, id 0, seq 0, length 1460", ""],
       ["IP6 2001:db8::1 > 2001:db8::2: frag (0|1232) 40000 > https: UDP, length 3000", "3000"],
       // One packet, not a carried one.
       ["IP 192.168.1.10.ipsec-nat-t > 10.0.0.1.ipsec-nat-t: UDP-encap: ESP(spi=0x01020304,seq=0x5060708), length 100", "100"],
-      ["IP 192.168.1.10.40000 > 10.0.0.1.80: Flags [P.], seq 1:11, ack 1, win 512, length 10: HTTP: GET / HTTP/1.1", "10"],
+      ["IP 192.168.1.10.40000 > 10.0.0.1.80: Flags [P.], seq 1:28, ack 1, win 512, length 27: HTTP: GET / HTTP/1.1", "27"],
       ["ARP, Request who-has 10.0.0.1 tell 192.168.1.10, length 28", "28"],
     ];
     for (const [text, expected] of lengths) assert.equal(field(text, "length"), expected, text);
