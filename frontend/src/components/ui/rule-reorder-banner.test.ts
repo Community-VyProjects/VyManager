@@ -204,6 +204,22 @@ describe("the rule reorder banner", () => {
     assert.doesNotMatch(conntrack.slice(conntrack.indexOf("const ruleCard = ")), /disabled=\{(?:isReadOnly \|\| )?busy\}(?! onClick=\{\(\) => \{ setAddingEvent\(false\)|>\{busy \? )/);
   });
 
+  it("shows a refused save's error only beside the order that was sent", () => {
+    // A drag to a new order clears the previous refusal on every host.
+    const clears: Record<string, RegExp> = {
+      "app/firewall/bridge/page.tsx": /const moved = arrayMove\(items, oldIndex, newIndex\);\n\s*setReorderError\(null\);/,
+      "app/firewall/policies/page.tsx": /setReorderError\(null\);\n\s*setReordered\(reorderMoves\(order\)/,
+      "app/firewall/zones/page.tsx": /setReorderError\(null\);\n\s*setReorderedRows\(\(prev\) => \{/,
+      "app/network/nat/page.tsx": /const moved = arrayMove\(currentRules, oldIndex, newIndex\);\n\s*setReorderError\(null\);/,
+      "components/system/settings/ConntrackPanel.tsx": /setReordered\(moved\);\n\s*setReorderKind\(kind\);\n\s*setReorderError\(null\);/,
+    };
+    for (const path of hosts) {
+      const pattern = clears[path] ?? /resetReorder\(\);\n\s*else set\w+\([^\n]*\);\n\s*\/\/[^\n]*\n\s*setReorderError\(null\);/;
+      assert.match(read(path), pattern, path);
+    }
+    assert.equal(Object.keys(clears).every((path) => hosts.includes(path)), true);
+  });
+
   it("leaves no drag or order behind when the drag is cancelled or the link changes", () => {
     // dnd-kit calls only onDragCancel on Escape: a host that keeps the dragged id clears it there.
     for (const path of hosts) {
@@ -231,8 +247,13 @@ describe("the rule reorder banner", () => {
       assert.ok(count(/\buseSensors\(/g) >= 1, path);
       assert.equal(count(/useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\)/g), count(/\buseSensors\(/g), path);
       assert.equal(count(/<DndContext\n\s*sensors=\{/g), contexts, path);
-      assert.equal(count(/\baccessibility=\{ruleDragAccessibility\(tc(?:, \w+)?\)\}/g), contexts, path);
+      assert.equal(count(/\baccessibility=\{(?:ruleDragAccessibility\(tc(?:, \w+)?\)|ruleDragTexts)\}/g), contexts, path);
     }
+    // Conntrack rule ids repeat per family: its texts name the family, and a drop on the other
+    // family's rule (which moves nothing) is announced as a plain drop.
+    const conntrack = read("components/system/settings/ConntrackPanel.tsx");
+    assert.match(conntrack, /const dragTexts = ruleDragAccessibility\(tc, ruleName\);/);
+    assert.match(conntrack, /over: over && familyOfKey\(over\.id\) === familyOfKey\(active\.id\) \? over : null,/);
     // Every sortable row names its role from the catalog.
     const rows = files.filter((path) => /\buseSortable\(/.test(read(path)) && !Object.keys(NOT_RULES).some((exempt) => path === exempt));
     assert.ok(rows.length >= hosts.length - 2, String(rows.length));

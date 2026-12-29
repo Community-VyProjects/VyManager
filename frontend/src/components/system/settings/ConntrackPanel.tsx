@@ -669,9 +669,20 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const dragDisabled = (kind: ConntrackRuleKind) =>
     isReadOnly || busy || editingCard || (reorderKind !== null && reorderKind !== kind);
   const cardsEditable = canEdit && reorderKind === null;
-  const ruleName = (id: string | number) => {
-    const [family, number] = String(id).split("-");
-    return t("rule.name", { family, id: number });
+  const familyOfKey = (id: string | number) => String(id).split("-")[0];
+  const ruleName = (id: string | number) => t("rule.name", { family: familyOfKey(id), id: String(id).split("-")[1] });
+  const dragTexts = ruleDragAccessibility(tc, ruleName);
+  const ruleDragTexts: typeof dragTexts = {
+    ...dragTexts,
+    announcements: {
+      ...dragTexts.announcements,
+      // A drop on a rule of the other family moves nothing, and is not announced as a move.
+      onDragEnd: ({ active, over }) =>
+        dragTexts.announcements.onDragEnd({
+          active,
+          over: over && familyOfKey(over.id) === familyOfKey(active.id) ? over : null,
+        }),
+    },
   };
 
   const handleDragEnd = (kind: ConntrackRuleKind) => (event: DragEndEvent) => {
@@ -758,7 +769,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           <DndContext
             sensors={kind === "ignore" ? ignoreSensors : timeoutSensors}
             collisionDetection={closestCenter}
-            accessibility={ruleDragAccessibility(tc, ruleName)}
+            accessibility={ruleDragTexts}
             onDragEnd={handleDragEnd(kind)}
           >
             <Table>

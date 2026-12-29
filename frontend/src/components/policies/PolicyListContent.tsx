@@ -224,6 +224,8 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
       else setReorderedRules(next);
+      // A refused save's error belongs to the order that was sent, not to a new one.
+      setReorderError(null);
     }
   };
 
