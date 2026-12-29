@@ -401,8 +401,12 @@ describe("the permission read in the sources", () => {
       /\{permissionsError && !canEditDashboard && \(\s*<div className="mb-6">\s*<LoadFailedLine message=\{permissionsError\} onRetry=\{\(\) => void retryPermissions\(\)\} busy=\{permissionsAsking\} \/>/,
     );
     // Editing ends with the permission, and nothing is called empty or read-only before the answer.
-    assert.match(dashboard, /const \[editOn, setEditMode\] = useState\(false\);/);
-    assert.match(dashboard, /const editMode = editOn && canEditDashboard && layoutLoaded;/);
+    // Edit mode is on for one layout: it is not carried to another router's or user's, and the add-card dialog closes with it.
+    assert.match(dashboard, /const \[editFor, setEditFor\] = useState<string \| null>\(null\);/);
+    assert.match(dashboard, /const editMode = layoutLoaded && editFor === layoutOf && canEditDashboard;/);
+    assert.match(dashboard, /const toggleEdit = \(\) => \{\n\s*setAddCardModalOpen\(false\);\n\s*setEditFor\(editMode \? null : layoutOf\);\n\s*\};/);
+    assert.equal(dashboard.match(/\beditFor\b/g)?.length, 2);
+    assert.equal(dashboard.match(/setEditFor\(/g)?.length, 1);
     assert.match(dashboard, /<AddCardModal\n\s*open=\{addCardModalOpen && editMode\}/);
     assert.doesNotMatch(dashboard, /\beditOn\b(?! && canEditDashboard|, setEditMode)/);
     assert.match(dashboard, /\{layoutLoaded && !permissionsLoading && \(canEditDashboard \? t\("page\.emptyEditable"\) : t\("page\.empty"\)\)\}/);

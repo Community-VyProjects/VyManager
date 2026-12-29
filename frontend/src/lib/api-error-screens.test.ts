@@ -313,35 +313,54 @@ describe("what a failure does on a screen", () => {
   it("keeps an unread dashboard layout from being edited, and a failed save unsaved", () => {
     const page = read("src/app/page.tsx");
     assert.match(page, /setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*\}\n\s*\}, \[\]\);/);
-    assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     // Unsaved is any list of cards other than the one last read or saved: a failed save or read leaves it so,
     // and so does a card changed while the save ran, since only what was sent counts as saved.
     assert.match(page, /const hasUnsavedChanges = layoutLoaded && heldCards !== savedCards;/);
     // The layout is one router's: it counts as read only for the active one, and until then no card of another is shown.
-    assert.match(page, /const layoutLoaded = layoutFor !== null && layoutFor === instanceId;\n\s*const cards = layoutLoaded \? heldCards : NO_CARDS;/);
+    // The layout is one user's of one router: it counts as read only for the pair the page is on, and until then no card of another is shown.
+    assert.match(page, /const layoutOf = !isChecking && instanceId \? JSON\.stringify\(\[userId \?\? "", instanceId\]\) : null;/);
+    assert.match(page, /const layoutLoaded = layoutOf !== null && layoutFor === layoutOf;\n\s*const cards = layoutLoaded \? heldCards : NO_CARDS;/);
     assert.match(page, /const instanceId = activeSession\?\.instance_id \?\? null;/);
-    assert.match(page, /setLayoutFor\(instance\);\n\s*setLayoutError\(null\);/);
+    assert.match(page, /setLayoutFor\(of\);\n\s*setLayoutError\(null\);/);
     assert.equal(page.match(/setLayoutFor\(/g)?.length, 1);
-    // It is read for the active router, again when that changes, and by nothing else that re-runs (the login hook's new objects).
-    assert.match(page, /useEffect\(\(\) => \{\n\s*if \(instanceId\) void loadDashboard\(instanceId\);\n\s*\}, \[instanceId, loadDashboard\]\);/);
+    // It is read for that pair once this page's session check is through, again when the pair changes or (while unread) the
+    // session is made anew, never over a layout already held for it, and by nothing else that re-runs (the login hook's new objects).
+    assert.match(
+      page,
+      /useEffect\(\(\) => \{\n\s*if \(layoutOf !== null && layoutFor !== layoutOf\) void loadDashboard\(layoutOf\);\n\s*\}, \[layoutOf, layoutFor, sessionSince, loadDashboard\]\);/,
+    );
+    assert.match(page, /const sessionSince = activeSession\?\.connected_at \?\? "";/);
+    assert.match(page, /useEffect\(\(\) => \{\n\s*layoutWanted\.current = layoutOf;\n\s*\}, \[layoutOf\]\);/);
     assert.match(page, /\}, \[router, userId, isPending, loadSession\]\);/);
     assert.match(page, /const userId = session\?\.user\?\.id;/);
     assert.equal(page.match(/\bsession\?\./g)?.length, 1);
     assert.doesNotMatch(page, /\}, \[[^\]]*\bsession\b[^\]]*\]\);/);
     assert.equal(page.match(/loadDashboard\(/g)?.length, 2);
     // Only the newest read answers, a failure included; and a save answers for the layout it was sent from.
-    assert.match(page, /layoutRead\.current \+= 1;\n\s*const mine = layoutRead\.current;/);
-    assert.equal(page.match(/if \(mine !== layoutRead\.current\) return;/g)?.length, 2);
+    assert.match(
+      page,
+      /layoutRead\.current \+= 1;\n\s*const mine = layoutRead\.current;\n\s*const stillWanted = \(\) => mine === layoutRead\.current && of === layoutWanted\.current;/,
+    );
+    assert.equal(page.match(/if \(!stillWanted\(\)\) return;/g)?.length, 2);
+    assert.match(
+      page,
+      /const of = layoutOf;\n\s*const read = layoutRead\.current;\n\s*const sent = \(\) => of === layoutWanted\.current && read === layoutRead\.current;/,
+    );
+    assert.match(page, /if \(sent\(\)\) setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
+    // A drag is of a card on screen: when the cards are replaced under it, nothing is drawn for the one that is gone.
+    assert.match(page, /const draggedCard = activeId \? cards\.find\(\(card\) => card\.id === activeId\) : undefined;/);
+    assert.match(page, /\{draggedCard \? \([\s\S]*?\{renderCard\(draggedCard\)\}/);
+    assert.doesNotMatch(page, /\)!\)/);
     assert.doesNotMatch(page, /setHasUnsavedChanges/);
     assert.match(page, /const read = compactLayout\(normalized\);\n\s*setCards\(read\);\n\s*setSavedCards\(read\);/);
     assert.match(page, /setCards\(NO_CARDS\);\n\s*setSavedCards\(NO_CARDS\);/);
     assert.match(page, /useState<DashboardCard\[\]>\(NO_CARDS\);[\s\S]*?useState<DashboardCard\[\]>\(NO_CARDS\);/);
-    assert.match(page, /const layout: DashboardLayout = \{ cards \};\n\s*const read = layoutRead\.current;\n\s*await dashboardService\.saveLayout\(layout\);\n\s*\/\/[^\n]*\n\s*if \(read === layoutRead\.current\) setSavedCards\(layout\.cards\);\n\s*\} catch/);
+    assert.match(page, /const layout: DashboardLayout = \{ cards \};\n\s*await dashboardService\.saveLayout\(layout\);\n\s*if \(sent\(\)\) setSavedCards\(layout\.cards\);\n\s*\} catch/);
     assert.equal(page.match(/setSavedCards\(/g)?.length, 3);
-    assert.match(page, /onClick=\{\(\) => setEditMode\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
+    assert.match(page, /onClick=\{toggleEdit\}\n\s*disabled=\{!layoutLoaded\}/);
     // A failed read offers to ask again, which reads the saved layout as Cancel does, one read at a time; a failed save is the line alone.
     // An outage fails the permission read too, so the same retry asks for it again.
-    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*\/\/[^\n]*\n\s*if \(permissionsError\) void retryPermissions\(\);\s*if \(instanceId\) await loadDashboard\(instanceId\);\s*setLayoutReading\(false\);\s*\};/);
+    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*\/\/[^\n]*\n\s*if \(permissionsError\) void retryPermissions\(\);\s*if \(layoutOf\) await loadDashboard\(layoutOf\);\s*setLayoutReading\(false\);\s*\};/);
     // Cancel, Save and the retry all wait for that read, and for a save.
     assert.match(page, /onClick=\{handleCancel\} disabled=\{saving \|\| layoutReading\}/);
     assert.match(page, /onClick=\{handleSave\} disabled=\{saving \|\| layoutReading\}/);
