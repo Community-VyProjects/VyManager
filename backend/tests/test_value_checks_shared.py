@@ -63,7 +63,10 @@ read with the function around it, and both are reported); a function that reads 
 ``supported`` is not read further, so a second, hand-written list refusal in it is not seen; a refusal raised as
 another exception type (``HTTPException``, ``KeyError``) is not seen. A list tested without ``in`` is seen in
 two spellings. As ``<table>.get(<value>)`` with no default beside a test for ``None`` or a truth test of the lookup or of the
-name it was assigned to (a lookup with a fallback, ``... or {}``, is not that). And as a set operation:
+name it was assigned to: the operand of a ``not``, or the test of an ``if``, a conditional expression or a
+``while``, read through ``and`` / ``or`` (a lookup with a fallback, ``... or {}``, is not that; nor is the truth
+of an ``and`` / ``or`` result kept in a name first, ``bool(node)``, ``assert node``, the ``if`` of a
+comprehension or ``all(TABLE.get(v) for v in values)``). And as a set operation:
 a ``-`` or an ordering (``<=``, ``>=``, ``<``, ``>``) with a set written out on one side (``set(...)``,
 ``frozenset(...)``, a set display or comprehension, or the keys of a dict, ``<x>.keys()``), a ``-=`` of such a
 set, or a call of ``.difference(...)``, ``.issubset(...)`` or ``.issuperset(...)`` on anything. Not seen: a
@@ -1719,6 +1722,27 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         "def path(list_type):\n    node: Optional[str] = FAMILIES.get(list_type)\n    if not node:\n        raise ValueError('type')\n"
         "    return node\n",
         ["path"],
+    ),
+    (
+        "a table lookup tested for truth by a conditional expression",
+        inline_choices,
+        "def leaf(token):\n    node = TABLE.get(token)\n    path = node.path if node else None\n    if path is ...:\n"
+        "        raise ValueError(f'Unknown option {token}')\n    return path\n",
+        ["leaf"],
+    ),
+    (
+        "a table lookup tested for truth by a while",
+        inline_choices,
+        "def leaf(token):\n    node = TABLE.get(token)\n    while node:\n        return node\n"
+        "    raise ValueError(f'Unknown option {token}')\n",
+        ["leaf"],
+    ),
+    (
+        "a table lookup tested for truth two levels below a not",
+        inline_choices,
+        "def leaf(token, other):\n    node = TABLE.get(token)\n    if not (token and (node or other)):\n"
+        "        raise ValueError(f'Unknown option {token}')\n    return node\n",
+        ["leaf"],
     ),
     (
         "a table lookup tested for truth inside a negated and",
