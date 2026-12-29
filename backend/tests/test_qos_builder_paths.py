@@ -172,6 +172,33 @@ def test_leaf_outside_the_lab_tables_raises(version, method, args):
         _ops(version, method, args)
 
 
+QOS_POLICY_TYPE = (
+    "qos policy type must be one of: cake, drop-tail, fair-queue, fq-codel, limiter, network-emulator, "
+    "priority-queue, random-detect, rate-control, round-robin, shaper, shaper-hfsc"
+)
+QOS_CLASS_POLICY_TYPE = (
+    "qos policy type with classes must be one of: limiter, priority-queue, round-robin, shaper, shaper-hfsc"
+)
+CAKE_FLOW_ISOLATION = (
+    "cake flow-isolation must be one of: blind, dst-host, dual-dst-host, dual-src-host, flow, host, "
+    "src-host, triple-isolate"
+)
+
+
+@pytest.mark.parametrize("method, args, message", [
+    ("set_policy", ("bogus", "P1"), QOS_POLICY_TYPE),
+    ("delete_policy", ("", "P1"), QOS_POLICY_TYPE),
+    ("set_class", ("cake", "CK1", "10"), QOS_CLASS_POLICY_TYPE),
+    ("set_class", ("bogus", "P1", "10"), QOS_CLASS_POLICY_TYPE),
+    ("set_cake_flow_isolation", ("CK1", "nat"), CAKE_FLOW_ISOLATION),
+    ("set_cake_flow_isolation", ("CK1", "Host"), CAKE_FLOW_ISOLATION),
+])
+@pytest.mark.parametrize("version", ["1.4.3", "1.5-rolling-202512010000"])
+def test_a_value_outside_the_lab_list_is_refused(version, method, args, message):
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        _ops(version, method, args)
+
+
 @pytest.mark.parametrize("method, args", [
     ("set_tmg_match_field", ("TG1", "M1", "interface", "eth0")),
     ("set_tmg_match_field", ("TG1", "M1", "ether/source", "00:11:22:33:44:55")),

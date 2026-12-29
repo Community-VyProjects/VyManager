@@ -378,9 +378,7 @@ class DNSForwardingMapper(BaseFeatureMapper):
 
     @staticmethod
     def _record(domain: str, kind: str, hostname: str) -> List[str]:
-        if kind not in RECORD_TYPES:
-            raise ValueError(f"Invalid record type: {kind}")
-        return BASE + ["authoritative-domain", domain, "records", kind, hostname]
+        return BASE + ["authoritative-domain", domain, "records", choice("record type", kind, RECORD_TYPES), hostname]
 
     def get_auth_record_delete(self, domain: str, kind: str, hostname: str) -> List[str]:
         return self._record(domain, kind, hostname)

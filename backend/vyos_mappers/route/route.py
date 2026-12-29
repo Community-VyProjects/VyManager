@@ -202,9 +202,7 @@ class RouteMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_policy_path(self, policy_type: str, name: str) -> List[str]:
-        if policy_type not in FAMILIES:
-            raise ValueError(f"policy {policy_type} is not a policy route family")
-        return ["policy", policy_type, name]
+        return ["policy", choice("policy route family", policy_type, FAMILIES), name]
 
     def get_policy_description(self, policy_type: str, name: str, value: str) -> List[str]:
         return self.get_policy_path(policy_type, name) + ["description", value]

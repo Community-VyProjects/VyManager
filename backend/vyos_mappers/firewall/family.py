@@ -11,7 +11,7 @@ chains and values only one version has are added in ``family_versions/``.
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
-from vyos_builders.value_checks import supported
+from vyos_builders.value_checks import choice, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
@@ -220,8 +220,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
     """Firewall ipv4/ipv6 mapper for the nodes both labs have."""
 
     def __init__(self, version: str, family: str):
-        if family not in FAMILIES:
-            raise ValueError(f"unsupported firewall family: {family}")
+        choice("firewall family", family, FAMILIES)
         super().__init__(version)
         self.family = family
 

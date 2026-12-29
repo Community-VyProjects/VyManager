@@ -16,6 +16,7 @@ from batch_dispatch import resolve_batch_method
 from fastapi_permissions import FeatureGroup, require_read_permission, require_write_permission
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
+from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import FirewallFamilyMapper
 
@@ -133,8 +134,7 @@ def _call_op(builder: FirewallFamilyBatchBuilder, request: FirewallBatchRequest,
 
 
 def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
-    if family not in ("ipv4", "ipv6"):
-        raise ValueError(f"unsupported firewall family: {family}")
+    choice("firewall family", family, ("ipv4", "ipv6"))
     router = APIRouter(prefix=f"/vyos/firewall/{family}", tags=[f"firewall_{family}"])
 
     @router.get("/capabilities", operation_id=f"get_firewall_{family}_capabilities")

@@ -6,6 +6,8 @@ VRRP ``health-check timeout`` leaves and ``vrrp snmp trap``.
 
 from typing import Any, Dict, FrozenSet, List
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 
 BASE = ["high-availability"]
@@ -330,8 +332,7 @@ class HighAvailabilityMapper(BaseFeatureMapper):
         return BASE + ["virtual-server", name, "delay-loop", value]
 
     def get_virtual_server_forward_method_path(self, name: str, method: str) -> List[str]:
-        if method not in self._FORWARD_METHODS:
-            raise ValueError(f"forward-method {method} is not a valid value")
+        choice("forward-method", method, self._FORWARD_METHODS)
         return BASE + ["virtual-server", name, "forward-method", method]
 
     def get_virtual_server_fwmark_path(self, name: str, value: str) -> List[str]:

@@ -505,6 +505,42 @@ def test_bad_value_raises_before_any_op(method, args):
     assert builder.get_operations() == []
 
 
+WELL_KNOWN = ", ".join(COMMUNITY_WELL_KNOWN)
+
+
+@pytest.mark.parametrize("method, value, message", [
+    ("set_extcommunity_bandwidth", "0", "set extcommunity bandwidth must be a number from 1 to 25600"),
+    ("set_extcommunity_bandwidth", "25601", "set extcommunity bandwidth must be a number from 1 to 25600"),
+    ("set_extcommunity_bandwidth", "\u0663", "set extcommunity bandwidth must be a number from 1 to 25600"),
+    ("set_extcommunity_bandwidth", "max", "set extcommunity bandwidth must be one of: cumulative, num-multipaths"),
+    ("set_extcommunity_bandwidth", "", "set extcommunity bandwidth must be one of: cumulative, num-multipaths"),
+    ("set_community_add", "internet", f"set community add must be one of: {WELL_KNOWN}"),
+    ("set_community_replace", "no-exp", f"set community replace must be one of: {WELL_KNOWN}"),
+    ("set_community_add", "", f"set community add must be one of: {WELL_KNOWN}"),
+    ("set_community_add", "65536:1", "set community add must be AA:NN (0-65535:0-65535) or a well-known community"),
+    ("set_community_replace", "1:2:3", "set community replace must be AA:NN (0-65535:0-65535) or a well-known community"),
+])
+def test_a_keyword_outside_the_lab_list_is_refused(method, value, message):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+            getattr(builder, method)(N, "10", value)
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method, value", [
+    ("set_extcommunity_bandwidth", "cumulative"),
+    ("set_extcommunity_bandwidth", "25600"),
+    ("set_community_add", "no-export"),
+    ("set_community_replace", "65535:0"),
+])
+def test_a_listed_keyword_or_the_other_form_reaches_the_path(method, value):
+    for version in (V14, "1.5"):
+        builder = RouteMapBatchBuilder(version)
+        getattr(builder, method)(N, "10", value)
+        assert builder.get_operations()[-1]["path"][-1] == value
+
+
 @pytest.mark.parametrize("value", BAD_WORDS)
 def test_source_peer_rejects_a_bad_word_on_1_5(value):
     builder = RouteMapBatchBuilder("1.5")

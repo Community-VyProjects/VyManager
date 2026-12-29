@@ -27,6 +27,8 @@ Config tree (``access-list`` for ipv4, ``access-list6`` for ipv6):
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 from ..rule_tree import tree_set_paths
 
@@ -92,10 +94,7 @@ class AccessListMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_access_list_path(self, list_type: str, name: str) -> List[str]:
-        node = FAMILIES.get(list_type)
-        if node is None:
-            raise ValueError(f"{list_type} is not an access-list type")
-        return ["policy", node, name]
+        return ["policy", FAMILIES[choice("access-list type", list_type, tuple(FAMILIES))], name]
 
     def get_access_list_description_path(self, list_type: str, name: str) -> List[str]:
         return self.get_access_list_path(list_type, name) + ["description"]
@@ -129,14 +128,11 @@ class AccessListMapper(BaseFeatureMapper):
     def get_rule_endpoint_path(self, list_type: str, name: str, rule: str, endpoint: str) -> List[str]:
         """``source`` or ``destination`` of a rule; access-list6 has no destination."""
         path = self.get_rule_path(list_type, name, rule)
-        if endpoint not in ENDPOINT_LEAVES[list_type]:
-            raise ValueError(f"{FAMILIES[list_type]} rules have no {endpoint}")
-        return path + [endpoint]
+        return path + [choice(f"{FAMILIES[list_type]} rule endpoint", endpoint, tuple(ENDPOINT_LEAVES[list_type]))]
 
     def get_rule_endpoint_leaf_path(
         self, list_type: str, name: str, rule: str, endpoint: str, leaf: str
     ) -> List[str]:
         path = self.get_rule_endpoint_path(list_type, name, rule, endpoint)
-        if leaf not in ENDPOINT_LEAVES[list_type][endpoint]:
-            raise ValueError(f"{FAMILIES[list_type]} rule {endpoint} has no {leaf}")
-        return path + [leaf]
+        leaves = tuple(sorted(ENDPOINT_LEAVES[list_type][endpoint]))
+        return path + [choice(f"{FAMILIES[list_type]} rule {endpoint}", leaf, leaves)]

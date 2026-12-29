@@ -175,6 +175,15 @@ def test_a_body_the_router_would_not_take_is_refused(client, lab, changed):
     assert lab.sent is None
 
 
+def test_a_time_zone_outside_the_router_list_is_refused_with_the_count(client, lab):
+    answer = client.post(URL, json={**BODY, "time_zone": "Mars/Base"})
+    assert answer.status_code == 422
+    assert [(error["loc"], error["msg"]) for error in answer.json()["detail"]] == [
+        (["body", "time_zone"], f"Value error, time zone must be one of the {len(routes.TIME_ZONES)} allowed values"),
+    ]
+    assert lab.sent is None
+
+
 @pytest.mark.parametrize("version, longest", [("1.4", 128), ("1.5", 512)])
 @pytest.mark.parametrize("path", [f"{URL}/preview", URL])
 def test_a_password_longer_than_the_version_takes_is_refused(client, lab, version, longest, path):

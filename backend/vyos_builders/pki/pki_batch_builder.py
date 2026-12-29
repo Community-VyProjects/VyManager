@@ -20,6 +20,7 @@ Other values go to the device as given and its commit validates them.
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pki.pki import PKIMapper
 
@@ -162,8 +163,7 @@ class PKIBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_certificate_acme_listen_address_delete_path(name))
 
     def set_certificate_acme_rsa_key_size(self, name: str, size: str) -> "PKIBatchBuilder":
-        if size not in self._mapper().rsa_key_size_values():
-            raise ValueError(f"Invalid ACME RSA key size: {size}")
+        choice("acme rsa-key-size", size, self._mapper().rsa_key_size_values())
         return self.add_set(self._mapper().get_certificate_acme_rsa_key_size_path(name, size))
 
     def delete_certificate_acme_rsa_key_size(self, name: str) -> "PKIBatchBuilder":
@@ -248,8 +248,7 @@ class PKIBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_openssh_public_key_delete_path(name))
 
     def set_openssh_public_type(self, name: str, key_type: str) -> "PKIBatchBuilder":
-        if key_type not in self._mapper().openssh_public_type_values():
-            raise ValueError(f"Invalid OpenSSH public key type: {key_type}")
+        choice("openssh public type", key_type, self._mapper().openssh_public_type_values())
         return self.add_set(self._mapper().get_openssh_public_type_path(name, key_type))
 
     def delete_openssh_public_type(self, name: str) -> "PKIBatchBuilder":

@@ -498,3 +498,23 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
     for mapper, version in ((IsisMapper, "1.4"), (IsisMapperV1_5, "1.5")):
         monkeypatch.setattr(mapper, "ranges", lambda self: {"x": {"min": 7, "max": 9}})
         assert IsisBatchBuilder(version).get_capabilities()["ranges"] == {"x": {"min": 7, "max": 9}}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_default_information_family_outside_the_lab_list_is_refused(version):
+    mapper = IsisMapper(version)
+    with pytest.raises(ValueError, match="^default-information originate must be one of: ipv4, ipv6$"):
+        mapper.get_default_info_family_path("ipv7")
+    with pytest.raises(ValueError, match="^default-information originate must be one of: ipv4, ipv6$"):
+        mapper.get_default_info_path("l2vpn", "level-1")
+    assert mapper.get_default_info_family_path("ipv6") == ["protocols", "isis", "default-information", "originate", "ipv6"]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("af", ["ipv5", "", "IPv4"])
+def test_a_redistribute_family_outside_the_two_is_refused_with_the_shared_sentence(version, af):
+    mapper = CommandMapperRegistry.get_mapper("isis", version)
+    assert isinstance(mapper, IsisMapper)
+    with pytest.raises(ValueError, match="^redistribute address family must be one of: ipv4, ipv6$"):
+        mapper.get_redistribute_path(af, "connected", "level-1")
+    assert mapper.get_redistribute_path("ipv6", "connected", "level-1")[-3:] == ["ipv6", "connected", "level-1"]

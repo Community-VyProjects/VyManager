@@ -48,8 +48,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     """Batch builder for firewall ipv4 and ipv6 operations."""
 
     def __init__(self, version: str, family: str = "ipv4"):
-        if family not in ("ipv4", "ipv6"):
-            raise ValueError(f"unsupported firewall family: {family}")
+        choice("firewall family", family, ("ipv4", "ipv6"))
         super().__init__(version)
         self.family: Literal["ipv4", "ipv6"] = cast(Literal["ipv4", "ipv6"], family)
         self.mapper_key = f"firewall_{family}"
@@ -177,10 +176,10 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return value
 
     def _tcp_flag(self, value: str) -> List[str]:
-        parts = value.split(" ")
-        if parts[-1] not in TCP_FLAGS or parts[:-1] not in ([], ["not"]):
-            raise ValueError(f"tcp flag must be one of: {', '.join(TCP_FLAGS)}, or 'not' and one of them")
-        return parts
+        *negation, flag = value.split(" ")
+        if negation and negation != ["not"]:
+            raise ValueError("tcp flag must be one flag, or 'not' and one flag")
+        return [*negation, choice("tcp flag", flag, TCP_FLAGS)]
 
     def _gre_inner_protocol(self, value: str) -> str:
         """A protocol name, or an ethertype number (``2048`` or ``0x0800``)."""
@@ -210,9 +209,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def _timeout(self, value: str) -> str:
         """A number and one unit (``30m``), in the unit's own bounds."""
         units = self._m().timeout_ranges()
-        bounds = units.get(value[-1:])
-        if bounds is None:
-            raise ValueError(f"timeout must be a number and one of the units {', '.join(units)}, such as 30m")
+        bounds = units[choice("timeout unit", value[-1:], tuple(units))]
         number(f"timeout in {value[-1]}", value[:-1], bounds)
         return value
 

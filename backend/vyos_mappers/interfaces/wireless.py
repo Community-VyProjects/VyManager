@@ -16,6 +16,8 @@ the version string.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -807,8 +809,7 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["capabilities", "he", "antenna-pattern-fixed"]
 
     def get_cap_he_beamform(self, interface: str, mode: str) -> List[str]:
-        if mode not in self.he_beamform_values():
-            raise ValueError(f"wireless capabilities he beamform {mode} is not a beamforming mode")
+        choice("capabilities he beamform", mode, tuple(self.he_beamform_values()))
         return self._base(interface) + ["capabilities", "he", "beamform", mode]
 
     def get_cap_he_beamform_path(self, interface: str) -> List[str]:

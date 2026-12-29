@@ -63,9 +63,6 @@ _CONVERTIBLE_KEY_LABELS = ("RSA PRIVATE KEY", "EC PRIVATE KEY")
 # One armor line; the label is anything up to the closing dashes.
 _ARMOR_LINE = re.compile(r"-----(?P<kind>BEGIN|END) (?P<label>[^\n]*?)-----")
 
-# Lab tag syntax for every `pki <kind> <name>` node (same on 1.4 and 1.5).
-NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-
 _OPENVPN_BLOCK = re.compile(
     r"-----BEGIN OpenVPN Static key V(?P<version>\d+)-----(?P<body>.*?)-----END OpenVPN Static key V(?P=version)-----",
     re.DOTALL,
@@ -176,17 +173,6 @@ def _openssh_public_key_data(value: str) -> str:
     if len(parts) >= 2 and parts[0].startswith("ssh-"):
         return parts[1]
     return _bare_value(value)
-
-
-def _check_name(value: str) -> str:
-    if not value.strip():
-        raise ValueError("name must not be blank")
-    if not NAME_PATTERN.fullmatch(value):
-        raise ValueError(
-            "name must start with a letter, digit, '-' or '_' and contain only "
-            "letters, digits, '_', '-', '.' or '+'"
-        )
-    return value
 
 
 def _mapper(version: str) -> PKIMapper:
@@ -335,7 +321,7 @@ class PKIBatchRequest(BaseModel):
     @field_validator("item_name")
     @classmethod
     def _item_name_valid(cls, value: Optional[str]) -> Optional[str]:
-        return None if value is None else _check_name(value)
+        return None if value is None else PKIMapper.object_name(value)
 
 
 class _NamedRequest(BaseModel):
@@ -345,7 +331,7 @@ class _NamedRequest(BaseModel):
     @field_validator("name")
     @classmethod
     def _name_valid(cls, value: str) -> str:
-        return _check_name(value)
+        return PKIMapper.object_name(value)
 
 
 class VyOSResponse(BaseModel):

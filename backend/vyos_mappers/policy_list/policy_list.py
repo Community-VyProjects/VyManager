@@ -2,6 +2,8 @@
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 from ..rule_tree import tree_set_paths
 
@@ -61,8 +63,7 @@ class PolicyListMapper(BaseFeatureMapper):
         return None
 
     def __init__(self, version: str):
-        if self.kind not in POLICY_LIST_KINDS:
-            raise ValueError(f"unsupported policy list kind: {self.kind}")
+        choice("policy list kind", self.kind, POLICY_LIST_KINDS)
         super().__init__(version)
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:

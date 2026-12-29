@@ -12,6 +12,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.nat.nat import CGNAT_NODE, FQDN_NODE, NATMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import choice
 
 
 class NATBatchBuilder(BatchBuilder):
@@ -30,8 +31,7 @@ class NATBatchBuilder(BatchBuilder):
     def _group_path(self, method: str, rule_number: int, group_type: str, *args: Any) -> List[str]:
         """Path under ``source|destination group <group_type>``; ValueError for a type neither lab has."""
         mapper = self._mapper()
-        if group_type not in mapper.group_types():
-            raise ValueError(f"Group type {group_type!r} is not a NAT match group type")
+        choice("nat group type", group_type, tuple(mapper.group_types()))
         return getattr(mapper, method)(rule_number, group_type, *args)
 
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:

@@ -7,6 +7,7 @@ passes a session lookup's HTTPException through.
 """
 
 import datetime
+import importlib
 from types import SimpleNamespace
 
 import pytest
@@ -537,6 +538,75 @@ def test_batch_item_name_follows_the_lab_tag(client, item_name):
     resp = test_client.post("/vyos/pki/batch", json={"item_name": item_name, "operations": [{"op": "create_ca"}]})
     assert resp.status_code == 422
     assert executed == []
+
+
+NAME_REFUSAL = (
+    "name must start with a letter, digit, hyphen or underscore and contain only "
+    "letters, digits, hyphen, underscore, dot and plus"
+)
+BAD_NAMES = ["", " ", "   ", "a b", " a", "a ", "a'b", 'a"b', ".dot", "+a", "a,b", "a/b", "a\n", "\u00e9t\u00e9"]
+
+
+@pytest.fixture
+def no_device(monkeypatch, client):
+    """The client, with every device read and key generator set to fail the test."""
+    test_client, executed, generated = client
+
+    def session(_req):
+        raise AssertionError("the session was resolved for a name the request model refuses")
+
+    monkeypatch.setattr(f"{MODULE}.get_session_vyos_service", session)
+    monkeypatch.setattr(f"{MODULE}.dh", SimpleNamespace(generate_parameters=_must_not_run))
+    monkeypatch.setattr(f"{MODULE}.rsa.generate_private_key", _must_not_run)
+    monkeypatch.setattr(f"{MODULE}.ec.generate_private_key", _must_not_run)
+    return test_client, executed, generated
+
+
+def _name_errors(resp, field):
+    assert resp.status_code == 422, resp.text
+    errors = resp.json()["detail"]
+    assert [error["loc"] for error in errors] == [["body", field]]
+    return [error["msg"] for error in errors]
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_batch_bad_item_name_is_422_with_the_shared_sentence_before_any_device_call(no_device, name):
+    test_client, executed, generated = no_device
+    resp = test_client.post("/vyos/pki/batch", json={"item_name": name, "operations": [{"op": "create_ca"}]})
+    assert _name_errors(resp, "item_name") == [f"Value error, {NAME_REFUSAL}"]
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("path", list(GENERATE))
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_generate_bad_name_is_422_with_the_shared_sentence_before_any_device_call(no_device, path, name):
+    test_client, executed, generated = no_device
+    resp = test_client.post(path, json={**GENERATE[path][1], "name": name})
+    assert _name_errors(resp, "name") == [f"Value error, {NAME_REFUSAL}"]
+    assert executed == [] and generated == []
+
+
+@pytest.mark.parametrize("name", ["a.b+c_d-1", "a", "-a", "_a", "9"])
+def test_lab_tag_names_are_accepted_on_batch_and_generate(client, name):
+    test_client, executed, _generated = client
+    resp = _batch(test_client, [{"op": "create_ca"}, {"op": "delete_dh"}], item_name=name)
+    assert resp.json()["success"] is True, resp.text
+    resp = test_client.post("/vyos/pki/generate-ca", json={**GENERATE["/vyos/pki/generate-ca"][1], "name": name})
+    assert resp.json()["success"] is True, resp.text
+    assert executed[0] == [("set", ["pki", "ca", name]), ("delete", ["pki", "dh", name])]
+    assert executed[1][0] == ("set", ["pki", "ca", name])
+
+
+def test_the_name_check_is_the_mapper_s_and_the_router_keeps_no_regex():
+    router_module = importlib.import_module(MODULE)
+    from vyos_mappers.pki.pki import PKIMapper
+
+    assert not hasattr(router_module, "NAME_PATTERN") and not hasattr(router_module, "_check_name")
+    assert PKIMapper.object_name("a.b+c_d-1") == "a.b+c_d-1"
+    for bad in BAD_NAMES:
+        with pytest.raises(ValueError) as refusal:
+            PKIMapper.object_name(bad)
+        assert str(refusal.value) == NAME_REFUSAL
 
 
 @pytest.mark.parametrize("path", ["/vyos/pki/generate-ca", "/vyos/pki/generate-certificate"])

@@ -649,7 +649,7 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
          "Operation 'set_security_wpa_radius_server_port' requires value in 'param1:param2' format"),
         ("set_cap_he_beamform", None, "Operation 'set_cap_he_beamform' requires a value"),
         ("set_cap_he_beamform", "multi-user-beamformee",
-         "wireless capabilities he beamform multi-user-beamformee is not a beamforming mode"),
+         "capabilities he beamform must be one of: multi-user-beamformer, single-user-beamformee, single-user-beamformer"),
         ("set_nope", "1", "Unknown operation: set_nope"),
         # Leaves the wireless tree does not have at the interface level on either lab.
         ("set_interface_mtu", "1400", "Unknown operation: set_interface_mtu"),

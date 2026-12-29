@@ -7,6 +7,7 @@ import pytest
 
 from batch_dispatch import internal_builder_methods
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
+from vyos_mappers.firewall.family import FirewallFamilyMapper
 
 BOTH = ("1.4", "1.5")
 V14 = ("1.4",)
@@ -348,6 +349,33 @@ def test_a_value_the_device_refuses_raises(method, value):
     assert builder.is_empty()
 
 
+TCP_FLAG = "tcp flag must be one of: syn, ack, fin, rst, psh, urg, ecn, cwr"
+TCP_FLAG_FORM = "tcp flag must be one flag, or 'not' and one flag"
+
+
+@pytest.mark.parametrize("value, message", [
+    ("", TCP_FLAG),
+    ("bogus", TCP_FLAG),
+    ("not", TCP_FLAG),
+    ("not bogus", TCP_FLAG),
+    ("not not", TCP_FLAG),
+    ("syn ack", TCP_FLAG_FORM),
+    ("not not syn", TCP_FLAG_FORM),
+])
+def test_a_tcp_flag_outside_the_lab_list_is_refused(value, message):
+    builder = FirewallFamilyBatchBuilder("1.5", "ipv4")
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        builder.set_rule_tcp_flags("forward", 10, value, False)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("make", [FirewallFamilyBatchBuilder, FirewallFamilyMapper])
+def test_a_family_outside_the_lab_list_is_refused(make):
+    with pytest.raises(ValueError, match="^firewall family must be one of: ipv4, ipv6$"):
+        make("1.5", "ipv5")
+    assert make("1.5", "ipv6").family == "ipv6"
+
+
 @pytest.mark.parametrize("value, taken", [
     ("2001:db8::1/64", True),
     ("!2001:db8::1-2001:db8::9", True),
@@ -456,7 +484,8 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
     ("set_rule_source_port", "70000", "a port from 1 to 65535, a port range or a service name"),
     ("set_rule_limit_rate", "0/second", "a number from 1 to 4294967295, a slash and one of: second, minute, hour, day"),
     ("set_rule_add_address_to_group_src_timeout", "213504d", "timeout in d must be a number from 1 to 213503"),
-    ("set_rule_add_address_to_group_src_timeout", "5w", "one of the units s, m, h, d, such as 30m"),
+    ("set_rule_add_address_to_group_src_timeout", "5w", "timeout unit must be one of: s, m, h, d"),
+    ("set_rule_add_address_to_group_src_timeout", "", "timeout unit must be one of: s, m, h, d"),
 ])
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):

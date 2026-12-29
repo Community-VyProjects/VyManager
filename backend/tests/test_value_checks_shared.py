@@ -1,12 +1,14 @@
 r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
 
-1. No builder or mapper module keeps its own copy of a regex the shared module
-   compiles.
+1. No builder, mapper or router module keeps its own copy of a regex the shared
+   module compiles.
 2. No builder or mapper module keeps a private copy of a shared check under the
    check's name or under a name the removed copies had, or of a shared constant;
-   a function named after a shared check binds that check and no other; and no
+   a function named after a shared check binds that check and no other; no
    function writes out the description length check, a decimal range check or the
-   per-version allowlist gate (``supported``).
+   per-version allowlist gate (``supported``); and no function of a builder,
+   mapper or router module refuses a value that is not in a list with a
+   ``ValueError`` of its own instead of the shared ``choice`` or ``supported``.
 3. Every routing mapper path method that takes an interface name refuses a
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
@@ -22,10 +24,21 @@ is compared as written. ``0-9`` and ``\d`` inside a larger class are not one spe
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
-a length limit other than 255 / 256 are not copies. A membership test beside a ``raise`` is seen only when a string
-of the same function holds a gate text (``is not supported``, ``on this device``) written in one piece, and not
-when its list is the ``versioned_nodes()`` call itself (#2319); a membership test that answers any other text
-(``must be one of``, ``does not exist``) is not seen (#2315).
+a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
+``raise`` only when a string of the same function holds a gate text (``is not supported``, ``on this device``)
+written in one piece, and not when its list is the ``versioned_nodes()`` call itself (#2319).
+
+The inline-choice scan (#2315) reads the refusal whatever its text: it reports a function that raises
+``ValueError`` and tests a membership (``in`` / ``not in``) whose left side is no constant and whose right side
+is neither a string constant (a substring test) nor the ``versioned_nodes()`` call. Its limits: one function is
+read at a time, so a membership tested in one function and refused in another is not seen (a nested function is
+read with the function around it, and both are reported); a function that reads the shared ``choice`` or
+``supported`` is not read further, so a second, hand-written list refusal in it is not seen; a refusal raised as
+another exception type (``HTTPException``, ``KeyError``) is not seen; a list tested without ``in`` is seen only as
+``<table>.get(<value>)`` with no default beside a test for ``None`` (a chain of ``==``, a ``match``, a caught
+``KeyError`` are not seen). It does not read which way the test points: a function that
+tests a membership for another reason and raises ``ValueError`` is reported, and has a row in
+``CHOICE_EXEMPTIONS`` with the reason.
 """
 
 import ast
@@ -43,6 +56,8 @@ from vyos_mappers import CommandMapperRegistry
 BACKEND = Path(__file__).resolve().parents[1]
 SHARED = BACKEND / "vyos_builders" / "value_checks.py"
 PACKAGES = ("vyos_builders", "vyos_mappers")
+# The regex scan (#2314) and the inline-choice scan (#2315) read the routers too.
+WITH_ROUTERS = (*PACKAGES, "routers")
 SHARED_MODULE = "vyos_builders.value_checks"
 
 # ---------------------------------------------------------------------------
@@ -246,7 +261,7 @@ def _literal_patterns(tree: ast.Module) -> Iterator[Tuple[int, str]]:
 
 
 def candidate_patterns(source: str) -> Iterator[Tuple[int, str]]:
-    """Line and text of everything in a builder or mapper module that may be a regex: the literals its
+    """Line and text of everything in a builder, mapper or router module that may be a regex: the literals its
     ``re`` calls are given and every module- or class-level string constant (see the limits in the file header)."""
     tree = _parsed(source)
     yield from _literal_patterns(tree)
@@ -270,11 +285,12 @@ def copies_in(source: str) -> List[Tuple[int, str]]:
     return [(line, pattern) for line, pattern in candidate_patterns(source) if normalised(pattern) in shared]
 
 
-def project_modules() -> List[Path]:
-    """Every builder and mapper module but the shared one and the config readers."""
+def project_modules(packages: Tuple[str, ...] = PACKAGES) -> List[Path]:
+    """Every module of the packages (the builders and mappers, unless told otherwise) but the shared one
+    and the config readers."""
     return [
         path
-        for package in PACKAGES
+        for package in packages
         for path in sorted((BACKEND / package).rglob("*.py"))
         if path != SHARED and not path.name.endswith("config_parse.py")
     ]
@@ -283,7 +299,7 @@ def project_modules() -> List[Path]:
 def copied_patterns() -> List[Tuple[str, int, str]]:
     return [
         (path.relative_to(BACKEND).as_posix(), line, pattern)
-        for path in project_modules()
+        for path in project_modules(WITH_ROUTERS)
         for line, pattern in copies_in(path.read_text())
     ]
 
@@ -342,6 +358,9 @@ REMOVED_COPIES = [
     ('import re\nX = re.compile(r"^[A-Za-z0-9_-]+$")\n', "^[A-Za-z0-9_-]+$"),
     ('NAME = r"[0-9a-zA-Z_\\-]{1,32}"\n', r"[0-9a-zA-Z_\-]{1,32}"),
     ('import re\n\ndef check(v):\n    return re.fullmatch(r"[0-9A-Za-z_-][+.\\w-]*", v)\n', r"[0-9A-Za-z_-][+.\w-]*"),
+    # The two router copies (#2314): the dynamic DNS entry name and the PKI object name.
+    ('import re\nNAME_PATTERN = re.compile(r"[-_a-zA-Z0-9]+")\n', "[-_a-zA-Z0-9]+"),
+    ('import re\nNAME_PATTERN = re.compile(r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*", re.ASCII)\n', r"[-_a-zA-Z0-9][\w\-\.\+]*"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
 # keeps in a local variable, another module's ``compile``.
@@ -379,6 +398,14 @@ def test_shared_module_patterns_and_names_are_found():
     checks, constants = shared_names()
     assert {"choice", "description", "number", "padded_number", "interface_name", "fqdn"} <= checks
     assert {"DESCRIPTION_MAX_LENGTH", "PORT"} <= constants
+
+
+def test_the_regex_scan_reads_the_routers():
+    scanned = {path.relative_to(BACKEND).parts[0] for path in project_modules(WITH_ROUTERS)}
+    assert scanned == {"vyos_builders", "vyos_mappers", "routers"}
+    assert BACKEND / "routers" / "pki" / "pki.py" in project_modules(WITH_ROUTERS)
+    assert BACKEND / "routers" / "dns_dynamic" / "dns_dynamic.py" in project_modules(WITH_ROUTERS)
+    assert {path.relative_to(BACKEND).parts[0] for path in project_modules()} == set(PACKAGES)
 
 
 def test_no_module_keeps_a_copy_of_a_shared_regex():
@@ -468,7 +495,7 @@ def shared_imports(tree: ast.AST) -> Dict[str, str]:
     }
 
 
-def shared_uses(function: ast.FunctionDef, imports: Dict[str, str]) -> Set[str]:
+def shared_uses(function: ast.AST, imports: Dict[str, str]) -> Set[str]:
     """Shared names the function reads."""
     return {imports[node.id] for node in ast.walk(function) if isinstance(node, ast.Name) and node.id in imports}
 
@@ -593,7 +620,7 @@ def _assigned(function: ast.FunctionDef) -> Iterator[Tuple[str, ast.expr]]:
             yield node.target.id, node.value
 
 
-def _compared(function: ast.FunctionDef) -> Iterator[Tuple[ast.expr, ast.cmpop, ast.expr]]:
+def _compared(function: ast.AST) -> Iterator[Tuple[ast.expr, ast.cmpop, ast.expr]]:
     """Every pair of neighbours in the comparisons of the function, with the operator between them."""
     for node in ast.walk(function):
         if isinstance(node, ast.Compare):
@@ -642,7 +669,7 @@ def _mentions(node: ast.AST, names: Set[str]) -> bool:
     return any(isinstance(inner, ast.Name) and inner.id in names for inner in ast.walk(node))
 
 
-def _from_arguments(function: ast.FunctionDef) -> Set[str]:
+def _from_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Set[str]:
     """Names that hold an argument of the function (not a leading ``self`` / ``cls``) or a value made from one."""
     taken = [argument.arg for argument in [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]]
     names = set(taken[1:] if taken[:1] in (["self"], ["cls"]) else taken)
@@ -751,6 +778,72 @@ def inline_allowlist_gates(source: str) -> List[Tuple[int, str]]:
     return found
 
 
+# The two shared refusals of a value that is not in a list.
+CHOICE_CHECKS = frozenset({"choice", "supported"})
+
+
+def _raises_value_error(function: ast.AST) -> bool:
+    """``raise ValueError(...)`` or a bare ``raise ValueError``, with or without ``from``."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Raise) and node.exc is not None:
+            raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+            if isinstance(raised, ast.Name) and raised.id == "ValueError":
+                return True
+    return False
+
+
+def _is_list_membership(left: ast.expr, operator: ast.cmpop, right: ast.expr) -> bool:
+    """``<value> in <list>`` / ``not in``: the value is no constant (``"key" in config`` asks the other
+    way round), the list is no string constant (a substring test) and not the versioned-node table."""
+    return (
+        isinstance(operator, (ast.In, ast.NotIn))
+        and not isinstance(left, ast.Constant)
+        and not (isinstance(right, ast.Constant) and isinstance(right.value, str))
+        and not _is_node_table(right)
+    )
+
+
+def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """``<table>.get(<value>)`` with no default, the value made from an argument, in a function
+    that also tests something against ``None``: the lookup that stands for ``<value> in <table>``."""
+    derived = _from_arguments(function)
+    looked_up = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and len(node.args) == 1
+        and not node.keywords
+        and _mentions(node.args[0], derived)
+        for node in ast.walk(function)
+    )
+    return looked_up and any(
+        isinstance(operator, (ast.Is, ast.IsNot)) and isinstance(right, ast.Constant) and right.value is None
+        for _left, operator, right in _compared(function)
+    )
+
+
+def inline_choices(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function (or coroutine) that raises ``ValueError``, tests a list
+    membership anywhere in its body (or looks the value up with ``<table>.get(<value>)`` and tests
+    for ``None``) and reads neither the shared ``choice`` nor ``supported``: a
+    refusal of a value outside a list in a sentence of its own. The scan does not read which way
+    the test points (see the limits in the file header); ``CHOICE_EXEMPTIONS`` names the functions
+    that test a membership for another reason."""
+    tree = _parsed(source)
+    imports = shared_imports(tree)
+    found = []
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not _raises_value_error(function) or shared_uses(function, imports) & CHOICE_CHECKS:
+            continue
+        if _looks_up_a_table(function) or any(
+            _is_list_membership(left, operator, right) for left, operator, right in _compared(function)
+        ):
+            found.append((function.lineno, function.name))
+    return found
+
+
 # The checks this branch moved onto the shared module, as they were written on beta, and other
 # spellings of the same checks: (what it is, the scan that reads it, source, the functions reported).
 BETA_RIPNG_REDISTRIBUTE = """
@@ -843,6 +936,112 @@ def _text(value):
     if not _DESCRIPTION.fullmatch(value):
         raise ValueError(f"Description must be at most {DESCRIPTION_MAX} characters on one line")
     return value
+"""
+BETA_NAT_GROUP_TYPE = """
+class Builder:
+    def _group_path(self, method, rule_number, group_type, *args):
+        mapper = self._mapper()
+        if group_type not in mapper.group_types():
+            raise ValueError(f"Group type {group_type!r} is not a NAT match group type")
+        return getattr(mapper, method)(rule_number, group_type, *args)
+"""
+BETA_PKI_KEY_SIZE = """
+class Builder:
+    def set_certificate_acme_rsa_key_size(self, name, size):
+        if size not in self._mapper().rsa_key_size_values():
+            raise ValueError(f"Invalid ACME RSA key size: {size}")
+        return self.add_set(self._mapper().get_certificate_acme_rsa_key_size_path(name, size))
+"""
+BETA_QOS_REQUIRE_TYPE = """
+class Mapper:
+    def _require_type(self, ptype):
+        if ptype not in POLICY_TYPES:
+            raise ValueError(f"Unknown qos policy type: {ptype}")
+"""
+BETA_CONFIG_SYNC_SECTION = """
+SECTIONS = {"firewall": (), "nat": (), "service": ("ntp", "snmp")}
+
+class Mapper:
+    def get_section(self, section_name):
+        if section_name not in SECTIONS:
+            raise ValueError(f"Unsupported config-sync section: {section_name}")
+        return BASE + ["section", section_name]
+
+    def get_section_sub(self, section_name, sub_name):
+        if sub_name not in SECTIONS.get(section_name, ()):
+            raise ValueError(f"Unsupported config-sync section subtype: {section_name},{sub_name}")
+        return BASE + ["section", section_name, sub_name]
+"""
+BETA_ACCESS_LIST_ENDPOINT = """
+class Mapper:
+    def get_rule_endpoint_path(self, list_type, name, rule, endpoint):
+        path = self.get_rule_path(list_type, name, rule)
+        if endpoint not in ENDPOINT_LEAVES[list_type]:
+            raise ValueError(f"{FAMILIES[list_type]} rules have no {endpoint}")
+        return path + [endpoint]
+
+    def get_rule_endpoint_leaf_path(self, list_type, name, rule, endpoint, leaf):
+        path = self.get_rule_endpoint_path(list_type, name, rule, endpoint)
+        if leaf not in ENDPOINT_LEAVES[list_type][endpoint]:
+            raise ValueError(f"{FAMILIES[list_type]} rule {endpoint} has no {leaf}")
+        return path + [leaf]
+"""
+BETA_NHRP_MULTICAST = """
+from vyos_builders.value_checks import ip_address
+
+class Mapper:
+    def _multicast(self, value):
+        if value in self.multicast_values():
+            return value
+        if self.multicast_address():
+            return ip_address("Multicast value", value)
+        raise ValueError("Invalid multicast value")
+"""
+BETA_FIREWALL_FAMILY_INIT = """
+class Builder(BatchBuilder):
+    def __init__(self, version, family="ipv4"):
+        if family not in ("ipv4", "ipv6"):
+            raise ValueError(f"unsupported firewall family: {family}")
+        super().__init__(version)
+"""
+BETA_POLICY_LIST_KIND = """
+class Builder(BatchBuilder):
+    def __init__(self, version):
+        if self.kind not in POLICY_LIST_KINDS:
+            raise ValueError(f"unsupported policy list kind: {self.kind}")
+        super().__init__(version)
+"""
+BETA_DHCP_CATALOG_VALUE = """
+def _check_value(leaf, value):
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(f"{leaf.token} requires a value")
+    if "|" in cleaned:
+        raise ValueError(f"{leaf.token} value cannot contain '|'")
+    if leaf.choices and cleaned not in leaf.choices:
+        raise ValueError(f"Invalid {leaf.token} value")
+    return cleaned
+"""
+BETA_ROUTE_MAP_BANDWIDTH = """
+def _bandwidth(value, keywords):
+    if value not in keywords and not _part("extcommunity_bandwidth", value):
+        bounds = RANGES["extcommunity_bandwidth"]
+        raise ValueError(
+            f"set extcommunity bandwidth must be {bounds['min']}-{bounds['max']} or one of: {', '.join(keywords)}"
+        )
+    return value
+"""
+BETA_ROUTER_FAMILY = """
+def build_router(family):
+    if family not in ("ipv4", "ipv6"):
+        raise ValueError(f"unsupported firewall family: {family}")
+    router = APIRouter(prefix=f"/vyos/firewall/{family}")
+
+    @router.post("/batch")
+    async def batch(request):
+        return None
+
+    return router
 """
 WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str, List[str]]] = [
     ("ripng redistribute gate on beta", inline_allowlist_gates, BETA_RIPNG_REDISTRIBUTE, ["_redistribute"]),
@@ -1022,10 +1221,135 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         "def check(v):\n    for part in v.split(','):\n        if int(part) > 4094:\n            raise ValueError\n",
         ["check"],
     ),
+    ("nat group type on beta", inline_choices, BETA_NAT_GROUP_TYPE, ["_group_path"]),
+    ("pki key size on beta", inline_choices, BETA_PKI_KEY_SIZE, ["set_certificate_acme_rsa_key_size"]),
+    ("qos policy type on beta", inline_choices, BETA_QOS_REQUIRE_TYPE, ["_require_type"]),
+    ("config-sync section against a dict table on beta", inline_choices, BETA_CONFIG_SYNC_SECTION, ["get_section", "get_section_sub"]),
+    (
+        "access-list endpoint against a subscripted table on beta",
+        inline_choices,
+        BETA_ACCESS_LIST_ENDPOINT,
+        ["get_rule_endpoint_path", "get_rule_endpoint_leaf_path"],
+    ),
+    ("nhrp multicast that returns early and raises at the end, beside another shared check", inline_choices, BETA_NHRP_MULTICAST, ["_multicast"]),
+    ("firewall family in a constructor against a literal tuple on beta", inline_choices, BETA_FIREWALL_FAMILY_INIT, ["__init__"]),
+    ("policy-list kind, an attribute on the left, on beta", inline_choices, BETA_POLICY_LIST_KIND, ["__init__"]),
+    ("dhcp catalog choices beside a truth test on beta", inline_choices, BETA_DHCP_CATALOG_VALUE, ["_check_value"]),
+    ("route-map bandwidth, not in beside and, on beta", inline_choices, BETA_ROUTE_MAP_BANDWIDTH, ["_bandwidth"]),
+    ("firewall family in a router factory on beta", inline_choices, BETA_ROUTER_FAMILY, ["build_router"]),
+    (
+        "a choice that raises in the else branch",
+        inline_choices,
+        "def check(v, allowed):\n    if v in allowed:\n        return v\n    else:\n        raise ValueError(f'unknown {v}')\n",
+        ["check"],
+    ),
+    (
+        "a choice with the membership negated as a whole",
+        inline_choices,
+        "def check(v, allowed):\n    if not (v in allowed):\n        raise ValueError(f'unknown {v}')\n",
+        ["check"],
+    ),
+    (
+        "a choice that keeps the membership in a variable first",
+        inline_choices,
+        "def check(self, v):\n    known = v in self.values()\n    if not known:\n        raise ValueError(f'unknown {v}')\n",
+        ["check"],
+    ),
+    (
+        "a choice that raises a bare ValueError",
+        inline_choices,
+        "def check(v):\n    if v not in MODES:\n        raise ValueError\n    return v\n",
+        ["check"],
+    ),
+    (
+        "a choice that raises ValueError from another error",
+        inline_choices,
+        "def check(v, table):\n    try:\n        return table[v]\n    except KeyError as exc:\n"
+        "        if v not in ALIASES:\n            raise ValueError from exc\n        return table[ALIASES[v]]\n",
+        ["check"],
+    ),
+    (
+        "a choice that raises ValueError(...) from None",
+        inline_choices,
+        "def check(v):\n    if v not in MODES:\n        raise ValueError(f'unknown mode {v}') from None\n",
+        ["check"],
+    ),
+    (
+        "a choice of every item of a list",
+        inline_choices,
+        "def check(values, allowed):\n    if any(item not in allowed for item in values):\n        raise ValueError('unknown item')\n",
+        ["check"],
+    ),
+    (
+        "a choice in a coroutine",
+        inline_choices,
+        "async def check(v):\n    if v not in MODES:\n        raise ValueError(f'unknown mode {v}')\n",
+        ["check"],
+    ),
+    (
+        "a choice in a pydantic validator nested in a factory: both are reported",
+        inline_choices,
+        "def build(kind):\n    def valid(cls, v):\n        if v not in KINDS:\n            raise ValueError('kind')\n"
+        "        return v\n    return valid\n",
+        ["build", "valid"],
+    ),
+    (
+        "a choice beside another shared check",
+        inline_choices,
+        f"from {SHARED_MODULE} import number\n\ndef check(v, names):\n    if v.isdigit():\n"
+        "        return number('table', v, BOUNDS)\n    if v not in names:\n        raise ValueError('table')\n    return v\n",
+        ["check"],
+    ),
+    (
+        "a choice in a module that imports the shared choice for another function",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef moved(v):\n    return choice('mode', v, MODES)\n\n"
+        "def left(v):\n    if v not in KINDS:\n        raise ValueError('kind')\n    return v\n",
+        ["left"],
+    ),
+    (
+        "a function named choice that is not the shared one",
+        inline_choices,
+        "def choice(label, v, allowed):\n    if v not in allowed:\n        raise ValueError(label)\n    return v\n\n"
+        "def check(v):\n    return choice('mode', v, MODES)\n",
+        ["choice"],
+    ),
+    (
+        "a value gate beside the versioned-node test",
+        inline_choices,
+        "def check(self, v):\n    if 'as' not in self.versioned_nodes() or v not in self.values():\n"
+        "        raise ValueError(f'unknown {v}')\n",
+        ["check"],
+    ),
+    (
+        "access-list type looked up in a table on beta",
+        inline_choices,
+        "class Mapper:\n    def get_access_list_path(self, list_type, name):\n        node = FAMILIES.get(list_type)\n"
+        "        if node is None:\n            raise ValueError(f'{list_type} is not an access-list type')\n"
+        "        return ['policy', node, name]\n",
+        ["get_access_list_path"],
+    ),
+    (
+        "firewall timeout unit looked up by a part of the value on beta",
+        inline_choices,
+        "class Builder:\n    def _timeout(self, value):\n        units = self._m().timeout_ranges()\n"
+        "        bounds = units.get(value[-1:])\n        if bounds is None:\n            raise ValueError('timeout unit')\n"
+        "        return value\n",
+        ["_timeout"],
+    ),
+    (
+        "a table lookup that returns when the value is found",
+        inline_choices,
+        "def leaf_for(token):\n    leaf = TABLE.get(token)\n    if leaf is not None:\n        return leaf\n"
+        "    raise ValueError(f'Unknown option {token}')\n",
+        ["leaf_for"],
+    ),
 ]
 # Not a written-out check: the shared function is called, the limit or the value is another one, nothing is
 # compared with a bound, or (for the allowlist gate) the list is the versioned-node table, no membership is
-# tested, the text is no gate text or only the docstring holds it.
+# tested, the text is no gate text or only the docstring holds it; or (for the inline choice) the function
+# reads the shared choice or supported, the membership is a substring test, has a constant on the left or is
+# the versioned-node gate, or no ValueError is raised.
 NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] = [
     (
         "the shared gate",
@@ -1114,6 +1438,87 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         inline_description_checks,
         "import re\n_CONTACT = re.compile(r'.{1,255}')\n\ndef check(v):\n    return re.fullmatch(r'.{0,100}', v)\n",
     ),
+    (
+        "the shared choice",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef check(v):\n    if v not in LEGACY:\n"
+        "        raise ValueError('legacy')\n    return choice('mode', v, MODES)\n",
+    ),
+    (
+        "the shared supported",
+        inline_choices,
+        f"from {SHARED_MODULE} import supported\n\ndef check(self, v):\n    if v in self.values():\n        return v\n"
+        "    if not v:\n        raise ValueError('mode')\n    return supported('mode', v, self.values())\n",
+    ),
+    (
+        "the shared choice imported under an alias",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice as _listed\n\ndef check(v):\n    if v in SKIPPED:\n"
+        "        raise ValueError('skipped')\n    return _listed('mode', v, MODES)\n",
+    ),
+    (
+        "the versioned-node gate with any text",
+        inline_choices,
+        "def require_node(self, node):\n    if node not in self.versioned_nodes():\n"
+        "        raise ValueError(f'{node} does not exist')\n",
+    ),
+    (
+        "a substring test",
+        inline_choices,
+        "def check(value):\n    if '/' not in value:\n        raise ValueError('a prefix needs a length')\n    return value\n",
+    ),
+    (
+        "a character tested against a string constant",
+        inline_choices,
+        "def check(flag):\n    if flag not in 'SAFRPU':\n        raise ValueError('flag')\n    return flag\n",
+    ),
+    (
+        "a constant on the left",
+        inline_choices,
+        "def check(config):\n    if 'key' in config and None in config.values():\n        raise ValueError('key')\n",
+    ),
+    (
+        "a membership with no raise",
+        inline_choices,
+        "def known(value, allowed):\n    return value in allowed\n",
+    ),
+    (
+        "a membership beside a raise of HTTPException",
+        inline_choices,
+        "def check(size):\n    if size not in SIZES:\n        raise HTTPException(status_code=400, detail='size')\n",
+    ),
+    (
+        "a membership beside a raise of KeyError and a re-raise",
+        inline_choices,
+        "def check(name, table):\n    try:\n        if name not in table:\n            raise KeyError(name)\n"
+        "    except KeyError:\n        raise\n",
+    ),
+    (
+        "a ValueError with no membership",
+        inline_choices,
+        "def check(values):\n    for value in values:\n        if not value:\n            raise ValueError('empty')\n",
+    ),
+    (
+        "a table lookup with a default",
+        inline_choices,
+        "def bounds(unit):\n    found = UNITS.get(unit, DEFAULT)\n    if found is None:\n        raise ValueError('unit')\n",
+    ),
+    (
+        "a table lookup by a key that is no argument",
+        inline_choices,
+        "def read(config):\n    node = TABLE.get('ipv4')\n    if node is None:\n        raise ValueError('no table')\n",
+    ),
+    (
+        "a table lookup that is not tested for None",
+        inline_choices,
+        "def read(config, key):\n    node = config.get(key) or {}\n    if not node:\n        raise ValueError('empty')\n",
+    ),
+    (
+        "a table lookup beside the shared choice",
+        inline_choices,
+        f"from {SHARED_MODULE} import choice\n\ndef path(list_type):\n    node = FAMILIES.get(list_type)\n"
+        "    if node is None:\n        choice('type', list_type, tuple(FAMILIES))\n        raise ValueError\n    return node\n",
+    ),
 ]
 
 
@@ -1127,6 +1532,121 @@ def test_the_scan_catches_a_written_out_check(scan, source, names):
 @pytest.mark.parametrize("scan, source", [row[1:] for row in NOT_WRITTEN_OUT], ids=[row[0] for row in NOT_WRITTEN_OUT])
 def test_the_scan_leaves_another_check_alone(scan, source):
     assert scan(source) == []
+
+
+# ---------------------------------------------------------------------------
+# 2c. No inline refusal of a value that is not in a list
+# ---------------------------------------------------------------------------
+
+# (path relative to backend/, function name, why its membership test is not a choice)
+CHOICE_EXEMPTIONS: List[Tuple[str, str, str]] = [
+    (
+        "vyos_builders/pim/pim_batch_builder.py",
+        "_join_group",
+        "a deny range: an igmp join group inside the reserved network 224.0.0.0/24 is refused, every other "
+        "IPv4 address passes; the membership is an address in a network, not a value in a list",
+    ),
+    (
+        "vyos_builders/pim6/pim6_batch_builder.py",
+        "_join_group",
+        "network containment: an mld join group has to be an address inside ff00::/8, which no list can write out",
+    ),
+    (
+        "vyos_builders/route_map/route_map_batch_builder.py",
+        "_metric",
+        "the membership tests the first character for a sign to strip it; the refusal is the number check "
+        "of what follows",
+    ),
+    (
+        "vyos_builders/system/system_batch_builder.py",
+        "add_commit_archive_location",
+        "a substring test with a named constant on the left: a url that still holds the mask is refused",
+    ),
+    (
+        "vyos_builders/vrf/vrf_batch_builder.py",
+        "_checked_name",
+        "a deny list: a vrf name the mapper lists as reserved is refused, every other name the shared "
+        "vrf_name takes passes",
+    ),
+    (
+        "vyos_builders/vrf/vrf_batch_builder.py",
+        "set_vrf_table",
+        "a deny list: a table number the mapper lists as reserved is refused, after the shared number "
+        "checked the range",
+    ),
+    (
+        "vyos_mappers/base.py",
+        "get_mapper",
+        "the feature registry lookup: the feature key is written in the code that asks for a mapper, not "
+        "a value a client sends",
+    ),
+    (
+        "vyos_mappers/system/archive_location.py",
+        "resolve_archive_location",
+        "a lookup among the commit-archive locations configured on the device: an exact match returns "
+        "early, otherwise the masked forms are compared and none or several matches are refused; the "
+        "list holds urls with their passwords, so choice would print them in the answer",
+    ),
+    (
+        "routers/firewall/family.py",
+        "reorder_rules",
+        "the memberships look rule numbers up among the rules the device holds in the chain, read in the "
+        "same request (a rule to move that is not there, a new number that is taken): device state, not a "
+        "list of allowed values",
+    ),
+    (
+        "routers/nat/nat.py",
+        "_check_interface",
+        "the structure of a request body: the key set of the interface object is exactly {name} or {group}",
+    ),
+    (
+        "routers/pki/pki.py",
+        "_normalize_pem",
+        "the membership picks, among the armored blocks of a pasted PEM text, the first whose label the "
+        "op stores; the refusals are of the text (legacy encryption, an empty block, no block with the label)",
+    ),
+    (
+        "routers/pki/pki.py",
+        "_import_value",
+        "the membership routes an op name to its PEM normaliser; the refusal is of a value with a line break",
+    ),
+    (
+        "routers/router_setup/router_setup.py",
+        "_host",
+        "a deny pair computed from the value itself: the network and the broadcast address of the "
+        "interface's own network are no host address",
+    ),
+    (
+        "routers/router_setup/router_setup.py",
+        "_complete",
+        "network containment between two fields of the request: the gateway has to lie in the WAN "
+        "address's network",
+    ),
+    (
+        "routers/table_layouts.py",
+        "coherent",
+        "coherence of two fields of one request body (every visible column id is in the order list); "
+        "app shell code, no lab value",
+    ),
+]
+
+
+def test_no_function_refuses_a_listed_value_in_its_own_sentence():
+    exempt = {(path, name) for path, name, _reason in CHOICE_EXEMPTIONS}
+    found = [
+        (path.relative_to(BACKEND).as_posix(), line, name)
+        for path in project_modules(WITH_ROUTERS)
+        for line, name in inline_choices(path.read_text())
+    ]
+    offenders = sorted({f"{path}:{line} {name}" for path, line, name in found if (path, name) not in exempt})
+    assert offenders == [], (
+        "call choice (a fixed lab list) or supported (a list the mapper serves per version) from "
+        "vyos_builders/value_checks.py instead of raising a ValueError of your own"
+    )
+    stale = exempt - {(path, name) for path, _line, name in found}
+    assert stale == set(), "exemption rows that match nothing"
+    assert all(reason for _path, _name, reason in CHOICE_EXEMPTIONS)
+    assert len(exempt) == len(CHOICE_EXEMPTIONS)
 
 
 # ---------------------------------------------------------------------------

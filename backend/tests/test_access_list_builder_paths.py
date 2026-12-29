@@ -266,3 +266,12 @@ def test_ranges_match_the_lab():
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
     check_padded_number_reaches_the_path(AccessListBatchBuilder("1.5"), method, args)
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("list_type", ["ipv5", "", "IPv4", "access-list"])
+def test_a_list_type_outside_the_two_is_refused_with_the_shared_sentence(version, list_type):
+    builder = AccessListBatchBuilder(version)
+    with pytest.raises(ValueError, match="^access-list type must be one of: ipv4, ipv6$"):
+        builder.create_access_list(list_type, "10")
+    assert builder.get_operations() == []

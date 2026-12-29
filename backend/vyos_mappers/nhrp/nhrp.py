@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import ip_address, padded_number
+from vyos_builders.value_checks import ip_address, padded_number, supported
 
 from ..base import BaseFeatureMapper
 
@@ -178,11 +178,10 @@ class NhrpMapper(BaseFeatureMapper):
         return nbma
 
     def _multicast(self, value: str) -> str:
-        if value in self.multicast_values():
-            return value
-        if self.multicast_address():
+        # Only an address has a dot or a colon.
+        if self.multicast_address() and ("." in value or ":" in value):
             return ip_address("Multicast value", value)
-        raise ValueError("Invalid multicast value")
+        return supported("multicast", value, self.multicast_values())
 
     # ========================================================================
     # Config read

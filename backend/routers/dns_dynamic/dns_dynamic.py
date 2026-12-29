@@ -23,19 +23,11 @@ from dns_dynamic_status import DynamicDnsStatusResponse, fetch_dynamic_dns_statu
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import logging
-import re
 from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
-
-# Lab `name` regex (both versions), checked on the first argument of the
-# entry ops (`set_name_*`, `delete_name*`). Global ops take an interval or a
-# VRF name, which the lab validates by its own rules.
-NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9]+")
-ENTRY_OP_PREFIXES = ("set_name_", "delete_name")
-
 
 # ============================================================================
 # Pydantic Models
@@ -172,15 +164,14 @@ async def dns_dynamic_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = DNSDynamicBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            # Not stripped: a password or description may hold spaces.
-            entry_op = operation.op.startswith(ENTRY_OP_PREFIXES)
-            call_comma_batch_op(
-                builder,
-                operation.op,
-                operation.value,
-                name_pattern=NAME_PATTERN if entry_op else None,
-            )
+        # ValueError is an entry name the lab tag regex refuses (the mapper
+        # checks it). It does not wrap execute_batch: an empty batch stays a 500.
+        try:
+            for operation in body.operations:
+                # Not stripped: a password or description may hold spaces.
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

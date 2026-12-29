@@ -184,7 +184,11 @@ def test_every_local_route_op_has_a_golden_case():
     assert set(names) == dispatchable_ops(LocalRouteBatchBuilder(version="1.5"))
 
 
-NOT_A_PROTOCOL = "is not a protocol name or a number from 1 to 255"
+PROTOCOL_NUMBER = "protocol must be a number from 1 to 255"
+PROTOCOL_NAME = "protocol must be one of: " + ", ".join(
+    name for name in IP_PROTOCOLS if name not in ("ip", "hopopt")
+)
+TABLE_NUMBER = "table must be a number from 1 to 200"
 ADDRESS4 = "must be an IPv4 address, or an IPv4 prefix with no host bits set"
 ADDRESS6 = "must be an IPv6 address, or an IPv6 prefix with no host bits set"
 
@@ -199,23 +203,24 @@ REFUSED_BOTH_FAMILIES = [
     # A leading zero passes set, but ``ip rule`` reads octal: fwmark 010 matches mark 8.
     ("fwmark", "010", "fwmark must be a number from 1 to 2147483647"),
     ("source_port", "010", "source port must be a number from 1 to 65535"),
-    ("set_table", "010", "table must be a number from 1 to 200, or main"),
-    ("protocol", "06", f"protocol 06 {NOT_A_PROTOCOL}"),
+    ("set_table", "010", TABLE_NUMBER),
+    ("protocol", "06", PROTOCOL_NUMBER),
     # Protocol 0 commits, and the rule then matches every protocol.
-    ("protocol", "0", f"protocol 0 {NOT_A_PROTOCOL}"),
-    ("protocol", "ip", f"protocol ip {NOT_A_PROTOCOL}"),
-    ("protocol", "hopopt", f"protocol hopopt {NOT_A_PROTOCOL}"),
-    ("protocol", "256", f"protocol 256 {NOT_A_PROTOCOL}"),
-    ("protocol", "ethernet", f"protocol ethernet {NOT_A_PROTOCOL}"),
+    ("protocol", "0", PROTOCOL_NUMBER),
+    ("protocol", "ip", PROTOCOL_NAME),
+    ("protocol", "hopopt", PROTOCOL_NAME),
+    ("protocol", "256", PROTOCOL_NUMBER),
+    ("protocol", "\u0666", PROTOCOL_NUMBER),
+    ("protocol", "ethernet", PROTOCOL_NAME),
     # These commit, but ``ip rule`` refuses them and no rule is installed.
-    ("protocol", "all", f"protocol all {NOT_A_PROTOCOL}"),
-    ("protocol", "tcp_udp", f"protocol tcp_udp {NOT_A_PROTOCOL}"),
-    ("protocol", "icmpv6", f"protocol icmpv6 {NOT_A_PROTOCOL}"),
-    ("protocol", "!tcp", f"protocol !tcp {NOT_A_PROTOCOL}"),
+    ("protocol", "all", PROTOCOL_NAME),
+    ("protocol", "tcp_udp", PROTOCOL_NAME),
+    ("protocol", "icmpv6", PROTOCOL_NAME),
+    ("protocol", "!tcp", PROTOCOL_NAME),
     # ``set table`` has no validator; the val_help is 1-200 and main.
-    ("set_table", "0", "table must be a number from 1 to 200, or main"),
-    ("set_table", "201", "table must be a number from 1 to 200, or main"),
-    ("set_table", "foo", "table must be a number from 1 to 200, or main"),
+    ("set_table", "0", TABLE_NUMBER),
+    ("set_table", "201", TABLE_NUMBER),
+    ("set_table", "foo", "table must be one of: main"),
     # A name with a space passes set; the commit fails.
     ("inbound_interface", "a b", "inbound-interface must not be empty or contain whitespace or control characters"),
     ("inbound_interface", "eth'0", "inbound-interface must not contain a quote character"),

@@ -17,6 +17,8 @@ Config tree (``prefix-list`` for ipv4, ``prefix-list6`` for ipv6):
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from vyos_builders.value_checks import choice
+
 from ..base import BaseFeatureMapper
 from ..rule_tree import tree_set_paths
 
@@ -67,10 +69,7 @@ class PrefixListMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_prefix_list_path(self, list_type: str, name: str) -> List[str]:
-        node = FAMILIES.get(list_type)
-        if node is None:
-            raise ValueError(f"{list_type} is not a prefix-list type")
-        return ["policy", node, name]
+        return ["policy", FAMILIES[choice("prefix-list type", list_type, tuple(FAMILIES))], name]
 
     def get_prefix_list_description_path(self, list_type: str, name: str) -> List[str]:
         return self.get_prefix_list_path(list_type, name) + ["description"]

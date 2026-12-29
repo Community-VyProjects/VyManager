@@ -265,3 +265,33 @@ def test_client_class_name_follows_the_lab_tag_regex(method, args):
         (*BAD_ROUTE_MAP_NAMES, "CL\u00e9", "CLS\n"),
         "^client-class name" + ROUTE_MAP_REFUSAL,
     )
+
+
+@pytest.mark.parametrize("spec, message", [
+    ("log-level|verbose", "log-level must be one of: fatal, error, warn, info, debug"),
+    ("log-level|Info", "log-level must be one of: fatal, error, warn, info, debug"),
+])
+def test_a_catalog_value_outside_the_lab_list_is_refused(spec, message):
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match=f"^{message}$"):
+        builder.set_global_catalog(spec)
+    assert builder.get_operations() == []
+    builder.set_global_catalog("log-level|info")
+    assert builder.get_operations()[0]["path"] == ["service", "dhcp-server", "log-level", "info"]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("op, spec", [("set_global_catalog", "no-such-option|1"), ("delete_global_catalog", "no-such-option")])
+def test_a_catalog_option_outside_the_catalog_is_refused_with_the_shared_sentence(version, op, spec):
+    builder = DHCPServerBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="^dhcp option must be one of: "):
+        getattr(builder, op)(spec)
+    assert builder.get_operations() == []
+
+
+def test_a_catalog_scope_outside_the_five_is_refused_with_the_shared_sentence():
+    from vyos_mappers.dhcp_server import dhcp_server_catalog as catalog
+
+    with pytest.raises(ValueError, match=f"^dhcp option scope must be one of: {', '.join(catalog.SCOPES)}$"):
+        catalog._anchor("pool", ("LAN",))
+    assert catalog._anchor("static-mapping", ("LAN", "192.0.2.0/24", "host"))[-2:] == ["static-mapping", "host"]

@@ -5,7 +5,7 @@ import inspect
 import pkgutil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -388,3 +388,10 @@ def test_one_builder_class_serves_both_families():
     assert {"firewall/ipv4": FirewallFamilyBatchBuilder, "firewall/ipv6": FirewallFamilyBatchBuilder}.items() <= (
         _BUILDER_REGISTRY.items()
     )
+
+
+def test_the_router_refuses_a_family_outside_the_lab_list():
+    family: Any = "ipv5"
+    with pytest.raises(ValueError, match="^firewall family must be one of: ipv4, ipv6$"):
+        build_router(family)
+    assert build_router("ipv6").prefix == "/vyos/firewall/ipv6"

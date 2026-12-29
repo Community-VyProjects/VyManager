@@ -245,6 +245,17 @@ def test_wrong_family_or_value_is_value_error(method, args):
         getattr(RouteBatchBuilder("1.5"), method)(*args)
 
 
+@pytest.mark.parametrize("version", ["1.4.3", "1.5"])
+@pytest.mark.parametrize("family", ["route4", "", "Route"])
+def test_a_policy_route_family_outside_the_lab_list_is_refused(version, family):
+    builder = RouteBatchBuilder(version)
+    with pytest.raises(ValueError, match="^policy route family must be one of: route, route6$"):
+        builder.create_policy(family, "PBR")
+    assert builder.get_operations() == []
+    builder.create_policy("route6", "PBR")
+    assert builder.get_operations()[0]["path"][:3] == ["policy", "route6", "PBR"]
+
+
 @pytest.mark.parametrize("version,leaf", [("1.4.3", "match-ipsec-in"), ("1.5", "match-ipsec")])
 def test_ipsec_leaf_of_the_other_version_is_value_error(version, leaf):
     with pytest.raises(ValueError):

@@ -221,7 +221,7 @@ def test_multicast_address_is_its_own_fact(monkeypatch, version, multi, takes_ad
         builder.set_multicast("tun0", "192.0.2.9")
         assert builder.get_operations()[0]["path"][-2:] == ["multicast", "192.0.2.9"]
     else:
-        with pytest.raises(ValueError, match="^Invalid multicast value$"):
+        with pytest.raises(ValueError, match=r"^multicast 192\.0\.2\.9 is not supported on this device$"):
             builder.set_multicast("tun0", "192.0.2.9")
         assert builder.get_operations() == []
 

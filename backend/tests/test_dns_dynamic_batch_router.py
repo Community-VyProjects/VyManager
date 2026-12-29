@@ -143,18 +143,52 @@ def test_batch_missing_value_is_400(client, operation):
     assert client.executed == []
 
 
+NAME_REFUSAL = "name may only contain letters, digits, hyphen and underscore"
+
+
 @pytest.mark.parametrize("op, value", [
     ("delete_name", " "),
     ("set_name_hostname", " ,a.example.com"),
     ("set_name_protocol", " home,dyndns2"),
     ("set_name_description", "home.x,desc"),
     ("delete_name_password", "home x"),
+    # A single-argument op receives the whole value: the mapper refuses the comma.
+    ("delete_name", "home,extra"),
+    ("delete_name_zone", "home,"),
+    ("set_name_address_web", "home,x"),
+    ("set_name_server", "ho'me,ddns.example"),
+    ("set_name_ttl", "h\u00f4me,300"),
+    ("delete_name_hostname", "home\n,a.example"),
 ])
-def test_batch_first_part_must_match_the_lab_name_regex(client, op, value):
-    resp = _post(client, [{"op": op, "value": value}])
+def test_batch_entry_name_must_match_the_lab_name_regex(client, op, value):
+    """The mapper checks the tag with the shared check; a set and a delete op alike."""
+    resp = _post(client, [{"op": "set_interval", "value": "600"}, {"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert resp.json()["detail"] == NAME_REFUSAL
     assert client.executed == []
+    assert client.device_threads == []
+
+
+@pytest.mark.parametrize("name", ["a", "-", "_", "9", "a-b_C9", "x" * 64])
+def test_batch_entry_name_the_lab_regex_takes_reaches_the_path(client, name):
+    resp = _post(client, [
+        {"op": "set_name_protocol", "value": f"{name},dyndns2"},
+        {"op": "delete_name_zone", "value": name},
+        {"op": "delete_name", "value": name},
+    ])
+    assert resp.status_code == 200, resp.text
+    entry = ROOT + ["name", name]
+    assert client.executed == [[
+        {"op": "set", "path": entry + ["protocol", "dyndns2"]},
+        {"op": "delete", "path": entry + ["zone"]},
+        {"op": "delete", "path": entry},
+    ]]
+
+
+def test_router_keeps_no_name_regex():
+    source = open(mod.__file__).read()
+    assert "name_pattern" not in source and "NAME_PATTERN" not in source
+    assert not hasattr(mod, "re") and not hasattr(mod, "ENTRY_OP_PREFIXES")
 
 
 def test_batch_global_ops_skip_the_entry_name_regex(client):

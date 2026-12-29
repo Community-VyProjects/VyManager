@@ -268,8 +268,9 @@ def test_batch_unknown_group_type_is_400(client, service, op, value):
     nat_type = op.split("_")[1]
     resp = _post(client, [{"op": op, "value": value}], nat_type=nat_type)
     assert resp.status_code == 400, resp.text
-    group_type = value.split("|")[0]
-    assert resp.json()["detail"] == f"Group type {group_type!r} is not a NAT match group type"
+    assert resp.json()["detail"] == (
+        "nat group type must be one of: address-group, domain-group, mac-group, network-group, port-group"
+    )
     assert service.device_threads == []
 
 

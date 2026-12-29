@@ -7,6 +7,7 @@ the other version raises ``ValueError`` from the mapper allowlist.
 """
 
 import inspect
+import re
 
 import pytest
 
@@ -330,9 +331,12 @@ def test_1_5_multicast_is_multi():
 ])
 def test_multicast_value_follows_the_lab(version, value):
     builder = NhrpBatchBuilder(version=version)
-    # 1.4 takes two keywords; 1.5 takes ``dynamic`` or an address.
-    detail = "Invalid multicast value" if version == "1.4" else "Multicast value must be an IPv4 or IPv6 address"
-    with pytest.raises(ValueError, match=f"^{detail}$"):
+    # 1.4 takes two keywords; 1.5 takes ``dynamic`` or an address (only an address has a dot or a colon).
+    if version == "1.5" and ("." in value or ":" in value):
+        detail = "Multicast value must be an IPv4 or IPv6 address"
+    else:
+        detail = f"multicast {value} is not supported on this device"
+    with pytest.raises(ValueError, match=f"^{re.escape(detail)}$"):
         builder.set_multicast("tun0", value)
     assert builder.get_operations() == []
 
@@ -351,7 +355,12 @@ def test_multicast_delete_does_not_check_the_value(version, value, set_rejects):
     ]
     builder = NhrpBatchBuilder(version=version)
     if set_rejects:
-        with pytest.raises(ValueError, match="^Multicast value must be an IPv4 or IPv6 address$"):
+        detail = (
+            "Multicast value must be an IPv4 or IPv6 address"
+            if ":" in value
+            else f"multicast {value} is not supported on this device"
+        )
+        with pytest.raises(ValueError, match=f"^{detail}$"):
             builder.set_multicast("tun0", value)
     else:
         builder.set_multicast("tun0", value)
