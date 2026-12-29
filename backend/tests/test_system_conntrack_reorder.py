@@ -60,13 +60,16 @@ def test_rules_are_recreated_from_the_raw_subtree_in_one_commit(monkeypatch, ver
             {"op": "delete", "path": IGNORE + ["30"]},
             {"op": "delete", "path": IGNORE + ["10"]},
             {"op": "delete", "path": IGNORE + ["20"]},
+            {"op": "set", "path": IGNORE + ["10"]},
             {"op": "set", "path": IGNORE + ["10", "inbound-interface", "name", "eth0"]},
+            {"op": "set", "path": IGNORE + ["20"]},
             {"op": "set", "path": IGNORE + ["20", "description", "ssh"]},
             {"op": "set", "path": IGNORE + ["20", "protocol", "tcp"]},
             {"op": "set", "path": IGNORE + ["20", "destination", "port", "22"]},
             {"op": "set", "path": IGNORE + ["20", "destination", "group", "port-group", "MGMT"]},
             {"op": "set", "path": IGNORE + ["20", "tcp", "flags", "syn"]},
             {"op": "set", "path": IGNORE + ["20", "tcp", "flags", "not", "ack"]},
+            {"op": "set", "path": IGNORE + ["30"]},
             {"op": "set", "path": IGNORE + ["30", "description", "dns"]},
             {"op": "set", "path": IGNORE + ["30", "source", "group", "address-group", "LAN"]},
             {"op": "set", "path": IGNORE + ["30", "source", "group", "address-group", "DMZ"]},
@@ -83,8 +86,26 @@ def test_custom_timeout_rules_keep_the_numbering_scheme(monkeypatch):
             {"op": "delete", "path": CUSTOM + ["50"]},
             {"op": "delete", "path": CUSTOM + ["5"]},
             {"op": "set", "path": CUSTOM + ["5"]},
+            {"op": "set", "path": CUSTOM + ["50"]},
             {"op": "set", "path": CUSTOM + ["50", "protocol", "tcp", "established", "600"]},
             {"op": "set", "path": CUSTOM + ["50", "protocol", "tcp", "close", "10"]},
+        ]
+    ]
+
+
+def test_a_zero_padded_rule_is_deleted_and_recreated_under_its_stored_number(monkeypatch):
+    service = ReorderService()
+    service.config["system"]["conntrack"]["ignore"]["ipv6"] = {"rule": {"010": {"description": "ten"}, "20": {}}}
+    response = _reorder(system_client(monkeypatch, service), "ignore", "ipv6", [20, 10])
+    assert response.status_code == 200, response.text
+    root = ["system", "conntrack", "ignore", "ipv6", "rule"]
+    assert service.batches == [
+        [
+            {"op": "delete", "path": root + ["20"]},
+            {"op": "delete", "path": root + ["010"]},
+            {"op": "set", "path": root + ["010"]},
+            {"op": "set", "path": root + ["20"]},
+            {"op": "set", "path": root + ["20", "description", "ten"]},
         ]
     ]
 

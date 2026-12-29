@@ -56,12 +56,12 @@ class PolicyListBatchBuilder(BatchBuilder):
         if fmt["compiles"]:
             try:
                 re.compile(value)
-            except re.error:
+            except (re.error, ValueError, OverflowError, RecursionError):
                 raise ValueError(f"regex is not a {self.kind} pattern") from None
         return value
 
     def _set_list(self, name: str) -> Self:
-        return self.add_set(self.mapper.get_list(self._name(name)))
+        return self.add_set(self.mapper.get_list_path(self._name(name)))
 
     def _delete_list(self, name: str) -> Self:
         return self.add_delete(self.mapper.get_list_path(self._name(name)))
@@ -74,7 +74,7 @@ class PolicyListBatchBuilder(BatchBuilder):
 
     def set_rule(self, name: str, rule: str) -> Self:
         """Create a rule."""
-        return self.add_set(self.mapper.get_rule(self._name(name), self._rule(rule)))
+        return self.add_set(self.mapper.get_rule_path(self._name(name), self._rule(rule)))
 
     def delete_rule(self, name: str, rule: str) -> Self:
         """Delete a rule."""

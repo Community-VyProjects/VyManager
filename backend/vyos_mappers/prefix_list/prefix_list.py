@@ -18,6 +18,7 @@ Config tree (``prefix-list`` for ipv4, ``prefix-list6`` for ipv6):
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from ..rule_tree import tree_set_paths
 
 # Request list type -> CLI node.
 FAMILIES: Dict[str, str] = {"ipv4": "prefix-list", "ipv6": "prefix-list6"}
@@ -58,17 +59,8 @@ class PrefixListMapper(BaseFeatureMapper):
         return rule_trees(full_config, self.get_prefix_list_path(list_type, name)[1], name)
 
     def rule_tree_paths(self, list_type: str, name: str, rule: str, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        Every rule leaf is a single value, so one path per leaf.
-        """
-        base = self.get_rule_path(list_type, name, rule)
-        node = tree if isinstance(tree, dict) else {}
-        paths = [base]
-        for leaf, value in node.items():
-            if isinstance(value, (str, int)) and not isinstance(value, bool):
-                paths.append(base + [str(leaf), str(value)])
-        return paths
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)
 
     # ========================================================================
     # List

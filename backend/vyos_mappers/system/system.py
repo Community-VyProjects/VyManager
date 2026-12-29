@@ -28,6 +28,7 @@ from .archive_location import archive_locations as _archive_locations
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
+from ..rule_tree import tree_set_paths
 
 SYSTEM = ["system"]
 SYSLOG = SYSTEM + ["syslog"]
@@ -419,6 +420,13 @@ class SystemMapper(BaseFeatureMapper):
             return {}
         return {str(number): subtree for number, subtree in node.items()}
 
+    def conntrack_rule_path(self, table: str, af: str, rule: str) -> List[str]:
+        return self.conntrack_rule_table_path(table, af) + [rule]
+
+    def conntrack_rule_tree_paths(self, table: str, af: str, rule: str, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.conntrack_rule_path(table, af, rule), tree)
+
     # =========================================================================
     # Config parsing (for READ)
     # =========================================================================
@@ -726,7 +734,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack ignore rules
     def get_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
-        return self.conntrack_rule_table_path("ignore", af) + [rule]
+        return self.conntrack_rule_path("ignore", af, rule)
 
     def get_conntrack_ignore_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_ignore_rule_description_path(af, rule) + [desc]
@@ -772,7 +780,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack timeout custom rules
     def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
-        return self.conntrack_rule_table_path("timeout", af) + [rule]
+        return self.conntrack_rule_path("timeout", af, rule)
 
     def get_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_timeout_custom_rule_description_path(af, rule) + [desc]

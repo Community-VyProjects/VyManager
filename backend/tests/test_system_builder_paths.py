@@ -1041,7 +1041,9 @@ def test_reorder_moves_only_the_rules_whose_number_changes_with_every_child():
     assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
         ("delete", root + ["30"]),
         ("delete", root + ["20"]),
+        ("set", root + ["20"]),
         ("set", root + ["20", "inbound-interface", "name", "eth0"]),
+        ("set", root + ["30"]),
         ("set", root + ["30", "description", "twenty"]),
         ("set", root + ["30", "tcp", "flags", "syn"]),
     ]
@@ -1056,8 +1058,33 @@ def test_reorder_of_custom_timeout_rules_keeps_the_numbering_scheme():
         ("delete", root + ["100"]),
         ("delete", root + ["5"]),
         ("set", root + ["5"]),
+        ("set", root + ["100"]),
         ("set", root + ["100", "protocol", "udp", "replied", "30"]),
     ]
+
+
+def test_reorder_names_each_rule_as_the_device_stores_it():
+    # Both labs keep ``010`` as written and refuse ``delete ... rule 10`` (nothing to delete).
+    builder = SystemBatchBuilder("1.5")
+    rules = {"010": {"description": "ten"}, "20": {"protocol": "tcp"}, "030": {}}
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10, 30]) is True
+    root = ["system", "conntrack", "ignore", "ipv4", "rule"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("delete", root + ["20"]),
+        ("delete", root + ["010"]),
+        ("set", root + ["010"]),
+        ("set", root + ["010", "protocol", "tcp"]),
+        ("set", root + ["20"]),
+        ("set", root + ["20", "description", "ten"]),
+    ]
+
+
+def test_two_stored_spellings_of_one_number_cannot_be_reordered():
+    rules = {"010": {}, "10": {}, "20": {}}
+    with pytest.raises(ValueError, match="order must list every configured rule number exactly once"):
+        SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10])
+    with pytest.raises(ValueError, match="order must list every configured rule number exactly once"):
+        SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10, 10])
 
 
 def test_an_unchanged_order_adds_nothing():
