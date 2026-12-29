@@ -34,8 +34,6 @@ class OrgCreateInput(BaseModel):
 
 
 class OrgUpdateInput(BaseModel):
-    """A field that is not sent is left alone; a description sent as null is cleared."""
-
     name: Optional[RecordName] = None
     description: Optional[str] = None
 
@@ -156,9 +154,7 @@ async def update_organization(
     existing = await _require_org(conn, organization_id)
     name = body.name if body.name is not None else existing["name"]
     description = (
-        body.description
-        if "description" in body.model_fields_set
-        else existing["description"]
+        body.description if body.description is not None else existing["description"]
     )
     try:
         row = await conn.fetchrow(

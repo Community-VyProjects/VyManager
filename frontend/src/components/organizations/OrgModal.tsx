@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { orgManagementService, type Organization, type OrgCreateResult } from "@/lib/api/organizations";
 import { answeredMessage } from "@/lib/api-error";
-import { orgCreateBody, orgDraftFrom, orgUpdatePatch, type OrgDraft } from "./org-form";
+import { orgDraftFrom, orgUpdatePatch, type OrgDraft } from "./org-form";
 
 interface OrgModalProps {
   open: boolean;
@@ -45,7 +45,8 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.name.trim()) {
+    const name = draft.name.trim();
+    if (!name) {
       setError(t("orgs.nameRequired"));
       return;
     }
@@ -57,7 +58,7 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
         if (patch) await orgManagementService.update(existing.id, patch);
         onSaved(null);
       } else {
-        onSaved(await orgManagementService.create(orgCreateBody(draft)));
+        onSaved(await orgManagementService.create(name, draft.description.trim() || undefined));
       }
       onOpenChange(false);
     } catch (err) {

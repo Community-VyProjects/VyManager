@@ -151,6 +151,11 @@ class OrganizationsResponse(BaseModel):
     org_ui_visible: bool
 
 
+# A site name is unique, and so is an instance name within its site.
+_SITE_NAME_TAKEN = "A site with this name already exists"
+_INSTANCE_NAME_TAKEN = "This site already has an instance with this name"
+
+
 class SiteCreateRequest(BaseModel):
     """Request model for creating a site."""
 
@@ -913,6 +918,8 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_SITE_NAME_TAKEN)
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1000,6 +1007,8 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_SITE_NAME_TAKEN)
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1185,6 +1194,8 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -1408,6 +1419,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
     except HTTPException:
         raise
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail=_INSTANCE_NAME_TAKEN)
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")

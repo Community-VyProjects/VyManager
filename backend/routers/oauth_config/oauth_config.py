@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from org_scope import org_conn, org_conn_admin
 from fastapi_permissions import require_super_admin
 from rbac_permissions import grant_feature_rows, read_only_grant_refuses
+from record_name import RecordName
 
 router = APIRouter(prefix="/oauth-config", tags=["oauth-config"])
 
@@ -331,7 +332,7 @@ class ProviderUpsertInput(BaseModel):
     required on create; update patches whatever is supplied."""
 
     providerId: Optional[str] = None
-    displayName: Optional[str] = None
+    displayName: Optional[RecordName] = None
     clientId: Optional[str] = None
     clientSecret: Optional[str] = None
     enabled: Optional[bool] = None

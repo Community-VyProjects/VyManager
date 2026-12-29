@@ -24,6 +24,7 @@ from fastapi_permissions import (
 )
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
+from record_name import RecordName
 import logging
 
 logger = logging.getLogger(__name__)
@@ -68,7 +69,7 @@ class SeparatorUpsert(BaseModel):
     family: str = Field(..., description="ipv4 | ipv6 | bridge")
     chain: str = Field(..., min_length=1)
     position: int = Field(..., ge=0)
-    label: str = Field(..., min_length=1, max_length=200)
+    label: RecordName = Field(..., max_length=200)
     color: str = Field(..., min_length=1, max_length=32)
 
 

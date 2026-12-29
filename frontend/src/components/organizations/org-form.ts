@@ -2,8 +2,7 @@
  * Decisions of the organizations panel, kept out of React so they can be tested.
  */
 
-import type { Organization, OrgCreateBody, OrgMember, OrgUpdateBody } from "@/lib/api/organizations";
-import { rawText, textOrNull } from "@/lib/save-ops";
+import type { Organization, OrgMember } from "@/lib/api/organizations";
 
 /** The organization every deployment has; the backend refuses to delete it, so the panel offers no delete for it. */
 export const DEFAULT_ORG_ID = "default";
@@ -14,29 +13,23 @@ export interface OrgDraft {
 }
 
 export const orgDraftFrom = (existing: Pick<Organization, "name" | "description"> | null): OrgDraft => ({
-  name: rawText(existing?.name),
-  description: rawText(existing?.description),
-});
-
-/** What a create sends: the trimmed name, and null for a description left empty. */
-export const orgCreateBody = (draft: OrgDraft): OrgCreateBody => ({
-  name: draft.name.trim(),
-  description: textOrNull(draft.description),
+  name: existing?.name ?? "",
+  description: existing?.description ?? "",
 });
 
 /**
  * What an edit sends: only the fields that changed, or null when nothing did. A cleared description
- * is sent as null, which the backend stores; a field that is not sent is left alone.
+ * is sent as an empty text, since the backend keeps the stored one for a missing or null field.
  */
 export function orgUpdatePatch(
   existing: Pick<Organization, "name" | "description">,
   draft: OrgDraft,
-): OrgUpdateBody | null {
-  const patch: OrgUpdateBody = {};
+): { name?: string; description?: string } | null {
+  const patch: { name?: string; description?: string } = {};
   const name = draft.name.trim();
   if (name !== existing.name) patch.name = name;
-  const description = textOrNull(draft.description);
-  if (description !== textOrNull(existing.description)) patch.description = description;
+  const description = draft.description.trim();
+  if (description !== (existing.description ?? "").trim()) patch.description = description;
   return Object.keys(patch).length === 0 ? null : patch;
 }
 

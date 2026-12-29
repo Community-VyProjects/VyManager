@@ -78,7 +78,7 @@ const OAUTH_CALLS: [string, () => Promise<unknown>][] = [
 
 const OTHER_CALLS: [string, () => Promise<unknown>][] = [
   ["orgs.list", () => orgManagementService.list()],
-  ["orgs.create", () => orgManagementService.create({ name: "Lab", description: null })],
+  ["orgs.create", () => orgManagementService.create("Lab")],
   ["orgs.update", () => orgManagementService.update("lab", { name: "Lab 2" })],
   ["orgs.remove", () => orgManagementService.remove("lab")],
   ["orgs.listMembers", () => orgManagementService.listMembers("lab")],

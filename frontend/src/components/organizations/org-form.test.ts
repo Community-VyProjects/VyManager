@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { addableUsers, orgConfirmSubjectPresent, orgCreateBody, orgDraftFrom, orgUpdatePatch } from "./org-form";
+import { addableUsers, orgConfirmSubjectPresent, orgDraftFrom, orgUpdatePatch } from "./org-form";
 
 describe("an organization draft", () => {
   it("is seeded from the stored record, or empty for a new one", () => {
@@ -19,16 +19,8 @@ describe("an organization draft", () => {
     assert.deepEqual(orgUpdatePatch({ name: "Lab", description: null }, { name: "Lab", description: " New " }), { description: "New" });
   });
 
-  it("clears a description with null, as a site and an instance do", () => {
-    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "" }), { description: null });
-    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "  " }), { description: null });
-    // A description stored as an empty text is already clear.
-    assert.equal(orgUpdatePatch({ name: "Lab", description: "" }, { name: "Lab", description: "" }), null);
-  });
-
-  it("creates with the trimmed name, and null for a description left empty", () => {
-    assert.deepEqual(orgCreateBody({ name: " Lab ", description: " Test routers " }), { name: "Lab", description: "Test routers" });
-    assert.deepEqual(orgCreateBody({ name: "Lab", description: "  " }), { name: "Lab", description: null });
+  it("clears a description with an empty text, which the backend stores; null would keep the old one", () => {
+    assert.deepEqual(orgUpdatePatch({ name: "Lab", description: "Test" }, { name: "Lab", description: "" }), { description: "" });
   });
 });
 
