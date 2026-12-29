@@ -379,6 +379,9 @@ def test_the_wan_is_an_interface_a_rule_on_arriving_traffic_can_name():
         ("pppoe0", "pppoe", None),
     ]
     assert wan_access.interfaces({}) == []
+    # A node the router holds in no usable shape is an interface with no settings.
+    odd = router(interfaces={"ethernet": {"eth0": None, "eth1": {"vif": {"10": "x"}}}, "bridge": None})
+    assert [found.name for found in wan_access.interfaces(odd)] == ["eth0", "eth1", "eth1.10"]
 
 
 @pytest.mark.parametrize("interface", ["eth9", "lo", ""])

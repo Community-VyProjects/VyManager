@@ -8,6 +8,8 @@ interfaces) as bond, bridge and cross-connect members.
 
 from typing import TYPE_CHECKING, Any, Dict, List, cast
 
+from ..interface_nodes import interface_nodes
+
 if TYPE_CHECKING:
     from .vpp import VppInterfaceMapper
 
@@ -187,15 +189,14 @@ def _tunnel_source_addresses(full_config: Dict[str, Any], settings: List[str]) -
     source only when it is assigned on one of those interfaces. A DHCP lease
     also counts there, so the screen offers these and still takes free text.
     """
-    ethernet = _section(_section(full_config, "interfaces"), "ethernet")
+    ports = set(settings)
     addresses = set()
-    for name in settings:
-        eth = _section(ethernet, name)
-        nodes = [eth, *_tags(eth, "vif").values(), *_tags(eth, "vif-s").values()]
-        for node in nodes:
-            for address in _as_list(node.get("address")):
-                if "/" in address:
-                    addresses.add(address.split("/", 1)[0])
+    for found in interface_nodes(full_config.get("interfaces")):
+        if found.kind != "ethernet" or found.path[2] not in ports or found.vlan_tag == "vif-c":
+            continue
+        for address in _as_list(found.node.get("address")):
+            if "/" in address:
+                addresses.add(address.split("/", 1)[0])
     return sorted(addresses)
 
 

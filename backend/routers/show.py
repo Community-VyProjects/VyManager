@@ -43,8 +43,10 @@ from dashboard_broadcaster import (
 from interface_show import (
     InterfaceCountersResponse,
     InterfaceName,
+    ethernet_without_address,
     parse_interface_counters,
     parse_show_ethernet_names,
+    _interfaces_from_config,
     _interfaces_from_kernel,
 )
 from firewall_statistics import (
@@ -73,29 +75,6 @@ async def dashboard_session_closed(request: Request, user_id: str, instance_id: 
 
 
 router = APIRouter(prefix="/vyos/show", tags=["show"])
-
-
-# ========================================================================
-# Pydantic Models
-# ========================================================================
-
-
-class SystemMemory(BaseModel):
-    """Parsed memory statistics from 'show system memory'."""
-    total: Optional[str] = None
-    free: Optional[str] = None
-    used: Optional[str] = None
-
-
-class DiskPartition(BaseModel):
-    """Single filesystem entry from 'show disk-usage'."""
-    filesystem: str
-    size: str
-    used: str
-    available: str
-    use_percent: str
-    mounted_on: str
-
 
 
 @router.get("/hardware-sensors", response_model=HardwareSensorsResponse)
@@ -274,64 +253,6 @@ class AllInterfacesResponse(BaseModel):
     total: int
 
 
-def _interfaces_from_config(interfaces_config: dict) -> List[InterfaceName]:
-    """Build the interface list from the VyOS ``interfaces`` config tree.
-
-    Returns every configured interface (regardless of active/up status), plus
-    VLAN sub-interfaces (vif), QinQ service VLANs (vif-s) and their customer
-    VLANs (vif-c). Sorted by name.
-    """
-    interfaces: List[InterfaceName] = []
-
-    if not isinstance(interfaces_config, dict):
-        return interfaces
-
-    # Process each interface type
-    for iface_type, iface_data in interfaces_config.items():
-        if not isinstance(iface_data, dict):
-            continue
-
-        # Each interface type contains interface names as keys
-        for iface_name, iface_config in iface_data.items():
-            cfg = iface_config if isinstance(iface_config, dict) else {}
-            interfaces.append(InterfaceName(
-                name=iface_name,
-                type=iface_type,
-                description=cfg.get("description") or None,
-            ))
-
-            # Handle VLANs (vif) - 802.1q sub-interfaces
-            if "vif" in cfg:
-                vif_data = cfg["vif"]
-                if isinstance(vif_data, dict):
-                    for vlan_id, vlan_cfg in vif_data.items():
-                        vif_name = f"{iface_name}.{vlan_id}"
-                        vlan_desc = vlan_cfg.get("description") or None if isinstance(vlan_cfg, dict) else None
-                        interfaces.append(InterfaceName(name=vif_name, type="vif", description=vlan_desc))
-
-            # Handle VIF-S (QinQ service VLANs)
-            if "vif-s" in cfg:
-                vif_s_data = cfg["vif-s"]
-                if isinstance(vif_s_data, dict):
-                    for s_vlan_id, s_vlan_config in vif_s_data.items():
-                        vif_s_name = f"{iface_name}.{s_vlan_id}"
-                        s_desc = s_vlan_config.get("description") or None if isinstance(s_vlan_config, dict) else None
-                        interfaces.append(InterfaceName(name=vif_s_name, type="vif-s", description=s_desc))
-
-                        # Handle VIF-C (QinQ customer VLANs) nested in VIF-S
-                        if isinstance(s_vlan_config, dict) and "vif-c" in s_vlan_config:
-                            vif_c_data = s_vlan_config["vif-c"]
-                            if isinstance(vif_c_data, dict):
-                                for c_vlan_id, c_vlan_cfg in vif_c_data.items():
-                                    vif_c_name = f"{iface_name}.{s_vlan_id}.{c_vlan_id}"
-                                    c_desc = c_vlan_cfg.get("description") or None if isinstance(c_vlan_cfg, dict) else None
-                                    interfaces.append(InterfaceName(name=vif_c_name, type="vif-c", description=c_desc))
-
-    # Sort interfaces by name for consistent ordering
-    interfaces.sort(key=lambda x: x.name)
-    return interfaces
-
-
 @router.get("/all-interfaces", response_model=AllInterfacesResponse)
 async def get_all_interfaces(request: Request):
     """
@@ -357,7 +278,7 @@ async def get_all_interfaces(request: Request):
         # Config-derived list is both the result without the kernel command
         # and the fallback / enrichment source.
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        config_list = _interfaces_from_config(full_config.get("interfaces", {}))
+        config_list = _interfaces_from_config(full_config.get("interfaces"))
 
         interfaces = config_list
 
@@ -396,7 +317,7 @@ async def get_all_interfaces(request: Request):
 
 
 # ========================================================================
-# Endpoint: Available Ethernet Interfaces (unconfigured physical ports)
+# Endpoint: Available Ethernet Interfaces (physical ports with no address)
 # ========================================================================
 
 
@@ -408,8 +329,9 @@ class AvailableEthernetInterfacesResponse(BaseModel):
 @router.get("/available-ethernet-interfaces", response_model=AvailableEthernetInterfacesResponse)
 async def get_available_ethernet_interfaces(request: Request):
     """
-    Return physical ethernet interfaces that exist on the router but are not
-    yet configured in VyOS. Used to populate the create-interface dropdown.
+    Return the physical ethernet ports of the router that have no address
+    configured, ports with other settings included. Used to populate the
+    create-interface dropdown.
     """
     await require_read_permission(request, FeatureGroup.ETHERNET)
     try:
@@ -419,7 +341,8 @@ async def get_available_ethernet_interfaces(request: Request):
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
         )
 
-        # Operational show to list all physical ethernet ports
+        # Operational show to list all physical ethernet ports. A refused or
+        # failed reply is a device error, not a router with no free port.
         response = await run_in_threadpool(
             service.device.show, path=catalog.get_ethernet_show_path()
         )
@@ -429,18 +352,14 @@ async def get_available_ethernet_interfaces(request: Request):
                 response.status,
                 response.error,
             )
+            raise HTTPException(
+                status_code=500,
+                detail="Unable to read available ethernet interfaces",
+            )
         all_eth = parse_show_ethernet_names(_extract_show_output(response))
 
-        # Exclude interfaces that already have an address configured.
-        # Interfaces in the config tree with no address (e.g. disabled/empty)
-        # are still considered available.
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        eth_config = full_config.get("interfaces", {}).get("ethernet", {})
-        with_address = {
-            name for name, cfg in eth_config.items()
-            if isinstance(cfg, dict) and "address" in cfg
-        }
-        available = sorted(i for i in all_eth if i not in with_address)
+        available = ethernet_without_address(all_eth, full_config.get("interfaces"))
 
         return AvailableEthernetInterfacesResponse(interfaces=available, total=len(available))
 

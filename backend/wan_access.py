@@ -19,7 +19,7 @@ are ``router_access``'s.
 import ipaddress
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple, Union, cast
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union, cast
 
 import requests
 
@@ -31,6 +31,7 @@ from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuild
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from vyos_mappers.https import HTTPSMapper
+from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.ssh import SSHMapper
 from vyos_mappers.system.connections import SystemConnectionsMapper
 from vyos_service import VyOSService
@@ -107,26 +108,11 @@ def as_values(leaf: Any) -> List[str]:
     return [str(value) for value in leaf] if isinstance(leaf, (list, dict)) else [str(leaf)]
 
 
-def _with_vlans(name: str, node: Dict[str, Any]) -> Iterator[Tuple[str, Dict[str, Any]]]:
-    yield name, node
-    for kind in ("vif", "vif-s", "vif-c"):
-        for vlan, child in as_dict(node.get(kind)).items():
-            yield from _with_vlans(f"{name}.{vlan}", as_dict(child))
-
-
-def _interfaces(config: Config) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
-    """Every configured interface and VLAN, with the type it is configured under and its node."""
-    for kind, named in as_dict(config.get("interfaces")).items():
-        for name, node in as_dict(named).items():
-            for full_name, full_node in _with_vlans(name, as_dict(node)):
-                yield kind, full_name, full_node
-
-
 def bridge_and_bond_members(config: Config) -> Set[str]:
     return {
         member
-        for kind, _name, node in _interfaces(config) if kind in ("bridge", "bonding")
-        for member in as_values(as_dict(node.get("member")).get("interface"))
+        for found in interface_nodes(config.get("interfaces")) if found.kind in ("bridge", "bonding")
+        for member in as_values(as_dict(found.node.get("member")).get("interface"))
     }
 
 
@@ -137,16 +123,16 @@ def interfaces(config: Config) -> List[InterfaceName]:
     member of a bridge or bond or the port under a PPPoE, where it sees that
     one.
     """
-    every = list(_interfaces(config))
+    every = list(interface_nodes(config.get("interfaces")))
     members = bridge_and_bond_members(config)
-    for kind, _name, node in every:
-        if kind == "pppoe":
-            members.update(as_values(node.get("source-interface")))
+    for found in every:
+        if found.kind == "pppoe":
+            members.update(as_values(found.node.get("source-interface")))
     return sorted(
         (
-            InterfaceName(name=name, type=kind, description=node.get("description") or None)
-            for kind, name, node in every
-            if kind in WAN_TYPES and "vrf" not in node and name not in members
+            InterfaceName(name=found.name, type=found.kind, description=found.node.get("description") or None)
+            for found in every
+            if found.kind in WAN_TYPES and "vrf" not in found.node and found.name not in members
         ),
         key=lambda interface: interface.name,
     )
