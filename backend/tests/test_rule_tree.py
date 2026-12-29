@@ -331,7 +331,8 @@ def _shared_walk_problem(function: ast.FunctionDef) -> str:
         target = statement.targets[0] if isinstance(statement, ast.Assign) and len(statement.targets) == 1 else None
         if not (isinstance(statement, ast.Assign) and isinstance(target, ast.Name)) or target.id in parameters:
             return "does nothing before the return but name a part of the path"
-        named[target.id] = _names(statement.value)
+        used = _names(statement.value)
+        named[target.id] = used.union(*(named.get(name, set()) for name in used))
     returned = body[-1].value
     if not (isinstance(returned, ast.Call) and _is_call_of(returned, "tree_set_paths")):
         return "returns tree_set_paths(...)"
@@ -340,10 +341,8 @@ def _shared_walk_problem(function: ast.FunctionDef) -> str:
     path, tree = returned.args
     if not (isinstance(tree, ast.Name) and tree.id == "tree"):
         return "hands the subtree on unchanged"
-    reaching = _names(path)
-    for name in sorted(reaching):
-        reaching |= named.get(name, set())
-    if rules[0] not in reaching:
+    used = _names(path)
+    if rules[0] not in used.union(*(named.get(name, set()) for name in used)):
         return "builds the path from its rule number"
     return ""
 
@@ -355,6 +354,9 @@ def rule_tree_paths(self, list_type, name, rule, tree):
 SOUND_METHODS: Dict[str, str] = {
     "one return": "return tree_set_paths(self.get_rule_path(list_type, name, rule), tree)",
     "a named base": "base = self.a(rule) if list_type == 'ipv4' else self.b(rule)\n    return tree_set_paths(base, tree)",
+    "a base named in two steps": (
+        "number = str(rule)\n    base = self._path(name, 'rule', number)\n    return tree_set_paths(base, tree)"
+    ),
 }
 UNSOUND_METHODS: Dict[str, str] = {
     "a private walk": "return [self.get_rule_path(list_type, name, rule)]",

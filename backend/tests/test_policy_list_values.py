@@ -225,10 +225,13 @@ LARGE_REGEX = [
     ("1:2:3:4", False, True),
     ("65000:1:1 65000:2:2", False, True),
     ("65000:(:1", True, False),
+    # The 1.5 validator compiles the value: a repeat count or a nesting too large for it is refused.
+    ("1:2:3{99999999999}", True, False),
+    ("1:2:" + "(" * 3000 + ")" * 3000, True, False),
 ]
 
 
-@pytest.mark.parametrize("regex, on_1_4, on_1_5", LARGE_REGEX)
+@pytest.mark.parametrize("regex, on_1_4, on_1_5", LARGE_REGEX, ids=[row[0][:24] for row in LARGE_REGEX])
 def test_the_large_community_regex_follows_each_version_validator(regex, on_1_4, on_1_5):
     for version, taken in zip(VERSIONS, (on_1_4, on_1_5)):
         builder = LargeCommunityListBatchBuilder(version)
