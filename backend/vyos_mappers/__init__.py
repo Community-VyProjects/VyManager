@@ -6,7 +6,7 @@ This keeps the codebase organized and maintainable as it grows.
 """
 
 from .base import BaseFeatureMapper, CommandMapperRegistry
-from .interfaces import EthernetInterfaceMapper, DummyInterfaceMapper, BondingInterfaceMapper, BridgeInterfaceMapper, GeneveInterfaceMapper, InputInterfaceMapper, L2TPv3InterfaceMapper, LoopbackInterfaceMapper, MacsecInterfaceMapper, OpenvpnInterfaceMapper, PppoeInterfaceMapper, SstpcInterfaceMapper, TunnelInterfaceMapper, VtiInterfaceMapper
+from .interfaces import EthernetInterfaceMapper, DummyInterfaceMapper, BondingInterfaceMapper, BridgeInterfaceMapper, GeneveInterfaceMapper, InputInterfaceMapper, L2TPv3InterfaceMapper, LoopbackInterfaceMapper, MacsecInterfaceMapper, OpenvpnInterfaceMapper, PppoeInterfaceMapper, SstpcInterfaceMapper, TunnelInterfaceMapper, VtiInterfaceMapper, VxlanInterfaceMapper
 from .interfaces.ethernet_versions import get_ethernet_mapper
 from .interfaces.dummy_versions import get_dummy_mapper
 from .interfaces.bonding_versions import get_bonding_mapper
@@ -14,6 +14,7 @@ from .interfaces.bridge_versions import get_bridge_mapper
 from .interfaces.geneve_versions import get_geneve_mapper
 from .interfaces.tunnel_versions import get_tunnel_mapper
 from .interfaces.vti_versions import get_vti_mapper
+from .interfaces.vxlan_versions import get_vxlan_mapper
 from .interfaces.l2tpv3_versions import get_l2tpv3_mapper
 from .interfaces.macsec_versions import get_macsec_mapper
 from .interfaces.openvpn_versions import get_openvpn_mapper
@@ -87,8 +88,6 @@ from .l2tp import L2TPMapper
 from .l2tp.l2tp_versions import get_l2tp_mapper
 from .pki import PKIMapper
 from .pki.pki_versions import get_pki_mapper
-from .vxlan import VxlanMapper
-from .vxlan.vxlan_versions import get_vxlan_mapper
 from .nhrp import NhrpMapper
 from .nhrp.nhrp_versions import get_nhrp_mapper
 from .pim import PimMapper
@@ -180,6 +179,8 @@ CommandMapperRegistry.register_feature("interface_vpp", get_vpp_mapper)
 CommandMapperRegistry.register_feature("interface_tunnel", get_tunnel_mapper)
 # VTI uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_vti", get_vti_mapper)
+# VXLAN uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_vxlan", get_vxlan_mapper)
 # Wireless uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_wireless", get_wireless_mapper)
 # WWAN uses factory for version-specific mappers
@@ -272,8 +273,6 @@ CommandMapperRegistry.register_feature("ipsec", get_ipsec_mapper)
 CommandMapperRegistry.register_feature("l2tp", get_l2tp_mapper)
 # PKI uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("pki", get_pki_mapper)
-# VXLAN uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("vxlan", get_vxlan_mapper)
 # NHRP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("nhrp", get_nhrp_mapper)
 # PIM uses the shared class (no version differences)
@@ -394,7 +393,6 @@ __all__ = [
     "L2TPMapper",
     "PKIMapper",
     "RipNgMapper",
-    "VxlanMapper",
     "NhrpMapper",
     "PimMapper",
     "Pim6Mapper",
@@ -412,6 +410,7 @@ __all__ = [
     "PppoeInterfaceMapper",
     "SstpcInterfaceMapper",
     "VtiInterfaceMapper",
+    "VxlanInterfaceMapper",
     "ContainerMapper",
     "ConfigSyncMapper",
     "ConntrackSyncMapper",

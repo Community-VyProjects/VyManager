@@ -5,7 +5,6 @@ import {
   isSaltMasterAddress,
   normalizeDraft,
   saltMinionDeleteOps,
-  saltMinionIntervalRange,
   saltMinionOps,
   saltMinionProblem,
   type SaltMinionDraft,
@@ -40,20 +39,6 @@ const STORED: SaltMinionConfig = {
 function draft(patch: Partial<SaltMinionDraft> = {}): SaltMinionDraft {
   return { ...draftFromConfig(STORED), ...patch };
 }
-
-describe("ranges", () => {
-  it("reads the interval bounds from capabilities", () => {
-    const caps = {
-      features: { interval: { supported: true, description: "", default: 60, range: { min: 1, max: 1440 } } },
-    } as unknown as Parameters<typeof saltMinionIntervalRange>[0];
-    assert.deepEqual(saltMinionIntervalRange(caps), RANGE);
-    assert.equal(saltMinionIntervalRange(null), null);
-    assert.equal(
-      saltMinionIntervalRange({ features: {} } as unknown as Parameters<typeof saltMinionIntervalRange>[0]),
-      null,
-    );
-  });
-});
 
 describe("draft", () => {
   it("loads unset leaves as empty strings and trims on normalize", () => {

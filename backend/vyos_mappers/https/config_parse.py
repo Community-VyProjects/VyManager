@@ -7,7 +7,7 @@ hardcoded version branches here. API keys are secrets and load masked.
 
 from typing import Any, Dict, List, Optional
 
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def _parse_multi(value: Any) -> List[str]:

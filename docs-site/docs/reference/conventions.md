@@ -10,7 +10,7 @@ sidebar_position: 3
 
 Most VyOS features expose the same three endpoints under `/vyos/<feature>`:
 
-- `GET /vyos/<feature>/capabilities` — feature flags for the connected VyOS version: `{version, version_info: {is_1_4, is_1_5}, features: {<name>: {supported, description}}}`. Read this before assuming a field exists.
+- `GET /vyos/<feature>/capabilities` — feature flags for the connected VyOS version: `{version, features: {<name>: {supported, description}}}`. Read this before assuming a field exists.
 - `GET /vyos/<feature>/config` — the feature's configuration, normalized from the router's config tree. Served from the backend's in-memory config cache; pass `?refresh=true` to force a re-read from the router.
 - `POST /vyos/<feature>/batch` — set/delete operations applied and committed atomically. Body shape is feature-specific (see the generated reference); the response is `{success, data?, error?}`.
 

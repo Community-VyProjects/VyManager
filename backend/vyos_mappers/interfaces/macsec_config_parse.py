@@ -6,8 +6,8 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List
 
+from ..masked_secret import mask_secret
 from .ethernet_config_parse import (
-    MASKED_SECRET,
     config_list,
     config_section,
     config_value,
@@ -20,18 +20,13 @@ if TYPE_CHECKING:
     from .macsec import MacsecInterfaceMapper
 
 
-def _secret(value: Any) -> Any:
-    """A stored CAK, static key or peer key reads back as the mask."""
-    return MASKED_SECRET if value else None
-
-
 def _parse_static_peers(static: Dict[str, Any]) -> List[Dict[str, Any]]:
     peers: List[Dict[str, Any]] = []
     for peer_name, peer in config_section(static, "peer").items():
         peer = peer if isinstance(peer, dict) else {}
         peers.append({
             "name": peer_name,
-            "key": _secret(peer.get("key")),
+            "key": mask_secret(peer.get("key")),
             "mac": config_value(peer, "mac"),
             "disable": "disable" in peer,
         })
@@ -76,12 +71,12 @@ def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
             # A bare `mka {}` / `static {}` left by deleting its last leaf
             # still exists, so presence is key membership.
             "mka": {
-                "cak": _secret(mka.get("cak")),
+                "cak": mask_secret(mka.get("cak")),
                 "ckn": config_value(mka, "ckn"),
                 "priority": config_value(mka, "priority"),
             } if "mka" in security else None,
             "static": {
-                "key": _secret(static.get("key")),
+                "key": mask_secret(static.get("key")),
                 "peers": _parse_static_peers(static),
             } if "static" in security else None,
         },

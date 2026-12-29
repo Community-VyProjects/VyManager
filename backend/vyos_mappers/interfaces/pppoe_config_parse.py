@@ -6,10 +6,10 @@ builds its response models from them.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from ..masked_secret import mask_secret
+
 if TYPE_CHECKING:
     from .pppoe import PppoeInterfaceMapper
-
-MASKED_SECRET = "***"
 
 
 def _as_list(value: Any) -> List[str]:
@@ -51,7 +51,7 @@ def _parse_authentication(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return None
     return {
         "username": auth.get("username"),
-        "password": MASKED_SECRET if auth.get("password") else None,
+        "password": mask_secret(auth.get("password")),
     }
 
 

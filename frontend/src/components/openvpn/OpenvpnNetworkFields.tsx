@@ -5,6 +5,7 @@
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
@@ -200,10 +201,8 @@ export function OpenvpnAuthFields({ form, update, capabilities, disabled }: Open
       </div>
       <div className="space-y-2">
         <Label htmlFor="openvpn-password">{tc("password")}</Label>
-        <Input
+        <SecretInput
           id="openvpn-password"
-          type="password"
-          autoComplete="new-password"
           value={form.password}
           onChange={(e) => update({ password: e.target.value })}
           placeholder={form.password_stored ? STORED_SECRET_DOTS : undefined}

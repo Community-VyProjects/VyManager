@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,10 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AlertCircle, AlertTriangle, Power, PowerOff, X } from "lucide-react";
+import { AlertTriangle, Power, PowerOff, X } from "lucide-react";
 import { powerService, PowerStatusResponse } from "@/lib/api/power";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 
 interface PowerActionBannerProps {
@@ -113,7 +114,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         await powerService.poweroff({ action: "cancel" });
       }
     } catch (err) {
-      setCancelError((err as ApiError).message || t("cancelFailed"));
+      setCancelError(caughtMessage(err, t("cancelFailed")));
       setCancelling(false);
       return;
     }
@@ -227,12 +228,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
             </DialogDescription>
           </DialogHeader>
 
-          {cancelError && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-              <p className="text-sm text-destructive">{cancelError}</p>
-            </div>
-          )}
+          <FormErrorLine message={cancelError} />
 
           <DialogFooter>
             <Button variant="outline" onClick={closeConfirm} disabled={cancelling}>

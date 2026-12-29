@@ -155,7 +155,7 @@ def test_capabilities_follow_the_allowlist(version, supported):
 def test_shared_capability_keys_are_the_pseudo_ethernet_keys():
     pseudo = PseudoEthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities()
     own = VirtualEthernetInterfaceBuilderMixin(version=ROLLING).get_capabilities()
-    assert set(own["features"]) - set(pseudo["features"]) == {"netns", BOOL_FEATURE}
+    assert set(own["features"]) - set(pseudo["features"]) == {"netns"}
     assert set(pseudo["features"]) - set(own["features"]) == {"anycast_gateway"}
     assert set(pseudo["values"]) - set(own["values"]) == {"mode"}
     assert set(own["values"]) - set(pseudo["values"]) == set()
@@ -257,10 +257,10 @@ def test_lab_value_lists_and_ranges(version):
         "mtu": {"min": 68, "max": 16000},
         "vlan_id": {"min": 0, "max": 4094},
         "description_bytes": {"min": 0, "max": 255},
-        "adjust_mss": {"min": 536, "max": 65535},
+        "adjust_mss": {"min": 536, "max": 65534},
         "arp_cache_timeout": {"min": 1, "max": 86400},
         "base_reachable_time": {"min": 1, "max": 86400},
-        "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+        "dup_addr_detect_transmits": {"min": 0, "max": 2147483647},
         "dhcp_default_route_distance": {"min": 1, "max": 255},
         "pd_id": {"min": 0, "max": 4294967295},
         "pd_length": {"min": 32, "max": 64},

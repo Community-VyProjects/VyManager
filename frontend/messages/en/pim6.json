@@ -39,9 +39,6 @@
     "colMatch": "Match",
     "prefixList6": "prefix-list6 {name}"
   },
-  "errors": {
-    "loadPrefixListsFailed": "Failed to load IPv6 prefix lists"
-  },
   "deleteModal": {
     "interface": {
       "title": "Remove Interface",

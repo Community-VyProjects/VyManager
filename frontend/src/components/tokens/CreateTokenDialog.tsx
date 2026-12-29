@@ -296,9 +296,9 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                 </div>
               )}
 
-              <FormErrorLine message={error} />
             </fieldset>
 
+            <FormErrorLine message={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
                 {tc("cancel")}

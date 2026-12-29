@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat66 import NAT66BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.nat66 import NAT66Mapper
+from vyos_mappers.nat66.nat66 import RANGES, NAT66Mapper
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class NAT66BatchOperation(BaseModel):
 
 class NAT66BatchRequest(BaseModel):
     """Model for batch NAT66 rule configuration."""
-    rule_number: int = Field(..., ge=1, le=999999, description="NAT66 rule number")
+    rule_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT66 rule number")
     rule_type: RuleType = Field(..., description="Rule type: 'source' or 'destination'")
     operations: List[NAT66BatchOperation] = Field(..., description="List of operations to perform")
 
@@ -143,8 +143,8 @@ class NAT66ConfigResponse(BaseModel):
 
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
-    old_number: int = Field(..., ge=1, le=999999)
-    new_number: Optional[int] = Field(None, ge=1, le=999999)  # None = delete-only
+    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
+    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
     rule_data: Optional[NAT66RuleData] = None
 
     @model_validator(mode="after")

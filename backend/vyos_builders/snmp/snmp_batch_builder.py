@@ -21,9 +21,6 @@ from vyos_builders.base import BatchBuilder
 # /config/user-data (VyOS joins a relative name onto that directory).
 SCRIPT_FILE_NAME = re.compile(r"[a-z0-9_-][a-z0-9._-]*")
 
-# val_help on both labs
-PORT_RANGE = {"min": 1, "max": 65535}
-MIB_INTERFACE_MAX_RANGE = {"min": 1, "max": 4294967295}
 # plaintext-password syntax `.{8,}` on both labs
 PASSWORD_MIN_LENGTH = 8
 # contact/location `.{1,255}`, description `.{0,255}`, community `{1,100}`
@@ -43,6 +40,7 @@ class SNMPBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "snmp": {
                     "supported": True,
@@ -70,7 +68,6 @@ class SNMPBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "Addresses (and ports) to listen for SNMP requests",
                     "default_port": "161",
-                    "port_range": dict(PORT_RANGE),
                 },
                 "community": {
                     "supported": True,
@@ -83,7 +80,6 @@ class SNMPBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "IF-MIB data collection tuning",
                     "interface_prefixes": self.m.mib_interface_values(),
-                    "interface_max_range": dict(MIB_INTERFACE_MAX_RANGE),
                 },
                 "script_extensions": {
                     "supported": True,
@@ -93,7 +89,6 @@ class SNMPBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "SNMPv1/v2c trap targets",
                     "default_port": "162",
-                    "port_range": dict(PORT_RANGE),
                 },
                 "v3": {
                     "supported": True,
@@ -111,7 +106,6 @@ class SNMPBatchBuilder(BatchBuilder):
                     "trap_protocol_values": self.m.protocol_values(),
                     "default_trap_protocol": "udp",
                     "default_trap_port": "162",
-                    "port_range": dict(PORT_RANGE),
                     "password_min_length": PASSWORD_MIN_LENGTH,
                 },
             },

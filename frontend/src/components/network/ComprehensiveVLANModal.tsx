@@ -123,7 +123,7 @@ export function ComprehensiveVLANModal({
     try {
       await service.batchConfigure(
         saved.parent.trim(),
-        vlanSaveOps(level, original, saved, capabilities?.supports.ipv6_address_node === true, capabilities?.rules),
+        vlanSaveOps(level, original, saved, capabilities?.rules),
       );
       onOpenChange(false);
       onSuccess();
@@ -143,8 +143,6 @@ export function ComprehensiveVLANModal({
           <DialogTitle>{isEdit ? t(`${lk}.editTitle`, { name: ownName }) : t(`${lk}.createTitle`)}</DialogTitle>
           <DialogDescription>{isEdit ? t(`${lk}.editDescription`) : t(`${lk}.createDescription`)}</DialogDescription>
         </DialogHeader>
-
-        <FormErrorLine message={error} />
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as VlanTab)}>
           <TabsList className="grid w-full grid-cols-4">
@@ -344,6 +342,7 @@ export function ComprehensiveVLANModal({
           </TabsContent>
         </Tabs>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}

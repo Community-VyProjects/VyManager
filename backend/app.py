@@ -25,7 +25,7 @@ from trusted_origins import DEFAULT_FRONTEND_URL
 from routers.session import session as session_router
 from routers.router_setup import router_setup as router_setup_router
 from routers.session import router_access as router_access_router
-from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, tunnel, virtual_ethernet, vpp, vti, wireless, wwan
+from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, tunnel, virtual_ethernet, vpp, vti, vxlan, wireless, wwan
 from routers.firewall import groups
 from routers.firewall import ipv4 as firewall_ipv4
 from routers.firewall import ipv6 as firewall_ipv6
@@ -80,7 +80,6 @@ from routers.mpls import mpls as mpls_router
 from routers.ipsec import ipsec as ipsec_router
 from routers.l2tp import l2tp as l2tp_router
 from routers.pki import pki as pki_router
-from routers.vxlan import vxlan as vxlan_router
 from routers.nhrp import nhrp as nhrp_router
 from routers.pim import pim as pim_router
 from routers.pim6 import pim6 as pim6_router
@@ -458,6 +457,7 @@ app.include_router(tunnel.router)
 app.include_router(virtual_ethernet.router)
 app.include_router(vpp.router)
 app.include_router(vti.router)
+app.include_router(vxlan.router)
 app.include_router(wireless.router)
 app.include_router(wwan.router)
 app.include_router(groups.router)
@@ -514,7 +514,6 @@ app.include_router(mpls_router.router)
 app.include_router(ipsec_router.router)
 app.include_router(l2tp_router.router)
 app.include_router(pki_router.router)
-app.include_router(vxlan_router.router)
 app.include_router(nhrp_router.router)
 app.include_router(pim_router.router)
 app.include_router(pim6_router.router)
@@ -573,7 +572,13 @@ async def read_root() -> dict:
         "features": [
             "ethernet-interface",
             "dummy-interface",
+            "bonding-interface",
+            "bridge-interface",
+            "geneve-interface",
+            "input-interface",
+            "l2tpv3-interface",
             "loopback-interface",
+            "macsec-interface",
             "openvpn-interface",
             "pppoe-interface",
             "pseudo-ethernet-interface",
@@ -582,6 +587,9 @@ async def read_root() -> dict:
             "virtual-ethernet-interface",
             "vpp-interface",
             "vti-interface",
+            "vxlan-interface",
+            "wireless-interface",
+            "wwan-interface",
             "firewall-groups",
             "firewall-ipv4",
             "firewall-ipv6",

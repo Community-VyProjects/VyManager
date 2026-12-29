@@ -26,6 +26,17 @@ TABLE_NAMES: Tuple[str, ...] = ("main",)
 # Version-only rule node (key of LocalRouteMapper._VERSIONED_NODES).
 SET_VRF = "set vrf"
 
+# Lab bounds, the same on 1.4 and 1.5. ``set table`` has no validator: its bounds
+# are the val_help ones. Protocol 0 passes set, but the rule then matches every
+# protocol.
+RANGES: Dict[str, Dict[str, int]] = {
+    "rule": {"min": 1, "max": 32765},
+    "fwmark": {"min": 1, "max": 2147483647},
+    "protocol": {"min": 1, "max": 255},
+    "port": {"min": 1, "max": 65535},
+    "table": {"min": 1, "max": 200},
+}
+
 
 class LocalRouteMapper(BaseFeatureMapper):
     """Local route policy commands both VyOS versions have."""
@@ -67,6 +78,9 @@ class LocalRouteMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_local_route_config
 
         return parse_local_route_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def rule_trees(self, full_config: Dict[str, Any], rule_type: str) -> Dict[int, Any]:
         """Raw rule subtrees of one family (reorder)."""

@@ -9,9 +9,7 @@
     "hostname": "主机名",
     "interval": "间隔",
     "intervalValue": "{value} 分钟",
-    "intervalDefault": "{value} 分钟（默认）",
     "hash": "哈希",
-    "hashDefault": "{value}（默认）",
     "masterServers": "Master 服务器",
     "noMasters": "尚未配置 Master 服务器",
     "noMastersHint": "Minion 至少需要一个 Master 服务器才能连接",
@@ -21,18 +19,13 @@
     "unsupportedTitle": "此设备不包含 Salt Minion",
     "unsupportedBody": "已连接的路由器不提供 Salt Minion。请切换到包含该功能的设备，以配置 Master 服务器和 Minion 设置。"
   },
-  "hash": {
-    "defaultLabel": "默认 ({value})"
-  },
   "settings": {
     "title": "编辑 Salt Minion 设置",
     "description": "配置 Master 服务器、Minion 标识和连接选项",
     "masterServers": "Master 服务器",
     "masterServersPlaceholder": "例如 salt-master.example.com 或 10.0.0.1",
     "minionId": "Minion ID",
-    "minionIdPlaceholder": "主机名（默认）",
     "interval": "更新间隔",
-    "intervalPlaceholder": "{value}（默认）",
     "minutes": "分钟",
     "hash": "哈希算法",
     "masterKeyUrl": "Master 密钥 URL",

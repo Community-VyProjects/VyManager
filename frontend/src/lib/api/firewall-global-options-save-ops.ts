@@ -1,15 +1,13 @@
 import type {
   FirewallGlobalOptionsConfig,
+  FirewallGlobalOptionsRanges,
   GlobalOptionsBatchOperation,
   StatePolicyState,
 } from "./firewall-global-options";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
-import type { NumberRange } from "../validators/number-range";
-
-/** A stored MaxMind license key loads as this mask; the save never sends it. */
-export const MASKED_SECRET = "***";
+import { flag, leaf, multi, requiredLeaf, secretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 
 /** Single-value leaves whose builder ops are `set_<key>` / `delete_<key>`. */
 export const TOGGLE_KEYS = [
@@ -75,14 +73,6 @@ export interface GlobalOptionsDraft {
   timeouts: Record<TimeoutKey, string>;
 }
 
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-function num(value: number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
 function stateDraft(state: StatePolicyState | null | undefined): StateDraft {
   return { action: text(state?.action), log: state?.log === true, log_level: text(state?.log_level) };
 }
@@ -92,12 +82,12 @@ export function draftFromConfig(config: FirewallGlobalOptionsConfig): GlobalOpti
   const toggles = {} as Record<ToggleKey, string>;
   for (const key of TOGGLE_KEYS) toggles[key] = text(config[key]);
   const timeouts = {} as Record<TimeoutKey, string>;
-  for (const key of TIMEOUT_KEYS) timeouts[key] = num(config.timeouts?.[key]);
+  for (const key of TIMEOUT_KEYS) timeouts[key] = text(config.timeouts?.[key]);
   const geoip = config.geoip;
   return {
     toggles,
     resolver_cache: config.resolver_cache === true,
-    resolver_interval: num(config.resolver_interval),
+    resolver_interval: text(config.resolver_interval),
     states: {
       established: stateDraft(config.state_policy?.established),
       invalid: stateDraft(config.state_policy?.invalid),
@@ -138,11 +128,11 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
     offload_target: text(draft.offload_target),
     bridged_ipv4: draft.bridged_ipv4,
     bridged_ipv6: draft.bridged_ipv6,
-    bridged_ethernet_types: [...new Set(draft.bridged_ethernet_types.map(text).filter(Boolean))],
+    bridged_ethernet_types: textList(draft.bridged_ethernet_types),
     geoip: {
       provider: text(draft.geoip.provider),
       maxmind_account_id: text(draft.geoip.maxmind_account_id),
-      maxmind_license_key: text(draft.geoip.maxmind_license_key),
+      maxmind_license_key: secretText(draft.geoip.maxmind_license_key),
       maxmind_lite: draft.geoip.maxmind_lite,
       source_address: text(draft.geoip.source_address),
       vrf: text(draft.geoip.vrf),
@@ -160,28 +150,26 @@ export type GlobalOptionsProblemKey =
   | "maxmindKeyQuote"
   | "maxmindAccountRequired"
   | "maxmindKeyRequired"
-  | "licenseKeyIsMask"
+  | SecretMaskProblem
   | "sourceAddressInvalid";
 
 /** A batch the lab would reject, or null. `ranges` are the served bounds; a timeout issue names its field in `timeout`. */
 export function globalOptionsProblem(
   originalDraft: GlobalOptionsDraft,
   updatedDraft: GlobalOptionsDraft,
-  ranges: { resolver_interval: NumberRange; timeouts: NumberRange },
+  ranges: FirewallGlobalOptionsRanges,
 ): SaveIssue<GlobalOptionsProblemKey> | null {
   const original = normalize(originalDraft);
   const updated = normalize(updatedDraft);
   const interval = rangeIssue("resolverIntervalRange", updated.resolver_interval, ranges.resolver_interval);
   if (interval) return interval;
   for (const key of TIMEOUT_KEYS) {
-    const timeout = rangeIssue("timeoutRange", updated.timeouts[key], ranges.timeouts, { timeout: key });
+    const timeout = rangeIssue("timeoutRange", updated.timeouts[key], ranges.timeout, { timeout: key });
     if (timeout) return timeout;
   }
   const geoip = updated.geoip;
-  const storedKey = original.geoip.maxmind_license_key === MASKED_SECRET;
-  if (geoip.maxmind_license_key === MASKED_SECRET && !storedKey) {
-    return saveIssue("licenseKeyIsMask");
-  }
+  const mask = secretMaskProblem(original.geoip.maxmind_license_key, geoip.maxmind_license_key);
+  if (mask) return saveIssue(mask);
   const accountQuote = quoteIn(geoip.maxmind_account_id);
   if (accountQuote) return saveIssue("maxmindAccountQuote", { character: accountQuote });
   const keyQuote = quoteIn(geoip.maxmind_license_key);
@@ -199,19 +187,6 @@ export function globalOptionsProblem(
 // ==================== Emit ====================
 
 type Ops = GlobalOptionsBatchOperation[];
-
-/** A single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: Ops, setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  if (after) ops.push({ op: setOp, value: after });
-  else ops.push({ op: deleteOp });
-}
-
-/** A valueless flag. */
-function flag(ops: Ops, setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
 
 function stateEmpty(state: StateDraft): boolean {
   return !state.action && !state.log && !state.log_level;
@@ -279,9 +254,7 @@ function emitStatePolicy(ops: Ops, before: GlobalOptionsDraft, after: GlobalOpti
     }
     // offload-target is required under offload: a clear deletes offload.
     section(ops, !before.offload_target, !after.offload_target, "delete_state_policy_offload", () => {
-      if (before.offload_target !== after.offload_target) {
-        ops.push({ op: "set_state_policy_offload_target", value: after.offload_target });
-      }
+      requiredLeaf(ops, "set_state_policy_offload_target", before.offload_target, after.offload_target);
     });
   });
 }
@@ -293,12 +266,8 @@ function emitBridged(ops: Ops, before: GlobalOptionsDraft, after: GlobalOptionsD
     const b = before.bridged_ethernet_types;
     const a = after.bridged_ethernet_types;
     section(ops, b.length === 0, a.length === 0, "delete_apply_to_bridged_traffic_accept_invalid", () => {
-      for (const type of b) {
-        if (!a.includes(type)) ops.push({ op: "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
-      for (const type of a) {
-        if (!b.includes(type)) ops.push({ op: "set_apply_to_bridged_traffic_accept_invalid_ethernet_type", value: type });
-      }
+      multi(ops, "set_apply_to_bridged_traffic_accept_invalid_ethernet_type",
+        "delete_apply_to_bridged_traffic_accept_invalid_ethernet_type", b, a);
     });
   });
 }
@@ -308,12 +277,8 @@ function emitGeoip(ops: Ops, before: GlobalOptionsDraft, after: GlobalOptionsDra
     for (const key of GEOIP_VALUE_KEYS) {
       leaf(ops, `set_geoip_${key}`, `delete_geoip_${key}`, before.geoip[key], after.geoip[key]);
     }
-    // The stored key loads as the mask: unchanged mask keeps it, a cleared
-    // field deletes it, new text sets it.
-    const key = after.geoip.maxmind_license_key;
-    if (key !== MASKED_SECRET) {
-      leaf(ops, "set_geoip_maxmind_license_key", "delete_geoip_maxmind_license_key", before.geoip.maxmind_license_key, key);
-    }
+    secretLeaf(ops, "set_geoip_maxmind_license_key", "delete_geoip_maxmind_license_key",
+      before.geoip.maxmind_license_key, after.geoip.maxmind_license_key);
     flag(ops, "set_geoip_maxmind_lite", "delete_geoip_maxmind_lite", before.geoip.maxmind_lite, after.geoip.maxmind_lite);
   });
 }

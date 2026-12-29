@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildNatReorderItems,
   type NATReorderItem,
@@ -160,6 +161,16 @@ export interface NATConfigResponse {
   by_type: Record<string, number>;
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type NATRangeKey = "rule_number" | "backend_weight";
+
+export type NATRanges = Record<NATRangeKey, NumberRange>;
+
+/** The `nat cgnat` bounds, served where the device has the node (1.5). */
+export type CGNATRangeKey = "cgnat_rule_number" | "cgnat_range_seq" | "cgnat_per_user_limit_port";
+
+export type CGNATRanges = Record<CGNATRangeKey, NumberRange>;
+
 export interface NATCapabilities {
   nat_types: {
     source: {
@@ -194,6 +205,7 @@ export interface NATCapabilities {
     /** Types a rule's `source|destination group` takes (port-group included). */
     group_types: string[];
   };
+  ranges: NATRanges & Partial<CGNATRanges>;
   operations: {
     source_nat: string[];
     destination_nat: string[];

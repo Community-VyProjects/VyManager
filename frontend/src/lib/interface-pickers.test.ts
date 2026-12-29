@@ -11,12 +11,6 @@ const FRONTEND = fileURLToPath(new URL("../..", import.meta.url));
 const SRC = join(FRONTEND, "src");
 const MESSAGES_EN = join(FRONTEND, "messages", "en");
 
-// Files whose free-text interface inputs are tracked elsewhere.
-const ALLOWED_FILES = new Set([
-  // Not imported anywhere; removal is tracked in #1057.
-  "src/components/interfaces/InterfaceFormModal.tsx",
-]);
-
 // English strings that name an interface without being a text-field example.
 const ALLOWED_MESSAGES = new Set([
   "appsCatalog.json:apps.ntopng.fields.interface.description", // help text under the picker
@@ -109,7 +103,6 @@ describe("interface-valued fields", () => {
     const offenders: string[] = [];
     for (const file of walk(SRC)) {
       const rel = relative(FRONTEND, file);
-      if (ALLOWED_FILES.has(rel)) continue;
       for (const tag of textInputTags(readFileSync(file, "utf8"))) {
         if (isFreeTextInterfaceField(tag)) offenders.push(`${rel}: ${tag.replace(/\s+/g, " ").slice(0, 120)}`);
       }
@@ -171,9 +164,6 @@ describe("interface-valued fields", () => {
   });
 
   it("allowlists only entries that still exist", () => {
-    for (const rel of ALLOWED_FILES) {
-      assert.ok(walk(SRC).some((f) => relative(FRONTEND, f) === rel), rel);
-    }
     for (const id of ALLOWED_MESSAGES) {
       const [name, path] = id.split(":");
       const strings = new Map<string, string>();

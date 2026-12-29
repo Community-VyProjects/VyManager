@@ -251,7 +251,7 @@ class WirelessService {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/wireless/batch", {
       interface: interfaceName,
-      operations: wireOperations(operations, ":"),
+      operations: wireOperations(operations),
     });
     return throwIfFailed(result);
   }

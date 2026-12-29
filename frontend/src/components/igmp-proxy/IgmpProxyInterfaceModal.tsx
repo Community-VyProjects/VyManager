@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -21,14 +22,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
-import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
+import type { IgmpProxyInterface, IgmpProxyRanges } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
-import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
+import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
@@ -36,6 +37,8 @@ interface IgmpProxyInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (iface: IgmpProxyInterface) => Promise<void>;
+  /** Numeric bounds, from capabilities. */
+  ranges: IgmpProxyRanges;
   existingInterface?: IgmpProxyInterface | null;
   /** Interfaces already under the IGMP proxy: the add picker leaves them out, and only one may be upstream. */
   configuredInterfaces: IgmpProxyInterface[];
@@ -46,6 +49,7 @@ export function IgmpProxyInterfaceModal({
   open,
   onOpenChange,
   onSubmit,
+  ranges,
   existingInterface,
   configuredInterfaces,
 }: IgmpProxyInterfaceModalProps) {
@@ -96,8 +100,8 @@ export function IgmpProxyInterfaceModal({
       return t("interfaceModal.interfaceRequired");
     }
 
-    if (threshold.trim() && igmpThreshold(threshold) === null) {
-      return t("interfaceModal.thresholdRange", IGMP_THRESHOLD);
+    if (threshold.trim() && igmpThreshold(threshold, ranges.threshold) === null) {
+      return t("interfaceModal.thresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
     }
 
     for (const subnet of alt) {
@@ -132,7 +136,7 @@ export function IgmpProxyInterfaceModal({
       const iface: IgmpProxyInterface = {
         name,
         role: role === NONE_SENTINEL ? null : role,
-        threshold: threshold.trim() ? igmpThreshold(threshold) : null,
+        threshold: threshold.trim() ? igmpThreshold(threshold, ranges.threshold) : null,
         alt_subnets: alt,
         whitelists: wl,
       };
@@ -140,7 +144,7 @@ export function IgmpProxyInterfaceModal({
       await onSubmit(iface);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -185,14 +189,14 @@ export function IgmpProxyInterfaceModal({
 
           {/* Role */}
           <div className="space-y-2">
-            <Label htmlFor="igmp-iface-role">{t("interfaceModal.role")}</Label>
+            <Label htmlFor="igmp-iface-role">{tc("role")}</Label>
             <Select value={role} onValueChange={setRole} disabled={loading}>
               <SelectTrigger id="igmp-iface-role">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE_SENTINEL}>
-                  {t("interfaceModal.roleDefault", { role: t(IGMP_DEFAULT_ROLE) })}
+                  {tc("defaultPlaceholder", { value: t(IGMP_DEFAULT_ROLE) })}
                 </SelectItem>
                 {!upstreamTaken && <SelectItem value="upstream">{t("upstream")}</SelectItem>}
                 <SelectItem value="downstream">{t("downstream")}</SelectItem>
@@ -202,19 +206,15 @@ export function IgmpProxyInterfaceModal({
           </div>
 
           {/* Threshold */}
-          <div className="space-y-2">
-            <Label htmlFor="igmp-iface-threshold">{t("ttlThreshold")}</Label>
-            <Input
-              id="igmp-iface-threshold"
-              type="number"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
-              placeholder={t("thresholdPlaceholder")}
-              min={IGMP_THRESHOLD.min}
-              max={IGMP_THRESHOLD.max}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="igmp-iface-threshold"
+            label={t("ttlThreshold")}
+            value={threshold}
+            onChange={setThreshold}
+            range={ranges.threshold}
+            placeholder={tc("defaultPlaceholder", { value: "1" })}
+            disabled={loading}
+          />
 
           <MultiValueInput
             label={t("alternateSubnets")}

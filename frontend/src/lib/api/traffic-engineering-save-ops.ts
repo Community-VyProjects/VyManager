@@ -6,10 +6,11 @@ import type {
   TrafficEngineeringConfig,
 } from "./traffic-engineering";
 import { ANY_WHOLE, inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { multi, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
-// teText (names) or wholeText (numbers), so a padded value is checked and sent the same way.
+// text (names) or wholeText (numbers), so a padded value is checked and sent the same way.
 // ============================================================================
 
 export type TeRangeKey = "bit_position" | "max_bandwidth" | "max_reservable_bandwidth" | "metric";
@@ -44,26 +45,17 @@ export type TeProblem =
   | { key: "numberInvalid"; field: TeRangeKey }
   | { key: "range"; field: TeRangeKey; min: number; max: number };
 
-/** A name as the check and the emit read it, and a loaded value as its form field: trimmed, "" when unset. */
-export function teText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
-function groupList(names: readonly string[]): string[] {
-  return [...new Set(names.map(teText).filter(Boolean))];
-}
-
 export function adminGroupFields(group: AdminGroup | null | undefined): AdminGroupFields {
-  return { name: teText(group?.name), bitPosition: teText(group?.bit_position) };
+  return { name: text(group?.name), bitPosition: text(group?.bit_position) };
 }
 
 export function teInterfaceFields(iface: TeInterface | null | undefined): TeInterfaceFields {
   return {
-    name: teText(iface?.name),
-    adminGroups: groupList(iface?.admin_groups ?? []),
-    max_bandwidth: teText(iface?.max_bandwidth),
-    max_reservable_bandwidth: teText(iface?.max_reservable_bandwidth),
-    metric: teText(iface?.metric),
+    name: text(iface?.name),
+    adminGroups: textList(iface?.admin_groups ?? []),
+    max_bandwidth: text(iface?.max_bandwidth),
+    max_reservable_bandwidth: text(iface?.max_reservable_bandwidth),
+    metric: text(iface?.metric),
   };
 }
 
@@ -96,7 +88,7 @@ export function adminGroupProblem(
   groups: AdminGroup[],
   caps: Caps,
 ): TeProblem | null {
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   if (!original) {
     if (!name) return { key: "nameRequired" };
     if (!/^[-a-zA-Z0-9]+$/.test(name)) return { key: "nameInvalid" };
@@ -119,7 +111,7 @@ export function teInterfaceProblem(
   caps: Caps,
 ): TeProblem | null {
   if (!original) {
-    const name = teText(fields.name);
+    const name = text(fields.name);
     if (!name) return { key: "interfaceRequired" };
     if (interfaces.some((i) => i.name === name)) return { key: "interfaceExists", name };
   }
@@ -134,26 +126,17 @@ export function teInterfaceProblem(
 // Emit
 // ============================================================================
 
-/** Optional value leaf: a set replaces it, a cleared field deletes it. */
-function leaf(ops: TeBatchOperation[], op: string, name: string, before: string, after: string): void {
-  if (after === before) return;
-  if (after) ops.push({ op: `set_${op}`, value: `${name},${after}` });
-  else ops.push({ op: `delete_${op}`, value: name });
-}
-
 /**
  * Ops that turn the loaded group (null on create) into the edited one. The
  * name is fixed once the group exists, and bit-position is required, so an
  * edit only ever replaces it with a set.
  */
 export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFields): TeBatchOperation[] {
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_admin_group", value: name });
-  const bit = wholeText(fields.bitPosition);
-  if (bit && bit !== wholeText(original?.bit_position)) {
-    ops.push({ op: "set_admin_group_bit_position", value: `${name},${bit}` });
-  }
+  requiredLeaf(ops, "set_admin_group_bit_position",
+    wholeText(original?.bit_position), wholeText(fields.bitPosition), name);
   return ops;
 }
 
@@ -164,20 +147,15 @@ export function adminGroupOps(original: AdminGroup | null, fields: AdminGroupFie
  */
 export function teInterfaceOps(original: TeInterface | null, fields: TeInterfaceFields): TeBatchOperation[] {
   const before = teInterfaceFields(original);
-  const name = original ? original.name : teText(fields.name);
+  const name = original ? original.name : text(fields.name);
   const ops: TeBatchOperation[] = [];
   if (!original) ops.push({ op: "set_interface", value: name });
 
-  const after = groupList(fields.adminGroups);
-  for (const group of before.adminGroups) {
-    if (!after.includes(group)) ops.push({ op: "delete_interface_admin_group", value: `${name},${group}` });
-  }
-  for (const group of after) {
-    if (!before.adminGroups.includes(group)) ops.push({ op: "set_interface_admin_group", value: `${name},${group}` });
-  }
+  multi(ops, "set_interface_admin_group", "delete_interface_admin_group",
+    before.adminGroups, fields.adminGroups, { target: name });
 
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
-    leaf(ops, `interface_${key}`, name, wholeText(before[key]), wholeText(fields[key]));
+    wholeLeaf(ops, `set_interface_${key}`, `delete_interface_${key}`, before[key], fields[key], name);
   }
   return ops;
 }

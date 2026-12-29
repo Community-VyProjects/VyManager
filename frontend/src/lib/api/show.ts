@@ -43,7 +43,6 @@ export interface HardwareSensor {
 export interface HardwareSensorsResponse {
   sensors: HardwareSensor[];
   raw: string;
-  summary?: string;
   error?: string | null;
 }
 
@@ -101,10 +100,6 @@ class ShowService {
    */
   async getAvailableEthernetInterfaces(): Promise<{ interfaces: string[] }> {
     return apiClient.get<{ interfaces: string[] }>("/vyos/show/available-ethernet-interfaces");
-  }
-
-  async getHardwareSensors(): Promise<HardwareSensorsResponse> {
-    return apiClient.get<HardwareSensorsResponse>("/vyos/show/hardware-sensors");
   }
 
   /** Live packets/bytes for every firewall ruleset rule. */

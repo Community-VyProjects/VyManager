@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   bfdDeleteOps,
   bfdPeerOps,
@@ -75,6 +76,11 @@ export interface BfdStatusResponse {
   peers: BfdPeerStatus[];
 }
 
+/** The numeric leaves whose bounds the capabilities serve. */
+export type BfdRangeKey = "transmit" | "receive" | "echo_interval" | "multiplier" | "minimum_ttl";
+
+export type BfdRanges = Record<BfdRangeKey, NumberRange>;
+
 export interface BfdCapabilities {
   version: string;
   features: {
@@ -84,6 +90,7 @@ export interface BfdCapabilities {
     multihop: { supported: boolean; description: string };
     vrf: { supported: boolean; description: string };
   };
+  ranges: BfdRanges;
   instance_name?: string;
   instance_id?: string;
 }

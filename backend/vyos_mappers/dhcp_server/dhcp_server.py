@@ -7,7 +7,14 @@ from abc import abstractmethod
 from typing import Any, Dict, FrozenSet, List, Sequence, Tuple
 from ..base import BaseFeatureMapper
 from .config_parse import parse_config as parse_dhcp_server_config
-from .dhcp_server_catalog import catalog_payload, delete_path, set_path
+from .dhcp_server_catalog import LEAF_RANGES, catalog_payload, delete_path, option_ranges, set_path
+
+# Numeric bounds from the lab validators.
+RANGES: Dict[str, Dict[str, int]] = {
+    # Seconds.
+    "lease": {"min": 0, "max": 4294967295},
+    "client_prefix_length": LEAF_RANGES["client-prefix-length"],
+}
 
 # Container-level behavior leaves of the Kea dynamic-dns-update node.
 DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
@@ -78,6 +85,9 @@ class DHCPServerMapper(BaseFeatureMapper):
         if node not in self.versioned_nodes():
             raise ValueError(f"{node} is not supported on this device")
 
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         return parse_dhcp_server_config(self, full_config)
 
@@ -128,6 +138,10 @@ class DHCPServerMapper(BaseFeatureMapper):
 
     def catalog(self) -> Dict[str, Any]:
         return catalog_payload(self.CATALOG_KEY)
+
+    def option_ranges(self) -> Dict[str, Dict[str, int]]:
+        """Catalog bounds by leaf, for a screen that has no catalog (the VRF one)."""
+        return option_ranges(self.CATALOG_KEY)
 
     def catalog_set(
         self,

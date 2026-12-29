@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   EMPTY_HTTPS_CONFIG,
-  MASKED_SECRET,
   NO_DRAFTS,
   buildHttpsSaveOps,
   httpsConfigured,
@@ -24,6 +23,7 @@ import {
 } from "./https-save-ops";
 import { httpsService, type BatchOperation, type HTTPSConfig } from "./https";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const V15 = { capsReady: true, corsIndependent: false, restContainer: true };
 const V14 = { capsReady: true, corsIndependent: true, restContainer: false };
@@ -323,7 +323,7 @@ describe("httpsService.saveConfig", () => {
     });
     const result = await service.saveConfig(LOADED, updated, V15);
     assert.deepEqual(result, { success: true });
-    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new,fresh" }]]);
+    assert.deepEqual(sent, [[{ op: "set_api_key", value: "new, fresh " }]]);
   });
 
   it("throws the device text of a rejected commit", async () => {
@@ -349,18 +349,15 @@ describe("https capability readers", () => {
         api_cors: { cors_scope: "api" },
         api_rest: { supported: false },
         tls_version: { options: ["1.2", "1.3"], defaults: ["1.2", "1.3"] },
-        port: { min: 1, max: 65535, default: 443 },
-        request_body_size_limit: { min: 1, max: 256, default: 1 },
-        api_graphql_auth: {
-          auth_types: ["key", "token"],
-          token_expiration_default: 3600,
-          token_expiration_min: 60,
-          token_expiration_max: 31536000,
-          secret_length_default: 32,
-          secret_length_min: 16,
-          secret_length_max: 65535,
-        },
+        api_graphql_auth: { auth_types: ["key", "token"] },
       },
+      ranges: {
+        port: { min: 1, max: 65535 },
+        request_body_size_limit: { min: 1, max: 256 },
+        token_expiration: { min: 60, max: 31536000 },
+        secret_length: { min: 16, max: 65535 },
+      },
+      defaults: { port: 443, request_body_size_limit: 1, token_expiration: 3600, secret_length: 32 },
     };
     assert.equal(httpsCorsIndependent(caps), true);
     assert.equal(httpsRestContainer(caps), false);
@@ -373,9 +370,8 @@ describe("https capability readers", () => {
     assert.equal(httpsDefault(caps, "expiration"), 3600);
     assert.equal(httpsDefault(caps, "secretLength"), 32);
     assert.equal(httpsDefault(null, "port"), null);
-    // No save without every bound: a leaf with a bound missing is never left unchecked.
+    // No save before the bounds load.
     assert.equal(httpsRanges(null), null);
-    assert.equal(httpsRanges({ features: { ...caps.features, port: { min: 1 } } }), null);
     assert.equal(httpsCorsIndependent({ features: { api_cors: { cors_scope: "graphql" } } }), false);
     assert.equal(httpsRestContainer({ features: { api_rest: { supported: true } } }), true);
     assert.equal(httpsCorsIndependent(null), false);
@@ -405,22 +401,26 @@ describe("the dialog form", () => {
   it("refuses text that is not a whole number inside the served range", () => {
     for (const bad of ["12abc", "1e3", "2.5", "-1", "+443", "0", "65536", "4 43"]) {
       assert.deepEqual(httpsProblem(form({ port: bad }), NO_DRAFTS, RANGES), {
+        problem: "rangeError",
+        params: { min: 1, max: 65535 },
         field: "port",
-        range: { min: 1, max: 65535 },
       }, bad);
     }
     // The field and its served range, for the shared "whole number from {min} to {max}" message.
     assert.deepEqual(httpsProblem(form({ bodySize: "257" }), NO_DRAFTS, RANGES), {
+      problem: "rangeError",
+      params: { min: 1, max: 256 },
       field: "bodySize",
-      range: { min: 1, max: 256 },
     });
     assert.deepEqual(httpsProblem(form({ expiration: "59" }), NO_DRAFTS, RANGES), {
+      problem: "rangeError",
+      params: { min: 60, max: 31536000 },
       field: "expiration",
-      range: { min: 60, max: 31536000 },
     });
     assert.deepEqual(httpsProblem(form({ secretLength: "15x" }), NO_DRAFTS, RANGES), {
+      problem: "rangeError",
+      params: { min: 16, max: 65535 },
       field: "secretLength",
-      range: { min: 16, max: 65535 },
     });
     assert.equal(httpsProblem(form({ port: "443", bodySize: "256", expiration: "60", secretLength: "16" }), NO_DRAFTS, RANGES), null);
   });
@@ -447,8 +447,9 @@ describe("the dialog form", () => {
     assert.deepEqual(saved.api.graphql.authentication, { auth_type: null, expiration: null, secret_length: null });
     assert.deepEqual(buildHttpsSaveOps(LOADED, saved, V15), [{ op: "delete_api_graphql" }]);
     assert.deepEqual(httpsProblem(form({ expiration: "abc" }), NO_DRAFTS, RANGES), {
+      problem: "rangeError",
+      params: RANGES.expiration,
       field: "expiration",
-      range: RANGES.expiration,
     });
   });
 
@@ -515,11 +516,11 @@ describe("the dialog form", () => {
     assert.deepEqual(saved.allowClientAddresses, ["10.0.0.0/8"]);
     // Already listed: not added twice.
     assert.deepEqual(saved.corsOrigins, ["https://a.example"]);
-    assert.deepEqual(saved.keys.at(-1), { id: "new", key: "fresh" });
+    assert.deepEqual(saved.keys.at(-1), { id: "new", key: " fresh " });
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(saved), V15), [
       { op: "set_listen_address", value: "192.0.2.2" },
       { op: "set_allow_client_address", value: "10.0.0.0/8" },
-      { op: "set_api_key", value: "new,fresh" },
+      { op: "set_api_key", value: "new, fresh " },
     ]);
     assert.deepEqual(withDrafts(form(), NO_DRAFTS), form());
   });
@@ -531,7 +532,7 @@ describe("the dialog form", () => {
     assert.equal(httpsNewKeyProblem(keys, " ", "secret"), "keyIncomplete");
     assert.equal(httpsNewKeyProblem(keys, " vym ", "secret"), "keyIdUnique");
     assert.equal(httpsNewKeyProblem(keys, "a,b", "secret"), "keyIdComma");
-    assert.equal(httpsNewKeyProblem(keys, "new", ` ${MASKED_SECRET} `), "keySecretMasked");
+    assert.equal(httpsNewKeyProblem(keys, "new", ` ${MASKED_SECRET} `), "secretIsMask");
     assert.equal(httpsNewKeyProblem(keys, "new", "se,cret"), null);
 
     for (const [id, secret] of [["new", ""], ["", "secret"], ["vym", "secret"], ["a,b", "secret"], ["new", MASKED_SECRET]]) {
@@ -546,7 +547,7 @@ describe("the dialog form", () => {
     assert.deepEqual(httpsProblem(form(), drafts("", "secret"), RANGES), { problem: "keyIncomplete", params: {} });
     assert.deepEqual(httpsProblem(form(), drafts("ops", "secret"), RANGES), { problem: "keyIdUnique", params: {} });
     assert.deepEqual(httpsProblem(form(), drafts("a,b", "secret"), RANGES), { problem: "keyIdComma", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES), { problem: "keySecretMasked", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES), { problem: "secretIsMask", params: {} });
     assert.equal(httpsProblem(form(), drafts("new", "fresh"), RANGES), null);
   });
 

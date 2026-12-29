@@ -1,6 +1,5 @@
 {
   "tabs": {
-    "notConfigured": "未配置",
     "editSettings": "编辑设置",
     "viewRawConfig": "查看原始配置",
     "active": "活动",
@@ -34,55 +33,30 @@
     "settingsTitle": "DHCP 服务器设置 — {vrf}",
     "rawTitle": "DHCP 服务器原始配置 — {vrf}",
     "configure": "配置 DHCP",
-    "server": "DHCP 服务器"
+    "server": "DHCP 服务器",
+    "delete": "删除 DHCP 服务器",
+    "deleteDescription": "删除 VRF {vrf} 的全部 DHCP 服务器配置？"
   },
   "dhcpv6": {
     "settingsTitle": "DHCPv6 服务器设置 — {vrf}",
     "rawTitle": "DHCPv6 服务器原始配置 — {vrf}",
     "configure": "配置 DHCPv6",
-    "server": "DHCPv6 服务器"
+    "server": "DHCPv6 服务器",
+    "delete": "删除 DHCPv6 服务器",
+    "deleteDescription": "删除 VRF {vrf} 的全部 DHCPv6 服务器配置？"
   },
   "rpki": {
-    "caches": "缓存服务器",
-    "expireIntervalTitle": "过期间隔",
-    "pollingPeriodTitle": "轮询周期",
-    "retryIntervalTitle": "重试间隔",
-    "default": "默认",
-    "noCaches": "未配置 RPKI 缓存服务器。",
-    "configure": "配置 RPKI",
     "rawTitle": "RPKI 原始配置 — {vrf}",
-    "intervals": "间隔",
-    "expireInterval": "过期间隔",
-    "pollingPeriod": "轮询周期",
-    "retryInterval": "重试间隔",
-    "addCache": "添加缓存服务器",
-    "none": "无。",
-    "cacheNamePlaceholder": "缓存服务器名称 / 地址",
-    "port": "端口",
-    "preference": "优先级",
-    "sourceAddress": "源地址",
-    "sshUsername": "SSH 用户名",
-    "sshKey": "SSH 密钥",
-    "modalTitle": "RPKI — {vrf}",
-    "cacheNameRequired": "每个缓存服务器都需要名称。",
-    "cacheNameDuplicate": "缓存服务器 {name} 重复。",
-    "cacheNameComma": "缓存服务器名称 {name} 不能包含逗号。",
-    "portRequired": "缓存服务器 {name} 需要端口。",
-    "preferenceRequired": "缓存服务器 {name} 需要优先级。",
-    "sshIncomplete": "缓存服务器 {name} 需要同时设置 SSH 用户名和 SSH 密钥。",
-    "range": "{label} 必须在 {min} 到 {max} 之间。",
-    "cacheRange": "缓存服务器 {name}：{label} 必须在 {min} 到 {max} 之间。",
-    "enable": "启用 RPKI",
-    "enableDescription": "在 VRF {vrf} 中创建 RPKI 节点？",
-    "remove": "移除 RPKI",
-    "removeDescription": "删除 VRF {vrf} 的全部 RPKI 配置？",
-    "apply": "应用"
+    "timersTitle": "VRF {vrf} 的 RPKI 定时器",
+    "deleteDescription": "删除 VRF {vrf} 的全部 RPKI 配置？"
+  },
+  "failover": {
+    "rawTitle": "故障转移原始配置 — {vrf}"
   },
   "schemaEditor": {
     "addListItem": "添加{label}…"
   },
   "entityList": {
-    "deleteFailed": "删除失败",
     "deleteTitle": "删除{label} {id}？",
     "deleteDescription": "从 VRF {vrf} 删除{label} {id}？",
     "editTitle": "{label} {id} — {vrf}",

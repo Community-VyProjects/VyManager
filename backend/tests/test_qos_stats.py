@@ -353,6 +353,7 @@ class _Config:
 
 class _Service:
     config = _Config()
+    retired = False
     version = "1.4"
 
     def get_version(self):
@@ -434,8 +435,14 @@ def test_broadcaster_pushes_the_qos_stats_payload():
 
 
 def test_broadcaster_keeps_the_last_snapshot_on_a_failed_read():
-    assert _broadcast({"Shaper_0": _ok(SHAPER_JSON), "Cake_0": FAILED}) == []
-    assert _broadcast({}) == []
+    def error(message):
+        return [{"type": "error", "data": {"channel": "qos-stats", "message": message}}]
+
+    assert _broadcast({"Shaper_0": _ok(SHAPER_JSON), "Cake_0": FAILED}) == error(FAILED["errors"][0])
+    # Both reads failed the same way: the text once. An op's own report is no failure.
+    assert _broadcast({"Shaper_0": FAILED, "Cake_0": FAILED}) == error(FAILED["errors"][0])
+    assert _broadcast({"Shaper_0": REPORTED, "Cake_0": FAILED}) == error(FAILED["errors"][0])
+    assert _broadcast({}) == error("")
 
 
 def test_dashboard_stream_imports_no_router():

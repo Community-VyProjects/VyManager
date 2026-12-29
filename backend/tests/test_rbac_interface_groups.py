@@ -35,6 +35,7 @@ DEDICATED_INTERFACE_GROUPS = [
     FeatureGroup.VIRTUAL_ETHERNET,
     FeatureGroup.VPP,
     FeatureGroup.VTI,
+    FeatureGroup.VXLAN,
     FeatureGroup.WIRELESS,
     FeatureGroup.WWAN,
 ]
@@ -55,6 +56,7 @@ ROUTER_FILES = {
     FeatureGroup.VIRTUAL_ETHERNET: "virtual_ethernet.py",
     FeatureGroup.VPP: "vpp.py",
     FeatureGroup.VTI: "vti.py",
+    FeatureGroup.VXLAN: "vxlan.py",
     FeatureGroup.WIRELESS: "wireless.py",
     FeatureGroup.WWAN: "wwan.py",
 }

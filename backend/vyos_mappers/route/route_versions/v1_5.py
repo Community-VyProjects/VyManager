@@ -8,7 +8,7 @@ and splits the ``ipsec`` match into in/out leaves; ``limit rate`` takes
 ``<n>/<unit>``.
 """
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from ..route import RouteMapper
 
@@ -33,6 +33,13 @@ GEOIP_COUNTRY_CODES = (
     "tr", "tt", "tv", "tw", "tz", "ua", "ug", "um", "us", "uy", "uz", "va", "vc", "ve", "vg", "vi",
     "vn", "vu", "wf", "ws", "ye", "yt", "za", "zm", "zw",
 )
+# Bounds of the leaves only 1.5 has, and the one 1.5 narrows.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "tcp_mss": {"min": 1, "max": 16384},
+    "geoip_asn": {"min": 1, "max": 4294967294},
+    # The ``<n>`` of ``<n>/<unit>``: the commit refuses 0, which the validator takes.
+    "limit_rate": {"min": 1, "max": 4294967295},
+}
 
 
 class RouteMapperV1_5(RouteMapper):
@@ -41,6 +48,9 @@ class RouteMapperV1_5(RouteMapper):
     # ========================================================================
     # Value lists
     # ========================================================================
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     def ipsec_values(self) -> Tuple[str, ...]:
         return IPSEC_DIRECTIONAL_LEAVES

@@ -67,15 +67,15 @@ export function CreateAccessListModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const listProblem = accessListProblem(listType, listForm, created ? null : existingNames, capabilities);
-    if (listProblem) {
-      setError(t(`errors.${listProblem.key}`, { ...listProblem }));
+    const listIssue = accessListProblem(listType, listForm, created ? null : existingNames, capabilities);
+    if (listIssue) {
+      setError(t(`errors.${listIssue.problem}`, listIssue.params));
       setActiveTab("basic");
       return;
     }
-    const ruleProblem = accessListRuleProblem(listType, extended, null, ruleForm, capabilities, []);
-    if (ruleProblem) {
-      setError(t(`errors.${ruleProblem.key}`, { ...ruleProblem }));
+    const ruleIssue = accessListRuleProblem(listType, extended, null, ruleForm, capabilities, []);
+    if (ruleIssue) {
+      setError(t(`errors.${ruleIssue.problem}`, ruleIssue.params));
       setActiveTab("rule");
       return;
     }

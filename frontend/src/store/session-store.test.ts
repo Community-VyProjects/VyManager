@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, it } from "node:test";
+import { sessionService } from "@/lib/api/session";
+import { useSessionStore } from "./session-store";
+
+// The store keeps what the backend said about a failed call, or the key of a translated text:
+// never the API client's own English.
+
+const original = {
+  connect: sessionService.connect,
+  connectLocal: sessionService.connectLocal,
+  disconnect: sessionService.disconnect,
+  getOnboardingStatus: sessionService.getOnboardingStatus,
+  getCurrentSession: sessionService.getCurrentSession,
+};
+
+afterEach(() => {
+  Object.assign(sessionService, original);
+  useSessionStore.setState({ activeSession: null, isLoading: false, error: null, errorKey: null, appliance: false });
+});
+
+const ACTIONS = [
+  ["connect", () => useSessionStore.getState().connectToInstance("one"), "session.connectInstanceFailed"],
+  ["connectLocal", () => useSessionStore.getState().connectLocal(), "session.connectRouterFailed"],
+  ["disconnect", () => useSessionStore.getState().disconnectFromInstance(), "session.disconnectFailed"],
+] as const;
+
+describe("a failed session call", () => {
+  for (const [method, act, key] of ACTIONS) {
+    it(`${method} keeps the backend's own text`, async () => {
+      const failure = { message: "Failed to connect", status: 503, details: { detail: "Failed to connect to 192.0.2.1" } };
+      sessionService[method] = async () => { throw failure; };
+      // The caller still gets the failure itself.
+      await assert.rejects(act(), (err: unknown) => err === failure);
+      const { error, errorKey, isLoading } = useSessionStore.getState();
+      assert.deepEqual({ error, errorKey, isLoading }, { error: "Failed to connect to 192.0.2.1", errorKey: null, isLoading: false });
+    });
+
+    it(`${method} keeps the key for a failure the backend did not word`, async () => {
+      for (const failure of [
+        { message: "HTTP error! status: 502", status: 502 },
+        { message: "Network error occurred" },
+        { message: "Failed to proxy request to backend", status: 500, details: { error: "Failed to proxy request to backend" } },
+      ]) {
+        sessionService[method] = async () => { throw failure; };
+        await assert.rejects(act());
+        const { error, errorKey } = useSessionStore.getState();
+        assert.deepEqual({ error, errorKey }, { error: null, errorKey: key });
+      }
+    });
+  }
+
+  it("loadSession words a router the appliance cannot reach, and leaves a host without one alone", async () => {
+    sessionService.getOnboardingStatus = async () => { throw { message: "Network error occurred" }; };
+    sessionService.getCurrentSession = async () => null;
+    for (const [failure, expected] of [
+      [{ message: "HTTP error! status: 502", status: 502 }, { error: null, errorKey: "session.connectRouterFailed", appliance: true }],
+      [{ message: "x", status: 503, details: { detail: "No route to host" } }, { error: "No route to host", errorKey: null, appliance: true }],
+      [{ message: "x", status: 404, details: { detail: "Not an appliance" } }, { error: null, errorKey: null, appliance: false }],
+    ] as const) {
+      sessionService.connectLocal = async () => { throw failure; };
+      await useSessionStore.getState().loadSession();
+      const { error, errorKey, appliance, isLoading } = useSessionStore.getState();
+      assert.deepEqual({ error, errorKey, appliance }, expected);
+      assert.equal(isLoading, false);
+    }
+  });
+
+  it("is shown by the appliance page: the key's text first, then the backend's", () => {
+    const page = readFileSync("src/app/page.tsx", "utf8");
+    assert.match(page, /\{\(sessionErrorKey \? tm\(sessionErrorKey\) : sessionError\) \|\| t\("routerUnreachable"\)\}/);
+  });
+
+  it("has a text for every key in both languages", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { session } = JSON.parse(readFileSync(`messages/${locale}/miscLib.json`, "utf8"));
+      for (const key of ["connectRouterFailed", "loadFailed", "connectInstanceFailed", "disconnectFailed"]) {
+        assert.ok(session[key], `${locale} ${key}`);
+      }
+    }
+  });
+});

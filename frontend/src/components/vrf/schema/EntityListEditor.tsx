@@ -20,17 +20,24 @@ import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
 import { useSchemaText } from "./useSchemaText";
 import { caughtMessage } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 type Raw = Record<string, unknown> | null | undefined;
 
-interface EntityListEditorProps {
+interface EntityListEditorProps<K extends string> {
   vrfName: string;
   /** Accumulated path args from ancestor entities. */
   contextArgs?: string[];
-  group: EntityGroupSpec;
+  group: EntityGroupSpec<K>;
+  /** The served bounds the number fields name. */
+  ranges: Record<K, NumberRange>;
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
+  /** The server's client classes, for the fields that name one. */
+  clientClasses?: string[];
   canWrite: boolean;
+  /** The host screen commits or re-reads the device. A nested list sits in a portal, outside the host's fieldset. */
+  locked: boolean;
   onRefresh: () => void;
   /** Told while this list (or a list nested in it) deletes, so a host dialog stays open. */
   onBusyChange?: (busy: boolean) => void;
@@ -46,15 +53,18 @@ function entityMap(rawParent: Raw, key: string | string[]): Record<string, Raw> 
   return {};
 }
 
-export function EntityListEditor({
+export function EntityListEditor<K extends string>({
   vrfName,
   contextArgs = [],
   group,
+  ranges,
   rawParent,
+  clientClasses,
   canWrite,
+  locked,
   onRefresh,
   onBusyChange,
-}: EntityListEditorProps) {
+}: EntityListEditorProps<K>) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const st = useSchemaText();
@@ -65,7 +75,8 @@ export function EntityListEditor({
   const [editId, setEditId] = useState<string | null>(null);
   const [childCtx, setChildCtx] = useState<{ id: string; index: number } | null>(null);
   const [newId, setNewId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const busy = deleting || locked;
   const [childBusy, setChildBusy] = useState(false);
   // Kept after close so the dialog text does not change while it animates out.
   const [deleteAction, setDeleteAction] = useState<PageConfirmAction | null>(null);
@@ -77,7 +88,7 @@ export function EntityListEditor({
   const childBusyRef = useRef(false);
   const markBusy = (next: boolean) => {
     busyRef.current = next;
-    setBusy(next);
+    setDeleting(next);
     onBusyChange?.(next || childBusyRef.current);
   };
   const handleChildBusy = (next: boolean) => {
@@ -99,15 +110,11 @@ export function EntityListEditor({
   const deleteEntity = async (id: string) => {
     markBusy(true);
     try {
-      let result;
-      try {
-        result = await vrfService.batchConfigure([
-          { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
-        ]);
-      } catch (e) {
-        throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
-      }
-      if (!result.success) throw new Error(result.error || t("entityList.deleteFailed"));
+      await vrfService.batchConfigure([
+        { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
+      ]);
+    } catch (e) {
+      throw new Error(caughtMessage(e, tc("deleteFailed")));
     } finally {
       markBusy(false);
     }
@@ -118,7 +125,7 @@ export function EntityListEditor({
       title: t("entityList.deleteTitle", { label: groupLabel, id }),
       description: t("entityList.deleteDescription", { label: groupLabel, id, vrf: vrfName }),
       confirmLabel: tc("delete"),
-      failedMessage: t("entityList.deleteFailed"),
+      failedMessage: tc("deleteFailed"),
       destructive: true,
       run: () => deleteEntity(id),
       onSuccess: onRefresh,
@@ -130,7 +137,7 @@ export function EntityListEditor({
     const id = newId.trim();
     if (!id) return;
     setNewId("");
-    setEditId(id); // saving the editor's fields creates the entity
+    setEditId(id); // the editor's save creates the entity
   };
 
   return (
@@ -143,6 +150,7 @@ export function EntityListEditor({
           <div className="flex items-center gap-2">
             <Input
               className="h-8 w-[180px]"
+              aria-label={st.group(group, "idPlaceholder", group.idPlaceholder)}
               placeholder={st.group(group, "idPlaceholder", group.idPlaceholder)}
               value={newId}
               disabled={busy}
@@ -204,9 +212,12 @@ export function EntityListEditor({
           title={t("entityList.editTitle", { label: groupLabel, id: editId, vrf: vrfName })}
           vrfName={vrfName}
           sections={group.schema}
+          ranges={ranges}
           scope={groupScope(group)}
-          rawConfig={entities[editId]}
+          rawConfig={Object.hasOwn(entities, editId) ? entities[editId] : undefined}
           contextArgs={[...contextArgs, editId]}
+          createOp={Object.hasOwn(entities, editId) ? undefined : group.createOp}
+          clientClasses={clientClasses}
           canWrite={canWrite}
           onSaved={onRefresh}
         />
@@ -233,8 +244,11 @@ export function EntityListEditor({
               vrfName={vrfName}
               contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
+              ranges={ranges}
               rawParent={entities[childCtx.id]}
+              clientClasses={clientClasses}
               canWrite={canWrite}
+              locked={locked}
               onRefresh={onRefresh}
               onBusyChange={handleChildBusy}
             />

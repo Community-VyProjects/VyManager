@@ -7,10 +7,9 @@ the tree. The tree is the same on VyOS 1.4 and 1.5.
 import logging
 from typing import Any, Dict, List, Optional
 
-logger = logging.getLogger(__name__)
+from ..masked_secret import mask_secret
 
-# What GET /config returns for a stored password. The client never sends it back.
-MASKED_SECRET = "***"
+logger = logging.getLogger(__name__)
 
 
 def _parse_int(value: Any, leaf: str) -> Optional[int]:
@@ -53,7 +52,7 @@ def _parse_entry(name: str, attrs: Any) -> Dict[str, Any]:
         "protocol": attrs.get("protocol"),
         "server": attrs.get("server"),
         "username": attrs.get("username"),
-        "password": MASKED_SECRET if attrs.get("password") is not None else None,
+        "password": mask_secret(attrs.get("password") is not None),
         "hostnames": _parse_multi(attrs.get("host-name")),
         "ip_version": attrs.get("ip-version"),
         "address": {

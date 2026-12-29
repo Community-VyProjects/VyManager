@@ -14,11 +14,6 @@ from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
 class DummyInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for dummy interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_dummy"
@@ -65,7 +60,7 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
                 },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
-                "mtu": {"supported": True, "description": "MTU configuration (68-16000)"},
+                "mtu": {"supported": True, "description": "MTU configuration"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "ip_disable_forwarding": {"supported": True, "description": "Disable IPv4 forwarding"},
                 "ip_source_validation": {"supported": True, "description": "Source validation (strict/loose/disable)"},
@@ -77,6 +72,10 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
                 "mac": {"supported": "mac" in nodes, "description": "MAC address configuration"},
                 "netns": {"supported": "netns" in nodes, "description": "Network namespace assignment"},
             },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+            },
+            "ranges": mapper.ranges(),
         }
 
     # ========================================================================

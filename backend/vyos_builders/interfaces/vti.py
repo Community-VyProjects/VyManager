@@ -14,11 +14,6 @@ from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 class VtiInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for VTI interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_vti"
@@ -58,12 +53,12 @@ class VtiInterfaceBuilderMixin(BatchBuilder):
                 },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
-                "mtu": {"supported": True, "description": "MTU configuration (68-16000)"},
+                "mtu": {"supported": True, "description": "MTU configuration"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "redirect": {"supported": True, "description": "Redirect incoming packets to destination interface"},
                 "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
                 "ip_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value"},
-                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout (1-86400)"},
+                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout"},
                 "ip_disable_arp_filter": {"supported": True, "description": "Disable ARP filter"},
                 "ip_disable_forwarding": {"supported": True, "description": "Disable IPv4 forwarding"},
                 "ip_enable_arp_accept": {"supported": True, "description": "Enable ARP accept"},
@@ -78,7 +73,7 @@ class VtiInterfaceBuilderMixin(BatchBuilder):
                 "ipv6_address_eui64": {"supported": True, "description": "IPv6 EUI-64 address generation"},
                 "ipv6_address_no_default_link_local": {"supported": True, "description": "Remove default link-local address"},
                 "ipv6_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value for IPv6"},
-                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time (1-86400)"},
+                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time"},
                 "ipv6_disable_forwarding": {"supported": True, "description": "Disable IPv6 forwarding"},
                 "ipv6_dup_addr_detect_transmits": {"supported": True, "description": "DAD NS message count"},
                 "ipv6_source_validation": {"supported": True, "description": "IPv6 source validation (strict/loose/disable)"},
@@ -86,8 +81,10 @@ class VtiInterfaceBuilderMixin(BatchBuilder):
             "values": {
                 "source_validation": mapper.source_validation_values(),
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
             "defaults": mapper.default_values(),
+            "ranges": mapper.ranges(),
         }
 
     # =========================================================================

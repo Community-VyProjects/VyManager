@@ -28,8 +28,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import {
   ndpProxyService,
+  NdpProxyCapabilities,
   NdpProxyInterface,
-  NumericLeafFlag,
 } from "@/lib/api/ndp-proxy";
 import {
   PREFIX_MODES,
@@ -51,8 +51,7 @@ interface NdpProxyInterfaceModalProps {
   onOpenChange: (open: boolean) => void;
   existing: NdpProxyInterface | null;
   existingNames: string[];
-  timeout: NumericLeafFlag;
-  ttl: NumericLeafFlag;
+  capabilities: NdpProxyCapabilities;
   onSuccess: () => void;
 }
 
@@ -61,8 +60,7 @@ export function NdpProxyInterfaceModal({
   onOpenChange,
   existing,
   existingNames,
-  timeout: timeoutFlag,
-  ttl: ttlFlag,
+  capabilities,
   onSuccess,
 }: NdpProxyInterfaceModalProps) {
   const t = useTranslations("ndpProxy");
@@ -164,8 +162,8 @@ export function NdpProxyInterfaceModal({
       return;
     }
     const problem = interfaceProblem(draft, isEdit ? null : existingNames, {
-      timeout: timeoutFlag.range,
-      ttl: ttlFlag.range,
+      timeout: capabilities.ranges.interface_timeout,
+      ttl: capabilities.ranges.interface_ttl,
     });
     if (problem) {
       setError(
@@ -247,8 +245,8 @@ export function NdpProxyInterfaceModal({
             id="iface-timeout"
             className="space-y-1.5"
             label={t("modal.timeout")}
-            range={timeoutFlag.range}
-            placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
+            range={capabilities.ranges.interface_timeout}
+            placeholder={tc("defaultPlaceholder", { value: String(capabilities.features.interface_timeout.default) })}
             value={draft.timeout}
             onChange={(value) => update({ timeout: value })}
           />
@@ -258,8 +256,8 @@ export function NdpProxyInterfaceModal({
             id="iface-ttl"
             className="space-y-1.5"
             label={t("modal.ttl")}
-            range={ttlFlag.range}
-            placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
+            range={capabilities.ranges.interface_ttl}
+            placeholder={tc("defaultPlaceholder", { value: String(capabilities.features.interface_ttl.default) })}
             value={draft.ttl}
             onChange={(value) => update({ ttl: value })}
           />

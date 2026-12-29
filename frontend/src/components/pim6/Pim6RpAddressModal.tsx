@@ -22,7 +22,7 @@ import type { Pim6RpAddress } from "@/lib/api/pim6";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import { pim6RpGroupsWithDraft, pim6RpProblem, type Pim6Problem } from "@/lib/api/pim6-save-ops";
 import { listEditor } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Pim6RpAddressModalProps {
   open: boolean;
@@ -89,7 +89,7 @@ export function Pim6RpAddressModal({
       await onSubmit(rp);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }

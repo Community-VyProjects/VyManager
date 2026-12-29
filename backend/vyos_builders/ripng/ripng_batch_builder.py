@@ -14,7 +14,7 @@ op is queued.
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.ripng.ripng import RipNgMapper
+from vyos_mappers.ripng.ripng import RANGES, RipNgMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     padded_number,
@@ -23,14 +23,6 @@ from vyos_builders.value_checks import (
     route_map_name,
     word,
 )
-
-# Lab syntax bounds (protocols ripng, identical on 1.4 and 1.5).
-RANGES: Dict[str, Dict[str, int]] = {
-    # default-metric and redistribute <proto> metric
-    "metric": {"min": 1, "max": 16},
-    # timers update, timeout and garbage-collection
-    "timer": {"min": 5, "max": 2147483647},
-}
 
 
 def _ranged_number(key: str, value: str) -> str:
@@ -113,7 +105,7 @@ class RipNgBatchBuilder(BatchBuilder):
                     "description": "RIPng update, timeout, and garbage-collection timers",
                 },
             },
-            "ranges": RANGES,
+            "ranges": self.m.ranges(),
         }
 
     # ========================================================================

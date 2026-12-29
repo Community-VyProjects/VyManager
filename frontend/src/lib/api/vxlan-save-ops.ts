@@ -7,7 +7,7 @@
  * every value through the same normalizer.
  *
  * The router binds the interface from the request; an op with several extra
- * parameters takes them `|`-joined in `value` (`vlan|vni`).
+ * parameters takes them `:`-joined in `value` (`vlan:vni`).
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
 import { firstFreeName } from "../free-name";
@@ -18,25 +18,17 @@ import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-ra
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { isFlowlabel } from "@/lib/validators/flowlabel";
-import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (node.def val_help on 1.4 and 1.5)
+// Lab lengths and syntax (node.def on 1.4 and 1.5)
 // ============================================================================
 
-export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
-export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
-export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
-export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
-export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
-export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 /** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
@@ -139,8 +131,6 @@ export function vxlanValues(caps: Caps, leaf: keyof VxlanCapabilities["values"])
   return caps?.values?.[leaf] || [];
 }
 
-const s = (value: string | null | undefined): string => value ?? "";
-
 /** The dialog's starting form: the loaded interface, or a new one. */
 export function vxlanForm(existing: VxlanInterface | null, existingNames: string[] = []): VxlanForm {
   const p = existing?.parameters;
@@ -148,18 +138,18 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
   const v6 = existing?.ipv6;
   return {
     name: existing ? existing.name : firstFreeName("vxlan", existingNames),
-    vni: s(existing?.vni),
-    description: s(existing?.description),
+    vni: rawText(existing?.vni),
+    description: rawText(existing?.description),
     addresses: [...(existing?.addresses ?? [])],
-    source_address: s(existing?.source_address),
-    source_interface: s(existing?.source_interface),
-    group: s(existing?.group),
+    source_address: rawText(existing?.source_address),
+    source_interface: rawText(existing?.source_interface),
+    group: rawText(existing?.group),
     remotes: [...(existing?.remotes ?? [])],
-    port: s(existing?.port),
-    mtu: s(existing?.mtu),
-    mac: s(existing?.mac),
-    vrf: s(existing?.vrf),
-    redirect: s(existing?.redirect),
+    port: rawText(existing?.port),
+    mtu: rawText(existing?.mtu),
+    mac: rawText(existing?.mac),
+    vrf: rawText(existing?.vrf),
+    redirect: rawText(existing?.redirect),
     disabled: existing?.disabled ?? false,
     gpe: existing?.gpe ?? false,
     parameters: {
@@ -167,16 +157,16 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
       nolearning: p?.nolearning ?? false,
       neighbor_suppress: p?.neighbor_suppress ?? false,
       vni_filter: p?.vni_filter ?? false,
-      ip_df: s(p?.ip?.df),
-      ip_tos: s(p?.ip?.tos),
-      ip_ttl: s(p?.ip?.ttl),
-      ipv6_flowlabel: s(p?.ipv6?.flowlabel),
+      ip_df: rawText(p?.ip?.df),
+      ip_tos: rawText(p?.ip?.tos),
+      ip_ttl: rawText(p?.ip?.ttl),
+      ipv6_flowlabel: rawText(p?.ipv6?.flowlabel),
     },
-    mirror_ingress: s(existing?.mirror?.ingress),
-    mirror_egress: s(existing?.mirror?.egress),
+    mirror_ingress: rawText(existing?.mirror?.ingress),
+    mirror_egress: rawText(existing?.mirror?.egress),
     ip: {
-      adjust_mss: s(ip?.adjust_mss),
-      arp_cache_timeout: s(ip?.arp_cache_timeout),
+      adjust_mss: rawText(ip?.adjust_mss),
+      arp_cache_timeout: rawText(ip?.arp_cache_timeout),
       disable_arp_filter: ip?.disable_arp_filter ?? false,
       disable_forwarding: ip?.disable_forwarding ?? false,
       enable_arp_accept: ip?.enable_arp_accept ?? false,
@@ -185,24 +175,24 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
       enable_directed_broadcast: ip?.enable_directed_broadcast ?? false,
       enable_proxy_arp: ip?.enable_proxy_arp ?? false,
       proxy_arp_pvlan: ip?.proxy_arp_pvlan ?? false,
-      source_validation: s(ip?.source_validation),
+      source_validation: rawText(ip?.source_validation),
     },
     ipv6: {
-      accept_dad: s(v6?.accept_dad),
+      accept_dad: rawText(v6?.accept_dad),
       address_autoconf: v6?.address?.autoconf ?? false,
       address_eui64: [...(v6?.address?.eui64 ?? [])],
-      address_interface_identifier: s(v6?.address?.interface_identifier),
+      address_interface_identifier: rawText(v6?.address?.interface_identifier),
       address_no_default_link_local: v6?.address?.no_default_link_local ?? false,
-      adjust_mss: s(v6?.adjust_mss),
-      base_reachable_time: s(v6?.base_reachable_time),
+      adjust_mss: rawText(v6?.adjust_mss),
+      base_reachable_time: rawText(v6?.base_reachable_time),
       disable_forwarding: v6?.disable_forwarding ?? false,
-      dup_addr_detect_transmits: s(v6?.dup_addr_detect_transmits),
-      source_validation: s(v6?.source_validation),
+      dup_addr_detect_transmits: rawText(v6?.dup_addr_detect_transmits),
+      source_validation: rawText(v6?.source_validation),
     },
     vlan_to_vni: (existing?.vlan_to_vni ?? []).map((m) => ({
       vlan_id: m.vlan_id,
-      vni: s(m.vni),
-      description: s(m.description),
+      vni: rawText(m.vni),
+      description: rawText(m.description),
     })),
   };
 }
@@ -229,20 +219,6 @@ export function withDrafts(form: VxlanForm, drafts: VxlanDrafts): VxlanForm {
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
-
-function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
-  const out: string[] = [];
-  for (const value of values) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
 
 interface VlanRow {
   /** Position of the row in the form (what the screen numbers). */
@@ -281,11 +257,11 @@ function normalize(f: VxlanForm, caps: Caps): Norm {
     name: text(f.name),
     vni: text(f.vni),
     description: text(f.description),
-    addresses: list(f.addresses),
+    addresses: textList(f.addresses),
     source_address: text(f.source_address),
     source_interface: text(f.source_interface),
     group: text(f.group),
-    remotes: list(f.remotes),
+    remotes: textList(f.remotes),
     port: text(f.port),
     mtu: text(f.mtu),
     mac: text(f.mac),
@@ -312,7 +288,7 @@ function normalize(f: VxlanForm, caps: Caps): Norm {
     ipv6: {
       ...v6,
       accept_dad: text(v6.accept_dad),
-      address_eui64: list(v6.address_eui64),
+      address_eui64: textList(v6.address_eui64),
       // A 1.5-only leaf the device lacks is never read or sent.
       address_interface_identifier: vxlanSupports(caps, "ipv6_address_interface_identifier")
         ? text(v6.address_interface_identifier)
@@ -329,42 +305,6 @@ function normalize(f: VxlanForm, caps: Caps): Norm {
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-/** One op; `parts` become the `|`-joined value (none for a name-only op). */
-function op(name: string, ...parts: string[]): VxlanBatchOperation {
-  return parts.length ? { op: name, value: parts.join("|") } : { op: name };
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(ops: VxlanBatchOperation[], setOp: string, deleteOp: string, before: string, after: string): void {
-  if (before === after) return;
-  ops.push(after ? op(setOp, after) : op(deleteOp));
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: VxlanBatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before !== after) ops.push(op(after ? setOp : deleteOp));
-}
-
-/**
- * `multi:` leaf diffed by value: removed values deleted, added ones set. A
- * list the edit empties is cleared with its one bulk delete.
- */
-function multi(
-  ops: VxlanBatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  deleteAllOp: string,
-  before: string[],
-  after: string[],
-): void {
-  if (after.length === 0 && before.length > 0) {
-    ops.push(op(deleteAllOp));
-    return;
-  }
-  for (const v of before) if (!after.includes(v)) ops.push(op(deleteOp, v));
-  for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
-}
 
 function ipOps(ops: VxlanBatchOperation[], b: VxlanIpForm, a: VxlanIpForm): void {
   leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", b.adjust_mss, a.adjust_mss);
@@ -384,8 +324,8 @@ function ipOps(ops: VxlanBatchOperation[], b: VxlanIpForm, a: VxlanIpForm): void
 function ipv6Ops(ops: VxlanBatchOperation[], b: VxlanIpv6Form, a: VxlanIpv6Form): void {
   leaf(ops, "set_ipv6_accept_dad", "delete_ipv6_accept_dad", b.accept_dad, a.accept_dad);
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.address_autoconf, a.address_autoconf);
-  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_all_ipv6_address_eui64",
-    b.address_eui64, a.address_eui64);
+  multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64",
+    b.address_eui64, a.address_eui64, { clearOp: "delete_ipv6_address_eui64_all" });
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
     b.address_interface_identifier, a.address_interface_identifier);
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
@@ -419,7 +359,7 @@ function vlanOps(ops: VxlanBatchOperation[], before: Norm["vlans"], after: Norm[
   const removed = [...before.keys()].filter((vlan) => !after.has(vlan));
   const added = [...after.keys()].filter((vlan) => !before.has(vlan));
   if (removed.length > 0 && removed.length === before.size && added.length === 0) {
-    ops.push(op("delete_all_vlan_to_vni"));
+    ops.push(op("delete_vlan_to_vni_all"));
     return;
   }
   for (const vlan of removed) ops.push(op("delete_vlan_to_vni", vlan));
@@ -427,16 +367,12 @@ function vlanOps(ops: VxlanBatchOperation[], before: Norm["vlans"], after: Norm[
     const was = before.get(vlan);
     if (!was) {
       ops.push(op("set_vlan_to_vni", vlan));
-      ops.push(op("set_vlan_to_vni_vni", vlan, now.vni));
-      if (now.description) ops.push(op("set_vlan_to_vni_description", vlan, now.description));
+      ops.push(op("set_vlan_to_vni_vni", [vlan, now.vni], ":"));
+      if (now.description) ops.push(op("set_vlan_to_vni_description", [vlan, now.description], ":"));
       continue;
     }
-    if (now.vni !== was.vni) ops.push(op("set_vlan_to_vni_vni", vlan, now.vni));
-    if (now.description !== was.description) {
-      ops.push(now.description
-        ? op("set_vlan_to_vni_description", vlan, now.description)
-        : op("delete_vlan_to_vni_description", vlan));
-    }
+    requiredLeaf(ops, "set_vlan_to_vni_vni", was.vni, now.vni, vlan, ":");
+    leaf(ops, "set_vlan_to_vni_description", "delete_vlan_to_vni_description", was.description, now.description, vlan, ":");
   }
 }
 
@@ -457,17 +393,18 @@ function mirrorOps(ops: VxlanBatchOperation[], before: Norm, after: Norm, mirror
 function diffOps(before: Norm, after: Norm, mirrorNode: boolean): VxlanBatchOperation[] {
   const ops: VxlanBatchOperation[] = [];
   leaf(ops, "set_vni", "delete_vni", before.vni, after.vni);
-  leaf(ops, "set_description", "delete_description", before.description, after.description);
-  multi(ops, "set_address", "delete_address", "delete_all_addresses", before.addresses, after.addresses);
+  leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
+  multi(ops, "set_interface_address", "delete_interface_address",
+    before.addresses, after.addresses, { clearOp: "delete_interface_addresses" });
   leaf(ops, "set_source_address", "delete_source_address", before.source_address, after.source_address);
   leaf(ops, "set_source_interface", "delete_source_interface", before.source_interface, after.source_interface);
   leaf(ops, "set_group", "delete_group", before.group, after.group);
-  multi(ops, "set_remote", "delete_remote", "delete_all_remotes", before.remotes, after.remotes);
+  multi(ops, "set_remote", "delete_remote", before.remotes, after.remotes, { clearOp: "delete_remote_all" });
   leaf(ops, "set_port", "delete_port", before.port, after.port);
-  leaf(ops, "set_mtu", "delete_mtu", before.mtu, after.mtu);
+  leaf(ops, "set_interface_mtu", "delete_interface_mtu", before.mtu, after.mtu);
   leaf(ops, "set_mac", "delete_mac", before.mac, after.mac);
-  leaf(ops, "set_vrf", "delete_vrf", before.vrf, after.vrf);
-  flag(ops, "set_disable", "delete_disable", before.disabled, after.disabled);
+  leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
+  flag(ops, "set_interface_disable", "delete_interface_disable", before.disabled, after.disabled);
   flag(ops, "set_gpe", "delete_gpe", before.gpe, after.gpe);
   parameterOps(ops, before.parameters, after.parameters);
   mirrorOps(ops, before, after, mirrorNode);
@@ -497,6 +434,7 @@ export function vxlanDeleteOps(): VxlanBatchOperation[] {
 // ============================================================================
 
 export type VxlanProblemKey =
+  | "capabilitiesMissing"
   | "nameRequired"
   | "nameFormat"
   | "nameExists"
@@ -529,9 +467,9 @@ export type VxlanProblemKey =
   | "tosRange"
   | "ttlRange"
   | "flowlabelInvalid"
-  | "ipAdjustMssRange"
+  | "ipAdjustMssInvalid"
   | "arpCacheTimeoutRange"
-  | "ipv6AdjustMssRange"
+  | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -548,6 +486,8 @@ export type VxlanProblemKey =
 export interface VxlanProblem {
   key: VxlanProblemKey;
   values?: Record<string, string | number>;
+  /** Allowed values the message lists. */
+  lists?: Record<string, readonly string[]>;
 }
 
 function problem(key: VxlanProblemKey, values?: Record<string, string | number>): VxlanProblem {
@@ -577,7 +517,7 @@ function idOrRange(value: string, range: NumberRange): [number, number] | null {
   return lo <= hi ? [lo, hi] : null;
 }
 
-/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
 function ipv6NetworkRefused(value: string, caps: Caps): boolean {
   return !vxlanSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
@@ -598,21 +538,22 @@ function sharedId(a: [number, number], b: [number, number]): number | null {
  * numbers (`010` is `10`). A VLAN id may sit in one row only, and a VNI may
  * be given to one VLAN only.
  */
-function vlanProblem(form: VxlanForm, caps: Caps): VxlanProblem | null {
+function vlanProblem(form: VxlanForm, caps: VxlanCapabilities): VxlanProblem | null {
+  const ranges = caps.ranges;
   const usedVlans: [number, number][] = [];
   const usedVnis: [number, number][] = [];
   for (const row of vlanRows(form.vlan_to_vni, caps)) {
     if (!row.vlan) return problem("vlanIdRequired", { n: row.index + 1 });
-    const vlans = idOrRange(row.vlan, VLAN_ID_RANGE);
-    if (!vlans) return problem("vlanIdInvalid", { vlan: row.vlan, ...bounds(VLAN_ID_RANGE) });
+    const vlans = idOrRange(row.vlan, ranges.vlan_id);
+    if (!vlans) return problem("vlanIdInvalid", { vlan: row.vlan, ...bounds(ranges.vlan_id) });
     for (const used of usedVlans) {
       const shared = sharedId(used, vlans);
       if (shared !== null) return problem("vlanIdOverlap", { vlan: String(shared) });
     }
     usedVlans.push(vlans);
     if (!row.vni) return problem("vlanVniRequired", { vlan: row.vlan });
-    const vnis = idOrRange(row.vni, VNI_RANGE);
-    if (!vnis) return problem("vlanVniInvalid", { vlan: row.vlan, ...bounds(VNI_RANGE) });
+    const vnis = idOrRange(row.vni, ranges.vni);
+    if (!vnis) return problem("vlanVniInvalid", { vlan: row.vlan, ...bounds(ranges.vni) });
     if (vnis[1] - vnis[0] !== vlans[1] - vlans[0]) return problem("vlanVniRangeLength", { vlan: row.vlan });
     for (const used of usedVnis) {
       const shared = sharedId(used, vnis);
@@ -647,7 +588,7 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem
     if (!others.some((o) => o.parameters.vni_filter)) return problem("externalOthersNeedVniFilter");
   }
   // An external and a non-external tunnel cannot share a UDP port. An unset port is the
-  // device default; while that is unknown (no capabilities) a pair with an unset port is skipped.
+  // device default; while that is unknown a pair with an unset port is skipped.
   const defaultPort = vxlanDefault(caps, "port");
   const portOf = (value: string | null | undefined) => value?.trim() || defaultPort;
   const port = portOf(n.port);
@@ -700,6 +641,9 @@ export function vxlanProblem(
   caps: Caps,
   ctx: VxlanSaveContext = {},
 ): VxlanProblem | null {
+  if (!caps) return problem("capabilitiesMissing");
+  const ranges = caps.ranges;
+  const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values get the
   // checks one version's validator is stricter about.
@@ -710,7 +654,7 @@ export function vxlanProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("nameFormat");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  const basic = rangeProblem(n.vni, VNI_RANGE, "vniRange");
+  const basic = rangeProblem(n.vni, ranges.vni, "vniRange");
   if (basic) return basic;
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   for (const value of n.addresses) {
@@ -722,8 +666,8 @@ export function vxlanProblem(
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });
   for (const value of n.remotes) if (!isIPAddress(value)) return problem("remoteInvalid", { value });
   const numbers = first(
-    rangeProblem(n.port, PORT_RANGE, "portRange"),
-    rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
+    rangeProblem(n.port, ranges.port, "portRange"),
+    rangeProblem(n.mtu, ranges.mtu, "mtuRange"),
   );
   if (numbers) return numbers;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
@@ -733,18 +677,20 @@ export function vxlanProblem(
 
   const p = n.parameters;
   const params = first(
-    rangeProblem(p.ip_tos, TOS_RANGE, "tosRange"),
-    rangeProblem(p.ip_ttl, TTL_RANGE, "ttlRange"),
+    rangeProblem(p.ip_tos, ranges.parameters_ip_tos, "tosRange"),
+    rangeProblem(p.ip_ttl, ranges.parameters_ip_ttl, "ttlRange"),
   );
   if (params) return params;
-  if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel)) return problem("flowlabelInvalid");
+  if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel)) {
+    return problem("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT });
+  }
 
   const ip = first(
-    adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssRange"),
-    rangeProblem(n.ip.arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssRange"),
-    rangeProblem(n.ipv6.base_reachable_time, BASE_REACHABLE_TIME_RANGE, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6.dup_addr_detect_transmits, DAD_TRANSMITS_RANGE, "dadTransmitsRange"),
+    adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ip.arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
+    rangeProblem(n.ipv6.base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
+    rangeProblem(n.ipv6.dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
   );
   if (ip) return ip;
   for (const prefix of n.ipv6.address_eui64) {

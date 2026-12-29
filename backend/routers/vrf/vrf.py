@@ -66,27 +66,7 @@ class VrfStaticConfig(BaseModel):
 
 
 # ============================================================================
-# Pydantic Models — RPKI
-# ============================================================================
-
-
-class VrfRpkiConfig(RpkiConfig):
-    """``vrf name <vrf> protocols rpki`` is the global RPKI tree."""
-    raw_config: Optional[Dict[str, Any]] = None
-
-
-# ============================================================================
-# Pydantic Models — Failover
-# ============================================================================
-
-
-class VrfFailoverConfig(FailoverConfig):
-    """``vrf name <vrf> protocols failover`` is the global failover tree."""
-    raw_config: Optional[Dict[str, Any]] = None
-
-
-# ============================================================================
-# Pydantic Models — Protocol read models (OSPF, OSPFv3, IS-IS, BGP)
+# Pydantic Models — Protocol read models (OSPF, OSPFv3, IS-IS, BGP, RPKI, failover)
 # They return the global read models: the VRF tree is the same tree.
 # ============================================================================
 
@@ -117,6 +97,20 @@ class VrfBgpSummary(BaseModel):
     configured: bool
     raw_config: Optional[Dict[str, Any]] = None
     config: BgpConfig
+
+
+class VrfRpkiSummary(BaseModel):
+    """RPKI within a VRF; the same shape whether or not it is configured."""
+    configured: bool
+    raw_config: Optional[Dict[str, Any]] = None
+    config: RpkiConfig
+
+
+class VrfFailoverSummary(BaseModel):
+    """Failover routes within a VRF; the same shape whether or not it is configured."""
+    configured: bool
+    raw_config: Optional[Dict[str, Any]] = None
+    config: FailoverConfig
 
 
 # ============================================================================
@@ -190,8 +184,8 @@ class VrfInstance(BaseModel):
     protocols: List[str] = []
     services: List[str] = []
     static: Optional[VrfStaticConfig] = None
-    rpki: Optional[VrfRpkiConfig] = None
-    failover: Optional[VrfFailoverConfig] = None
+    rpki: VrfRpkiSummary
+    failover: VrfFailoverSummary
     ospf: VrfOspfSummary
     ospfv3: VrfOspfv3Summary
     isis: VrfIsisSummary
@@ -291,8 +285,8 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # A leaf this version lacks, a set FRR refuses below a VRF, or a
-            # packed value with the wrong arity.
+            # A VRF name or a value the lab refuses, a leaf this version lacks, a
+            # set FRR refuses below a VRF, or a packed value with the wrong arity.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

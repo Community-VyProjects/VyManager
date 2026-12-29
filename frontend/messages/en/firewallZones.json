@@ -21,7 +21,6 @@
     "title": "Zone Policy Matrix",
     "allPolicies": "All Policies ({count})",
     "intraZone": "Intra-zone",
-    "defaultAction": "Default: {action}",
     "cell": "From {source} to {dest}: {ruleset}"
   },
   "toolbar": {
@@ -85,7 +84,6 @@
     "updateFailed": "Failed to update zone",
     "deleteFailed": "Failed to delete zone",
     "lastZoneWarning": "This is the last zone. Deleting it will also remove the {local} zone and all associated firewall chains.",
-    "deleting": "Deleting…",
     "confirmDelete": "Confirm Delete",
     "deleteZone": "Delete Zone",
     "cancelDelete": "Cancel Delete"

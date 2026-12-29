@@ -1,6 +1,6 @@
 # VyManager Backend API
 
-FastAPI backend that provides version-aware VyOS router management. Automatically translates API requests into correct VyOS commands based on the detected device version (1.4 vs 1.5).
+FastAPI backend that provides version-aware VyOS router management. Translates API requests into the VyOS commands of the version set on the instance (1.4 or 1.5).
 
 ## What This Does
 
@@ -11,7 +11,7 @@ Frontend sends simple JSON requests → Backend translates to version-specific V
 - ✅ Handles version differences automatically (VyOS 1.4 vs 1.5)
 - ✅ Batches multiple changes into ONE API call (faster!)
 - ✅ Caches configuration for fast reads
-- ✅ Clean, self-contained code - each interface type in its own complete file
+- ✅ One structure for every feature: router, builder, mapper
 
 ---
 
@@ -27,9 +27,9 @@ pip install -r requirements.txt
 
 # Run development server (pass proxy headers when behind a reverse proxy)
 uvicorn app:app --reload --proxy-headers
+```
 
 > If you're reverse-proxying HTTPS traffic (Traefik/Nginx), forward `X-Forwarded-Proto`/`X-Forwarded-Port` so redirects keep the HTTPS scheme.
-```
 
 Routers are added as instances in the web UI.
 
@@ -39,14 +39,22 @@ Visit `http://localhost:8000/docs` to see all endpoints and try them in your bro
 
 ### 3. Example API Calls
 
+Every call needs an API token and the instance it is for: see [Authentication](../docs-site/docs/reference/authentication.md). The batch calls need a token that allows writes.
+
+```bash
+export TOKEN=<api-token> INSTANCE=<instance-id>
+```
+
 **Get firewall group capabilities:**
 ```bash
-curl "http://localhost:8000/vyos/firewall/groups/capabilities"
+curl "http://localhost:8000/vyos/firewall/groups/capabilities" \
+  -H "Authorization: Bearer $TOKEN" -H "X-VyOS-Instance-Id: $INSTANCE"
 ```
 
 **Configure ethernet interface (batch):**
 ```bash
 curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
+  -H "Authorization: Bearer $TOKEN" -H "X-VyOS-Instance-Id: $INSTANCE" \
   -H "Content-Type: application/json" \
   -d '{
     "interface": "eth0",
@@ -61,6 +69,7 @@ curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
 **Create VLAN:**
 ```bash
 curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
+  -H "Authorization: Bearer $TOKEN" -H "X-VyOS-Instance-Id: $INSTANCE" \
   -H "Content-Type: application/json" \
   -d '{
     "interface": "eth0",
@@ -74,12 +83,14 @@ curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
 
 **Read ethernet configuration:**
 ```bash
-curl "http://localhost:8000/vyos/ethernet/config"
+curl "http://localhost:8000/vyos/ethernet/config" \
+  -H "Authorization: Bearer $TOKEN" -H "X-VyOS-Instance-Id: $INSTANCE"
 ```
 
 **Refresh config cache:**
 ```bash
-curl -X POST "http://localhost:8000/vyos/config/refresh"
+curl -X POST "http://localhost:8000/vyos/config/refresh" \
+  -H "Authorization: Bearer $TOKEN" -H "X-VyOS-Instance-Id: $INSTANCE"
 ```
 
 ---
@@ -94,25 +105,24 @@ curl -X POST "http://localhost:8000/vyos/config/refresh"
        ▼
 ┌─────────────────────────────────────────────────────────┐
 │  FastAPI Router (routers/interfaces/ethernet.py)        │
-│  - Receives request                                     │
+│  - Checks the permission                                │
 │  - Validates JSON with Pydantic models                  │
-│  - Calls builder                                        │
+│  - Calls one builder method per operation               │
 └──────┬──────────────────────────────────────────────────┘
        │
        ▼
 ┌─────────────────────────────────────────────────────────┐
 │  Builder (vyos_builders/interfaces/ethernet.py)         │
-│  - Self-contained batch builder                         │
-│  - Takes operations and builds batch                    │
-│  - Calls mapper to get correct VyOS commands            │
+│  - One method per operation                             │
+│  - Collects set and delete commands into one batch      │
+│  - Gets every command path from the mapper              │
 └──────┬──────────────────────────────────────────────────┘
        │
        ▼
 ┌─────────────────────────────────────────────────────────┐
 │  Mapper (vyos_mappers/interfaces/ethernet.py)           │
-│  - Self-contained command mapper                        │
-│  - Knows VyOS version (1.4 or 1.5)                      │
-│  - Returns correct command path                         │
+│  - Holds the command paths                              │
+│  - A 1.5 subclass adds the paths only 1.5 has           │
 │  - Example: ["interfaces", "ethernet", "eth0", ...]     │
 └──────┬──────────────────────────────────────────────────┘
        │
@@ -139,9 +149,9 @@ curl -X POST "http://localhost:8000/vyos/config/refresh"
 ```
 
 **In short:**
-1. **Router** = API endpoint (receives/returns JSON) - self-contained per interface type
-2. **Builder** = Builds batch of commands - self-contained per interface type
-3. **Mapper** = Translates to/from VyOS syntax based on version - self-contained per interface type
+1. **Router** = API endpoint (receives/returns JSON)
+2. **Builder** = collects the commands of one batch
+3. **Mapper** = translates to and from VyOS syntax, and is the only layer that knows the versions apart
 
 ---
 
@@ -150,519 +160,361 @@ curl -X POST "http://localhost:8000/vyos/config/refresh"
 ```
 backend/
 ├── app.py                              # Main FastAPI app
-├── vyos_service.py                     # VyOS device registry & config caching
+├── vyos_service.py                     # Router connection, config cache, commits
+├── session_vyos_service.py             # The VyOS service of a request's instance
+├── batch_dispatch.py                   # Resolves operation names onto a builder
+├── fastapi_permissions.py              # require_read_permission, require_write_permission
+├── rbac_permissions.py                 # FeatureGroup and how grants are resolved
 │
-├── routers/                            # API endpoints (version-agnostic)
-│   ├── firewall/
-│   │   └── groups.py                   # Firewall groups endpoints
-│   └── interfaces/
-│       └── ethernet.py                 # Ethernet interface endpoints
+├── routers/                            # API endpoints
+│   ├── interfaces/
+│   │   ├── interface_batch.py          # Batch request and dispatch every interface type shares
+│   │   └── dummy.py
+│   └── ntp/
+│       └── ntp.py
 │
 ├── vyos_builders/                      # Batch operation builders
-│   ├── firewall/
-│   │   └── groups.py                   # Firewall groups builder
-│   └── interfaces/
-│       └── ethernet.py                 # Ethernet interface builder
+│   ├── base.py                         # BatchBuilder
+│   ├── value_checks.py                 # Checks of client values
+│   ├── interfaces/
+│   │   └── dummy.py
+│   └── ntp/
+│       └── ntp_batch_builder.py
 │
-└── vyos_mappers/                       # VyOS command mappers (version-specific)
-    ├── base.py                         # BaseFeatureMapper
-    ├── firewall/
-    │   ├── groups.py                   # Base mapper (v1.5 features)
-    │   └── groups_versions/
-    │       ├── v1_4.py                 # v1.4 overrides
-    │       └── v1_5.py                 # v1.5 implementation
-    └── interfaces/
-        ├── ethernet.py                 # Shared mapper (leaves on both versions)
-        ├── ethernet_config_parse.py    # GET /config walk
-        └── ethernet_versions/
-            └── v1_5.py                 # 1.5-only leaves (subclass)
+└── vyos_mappers/                       # VyOS command mappers
+    ├── __init__.py                     # Registers every mapper
+    ├── base.py                         # BaseFeatureMapper, CommandMapperRegistry
+    ├── interfaces/
+    │   ├── dummy.py                    # Commands both versions have
+    │   ├── dummy_config_parse.py       # GET /config walk
+    │   └── dummy_versions/
+    │       ├── __init__.py             # Picks the class for a version
+    │       └── v1_5.py                 # Commands only 1.5 has (subclass)
+    └── ntp/
+        ├── ntp.py
+        ├── config_parse.py
+        └── ntp_versions/
 ```
-
-### Key Architecture Principles
-
-**✅ Version-Aware Mappers:**
-- Base mapper contains all v1.5 features
-- Version-specific classes (v1_4.py, v1_5.py) override for version differences
-- Routers and builders remain version-agnostic
-
-**✅ Three-Layer Architecture:**
-1. **Routers** - Handle HTTP, validate input, return capabilities
-2. **Builders** - Build batch operations, version-agnostic
-3. **Mappers** - Generate version-specific VyOS commands
-
-**✅ Capabilities-Based:**
-- Each feature exposes `/capabilities` endpoint
-- Frontend adapts UI based on version
-- Example: Domain groups only available in v1.5+
-
-**✅ Self-Contained Features:**
-- Each feature (firewall/groups, interfaces/ethernet) is complete in its own files
-- All operations for that feature in one place
-- Easy to understand and maintain
-
-**For detailed version-specific development patterns, see the main README.md "Developing Version-Specific Features" section.**
 
 ---
 
 ## How to Add a New Feature
 
-For comprehensive instructions on adding version-aware features, **see the main README.md "Developing Version-Specific Features" section**.
+The code below is taken from the dummy interface, which is small and has nearly every part (step 3 names a builder that checks values, which this one does not). `tests/test_contributor_docs.py` compares it with the files, so it stays what the code does. `# ...` marks lines left out.
 
-This section provides a quick overview using a simplified example.
+Interface types are files inside the shared `interfaces/` packages and firewall features are files inside `firewall/`; WireGuard and the firewall's global options are the exceptions. They and every other feature have a package of their own; NTP is a small example with the same parts:
 
-### Example: Adding a New Interface Type
+| Part | Interface type | Any other feature |
+|---|---|---|
+| Mapper | `vyos_mappers/interfaces/dummy.py` | `vyos_mappers/ntp/ntp.py` |
+| Config walk | `vyos_mappers/interfaces/dummy_config_parse.py` | `vyos_mappers/ntp/config_parse.py` |
+| Version subclass | `vyos_mappers/interfaces/dummy_versions/v1_5.py` | `vyos_mappers/ntp/ntp_versions/v1_5.py` |
+| Builder | `vyos_builders/interfaces/dummy.py` | `vyos_builders/ntp/ntp_batch_builder.py` |
+| Router | `routers/interfaces/dummy.py` | `routers/ntp/ntp.py` |
 
-Let's say you want to add **Bridge** interface support.
+Start from the command templates on a VyOS router, `/opt/vyatta/share/vyatta-cfg/templates`, on 1.4 and on 1.5. The `node.def` files there say which commands exist on each version and which values they take.
 
-**Important:** Even if bridges share operations with ethernet, create separate self-contained files. Follow the firewall groups and ethernet patterns.
+### Step 1: Create the Mapper
 
----
+One class holds the commands both versions have. A path method returns the words of one command; nothing outside the mapper writes a path.
 
-### Step 1: Create the Base Mapper
-
-**File:** `vyos_mappers/interfaces/bridge.py`
-
-Create the base mapper with all v1.5 features:
+**File:** `vyos_mappers/interfaces/dummy.py`
 
 ```python
-"""
-Bridge Interface Command Mapper
-
-Handles bridge-specific interface commands.
-Provides both command path generation (for writes) and config parsing (for reads).
-"""
-
-from typing import List, Dict, Any
-from ..base import BaseFeatureMapper
+RANGES: Dict[str, Dict[str, int]] = {
+    "mtu": {"min": 68, "max": 16000},
+}
 
 
-class BridgeInterfaceMapper(BaseFeatureMapper):
-    """Bridge interface mapper with all bridge interface operations"""
+class DummyInterfaceMapper(BaseFeatureMapper):
+    """Dummy interface mapper with all dummy interface operations."""
 
-    def __init__(self, version: str):
-        """Initialize with VyOS version."""
-        super().__init__(version)
-        self.interface_type = "bridge"
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "mac": (
+            "get_mac",
+            "get_mac_path",
+        ),
+        # ...
+    }
 
-    # ========================================================================
-    # Command Path Methods (for WRITE operations)
-    # ========================================================================
+    # ...
+    def versioned_nodes(self) -> FrozenSet[str]:
+        # ...
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"dummy {node} is not supported on this device")
+
+    # ...
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
+
+    # ...
+    def _base(self, interface: str) -> List[str]:
+        return ["interfaces", self.interface_type, interface]
+
+    # ...
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .dummy_config_parse import parse_config as parse_dummy_config
+
+        return parse_dummy_config(self, full_config)
+
+    # ...
     def get_description(self, interface: str, description: str) -> List[str]:
-        """Get command path for setting interface description."""
-        return ["interfaces", self.interface_type, interface, "description", description]
+        return self._base(interface) + ["description", description]
 
     def get_description_path(self, interface: str) -> List[str]:
-        """Get command path for description property (for deletion)."""
-        return ["interfaces", self.interface_type, interface, "description"]
-
-    def get_address(self, interface: str, address: str) -> List[str]:
-        """Get command path for setting interface address."""
-        return ["interfaces", self.interface_type, interface, "address", address]
-
-    def get_member(self, interface: str, member: str) -> List[str]:
-        """Get command path for adding bridge member (bridge-specific)."""
-        return ["interfaces", self.interface_type, interface, "member", "interface", member]
-
-    # Add all other bridge operations...
-
-    # ========================================================================
-    # Config Parsing Methods (for READ operations)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single bridge interface configuration from VyOS."""
-        if self.version == "1.4":
-            return self._parse_interface_v14(name, config)
-        elif self.version == "1.5":
-            return self._parse_interface_v15(name, config)
-        else:
-            return self._parse_interface_v15(name, config)
-
-    def _parse_interface_v14(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse bridge interface configuration for VyOS 1.4.x."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
-
-        # Parse bridge members
-        members = []
-        if "member" in config and "interface" in config["member"]:
-            member_config = config["member"]["interface"]
-            if isinstance(member_config, dict):
-                members = list(member_config.keys())
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "members": members,
-            "disable": "disable" in config if "disable" in config else None,
-        }
-
-    def _parse_interface_v15(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse bridge interface configuration for VyOS 1.5.x."""
-        # Same as 1.4 for now, but can differ in future
-        return self._parse_interface_v14(name, config)
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all bridge interfaces."""
-        interfaces = []
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {self.interface_type: len(interfaces)},
-            "by_vrf": {},
-        }
+        return self._base(interface) + ["description"]
 ```
 
----
+`_VERSIONED_NODES`, `versioned_nodes` and `require_node` are only needed when the versions differ (step 2). A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
 
-### Step 2: Create Version Overrides
+The walk that turns the VyOS config into the `GET /config` answer has a file of its own and returns plain dicts:
 
-**File:** `vyos_mappers/interfaces/bridge_versions/v1_4.py`
-
-```python
-from ..bridge import BridgeInterfaceMapper
-
-class BridgeMapper_v1_4(BridgeInterfaceMapper):
-    """v1.4 overrides - block features not available in 1.4"""
-
-    def get_new_v15_feature(self, interface: str) -> List[str]:
-        raise ValueError("This feature requires VyOS 1.5+")
-```
-
-**File:** `vyos_mappers/interfaces/bridge_versions/v1_5.py`
+**File:** `vyos_mappers/interfaces/dummy_config_parse.py`
 
 ```python
-from ..bridge import BridgeInterfaceMapper
-
-class BridgeMapper_v1_5(BridgeInterfaceMapper):
-    """v1.5 - inherits all features from base"""
-    pass
-```
-
-**File:** `vyos_mappers/interfaces/bridge_versions/__init__.py`
-
-```python
-def get_bridge_mapper(version: str):
-    if version.startswith("1.4"):
-        from .v1_4 import BridgeMapper_v1_4
-        return BridgeMapper_v1_4
-    else:
-        from .v1_5 import BridgeMapper_v1_5
-        return BridgeMapper_v1_5
-```
-
----
-
-### Step 3: Create the Builder
-
-**File:** `vyos_builders/interfaces/bridge.py`
-
-This provides ALL batch operations for bridges in ONE file:
-
-```python
-"""
-Bridge Interface Batch Builder
-
-Provides all bridge interface batch operations.
-"""
-
-from vyos_mappers import CommandMapperRegistry
-from vyos_builders.base import BatchBuilder
-
-
-class BridgeInterfaceBuilderMixin(BatchBuilder):
-    """Complete batch builder for bridge interface operations"""
-
-    def __init__(self, version: str):
-        """Initialize bridge interface batch builder."""
-        super().__init__(version)
-        self.interface_mapper_key = "interface_bridge"
-        self.mappers = {
-            self.interface_mapper_key: CommandMapperRegistry.get_mapper(
-                self.interface_mapper_key, version
-            )
-        }
-
-    # ========================================================================
-    # Bridge Interface Operations
-    # ========================================================================
-
-    def set_interface_description(
-        self, interface: str, description: str
-    ) -> "BridgeInterfaceBuilderMixin":
-        """Set interface description"""
-        path = self.mappers[self.interface_mapper_key].get_description(interface, description)
-        return self.add_set(path)
-
-    def add_bridge_member(
-        self, interface: str, member: str
-    ) -> "BridgeInterfaceBuilderMixin":
-        """Add interface to bridge (bridge-specific)"""
-        path = self.mappers[self.interface_mapper_key].get_member(interface, member)
-        return self.add_set(path)
-
-    # Add all other bridge operations...
-```
-
----
-
-### Step 4: Create the Router
-
-Add a `/capabilities` endpoint to expose version-specific features:
-
-**File:** `routers/interfaces/bridge.py`
-
-This creates ALL endpoints for bridges in ONE file:
-
-```python
-"""
-Bridge Interface Configuration Endpoints
-
-All bridge interface endpoints for VyOS configuration.
-"""
-
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
-from typing import Dict, List, Optional
-
-from vyos_service import VyOSDeviceRegistry
-
-router = APIRouter(prefix="/vyos/{device_name}/bridge", tags=["bridge-interface"])
-
-device_registry: VyOSDeviceRegistry = None
-
-
-# ============================================================================
-# Request Models (for WRITE operations)
-# ============================================================================
-
-class InterfaceDescription(BaseModel):
-    """Model for setting interface description."""
-    interface: str = Field(..., description="Interface name (e.g., br0)")
-    description: str = Field(..., description="Interface description")
-
-
-class BridgeMember(BaseModel):
-    """Model for bridge member operations."""
-    interface: str = Field(..., description="Bridge name (e.g., br0)")
-    member: str = Field(..., description="Member interface (e.g., eth0)")
-
-
-class InterfaceBatchRequest(BaseModel):
-    """Model for batch interface configuration."""
-    interface: str = Field(..., description="Interface name (e.g., br0)")
-    operations: List[Dict[str, str]] = Field(
-        ...,
-        description="List of interface operations"
-    )
-
-
-class VyOSResponse(BaseModel):
-    """Standard response from VyOS operations."""
-    success: bool
-    data: Optional[Dict] = None
-    error: Optional[str] = None
-
-
-# ============================================================================
-# Response Models (for READ operations)
-# ============================================================================
-
-class BridgeInterfaceConfigResponse(BaseModel):
-    """Bridge interface configuration from VyOS (read operation)"""
-    name: str = Field(..., description="Interface name (e.g., br0)")
-    type: str = Field(..., description="Interface type (bridge)")
-    addresses: List[str] = Field(default_factory=list)
-    description: Optional[str] = None
-    members: List[str] = Field(default_factory=list, description="Bridge member interfaces")
-    disable: Optional[bool] = None
-
-
-class BridgeInterfacesConfigResponse(BaseModel):
-    """Response containing all bridge interface configurations"""
-    interfaces: List[BridgeInterfaceConfigResponse] = Field(default_factory=list)
-    total: int = Field(0)
-    by_type: Dict[str, int] = Field(default_factory=dict)
-    by_vrf: Dict[str, int] = Field(default_factory=dict)
-
-
-# ============================================================================
-# READ Operations (GET)
-# ============================================================================
-
-@router.get("/config", response_model=BridgeInterfacesConfigResponse)
-async def get_bridge_config(device_name: str) -> BridgeInterfacesConfigResponse:
-    """Get all bridge interface configurations from VyOS."""
-    from vyos_mappers.interfaces import BridgeInterfaceMapper
-
-    try:
-        service = device_registry.get(device_name)
-        full_config = service.get_full_config()
-        raw_config = full_config.get("interfaces", {}).get("bridge", {})
-
-        mapper = BridgeInterfaceMapper(service.get_version())
-        parsed_data = mapper.parse_interfaces_of_type(raw_config)
-
-        return BridgeInterfacesConfigResponse(**parsed_data)
-    except KeyError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-# ============================================================================
-# Bridge Interface Batch Endpoint
-# ============================================================================
-
-@router.post("/batch")
-async def configure_interface_batch(
-    device_name: str, request: InterfaceBatchRequest
-) -> VyOSResponse:
-    """
-    Configure bridge interface using batch operations.
-
-    Supported operations:
-    - set_description
-    - delete_description
-    - set_address
-    - delete_address
-    - add_member
-    - delete_member
-    - delete_interface
-    """
-    try:
-        service = device_registry.get(device_name)
-        batch = service.create_bridge_batch()
-
-        for operation in request.operations:
-            op_type = operation.get("op")
-            value = operation.get("value")
-
-            if not op_type:
-                raise HTTPException(status_code=400, detail="Operation must have 'op' key")
-
-            # Handle each operation type...
-            if op_type == "set_description":
-                if not value:
-                    raise HTTPException(status_code=400, detail=f"{op_type} requires a value")
-                batch.set_interface_description(request.interface, value)
-            elif op_type == "add_member":
-                if not value:
-                    raise HTTPException(status_code=400, detail=f"{op_type} requires a value")
-                batch.add_bridge_member(request.interface, value)
-            # ... handle all other operations
-
-        response = service.execute_batch(batch)
-        return VyOSResponse(
-            success=response.status == 200,
-            data=response.result,
-            error=response.error if response.error else None
-        )
-    except KeyError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-```
-
-Add a capabilities endpoint to the router:
-
-```python
-@router.get("/capabilities")
-async def get_capabilities() -> dict:
-    """Get bridge interface capabilities based on VyOS version."""
-    mapper = device.get_mapper("interface_bridge")
+def parse_config(_mapper: "DummyInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
+    # ...
+    interfaces_tree = _section(full_config, "interfaces")
+    dummy_tree = _section(interfaces_tree, "dummy")
+    # ...
     return {
-        "version": device.version,
-        "features": {
-            "basic": True,
-            "v15_feature": hasattr(mapper, "get_new_v15_feature"),
-        }
+        "interfaces": interfaces,
+        "total": len(interfaces),
+        "by_type": {"dummy": len(interfaces)},
+        "by_vrf": by_vrf,
+        "netns_names": netns_names,
     }
 ```
 
----
+### Step 2: Add a Subclass Where the Versions Differ
+
+Skip this step when both versions have the same commands: register the class itself and add no version files.
+
+A command only one version has is a method on that version's subclass. The shared class does not get it.
+
+**File:** `vyos_mappers/interfaces/dummy_versions/v1_5.py`
+
+```python
+class DummyMapper_v1_5(DummyInterfaceMapper):
+    """VyOS 1.5 dummy interface mapper with additional features."""
+
+    # ...
+    def get_mac(self, interface: str, mac: str) -> List[str]:
+        return self._base(interface) + ["mac", mac]
+
+    def get_mac_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mac"]
+```
+
+The bound of a number only one version has, or that the versions limit differently, goes on the subclass too: a `RANGES_V1_5` table in the version file, and a `ranges()` that returns `{**super().ranges(), ...}` with copies of its rows. `vyos_mappers/ospf/ospf_versions/v1_5.py` is an example. The shared `RANGES` never holds the bound of a command one of the versions does not have.
+
+The factory is the only place that decides by the version string:
+
+**File:** `vyos_mappers/interfaces/dummy_versions/__init__.py`
+
+```python
+def get_dummy_mapper(version: str) -> DummyInterfaceMapper:
+    # ...
+    if "1.4" in version:
+        return DummyInterfaceMapper(version)
+    return DummyMapper_v1_5(version)
+```
+
+### Step 3: Create the Builder
+
+One method per operation, named `set_...`, `delete_...` or `create_...`. The router calls it by that name, so its parameters are the values the client sends.
+
+**File:** `vyos_builders/interfaces/dummy.py`
+
+```python
+class DummyInterfaceBuilderMixin(BatchBuilder):
+    """Complete batch builder for dummy interface operations."""
+
+    def __init__(self, version: str):
+        super().__init__(version)
+        self.interface_mapper_key = "interface_dummy"
+        self.mappers = {self.interface_mapper_key: CommandMapperRegistry.get_mapper(self.interface_mapper_key, version)}
+
+    # ...
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
+
+    # ...
+    def get_capabilities(self) -> Dict[str, Any]:
+        mapper = self._mapper()
+        nodes = mapper.versioned_nodes()
+        return {
+            "version": self.version,
+            "features": {
+                # ...
+                "mac": {"supported": "mac" in nodes, "description": "MAC address configuration"},
+                # ...
+            },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+            },
+            "ranges": mapper.ranges(),
+        }
+
+    # ...
+    def set_interface_description(self, interface: str, description: str) -> "DummyInterfaceBuilderMixin":
+        path = self._mapper().get_description(interface, description)
+        return self.add_set(path)
+
+    def delete_interface_description(self, interface: str) -> "DummyInterfaceBuilderMixin":
+        path = self._mapper().get_description_path(interface)
+        return self.add_delete(path)
+
+    # ...
+    def set_mac(self, interface: str, mac: str) -> "DummyInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("mac", "get_mac", interface, mac))
+```
+
+`get_capabilities` reads the mapper and never the version string. Raise `ValueError` for a value VyOS would refuse, so that it is answered with a 400 and never sent. The checks more than one feature needs are in `vyos_builders/value_checks.py`; `vyos_builders/rpki/rpki_batch_builder.py` uses them.
+
+### Step 4: Create the Router
+
+Three endpoints: `GET /capabilities`, `GET /config` and `POST /batch`. Each checks its permission first, and everything that talks to VyOS runs through `run_in_threadpool`, because a call on the event loop holds up every other request.
+
+**File:** `routers/interfaces/dummy.py`
+
+```python
+@router.get("/capabilities")
+async def get_capabilities(request: Request) -> Dict[str, Any]:
+    """Return version-aware feature capabilities for dummy interfaces."""
+    await require_read_permission(request, FeatureGroup.DUMMY)
+    service = get_session_vyos_service(request)
+    builder = DummyInterfaceBuilderMixin(version=service.get_version())
+    return builder.get_capabilities()
+
+
+@router.get("/config", response_model=DummyInterfacesConfigResponse)
+async def get_config(http_request: Request, refresh: bool = False) -> DummyInterfacesConfigResponse:
+    """Get all dummy interface configurations from VyOS."""
+    await require_read_permission(http_request, FeatureGroup.DUMMY)
+    try:
+        service = get_session_vyos_service(http_request)
+        full_config = await run_in_threadpool(service.get_full_config, refresh)
+        mapper = cast(
+            DummyInterfaceMapper,
+            CommandMapperRegistry.get_mapper("interface_dummy", service.get_version()),
+        )
+        return DummyInterfacesConfigResponse(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in get_config")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.post("/batch", response_model=VyOSResponse)
+async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSResponse:
+    # ...
+    await require_write_permission(http_request, FeatureGroup.DUMMY)
+
+    service = get_session_vyos_service(http_request)
+    batch = DummyInterfaceBuilderMixin(version=service.get_version())
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=DUMMY_NAME_PATTERN
+    )
+```
+
+`run_interface_batch` is the shared batch handler of the interface types. Any other feature calls the operations itself:
+
+**File:** `routers/ntp/ntp.py`
+
+```python
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as e:
+            # ...
+            raise HTTPException(status_code=400, detail=str(e))
+
+        response = await run_in_threadpool(service.execute_batch, builder)
+        return VyOSResponse(
+            success=response.status == 200,
+            data={"message": "NTP configuration updated"} if response.status == 200 else None,
+            error=response.error if response.error else None,
+        )
+    except HTTPException:
+        # ...
+        raise
+    except Exception:
+        logger.exception("Unhandled error in ntp_batch_configure")
+        raise HTTPException(status_code=500, detail="Internal server error")
+```
+
+- Operation names only reach the builder through `batch_dispatch.py`: `call_comma_batch_op`, `call_item_batch_op` when the request names one object for all its operations, or `resolve_batch_method` under both. Never call `getattr(builder, op)` in a router.
+- Catch `ValueError` around the operations only. `execute_batch` raises one for an empty batch, and that is not the client's 400.
+- The text of an unexpected exception goes to the log, not into the answer: it can hold the address of the VyOS router.
+- A commit VyOS rejects is an HTTP 200 with `success: false` and the text of VyOS in `error`.
 
 ### Step 5: Register Everything
 
-**Mapper** (`vyos_mappers/__init__.py`):
+**File:** `vyos_mappers/__init__.py`
+
 ```python
-from .interfaces.bridge_versions import get_bridge_mapper
-registry.register_versioned_feature("interface_bridge", get_bridge_mapper)
+from .interfaces.dummy_versions import get_dummy_mapper
+# ...
+CommandMapperRegistry.register_feature("interface_dummy", get_dummy_mapper)
 ```
 
-**Builder**: nothing to register. Callers import it from the package that
-owns it. The `vyos_builders` package root exports no builders.
+Without version files, register the class in place of the factory.
+
+**File:** `app.py`
+
 ```python
-from vyos_builders.interfaces.bridge import BridgeInterfaceBuilderMixin
+app.include_router(dummy.router)
 ```
 
-**Router** (`app.py`):
-```python
-from routers.interfaces import bridge
-app.include_router(bridge.router)
-```
+A builder needs no registration to be used: import it from the package that owns it. To list its operations under `GET /vyos/operations/{feature}`, add it to the tables in `routers/operations/operations.py`.
+
+A feature with a permission of its own also needs its `FeatureGroup` in `rbac_permissions.py`: the enum, the feature list (`_INSTANCE_ADMIN_FEATURES`) and its parent's children.
+
+### Step 6: Add the Screen
+
+An operation no screen sends is not finished. The frontend part is:
+
+- the client in `frontend/src/lib/api/`, the page and its dialogs: see the [frontend README](../frontend/README.md)
+- the menu entry in `frontend/src/lib/navigation.ts`
+- the strings in English and Chinese: see [Messages](../frontend/messages/README.md)
+- for a permission of its own, the `FeatureGroup` value in `frontend/src/lib/api/user-management.ts`, its category and its name in `frontend/src/lib/feature-permissions.ts`, and its icon in `frontend/src/components/user-management/ViewInstanceAccessModal.tsx`
+
+### Step 7: Test It
+
+Add tests under `backend/tests/` for the paths of every operation on 1.4 and 1.5, the config walk, and the router with a stubbed service. [Tests](../docs-site/docs/contributing/tests.md) says how to run them. Then try every operation on a router of each version.
 
 ---
 
 ## Quick Reference Checklist
 
-When adding a new feature (e.g., bridge interface, NAT, VPN), create these files:
+`<feature>` is the feature's name, the same in every path. An interface type uses the paths in the table above.
 
-**Mappers (version-specific):**
 ```
-☐ vyos_mappers/[feature]/[feature].py
-   - Base mapper with all v1.5 features
-   - Inherits from BaseFeatureMapper
-   - Contains command generation methods
-   - Contains parsing methods
-
-☐ vyos_mappers/[feature]/[feature]_versions/v1_4.py
-   - Overrides/blocks features not in v1.4
-   - Raises errors for unsupported features
-
-☐ vyos_mappers/[feature]/[feature]_versions/v1_5.py
-   - Inherits all features from base
-   - Usually just: pass
-
-☐ vyos_mappers/[feature]/[feature]_versions/__init__.py
-   - Version selection function
-```
-
-**Builders (version-agnostic):**
-```
-☐ vyos_builders/[feature]/[feature].py
-   - Batch operation builder
-   - Uses mapper for commands
-```
-
-**Routers (version-agnostic):**
-```
-☐ routers/[feature]/[feature].py
-   - API endpoints
-   - Pydantic models
-   - GET /capabilities endpoint (IMPORTANT!)
-   - GET /config endpoint
-   - POST /batch endpoint
-```
-
-**Registration:**
-```
-☐ vyos_mappers/__init__.py          - Register versioned mapper
-☐ app.py                             - Include router
+☐ vyos_mappers/<feature>/<feature>.py                    - Commands both versions have
+☐ vyos_mappers/<feature>/config_parse.py                 - GET /config walk
+☐ vyos_mappers/<feature>/<feature>_versions/__init__.py  - Factory   (only when the versions differ)
+☐ vyos_mappers/<feature>/<feature>_versions/v1_5.py      - Commands only 1.5 has (v1_4.py: only 1.4)
+☐ vyos_mappers/__init__.py                               - Register the mapper
+☐ vyos_builders/<feature>/<feature>_batch_builder.py     - Operations and get_capabilities
+☐ routers/<feature>/<feature>.py                         - GET /capabilities, GET /config, POST /batch
+☐ routers/operations/operations.py                       - List the operations
+☐ rbac_permissions.py                                    - Permission, when the feature has its own
+☐ app.py                                                 - Include the router
+☐ tests/                                                 - Paths, config walk, router
+☐ frontend/                                              - Client, page, menu entry, strings, permission
 ```
 
 ---
@@ -671,31 +523,17 @@ When adding a new feature (e.g., bridge interface, NAT, VPN), create these files
 
 ### Configuration Caching (for READ operations)
 
-```python
-# In vyos_service.py
-def get_full_config(self, refresh: bool = False) -> Dict[str, Any]:
-    """Get full VyOS config (cached unless refresh=True)"""
-    if self._cached_config is not None and not refresh:
-        return self._cached_config
+`VyOSService.get_full_config()` returns the router's whole config from memory and reads the router only when nothing is cached or `refresh=True` is passed. For a request whose saves are staged, the pending changes are laid over it. A `GET /config` works on that one tree instead of reading its own part from the router. See [Talking to VyOS](../docs-site/docs/architecture/vyos-communication.md).
 
-    response = self.device.show(path=["configuration", "json", "pretty"])
-    self._cached_config = json.loads(response.result)
-    return self._cached_config
-```
+### Version Differences
 
-### Version-Aware Parsing
+| Difference | Where it goes |
+|---|---|
+| A command only one version has | Path method on that version's subclass, and a row in `_VERSIONED_NODES` |
+| A list of values that differs | Mapper method on the shared class, overridden on the subclass |
+| No difference | One class, no version files |
 
-```python
-# In each mapper file
-def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-    """Version-aware parsing dispatcher"""
-    if self.version == "1.4":
-        return self._parse_interface_v14(name, config)
-    elif self.version == "1.5":
-        return self._parse_interface_v15(name, config)
-    else:
-        return self._parse_interface_v15(name, config)
-```
+An operation for a command the version does not have raises `ValueError` in `require_node`, which the batch endpoint answers with a 400. There is no `if version` in a router, a builder or a config walk.
 
 ### Batch Operations
 
@@ -720,6 +558,8 @@ def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str,
 }
 ```
 
+The operations of one request stay together. A save from the browser is staged and committed later with the other pending changes; a call with an API token is committed at once, as one commit, unless it asks to be staged (`X-VyManager-Stage: 1`).
+
 ---
 
 ## API Endpoints
@@ -727,8 +567,9 @@ def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str,
 Visit `http://localhost:8000/docs` for full interactive documentation.
 
 ### Configuration Management
-- `POST /vyos/config/refresh` - Pull and cache full VyOS config
-- `GET /vyos/config` - Get cached config
+- `GET /vyos/config/diff` - Changes that are not saved yet
+- `POST /vyos/config/save` - Save the running config
+- `POST /vyos/config/refresh` - Read the router's config again
 
 ### Firewall Groups
 - `GET /vyos/firewall/groups/capabilities` - Get version-specific capabilities
@@ -742,43 +583,14 @@ Visit `http://localhost:8000/docs` for full interactive documentation.
 
 ---
 
-## Best Practices
-
-**Version Handling:**
-- **Base mapper** = All v1.5 features
-- **v1.4 override** = Raise errors for unsupported features
-- **v1.5 class** = Inherit everything from base (usually empty)
-- **Routers/Builders** = Version-agnostic (let mappers handle it)
-
-**Capabilities:**
-- Always provide `/capabilities` endpoint
-- Frontend uses it to adapt UI to version
-- Return specific feature availability
-
-**Testing:**
-- Test with both VyOS 1.4 and 1.5
-- Use interactive docs at `/docs`
-- Verify errors for unsupported features
-
-**Development:**
-- Follow firewall groups and ethernet patterns
-- Keep features in separate self-contained files
-- Use batch operations for efficiency
-- Always normalize data structures across versions
-
----
-
 ## Documentation & Support
 
 **Project Documentation:**
-- **Main README**: See `../README.md` for comprehensive version-specific development guide
+- **Main README**: See `../README.md`
+- **Contributing**: See `../CONTRIBUTING.md`
 - **Frontend README**: See `../frontend/README.md` for frontend integration
 - **API Docs**: http://localhost:8000/docs (interactive)
 
 **VyOS Documentation:**
 - VyOS 1.4: https://docs.vyos.io/en/sagitta/
 - VyOS 1.5: https://docs.vyos.io/en/latest/
-
-**Examples:**
-- Firewall Groups: See `vyos_mappers/firewall/groups*` for version handling
-- Ethernet Interfaces: See `vyos_mappers/interfaces/ethernet*` for VLAN support

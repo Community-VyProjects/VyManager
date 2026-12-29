@@ -24,8 +24,6 @@
     "adding": "正在添加..."
   },
   "values": {
-    "auto": "自动",
-    "default": "默认",
     "yes": "是",
     "no": "否",
     "type": "类型 {type}"
@@ -36,10 +34,7 @@
     "loadFailed": "加载 OSPFv3 配置失败",
     "saveParametersFailed": "保存参数失败",
     "saveDefaultInfoFailed": "保存默认信息发布设置失败",
-    "saveAdvancedFailed": "保存高级设置失败",
-    "loadRouteMapsFailed": "加载路由映射失败",
-    "loadAccessListsFailed": "加载 IPv6 访问列表失败",
-    "loadBfdProfilesFailed": "加载 BFD 配置文件失败"
+    "saveAdvancedFailed": "保存高级设置失败"
   },
   "stats": {
     "areas": "区域",
@@ -60,7 +55,6 @@
     "parameters": "参数",
     "routerIdPlaceholder": "自动检测",
     "referenceBandwidth": "参考带宽",
-    "referenceBandwidthPlaceholder": "默认 (100 Mbps)",
     "logAdjacencyChanges": "记录邻接变化",
     "logAdjacencyChangesDetail": "记录邻接变化（详细）",
     "always": "始终",
@@ -95,7 +89,6 @@
     "gracefulRestart": "平滑重启",
     "enableGracefulRestart": "启用平滑重启",
     "gracePeriod": "宽限期（秒）",
-    "gracePeriodPlaceholder": "默认 (120)",
     "enableHelper": "启用辅助模式",
     "helperRouterIds": "辅助路由器 ID",
     "disableLsaCheck": "禁用 LSA 检查",
@@ -140,8 +133,7 @@
     "mtuIgnore": "忽略 MTU",
     "bfdTitle": "BFD（双向转发检测）",
     "enableBfd": "启用 BFD",
-    "bfdProfile": "BFD 配置文件",
-    "loadInterfacesFailed": "加载接口失败"
+    "bfdProfile": "BFD 配置文件"
   },
   "redistributeModal": {
     "title": "添加路由重分发",
@@ -154,7 +146,6 @@
     "routerIdInvalid": "请输入 IPv4 点分格式的路由器 ID",
     "referenceBandwidthRange": "参考带宽必须介于 {min} 到 {max} 之间",
     "metricRange": "度量值必须介于 {min} 到 {max} 之间",
-    "distanceRange": "距离必须介于 {min} 到 {max} 之间",
     "gracePeriodRange": "宽限期必须介于 {min} 到 {max} 之间",
     "supportedGraceTimeRange": "支持的宽限时间必须介于 {min} 到 {max} 之间",
     "helperRouterIdInvalid": "请输入 IPv4 点分格式的辅助路由器 ID",

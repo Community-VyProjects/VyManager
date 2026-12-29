@@ -6,6 +6,7 @@ import {
   type BridgeRuleProblemKey,
 } from "@/lib/api/firewall-bridge-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { texts } from "@/lib/save-ops";
 
 /** Rule and default actions the catalog has a label for (`actionOptions.<action>`). */
 const ACTION_OPTIONS = ["accept", "continue", "drop", "jump", "queue", "reject", "return", "notrack"] as const;
@@ -52,10 +53,7 @@ export function isWeekday(item: string): item is Weekday {
 
 /** Items of a `time weekdays` value (day names, day numbers, a leading `!`). */
 export function weekdayItems(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  return texts(value.split(","));
 }
 
 export function weekdaySelected(value: string, day: Weekday): boolean {

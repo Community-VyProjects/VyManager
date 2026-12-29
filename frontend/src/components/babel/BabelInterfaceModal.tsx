@@ -17,7 +17,6 @@ import { Loader2 } from "lucide-react";
 import type { BabelInterface, BabelCapabilities } from "@/lib/api/babel";
 import {
   BABEL_INTERFACE_NUMBERS,
-  babelFormText,
   babelInterfaceProblem,
   babelRange,
   type BabelInterfaceDraft,
@@ -29,6 +28,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useBabelProblemText } from "./useBabelProblemText";
+import { text } from "@/lib/save-ops";
 
 /** Select item that switches the channel to a number entry. */
 const CHANNEL_NUMBER = "__number__";
@@ -83,7 +83,7 @@ export function BabelInterfaceModal({
   const [enableTimestamps, setEnableTimestamps] = useState(existingInterface?.enable_timestamps ?? false);
   const [numbers, setNumbers] = useState(
     () => Object.fromEntries(
-      BABEL_INTERFACE_NUMBERS.map(({ field }) => [field, babelFormText(existingInterface?.[field])]),
+      BABEL_INTERFACE_NUMBERS.map(({ field }) => [field, text(existingInterface?.[field])]),
     ) as Record<BabelInterfaceNumberField, string>,
   );
 

@@ -193,7 +193,6 @@ export function GrantEditor({
         </DialogHeader>
 
         <fieldset disabled={saving} className="min-w-0 space-y-4">
-          <FormErrorLine message={error} />
           {choiceLocked && <p className="text-sm text-muted-foreground">{t("grant.partApplied")}</p>}
 
           {isBulk ? (
@@ -218,6 +217,8 @@ export function GrantEditor({
             </div>
           )}
         </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

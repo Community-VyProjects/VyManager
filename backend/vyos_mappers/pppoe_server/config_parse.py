@@ -6,6 +6,8 @@ the tree. Secrets come back as ``***`` when set.
 
 from typing import Any, Dict, List
 
+from ..masked_secret import mask_secret
+
 
 def _dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
@@ -36,7 +38,7 @@ def _parse_ppp_options(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "ipv6_interface_id": cfg.get("ipv6-interface-id"),
         "ipv6_peer_interface_id": cfg.get("ipv6-peer-interface-id"),
         # 1.5 only; absent (None) on 1.4.
-        "ipv6_peer_interface_id_secret": "***" if cfg.get("ipv6-peer-interface-id-secret") else None,
+        "ipv6_peer_interface_id_secret": mask_secret(cfg.get("ipv6-peer-interface-id-secret")),
         "ipv6_accept_peer_interface_id": "ipv6-accept-peer-interface-id" in cfg,
         "lcp_echo_failure": cfg.get("lcp-echo-failure"),
         "lcp_echo_interval": cfg.get("lcp-echo-interval"),
@@ -52,7 +54,7 @@ def _parse_radius(cfg: Dict[str, Any]) -> Dict[str, Any]:
         srv_cfg = _dict(srv_cfg)
         servers.append({
             "address": addr,
-            "key": "***" if srv_cfg.get("key") else None,
+            "key": mask_secret(srv_cfg.get("key")),
             "port": srv_cfg.get("port"),
             "acct_port": srv_cfg.get("acct-port"),
             "priority": srv_cfg.get("priority"),
@@ -80,7 +82,7 @@ def _parse_radius(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "dynamic_author": {
             "server": dae.get("server"),
             "port": dae.get("port"),
-            "key": "***" if dae.get("key") else None,
+            "key": mask_secret(dae.get("key")),
         },
         "rate_limit": {
             "enable": "enable" in rate_limit,
@@ -98,7 +100,7 @@ def _parse_authentication(cfg: Dict[str, Any]) -> Dict[str, Any]:
         rate_limit = _dict(user_cfg.get("rate-limit"))
         local_users.append({
             "username": username,
-            "password": "***" if user_cfg.get("password") else None,
+            "password": mask_secret(user_cfg.get("password")),
             "disabled": "disable" in user_cfg,
             "static_ip": user_cfg.get("static-ip"),
             "rate_limit": {

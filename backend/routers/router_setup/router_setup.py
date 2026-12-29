@@ -378,7 +378,7 @@ async def apply_router_setup(request: Request, body: RouterSetupRequest):
 
     On a version with commit-confirm the router takes it back unless it is
     confirmed (``POST /vyos/config/commit-confirm/confirm``). While another
-    run for the instance is in progress nothing is started (``busy``).
+    run for the router is in progress nothing is started (``busy``).
     """
     await require_every_permission(request, router_setup.FEATURES, PermissionLevel.WRITE)
     try:

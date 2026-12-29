@@ -66,7 +66,7 @@ export function ServiceMonitoringContent() {
     openConfirm({
       title: t("content.removeAllTitle"),
       description: t("content.removeAllDescription"),
-      confirmLabel: t("common.remove"),
+      confirmLabel: tc("remove"),
       failedMessage: tc("operationFailed"),
       destructive: true,
       run: () => serviceMonitoringService.deleteServiceMonitoring(),

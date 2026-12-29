@@ -139,7 +139,7 @@ class BridgeService implements VlanBatchService {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/bridge/batch", {
       interface: interfaceName,
-      operations: wireOperations(operations, ":"),
+      operations: wireOperations(operations),
     });
     return throwIfFailed(result);
   }

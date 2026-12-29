@@ -22,7 +22,7 @@ import {
   type OpenvpnInterface,
 } from "@/lib/api/openvpn";
 import { isExportRemoteHost } from "@/lib/api/openvpn-save-ops";
-import { caughtMessage } from "@/lib/api-error";
+import { caughtMessage, rejectedCommit } from "@/lib/api-error";
 import { downloadText } from "@/lib/download";
 
 const EXAMPLE_HOST = "vpn.example.com";
@@ -128,12 +128,8 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
         key: keyName || undefined,
         remote_host: remoteHost.trim() || undefined,
       });
-      // A failed build answers `success: false`: the dialog stays open with its error.
-      if (res.success && res.config) {
-        setResult({ filename: res.filename || `${interfaceData.name}-${certificate}.ovpn`, config: res.config });
-      } else {
-        setError(res.error || t("export.generateFailed"));
-      }
+      if (!res.config) throw rejectedCommit(res);
+      setResult({ filename: res.filename || `${interfaceData.name}-${certificate}.ovpn`, config: res.config });
     } catch (err) {
       setError(caughtMessage(err, t("export.generateFailed")));
     } finally {
@@ -157,7 +153,6 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
             </DialogDescription>
           </DialogHeader>
 
-          <FormErrorLine message={error} />
           <FormErrorLine message={loadError} />
 
           {!result ? (
@@ -275,6 +270,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
             </div>
           )}
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             {!result ? (
               <>

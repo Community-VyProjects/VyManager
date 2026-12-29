@@ -138,6 +138,8 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_interface` | No | Delete entire interface |
 
     **VyOS 1.5+ only:**
+    | Operation | Value | Description |
+    |-----------|-------|-------------|
     | `set_mac` | Yes | Set MAC address |
     | `delete_mac` | No | Remove MAC address |
     | `set_netns` | Yes | Assign to network namespace |

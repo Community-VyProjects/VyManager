@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -21,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Redistribute, Ospfv3Capabilities } from "@/lib/api/ospfv3";
@@ -62,7 +62,6 @@ export function Ospfv3RedistributeModal({
   const allProtocols = capabilities?.features?.redistribute?.protocols || [];
   const metricTypes = capabilities?.features?.redistribute?.metric_types || [];
   const availableProtocols = allProtocols.filter((p) => !existingProtocols.includes(p));
-  const metricRange = ospfv3Range(capabilities, "metric");
 
   const handleClose = () => onOpenChange(false);
 
@@ -122,18 +121,14 @@ export function Ospfv3RedistributeModal({
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ospfv3-redist-metric">{t("fields.metric")}</Label>
-              <Input
-                id="ospfv3-redist-metric"
-                type="number"
-                min={metricRange?.min}
-                max={metricRange?.max}
-                value={metric}
-                onChange={(e) => setMetric(e.target.value)}
-                placeholder={t("redistributeModal.metricPlaceholder")}
-              />
-            </div>
+            <NumberField
+              id="ospfv3-redist-metric"
+              label={t("fields.metric")}
+              value={metric}
+              onChange={setMetric}
+              range={ospfv3Range(capabilities, "metric")}
+              placeholder={t("redistributeModal.metricPlaceholder")}
+            />
             <div className="space-y-2">
               <Label htmlFor="ospfv3-redist-metric-type">{t("fields.metricType")}</Label>
               <Select value={metricType || NONE_SENTINEL} onValueChange={(v) => setMetricType(v === NONE_SENTINEL ? "" : v)}>

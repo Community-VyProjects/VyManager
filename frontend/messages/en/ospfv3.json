@@ -24,8 +24,6 @@
     "adding": "Adding..."
   },
   "values": {
-    "auto": "auto",
-    "default": "default",
     "yes": "Yes",
     "no": "No",
     "type": "Type {type}"
@@ -36,10 +34,7 @@
     "loadFailed": "Failed to load OSPFv3 configuration",
     "saveParametersFailed": "Failed to save parameters",
     "saveDefaultInfoFailed": "Failed to save default information",
-    "saveAdvancedFailed": "Failed to save advanced settings",
-    "loadRouteMapsFailed": "Failed to load route maps",
-    "loadAccessListsFailed": "Failed to load IPv6 access lists",
-    "loadBfdProfilesFailed": "Failed to load BFD profiles"
+    "saveAdvancedFailed": "Failed to save advanced settings"
   },
   "stats": {
     "areas": "Areas",
@@ -60,7 +55,6 @@
     "parameters": "Parameters",
     "routerIdPlaceholder": "Auto-detected",
     "referenceBandwidth": "Reference Bandwidth",
-    "referenceBandwidthPlaceholder": "Default (100 Mbps)",
     "logAdjacencyChanges": "Log Adjacency Changes",
     "logAdjacencyChangesDetail": "Log Adjacency Changes (Detail)",
     "always": "Always",
@@ -95,7 +89,6 @@
     "gracefulRestart": "Graceful Restart",
     "enableGracefulRestart": "Enable Graceful Restart",
     "gracePeriod": "Grace Period (seconds)",
-    "gracePeriodPlaceholder": "Default (120)",
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "disableLsaCheck": "Disable LSA Check",
@@ -140,8 +133,7 @@
     "mtuIgnore": "MTU Ignore",
     "bfdTitle": "BFD (Bidirectional Forwarding Detection)",
     "enableBfd": "Enable BFD",
-    "bfdProfile": "BFD Profile",
-    "loadInterfacesFailed": "Failed to load interfaces"
+    "bfdProfile": "BFD Profile"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",
@@ -154,7 +146,6 @@
     "routerIdInvalid": "Enter a router ID in IPv4 dotted form",
     "referenceBandwidthRange": "Reference bandwidth must be between {min} and {max}",
     "metricRange": "Metric must be between {min} and {max}",
-    "distanceRange": "Distance must be between {min} and {max}",
     "gracePeriodRange": "Grace period must be between {min} and {max}",
     "supportedGraceTimeRange": "Supported grace time must be between {min} and {max}",
     "helperRouterIdInvalid": "Enter a helper router ID in IPv4 dotted form",

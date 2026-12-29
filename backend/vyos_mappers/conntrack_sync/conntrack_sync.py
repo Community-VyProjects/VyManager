@@ -14,6 +14,13 @@ BASE = ["service", "conntrack-sync"]
 ACCEPT_PROTOCOLS = ["tcp", "udp", "icmp", "icmp6", "sctp", "dccp"]
 EXPECT_SYNC_PROTOCOLS = ["all", "ftp", "sip", "h323", "nfs", "sqlnet"]
 
+# Lab val_help bounds, the same on 1.4 and 1.5.
+RANGES: Dict[str, Dict[str, int]] = {
+    "event_listen_queue_size": {"min": 0, "max": 4294967295},
+    "interface_port": {"min": 1, "max": 65535},
+    "sync_queue_size": {"min": 0, "max": 4294967295},
+}
+
 
 class ConntrackSyncMapper(BaseFeatureMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -52,6 +59,10 @@ class ConntrackSyncMapper(BaseFeatureMapper):
     def expect_sync_values(self) -> List[str]:
         return list(EXPECT_SYNC_PROTOCOLS)
 
+    def defaults(self) -> Dict[str, Any]:
+        """The value the device uses while the leaf is unset."""
+        return {"event_listen_queue_size": 8, "mcast_group": "225.0.0.50", "sync_queue_size": 1}
+
     def address_families(self) -> List[str]:
         """Address families interface peer, listen-address and mcast-group accept."""
         return ["ipv4"]
@@ -64,6 +75,9 @@ class ConntrackSyncMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_conntrack_sync_config
 
         return parse_conntrack_sync_config(self, full_config)
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     # ========================================================================
     # Top-level paths

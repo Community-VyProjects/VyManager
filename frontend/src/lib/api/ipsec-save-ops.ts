@@ -27,20 +27,37 @@ import type {
   RARadius,
   RARadiusServer,
   SiteToSitePeer,
+  IPSecRanges,
 } from "./ipsec";
-import { decimalInRange, type NumberRange } from "../validators/number-range";
+import { decimalInRange, firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "../validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { utf8Length } from "../validators/utf8-length";
-import { PORT_RANGE } from "../validators/port-multi";
+import {
+  addedValues,
+  byKey,
+  changedValue,
+  firstDuplicate,
+  flag,
+  hasLoadedKey,
+  leaf,
+  multi,
+  requiredLeaf,
+  requiredSecretLeaf,
+  type SaveOp,
+  secretLeaf,
+  secretMaskProblem,
+  type SecretMaskProblem,
+  secretText,
+  text,
+  textList,
+} from "../save-ops";
+import { RADIUS_KEY_MAX, isAsciiText } from "../validators/config-value";
 
 /** Request item of the global settings batch; each op names its leaf value in `item_name`. */
 export const SETTINGS_ITEM = "_settings";
-
-/** What the config response returns for a stored secret. */
-export const MASKED_SECRET = "***";
 
 /** Authentication modes the screen branches on. */
 export const IPSEC_PSK = "pre-shared-secret";
@@ -70,41 +87,6 @@ const ESP_TRANSPORT = "transport";
 const UNFIXED_ADDRESS = ["any", "0.0.0.0"];
 
 // ============================================================================
-// Lab ranges (val_help) the capabilities do not carry
-// ============================================================================
-
-export const IPSEC_RANGES = {
-  /** ike-group lifetime. */
-  ikeLifetime: { min: 0, max: 86400 },
-  /** esp-group lifetime. */
-  espLifetime: { min: 30, max: 86400 },
-  /** ike-group dead-peer-detection interval and timeout. */
-  dpdInterval: { min: 2, max: 86400 },
-  dpdTimeout: { min: 2, max: 86400 },
-  /** esp-group life-bytes and life-packets (wider than u32). */
-  lifeBytes: { min: 1024, max: 26843545600000 },
-  lifePackets: { min: 1000, max: 26843545600000 },
-  /** ike-group and esp-group proposal numbers. */
-  proposal: { min: 1, max: 65535 },
-  /** site-to-site peer tunnel numbers (u32). */
-  tunnel: { min: 0, max: 4294967295 },
-  /** peer and connection replay-window. */
-  replayWindow: { min: 0, max: 2040 },
-  /** remote-access connection timeout. */
-  raTimeout: { min: 0, max: 86400 },
-  /** tunnel local/remote port, connection local port, RADIUS server port. */
-  port: PORT_RANGE,
-  /** tunnel priority. */
-  tunnelPriority: { min: 1, max: 100 },
-  /** remote-access radius timeout. */
-  radiusTimeout: { min: 1, max: 240 },
-  /** options retransmission (attempts, base is a decimal, timeout). */
-  retransmissionAttempts: { min: 1, max: 65535 },
-  retransmissionBase: { min: 1, max: 5 },
-  retransmissionTimeout: { min: 1, max: 1000 },
-} as const satisfies Record<string, NumberRange>;
-
-// ============================================================================
 // Lab formats of the free-text leaves (the same on 1.4 and 1.5)
 // ============================================================================
 
@@ -115,10 +97,7 @@ const PEER_NAME = /^[-_a-zA-Z0-9|@]+$/;
 /** remote-access connection and profile name: `[a-zA-Z][0-9a-zA-Z_-]+`. */
 const CONNECTION_NAME = /^[a-zA-Z][0-9a-zA-Z_-]+$/;
 /** remote-access eap-id: `[[:ascii:]]{1,64}`. */
-const EAP_ID = /^[\x00-\x7f]{1,64}$/;
-/** RADIUS server key: `[[:ascii:]]{1,128}`. */
-const RADIUS_KEY_MAX = 128;
-const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
+const EAP_ID_MAX = 64;
 /** Lab verify: at most two name-servers per remote-access pool. */
 const POOL_NAME_SERVER_MAX = 2;
 /** The `any` keyword the local-address and remote-address leaves take. */
@@ -128,122 +107,11 @@ const ANY = "any";
 // Normalizers and emit helpers
 // ============================================================================
 
-/** Text leaf as both the save checks and the emit read it. */
-export function text(value: string | null | undefined): string {
-  return (value ?? "").trim();
-}
-
-/** Secret as both the save checks and the emit read it: never trimmed; a blank one counts as not typed. */
-function secret(value: string | null | undefined): string {
-  const v = value ?? "";
-  return v.trim() ? v : "";
-}
-
-/** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: (string | null | undefined)[] | null | undefined): string[] {
-  const out: string[] = [];
-  for (const value of values ?? []) {
-    const v = text(value);
-    if (v && !out.includes(v)) out.push(v);
-  }
-  return out;
-}
-
-/** Single-value leaf: set when changed, delete when cleared. */
-function leaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string | null | undefined,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: a } : { op: deleteOp });
-}
-
-/** A required leaf without a delete op: set when filled and changed (the save check refuses blank). */
-function required(ops: BatchOperation[], setOp: string, before: string | null | undefined, after: string): void {
-  const a = text(after);
-  if (a && a !== text(before)) ops.push({ op: setOp, value: a });
-}
-
-/** Valueless leaf: set when turned on, delete when turned off. */
-function flag(ops: BatchOperation[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: after ? setOp : deleteOp });
-}
-
-/** `multi:` leaf: delete each removed value and set each added one. */
-function multi(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-): void {
-  const b = list(before);
-  const a = list(after);
-  for (const v of b) {
-    if (!a.includes(v)) ops.push({ op: deleteOp, value: v });
-  }
-  for (const v of a) {
-    if (!b.includes(v)) ops.push({ op: setOp, value: v });
-  }
-}
-
-/** A typed secret: set when typed, a blank one keeps the stored secret (a lab-required secret). */
-function requiredSecret(ops: BatchOperation[], setOp: string, draft: string): void {
-  const typed = secret(draft);
-  if (typed) ops.push({ op: setOp, value: typed });
-}
-
-/** Optional secret loaded as the mask: the untouched mask skips, a cleared field deletes, new text sets. */
-function optionalSecret(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  stored: string | null | undefined,
-  draft: string,
-): void {
-  if (stored && draft === MASKED_SECRET) return;
-  const typed = secret(draft);
-  if (typed) ops.push({ op: setOp, value: typed });
-  else if (stored) ops.push({ op: deleteOp });
-}
-
-/** A typed secret equal to the mask while nothing is stored would never be sent. */
-function typedMask(stored: string | null | undefined, draft: string): boolean {
-  return !stored && draft === MASKED_SECRET;
-}
-
-/**
- * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
- * check would refuse must not block an unrelated edit.
- */
-function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
-  const a = text(after);
-  return a && a !== text(before) ? a : null;
-}
-
-/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
-function addedValues(before: string[] | null | undefined, after: string[]): string[] {
-  const stored = list(before);
-  return list(after).filter((value) => !stored.includes(value));
-}
-
-/** First trimmed value that appears twice, or null. */
-function firstDuplicate(values: string[]): string | null {
-  return values.find((value, index) => values.indexOf(value) !== index) ?? null;
-}
-
-/** The next row number not used by a row on screen nor by a stored row (`min` when there is none). */
-export function nextFreeNumber(onScreen: string[], stored: string[], min: number): string {
-  const used = new Set([...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n)));
-  let next = min;
-  for (const n of used) if (n >= next) next = n + 1;
-  return String(next);
+/** The number of a new row: past the highest on screen or stored, else the first free one of the range. */
+export function nextFreeNumber(onScreen: string[], stored: string[], range: NumberRange): string {
+  const used = [...onScreen, ...stored].map((n) => Number(text(n))).filter((n) => Number.isFinite(n));
+  const next = Math.max(range.min - 1, ...used) + 1;
+  return String(firstFreeNumber(used, next, range) ?? firstFreeNumber(used, range.min, range) ?? "");
 }
 
 /**
@@ -324,9 +192,9 @@ function proposalOps(
   before: IPSecProposal[] | null | undefined,
   after: IPSecProposalRow[],
 ): void {
-  const was = new Map((before ?? []).map((p) => [text(p.number), p]));
+  const was = byKey(before ?? [], (p) => p.number);
   const sent = sentRows(after, [...was.keys()], proposalFilled);
-  const now = new Map(sent.map((row) => [text(row.number), row]));
+  const now = byKey(sent, (row) => row.number);
   for (const number of was.keys()) {
     if (!now.has(number)) ops.push({ op: deleteOp, value: number });
   }
@@ -334,10 +202,7 @@ function proposalOps(
     const prev = was.get(number);
     if (!prev) ops.push({ op: createOp, value: number });
     for (const { field, set, remove } of fields) {
-      const a = text(row[field]);
-      const b = text(prev?.[field]);
-      if (a === b) continue;
-      ops.push(a ? { op: set, value: `${number}|${a}` } : { op: remove, value: number });
+      leaf(ops, set, remove, prev?.[field], row[field], number, "|");
     }
   }
 }
@@ -350,9 +215,13 @@ function proposalFilled(row: IPSecProposalRow): boolean {
 }
 
 /** Row numbers are assigned, not typed: only one past the lab range is refused. */
-function proposalProblem(rows: IPSecProposalRow[], stored: IPSecProposal[] | null | undefined): SaveIssue<ProposalProblem> | null {
+function proposalProblem(
+  rows: IPSecProposalRow[],
+  stored: IPSecProposal[] | null | undefined,
+  range: NumberRange,
+): SaveIssue<ProposalProblem> | null {
   for (const row of sentRows(rows, (stored ?? []).map((p) => p.number), proposalFilled)) {
-    const bad = rangeIssue("proposalRange", row.number, IPSEC_RANGES.proposal, { number: text(row.number) });
+    const bad = rangeIssue("proposalRange", row.number, range, { number: text(row.number) });
     if (bad) return bad;
   }
   return null;
@@ -424,6 +293,7 @@ function ikev2User(name: string, users: GroupUsers): string | null {
 export function ikeGroupProblem(
   current: IKEGroup | null,
   draft: IKEGroupDraft,
+  ranges: IPSecRanges,
   configured: string[],
   users: GroupUsers,
 ): SaveIssue<IKEGroupProblem> | null {
@@ -434,10 +304,10 @@ export function ikeGroupProblem(
     const user = ikev2User(name, users);
     if (user) return saveIssue("ikev2InUse", { name, user });
   }
-  return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.ikeLifetime)
-    ?? rangeIssue("dpdIntervalRange", draft.dpd_interval, IPSEC_RANGES.dpdInterval)
-    ?? rangeIssue("dpdTimeoutRange", draft.dpd_timeout, IPSEC_RANGES.dpdTimeout)
-    ?? proposalProblem(draft.proposals, current?.proposals);
+  return rangeIssue("lifetimeRange", draft.lifetime, ranges.ike_lifetime)
+    ?? rangeIssue("dpdIntervalRange", draft.dpd_interval, ranges.dpd_interval)
+    ?? rangeIssue("dpdTimeoutRange", draft.dpd_timeout, ranges.dpd_timeout)
+    ?? proposalProblem(draft.proposals, current?.proposals, ranges.proposal);
 }
 
 /**
@@ -495,6 +365,7 @@ export type ESPGroupProblem =
 export function espGroupProblem(
   current: ESPGroup | null,
   draft: ESPGroupDraft,
+  ranges: IPSecRanges,
   configured: string[],
   peers: SiteToSitePeer[],
 ): SaveIssue<ESPGroupProblem> | null {
@@ -508,10 +379,10 @@ export function espGroupProblem(
       if (tunnel) return saveIssue("transportInUse", { name, user: peer.name, number: text(tunnel.number) });
     }
   }
-  return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.espLifetime)
-    ?? rangeIssue("lifeBytesRange", draft.life_bytes, IPSEC_RANGES.lifeBytes)
-    ?? rangeIssue("lifePacketsRange", draft.life_packets, IPSEC_RANGES.lifePackets)
-    ?? proposalProblem(draft.proposals, current?.proposals);
+  return rangeIssue("lifetimeRange", draft.lifetime, ranges.esp_lifetime)
+    ?? rangeIssue("lifeBytesRange", draft.life_bytes, ranges.life_bytes)
+    ?? rangeIssue("lifePacketsRange", draft.life_packets, ranges.life_packets)
+    ?? proposalProblem(draft.proposals, current?.proposals, ranges.proposal);
 }
 
 /**
@@ -525,7 +396,7 @@ function transportRefuses(
   remotePrefixes: string[] | null | undefined,
   protocol: string | null | undefined,
 ): "prefix" | "protocol" | null {
-  if (list(localPrefixes).length > 0 || list(remotePrefixes).length > 0) return "prefix";
+  if (textList(localPrefixes).length > 0 || textList(remotePrefixes).length > 0) return "prefix";
   const local = text(localAddress);
   if (text(protocol) && (UNFIXED_ADDRESS.includes(text(peerName)) || !local || UNFIXED_ADDRESS.includes(local))) {
     return "protocol";
@@ -690,7 +561,7 @@ export type S2SPeerProblem =
   | "certificateRequired"
   | "localKeyRequired"
   | "remoteKeyRequired"
-  | "passphraseIsMask"
+  | SecretMaskProblem
   | "tunnelOrVtiRequired"
   | "tunnelRange"
   | "tunnelEspGroupRequired"
@@ -703,7 +574,7 @@ export type S2SPeerProblem =
 
 /** A tunnel row with a value in any field. */
 function tunnelFilled(row: S2STunnelRow): boolean {
-  return row.disabled || list(row.local_prefixes).length > 0 || list(row.remote_prefixes).length > 0
+  return row.disabled || textList(row.local_prefixes).length > 0 || textList(row.remote_prefixes).length > 0
     || [row.esp_group, row.protocol, row.local_port, row.remote_port, row.priority].some((v) => !!text(v));
 }
 
@@ -726,6 +597,7 @@ export interface S2SPeerContext {
 export function s2sPeerProblem(
   current: SiteToSitePeer | null,
   draft: S2SPeerDraft,
+  ranges: IPSecRanges,
   context: S2SPeerContext,
 ): SaveIssue<S2SPeerProblem> | null {
   const name = text(draft.name);
@@ -755,7 +627,7 @@ export function s2sPeerProblem(
   }
   const virtual = addedValues(current?.virtual_address, draft.virtual_addresses).find((value) => !isIPAddress(value));
   if (virtual) return saveIssue("virtualAddressInvalid", { value: virtual });
-  const replay = rangeIssue("replayWindowRange", draft.replay_window, IPSEC_RANGES.replayWindow);
+  const replay = rangeIssue("replayWindowRange", draft.replay_window, ranges.replay_window);
   if (replay) return replay;
 
   const mode = text(draft.auth_mode);
@@ -763,14 +635,16 @@ export function s2sPeerProblem(
   const auth = current?.authentication;
   if (mode === IPSEC_X509) {
     // Lab verify: x509 needs a CA and a certificate.
-    if (list(draft.ca_certificates).length === 0) return saveIssue("caRequired");
+    if (textList(draft.ca_certificates).length === 0) return saveIssue("caRequired");
     if (!text(draft.certificate)) return saveIssue("certificateRequired");
-    if (typedMask(auth?.x509?.passphrase, draft.x509_passphrase)) return saveIssue("passphraseIsMask");
+    const mask = secretMaskProblem(auth?.x509?.passphrase, draft.x509_passphrase);
+    if (mask) return saveIssue(mask);
   } else if (mode === IPSEC_RSA) {
     // Lab verify: rsa needs both keys.
     if (!text(draft.rsa_local_key)) return saveIssue("localKeyRequired");
     if (!text(draft.rsa_remote_key)) return saveIssue("remoteKeyRequired");
-    if (typedMask(auth?.rsa?.passphrase, draft.rsa_passphrase)) return saveIssue("passphraseIsMask");
+    const mask = secretMaskProblem(auth?.rsa?.passphrase, draft.rsa_passphrase);
+    if (mask) return saveIssue(mask);
   }
 
   const counted = tunnelRows(current, draft);
@@ -778,10 +652,10 @@ export function s2sPeerProblem(
   if (counted.length === 0 && !text(draft.vti_bind)) return saveIssue("tunnelOrVtiRequired");
   for (const row of counted) {
     const number = text(row.number);
-    const bad = rangeIssue("tunnelRange", number, IPSEC_RANGES.tunnel, { number });
+    const bad = rangeIssue("tunnelRange", number, ranges.tunnel, { number });
     if (bad) return bad;
   }
-  const storedTunnels = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
+  const storedTunnels = byKey(current?.tunnels ?? [], (tunnel) => tunnel.number);
   for (const row of counted) {
     const number = text(row.number);
     // Lab verify: each tunnel needs its own ESP group or the peer's default one.
@@ -793,9 +667,9 @@ export function s2sPeerProblem(
       if (refused === "prefix") return saveIssue("tunnelTransportPrefix", { number, name: espGroup });
       if (refused === "protocol") return saveIssue("tunnelTransportProtocol", { number, name: espGroup });
     }
-    const ranged = rangeIssue("tunnelLocalPortRange", row.local_port, IPSEC_RANGES.port, { number })
-      ?? rangeIssue("tunnelRemotePortRange", row.remote_port, IPSEC_RANGES.port, { number })
-      ?? rangeIssue("tunnelPriorityRange", row.priority, IPSEC_RANGES.tunnelPriority, { number });
+    const ranged = rangeIssue("tunnelLocalPortRange", row.local_port, ranges.port, { number })
+      ?? rangeIssue("tunnelRemotePortRange", row.remote_port, ranges.port, { number })
+      ?? rangeIssue("tunnelPriorityRange", row.priority, ranges.tunnel_priority, { number });
     if (ranged) return ranged;
     const stored = storedTunnels.get(number);
     const prefix = [
@@ -813,35 +687,6 @@ export function s2sPeerProblem(
   return null;
 }
 
-/** A tunnel `multi:` list: values `<tunnel>|<prefix>`. */
-function tunnelMulti(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  number: string,
-  before: string[] | null | undefined,
-  after: string[],
-): void {
-  const inner: BatchOperation[] = [];
-  multi(inner, setOp, deleteOp, before, after);
-  for (const { op, value } of inner) ops.push({ op, value: `${number}|${value}` });
-}
-
-/** A tunnel single-value leaf: `<tunnel>|<value>` sets, `<tunnel>` deletes. */
-function tunnelLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  number: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, value: `${number}|${a}` } : { op: deleteOp, value: number });
-}
-
 /**
  * Ops for one peer; `current` null creates it. The item is the peer name. A mode switch drops the
  * other modes' stored leaves in the same batch; clearing the VTI bind drops the VTI leaves.
@@ -849,7 +694,7 @@ function tunnelLeaf(
 export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_s2s_peer_description", "delete_s2s_peer_description", current?.description, draft.description);
-  required(ops, "set_s2s_peer_ike_group", current?.ike_group, draft.ike_group);
+  requiredLeaf(ops, "set_s2s_peer_ike_group", current?.ike_group, draft.ike_group);
   leaf(ops, "set_s2s_peer_default_esp_group", "delete_s2s_peer_default_esp_group",
     current?.default_esp_group, draft.default_esp_group);
   leaf(ops, "set_s2s_peer_local_address", "delete_s2s_peer_local_address", current?.local_address, draft.local_address);
@@ -871,7 +716,7 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
 
   const auth = current?.authentication;
   const mode = text(draft.auth_mode);
-  required(ops, "set_s2s_peer_auth_mode", auth?.mode, mode);
+  requiredLeaf(ops, "set_s2s_peer_auth_mode", auth?.mode, mode);
   leaf(ops, "set_s2s_peer_auth_local_id", "delete_s2s_peer_auth_local_id", auth?.local_id, draft.local_id);
   leaf(ops, "set_s2s_peer_auth_remote_id", "delete_s2s_peer_auth_remote_id", auth?.remote_id, draft.remote_id);
   leaf(ops, "set_s2s_peer_auth_ppk_id", "delete_s2s_peer_auth_ppk_id", auth?.ppk_id, draft.ppk_id);
@@ -884,8 +729,8 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
   leaf(ops, "set_s2s_peer_auth_x509_cert", "delete_s2s_peer_auth_x509_cert", auth?.x509?.certificate,
     x509 ? draft.certificate : "");
   if (x509) {
-    optionalSecret(ops, "set_s2s_peer_auth_x509_passphrase", "delete_s2s_peer_auth_x509_passphrase",
-      auth?.x509?.passphrase, draft.x509_passphrase);
+    secretLeaf(ops, "set_s2s_peer_auth_x509_passphrase", "delete_s2s_peer_auth_x509_passphrase",
+      auth?.x509?.passphrase, secretText(draft.x509_passphrase));
   } else if (auth?.x509?.passphrase) {
     ops.push({ op: "delete_s2s_peer_auth_x509_passphrase" });
   }
@@ -897,8 +742,8 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
   leaf(ops, "set_s2s_peer_auth_rsa_remote_key", "delete_s2s_peer_auth_rsa_remote_key", auth?.rsa?.remote_key,
     rsa ? draft.rsa_remote_key : "");
   if (rsa) {
-    optionalSecret(ops, "set_s2s_peer_auth_rsa_passphrase", "delete_s2s_peer_auth_rsa_passphrase",
-      auth?.rsa?.passphrase, draft.rsa_passphrase);
+    secretLeaf(ops, "set_s2s_peer_auth_rsa_passphrase", "delete_s2s_peer_auth_rsa_passphrase",
+      auth?.rsa?.passphrase, secretText(draft.rsa_passphrase));
   } else if (auth?.rsa?.passphrase) {
     ops.push({ op: "delete_s2s_peer_auth_rsa_passphrase" });
   }
@@ -914,7 +759,7 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
   multi(ops, "set_s2s_peer_vti_ts_remote_prefix", "delete_s2s_peer_vti_ts_remote_prefix",
     vti?.traffic_selector?.remote_prefix, bound ? draft.vti_remote_prefixes : []);
 
-  const stored = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
+  const stored = byKey(current?.tunnels ?? [], (tunnel) => tunnel.number);
   const rows = tunnelRows(current, draft);
   const kept = new Set(rows.map((row) => text(row.number)));
   for (const number of stored.keys()) {
@@ -924,23 +769,21 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
     const number = text(row.number);
     const old = stored.get(number);
     const inner: BatchOperation[] = [];
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_esp_group", "delete_s2s_peer_tunnel_esp_group", number, old?.esp_group,
-      row.esp_group);
-    tunnelMulti(inner, "set_s2s_peer_tunnel_local_prefix", "delete_s2s_peer_tunnel_local_prefix", number,
-      old?.local_prefix, row.local_prefixes);
-    tunnelMulti(inner, "set_s2s_peer_tunnel_remote_prefix", "delete_s2s_peer_tunnel_remote_prefix", number,
-      old?.remote_prefix, row.remote_prefixes);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_protocol", "delete_s2s_peer_tunnel_protocol", number, old?.protocol,
-      row.protocol);
-    if (row.disabled !== !!old?.disabled) {
-      inner.push({ op: row.disabled ? "set_s2s_peer_tunnel_disable" : "delete_s2s_peer_tunnel_disable", value: number });
-    }
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_local_port", "delete_s2s_peer_tunnel_local_port", number, old?.local_port,
-      row.local_port);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_remote_port", "delete_s2s_peer_tunnel_remote_port", number,
-      old?.remote_port, row.remote_port);
-    tunnelLeaf(inner, "set_s2s_peer_tunnel_priority", "delete_s2s_peer_tunnel_priority", number, old?.priority,
-      row.priority);
+    leaf(inner, "set_s2s_peer_tunnel_esp_group", "delete_s2s_peer_tunnel_esp_group",
+      old?.esp_group, row.esp_group, number, "|");
+    multi(inner, "set_s2s_peer_tunnel_local_prefix", "delete_s2s_peer_tunnel_local_prefix",
+      old?.local_prefix, row.local_prefixes, { target: number, separator: "|" });
+    multi(inner, "set_s2s_peer_tunnel_remote_prefix", "delete_s2s_peer_tunnel_remote_prefix",
+      old?.remote_prefix, row.remote_prefixes, { target: number, separator: "|" });
+    leaf(inner, "set_s2s_peer_tunnel_protocol", "delete_s2s_peer_tunnel_protocol",
+      old?.protocol, row.protocol, number, "|");
+    flag(inner, "set_s2s_peer_tunnel_disable", "delete_s2s_peer_tunnel_disable", old?.disabled, row.disabled, number);
+    leaf(inner, "set_s2s_peer_tunnel_local_port", "delete_s2s_peer_tunnel_local_port",
+      old?.local_port, row.local_port, number, "|");
+    leaf(inner, "set_s2s_peer_tunnel_remote_port", "delete_s2s_peer_tunnel_remote_port",
+      old?.remote_port, row.remote_port, number, "|");
+    leaf(inner, "set_s2s_peer_tunnel_priority", "delete_s2s_peer_tunnel_priority",
+      old?.priority, row.priority, number, "|");
     ops.push(...objectOps({ op: "create_s2s_peer_tunnel", value: number }, old, inner));
   }
   return objectOps({ op: "create_s2s_peer" }, current, ops);
@@ -955,6 +798,8 @@ export interface RALocalUserRow {
   /** Loads blank; blank keeps a stored password (it has no delete). */
   password: string;
   disabled: boolean;
+  /** The stored user the row was filled from; null for a new row. */
+  loadedName: string | null;
 }
 
 export interface RAConnectionDraft {
@@ -1019,7 +864,8 @@ export function raConnectionDraft(conn: RAConnection | null): RAConnectionDraft 
     local_port: conn?.local_port || "",
     bind: conn?.bind || "",
     childless: conn?.childless || "",
-    users: (conn?.local_users || []).map((user) => ({ username: user.username, password: "", disabled: !!user.disabled })),
+    users: (conn?.local_users || []).map((user) => ({ username: user.username, password: "", disabled: !!user.disabled, loadedName: user.username,
+    })),
   };
 }
 
@@ -1044,10 +890,8 @@ export type RAConnectionProblem =
   | "prefixInvalid"
   | "eapIdInvalid"
   | "pskRequired"
-  | "secretIsMask"
   | "caRequired"
   | "certificateRequired"
-  | "passphraseIsMask"
   | "poolDhcpAndRadius"
   | "poolDhcpAlone"
   | "poolRadiusAlone"
@@ -1059,7 +903,7 @@ export type RAConnectionProblem =
   | "userNameInvalid"
   | "userDuplicate"
   | "userPasswordRequired"
-  | "userPasswordIsMask";
+  | SecretMaskProblem;
 
 /** What a connection check reads from the rest of the config. */
 export interface RAConnectionContext {
@@ -1085,7 +929,7 @@ export function raUsesX509(draft: { server_mode: string; client_mode: string }):
 
 /** A user row the user added and never filled is dropped; any other row counts. */
 function userFilled(row: RALocalUserRow): boolean {
-  return !!text(row.username) || !!secret(row.password) || row.disabled;
+  return !!text(row.username) || !!secretText(row.password) || row.disabled;
 }
 
 /** The user rows the save sends (a nameless row with data is refused by the check). */
@@ -1096,6 +940,7 @@ function userRows(draft: RAConnectionDraft): RALocalUserRow[] {
 export function raConnectionProblem(
   current: RAConnection | null,
   draft: RAConnectionDraft,
+  ranges: IPSecRanges,
   context: RAConnectionContext,
 ): SaveIssue<RAConnectionProblem> | null {
   const name = text(draft.name);
@@ -1115,37 +960,39 @@ export function raConnectionProblem(
   if (!text(draft.local_address) && !text(draft.dhcp_interface)) return saveIssue("localAddressRequired");
   const local = changedValue(current?.local_address, draft.local_address);
   if (local && local !== ANY && !isIPAddress(local)) return saveIssue("localAddressInvalid", { value: local });
-  const ranged = rangeIssue("replayWindowRange", draft.replay_window, IPSEC_RANGES.replayWindow)
-    ?? rangeIssue("timeoutRange", draft.timeout, IPSEC_RANGES.raTimeout)
-    ?? rangeIssue("localPortRange", draft.local_port, IPSEC_RANGES.port);
+  const ranged = rangeIssue("replayWindowRange", draft.replay_window, ranges.replay_window)
+    ?? rangeIssue("timeoutRange", draft.timeout, ranges.ra_timeout)
+    ?? rangeIssue("localPortRange", draft.local_port, ranges.port);
   if (ranged) return ranged;
   const prefix = addedValues(current?.local_prefix, draft.local_prefixes).find((value) => !isIPPrefix(value));
   if (prefix) return saveIssue("prefixInvalid", { value: prefix });
   const eapId = changedValue(current?.auth_eap_id, draft.eap_id);
-  if (eapId && !EAP_ID.test(eapId)) return saveIssue("eapIdInvalid", { value: eapId });
+  if (eapId && !isAsciiText(eapId, EAP_ID_MAX)) return saveIssue("eapIdInvalid", { value: eapId });
 
   const mode = raServerMode(draft);
   if (mode === IPSEC_PSK) {
-    if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
+    const mask = secretMaskProblem(null, draft.psk);
+    if (mask) return saveIssue(mask, { secret: "psk" });
     // Lab verify: PSK mode needs the secret.
-    if (!current?.auth_psk && !secret(draft.psk)) return saveIssue("pskRequired");
+    if (!current?.auth_psk && !secretText(draft.psk)) return saveIssue("pskRequired");
   }
   if (raUsesX509(draft)) {
     // Lab verify: server mode x509 needs a CA and a certificate. Any x509 node is written out with
     // its CA and certificate, so an x509 client mode with any x509 leaf kept (a CA, the certificate,
     // or a typed or kept passphrase) needs both.
-    const hasCa = list(draft.ca_certificates).length > 0;
+    const hasCa = textList(draft.ca_certificates).length > 0;
     const hasCert = !!text(draft.certificate);
     const hasPassphrase = !!text(draft.x509_passphrase);
     if (mode === IPSEC_X509 || hasCa || hasCert || hasPassphrase) {
       if (!hasCa) return saveIssue("caRequired");
       if (!hasCert) return saveIssue("certificateRequired");
     }
-    if (typedMask(current?.auth_x509_passphrase, draft.x509_passphrase)) return saveIssue("passphraseIsMask");
+    const mask = secretMaskProblem(current?.auth_x509_passphrase, draft.x509_passphrase);
+    if (mask) return saveIssue(mask, { secret: "passphrase" });
   }
 
   // Lab verify: DHCP and RADIUS pools stand alone and need their server; a RADIUS pool needs eap-radius.
-  const pools = list(draft.pools);
+  const pools = textList(draft.pools);
   const dhcp = pools.includes(RA_POOL_DHCP);
   const radius = pools.includes(RA_POOL_RADIUS);
   if (dhcp && radius) return saveIssue("poolDhcpAndRadius");
@@ -1165,10 +1012,16 @@ export function raConnectionProblem(
   if (badUser) return saveIssue("userNameInvalid", { name: badUser });
   const duplicate = firstDuplicate(users.map((row) => text(row.username)));
   if (duplicate) return saveIssue("userDuplicate", { name: duplicate });
-  if (users.some((row) => row.password === MASKED_SECRET)) return saveIssue("userPasswordIsMask");
+  for (const row of users) {
+    const mask = secretMaskProblem(null, row.password);
+    if (mask) return saveIssue(mask, { user: text(row.username) });
+  }
   // A user not stored under this name (new, or renamed: a delete and a create) needs a password.
   const storedUsers = new Set((current?.local_users ?? []).map((user) => text(user.username)));
-  const noPassword = users.find((row) => !storedUsers.has(text(row.username)) && !secret(row.password));
+  // Blank keeps the stored password, but only of the user the row was loaded for.
+  const keeps = (row: RALocalUserRow) =>
+    storedUsers.has(text(row.username)) && hasLoadedKey(text(row.username), row.loadedName);
+  const noPassword = users.find((row) => !keeps(row) && !secretText(row.password));
   if (noPassword) return saveIssue("userPasswordRequired", { name: text(noPassword.username) });
   return null;
 }
@@ -1199,7 +1052,7 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
     !!current?.auth_ppk_required, draft.ppk_required);
 
   const mode = raServerMode(draft);
-  if (mode === IPSEC_PSK) requiredSecret(ops, "set_ra_connection_auth_psk", draft.psk);
+  if (mode === IPSEC_PSK) requiredSecretLeaf(ops, "set_ra_connection_auth_psk", secretText(draft.psk));
   else if (current?.auth_psk) ops.push({ op: "delete_ra_connection_auth_psk" });
   // The x509 leaves stay while server mode x509 or an x509 client mode reads them.
   const x509 = raUsesX509(draft);
@@ -1208,8 +1061,8 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
   leaf(ops, "set_ra_connection_auth_x509_cert", "delete_ra_connection_auth_x509_cert", current?.auth_x509_cert,
     x509 ? draft.certificate : "");
   if (x509) {
-    optionalSecret(ops, "set_ra_connection_auth_x509_passphrase", "delete_ra_connection_auth_x509_passphrase",
-      current?.auth_x509_passphrase, draft.x509_passphrase);
+    secretLeaf(ops, "set_ra_connection_auth_x509_passphrase", "delete_ra_connection_auth_x509_passphrase",
+      current?.auth_x509_passphrase, secretText(draft.x509_passphrase));
   } else if (current?.auth_x509_passphrase) {
     ops.push({ op: "delete_ra_connection_auth_x509_passphrase" });
   }
@@ -1230,7 +1083,7 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
   leaf(ops, "set_ra_connection_childless", "delete_ra_connection_childless", current?.childless, draft.childless);
 
   // Local users keyed by name: values `<user>` or `<user>|<password>`.
-  const stored = new Map((current?.local_users ?? []).map((user) => [text(user.username), user]));
+  const stored = byKey(current?.local_users ?? [], (user) => user.username);
   const rows = userRows(draft);
   const kept = new Set(rows.map((row) => text(row.username)));
   for (const username of stored.keys()) {
@@ -1240,14 +1093,9 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
     const username = text(row.username);
     const old = stored.get(username);
     if (!old) ops.push({ op: "create_ra_connection_auth_local_user", value: username });
-    const password = secret(row.password);
-    if (password) ops.push({ op: "set_ra_connection_auth_local_user_password", value: `${username}|${password}` });
-    if (row.disabled !== !!old?.disabled) {
-      ops.push({
-        op: row.disabled ? "set_ra_connection_auth_local_user_disable" : "delete_ra_connection_auth_local_user_disable",
-        value: username,
-      });
-    }
+    requiredSecretLeaf(ops, "set_ra_connection_auth_local_user_password", secretText(row.password), username, "|");
+    flag(ops, "set_ra_connection_auth_local_user_disable", "delete_ra_connection_auth_local_user_disable",
+      old?.disabled, row.disabled, username);
   }
   return ops;
 }
@@ -1334,7 +1182,7 @@ export function raPoolProblem(
   }
   const nameServer = addedValues(current?.name_servers, draft.name_servers).find((value) => !isIPAddress(value));
   if (nameServer) return saveIssue("nameServerInvalid", { value: nameServer });
-  const servers = list(draft.name_servers);
+  const servers = textList(draft.name_servers);
   if (servers.length > POOL_NAME_SERVER_MAX) return saveIssue("tooManyNameServers", { max: POOL_NAME_SERVER_MAX });
   const exclude = addedValues(current?.exclude, draft.exclude).find((value) => !isIPPrefix(value));
   if (exclude) return saveIssue("excludeInvalid", { value: exclude });
@@ -1344,7 +1192,7 @@ export function raPoolProblem(
     const poolFamily = family(poolAddress);
     const otherServer = servers.find((value) => family(value) !== poolFamily);
     if (otherServer) return saveIssue("nameServerFamily", { value: otherServer });
-    const otherExclude = list(draft.exclude).find((value) => family(value) !== poolFamily);
+    const otherExclude = textList(draft.exclude).find((value) => family(value) !== poolFamily);
     if (otherExclude) return saveIssue("excludeFamily", { value: otherExclude });
   }
   return null;
@@ -1386,7 +1234,7 @@ export type ProfileProblem =
   | "espGroupRequired"
   | "authModeRequired"
   | "pskRequired"
-  | "secretIsMask";
+  | SecretMaskProblem;
 
 export function profileProblem(
   current: IPSecProfile | null,
@@ -1402,9 +1250,10 @@ export function profileProblem(
   if (!text(draft.esp_group)) return saveIssue("espGroupRequired");
   if (!text(draft.auth_mode)) return saveIssue("authModeRequired");
   if (text(draft.auth_mode) === IPSEC_PSK) {
-    if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
+    const mask = secretMaskProblem(null, draft.psk);
+    if (mask) return saveIssue(mask);
     // The lab commits PSK mode without a secret and renders it empty: the screen requires one.
-    if (!current?.auth_psk && !secret(draft.psk)) return saveIssue("pskRequired");
+    if (!current?.auth_psk && !secretText(draft.psk)) return saveIssue("pskRequired");
   }
   return null;
 }
@@ -1417,7 +1266,7 @@ export function profileOps(current: IPSecProfile | null, draft: ProfileDraft): B
   leaf(ops, "set_profile_esp_group", "delete_profile_esp_group", current?.esp_group, draft.esp_group);
   leaf(ops, "set_profile_auth_mode", "delete_profile_auth_mode", current?.auth_mode, draft.auth_mode);
   if (text(draft.auth_mode) === IPSEC_PSK) {
-    requiredSecret(ops, "set_profile_auth_psk", draft.psk);
+    requiredSecretLeaf(ops, "set_profile_auth_psk", secretText(draft.psk));
   } else if (current?.auth_psk) {
     ops.push({ op: "delete_profile_auth_psk" });
   }
@@ -1443,13 +1292,14 @@ export type RadiusServerProblem =
   | "addressExists"
   | "addressInvalid"
   | "keyRequired"
-  | "keyIsMask"
+  | SecretMaskProblem
   | "keyInvalid"
   | "portRange";
 
 export function radiusServerProblem(
   current: RARadiusServer | null,
   draft: RadiusServerDraft,
+  ranges: IPSecRanges,
   configured: string[],
 ): SaveIssue<RadiusServerProblem> | null {
   const address = text(draft.address);
@@ -1457,18 +1307,19 @@ export function radiusServerProblem(
   if (!current && configured.includes(address)) return saveIssue("addressExists", { name: address });
   // The address names an existing server and is not editable, so only Add checks its format.
   if (!current && !isIPv4Address(address)) return saveIssue("addressInvalid", { value: address });
-  if (typedMask(null, draft.key)) return saveIssue("keyIsMask");
+  const mask = secretMaskProblem(null, draft.key);
+  if (mask) return saveIssue(mask);
   // Lab verify: a RADIUS server needs its key.
-  if (!current?.key && !secret(draft.key)) return saveIssue("keyRequired");
-  const key = secret(draft.key);
-  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
-  return rangeIssue("portRange", draft.port, IPSEC_RANGES.port);
+  if (!current?.key && !secretText(draft.key)) return saveIssue("keyRequired");
+  const key = secretText(draft.key);
+  if (key && !isAsciiText(key, RADIUS_KEY_MAX)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
+  return rangeIssue("portRange", draft.port, ranges.port);
 }
 
 /** Ops for one server; `current` null creates it. The item is the server address. */
 export function radiusServerOps(current: RARadiusServer | null, draft: RadiusServerDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  requiredSecret(ops, "set_ra_radius_server_key", draft.key);
+  requiredSecretLeaf(ops, "set_ra_radius_server_key", secretText(draft.key));
   leaf(ops, "set_ra_radius_server_port", "delete_ra_radius_server_port", current?.port, draft.port);
   flag(ops, "set_ra_radius_server_disable", "delete_ra_radius_server_disable", !!current?.disabled, draft.disabled);
   flag(ops, "set_ra_radius_server_disable_accounting", "delete_ra_radius_server_disable_accounting",
@@ -1495,7 +1346,7 @@ export type AuthKeyProblem =
   | "nameExists"
   | "idRequired"
   | "secretRequired"
-  | "secretIsMask"
+  | SecretMaskProblem
   | "ppkIdTaken";
 
 /** Lab verify: a PSK needs an id and a secret. */
@@ -1507,16 +1358,17 @@ export function pskProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("nameRequired");
   if (!current && configured.includes(name)) return saveIssue("nameExists", { name });
-  if (list(draft.ids).length === 0) return saveIssue("idRequired");
-  if (typedMask(null, draft.secret)) return saveIssue("secretIsMask");
-  if (!current?.secret && !secret(draft.secret)) return saveIssue("secretRequired");
+  if (textList(draft.ids).length === 0) return saveIssue("idRequired");
+  const mask = secretMaskProblem(null, draft.secret);
+  if (mask) return saveIssue(mask);
+  if (!current?.secret && !secretText(draft.secret)) return saveIssue("secretRequired");
   return null;
 }
 
 export function pskOps(current: AuthPSK | null, draft: AuthKeyDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   multi(ops, "set_auth_psk_id", "delete_auth_psk_id", current?.identities, draft.ids);
-  requiredSecret(ops, "set_auth_psk_secret", draft.secret);
+  requiredSecretLeaf(ops, "set_auth_psk_secret", secretText(draft.secret));
   leaf(ops, "set_auth_psk_secret_type", "delete_auth_psk_secret_type", current?.secret_type, draft.secret_type);
   multi(ops, "set_auth_psk_dhcp_interface", "delete_auth_psk_dhcp_interface", current?.dhcp_interface,
     draft.dhcp_interfaces);
@@ -1532,21 +1384,22 @@ export function ppkProblem(
   const name = text(draft.name);
   if (!name) return saveIssue("nameRequired");
   if (!current && others.some((ppk) => ppk.name === name)) return saveIssue("nameExists", { name });
-  const ids = list(draft.ids);
+  const ids = textList(draft.ids);
   if (ids.length === 0) return saveIssue("idRequired");
   for (const id of ids) {
-    const owner = others.find((ppk) => ppk.name !== name && list(ppk.identities).includes(id));
+    const owner = others.find((ppk) => ppk.name !== name && textList(ppk.identities).includes(id));
     if (owner) return saveIssue("ppkIdTaken", { id, name: owner.name });
   }
-  if (typedMask(null, draft.secret)) return saveIssue("secretIsMask");
-  if (!current?.secret && !secret(draft.secret)) return saveIssue("secretRequired");
+  const mask = secretMaskProblem(null, draft.secret);
+  if (mask) return saveIssue(mask);
+  if (!current?.secret && !secretText(draft.secret)) return saveIssue("secretRequired");
   return null;
 }
 
 export function ppkOps(current: AuthPPK | null, draft: AuthKeyDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   multi(ops, "set_auth_ppk_id", "delete_auth_ppk_id", current?.identities, draft.ids);
-  requiredSecret(ops, "set_auth_ppk_secret", draft.secret);
+  requiredSecretLeaf(ops, "set_auth_ppk_secret", secretText(draft.secret));
   leaf(ops, "set_auth_ppk_secret_type", "delete_auth_ppk_secret_type", current?.secret_type, draft.secret_type);
   return objectOps({ op: "create_auth_ppk" }, current, ops);
 }
@@ -1627,6 +1480,7 @@ export type SettingsProblem =
 export function settingsProblem(
   current: SettingsCurrent,
   draft: SettingsDraft,
+  ranges: IPSecRanges,
   retransmissionSupported: boolean,
   connections: RAConnection[],
 ): SaveIssue<SettingsProblem> | null {
@@ -1634,45 +1488,18 @@ export function settingsProblem(
   if (server && !isIPv4Address(server)) return saveIssue("dhcpServerInvalid", { value: server });
   // Lab verify: a `dhcp` pool needs the remote-access DHCP server.
   if (text(current.dhcp.server) && !text(draft.dhcp_server)) {
-    const user = connections.find((c) => list(c.pools).includes(RA_POOL_DHCP))?.name;
+    const user = connections.find((c) => textList(c.pools).includes(RA_POOL_DHCP))?.name;
     if (user) return saveIssue("dhcpServerInUse", { user });
   }
-  const timeout = rangeIssue("radiusTimeoutRange", draft.radius_timeout, IPSEC_RANGES.radiusTimeout);
+  const timeout = rangeIssue("radiusTimeoutRange", draft.radius_timeout, ranges.radius_timeout);
   if (timeout || !retransmissionSupported) return timeout;
   const attempts = rangeIssue("retransmissionAttemptsRange", draft.retransmission_attempts,
-    IPSEC_RANGES.retransmissionAttempts);
+    ranges.retransmission_attempts);
   if (attempts) return attempts;
-  if (!decimalInRange(draft.retransmission_base, IPSEC_RANGES.retransmissionBase)) {
-    return saveIssue("retransmissionBaseRange", { ...IPSEC_RANGES.retransmissionBase });
+  if (ranges.retransmission_base && !decimalInRange(draft.retransmission_base, ranges.retransmission_base)) {
+    return saveIssue("retransmissionBaseRange", { ...ranges.retransmission_base });
   }
-  return rangeIssue("retransmissionTimeoutRange", draft.retransmission_timeout, IPSEC_RANGES.retransmissionTimeout);
-}
-
-/** A global single-value leaf: the value rides in the op's `item_name` (the builder method's only parameter). */
-function itemLeaf(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string | null | undefined,
-  after: string,
-): void {
-  const b = text(before);
-  const a = text(after);
-  if (a === b) return;
-  ops.push(a ? { op: setOp, item_name: a } : { op: deleteOp });
-}
-
-/** A global `multi:` leaf: each value rides in the op's `item_name`. */
-function itemMulti(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  before: string[] | null | undefined,
-  after: string[],
-): void {
-  const inner: BatchOperation[] = [];
-  multi(inner, setOp, deleteOp, before, after);
-  for (const { op, value } of inner) ops.push({ op, item_name: value ?? "" });
+  return rangeIssue("retransmissionTimeoutRange", draft.retransmission_timeout, ranges.retransmission_timeout);
 }
 
 /** The settings batch; the request item is `SETTINGS_ITEM`. Retransmission is sent only where supported. */
@@ -1681,31 +1508,32 @@ export function settingsOps(
   draft: SettingsDraft,
   retransmissionSupported: boolean,
 ): BatchOperation[] {
-  const ops: BatchOperation[] = [];
+  const ops: SaveOp[] = [];
   const { options, log, dhcp, radius } = current;
   flag(ops, "set_options_disable_route_autoinstall", "delete_options_disable_route_autoinstall",
     !!options.disable_route_autoinstall, draft.disable_route_autoinstall);
   flag(ops, "set_options_flexvpn", "delete_options_flexvpn", !!options.flexvpn, draft.flexvpn);
   flag(ops, "set_options_virtual_ip", "delete_options_virtual_ip", !!options.virtual_ip, draft.virtual_ip);
   flag(ops, "set_disable_uniqreqids", "delete_disable_uniqreqids", current.disable_uniqreqids, draft.disable_uniqreqids);
-  itemMulti(ops, "set_interface", "delete_interface", current.interfaces, draft.interfaces);
-  itemLeaf(ops, "set_log_level", "delete_log_level", log.level, draft.log_level);
-  itemMulti(ops, "set_log_subsystem", "delete_log_subsystem", log.subsystems, draft.log_subsystems);
-  itemLeaf(ops, "set_options_interface", "delete_options_interface", options.interface, draft.options_interface);
-  itemLeaf(ops, "set_ra_dhcp_interface", "delete_ra_dhcp_interface", dhcp.interface, draft.dhcp_interface);
-  itemLeaf(ops, "set_ra_dhcp_server", "delete_ra_dhcp_server", dhcp.server, draft.dhcp_server);
-  itemLeaf(ops, "set_ra_radius_nas_identifier", "delete_ra_radius_nas_identifier", radius.nas_identifier,
+  multi(ops, "set_interface", "delete_interface", current.interfaces, draft.interfaces);
+  leaf(ops, "set_log_level", "delete_log_level", log.level, draft.log_level);
+  multi(ops, "set_log_subsystem", "delete_log_subsystem", log.subsystems, draft.log_subsystems);
+  leaf(ops, "set_options_interface", "delete_options_interface", options.interface, draft.options_interface);
+  leaf(ops, "set_ra_dhcp_interface", "delete_ra_dhcp_interface", dhcp.interface, draft.dhcp_interface);
+  leaf(ops, "set_ra_dhcp_server", "delete_ra_dhcp_server", dhcp.server, draft.dhcp_server);
+  leaf(ops, "set_ra_radius_nas_identifier", "delete_ra_radius_nas_identifier", radius.nas_identifier,
     draft.nas_identifier);
-  itemLeaf(ops, "set_ra_radius_timeout", "delete_ra_radius_timeout", radius.timeout, draft.radius_timeout);
+  leaf(ops, "set_ra_radius_timeout", "delete_ra_radius_timeout", radius.timeout, draft.radius_timeout);
   if (retransmissionSupported) {
-    itemLeaf(ops, "set_options_retransmission_attempts", "delete_options_retransmission_attempts",
+    leaf(ops, "set_options_retransmission_attempts", "delete_options_retransmission_attempts",
       options.retransmission_attempts, draft.retransmission_attempts);
-    itemLeaf(ops, "set_options_retransmission_base", "delete_options_retransmission_base",
+    leaf(ops, "set_options_retransmission_base", "delete_options_retransmission_base",
       options.retransmission_base, draft.retransmission_base);
-    itemLeaf(ops, "set_options_retransmission_timeout", "delete_options_retransmission_timeout",
+    leaf(ops, "set_options_retransmission_timeout", "delete_options_retransmission_timeout",
       options.retransmission_timeout, draft.retransmission_timeout);
   }
-  return ops;
+  // These builder methods take nothing but the value, and the router reads that from `item_name`.
+  return ops.map(({ op, value }) => (value == null ? { op } : { op, item_name: value }));
 }
 
 // ============================================================================
@@ -1748,13 +1576,13 @@ export function deleteProblem(
       return user ? saveIssue("groupInUse", { name, user }) : null;
     }
     case "pool": {
-      const user = connections.find((c) => list(c.pools).includes(subject.name))?.name;
+      const user = connections.find((c) => textList(c.pools).includes(subject.name))?.name;
       return user ? saveIssue("poolInUse", { name: subject.name, user }) : null;
     }
     case "radiusServer": {
       if ((config.remote_access.radius.servers ?? []).length > 1) return null;
       const user = connections.find((c) => text(c.auth_client_mode) === RA_CLIENT_EAP_RADIUS
-        || list(c.pools).includes(RA_POOL_RADIUS))?.name;
+        || textList(c.pools).includes(RA_POOL_RADIUS))?.name;
       return user ? saveIssue("radiusInUse", { name: subject.address, user }) : null;
     }
   }

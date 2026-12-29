@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -15,10 +15,11 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
-import { routeMapService } from "@/lib/api/route-map";
 import { staticRoutesService } from "@/lib/api/static-routes";
 import { caughtMessage } from "@/lib/api-error";
-import { isRefused } from "@/lib/refused-reads";
+import { usePickLists } from "@/hooks/usePickLists";
+
+const PICKS = ["routeMaps"] as const;
 
 interface StaticRouteMapModalProps {
   open: boolean;
@@ -32,10 +33,10 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
   const t = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const [value, setValue] = useState(current);
-  const [names, setNames] = useState<string[]>([]);
-  const [namesError, setNamesError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { lists, error: namesError } = usePickLists(PICKS, open);
 
   const seedKey = open ? current : null;
   const [seed, setSeed] = useState(seedKey);
@@ -43,29 +44,7 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
     setSeed(seedKey);
     setValue(current);
     setError(null);
-    setNamesError(null);
   }
-
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    // Route-maps are their own feature: a 403 leaves the picker empty, any other failure says so.
-    routeMapService
-      .getConfig()
-      .then((config) => {
-        if (!live) return;
-        setNames(config.route_maps.map((routeMap) => routeMap.name));
-        setNamesError(null);
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        setNames([]);
-        setNamesError(isRefused(err) ? null : t("routeMap.loadRouteMapsFailed"));
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, t]);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -96,13 +75,13 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
 
         <div className="space-y-4 py-4">
           <FormErrorLine message={namesError} />
-          <FormErrorLine message={error} />
           <div className="space-y-2">
             <Label htmlFor="static-route-map">{t("routeMap.label")}</Label>
-            <NamedListSelect id="static-route-map" value={value} names={names} onValueChange={setValue} />
+            <NamedListSelect id="static-route-map" value={value} names={lists.routeMaps} disabled={saving} onValueChange={setValue} />
           </div>
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}

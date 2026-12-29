@@ -9,3 +9,11 @@ const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
 export function isInterfaceIdentifier(value: string): boolean {
   return INTERFACE_IDENTIFIER_RE.test(value);
 }
+
+/**
+ * A `ppp-options ipv6-interface-id` or `ipv6-peer-interface-id` value (accel-ppp services): one of the
+ * leaf's keywords, or four colon-separated digit groups.
+ */
+export function isPppInterfaceId(value: string, keywords: readonly string[]): boolean {
+  return keywords.includes(value) || /^\d+(:\d+){3}$/.test(value);
+}

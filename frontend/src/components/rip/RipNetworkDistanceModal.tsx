@@ -12,21 +12,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
-import type { RipNetworkDistance } from "@/lib/api/rip";
+import type { RipNetworkDistance, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { DISTANCE_RANGE } from "@/lib/api/rip-ranges";
-import { inRange } from "@/lib/validators/number-range";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { ripNetworkDistanceProblem } from "@/lib/api/rip-save-ops";
 
 interface RipNetworkDistanceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (entry: RipNetworkDistance) => Promise<void>;
   existingEntry?: RipNetworkDistance | null;
+  /** Numeric bounds, from capabilities. */
+  ranges: RipRanges;
   existingPrefixes: string[];
   accessListNames: string[];
 }
@@ -37,6 +38,7 @@ export function RipNetworkDistanceModal({
   onOpenChange,
   onSubmit,
   existingEntry,
+  ranges,
   existingPrefixes,
   accessListNames,
 }: RipNetworkDistanceModalProps) {
@@ -56,30 +58,17 @@ export function RipNetworkDistanceModal({
     onOpenChange(next);
   };
 
-  const validate = (): string | null => {
-    const trimmed = prefix.trim();
-    if (!trimmed) return t("validation.prefixRequired");
-    if (!isEditMode) {
-      if (!isIPv4Prefix(trimmed)) return t("validation.prefixInvalid");
-      if (existingPrefixes.includes(trimmed)) return t("validation.prefixExists");
-    }
-    if (!distance.trim()) return t("validation.distanceRequired");
-    if (!inRange(distance, DISTANCE_RANGE)) return t("validation.distanceRange", DISTANCE_RANGE);
-    return null;
-  };
-
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
     const entry: RipNetworkDistance = {
       prefix: prefix.trim(),
-      distance: Number(distance.trim()),
+      distance,
       access_list: accessList || null,
     };
+    const issue = ripNetworkDistanceProblem(existingEntry ?? null, entry, ranges, existingPrefixes);
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, { min: ranges.distance.min, max: ranges.distance.max }));
+      return;
+    }
 
     try {
       setLoading(true);
@@ -120,19 +109,14 @@ export function RipNetworkDistanceModal({
           </div>
 
           {/* Distance */}
-          <div className="space-y-2">
-            <Label htmlFor="rip-nd-distance">{t("filters.distance")}</Label>
-            <Input
-              id="rip-nd-distance"
-              type="number"
-              min={DISTANCE_RANGE.min}
-              max={DISTANCE_RANGE.max}
-              placeholder={tc("rangePlaceholder", DISTANCE_RANGE)}
-              value={distance}
-              onChange={(e) => setDistance(e.target.value)}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="rip-nd-distance"
+            label={t("filters.distance")}
+            value={distance}
+            onChange={setDistance}
+            range={ranges.distance}
+            disabled={loading}
+          />
 
           {/* Access List */}
           <div className="space-y-2">

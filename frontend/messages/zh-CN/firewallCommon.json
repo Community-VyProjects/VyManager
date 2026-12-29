@@ -1,8 +1,7 @@
 {
   "reorderBanner": {
     "title": "排序待保存",
-    "count": "将重新排序 {count} 条规则",
-    "saveOrder": "保存排序"
+    "count": "将重新排序 {count} 条规则"
   },
   "separatorBar": {
     "drag": "拖动分隔栏 {label}",
@@ -43,8 +42,7 @@
     "placeholderOne": "选择国家/地区...",
     "selected": "已选择 {count} 个国家/地区",
     "searchPlaceholder": "搜索国家/地区...",
-    "noResults": "未找到国家/地区",
-    "remove": "移除 {country}"
+    "noResults": "未找到国家/地区"
   },
   "separators": {
     "loadFailed": "加载分隔栏失败",

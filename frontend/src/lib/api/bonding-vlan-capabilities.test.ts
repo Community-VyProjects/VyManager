@@ -37,10 +37,10 @@ function caps(v15: boolean): BondingCapabilities {
       mtu: r(68, 16000),
       vlan_id: r(0, 4094),
       description_bytes: r(0, 255),
-      adjust_mss: r(536, 65535),
+      adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
       base_reachable_time: r(1, 86400),
-      dup_addr_detect_transmits: r(0, 4294967295),
+      dup_addr_detect_transmits: r(0, 2147483647),
       dhcp_default_route_distance: r(1, 255),
       pd_id: r(0, 4294967295),
       pd_length: r(32, 64),
@@ -165,22 +165,17 @@ const parent = bond({ mtu: "9000", vif: [vif()], vif_s: [vifS({ vif_c: [vifC()] 
 const parents = [bondAsVlanParent(parent)];
 
 describe("bond VLAN capabilities", () => {
-  it("come from the bonding capabilities alone: PD editor, address node delete, colon separator, ethernet rules", () => {
+  it("come from the bonding capabilities alone, with the ethernet rules", () => {
     assert.deepEqual(SUB15.supports, {
       dhcpv6_no_request_dns: true,
       dhcpv6_no_request_domain_name: true,
       ipv6_interface_identifier: true,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
     assert.deepEqual(SUB14.supports, {
       dhcpv6_no_request_dns: false,
       dhcpv6_no_request_domain_name: false,
       ipv6_interface_identifier: false,
-      ipv6_address_node: true,
-      prefix_delegation: true,
     });
-    assert.equal(SUB15.separator, ":");
     assert.equal(SUB15.values, CAPS15.values);
     assert.equal(SUB15.ranges, CAPS15.ranges);
     assert.equal(SUB15.rules, ETHERNET_SUB_RULES);
@@ -228,7 +223,7 @@ describe("bond VLANs in the shared VLAN dialogs", () => {
     loaded.ipv6.address_autoconf = true;
     loaded.ipv6.disable_forwarding = true;
     const f = editVlan(vlanForm(loaded, { parent: "bond0" }), (v) => { v.ipv6.address_autoconf = false; });
-    assert.deepEqual(vlanSaveOps("vif", loaded, f, SUB15.supports.ipv6_address_node, SUB15.rules), [op("delete_vif_ipv6_address", "10")]);
+    assert.deepEqual(vlanSaveOps("vif", loaded, f, SUB15.rules), [op("delete_vif_ipv6_address", "10")]);
   });
 
   it("keep the ethernet DHCPv6 rules and the device's address rule", () => {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   groupPreview,
-  isAddress,
   isGroupName,
   slugGroupName,
   variableName,
@@ -25,6 +25,7 @@ import {
   type SuricataMember,
 } from "@/lib/api/suricata-save-ops";
 import { isPortRangeValue } from "@/lib/validators/port-multi";
+import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 export function GroupDialog({
   open,
@@ -54,7 +55,7 @@ export function GroupDialog({
   const [error, setError] = useState<string | null>(null);
 
   const name = editing ? initial.name : slugGroupName(nameInput);
-  const check = kind === "address" ? isAddress : isPortRangeValue;
+  const check = kind === "address" ? isIPAddressOrPrefix : isPortRangeValue;
   const refChoices = others.filter((item) => item !== name);
 
   function addMember() {
@@ -191,9 +192,9 @@ export function GroupDialog({
           </div>
 
           <p className="rounded-md bg-muted px-3 py-2 font-mono text-xs">{name ? groupPreview(draft) : t("nameGroupToPreview")}</p>
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
         </div>
 
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             {tc("cancel")}
@@ -217,6 +218,7 @@ function MemberList({
   onChange: (items: SuricataMember[]) => void;
 }) {
   const t = useTranslations("suricata");
+  const tc = useTranslations("common");
   if (items.length === 0) return null;
   return (
     <ul className="space-y-1">
@@ -232,7 +234,7 @@ function MemberList({
             size="sm"
             onClick={() => onChange(items.filter((candidate) => candidate !== item))}
           >
-            {t("remove")}
+            {tc("remove")}
           </Button>
         </li>
       ))}

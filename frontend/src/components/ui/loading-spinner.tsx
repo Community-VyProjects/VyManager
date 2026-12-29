@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 
 interface LoadingSpinnerProps {
@@ -8,10 +9,11 @@ interface LoadingSpinnerProps {
 }
 
 export function LoadingSpinner({
-  message = "Loading...",
+  message,
   className,
   size = "md"
 }: LoadingSpinnerProps) {
+  const tc = useTranslations("common");
   const sizeClasses = {
     sm: "h-5 w-5",
     md: "h-8 w-8",
@@ -22,7 +24,7 @@ export function LoadingSpinner({
     <div className={cn("flex items-center justify-center h-full", className)}>
       <div className="flex flex-col items-center gap-4">
         <Loader2 className={cn(sizeClasses[size], "animate-spin text-muted-foreground")} />
-        <p className="text-sm text-muted-foreground">{message}</p>
+        <p className="text-sm text-muted-foreground">{message ?? tc("loading")}</p>
       </div>
     </div>
   );

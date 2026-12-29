@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -275,10 +276,9 @@ export function InterfaceModal({
                   <Label htmlFor="wg-privateKey">{t("shared.privateKey")}</Label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
-                      <Input
+                      <SecretInput
                         id="wg-privateKey"
                         type={showPrivateKey ? "text" : "password"}
-                        autoComplete="new-password"
                         value={form.privateKey}
                         onChange={(e) => {
                           update({ privateKey: e.target.value });
@@ -434,7 +434,13 @@ export function InterfaceModal({
 
               <TabsContent value="ip" className="space-y-4 mt-4">
                 <h4 className="text-sm font-medium">{t("interfaceModal.ipv4Settings")}</h4>
-                <AdjustMssField id="wg-mss" value={form.mss} onChange={(mss) => update({ mss })} />
+                <AdjustMssField
+                  id="wg-mss"
+                  value={form.mss}
+                  onChange={(mss) => update({ mss })}
+                  range={wireguardRange(capabilities, "adjust_mss")}
+                  keywords={capabilities?.values.adjust_mss_keywords}
+                />
                 <div className="grid grid-cols-2 gap-4">
                   {numberField("wg-arpCacheTimeout", t("interfaceModal.arpCacheTimeout"), form.ip.arpCacheTimeout,
                     (arpCacheTimeout) => updateIp({ arpCacheTimeout }), wireguardRange(capabilities, "arp_cache_timeout"))}
@@ -463,12 +469,18 @@ export function InterfaceModal({
                 <Separator />
 
                 <h4 className="text-sm font-medium">{t("interfaceModal.ipv6Settings")}</h4>
-                <AdjustMssField id="wg-ipv6Mss" value={form.ipv6.mss} onChange={(mss) => updateIpv6({ mss })} />
+                <AdjustMssField
+                  id="wg-ipv6Mss"
+                  value={form.ipv6.mss}
+                  onChange={(mss) => updateIpv6({ mss })}
+                  range={wireguardRange(capabilities, "adjust_mss")}
+                  keywords={capabilities?.values.adjust_mss_keywords}
+                />
                 <div className="grid grid-cols-2 gap-4">
                   {valueSelect("wg-ipv6AcceptDad", t("interfaceModal.acceptDad"), form.ipv6.acceptDad, acceptDadValues,
                     (acceptDad) => updateIpv6({ acceptDad }))}
                   {numberField("wg-ipv6DadTransmits", t("interfaceModal.dadTransmits"), form.ipv6.dadTransmits,
-                    (dadTransmits) => updateIpv6({ dadTransmits }), wireguardRange(capabilities, "dad_transmits"))}
+                    (dadTransmits) => updateIpv6({ dadTransmits }), wireguardRange(capabilities, "dup_addr_detect_transmits"))}
                   {numberField("wg-ipv6BaseReachableTime", t("interfaceModal.baseReachableTime"),
                     form.ipv6.baseReachableTime, (baseReachableTime) => updateIpv6({ baseReachableTime }),
                     wireguardRange(capabilities, "base_reachable_time"))}

@@ -41,6 +41,7 @@ class BroadcastRelayBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         return {
             "version": self.version,
+            "ranges": self.m.ranges(),
             "features": {
                 "broadcast_relay": {
                     "supported": True,
@@ -49,12 +50,6 @@ class BroadcastRelayBatchBuilder(BatchBuilder):
                 "global_disable": {
                     "supported": True,
                     "description": "Globally disable all broadcast relay instances",
-                },
-                "instance_id_range": {
-                    "supported": True,
-                    "description": "Relay instance ID range 1–99",
-                    "min": 1,
-                    "max": 99,
                 },
                 "address": {
                     "supported": True,
@@ -74,9 +69,7 @@ class BroadcastRelayBatchBuilder(BatchBuilder):
                 },
                 "port": {
                     "supported": True,
-                    "description": "UDP port number (1–65535)",
-                    "min": 1,
-                    "max": 65535,
+                    "description": "UDP port to relay",
                 },
             },
         }

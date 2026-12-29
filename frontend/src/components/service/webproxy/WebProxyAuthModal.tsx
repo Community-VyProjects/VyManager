@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
@@ -20,10 +21,10 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import type { WebProxyAuthentication, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
-  WEBPROXY_RANGES,
   webProxyAuthDraft,
   webProxyAuthFromDraft,
   webProxyAuthProblem,
+  webProxyAuthSecretProblem,
   type WebProxyAuthDraft,
   type WebProxyAuthNumberField,
 } from "@/lib/api/webproxy-save-ops";
@@ -62,9 +63,14 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
   };
 
   const handleSubmit = async () => {
-    const problem = webProxyAuthProblem(draft);
+    const problem = webProxyAuthProblem(draft, caps.ranges);
     if (problem) {
       setError(tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] }));
+      return;
+    }
+    const mask = webProxyAuthSecretProblem(auth, draft);
+    if (mask) {
+      setError(tc(mask, { field: t("auth.bindPassword") }));
       return;
     }
     setLoading(true);
@@ -108,7 +114,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
             <NumberField
               id="wp-children"
               label={t("content.helperProcesses")}
-              range={WEBPROXY_RANGES.authChildren}
+              range={caps.ranges.auth_children}
               value={draft.children}
               onChange={(children) => update({ children })}
               mono
@@ -116,7 +122,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
             <NumberField
               id="wp-ttl"
               label={t("auth.credentialsTtlMin")}
-              range={WEBPROXY_RANGES.authCredentialsTtl}
+              range={caps.ranges.auth_credentials_ttl}
               value={draft.credentialsTtl}
               onChange={(credentialsTtl) => update({ credentialsTtl })}
               mono
@@ -133,7 +139,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
               <NumberField
                 id="wp-ldap-port"
                 label={tc("port")}
-                range={WEBPROXY_RANGES.ldapPort}
+                range={caps.ranges.ldap_port}
                 value={draft.port}
                 onChange={(port) => update({ port })}
                 mono
@@ -145,7 +151,7 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
                   value={draft.version}
                   names={caps.options.ldap_version}
                   onValueChange={(version) => update({ version })}
-                  noneLabel={t("content.withDefault", { value: "3" })}
+                  noneLabel={tc("defaultPlaceholder", { value: "3" })}
                   disabled={loading}
                 />
               </div>
@@ -165,10 +171,8 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
               </div>
               <div className="space-y-2 col-span-2">
                 <Label htmlFor="wp-ldap-pass">{t("auth.bindPassword")}</Label>
-                <Input
+                <SecretInput
                   id="wp-ldap-pass"
-                  type="password"
-                  autoComplete="new-password"
                   value={draft.password}
                   onChange={(e) => update({ password: e.target.value })}
                   className="font-mono"

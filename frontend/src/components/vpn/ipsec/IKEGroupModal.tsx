@@ -20,7 +20,6 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Shield } from "lucide-react";
 import { ipsecService, IKEGroup, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
-  IPSEC_RANGES,
   ikeGroupProblem,
   ikeModeShown,
   proposalRow,
@@ -34,7 +33,7 @@ interface IKEGroupModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  capabilities: IPSecCapabilities | null;
+  capabilities: IPSecCapabilities;
   existingGroup: IKEGroup | null;
   /** Configured IKE group names; Add rejects them. */
   groupNames: string[];
@@ -64,7 +63,7 @@ export function IKEGroupModal({
   const tc = useTranslations("common");
   const proposalMessage = useProposalMessage();
   const isEdit = !!existingGroup;
-  const ike = capabilities?.features.ike_groups;
+  const ike = capabilities.features.ike_groups;
   const [draft, setDraft] = useState<IKEGroupDraft>(() => ({
     name: existingGroup?.name || "",
     key_exchange: existingGroup ? existingGroup.key_exchange || "" : ADD_DEFAULTS.key_exchange,
@@ -88,7 +87,7 @@ export function IKEGroupModal({
   };
 
   const handleSubmit = async () => {
-    const issue = ikeGroupProblem(existingGroup, draft, groupNames, users);
+    const issue = ikeGroupProblem(existingGroup, draft, capabilities.ranges, groupNames, users);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -145,7 +144,7 @@ export function IKEGroupModal({
                 <NamedListSelect
                   id="ike-key-exchange"
                   value={draft.key_exchange}
-                  names={ike?.key_exchange || []}
+                  names={ike.key_exchange}
                   onValueChange={(key_exchange) => update({ key_exchange })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -156,7 +155,7 @@ export function IKEGroupModal({
                 label={t("shared.lifetimeSeconds")}
                 value={draft.lifetime}
                 onChange={(lifetime) => update({ lifetime })}
-                range={IPSEC_RANGES.ikeLifetime}
+                range={capabilities.ranges.ike_lifetime}
               />
             </div>
 
@@ -168,7 +167,7 @@ export function IKEGroupModal({
                   <NamedListSelect
                     id="ike-mode"
                     value={draft.mode}
-                    names={ike?.mode || []}
+                    names={ike.mode}
                     onValueChange={(mode) => update({ mode })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -180,7 +179,7 @@ export function IKEGroupModal({
                 <NamedListSelect
                   id="ike-close-action"
                   value={draft.close_action}
-                  names={ike?.close_action || []}
+                  names={ike.close_action}
                   onValueChange={(close_action) => update({ close_action })}
                   noneLabel={tc("default")}
                   disabled={loading}
@@ -196,7 +195,7 @@ export function IKEGroupModal({
                   <NamedListSelect
                     id="ike-dpd-action"
                     value={draft.dpd_action}
-                    names={ike?.dpd_action || []}
+                    names={ike.dpd_action}
                     onValueChange={(dpd_action) => update({ dpd_action })}
                     noneLabel={tc("default")}
                     disabled={loading}
@@ -207,14 +206,14 @@ export function IKEGroupModal({
                   label={t("ike.dpdInterval")}
                   value={draft.dpd_interval}
                   onChange={(dpd_interval) => update({ dpd_interval })}
-                  range={IPSEC_RANGES.dpdInterval}
+                  range={capabilities.ranges.dpd_interval}
                 />
                 <NumberField
                   id="ike-dpd-timeout"
                   label={tc("timeoutSeconds")}
                   value={draft.dpd_timeout}
                   onChange={(dpd_timeout) => update({ dpd_timeout })}
-                  range={IPSEC_RANGES.dpdTimeout}
+                  range={capabilities.ranges.dpd_timeout}
                 />
               </div>
             </div>
@@ -243,12 +242,13 @@ export function IKEGroupModal({
               rows={draft.proposals}
               onChange={(proposals) => update({ proposals })}
               storedNumbers={(existingGroup?.proposals ?? []).map((p) => p.number)}
+              range={capabilities.ranges.proposal}
               values={{
-                encryption: ike?.encryption,
-                hash: ike?.hash,
-                dh_group: ike?.dh_group,
-                prf: ike?.prf,
-                esn: ike?.esn,
+                encryption: ike.encryption,
+                hash: ike.hash,
+                dh_group: ike.dh_group,
+                prf: ike.prf,
+                esn: ike.esn,
               }}
               disabled={loading}
             />

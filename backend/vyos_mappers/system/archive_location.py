@@ -12,8 +12,7 @@ resolves it to the device's real location.
 
 from typing import Any, Dict, List, Sequence
 
-# Stands in for a secret, as the other config routes mask one.
-MASKED_SECRET = "***"
+from ..masked_secret import MASKED_SECRET
 
 
 def mask_archive_location(url: str) -> str:

@@ -138,6 +138,15 @@ def test_https_capability_flags_follow_the_mapper(monkeypatch):
         assert caps["features"]["tls_version"]["options"] == ["1.2", "1.3"]
         assert caps["features"]["tls_version"]["defaults"] == ["1.2", "1.3"]
         assert caps["features"]["api_graphql_auth"]["auth_types"] == ["key", "token"]
+        assert caps["ranges"] == {
+            "port": {"min": 1, "max": 65535},
+            "request_body_size_limit": {"min": 1, "max": 256},
+            "token_expiration": {"min": 60, "max": 31536000},
+            "secret_length": {"min": 16, "max": 65535},
+        }
+        assert caps["defaults"] == {
+            "port": 443, "request_body_size_limit": 1, "token_expiration": 3600, "secret_length": 32,
+        }
 
     # The flags come from the mapper, not from the version string.
     monkeypatch.setattr(HTTPSMapper, "_VERSIONED_NODES", {})

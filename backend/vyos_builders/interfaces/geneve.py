@@ -13,11 +13,6 @@ from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 class GeneveInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for geneve interface operations."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "add_multiple_sets", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_geneve"
@@ -64,19 +59,19 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
                 },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
-                "mtu": {"supported": True, "description": "MTU configuration (1200-16000)"},
+                "mtu": {"supported": True, "description": "MTU configuration"},
                 "mac": {"supported": True, "description": "MAC address configuration"},
                 "vrf": {"supported": True, "description": "VRF instance assignment"},
                 "remote": {"supported": True, "description": "Tunnel remote address (IPv4/IPv6)"},
-                "vni": {"supported": True, "description": "Virtual Network Identifier (0-16777214)"},
+                "vni": {"supported": True, "description": "Virtual Network Identifier"},
                 "port": {"supported": True, "description": "Port number (default: 6081)"},
                 "parameters_ip_df": {"supported": True, "description": "Don't Fragment bit (set/unset/inherit)"},
-                "parameters_ip_tos": {"supported": True, "description": "Type of Service (0-99)"},
-                "parameters_ip_ttl": {"supported": True, "description": "Time to Live (0-255)"},
+                "parameters_ip_tos": {"supported": True, "description": "Type of Service"},
+                "parameters_ip_ttl": {"supported": True, "description": "Time to Live"},
                 "parameters_ip_innerproto": {"supported": True, "description": "Use IPv4 as inner protocol instead of Ethernet"},
                 "parameters_ipv6_flowlabel": {"supported": True, "description": "IPv6 flow label (0x hex, octal with a leading 0, or decimal)"},
                 "ip_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value"},
-                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout (1-86400)"},
+                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout"},
                 "ip_disable_arp_filter": {"supported": True, "description": "Disable ARP filter"},
                 "ip_disable_forwarding": {"supported": True, "description": "Disable IPv4 forwarding"},
                 "ip_enable_arp_accept": {"supported": True, "description": "Enable ARP accept"},
@@ -88,7 +83,7 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
                 "ip_source_validation": {"supported": True, "description": "Source validation (strict/loose/disable)"},
                 "ipv6_accept_dad": {"supported": True, "description": "Accept Duplicate Address Detection (0/1/2)"},
                 "ipv6_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value for IPv6"},
-                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time (1-86400)"},
+                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time"},
                 "ipv6_disable_forwarding": {"supported": True, "description": "Disable IPv6 forwarding"},
                 "ipv6_dup_addr_detect_transmits": {"supported": True, "description": "DAD NS message count"},
                 "ipv6_source_validation": {"supported": True, "description": "IPv6 source validation (strict/loose/disable)"},
@@ -106,8 +101,10 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
                 "source_validation": mapper.source_validation_values(),
                 "parameters_ip_df": mapper.parameters_ip_df_values(),
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
             },
             "defaults": mapper.default_values(),
+            "ranges": mapper.ranges(),
         }
 
     # ========================================================================

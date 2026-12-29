@@ -18,14 +18,13 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import type { BroadcastRelayInstance } from "@/lib/api/broadcast-relay";
+import type { BroadcastRelayInstance, BroadcastRelayRanges } from "@/lib/api/broadcast-relay";
 import {
   BROADCAST_RELAY_DESCRIPTION_MAX,
   broadcastRelayProblem,
   draftFromInstance,
   normalizeBroadcastRelayDraft,
   type BroadcastRelayDraft,
-  type BroadcastRelayRanges,
 } from "@/lib/api/broadcast-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -104,7 +103,7 @@ export function BroadcastRelayInstanceModal({
             label={t("modal.instanceId")}
             value={draft.id}
             onChange={(id) => update({ id })}
-            range={ranges.id}
+            range={ranges.instance_id}
             disabled={isEditMode || loading}
             inputClassName={isEditMode ? "bg-muted" : undefined}
             mono

@@ -6,7 +6,6 @@ import {
   macsecDraft,
   macsecSaveOps,
   macsecSaveProblem,
-  MASKED_SECRET,
   nextPdId,
   nextPeerName,
   NO_DRAFTS,
@@ -16,7 +15,8 @@ import {
   type MacsecDraft,
   type MacsecProblemKey,
 } from "./macsec-save-ops";
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
+import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { firstFreeName } from "../free-name";
 import {
   macsecService,
@@ -26,6 +26,7 @@ import {
 } from "./macsec";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { MASKED_SECRET } from "../save-ops";
 
 const K128 = "0123456789abcdef0123456789abcdef";
 const K128B = "fedcba9876543210fedcba9876543210";
@@ -46,6 +47,21 @@ function caps(v15: boolean): MacsecCapabilities {
       cipher: ["gcm-aes-128", "gcm-aes-256"],
       source_validation: ["strict", "loose", "disable"],
       ipv6_accept_dad: ["0", "1", "2"],
+      adjust_mss_keywords: ["clamp-mss-to-pmtu"],
+    },
+    ranges: {
+      mtu: { min: 68, max: 16000 },
+      replay_window: { min: 0, max: 4294967295 },
+      mka_priority: { min: 0, max: 255 },
+      adjust_mss: { min: 536, max: 65534 },
+      arp_cache_timeout: { min: 1, max: 86400 },
+      base_reachable_time: { min: 1, max: 86400 },
+      dup_addr_detect_transmits: { min: 0, max: 2147483647 },
+      dhcp_default_route_distance: { min: 1, max: 255 },
+      pd_id: { min: 0, max: 4294967295 },
+      pd_length: { min: 32, max: 64 },
+      pd_interface_address: { min: 0, max: 4294967295 },
+      pd_sla_id: { min: 0, max: 65535 },
     },
     defaults: { mtu: "1460", mka_priority: "255" },
   };
@@ -376,8 +392,8 @@ describe("create", () => {
       mode: "static" as const,
       static_key: K128,
       peers: [
-        { name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false },
-        { name: "p2", key: "", mac: "", disable: true },
+        { name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null },
+        { name: "p2", key: "", mac: "", disable: true, loadedName: null },
       ],
     };
     assert.equal(macsecSaveProblem(null, d, CAPS15), null);
@@ -562,7 +578,7 @@ describe("edit", () => {
     const toStatic = edit(iface(), (d) => {
       d.mode = "static";
       d.static_key = K128;
-      d.peers = [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false }];
+      d.peers = [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null }];
     });
     assert.equal(macsecSaveProblem(iface(), toStatic, CAPS15), null);
     assert.deepEqual(macsecSaveOps(iface(), toStatic, CAPS15), [
@@ -611,23 +627,43 @@ describe("edit", () => {
     // typed mask with nothing stored
     const noCak = iface({ security: { ...iface().security!, encrypt: false, mka: { cak: null, ckn: null, priority: null } } });
     const typed = edit(noCak, (d) => { d.mka_cak = MASKED_SECRET; });
-    assert.equal(macsecSaveProblem(noCak, typed, CAPS15)?.key, "cakMask");
+    assert.equal(macsecSaveProblem(noCak, typed, CAPS15)?.key, "secretIsMask");
+    const around = `${MASKED_SECRET}ab`;
+    assert.deepEqual(macsecSaveProblem(iface(), edit(iface(), (d) => { d.mka_cak = around; }), CAPS15), { key: "secretContainsMask", field: "cak" });
+    assert.deepEqual(macsecSaveProblem(st, edit(st, (d) => { d.static_key = around; }), CAPS15), { key: "secretContainsMask", field: "localKey" });
+    assert.deepEqual(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].key = around; }), CAPS15),
+      { key: "secretContainsMask", field: "peerKey", values: { name: "p1" } });
+    // Also when a new cipher or a new peer name means the stored key cannot be kept.
+    const recipher = (d: MacsecDraft) => { d.cipher = "gcm-aes-256"; };
+    assert.equal(macsecSaveProblem(iface(), edit(iface(), (d) => { recipher(d); d.mka_cak = around; }), CAPS15)?.key, "secretContainsMask");
+    assert.equal(macsecSaveProblem(encrypted, edit(encrypted, (d) => { recipher(d); d.static_key = around; }), CAPS15)?.key, "secretContainsMask");
+    assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.peers[0].name = "p9"; d.peers[0].key = around; }), CAPS15)?.key, "secretContainsMask");
+    // A peer stored without a key loads blank, so it never showed the mask.
+    const keyless = staticIface();
+    keyless.security!.static!.peers[0].key = null;
+    assert.equal(macsecSaveProblem(keyless, edit(keyless, (d) => { d.peers[0].key = "a***b"; }), CAPS15)?.key, "peerKeyInvalid");
+    // p1 renamed to the removed p2 would keep the key of p2.
+    const swapped = edit(st, (d) => { d.peers = [{ ...d.peers[0], name: "p2" }]; });
+    assert.deepEqual(macsecSaveProblem(st, swapped, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p2" } });
+    // A new peer never showed the mask.
+    const added = edit(st, (d) => { d.peers.push({ name: "p9", key: "a***b", mac: "00:11:22:33:44:99", disable: false, loadedName: null }); });
+    assert.equal(macsecSaveProblem(st, added, CAPS15)?.key, "peerKeyInvalid");
     assert.deepEqual(macsecSaveOps(noCak, typed, CAPS15), []);
     // a mode switch drops the old node whatever its masks hold
-    assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.mode = "mka"; d.mka_cak = MASKED_SECRET; d.mka_ckn = "ab"; }), CAPS15)?.key, "cakMask");
+    assert.equal(macsecSaveProblem(st, edit(st, (d) => { d.mode = "mka"; d.mka_cak = MASKED_SECRET; d.mka_ckn = "ab"; }), CAPS15)?.key, "secretIsMask");
     assert.equal(
       macsecSaveProblem(iface(), edit(iface(), (d) => {
         d.mode = "static";
         d.static_key = MASKED_SECRET;
       }), CAPS15)?.key,
-      "staticKeyMask",
+      "secretIsMask",
     );
   });
 
   it("needs every masked key typed again for a new cipher or for encrypt turned on", () => {
     const mka = iface();
     const newCipher = edit(mka, (x) => { x.cipher = "gcm-aes-256"; });
-    assert.equal(macsecSaveProblem(mka, newCipher, CAPS15)?.key, "cakMask");
+    assert.equal(macsecSaveProblem(mka, newCipher, CAPS15)?.key, "secretIsMask");
     const typed = edit(mka, (x) => { x.cipher = "gcm-aes-256"; x.mka_cak = K256; });
     assert.equal(macsecSaveProblem(mka, typed, CAPS15), null);
     assert.deepEqual(macsecSaveOps(mka, typed, CAPS15), [
@@ -636,18 +672,18 @@ describe("edit", () => {
     ]);
     // encrypt turned on, same cipher
     const off = iface({ security: { ...iface().security!, encrypt: false } });
-    assert.equal(macsecSaveProblem(off, edit(off, (x) => { x.encrypt = true; }), CAPS15)?.key, "cakMask");
+    assert.equal(macsecSaveProblem(off, edit(off, (x) => { x.encrypt = true; }), CAPS15)?.key, "secretIsMask");
     // a new cipher with encrypt off checks nothing against the cipher
     assert.equal(macsecSaveProblem(off, edit(off, (x) => { x.cipher = "gcm-aes-256"; }), CAPS15), null);
 
     const st = staticIface();
-    assert.equal(macsecSaveProblem(st, edit(st, (x) => { x.encrypt = true; }), CAPS15)?.key, "staticKeyMask");
+    assert.equal(macsecSaveProblem(st, edit(st, (x) => { x.encrypt = true; }), CAPS15)?.key, "secretIsMask");
     const peerMasked = edit(st, (x) => { x.encrypt = true; x.static_key = K128B; x.peers[0].key = K128; });
     // the disabled peer p2 still holds the mask
-    assert.deepEqual(macsecSaveProblem(st, peerMasked, CAPS15), { key: "peerKeyMask", values: { name: "p2" } });
+    assert.deepEqual(macsecSaveProblem(st, peerMasked, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p2" } });
     const enc = staticIface({}, true);
     const encNewCipher = edit(enc, (x) => { x.cipher = "gcm-aes-256"; x.static_key = K256; x.peers[1].key = K256; });
-    assert.deepEqual(macsecSaveProblem(enc, encNewCipher, CAPS15), { key: "peerKeyMask", values: { name: "p1" } });
+    assert.deepEqual(macsecSaveProblem(enc, encNewCipher, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p1" } });
     const allTyped = edit(st, (x) => { x.encrypt = true; x.static_key = K128B; x.peers[0].key = K128; x.peers[1].key = K128B; });
     assert.equal(macsecSaveProblem(st, allTyped, CAPS15), null);
   });
@@ -667,9 +703,9 @@ describe("edit", () => {
     const st = staticIface();
     const d = edit(st, (x) => {
       x.peers = [
-        { name: "", key: "", mac: "", disable: false },
-        { name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false },
-        { name: "", key: K128, mac: "", disable: false },
+        { name: "", key: "", mac: "", disable: false, loadedName: null },
+        { name: "p1", key: MASKED_SECRET, mac: "00:11:22:33:44:55", disable: false, loadedName: "p1" },
+        { name: "", key: K128, mac: "", disable: false, loadedName: null },
       ];
     });
     assert.deepEqual(macsecSaveProblem(st, d, CAPS15), { key: "peerNameRequired", values: { n: 3 } });
@@ -734,9 +770,9 @@ describe("edit", () => {
     const st = staticIface();
     const d = edit(st, (x) => {
       x.peers = [
-        { name: "p3", key: K128, mac: "00:11:22:33:44:77", disable: false },
-        { name: "p2", key: MASKED_SECRET, mac: "00:11:22:33:44:88", disable: false },
-        { name: "p4", key: "", mac: "", disable: true },
+        { name: "p3", key: K128, mac: "00:11:22:33:44:77", disable: false, loadedName: null },
+        { name: "p2", key: MASKED_SECRET, mac: "00:11:22:33:44:88", disable: false, loadedName: "p2" },
+        { name: "p4", key: "", mac: "", disable: true, loadedName: null },
       ];
     });
     assert.equal(macsecSaveProblem(st, d, CAPS15), null);
@@ -752,7 +788,7 @@ describe("edit", () => {
     ]);
     // a renamed peer cannot carry the mask over
     const renamed = edit(st, (x) => { x.peers[0].name = "p9"; });
-    assert.deepEqual(macsecSaveProblem(st, renamed, CAPS15), { key: "peerKeyMask", values: { name: "p9" } });
+    assert.deepEqual(macsecSaveProblem(st, renamed, CAPS15), { key: "secretIsMask", field: "peerKey", values: { name: "p9" } });
     // clearing a peer mac deletes it (a disabled peer needs none)
     assert.deepEqual(macsecSaveOps(st, edit(st, (x) => { x.peers[1].mac = ""; }), CAPS15), [
       { op: "delete_security_static_peer_mac", value: "p2" },
@@ -786,7 +822,7 @@ describe("edit", () => {
     const blank = edit(f, (x) => {
       x.dhcpv6_options.pd.push({ id: "", length: "", interfaces: [] });
       x.dhcpv6_options.pd[0].interfaces.push({ name: "", address: "", sla_id: "" });
-      x.peers.push({ name: "", key: "", mac: "", disable: false });
+      x.peers.push({ name: "", key: "", mac: "", disable: false, loadedName: null });
     });
     assert.equal(macsecSaveProblem(f, blank, CAPS15), null);
     assert.deepEqual(macsecSaveOps(f, blank, CAPS15), []);
@@ -794,14 +830,14 @@ describe("edit", () => {
 
   it("picks ids no row and no stored entry use", () => {
     const st = staticIface();
-    assert.equal(nextPeerName([{ name: "peer0", key: "", mac: "", disable: false }], st), "peer1");
+    assert.equal(nextPeerName([{ name: "peer0", key: "", mac: "", disable: false, loadedName: null }], st), "peer1");
     const withStored = staticIface({
       security: { ...st.security!, static: { key: MASKED_SECRET, peers: [{ name: "peer0", key: null, mac: null, disable: true }] } },
     });
     assert.equal(nextPeerName([], withStored), "peer1");
     const f = fullIface();
-    assert.equal(nextPdId([], f), "1");
-    assert.equal(nextPdId([{ id: "1", length: "", interfaces: [] }], f), "2");
+    assert.equal(nextPdId([], f, CAPS15), "1");
+    assert.equal(nextPdId([{ id: "1", length: "", interfaces: [] }], f, CAPS15), "2");
   });
 
   it("never sends a 1.5-only leaf when the device lacks it", () => {
@@ -835,9 +871,9 @@ describe("save checks", () => {
     ...validCreate(),
     mode: "static",
     static_key: K128,
-    peers: [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false }],
+    peers: [{ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null }],
   });
-  const peer = (patch: Partial<MacsecDraft["peers"][number]>) => ({ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, ...patch });
+  const peer = (patch: Partial<MacsecDraft["peers"][number]>) => ({ name: "p1", key: K128B, mac: "00:11:22:33:44:55", disable: false, loadedName: null, ...patch });
   const pd = (patch: Partial<MacsecDraft["dhcpv6_options"]["pd"][number]>) => ({ id: "0", length: "56", interfaces: [], ...patch });
   const withDhcpv6 = (pds: MacsecDraft["dhcpv6_options"]["pd"], duid = ""): Partial<MacsecDraft> => ({
     dhcpv6: true,
@@ -858,14 +894,14 @@ describe("save checks", () => {
     ["cakRequired", { mka_cak: "" }],
     ["cakInvalid", { mka_cak: "xyz" }],
     ["cakLength", { mka_cak: K256 }],
-    ["cakMask", { mka_cak: MASKED_SECRET }],
+    ["secretIsMask", { mka_cak: MASKED_SECRET }],
     ["cknRequired", { mka_ckn: "" }],
     ["cknInvalid", { mka_ckn: "zz" }],
     ["mkaPriorityRange", { mka_priority: "256" }],
     ["staticKeyRequired", { ...validStatic(), static_key: "" }],
     ["staticKeyInvalid", { ...validStatic(), static_key: "zz" }],
     ["staticKeyLength", { ...validStatic(), static_key: K256 }],
-    ["staticKeyMask", { ...validStatic(), static_key: MASKED_SECRET }],
+    ["secretIsMask", { ...validStatic(), static_key: MASKED_SECRET }],
     ["peerRequired", { ...validStatic(), peers: [] }],
     ["peerNameRequired", { ...validStatic(), peers: [peer({ name: " " })] }],
     ["peerNameInvalid", { ...validStatic(), peers: [peer({ name: "a:b" })] }],
@@ -873,12 +909,12 @@ describe("save checks", () => {
     ["peerKeyRequired", { ...validStatic(), peers: [peer({ key: "" })] }],
     ["peerKeyInvalid", { ...validStatic(), peers: [peer({ key: "zz" })] }],
     ["peerKeyLength", { ...validStatic(), peers: [peer({ key: K256 })] }],
-    ["peerKeyMask", { ...validStatic(), peers: [peer({ key: MASKED_SECRET })] }],
+    ["secretIsMask", { ...validStatic(), peers: [peer({ key: MASKED_SECRET })] }],
     ["peerMacRequired", { ...validStatic(), peers: [peer({ mac: "" })] }],
     ["peerMacInvalid", { ...validStatic(), peers: [peer({ mac: "00:11" })] }],
-    ["ipAdjustMssRange", (d) => { d.ip.adjust_mss = "535"; }],
+    ["ipAdjustMssInvalid", (d) => { d.ip.adjust_mss = "535"; }],
     ["arpCacheTimeoutRange", (d) => { d.ip.arp_cache_timeout = "0"; }],
-    ["ipv6AdjustMssRange", (d) => { d.ipv6.adjust_mss = "65536"; }],
+    ["ipv6AdjustMssInvalid", (d) => { d.ipv6.adjust_mss = "65536"; }],
     ["baseReachableTimeRange", (d) => { d.ipv6.base_reachable_time = "86401"; }],
     ["dadTransmitsRange", (d) => { d.ipv6.dup_addr_detect_transmits = "1.5"; }],
     ["eui64Invalid", (d) => { d.ipv6.address_eui64 = ["2001:db8::/48"]; }],
@@ -928,11 +964,13 @@ describe("save checks", () => {
     const read = (name: string) => JSON.parse(readFileSync(new URL(`../../../messages/en/${name}`, import.meta.url), "utf8"));
     const catalog = read("macsec.json");
     for (const key of seen) {
-      // An empty name renders the shared common message.
+      // An empty name and a typed mask render the shared common messages.
       if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+      else if (key === "secretIsMask") assert.equal(typeof read("common.json")[key], "string");
+      else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);
     }
-    assert.equal(seen.size, cases.length);
+    assert.equal(seen.size, new Set(cases.map(([key]) => key)).size);
   });
 
   it("follows the lab hex-colon form for DHCP option strings (three octets or more)", () => {
@@ -968,7 +1006,6 @@ describe("save checks", () => {
   it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
     const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
     assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS14)?.key, "addressInvalid");
-    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), null)?.key, "addressInvalid");
     assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS15), null);
     for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
       assert.equal(macsecSaveProblem(null, withAddress(value), CAPS14), null, value);
@@ -979,6 +1016,28 @@ describe("save checks", () => {
     assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.description = "x"; }, CAPS14), CAPS14), null);
   });
 
+  it("follows the served ranges and keywords", () => {
+    const served: MacsecCapabilities = {
+      ...CAPS15,
+      ranges: { ...CAPS15.ranges, mtu: { min: 1500, max: 1600 }, adjust_mss: { min: 600, max: 700 }, pd_id: { min: 5, max: 6 } },
+      values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
+    };
+    const problemOf = (patch: Partial<MacsecDraft>, c = served) => macsecSaveProblem(null, { ...validCreate(), ...patch }, c);
+    assert.deepEqual(problemOf({ mtu: "1400" }), { key: "mtuRange", values: { min: 1500, max: 1600 } });
+    assert.equal(problemOf({ mtu: "1400" }, CAPS15), null);
+    const mss = (adjust_mss: string) => ({ ip: { ...validCreate().ip, adjust_mss } });
+    assert.deepEqual(problemOf(mss("536")), { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+    assert.equal(problemOf(mss("other")), null);
+    assert.equal(problemOf(mss(CLAMP_MSS_TO_PMTU))?.key, "ipAdjustMssInvalid");
+    assert.equal(nextPdId([], null, served), "5");
+  });
+
+  it("refuses a save while the capabilities are not loaded", () => {
+    assert.deepEqual(macsecSaveProblem(null, validCreate(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(macsecSaveProblem(iface(), macsecDraft(iface(), null), null), { key: "capabilitiesMissing" });
+    assert.equal(nextPdId([], null, null), "");
+  });
+
   it("checks the name only on create", () => {
     const loaded = iface();
     assert.equal(macsecSaveProblem(loaded, macsecDraft(loaded, CAPS15), CAPS15, ["macsec0"]), null);
@@ -986,16 +1045,16 @@ describe("save checks", () => {
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
     const families = [
-      ["ipAdjustMssRange", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
-      ["ipv6AdjustMssRange", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
+      ["ipAdjustMssInvalid", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssInvalid", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
     ] as const;
     for (const [key, set] of families) {
-      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+      for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         const d = structuredClone(validCreate());
         set(d, bad);
         assert.deepEqual(
           macsecSaveProblem(null, d, CAPS15),
-          { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          { key, values: { min: 536, max: 65534 }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${key} ${bad}`,
         );
       }
@@ -1141,7 +1200,12 @@ describe("screen", () => {
   const modal = readFileSync(new URL("../../components/interfaces/MacsecModal.tsx", import.meta.url), "utf8");
 
   it("renders both adjust-mss fields with the shared control", () => {
-    assert.equal(modal.split("<AdjustMssField").length, 3);
+    const fields = modal.match(/<AdjustMssField[\s\S]*?\/>/g) ?? [];
+    assert.equal(fields.length, 2);
+    for (const field of fields) {
+      assert.match(field, /range=\{ranges\?\.adjust_mss\}/);
+      assert.match(field, /keywords=\{capabilities\?\.values\.adjust_mss_keywords\}/);
+    }
     assert.equal(/getMssMode|MssCustom|mssLabels|"clamp-mss-to-pmtu"/.test(modal), false);
   });
 
@@ -1158,8 +1222,8 @@ describe("screen", () => {
     assert.equal(modal.includes('type="number"'), false);
     assert.equal(modal.includes('inputMode="numeric"'), true);
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
-    assert.equal(modal.includes('defaultText("mtu", MTU_RANGE)'), true);
-    assert.equal(modal.includes('defaultText("mka_priority", MKA_PRIORITY_RANGE)'), true);
+    assert.equal(modal.includes('defaultText("mtu")'), true);
+    assert.equal(modal.includes('defaultText("mka_priority")'), true);
     assert.equal(modal.includes('names={macsecValues(capabilities, "ipv6_accept_dad")}'), true);
     assert.equal(modal.includes("labels={acceptDadLabels}"), true);
   });
@@ -1215,8 +1279,8 @@ describe("service", () => {
         d.description = "  uplink ";
         d.peers[0].name = " p1 ";
         d.peers[1].key = "";
-        d.peers.push({ name: " p3 ", key: ` ${K128} `, mac: "00:11:22:33:44:99", disable: false });
-        d.peers.push({ name: "", key: "", mac: "", disable: false });
+        d.peers.push({ name: " p3 ", key: ` ${K128} `, mac: "00:11:22:33:44:99", disable: false, loadedName: null });
+        d.peers.push({ name: "", key: "", mac: "", disable: false, loadedName: null });
         d.static_key = MASKED_SECRET;
       }),
       CAPS15,

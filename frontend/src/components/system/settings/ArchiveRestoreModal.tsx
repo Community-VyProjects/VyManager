@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -23,7 +24,6 @@ import { caughtMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { failedSaveMessage } from "@/lib/failed-save-message";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
@@ -130,13 +130,7 @@ export function ArchiveRestoreModal({
 
   /** Restores the file; a refused or failed restore throws, so the confirm stays open with the reason. */
   const restore = async (archive: string, filename: string) => {
-    const r = await systemSettingsService.restoreFromArchive(archive, filename).catch((err: unknown) => {
-      // Keep the backend's reason, e.g. the 409 naming who started a
-      // pending commit-confirm on this router.
-      throw new Error(caughtMessage(err, t("archive.restoreUnexpected")));
-    });
-    const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
-    if (refused) throw new Error(refused);
+    await systemSettingsService.restoreFromArchive(archive, filename);
     toast.success(t("archive.restored"));
   };
 
@@ -224,10 +218,11 @@ export function ArchiveRestoreModal({
               )}
 
               {!filesLoading && filesError && files.length === 0 && (
-                <p className="text-xs text-muted-foreground px-1">
-                  {t(filesError)}
-                  {filesErrorDetail && <span className="block">{filesErrorDetail}</span>}
-                </p>
+                filesError === "archive.noFiles" ? (
+                  <p className="text-xs text-muted-foreground px-1">{t(filesError)}</p>
+                ) : (
+                  <FormErrorLine message={[t(filesError), filesErrorDetail].filter(Boolean).join("\n")} />
+                )
               )}
 
               {!filesLoading && files.length > 0 && (
@@ -310,7 +305,7 @@ export function ArchiveRestoreModal({
 
               {activeFilename && !diffLoading && diffError && (
                 <div className="flex flex-col items-center justify-center h-full text-center gap-2">
-                  <p className="text-sm text-destructive">{diffError === DIFF_LOAD_FAILED ? t("archive.diffFailed") : diffError}</p>
+                  <FormErrorLine message={diffError === DIFF_LOAD_FAILED ? t("archive.diffFailed") : diffError} />
                   <p className="text-xs text-muted-foreground">
                     {t("archive.diffUnavailableHint")}
                   </p>

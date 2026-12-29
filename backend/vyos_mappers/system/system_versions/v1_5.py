@@ -66,6 +66,25 @@ WIRELESS_COUNTRY_CODES: Tuple[str, ...] = tuple(
     """.split()
 )
 
+# Bounds of the 1.5-only leaves, and those 1.4 has with other bounds.
+RANGES_V1_5: Dict[str, Dict[str, int]] = {
+    "conntrack_log_queue_size": {"min": 100, "max": 2147483647},
+    "hugepage_count": {"min": 1, "max": 100000},
+    # Each CPU number of ``option kernel cpu`` isolate-cpus / nohz-full / rcu-no-cbs.
+    "kernel_cpu": {"min": 0, "max": 511},
+    "netflow_active_timeout": {"min": 0, "max": 2147483647},
+    "netflow_inactive_timeout": {"min": 0, "max": 2147483647},
+    # syntax ``numeric --range 5-30`` (val_help says 1-30; the commit refuses 4).
+    "reboot_on_upgrade_failure": {"min": 5, "max": 30},
+    # ``auto`` or a number in these ranges.
+    "resource_limits_max_map_count": {"min": 65530, "max": 2147483647},
+    "resource_limits_shmmax": {"min": 8589934592, "max": 18446744073709551615},
+    "syslog_marker_interval": {"min": 1, "max": 65535},
+    "watchdog_reboot_timeout": {"min": 60, "max": 65535},
+    "watchdog_shutdown_timeout": {"min": 60, "max": 65535},
+    "watchdog_timeout": {"min": 1, "max": 65535},
+}
+
 
 class SystemMapperV1_5(SystemMapper):
     """VyOS 1.5 system mapper."""
@@ -103,25 +122,8 @@ class SystemMapperV1_5(SystemMapper):
     def performance_is_multi(self) -> bool:
         return True
 
-    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
-        return {
-            **super().value_ranges(),
-            "conntrack_log_queue_size": (100, 2147483647),
-            "hugepage_count": (1, 100000),
-            # Each CPU number of ``option kernel cpu`` isolate-cpus / nohz-full / rcu-no-cbs.
-            "kernel_cpu": (0, 511),
-            "netflow_active_timeout": (0, 2147483647),
-            "netflow_inactive_timeout": (0, 2147483647),
-            # syntax ``numeric --range 5-30`` (val_help says 1-30; the commit refuses 4).
-            "reboot_on_upgrade_failure": (5, 30),
-            # ``auto`` or a number in these ranges.
-            "resource_limits_max_map_count": (65530, 2147483647),
-            "resource_limits_shmmax": (8589934592, 18446744073709551615),
-            "syslog_marker_interval": (1, 65535),
-            "watchdog_reboot_timeout": (60, 65535),
-            "watchdog_shutdown_timeout": (60, 65535),
-            "watchdog_timeout": (1, 65535),
-        }
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # =========================================================================
     # Syslog marker

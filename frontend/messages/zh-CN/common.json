@@ -4,6 +4,7 @@
   "actions": "操作",
   "add": "添加",
   "cancel": "取消",
+  "capabilitiesMissing": "无法加载设备能力；请先重新加载页面再保存。",
   "close": "关闭",
   "columnToggle": {
     "columns": "列",
@@ -86,12 +87,12 @@
     "warning": "警告"
   },
   "clear": "清除",
-  "unexpectedError": "发生意外错误",
   "saveFailed": "保存失败",
   "deleteFailed": "删除失败",
   "port": "端口",
   "alreadyConfigured": "{name} 已配置。",
   "rangeError": "{field}必须是 {min} 到 {max} 之间的整数。",
+  "wholeNumber": "{field}必须是整数。",
   "rangePlaceholder": "{min}–{max}",
   "defaultPlaceholder": "默认：{value}",
   "rowError": "{name}：{error}",
@@ -110,9 +111,12 @@
   "timezone": "时区",
   "addUser": "添加用户",
   "notConfigured": "未配置",
+  "logoAlt": "VyOS 标志",
   "instanceCount": "{count, plural, one {# 个实例} other {# 个实例}}",
   "role": "角色",
   "optionalField": "{label}<muted>（可选）</muted>",
+  "secretIsMask": "{field}：*** 代表已保存的密钥，不能作为新值保存。请输入实际的值。",
+  "secretContainsMask": "{field}：文本仍包含代表已保存密钥的 ***。请清空该字段并输入完整的新值。如需使用包含 *** 的值，请先将该字段留空并保存（如果允许留空）。",
   "ruleDrag": {
     "instructions": "要移动一行，请按空格键或回车键，使用方向键移动，再按空格键或回车键放下，或按 Esc 取消。",
     "start": "已拿起{item}。",
@@ -129,5 +133,24 @@
     "renumbered": "{count} 条规则将被重新编号",
     "save": "保存顺序",
     "saving": "正在保存顺序..."
+  },
+  "pickLists": {
+    "routeMaps": "加载路由映射失败",
+    "accessLists": "加载访问列表失败",
+    "prefixLists": "加载前缀列表失败",
+    "asPathLists": "加载 AS 路径列表失败",
+    "communityLists": "加载团体列表失败",
+    "extcommunityLists": "加载扩展团体列表失败",
+    "largeCommunityLists": "加载大型团体列表失败",
+    "bfdProfiles": "加载 BFD 配置文件失败",
+    "routingTables": "加载路由表失败",
+    "vrfs": "加载 VRF 失败",
+    "bgpPeers": "加载 BGP 邻居和对等体组失败",
+    "vrfBgpPeers": "加载 VRF BGP 邻居和对等体组失败",
+    "interfaces": "加载接口失败",
+    "pki": "加载 PKI 证书和密钥失败",
+    "ipsecGroups": "加载 IPsec IKE 和 ESP 组失败",
+    "firewallGroups": "加载防火墙组失败",
+    "flowtables": "加载流表失败"
   }
 }

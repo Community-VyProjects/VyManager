@@ -6,6 +6,12 @@
  */
 export const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
+/** The largest flow label (20 bits). */
+export const FLOWLABEL_MAX = 0xfffff;
+
+/** The hex bounds the save messages and placeholders name. */
+export const FLOWLABEL_BOUNDS = { min: "0x0", max: `0x${FLOWLABEL_MAX.toString(16)}` };
+
 /** The flow label keyword: copy the label from the inner packet. */
 export const FLOWLABEL_INHERIT = "inherit";
 

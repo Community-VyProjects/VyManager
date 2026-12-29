@@ -16,7 +16,6 @@
     },
     "interfaceName": "接口名称",
     "ipAddresses": "IP 地址",
-    "addressesHint": "每行一个地址，使用 IPv4 或 IPv6 CIDR 格式",
     "ipSettings": "IP 设置",
     "sourceValidation": "源地址验证",
     "sourceValidationStrict": "严格",

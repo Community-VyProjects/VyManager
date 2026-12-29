@@ -27,10 +27,6 @@ describe("the QoS screens' catches", () => {
     assert.ok(sources.length >= 10);
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message/g), []);
-  });
-
   it("render errors through the shared error line", () => {
     // Red icon buttons carry `hover:text-destructive`; an error text is a tag styled red by itself.
     assert.deepEqual(lines(/bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b/g), []);

@@ -269,7 +269,7 @@ describe("keeping the list current", () => {
 describe("the words of the history", () => {
   // Every key the panel can ask for, with the values it passes.
   const WORDS: Record<string, string[]> = {
-    title: [], description: ["shown"], refresh: [], loadFailed: [], none: [],
+    title: [], description: ["shown"], loadFailed: [], none: [],
     scopeAll: ["name"], scopeMine: ["name"], scopeDirect: ["name"], scopeRestore: ["name"], scopeDiscard: ["name"],
     scopeAllOwn: [], scopeMineOwn: [], scopeDirectOwn: [], scopeRestoreOwn: [], scopeDiscardOwn: [],
     scopeRemove: ["name"], scopeRemoveOwn: [],

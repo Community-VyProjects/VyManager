@@ -6,8 +6,7 @@ the tree.
 
 from typing import Any, Dict, List, Optional
 
-# A configured LDAP bind password is returned as this mask, never in clear.
-MASKED_SECRET = "***"
+from ..masked_secret import mask_secret
 
 
 def _parse_multi(value: Any) -> List[str]:
@@ -123,7 +122,7 @@ def _parse_authentication(raw: Any) -> Dict[str, Any]:
             "base_dn": _parse_scalar(ldap_raw.get("base-dn")),
             "bind_dn": _parse_scalar(ldap_raw.get("bind-dn")),
             "filter_expression": _parse_scalar(ldap_raw.get("filter-expression")),
-            "password": MASKED_SECRET if _parse_scalar(ldap_raw.get("password")) else None,
+            "password": mask_secret(_parse_scalar(ldap_raw.get("password"))),
             "username_attribute": _parse_scalar(ldap_raw.get("username-attribute")),
             "port": _parse_int(ldap_raw.get("port")),
             "version": _parse_scalar(ldap_raw.get("version")),

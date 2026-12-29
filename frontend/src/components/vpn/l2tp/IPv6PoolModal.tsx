@@ -15,10 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network, Plus, Trash2 } from "lucide-react";
-import { l2tpService, L2TPClientIPv6Pool } from "@/lib/api/l2tp";
+import { l2tpService, L2TPCapabilities, L2TPClientIPv6Pool } from "@/lib/api/l2tp";
 import {
   ipv6PoolProblem,
-  L2TP_RANGES,
   type L2TPIPv6DelegateRow,
   type L2TPIPv6PrefixRow,
 } from "@/lib/api/l2tp-save-ops";
@@ -28,13 +27,14 @@ interface IPv6PoolModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  capabilities: L2TPCapabilities;
   existingPool: L2TPClientIPv6Pool | null;
   /** Configured IPv6 pool names; Add rejects them. */
   poolNames: string[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
-export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
+export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
@@ -47,8 +47,8 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mask = L2TP_RANGES.ipv6PrefixMask;
-  const delegation = L2TP_RANGES.ipv6DelegationPrefix;
+  const mask = capabilities.ranges.ipv6_prefix_mask;
+  const delegation = capabilities.ranges.ipv6_delegation_prefix;
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -64,7 +64,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
 
   const handleSubmit = async () => {
     const draft = { name, prefixes, delegates };
-    const issue = ipv6PoolProblem(existingPool, draft, poolNames);
+    const issue = ipv6PoolProblem(existingPool, draft, capabilities.ranges, poolNames);
     if (issue) {
       const { problem, params } = issue;
       setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"

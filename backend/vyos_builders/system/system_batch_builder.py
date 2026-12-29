@@ -26,7 +26,7 @@ Leaves both labs have run on every version. Version-only nodes go through
 ``_versioned_path``: the mapper allowlist decides, and a node this device
 lacks raises ``ValueError``, which the batch route answers with a 400. A set
 whose value the lab takes from a fixed ``allowed:`` list or a numeric range
-(``value_ranges``) is checked and raises ``ValueError`` too. Deletes skip the
+(``ranges()``) is checked and raises ``ValueError`` too. Deletes skip the
 value lists and ranges, so a stale value stays deletable, with four
 exceptions that name a fixed CLI node or a closed list: the conntrack rule
 family and rule number, the custom-rule protocol (``tcp``/``udp``) and the
@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Sequence, Tuple, cast
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import IP_PROTOCOL, choice, padded_number
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.archive_location import MASKED_SECRET
+from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,
@@ -113,14 +113,15 @@ class SystemBatchBuilder(BatchBuilder):
         return getattr(self.mapper, method)(*args)
 
     def _in_range(self, value: str, key: str, label: str) -> str:
-        """A number inside this version's ``value_ranges()[key]``."""
-        low, high = self.mapper.value_ranges()[key]
+        """A number inside this version's ``ranges()[key]``."""
+        bounds = self.mapper.ranges()[key]
+        low, high = bounds["min"], bounds["max"]
         if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
             raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
         return value
 
     def _auto_or_range(self, value: str, key: str, label: str) -> str:
-        """``auto`` (the kernel decides) or a number inside ``value_ranges()[key]``."""
+        """``auto`` (the kernel decides) or a number inside ``ranges()[key]``."""
         return value if value == "auto" else self._in_range(value, key, label)
 
     def _cpu_set(self, cpus: str) -> str:
@@ -232,7 +233,7 @@ class SystemBatchBuilder(BatchBuilder):
                 "wireless_country_codes": list(m.wireless_country_codes()),
                 "performance_profiles": list(m.performance_profiles()),
             },
-            "ranges": {key: {"min": low, "max": high} for key, (low, high) in sorted(m.value_ranges().items())},
+            "ranges": m.ranges(),
             "performance_multi": m.performance_is_multi(),
             "netflow_optional": m.netflow_is_optional(),
         }

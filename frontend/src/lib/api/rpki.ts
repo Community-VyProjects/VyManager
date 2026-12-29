@@ -72,7 +72,22 @@ const NO_CHANGES: VyOSResponse = { success: true, data: null };
 // API Service. Op building lives in rpki-save-ops.ts; this only posts.
 // ============================================================================
 
-class RpkiService {
+/** Posts one non-empty batch and returns the commit result. */
+type RpkiBatchSender = (operations: RpkiBatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: RpkiBatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/rpki/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type RpkiWriteService = Omit<RpkiService, "getConfig" | "getCapabilities">;
+
+export class RpkiService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.rpki). */
+  constructor(private readonly send: RpkiBatchSender = sendGlobalBatch) {}
+
   async getCapabilities(): Promise<RpkiCapabilities> {
     return apiClient.get<RpkiCapabilities>("/vyos/rpki/capabilities");
   }
@@ -86,8 +101,7 @@ class RpkiService {
   /** POST one batch. An unchanged form sends nothing; a rejected commit throws the device error. */
   async batchConfigure(operations: RpkiBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/rpki/batch", { operations });
-    return throwIfFailed(result);
+    return throwIfFailed(await this.send(operations));
   }
 
   async createCacheServer(fields: RpkiCacheFields, caps: RpkiCapabilities | null): Promise<VyOSResponse> {

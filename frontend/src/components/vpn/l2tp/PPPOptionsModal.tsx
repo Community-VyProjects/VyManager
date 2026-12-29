@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -22,11 +23,11 @@ import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPCapabilities, L2TPPPPOptions } from "@/lib/api/l2tp";
 import {
   CALLING_SID,
-  L2TP_RANGES,
   pppOptionsProblem,
   type L2TPPppOptionsDraft,
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 
 /** The lab takes four colon-separated decimal digit groups for both interface ids. */
 const INTERFACE_ID_EXAMPLE = "1:2:3:4";
@@ -36,7 +37,7 @@ interface PPPOptionsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   currentOptions: L2TPPPPOptions;
-  capabilities: L2TPCapabilities | null;
+  capabilities: L2TPCapabilities;
 }
 
 /** Labels for the `ppp-options mppe` values; the page's PPP option rows read the same map. */
@@ -74,12 +75,12 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const values = capabilities?.values;
-  const secretSupported = capabilities?.features.ipv6_peer_interface_id_secret ?? false;
+  const values = capabilities.values;
+  const secretSupported = capabilities.features.ipv6_peer_interface_id_secret;
   const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
   const mppeLabels = mppeModeLabels(t);
   // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
-  const atLeast = t("ppp.atLeastPlaceholder", { min: L2TP_RANGES.lcpEcho.min });
+  const atLeast = t("ppp.atLeastPlaceholder", { min: capabilities.ranges.lcp_echo.min });
   const update = (patch: Partial<L2TPPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
@@ -87,13 +88,13 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
   };
 
   const handleSubmit = async () => {
-    const issue = pppOptionsProblem(currentOptions, draft, secretSupported, {
-      interfaceId: values?.ipv6_interface_id_keywords || [],
-      peerInterfaceId: values?.ipv6_peer_interface_id_keywords || [],
+    const issue = pppOptionsProblem(currentOptions, draft, capabilities.ranges, secretSupported, {
+      interfaceId: values.ipv6_interface_id_keywords,
+      peerInterfaceId: values.ipv6_peer_interface_id_keywords,
     });
     if (issue) {
       const { problem, params } = issue;
-      setError(problem === "secretIsMask" ? t(problem) : t(`ppp.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") }) : t(`ppp.${problem}`, params));
       return;
     }
     setLoading(true);
@@ -127,7 +128,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
               <NamedListSelect
                 id="l2tp-ppp-ipv4"
                 value={draft.ipv4}
-                names={values?.ppp_negotiation_modes || []}
+                names={values.ppp_negotiation_modes}
                 onValueChange={(ipv4) => update({ ipv4 })}
                 noneLabel={tc("default")}
                 disabled={loading}
@@ -138,7 +139,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
               <NamedListSelect
                 id="l2tp-ppp-ipv6"
                 value={draft.ipv6}
-                names={values?.ppp_negotiation_modes || []}
+                names={values.ppp_negotiation_modes}
                 onValueChange={(ipv6) => update({ ipv6 })}
                 noneLabel={tc("default")}
                 disabled={loading}
@@ -150,7 +151,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
             <NamedListSelect
               id="l2tp-ppp-mppe"
               value={draft.mppe}
-              names={values?.mppe_modes || []}
+              names={values.mppe_modes}
               labels={mppeLabels}
               onValueChange={(mppe) => update({ mppe })}
               noneLabel={tc("default")}
@@ -199,21 +200,21 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
               label={t("ppp.minMtu")}
               value={draft.min_mtu}
               onChange={(min_mtu) => update({ min_mtu })}
-              range={L2TP_RANGES.pppMinMtu}
+              range={capabilities.ranges.ppp_min_mtu}
             />
             <NumberField
               id="l2tp-ppp-mru"
               label={t("ppp.mru")}
               value={draft.mru}
               onChange={(mru) => update({ mru })}
-              range={L2TP_RANGES.pppMru}
+              range={capabilities.ranges.ppp_mru}
             />
             <NumberField
               id="l2tp-ppp-cache"
               label={t("ppp.interfaceCache")}
               value={draft.interface_cache}
               onChange={(interface_cache) => update({ interface_cache })}
-              range={L2TP_RANGES.interfaceCache}
+              range={capabilities.ranges.interface_cache}
             />
           </div>
 
@@ -230,7 +231,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
                 placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="l2tp-ipv6-intf-id-keywords">
-                {(values?.ipv6_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+                {values.ipv6_interface_id_keywords.map((k) => <option key={k} value={k} />)}
               </datalist>
             </div>
             <div className="space-y-2">
@@ -243,17 +244,15 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
                 placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="l2tp-ipv6-peer-id-keywords">
-                {(values?.ipv6_peer_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+                {values.ipv6_peer_interface_id_keywords.map((k) => <option key={k} value={k} />)}
               </datalist>
             </div>
           </div>
           {showSecret && (
             <div className="space-y-2">
               <Label htmlFor="l2tp-ipv6-peer-secret">{t("ppp.peerInterfaceIdSecret")}</Label>
-              <Input
+              <SecretInput
                 id="l2tp-ipv6-peer-secret"
-                type="password"
-                autoComplete="new-password"
                 value={draft.ipv6_peer_interface_id_secret}
                 onChange={(e) => update({ ipv6_peer_interface_id_secret: e.target.value })}
               />

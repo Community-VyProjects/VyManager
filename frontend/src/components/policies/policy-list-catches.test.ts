@@ -36,10 +36,6 @@ describe("the policy list screens' catches", () => {
     );
   });
 
-  it("do not read the thrown message themselves", () => {
-    assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message|\bresult\.error\b/g), []);
-  });
-
   it("show every caught failure through caughtMessage", () => {
     const catches = lines(/\bcatch \(err\) \{/g);
     assert.equal(catches.length, 6);

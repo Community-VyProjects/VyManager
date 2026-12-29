@@ -1,3 +1,4 @@
+import { throwIfFailed } from "../api-error";
 import { apiClient } from "./client";
 
 // ============================================================================
@@ -60,17 +61,18 @@ class ConfigService {
   }
 
   /**
-   * Save the current configuration to disk
+   * Save the current configuration to disk. A refused save throws its error as an ApiError.
    */
   async saveConfig(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/save");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/save"));
   }
 
   /**
-   * Discard all unsaved configuration changes by reverting to the last saved state
+   * Discard all unsaved configuration changes by reverting to the last saved state.
+   * A refused discard throws its error as an ApiError.
    */
   async discardConfig(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/discard");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/discard"));
   }
 
   /**
@@ -89,9 +91,10 @@ class ConfigService {
 
   /**
    * Confirm an active commit-confirm, stopping the rollback timer. Does not save to disk.
+   * A refused confirm throws its error as an ApiError.
    */
   async confirmCommit(): Promise<SaveConfigResponse> {
-    return apiClient.post<SaveConfigResponse>("/vyos/config/commit-confirm/confirm");
+    return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/commit-confirm/confirm"));
   }
 }
 

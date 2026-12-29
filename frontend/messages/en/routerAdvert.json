@@ -2,7 +2,6 @@
   "shared": {
     "separator": ", ",
     "edit": "Edit {name}",
-    "defaultValue": "{value} (default)",
     "dns": "DNS",
     "decrementLifetime": "Decrement Lifetime",
     "deprecatePrefix": "Deprecate on Shutdown",

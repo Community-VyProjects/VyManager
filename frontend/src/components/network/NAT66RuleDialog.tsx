@@ -29,7 +29,6 @@ import {
 import {
   NAT66_DESCRIPTION_MAX,
   NAT66_FIRST_RULE,
-  NAT66_RULE_RANGE,
   emptySide,
   groupKey,
   nat66RuleProblem,
@@ -47,7 +46,7 @@ interface NAT66RuleDialogProps {
   onOpenChange: (open: boolean) => void;
   ruleType: NAT66RuleType;
   editingRule?: NAT66SourceRule | NAT66DestinationRule | null;
-  capabilities?: NAT66Capabilities | null;
+  capabilities: NAT66Capabilities;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groupsConfig: GroupsConfigResponse | null;
   /** The number a new rule gets; null when every number is in use. */
@@ -89,12 +88,12 @@ export function NAT66RuleDialog({
   const isEditing = !!editingRule;
   const isSource = ruleType === "source";
   const matchKey = isSource ? "prefix" : "address";
-  const groupsSupported = capabilities?.features?.groups?.supported ?? false;
+  const groupsSupported = capabilities.features.groups.supported;
   const groupTypes = useMemo(
-    () => (groupsSupported ? capabilities?.features.groups.group_types || NO_GROUP_TYPES : NO_GROUP_TYPES),
+    () => (groupsSupported ? capabilities.features.groups.group_types : NO_GROUP_TYPES),
     [groupsSupported, capabilities]
   );
-  const protocols = capabilities?.protocols || [];
+  const protocols = capabilities.protocols;
 
   // Seeded once per open: the page remounts the dialog with a new key.
   const sourceRule = isSource ? (editingRule as NAT66SourceRule | null | undefined) : null;
@@ -140,7 +139,7 @@ export function NAT66RuleDialog({
     };
     const target = editingRule ? editingRule.rule_number : nextRuleNumber;
     if (target === null) {
-      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max }));
+      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: capabilities.ranges.rule_number.max }));
       return;
     }
     const problem = nat66RuleProblem(fields, editingRule ?? null);
@@ -253,8 +252,6 @@ export function NAT66RuleDialog({
         <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <fieldset disabled={saving} className="space-y-4">
-              <FormErrorLine message={error} />
-
               {/* Rule Number (Auto-calculated) */}
               <div className="space-y-2 bg-muted/30 border border-muted rounded-lg p-4">
                 <p className="text-sm font-medium">{t("ruleDialog.ruleNumberAuto")}</p>
@@ -348,7 +345,7 @@ export function NAT66RuleDialog({
                       id="nat66-protocol"
                       value={protocol}
                       names={protocols}
-                      noneLabel={tc("defaultPlaceholder", { value: "all" })}
+                      noneLabel={tc("defaultPlaceholder", { value: tc("shown.all") })}
                       onValueChange={setProtocol}
                     />
                   </div>
@@ -404,6 +401,7 @@ export function NAT66RuleDialog({
             </fieldset>
           </div>
 
+          <FormErrorLine message={error} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}

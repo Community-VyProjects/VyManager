@@ -12,9 +12,7 @@ import {
   BLANK_PEER_AF,
   blankPeerAf,
   bgpDeleteProblem,
-  bgpPasswordProblem,
   deterministicMedOffProblem,
-  MASKED_SECRET,
   type BgpNeighborInterfaceForm,
   bgpNeighborDraft,
   bgpNeighborOps,
@@ -26,6 +24,7 @@ import {
   discardHolders,
 } from "./bgp-save-ops";
 import { neighbor, NEIGHBOR_FULL, peerGroup, PEER_GROUP_FULL, RANGES } from "./bgp-test-fixtures";
+import { MASKED_SECRET } from "../save-ops";
 
 const AFI = "ipv4-unicast";
 const IFACE_NONE: BgpNeighborInterface = {
@@ -518,16 +517,6 @@ describe("remote-as words", () => {
   });
 });
 
-describe("bgpPasswordProblem", () => {
-  it("refuses the mask unless a password is stored", () => {
-    assert.deepEqual(bgpPasswordProblem(MASKED_SECRET, null), { key: "form.passwordIsMask" });
-    assert.deepEqual(bgpPasswordProblem(` ${MASKED_SECRET} `, undefined), { key: "form.passwordIsMask" });
-    assert.equal(bgpPasswordProblem(MASKED_SECRET, MASKED_SECRET), null);
-    assert.equal(bgpPasswordProblem("s3cret", null), null);
-    assert.equal(bgpPasswordProblem("", null), null);
-  });
-});
-
 describe("bgpNeighborOps and bgpPeerGroupOps", () => {
   const edit = (stored: Parameters<typeof neighbor>[0], next: Parameters<typeof neighbor>[0]) =>
     bgpNeighborOps(neighbor(stored), bgpNeighborDraft(neighbor({ ...stored, ...next })));
@@ -774,17 +763,17 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     });
     assert.equal(key({ update_source_kind: "address", update_source: "2001:db8::2" }), null);
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, treat_as_withdraw: "256" }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
+      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
     });
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "4294967295" }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
+      key: "rangeError", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
     });
     assert.deepEqual(bgpNeighborProblem(null, { ...draft, timers: { connect: "", keepalive: "0", holdtime: "" } }, context), {
-      key: "form.rangeInvalid", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
+      key: "rangeError", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
     });
     // A leaf whose switch is off is not read.
     assert.equal(key({ bfd: { ...draft.bfd, strict_hold_time: "0" } }), null);
-    assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "form.rangeInvalid");
+    assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "rangeError");
   });
 
   it("keeps the lab rules of local-as (#1300)", () => {
@@ -804,8 +793,12 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     assert.equal(groupKey({}), "peerGroupModal.nameExists");
     assert.equal(groupKey({}, peerGroup()), null);
     assert.equal(groupKey({ name: "NEW", local_as: "65000" }), "form.localAsIsSystemAs");
-    assert.equal(groupKey({ name: "NEW", port: "65536" }), "form.rangeInvalid");
-    assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "form.passwordIsMask");
+    assert.equal(groupKey({ name: "NEW", port: "65536" }), "rangeError");
+    assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "secretIsMask");
+    assert.equal(groupKey({ name: "NEW", password: " spaced" }), "form.passwordWhitespace");
+    const stored = peerGroup({ name: "OLD", password: MASKED_SECRET });
+    const around = bgpPeerGroupProblem(stored, { ...bgpPeerGroupDraft(stored), password: `${MASKED_SECRET}x` }, groupContext);
+    assert.equal(around?.key, "secretContainsMask");
   });
 });
 

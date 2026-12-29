@@ -9,16 +9,17 @@ import type {
 } from "./route-map";
 import { withPendingValue } from "../multi-value-pending";
 import { quoteIn } from "../validators/config-value";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
+import { flag, leaf, multi, rawList, requiredLeaf, text, textList } from "../save-ops";
 
 type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
-
 
 // ============================================================================
 // Forms
@@ -145,8 +146,6 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Rou
   return form;
 }
 
-const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
-const list = (value: string[] | null | undefined): string[] => [...(value ?? [])];
 
 /** Match leaves the form reads under the same name (`match_<field>`). */
 const MATCH_FIELDS = SINGLE_KEYS.filter((key) => key.startsWith("match_")).map((key) =>
@@ -161,31 +160,31 @@ const SET_FIELDS = SINGLE_KEYS.filter((key) => key.startsWith("set_") && key !==
 function ipNexthopValue(set: SetActions): string {
   if (set.ip_nexthop_peer_address) return IP_NEXTHOP_PEER_ADDRESS;
   if (set.ip_nexthop_unchanged) return IP_NEXTHOP_UNCHANGED;
-  return str(set.ip_nexthop);
+  return text(set.ip_nexthop);
 }
 
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
   const m = rule.match;
   const s = rule.set;
-  const form = emptyRuleForm(String(rule.rule_number), str(rule.action));
-  form.description = str(rule.description);
-  form.call = str(rule.call);
-  form.continue_rule = str(rule.continue_rule);
-  form.on_match_goto = str(rule.on_match_goto);
+  const form = emptyRuleForm(String(rule.rule_number), text(rule.action));
+  form.description = text(rule.description);
+  form.call = text(rule.call);
+  form.continue_rule = text(rule.continue_rule);
+  form.on_match_goto = text(rule.on_match_goto);
   form.on_match_next = rule.on_match_next === true;
   const record = form as unknown as Record<string, string>;
-  for (const field of MATCH_FIELDS) record[`match_${field}`] = str(m[field] as string | number | null);
-  for (const field of SET_FIELDS) record[`set_${field}`] = str(s[field] as string | number | null);
+  for (const field of MATCH_FIELDS) record[`match_${field}`] = text(m[field] as string | number | null);
+  for (const field of SET_FIELDS) record[`set_${field}`] = text(s[field] as string | number | null);
   form.set_ip_nexthop = ipNexthopValue(s);
   form.match_community_exact_match = m.community_exact_match === true;
   form.match_evpn_default_route = m.evpn_default_route === true;
-  form.set_community_add = list(s.community_add_values);
-  form.set_community_replace = list(s.community_replace_values);
-  form.set_large_community_add = list(s.large_community_add_values);
-  form.set_large_community_replace = list(s.large_community_replace_values);
-  form.set_extcommunity_rt = list(s.extcommunity_rt);
-  form.set_extcommunity_soo = list(s.extcommunity_soo);
+  form.set_community_add = rawList(s.community_add_values);
+  form.set_community_replace = rawList(s.community_replace_values);
+  form.set_large_community_add = rawList(s.large_community_add_values);
+  form.set_large_community_replace = rawList(s.large_community_replace_values);
+  form.set_extcommunity_rt = rawList(s.extcommunity_rt);
+  form.set_extcommunity_soo = rawList(s.extcommunity_soo);
   form.set_community_none = s.community_remove_all === true;
   form.set_large_community_none = s.large_community_remove_all === true;
   form.set_extcommunity_none = s.extcommunity_none === true;
@@ -198,7 +197,7 @@ export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
 }
 
 export function mapFormFrom(routeMap: RouteMap): RouteMapForm {
-  return { name: routeMap.name, description: str(routeMap.description) };
+  return { name: routeMap.name, description: text(routeMap.description) };
 }
 
 /** Text typed into a list's add box but never added; merged into the list on save. */
@@ -224,54 +223,26 @@ export function withDrafts(form: RouteMapRuleForm, drafts: RouteMapRuleDrafts): 
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
-function uniqueTrimmed(values: string[]): string[] {
-  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
-}
-
 /** `set as-path prepend|exclude` is ONE value of AS numbers separated by single spaces. */
 const AS_PATH_KEYS: SingleKey[] = ["set_as_path_exclude", "set_as_path_prepend"];
 
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteMapRuleForm): RouteMapRuleForm {
   const out = { ...form } as RouteMapRuleForm;
-  for (const key of SINGLE_KEYS) out[key] = (form[key] ?? "").trim();
+  for (const key of SINGLE_KEYS) out[key] = text(form[key]);
   for (const key of AS_PATH_KEYS) out[key] = out[key].split(/\s+/).filter(Boolean).join(" ");
-  for (const key of LIST_KEYS) out[key] = uniqueTrimmed(form[key] ?? []);
+  for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;
   return out;
 }
 
 export function normalizeMapForm(form: RouteMapForm): RouteMapForm {
-  return { name: form.name.trim(), description: form.description.trim() };
+  return { name: text(form.name), description: text(form.description) };
 }
 
 // ============================================================================
 // Emit helpers
 // ============================================================================
-
-const same = (value: string) => value;
-
-/** Single-value leaf: change = one set (replaces), clear = delete with no value. */
-function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
-  if (after && (!before || key(after) !== key(before))) return [{ op: setOp, value: after }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** Valueless flag. */
-function flag(setOp: string, deleteOp: string, before: boolean, after: boolean): Op[] {
-  if (after && !before) return [{ op: setOp }];
-  if (!after && before) return [{ op: deleteOp }];
-  return [];
-}
-
-/** `multi:` leaf: delete only the removed values, set only the added ones (never the node). */
-function multi(setOp: string, deleteOp: string, before: string[], after: string[]): Op[] {
-  return [
-    ...before.filter((v) => !after.includes(v)).map((value) => ({ op: deleteOp, value })),
-    ...after.filter((v) => !before.includes(v)).map((value) => ({ op: setOp, value })),
-  ];
-}
 
 /** `set ip-next-hop`: one leaf; a set of any of its three forms replaces the others. */
 function ipNexthop(before: string, after: string): Op[] {
@@ -313,13 +284,20 @@ function nodeHasValue(node: Node, form: RouteMapRuleForm): boolean {
 }
 
 function emitNode(node: Node, before: RouteMapRuleForm, after: RouteMapRuleForm): Op[] {
+  const ops: Op[] = [];
   switch (node.kind) {
-    case "single":
-      return leaf(node.set, node.del, before[node.key], after[node.key], node.cmp);
+    case "single": {
+      const was = before[node.key];
+      const now = after[node.key];
+      if (!node.cmp || node.cmp(was) !== node.cmp(now)) leaf(ops, node.set, node.del, was, now);
+      return ops;
+    }
     case "flag":
-      return flag(node.set, node.del, before[node.key], after[node.key]);
+      flag(ops, node.set, node.del, before[node.key], after[node.key]);
+      return ops;
     case "list":
-      return multi(node.set, node.del, before[node.key], after[node.key]);
+      multi(ops, node.set, node.del, before[node.key], after[node.key]);
+      return ops;
     case "ipNexthop":
       return ipNexthop(before.set_ip_nexthop, after.set_ip_nexthop);
     case "gated":
@@ -505,16 +483,17 @@ function ruleTree(caps: Caps): Node[] {
 /** Route-map ops: sent without a rule number. */
 export function mapCreateOps(form: RouteMapForm): Op[] {
   const f = normalizeMapForm(form);
-  return [
-    { op: "set_route_map" },
-    ...leaf("set_route_map_description", "delete_route_map_description", "", f.description),
-  ];
+  const ops: Op[] = [{ op: "set_route_map" }];
+  leaf(ops, "set_route_map_description", "delete_route_map_description", "", f.description);
+  return ops;
 }
 
 export function mapUpdateOps(original: RouteMap, updated: RouteMapForm): Op[] {
   const b = normalizeMapForm(mapFormFrom(original));
   const a = normalizeMapForm(updated);
-  return leaf("set_route_map_description", "delete_route_map_description", b.description, a.description);
+  const ops: Op[] = [];
+  leaf(ops, "set_route_map_description", "delete_route_map_description", b.description, a.description);
+  return ops;
 }
 
 export function mapDeleteOps(): Op[] {
@@ -536,12 +515,10 @@ export function ruleDeleteOps(): Op[] {
 export function ruleSaveOps(original: RouteMapRule | null, updated: RouteMapRuleForm, caps: Caps): Op[] {
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
   const after = normalizeRuleForm(updated);
-  return [
-    ...(original ? [] : [{ op: "set_rule" }]),
-    // Action is required by the lab verify, so it is only ever replaced.
-    ...(after.action && after.action !== before.action ? [{ op: "set_rule_action", value: after.action }] : []),
-    ...ruleTree(caps).flatMap((node) => emitNode(node, before, after)),
-  ];
+  const ops: Op[] = original ? [] : [{ op: "set_rule" }];
+  // Action is required by the lab verify, so it is only ever replaced.
+  requiredLeaf(ops, "set_rule_action", before.action, after.action);
+  return [...ops, ...ruleTree(caps).flatMap((node) => emitNode(node, before, after))];
 }
 
 // ============================================================================
@@ -604,29 +581,12 @@ export type RouteMapRuleProblemKey =
   | "tableRange"
   | "setTagRange";
 
-export interface RouteMapRuleProblem {
-  key: RouteMapRuleProblemKey;
-  /** The rule the problem is in; absent where the number itself or the description is the problem. */
-  rule?: string;
-  min?: number;
-  max?: number;
-  /** The refused text. */
-  value?: string;
-  /** The form field a refused name was loaded into or picked in (valueQuote). */
+/** A rule issue; `field` is the form field a refused name was loaded into or picked in (valueQuote). */
+export interface RouteMapRuleIssue extends SaveIssue<RouteMapRuleProblemKey> {
   field?: PickedNameKey;
-  /** Further message arguments (the three route-distinguisher forms and their bounds). */
-  args?: Record<string, number | string>;
 }
 
 type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
-
-interface RouteMapProblem {
-  key: RouteMapProblemKey;
-  max?: number;
-  name?: string;
-  /** The quote character a description holds (descriptionQuote). */
-  character?: string;
-}
 
 /** A part of a composite value (`ASN:NN`, an AS list): ASCII digits without a leading zero, at most 10. */
 const WHOLE = /^(0|[1-9][0-9]{0,9})$/;
@@ -753,24 +713,20 @@ export function routeMapRuleProblem(
   updated: RouteMapRuleForm,
   caps: Caps,
   existingRuleNumbers: number[],
-): RouteMapRuleProblem | null {
+): RouteMapRuleIssue | null {
   const f = normalizeRuleForm(updated);
   const rule = original ? String(original.rule_number) : f.rule_number;
-  const problem = (key: RouteMapRuleProblemKey, extra: Partial<RouteMapRuleProblem> = {}): RouteMapRuleProblem => ({
-    key,
-    rule,
-    ...extra,
-  });
-  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value: string) =>
-    problem(key, { ...caps.ranges[rangeKey], value });
+  const problem = (key: RouteMapRuleProblemKey, params: SaveIssue<string>["params"] = {}): RouteMapRuleIssue =>
+    saveIssue(key, { rule, ...params });
   const checkRange = (key: SingleKey, rangeKey: RouteMapRangeKey, problemKey: RouteMapRuleProblemKey) =>
-    !inRange(f[key], caps.ranges[rangeKey]) ? rangeProblem(problemKey, rangeKey, f[key]) : null;
+    rangeIssue(problemKey, f[key], caps.ranges[rangeKey], { rule, value: f[key] });
   const checkValue = (key: SingleKey, ok: (v: string) => boolean, problemKey: RouteMapRuleProblemKey) =>
     f[key] && !ok(f[key]) ? problem(problemKey) : null;
 
   if (!original) {
-    if (!f.rule_number) return { key: "ruleNumberRequired" };
-    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
+    if (!f.rule_number) return saveIssue("ruleNumberRequired");
+    const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
+    if (outside) return outside;
     if (existingRuleNumbers.includes(Number(f.rule_number))) return problem("ruleNumberTaken");
   }
   // Lab verify: every rule needs an action.
@@ -780,10 +736,10 @@ export function routeMapRuleProblem(
     return problem("actionInvalid", { value: f.action });
   }
   const described = descriptionIssue(f.description, caps.description_max_length);
-  if (described) return { key: described.problem, args: described.params };
+  if (described) return described;
   for (const field of PICKED_NAME_KEYS) {
     const quote = quoteIn(f[field]);
-    if (quote) return problem("valueQuote", { field, value: f[field], args: { character: quote } });
+    if (quote) return { ...problem("valueQuote", { value: f[field], character: quote }), field };
   }
 
   // Lab: continue and on-match goto must point past the rule itself.
@@ -803,7 +759,7 @@ export function routeMapRuleProblem(
     checkValue("match_peer", isIPAddress, "matchPeerInvalid"),
     evpn ? checkRange("match_evpn_vni", "evpn_vni", "evpnVniRange") : null,
     evpn && f.match_evpn_rd && !routeDistinguisherValid(f.match_evpn_rd, caps)
-      ? problem("evpnRdInvalid", { args: routeDistinguisherArgs(caps) })
+      ? problem("evpnRdInvalid", routeDistinguisherArgs(caps))
       : null,
     checkRange("match_ip_address_prefix_len", "ip_prefix_len", "ipAddressPrefixLenRange"),
     checkRange("match_ipv6_address_prefix_len", "ipv6_prefix_len", "ipv6AddressPrefixLenRange"),
@@ -839,7 +795,7 @@ export function routeMapRuleProblem(
       const bad = extcommunityProblem(value, caps);
       if (bad?.kind === "format") return problem(formatKey, { value });
       if (bad?.kind === "range") {
-        return problem(rangeKey, { value: bad.part, min: bad.min, max: bad.max, args: { entry: value } });
+        return problem(rangeKey, { value: bad.part, min: bad.min, max: bad.max, entry: value });
       }
     }
     return null;
@@ -894,7 +850,7 @@ export function routeMapRuleProblem(
     checkValue("set_evpn_gateway_ipv4", isIPv4Address, "evpnGatewayIpv4Invalid"),
     checkValue("set_evpn_gateway_ipv6", isIPv6Address, "evpnGatewayIpv6Invalid"),
     checkRange("set_distance", "distance", "distanceRange"),
-    f.set_metric && !metricValid(f.set_metric, caps) ? rangeProblem("metricInvalid", "metric", f.set_metric) : null,
+    f.set_metric && !metricValid(f.set_metric, caps) ? problem("metricInvalid", { ...caps.ranges.metric, value: f.set_metric }) : null,
     checkValue("set_src", isIPAddress, "srcInvalid"),
     checkRange("set_table", "table", "tableRange"),
     checkRange("set_tag", "tag", "setTagRange"),
@@ -907,14 +863,13 @@ export function routeMapRuleProblem(
  * A route-map create or edit the lab would reject, or null. `existingNames`
  * is null on edit, where the name is locked.
  */
-export function routeMapProblem(form: RouteMapForm, existingNames: string[] | null, caps: Caps): RouteMapProblem | null {
+export function routeMapProblem(form: RouteMapForm, existingNames: string[] | null, caps: Caps): SaveIssue<RouteMapProblemKey> | null {
   const f = normalizeMapForm(form);
   if (existingNames) {
-    if (!f.name) return { key: "nameRequired" };
-    if (!isTagName(f.name)) return { key: "nameInvalid", name: f.name };
+    if (!f.name) return saveIssue("nameRequired");
+    if (!isTagName(f.name)) return saveIssue("nameInvalid", { name: f.name });
     // VyOS tag names are case-sensitive: the taken check is exact.
-    if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
+    if (existingNames.includes(f.name)) return saveIssue("nameTaken", { name: f.name });
   }
-  const described = descriptionIssue(f.description, caps.description_max_length);
-  return described ? { key: described.problem, ...described.params } : null;
+  return descriptionIssue(f.description, caps.description_max_length);
 }

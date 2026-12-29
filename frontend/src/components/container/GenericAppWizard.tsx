@@ -12,11 +12,12 @@ import { systemSettingsService } from "@/lib/api/system-settings";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
 import {
   containerService,
   type ContainerInstance,
@@ -33,8 +34,8 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { SECTION_LABEL_KEYS } from "./container-form";
-import { caughtMessage } from "@/lib/api-error";
+import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
+import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 type NetworkMode = "host" | "existing" | "new";
@@ -184,10 +185,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (nameIssue) return tm(`problems.${nameIssue.key}`, nameIssue.values);
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
-      if (f.type === "number" && fieldValues[f.name] && isNaN(Number(fieldValues[f.name])))
-        return t("wizard.fieldNumber", { label: f.label });
     }
-    return null;
+    const badNumber = appNumberProblem(ic.fields ?? [], fieldValues, capabilities.ranges);
+    return badNumber && tc("rangeError", { field: badNumber.label, ...appNumberRange(badNumber, capabilities.ranges) });
   };
 
   const step2Error = (): string | null => {
@@ -209,7 +209,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   // ── Deploy ─────────────────────────────────────────────────────────────────
 
   const name = containerName.trim();
-  const resolvedValues: Record<string, string> = { ...fieldValues, containerName: name };
+  const resolvedValues: Record<string, string> = { ...appFieldValues(ic.fields ?? [], fieldValues), containerName: name };
   const basePath = `/config/containers/${name}`;
 
   const buildNetwork = (): ContainerNetworkConfig => ({
@@ -312,6 +312,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (creatingNetwork) {
       const netIssue = networkProblem(null, net, {
         features,
+        ranges: capabilities.ranges,
         existingNames: existingNetNames,
         rules: capabilities,
         containers: config.containers,
@@ -323,6 +324,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     }
     const issue = containerProblem(null, draft, {
       features: capabilities.features,
+      ranges: capabilities.ranges,
       existingNames: existingContainerNames,
       networks: creatingNetwork ? [...config.networks, net] : config.networks,
       values: capabilities.values,
@@ -347,6 +349,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     const running = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "running" as TaskStatus } : t); setTasks([...cur]); };
     const done    = (i: number) => { cur = cur.map((t, j) => j === i ? { ...t, status: "done"    as TaskStatus } : t); setTasks([...cur]); };
     const fail    = (i: number, err: string) => { cur = cur.map((t, j) => j === i ? { ...t, status: "error"   as TaskStatus, error: err } : t); setTasks([...cur]); };
+    /** One step's call: a failure marks its task with the reason and the deploy with `summary`. */
+    const attempt = async (call: () => Promise<unknown>, failed: string, summary: string) => {
+      try {
+        await call();
+        return true;
+      } catch (err: unknown) {
+        fail(idx, caughtMessage(err, failed));
+        setDeployError(summary);
+        return false;
+      }
+    };
 
     try {
       if (creatingNetwork) {
@@ -364,29 +377,17 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         ...(ic.volumes ?? []).map(v => `${basePath}/${v.name}`),
         ...initFileDirs,
       ])];
-      const mkResult = await containerService.createContainerDirs(allDirs);
-      if (!mkResult.success) {
-        fail(idx, mkResult.error || t("wizard.createDirsFailed"));
-        setDeployError(t("wizard.dirCreationFailed"));
-        return;
-      }
+      const dirs = () => containerService.createContainerDirs(allDirs);
+      if (!(await attempt(dirs, t("wizard.createDirsFailed"), t("wizard.dirCreationFailed")))) return;
       if (resolvedInitFiles.length > 0) {
-        const touchResult = await containerService.touchContainerFiles(resolvedInitFiles);
-        if (!touchResult.success) {
-          fail(idx, touchResult.error || t("wizard.initFilesFailed"));
-          setDeployError(t("wizard.fileInitFailed"));
-          return;
-        }
+        const touch = () => containerService.touchContainerFiles(resolvedInitFiles);
+        if (!(await attempt(touch, t("wizard.initFilesFailed"), t("wizard.fileInitFailed")))) return;
       }
       done(idx++);
 
       running(idx);
-      const pullResult = await containerService.pullImage(app.dockerImage);
-      if (!pullResult.success) {
-        fail(idx, pullResult.error || t("wizard.pullFailed"));
-        setDeployError(t("wizard.pullFailedSeeAbove"));
-        return;
-      }
+      const pull = async () => throwIfFailed(await containerService.pullImage(app.dockerImage));
+      if (!(await attempt(pull, t("wizard.pullFailed"), t("wizard.pullFailedSeeAbove")))) return;
       done(idx++);
 
       running(idx);
@@ -456,10 +457,23 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
 
             {(ic.fields ?? []).map(f => (
               <div key={f.name} className="space-y-1.5">
-                <Label htmlFor={`wiz-field-${f.name}`}>
-                  {f.label}
-                  {f.required && <span className="text-destructive ml-1">*</span>}
-                </Label>
+                {f.type === "number" ? (
+                  <NumberField
+                    id={`wiz-field-${f.name}`}
+                    className="space-y-1.5"
+                    label={f.label}
+                    required={f.required}
+                    value={fieldValues[f.name] ?? ""}
+                    onChange={v => setFieldValues(prev => ({ ...prev, [f.name]: v }))}
+                    range={appNumberRange(f, capabilities.ranges)}
+                    placeholder={f.placeholder}
+                  />
+                ) : (
+                  <Label htmlFor={`wiz-field-${f.name}`}>
+                    {f.label}
+                    {f.required && <span className="text-destructive ml-1">*</span>}
+                  </Label>
+                )}
 
                 {f.type === "select" && (
                   <NamedListSelect
@@ -493,10 +507,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   />
                 )}
 
-                {(f.type === "text" || f.type === "number") && (
+                {f.type === "text" && (
                   <Input
                     id={`wiz-field-${f.name}`}
-                    type={f.type}
                     value={fieldValues[f.name] ?? ""}
                     onChange={e => setFieldValues(prev => ({ ...prev, [f.name]: e.target.value }))}
                     placeholder={f.placeholder}
@@ -643,7 +656,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
                   {(ic.fields ?? []).map(f => (
                     <div key={f.name} className="flex justify-between">
                       <span>{f.label}</span>
-                      <span className="font-mono text-foreground">{fieldValues[f.name] || "—"}</span>
+                      <span className="font-mono text-foreground">{resolvedValues[f.name] || "—"}</span>
                     </div>
                   ))}
                   {hasNetwork && (
@@ -684,9 +697,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         )}
 
         {!isLastStep && err && (
-          <p className="mt-3 text-xs text-destructive flex items-center gap-1">
-            <AlertCircle className="h-3 w-3 shrink-0" />{err}
-          </p>
+          <div className="mt-3">
+            <FormErrorLine message={err} />
+          </div>
         )}
 
         </div>{/* end scrollable area */}

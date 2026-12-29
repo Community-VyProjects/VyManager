@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  BFD_RANGES,
+  BFD_RANGE_KEYS,
   bfdDeleteOps,
   bfdDeleteSubjectPresent,
   bfdPeerFields,
@@ -17,8 +17,17 @@ import {
   type BfdPeerFields,
   type BfdProfileFields,
 } from "./bfd-save-ops";
-import { bfdService, type BfdBatchOperation, type BfdPeer, type BfdProfile } from "./bfd";
+import { bfdService, type BfdBatchOperation, type BfdPeer, type BfdProfile, type BfdRanges } from "./bfd";
 import { apiClient } from "./client";
+
+/** As the capabilities serve them. */
+const RANGES: BfdRanges = {
+  transmit: { min: 10, max: 60000 },
+  receive: { min: 10, max: 60000 },
+  echo_interval: { min: 10, max: 60000 },
+  multiplier: { min: 2, max: 255 },
+  minimum_ttl: { min: 1, max: 254 },
+};
 
 const EMPTY_INTERVAL = { echo_interval: null, multiplier: null, receive: null, transmit: null };
 
@@ -79,7 +88,7 @@ function profileFields(over: Partial<BfdProfileFields> = {}, base: BfdProfile | 
 }
 
 describe("addresses", () => {
-  const address = (value: string) => bfdPeerProblem(null, peerFields({ address: value, sourceAddress: "2001:db8::2" }), []);
+  const address = (value: string) => bfdPeerProblem(null, peerFields({ address: value, sourceAddress: "2001:db8::2" }), RANGES, []);
 
   it("takes IPv4 and IPv6 as the lab ip-address validator does", () => {
     for (const ok of ["192.0.2.1", "2001:db8::1", "::1"]) {
@@ -91,42 +100,43 @@ describe("addresses", () => {
   });
 
   it("finds a configured peer whatever its IPv6 spelling", () => {
-    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8:0::1", sourceAddress: "2001:db8::2" }), ["2001:db8::1"]), {
+    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8:0::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), {
       key: "addressExists",
       name: "2001:db8::1",
     });
-    assert.equal(bfdPeerProblem(null, peerFields({ address: "2001:db8::3", sourceAddress: "2001:db8::2" }), ["2001:db8::1"]), null);
+    assert.equal(bfdPeerProblem(null, peerFields({ address: "2001:db8::3", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), null);
   });
 });
 
 describe("profile check", () => {
   it("takes the lab tag syntax, underscores included", () => {
-    assert.equal(bfdProfileProblem(null, profileFields({ name: "fast_detect" }), []), null);
-    assert.equal(bfdProfileProblem(null, profileFields({ name: "a".repeat(32) }), []), null);
-    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: "  " }), []), { key: "nameRequired" });
+    assert.equal(bfdProfileProblem(null, profileFields({ name: "fast_detect" }), RANGES, []), null);
+    assert.equal(bfdProfileProblem(null, profileFields({ name: "a".repeat(32) }), RANGES, []), null);
+    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: "  " }), RANGES, []), { key: "nameRequired" });
     for (const bad of ["a b", "a.b", "a".repeat(33)]) {
-      assert.deepEqual(bfdProfileProblem(null, profileFields({ name: bad }), []), { key: "nameInvalid" }, bad);
+      assert.deepEqual(bfdProfileProblem(null, profileFields({ name: bad }), RANGES, []), { key: "nameInvalid" }, bad);
     }
   });
 
   it("rejects a name already configured, trimmed and case-sensitive", () => {
-    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: " CORE " }), ["CORE"]), {
+    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: " CORE " }), RANGES, ["CORE"]), {
       key: "nameExists",
       name: "CORE",
     });
-    assert.equal(bfdProfileProblem(null, profileFields({ name: "core" }), ["CORE"]), null);
-    assert.equal(bfdProfileProblem(FULL_PROFILE, profileFields({}, FULL_PROFILE), ["CORE"]), null);
+    assert.equal(bfdProfileProblem(null, profileFields({ name: "core" }), RANGES, ["CORE"]), null);
+    assert.equal(bfdProfileProblem(FULL_PROFILE, profileFields({}, FULL_PROFILE), RANGES, ["CORE"]), null);
   });
 
   it("checks both ends of every range", () => {
-    for (const [field, range] of Object.entries(BFD_RANGES)) {
-      const key = field as keyof typeof BFD_RANGES;
+    for (const [field, served] of Object.entries(BFD_RANGE_KEYS)) {
+      const key = field as keyof typeof BFD_RANGE_KEYS;
+      const range = RANGES[served];
       for (const ok of [String(range.min), String(range.max), ` ${range.min} `]) {
-        assert.equal(bfdProfileProblem(null, profileFields({ name: "P", [key]: ok }), []), null, `${key}=${ok}`);
+        assert.equal(bfdProfileProblem(null, profileFields({ name: "P", [key]: ok }), RANGES, []), null, `${key}=${ok}`);
       }
       for (const bad of [String(range.min - 1), String(range.max + 1), "1e1", "2.5", "x"]) {
         assert.deepEqual(
-          bfdProfileProblem(null, profileFields({ name: "P", [key]: bad }), []),
+          bfdProfileProblem(null, profileFields({ name: "P", [key]: bad }), RANGES, []),
           { key: "range", field: key, ...range },
           `${key}=${bad}`,
         );
@@ -136,13 +146,13 @@ describe("profile check", () => {
 });
 
 describe("peer check (lab verify rules, proven on 1.4 and 1.5)", () => {
-  const ok = (over: Partial<BfdPeerFields>) => bfdPeerProblem(null, peerFields({ address: "192.0.2.1", ...over }), []);
+  const ok = (over: Partial<BfdPeerFields>) => bfdPeerProblem(null, peerFields({ address: "192.0.2.1", ...over }), RANGES, []);
 
   it("requires a valid, new address", () => {
     assert.deepEqual(ok({ address: " " }), { key: "addressRequired" });
     assert.deepEqual(ok({ address: "foo.bar" }), { key: "addressInvalid" });
     assert.deepEqual(ok({ address: "999.1.1.1" }), { key: "addressInvalid" });
-    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8::1", sourceAddress: "2001:db8::2" }), ["2001:db8::1"]), {
+    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), {
       key: "addressExists",
       name: "2001:db8::1",
     });
@@ -180,7 +190,7 @@ describe("peer check (lab verify rules, proven on 1.4 and 1.5)", () => {
     assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", minimumTtl: "255" }), {
       key: "range",
       field: "minimumTtl",
-      ...BFD_RANGES.minimumTtl,
+      ...RANGES.minimum_ttl,
     });
     assert.equal(ok({ minimumTtl: "255" }), null);
     assert.equal(bfdPeerMinimumTtl({ multihop: false, minimumTtl: "10" }), "");
@@ -189,7 +199,7 @@ describe("peer check (lab verify rules, proven on 1.4 and 1.5)", () => {
 
   it("does not re-check the address of a stored peer", () => {
     const stored = peer({ address: "2001:db8::1", source: { address: "2001:db8::2", interface: null } });
-    assert.equal(bfdPeerProblem(stored, peerFields({}, stored), ["2001:db8::1"]), null);
+    assert.equal(bfdPeerProblem(stored, peerFields({}, stored), RANGES, ["2001:db8::1"]), null);
   });
 });
 

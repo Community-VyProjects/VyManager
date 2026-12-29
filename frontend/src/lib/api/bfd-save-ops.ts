@@ -1,22 +1,23 @@
-import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile } from "./bfd";
-import { inRange, type NumberRange } from "../validators/number-range";
+import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile, BfdRangeKey, BfdRanges } from "./bfd";
+import { inRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { flag, leaf, text } from "../save-ops";
 
 // ============================================================================
-// Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)
+// Numeric leaves (protocols bfd is the same on VyOS 1.4 and 1.5)
 // ============================================================================
 
 export type BfdNumberKey = "transmit" | "receive" | "echoInterval" | "multiplier" | "minimumTtl";
 
-/** `val_help` bounds of every numeric peer and profile leaf. */
-export const BFD_RANGES: Record<BfdNumberKey, NumberRange> = {
-  transmit: { min: 10, max: 60000 },
-  receive: { min: 10, max: 60000 },
-  echoInterval: { min: 10, max: 60000 },
-  multiplier: { min: 2, max: 255 },
-  minimumTtl: { min: 1, max: 254 },
+/** The served range of every numeric peer and profile field. */
+export const BFD_RANGE_KEYS: Record<BfdNumberKey, BfdRangeKey> = {
+  transmit: "transmit",
+  receive: "receive",
+  echoInterval: "echo_interval",
+  multiplier: "multiplier",
+  minimumTtl: "minimum_ttl",
 };
 
 /** Lab defaults of an unset interval leaf (`help:` "default: 300" / "default: 3"). */
@@ -70,37 +71,32 @@ export type BfdProblem =
   | { key: "multihopEchoMode" }
   | { key: "multihopSourceInterface" };
 
-/** A value as the check and the emit read it: trimmed, "" when unset. */
-export function bfdText(value: string | number | null | undefined): string {
-  return value === null || value === undefined ? "" : String(value).trim();
-}
-
 function timerFields(row: BfdPeer | BfdProfile | null | undefined): BfdTimerFields {
   return {
     echoMode: row?.echo_mode ?? false,
     passive: row?.passive ?? false,
     shutdown: row?.shutdown ?? false,
-    transmit: bfdText(row?.interval.transmit),
-    receive: bfdText(row?.interval.receive),
-    echoInterval: bfdText(row?.interval.echo_interval),
-    multiplier: bfdText(row?.interval.multiplier),
-    minimumTtl: bfdText(row?.minimum_ttl),
+    transmit: text(row?.interval.transmit),
+    receive: text(row?.interval.receive),
+    echoInterval: text(row?.interval.echo_interval),
+    multiplier: text(row?.interval.multiplier),
+    minimumTtl: text(row?.minimum_ttl),
   };
 }
 
 export function bfdProfileFields(profile: BfdProfile | null | undefined): BfdProfileFields {
-  return { ...timerFields(profile), name: bfdText(profile?.name) };
+  return { ...timerFields(profile), name: text(profile?.name) };
 }
 
 export function bfdPeerFields(peer: BfdPeer | null | undefined): BfdPeerFields {
   return {
     ...timerFields(peer),
-    address: bfdText(peer?.address),
+    address: text(peer?.address),
     multihop: peer?.multihop ?? false,
-    profile: bfdText(peer?.profile),
-    sourceAddress: bfdText(peer?.source.address),
-    sourceInterface: bfdText(peer?.source.interface),
-    vrf: bfdText(peer?.vrf),
+    profile: text(peer?.profile),
+    sourceAddress: text(peer?.source.address),
+    sourceInterface: text(peer?.source.interface),
+    vrf: text(peer?.vrf),
   };
 }
 
@@ -109,16 +105,16 @@ function normalizeTimers(fields: BfdTimerFields): BfdTimerFields {
     echoMode: fields.echoMode,
     passive: fields.passive,
     shutdown: fields.shutdown,
-    transmit: bfdText(fields.transmit),
-    receive: bfdText(fields.receive),
-    echoInterval: bfdText(fields.echoInterval),
-    multiplier: bfdText(fields.multiplier),
-    minimumTtl: bfdText(fields.minimumTtl),
+    transmit: text(fields.transmit),
+    receive: text(fields.receive),
+    echoInterval: text(fields.echoInterval),
+    multiplier: text(fields.multiplier),
+    minimumTtl: text(fields.minimumTtl),
   };
 }
 
 function normalizeProfile(fields: BfdProfileFields): BfdProfileFields {
-  return { ...normalizeTimers(fields), name: bfdText(fields.name) };
+  return { ...normalizeTimers(fields), name: text(fields.name) };
 }
 
 /**
@@ -126,19 +122,19 @@ function normalizeProfile(fields: BfdProfileFields): BfdProfileFields {
  * otherwise), so the peer form keeps it only while multihop is on.
  */
 export function bfdPeerMinimumTtl(fields: Pick<BfdPeerFields, "multihop" | "minimumTtl">): string {
-  return fields.multihop ? bfdText(fields.minimumTtl) : "";
+  return fields.multihop ? text(fields.minimumTtl) : "";
 }
 
 function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
   return {
     ...normalizeTimers(fields),
     minimumTtl: bfdPeerMinimumTtl(fields),
-    address: bfdText(fields.address),
+    address: text(fields.address),
     multihop: fields.multihop,
-    profile: bfdText(fields.profile),
-    sourceAddress: bfdText(fields.sourceAddress),
-    sourceInterface: bfdText(fields.sourceInterface),
-    vrf: bfdText(fields.vrf),
+    profile: text(fields.profile),
+    sourceAddress: text(fields.sourceAddress),
+    sourceInterface: text(fields.sourceInterface),
+    vrf: text(fields.vrf),
   };
 }
 
@@ -151,10 +147,10 @@ function first(...problems: (BfdProblem | null)[]): BfdProblem | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
-function timerProblem(fields: BfdTimerFields): BfdProblem | null {
+function timerProblem(fields: BfdTimerFields, ranges: BfdRanges): BfdProblem | null {
   const keys: BfdNumberKey[] = ["transmit", "receive", "echoInterval", "multiplier", "minimumTtl"];
   for (const field of keys) {
-    const range = BFD_RANGES[field];
+    const range = ranges[BFD_RANGE_KEYS[field]];
     if (!inRange(fields[field], range)) return { key: "range", field, ...range };
   }
   return null;
@@ -164,6 +160,7 @@ function timerProblem(fields: BfdTimerFields): BfdProblem | null {
 export function bfdProfileProblem(
   original: BfdProfile | null,
   updated: BfdProfileFields,
+  ranges: BfdRanges,
   existing: string[],
 ): BfdProblem | null {
   const fields = normalizeProfile(updated);
@@ -172,13 +169,14 @@ export function bfdProfileProblem(
     if (!PROFILE_NAME.test(fields.name)) return { key: "nameInvalid" };
     if (existing.includes(fields.name)) return { key: "nameExists", name: fields.name };
   }
-  return timerProblem(fields);
+  return timerProblem(fields, ranges);
 }
 
 /** Peer create or edit; `existing` is every configured peer address. */
 export function bfdPeerProblem(
   original: BfdPeer | null,
   updated: BfdPeerFields,
+  ranges: BfdRanges,
   existing: string[],
 ): BfdProblem | null {
   const fields = normalizePeer(updated);
@@ -190,7 +188,7 @@ export function bfdPeerProblem(
     if (taken !== undefined) return { key: "addressExists", name: taken };
   }
   return first(
-    timerProblem(fields),
+    timerProblem(fields, ranges),
     fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
     isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
       ? { key: "linkLocalSourceRequired" }
@@ -210,26 +208,15 @@ export function bfdPeerProblem(
 type Kind = "peer" | "profile";
 type Op = BfdBatchOperation;
 
-function flag(ops: Op[], kind: Kind, name: string, leaf: string, before: boolean, after: boolean): void {
-  if (before === after) return;
-  ops.push({ op: `${after ? "set" : "delete"}_${kind}_${leaf}`, value: name });
-}
-
-function leaf(ops: Op[], kind: Kind, name: string, op: string, before: string, after: string): void {
-  if (before === after) return;
-  if (after) ops.push({ op: `set_${kind}_${op}`, value: `${name},${after}` });
-  else ops.push({ op: `delete_${kind}_${op}`, value: name });
-}
-
 function timerOps(ops: Op[], kind: Kind, name: string, before: BfdTimerFields, after: BfdTimerFields): void {
-  flag(ops, kind, name, "echo_mode", before.echoMode, after.echoMode);
-  flag(ops, kind, name, "passive", before.passive, after.passive);
-  flag(ops, kind, name, "shutdown", before.shutdown, after.shutdown);
-  leaf(ops, kind, name, "interval_transmit", before.transmit, after.transmit);
-  leaf(ops, kind, name, "interval_receive", before.receive, after.receive);
-  leaf(ops, kind, name, "interval_echo_interval", before.echoInterval, after.echoInterval);
-  leaf(ops, kind, name, "interval_multiplier", before.multiplier, after.multiplier);
-  leaf(ops, kind, name, "minimum_ttl", before.minimumTtl, after.minimumTtl);
+  flag(ops, `set_${kind}_echo_mode`, `delete_${kind}_echo_mode`, before.echoMode, after.echoMode, name);
+  flag(ops, `set_${kind}_passive`, `delete_${kind}_passive`, before.passive, after.passive, name);
+  flag(ops, `set_${kind}_shutdown`, `delete_${kind}_shutdown`, before.shutdown, after.shutdown, name);
+  leaf(ops, `set_${kind}_interval_transmit`, `delete_${kind}_interval_transmit`, before.transmit, after.transmit, name);
+  leaf(ops, `set_${kind}_interval_receive`, `delete_${kind}_interval_receive`, before.receive, after.receive, name);
+  leaf(ops, `set_${kind}_interval_echo_interval`, `delete_${kind}_interval_echo_interval`, before.echoInterval, after.echoInterval, name);
+  leaf(ops, `set_${kind}_interval_multiplier`, `delete_${kind}_interval_multiplier`, before.multiplier, after.multiplier, name);
+  leaf(ops, `set_${kind}_minimum_ttl`, `delete_${kind}_minimum_ttl`, before.minimumTtl, after.minimumTtl, name);
 }
 
 export function bfdProfileOps(original: BfdProfile | null, updated: BfdProfileFields): Op[] {
@@ -247,11 +234,11 @@ export function bfdPeerOps(original: BfdPeer | null, updated: BfdPeerFields): Op
   const name = original ? original.address : after.address;
   const ops: Op[] = original ? [] : [{ op: "set_peer", value: name }];
   timerOps(ops, "peer", name, before, after);
-  flag(ops, "peer", name, "multihop", before.multihop, after.multihop);
-  leaf(ops, "peer", name, "profile", before.profile, after.profile);
-  leaf(ops, "peer", name, "source_address", before.sourceAddress, after.sourceAddress);
-  leaf(ops, "peer", name, "source_interface", before.sourceInterface, after.sourceInterface);
-  leaf(ops, "peer", name, "vrf", before.vrf, after.vrf);
+  flag(ops, "set_peer_multihop", "delete_peer_multihop", before.multihop, after.multihop, name);
+  leaf(ops, "set_peer_profile", "delete_peer_profile", before.profile, after.profile, name);
+  leaf(ops, "set_peer_source_address", "delete_peer_source_address", before.sourceAddress, after.sourceAddress, name);
+  leaf(ops, "set_peer_source_interface", "delete_peer_source_interface", before.sourceInterface, after.sourceInterface, name);
+  leaf(ops, "set_peer_vrf", "delete_peer_vrf", before.vrf, after.vrf, name);
   return ops;
 }
 

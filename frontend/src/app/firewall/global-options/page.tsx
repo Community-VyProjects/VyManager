@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/secret-input";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -43,13 +44,14 @@ import {
   type TimeoutKey,
   type ToggleKey,
 } from "@/lib/api/firewall-global-options-save-ops";
-import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { caughtMessage } from "@/lib/api-error";
+import { readPickLists } from "@/lib/pick-lists";
+import { usePickListText } from "@/hooks/usePickLists";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { isRefused } from "@/lib/refused-reads";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
+import { isSecretMaskProblem } from "@/lib/save-ops";
 import { PageLoading } from "@/components/layout/PageStates";
 
 const TIMEOUT_LABEL_KEYS = {
@@ -95,6 +97,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pickListText = usePickListText();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -110,22 +113,16 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
       setOriginal(loaded);
       setDraft(structuredClone(loaded));
       if (firewallFeatureSupported(caps, "state_policy_offload")) {
-        try {
-          const flowtables = await flowtablesService.getConfig();
-          setFlowtableNames(flowtables.flowtables.map((flowtable) => flowtable.name));
-          setFlowtablesError(null);
-        } catch (err) {
-          // Without flowtable read access the picker keeps the loaded target; only another failure is shown.
-          setFlowtablesError(isRefused(err) ? null : caughtMessage(err, t("flowtablesLoadFailed")));
-          setFlowtableNames([]);
-        }
+        const { lists, errors } = await readPickLists(["flowtables"], pickListText);
+        setFlowtableNames(lists.flowtables);
+        setFlowtablesError(errors.join("\n") || null);
       }
     } catch (err) {
       setError(caughtMessage(err, t("loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, pickListText]);
 
   useEffect(() => {
     void loadData();
@@ -144,8 +141,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     });
   }, [searchParams, loaded]);
 
-  const features = capabilities?.features;
-  const problem = original && draft && features ? globalOptionsProblem(original, draft, features) : null;
+  const problem = original && draft && capabilities ? globalOptionsProblem(original, draft, capabilities.ranges) : null;
   // A draft the save check rejects (the mask typed as a new key) emits no op
   // but must still reach Save so the check can report it.
   const hasChanges =
@@ -157,6 +153,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     return key.startsWith("udp_") ? t("timeouts.udpName", { label }) : label;
   };
   const problemText = ({ problem: key, params }: SaveIssue<GlobalOptionsProblemKey>) =>
+    isSecretMaskProblem(key) ? tc(key, { field: t("geoip.licenseKey") }) :
     t(`errors.${key}`, key === "timeoutRange" ? { ...params, name: timeoutName(params.timeout as TimeoutKey) } : params);
 
   const handleSave = async () => {
@@ -202,7 +199,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   // The first load failed: there is no form to show, only the reason and a retry.
-  if (!draft || !features) {
+  if (!draft || !capabilities) {
     return (
       <AppLayout>
         <div className="flex h-full items-center justify-center">
@@ -219,6 +216,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
       </AppLayout>
     );
   }
+  const { features, ranges } = capabilities;
 
   // Lock the form while a load or save is in flight so a reload cannot
   // overwrite edits made mid-request; a reader sees the values only.
@@ -239,7 +237,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
     emerg: t("options.emerg"),
     alert: t("options.alert"),
     crit: t("options.crit"),
-    err: t("options.err"),
+    err: tc("error"),
     warn: t("options.warn"),
     notice: t("options.notice"),
     info: t("options.info"),
@@ -322,7 +320,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
           label={t(TIMEOUT_LABEL_KEYS[key])}
           value={draft.timeouts[key]}
           onChange={(value) => update((next) => (next.timeouts[key] = value))}
-          range={features.timeouts}
+          range={ranges.timeout}
           disabled={formLocked}
           className="space-y-1"
           labelClassName="text-xs text-muted-foreground"
@@ -462,7 +460,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
                       id={id}
                       disabled={formLocked}
                       inputMode="numeric"
-                      placeholder={tc("rangePlaceholder", { min: features.resolver_interval.min, max: features.resolver_interval.max })}
+                      placeholder={tc("rangePlaceholder", { ...ranges.resolver_interval })}
                       value={draft.resolver_interval}
                       onChange={(e) => update((next) => (next.resolver_interval = e.target.value))}
                       className="h-8 text-xs"
@@ -580,11 +578,9 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
                   </SettingRow>
                   <SettingRow fieldId="geoip-license-key" label={t("geoip.licenseKey")}>
                     {(id) => (
-                      <Input
+                      <SecretInput
                         id={id}
                         disabled={formLocked}
-                        type="password"
-                        autoComplete="new-password"
                         value={draft.geoip.maxmind_license_key}
                         onChange={(e) => update((next) => (next.geoip.maxmind_license_key = e.target.value))}
                         className="h-8 text-xs"

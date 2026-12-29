@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Key } from "lucide-react";
 import { pkiService, type PKIDH } from "@/lib/api/pki";
-import { KEEP, KEY_SIZES, nameProblem, type StoredValue } from "@/lib/api/pki-save-ops";
+import { dhProblem, KEEP, KEY_SIZES, nameProblem, type StoredValue } from "@/lib/api/pki-save-ops";
 import { TextField } from "@/components/network/EthernetSubInterfaceFields";
 import { KeySizeSelect } from "./PkiFields";
 import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
@@ -31,7 +31,7 @@ export function DHModal({ open, onOpenChange, onSuccess, existing, existingNames
 
   const handleSubmit = () => {
     if (existing) {
-      return save(null, () => pkiService.updateDH(existing.name, existing, { parameters }), tc("saveFailed"));
+      return save(dhProblem({ parameters }), () => pkiService.updateDH(existing.name, existing, { parameters }), tc("saveFailed"));
     }
     const badName = nameProblem(name, existingNames);
     if (mode === "generate") {
@@ -41,7 +41,11 @@ export function DHModal({ open, onOpenChange, onSuccess, existing, existingNames
         t("shared.generationFailed"),
       );
     }
-    return save(badName, () => pkiService.createDH(name.trim(), { parameters }), tc("saveFailed"));
+    return save(
+      badName ?? dhProblem({ parameters }),
+      () => pkiService.createDH(name.trim(), { parameters }),
+      tc("saveFailed"),
+    );
   };
 
   const importFields = (

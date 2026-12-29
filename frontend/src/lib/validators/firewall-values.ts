@@ -1,7 +1,6 @@
 /** Value checks the `firewall` rule leaves share (bridge, ipv4 and ipv6). */
 
-import { isIPv4Address, isIPv4Range } from "./ipv4-address";
-import { isIPv4Prefix } from "./ipv4-prefix";
+import { isIPv4AddressPrefixOrRange } from "./ip-address";
 import { isIPv6Address, isIPv6Range } from "./ipv6-address";
 import { isIPv6WithLength } from "./ipv6-prefix";
 import { inRange, type NumberRange } from "./number-range";
@@ -50,6 +49,6 @@ export function splitNegation(text: string): { negated: boolean; value: string }
 export function isAddressMatch(text: string, family: "ipv4" | "ipv6"): boolean {
   const { value } = splitNegation(text);
   return family === "ipv4"
-    ? isIPv4Address(value) || isIPv4Prefix(value) || isIPv4Range(value)
+    ? isIPv4AddressPrefixOrRange(value)
     : isIPv6Address(value) || isIPv6WithLength(value) || isIPv6Range(value);
 }

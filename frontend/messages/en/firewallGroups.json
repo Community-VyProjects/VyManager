@@ -53,7 +53,6 @@
     "addressGroups": "Address Groups",
     "networkGroups": "Network Groups",
     "portGroups": "Port Groups",
-    "loadFailed": "Failed to load firewall groups",
     "searchPlaceholder": "Search by name, description, or members...",
     "filterAll": "All ({count})",
     "filterType": "{label} ({count})",

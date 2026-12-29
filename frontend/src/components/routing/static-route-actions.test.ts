@@ -95,6 +95,17 @@ describe("static route actions", () => {
     assert.doesNotMatch(accordion, /role="button"/);
   });
 
+  it("the numeric fields are text: a number input reports an empty value for text it cannot parse", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+    for (const [file, fields] of [
+      ["StaticRouteModal.tsx", 6], ["RoutingTableModal.tsx", 1], ["CreateMrouteModal.tsx", 1],
+    ] as const) {
+      const src = read(`./${file}`);
+      assert.doesNotMatch(src, /type="number"/, file);
+      assert.equal(src.match(/<NumberField\b/g)?.length, fields, file);
+    }
+  });
+
   it("a refused global or table save and delete reject through the static routes client", async () => {
     for (const scope of [{ kind: "global" as const }, { kind: "table" as const, tableId: 10 }]) {
       await withRefusedCommits(async (posts) => {

@@ -45,7 +45,6 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { caughtMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "@/lib/failed-save-message";
 import {
   systemSettingsService,
   type ConntrackIgnoreRule,
@@ -98,7 +97,8 @@ import {
   validPortList,
   validToken,
 } from "./log-flow-form";
-import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
+import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
+import type { NumberRange } from "@/lib/validators/number-range";
 
 interface Props {
   config: SystemConfig;
@@ -266,9 +266,9 @@ function ConntrackRuleModal({
       setError(t("rule.descriptionTooLong", { max: DESCRIPTION_MAX }));
       return;
     }
-    const ruleProblem = firstRangeProblem({ rule: draft.rule }, { rule: ruleRange });
+    const ruleProblem = rangeIssue("rangeError", draft.rule, ruleRange);
     if (ruleProblem) {
-      setError(tc("rangeError", { field: t("ruleId"), ...ruleProblem.range }));
+      setError(tc("rangeError", { field: t("ruleId"), ...ruleProblem.params }));
       return;
     }
     const tokens: [string, string][] = [
@@ -300,12 +300,12 @@ function ConntrackRuleModal({
         setError(t("rule.stateRequired"));
         return;
       }
-      const problem = firstRangeProblem(
+      const problem = firstRangeIssue(
         Object.fromEntries(states.map((state) => [state, draft.states[state] ?? ""])),
         Object.fromEntries(states.map((state) => [state, timeoutRange])),
       );
       if (problem) {
-        setError(tc("rangeError", { field: problem.field, ...problem.range }));
+        setError(tc("rangeError", { field: problem.field, ...problem.params }));
         return;
       }
     }
@@ -328,7 +328,6 @@ function ConntrackRuleModal({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-2">
-          <FormErrorLine message={error} />
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label htmlFor="ct-rule-number" className="text-xs">{t("ruleId")}</Label>
@@ -423,6 +422,7 @@ function ConntrackRuleModal({
             </div>
           )}
         </div>
+        <FormErrorLine message={error} />
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
           <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>
@@ -496,7 +496,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackSizesOps,
     save: (before, after) => systemSettingsService.saveConntrackSizes(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         { tableSize: draft.tableSize, hashSize: draft.hashSize, expectTableSize: draft.expectTableSize },
         {
           tableSize: ranges.conntrack_table_size,
@@ -510,7 +510,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         hashSize: t("sizes.hashSize"),
         expectTableSize: t("sizes.expectTableSize"),
       };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("sizes.saved"),
     onRefresh,
@@ -520,13 +520,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackTcpOps,
     save: (before, after) => systemSettingsService.saveConntrackTcp(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         { tcpHalfOpen: draft.tcpHalfOpen, tcpMaxRetrans: draft.tcpMaxRetrans },
         { tcpHalfOpen: ranges.conntrack_tcp_half_open, tcpMaxRetrans: ranges.conntrack_tcp_max_retrans },
       );
       if (!bad) return null;
       const labels = { tcpHalfOpen: t("tcp.halfOpen"), tcpMaxRetrans: t("tcp.maxRetrans") };
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("tcp.saved"),
     onRefresh,
@@ -539,8 +539,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: conntrackLogOps,
     save: (before, after) => systemSettingsService.saveConntrackLog(before, after),
     check: (draft) => {
-      const bad = firstRangeProblem({ queueSize: draft.queueSize }, { queueSize: queueSizeRange });
-      return bad ? tc("rangeError", { field: t("log.queueSize"), ...bad.range }) : null;
+      const bad = rangeIssue("rangeError", draft.queueSize, queueSizeRange);
+      return bad ? tc("rangeError", { field: t("log.queueSize"), ...bad.params }) : null;
     },
     savedToast: t("log.saved"),
     onRefresh,
@@ -585,13 +585,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         ...tcpStates.map((state) => ({ key: `tcp ${state}`, label: t("global.tcpState", { state }), text: draft.tcp[state] ?? "" })),
         ...udpTimeoutStates.map((state) => ({ key: `udp ${state}`, label: t("global.udpState", { state }), text: draft.udp[state] ?? "" })),
       ];
-      const bad = firstRangeProblem(
+      const bad = firstRangeIssue(
         Object.fromEntries(fields.map(({ key, text }) => [key, text])),
         Object.fromEntries(fields.map(({ key }) => [key, ranges.conntrack_timeout])),
       );
       if (!bad) return null;
       const labels: Record<string, string> = Object.fromEntries(fields.map(({ key, label }) => [key, label]));
-      return tc("rangeError", { field: labels[bad.field], ...bad.range });
+      return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },
     savedToast: t("global.saved"),
     onRefresh,
@@ -657,25 +657,18 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
     let renumbered = false;
-    const send = async (): Promise<VyOSResponse> => {
+    const send = async () => {
       for (const family of families) {
-        let result: VyOSResponse;
         try {
-          result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
+          await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
         } catch (err) {
-          // A thrown failure names its family too.
-          result = { success: false, error: caughtMessage(err, tc("unexpectedError")) };
-        }
-        const refused = failedSaveMessage(result, tc("saveFailed"));
-        if (refused) {
           // An earlier family is already renumbered on the device: reload before reporting, so the
           // rules stay busy until the device order is on screen.
           if (renumbered) await onRefresh();
-          return { ...result, error: tc("rowError", { name: family, error: refused }) };
+          throw new Error(tc("rowError", { name: family, error: caughtMessage(err, tc("saveFailed")) }));
         }
         renumbered = true;
       }
-      return { success: true };
     };
     const fail = (message: string) => {
       if (!renumbered) {

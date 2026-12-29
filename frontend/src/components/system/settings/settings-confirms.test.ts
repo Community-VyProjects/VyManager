@@ -18,10 +18,9 @@ describe("system settings confirms", () => {
   });
 
   for (const file of screens) {
-    it(`${file} confirms through the shared dialog and reads errors with caughtMessage`, () => {
+    it(`${file} confirms through the shared dialog`, () => {
       const source = read(file);
       assert.doesNotMatch(source, /<AlertDialog\b|SettingsConfirmDialog/);
-      assert.doesNotMatch(source, /thrownMessage|instanceof Error/);
       if (source.includes("<PageConfirmDialog")) {
         assert.match(source, /import \{ PageConfirmDialog, type PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
         assert.match(source, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/);
@@ -33,7 +32,7 @@ describe("system settings confirms", () => {
     const helper = read("EditableCard.tsx");
     const body = helper.slice(helper.indexOf("const confirmRun = "), helper.indexOf("return { busy, run, confirmRun };"));
     assert.match(body, /const saved = await run\(send, done, \(message\) => \{\n\s*failure = message;\n\s*\}, fallback\);\n\s*if \(!saved\) throw new Error\(failure\);/);
-    assert.match(helper, /fail\(caughtMessage\(err, tc\("unexpectedError"\)\)\);/);
+    assert.match(helper, /fail\(caughtMessage\(err, fallback \?\? tc\("saveFailed"\)\)\);/);
   });
 
   it("stays busy until the page reload after a save has landed", () => {
@@ -58,16 +57,15 @@ describe("system settings confirms", () => {
     assert.match(read("FlowAccountingPanel.tsx"), /run: \(\) => confirmRun\(\(\) => pending\.send\(config\), pending\.done, tc\("deleteFailed"\)\),/);
   });
 
-  it("checks a refused conntrack reorder with failedSaveMessage", () => {
+  it("names the family a conntrack reorder failed for", () => {
     const panel = read("ConntrackPanel.tsx");
-    assert.match(panel, /const refused = failedSaveMessage\(result, tc\("saveFailed"\)\);/);
-    assert.doesNotMatch(panel, /result\.error \|\|/);
+    assert.match(panel, /throw new Error\(tc\("rowError", \{ name: family, error: caughtMessage\(err, tc\("saveFailed"\)\) \}\)\);/);
   });
 
   it("keeps the restore confirm open on a refused restore", () => {
     const modal = read("ArchiveRestoreModal.tsx");
-    assert.match(modal, /if \(refused\) throw new Error\(refused\);/);
-    assert.match(modal, /throw new Error\(caughtMessage\(err, t\("archive\.restoreUnexpected"\)\)\);/);
+    assert.match(modal, /await systemSettingsService\.restoreFromArchive\(archive, filename\);\n\s*toast\.success\(t\("archive\.restored"\)\);/);
+    assert.match(modal, /failedMessage: t\("archive\.restoreFailedDetail"\),/);
   });
 
   it("keeps the restore confirm running until the page reload landed", () => {

@@ -121,7 +121,7 @@ export const loadBalancingIndexer: SearchIndexer = {
   id: "load-balancing",
   index: async (i18n) =>
     safeIndex("haproxy", async () => {
-      const config = await apiClient.background(() => lbService.getConfig());
+      const config = await apiClient.whenFree(() => lbService.getConfig());
       const reverseProxy = config.reverse_proxy;
       if (!reverseProxy) return [];
       return buildLocalized(i18n, (l) => indexHaproxy(reverseProxy, l));
