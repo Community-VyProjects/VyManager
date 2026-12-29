@@ -585,7 +585,7 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
   let peer: ParsedPeer | null = null;
 
   for (const raw of source.split("\n")) {
-    // As wg(8) does, drop a comment anywhere on the line.
+    // wg(8) and wg-quick drop everything from the first `#` on a line.
     const line = raw.split("#")[0].trim();
     if (!line) continue;
     if (/^\[Interface\]/i.test(line)) {

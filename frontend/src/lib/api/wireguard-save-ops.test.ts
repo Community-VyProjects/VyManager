@@ -1169,12 +1169,24 @@ PersistentKeepalive = 25`;
     assert.equal(parsed.peers[0].endpoint_port, undefined);
   });
 
-  it("drops inline comments, as wg(8) does", () => {
+  it("drops everything from the first # on a line, as wg(8) and wg-quick do", () => {
     const commented = conf
       .split("\n")
       .map((line) => (line ? `${line} # note` : line))
       .join("\n");
-    assert.deepEqual(parseWireGuardConfig(commented), parseWireGuardConfig(conf));
+    // No space before the #, and comment text that reads like config: a list, a key, a section, a second #.
+    const tricky = conf
+      .replace("ListenPort = 51820", "ListenPort = 51820#default")
+      .replace("fd00::2/128", "fd00::2/128 # was 10.0.0.3/32, fd00::3/128")
+      .replace("DNS = 1.1.1.1", "DNS = 1.1.1.1\n#MTU = 20\n  # FwMark = 7")
+      .replace("[Peer]", `# [Peer]\n\t# PublicKey = ${K4}\n[Peer]#laptop = home`)
+      .replace(`PublicKey = ${K2}`, `PublicKey = ${K2} # old # ${K4}`)
+      .replace("PersistentKeepalive = 25", "PersistentKeepalive = 25 # Endpoint = 203.0.113.9:1");
+    for (const text of [commented, tricky]) {
+      const parsed = parseWireGuardConfig(text);
+      assert.deepEqual(parsed, parseWireGuardConfig(conf));
+      assert.equal(importProblem(parsed, "wg1", importPeerNames(parsed), CAPS15, []), null);
+    }
   });
 });
 
