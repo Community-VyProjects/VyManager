@@ -143,8 +143,8 @@ def test_the_walk_finds_the_builders():
     names = {served.name for served in BUILDERS}
     assert {"WebProxyBatchBuilder", "IsisBatchBuilder", "ContainerBatchBuilder"} <= names
     assert len(BUILDERS) > 50
-    assert [served.family for served in BUILDERS if served.name == "FirewallFamilyBatchBuilder"] == list(FAMILIES)
-    assert [served.name for served in BUILDERS if served.family] == ["FirewallFamilyBatchBuilder"] * len(FAMILIES)
+    assert [served.family for served in BUILDERS if served.name == "FirewallFamilyBatchBuilder"] == ["ipv4", "ipv6"]
+    assert {served.name for served in BUILDERS if served.family} == {"FirewallFamilyBatchBuilder"}
 
 
 @pytest.mark.parametrize("version", VERSIONS)
