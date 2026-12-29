@@ -91,6 +91,7 @@ def test_shaper_not_applied_or_empty():
     assert parse_shaper_qos_json({"qos": None}, "eth3") is None
     # A cake-only interface is listed with no shaper classes.
     assert parse_shaper_qos_json({"qos": {"eth3": {}}}, "eth3") is None
+    assert parse_shaper_qos_json({"qos": {"eth3": "no classes"}}, "eth3") is None
     # Only the interface that was asked for is read.
     assert parse_shaper_qos_json(SHAPER_JSON, "eth4") is None
 
@@ -166,6 +167,7 @@ def test_cake_non_cake_or_none_returns_none():
     assert parse_cake_qos_json({}, "eth3") is None
     assert parse_cake_qos_json({"qos": {}}, "eth3") is None
     assert parse_cake_qos_json({"qos": None}, "eth3") is None
+    assert parse_cake_qos_json({"qos": {"eth3": "no qdisc"}}, "eth3") is None
     assert parse_cake_qos_json(CAKE_JSON, "eth4") is None
 
 

@@ -203,3 +203,10 @@ def test_a_dynamic_ipv6_peer_is_the_address_in_a_listen_range(key, ranges, name)
 
 def test_a_dynamic_ipv4_peer_needs_no_range():
     assert _names([], [], {"192_0_2_130": DYNAMIC_V4}) == ["192.0.2.130"]
+    # Its key also reads as IPv6 groups; an IPv6 range does not make it one.
+    assert _names([], ["192:0:2::/48"], {"192_0_2_130": DYNAMIC_V4}) == ["192.0.2.130"]
+
+
+def test_a_listen_range_names_dynamic_peers_only():
+    # A neighbor missing from the configuration that was read is not in a range.
+    assert _names([], ["2001:db8:91::/64"], {"2001_db8_91_2": _peer("ipv6")}) == ["2001:db8:91:2"]
