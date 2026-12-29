@@ -32,8 +32,8 @@ export interface CreateUserRequest {
 }
 
 export interface UpdateUserRequest {
-  /** An empty text clears the name; the backend keeps the stored one when the field is left out. */
-  name?: string;
+  /** Null clears the name; the backend keeps the stored one when the field is left out. */
+  name?: string | null;
   email?: string;
   site_role?: SiteRole; // ADMIN or VIEWER
 }

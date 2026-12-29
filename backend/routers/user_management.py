@@ -9,7 +9,7 @@ import os
 from fastapi import Depends, APIRouter, HTTPException, Request
 from org_scope import assert_row_in_acting_org, org_conn_admin, request_scoped_conn
 import revocation_bus
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import Annotated, List, Dict, Optional
 from datetime import datetime
 import asyncpg
@@ -23,6 +23,7 @@ from rbac_permissions import (
 )
 from fastapi_permissions import instance_permissions, require_super_admin
 from middleware.session import active_instance
+from record_name import RecordName
 
 router = APIRouter(prefix="/user-management", tags=["user-management"])
 
@@ -63,18 +64,23 @@ class UserDetail(BaseModel):
 
 
 class CreateUserRequest(BaseModel):
-    """Request to create a new user"""
-    name: Optional[str] = None
+    """Request to create a new user. Without a name the account is named after its email."""
+    name: Optional[RecordName] = None
     email: AccountEmail
     password: str = Field(..., min_length=8, max_length=128)
     site_role: str = Field(..., description="Site role: ADMIN or VIEWER")
 
 
 class UpdateUserRequest(BaseModel):
-    """Request to update a user"""
-    name: Optional[str] = None
+    """Request to update a user. A name that is not sent is kept; a null one clears it.
+
+    A field the model does not have is refused: a password is not changed here but through the
+    password reset flow, and a request that carries one must not be answered as saved.
+    """
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[RecordName] = None
     email: Optional[AccountEmail] = None
-    password: Optional[str] = Field(None, min_length=8)
     site_role: Optional[str] = Field(None, description="Site role: ADMIN or VIEWER")
 
 
@@ -404,12 +410,7 @@ async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.C
 
 @router.put("/users/{user_id}", response_model=UserDetail)
 async def update_user(request: Request, user_id: str, body: UpdateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
-    """
-    Update a user.
-
-    Note: Password updates are not currently supported through this endpoint.
-    Use the password reset flow for changing user passwords.
-    """
+    """Update a user's name, email or site role."""
     await require_super_admin(request)
 
     # Check if user exists
@@ -426,7 +427,7 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
     params = []
     param_count = 1
 
-    if body.name is not None:
+    if "name" in body.model_fields_set:
         updates.append(f'name = ${param_count}')
         params.append(body.name)
         param_count += 1
@@ -451,13 +452,6 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
         updates.append(f'role = ${param_count}')
         params.append(body.site_role)
         param_count += 1
-
-    if body.password is not None:
-        # Password updates not supported - require password reset flow
-        raise HTTPException(
-            status_code=400,
-            detail="Password updates not supported. Please use the password reset flow."
-        )
 
     if updates:
         updates.append(f'"updatedAt" = NOW()')

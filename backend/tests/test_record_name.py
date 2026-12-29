@@ -1,7 +1,7 @@
 """A record's name is stored without the spaces around it, and never blank (#2147).
 
-Organizations, sites, instances, API tokens, sign-in providers and firewall
-separators are named by a person. Each request model used to check the name as
+Organizations, sites, instances, API tokens, sign-in providers, firewall
+separators and users are named by a person. Each request model used to check the name as
 sent, or not at all, so a name of only spaces was stored. They share
 ``record_name.RecordName`` now, and a trimmed name that is already taken is
 answered 409 by the site and instance handlers, as the organization ones do.
@@ -23,6 +23,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 import org_scope
 from record_name import RecordName
+from routers import user_management
 from routers.firewall import separators
 from routers.oauth_config import oauth_config
 from routers.organizations import organizations as orgs
@@ -36,14 +37,13 @@ NAME_FIELDS = {"name", "label", "title", "displayName", "display_name"}
 
 # Name fields that are not on the shared type, each with its reason.
 EXEMPT = {
-    ("CreateUserRequest", "name"): "a user's display name is optional",
-    ("UpdateUserRequest", "name"): "a user's display name is optional, and an empty text clears it",
     ("PPPoESessionLabelDefinitionResponse", "name"):
         "the catalog save trims every row itself and names the row it refuses in a 400",
 }
 
 INSTANCE = {"site_id": "s", "host": "192.0.2.1", "api_key": "k", "vyos_version": "1.5"}
 SEPARATOR = {"family": "ipv4", "chain": "forward", "position": 0, "color": "blue"}
+USER = {"email": "jane@example.com", "password": "correct-horse", "site_role": "VIEWER"}
 
 # (model, name field, the other fields a valid body needs, the longest name it takes or None)
 NAMED = [
@@ -56,6 +56,8 @@ NAMED = [
     (tokens_router.TokenCreateRequest, "name", {}, 100),
     (oauth_config.ProviderUpsertInput, "displayName", {}, None),
     (separators.SeparatorUpsert, "label", SEPARATOR, 200),
+    (user_management.CreateUserRequest, "name", USER, None),
+    (user_management.UpdateUserRequest, "name", {}, None),
 ]
 NAMED_IDS = [f"{model.__name__}.{field}" for model, field, _fields, _longest in NAMED]
 
@@ -248,6 +250,7 @@ def test_the_longest_name_is_counted_without_the_spaces_around_it(model: type[Ba
     (session_router.SiteUpdateRequest, "name"),
     (session_router.InstanceUpdateRequest, "name"),
     (oauth_config.ProviderUpsertInput, "displayName"),
+    (user_management.UpdateUserRequest, "name"),
 ], ids=lambda value: getattr(value, "__name__", value))
 def test_an_update_may_leave_the_name_out(model: type[BaseModel], field):
     assert getattr(model(), field) is None

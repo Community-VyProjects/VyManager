@@ -4,11 +4,11 @@
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing, a cleared
- * optional name is sent as an empty text (the backend keeps the stored name
- * for a null), and an already-empty one is omitted. The write target is the
+ * optional name is sent as null (the backend keeps the stored name for a field
+ * that is left out), and an already-empty one is omitted. The write target is the
  * stored id, never a draft identity field. Name is a mutable label, not
- * identity. An update never carries a password: the backend refuses every
- * update that has one and points to the password reset flow.
+ * identity. An update never carries a password: the backend's update has no
+ * such field and refuses a request that carries one.
  */
 
 import { accountEmailValid, PASSWORD_MAX, PASSWORD_MIN } from "@/lib/account-rules";
@@ -24,7 +24,7 @@ import {
   type UserListItem,
 } from "@/lib/api/user-management";
 import { editorRole, type GrantSeed } from "@/components/authentication/authentication-form";
-import { rawText, text, textOrNull } from "@/lib/save-ops";
+import { rawText, textOrNull } from "@/lib/save-ops";
 
 export interface UserDraft {
   name: string;
@@ -136,8 +136,8 @@ export function buildUserUpdate(
 ): UpdateUserRequest | null {
   const data: UpdateUserRequest = {};
 
-  const nextName = draft.name.trim();
-  if (nextName !== text(existing.name)) data.name = nextName;
+  const nextName = textOrNull(draft.name);
+  if (nextName !== textOrNull(existing.name)) data.name = nextName;
 
   const email = draft.email.trim();
   if (email !== existing.email) data.email = email;
