@@ -154,8 +154,8 @@ export default function Home() {
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
-  // A retry of a failed layout read is running. One at a time: a second answer landing after the
-  // first would replace cards the user has begun to edit.
+  // Cancel's read of the saved layout is running. One at a time, and no save beside it: a second
+  // answer landing after the first would replace cards the user has begun to edit.
   const [layoutReading, setLayoutReading] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canEditDashboard, setCanEditDashboard] = useState(false);
@@ -438,15 +438,11 @@ export default function Home() {
     }
   };
 
+  // Cancel, and asking again after a failed read of the layout: both read the saved layout,
+  // discarding changes. Cancel, Save and the retry wait while it runs.
   const handleCancel = async () => {
-    // Reload the dashboard from the saved state, discarding changes
-    if (await loadDashboard()) setHasUnsavedChanges(false);
-  };
-
-  // Asking again after a failed read of the layout reads the saved one, as Cancel does.
-  const retryLayout = async () => {
     setLayoutReading(true);
-    await handleCancel();
+    if (await loadDashboard()) setHasUnsavedChanges(false);
     setLayoutReading(false);
   };
 
@@ -538,11 +534,11 @@ export default function Home() {
                 <>
                   {hasUnsavedChanges && (
                     <>
-                      <Button variant="outline" onClick={handleCancel} disabled={saving}>
+                      <Button variant="outline" onClick={handleCancel} disabled={saving || layoutReading}>
                         <X className="h-4 w-4 mr-2" />
                         {tc("cancel")}
                       </Button>
-                      <Button onClick={handleSave} disabled={saving}>
+                      <Button onClick={handleSave} disabled={saving || layoutReading}>
                         <Save className="h-4 w-4 mr-2" />
                         {saving ? tc("saving") : t("page.saveLayout")}
                       </Button>
@@ -657,7 +653,7 @@ export default function Home() {
         {layoutError && (
           <div className="mb-6">
             {layoutError.failed === "load" ? (
-              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void retryLayout()} busy={layoutReading} />
+              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void handleCancel()} busy={layoutReading} disabled={saving} />
             ) : (
               <FormErrorLine message={layoutError.text || tc("saveFailed")} />
             )}
