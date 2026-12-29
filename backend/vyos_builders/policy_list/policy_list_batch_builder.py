@@ -56,7 +56,7 @@ class PolicyListBatchBuilder(BatchBuilder):
         if fmt["compiles"]:
             try:
                 re.compile(value)
-            except (re.error, OverflowError, RecursionError):
+            except (re.error, ValueError, OverflowError, RecursionError):
                 raise ValueError(f"regex is not a {self.kind} pattern") from None
         return value
 

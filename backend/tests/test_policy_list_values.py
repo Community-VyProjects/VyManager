@@ -228,6 +228,7 @@ LARGE_REGEX = [
     # The 1.5 validator compiles the value: a repeat count or a nesting too large for it is refused.
     ("1:2:3{99999999999}", True, False),
     ("1:2:" + "(" * 3000 + ")" * 3000, True, False),
+    ("1:2:3{" + "9" * 5000 + "}", True, False),
 ]
 
 
