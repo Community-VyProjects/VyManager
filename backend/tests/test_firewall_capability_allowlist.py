@@ -140,7 +140,7 @@ def test_family_builder_reads_the_registered_subclass(version):
 @pytest.mark.parametrize("chain", ["filter", "name", "prerouting raw", ""])
 def test_family_base_chain_rejects_an_unknown_chain(chain):
     builder = FirewallFamilyBatchBuilder(version="1.5")
-    with pytest.raises(ValueError, match="does not exist"):
+    with pytest.raises(ValueError, match="base chain .* is not supported on this device$"):
         builder.set_rule_action(chain, 10, "drop", False)
     assert builder.get_operations() == []
 
@@ -300,5 +300,5 @@ def test_family_capabilities_and_ops_read_one_table(monkeypatch):
     builder = FirewallFamilyBatchBuilder(version="1.5")
     assert builder.get_capabilities()["rule_nodes"]["forward"] == ["log"]
     builder.set_rule_log("forward", 10)
-    with pytest.raises(ValueError, match="no rule disable"):
+    with pytest.raises(ValueError, match="chain forward rule disable is not supported on this device$"):
         builder.set_rule_disable("forward", 10)

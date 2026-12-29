@@ -60,6 +60,13 @@ def test_choice_names_the_allowed_values():
         value_checks.choice("action", "accept", ("permit", "deny"))
 
 
+@pytest.mark.parametrize("allowed", [["bgp", "static"], ("bgp", "static"), frozenset({"bgp", "static"})])
+def test_supported_answers_one_text_for_a_value_outside_the_device_list(allowed):
+    assert value_checks.supported("redistribute", "bgp", allowed) == "bgp"
+    with pytest.raises(ValueError, match="^redistribute nhrp is not supported on this device$"):
+        value_checks.supported("redistribute", "nhrp", allowed)
+
+
 def test_choice_counts_a_long_list_instead_of_writing_it_out():
     zones = tuple(f"Zone/{number}" for number in range(301))
     assert value_checks.choice("time zone", "Zone/7", zones) == "Zone/7"

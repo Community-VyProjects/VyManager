@@ -181,7 +181,7 @@ def test_batch_missing_leaf_on_version_is_400(client):
     ({"op": "set_af_network_path_limit", "value": "ipv6-unicast,2001:db8::/48,256"},
      "network path-limit must be a number from 0 to 255"),
     ({"op": "set_af_network_path_limit", "value": "ipv4-unicast,198.51.100.0/24,5"},
-     "network path-limit is not supported for address-family ipv4-unicast on this device"),
+     "address-family ipv4-unicast network path-limit is not supported on this device"),
     ({"op": "set_listen_limit", "value": "5001"}, "listen limit must be a number from 1 to 5000"),
 ])
 def test_batch_value_the_device_refuses_is_400(client, operation, detail):

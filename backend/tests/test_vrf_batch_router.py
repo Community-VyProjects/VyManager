@@ -299,7 +299,7 @@ def test_value_on_a_valueless_op_is_400(client, commit, op, value):
     ({"op": "delete_vrf_bgp_af_redistribute", "value": "T-V,ipv4-unicast,nhrp"},
      "redistribute nhrp is not supported on this device"),
     ({"op": "delete_vrf_bgp_af_redistribute_table", "value": "T-V,ipv6-unicast,10"},
-     "redistribute table is not supported for ipv6-unicast on this device"),
+     "redistribute table address-family ipv6-unicast is not supported on this device"),
 ])
 def test_1_5_bgp_leaf_on_1_4_is_400(client, operation, detail):
     resp = _post(client, [{"op": "set_vrf_bgp_system_as", "value": "T-V,65001"}, operation])

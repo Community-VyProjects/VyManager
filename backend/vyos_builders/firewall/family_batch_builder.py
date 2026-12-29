@@ -39,6 +39,7 @@ from vyos_builders.value_checks import (
     number,
     number_or_span,
     port_list,
+    supported,
     word,
 )
 
@@ -99,9 +100,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def _listed(self, node: str, table: Mapping[str, Any]) -> Any:
-        if node not in table:
-            raise ValueError(f"firewall {self.family} has no rule {node} on this device")
-        return table[node]
+        return table[supported(f"firewall {self.family} rule", node, table)]
 
     def _action(self, chain: str, is_custom: bool, value: str) -> str:
         return choice("action", value, self._m().action_values(self._m().chain_key(chain, is_custom)))

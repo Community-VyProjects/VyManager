@@ -321,7 +321,7 @@ def test_bridge_chain_kept_nodes_emit_on_v1_5(method, args):
 
 def test_bridge_input_chain_raises_on_v1_4():
     builder = BridgeFirewallBatchBuilder(version="1.4")
-    with pytest.raises(ValueError, match="input chain is not supported on this device"):
+    with pytest.raises(ValueError, match="^Bridge firewall chain input is not supported on this device$"):
         builder.set_rule("input", 10)
     assert builder.get_operations() == []
 

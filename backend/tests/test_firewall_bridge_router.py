@@ -142,7 +142,7 @@ def test_bad_group_type_is_400(monkeypatch):
     client, service, _loop = _client(monkeypatch)
     resp = batch(client, [{"op": "set_rule_source_group", "value": "address-group|G"}], rule_number=10)
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Bridge firewall group type 'address-group' is not supported on this device"
+    assert resp.json()["detail"] == "Bridge firewall group type address-group is not supported on this device"
     assert service.executed == []
 
 

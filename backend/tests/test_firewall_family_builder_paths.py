@@ -253,13 +253,13 @@ def test_v1_5_base_chain_ops(family):
         assert _run(new, f"{op}_base_chain_disable_conntrack", ["output"]) == [
             (op, ["firewall", family, "output", "filter", "disable-conntrack"])
         ]
-        with pytest.raises(ValueError, match="no disable-conntrack"):
+        with pytest.raises(ValueError, match="disable-conntrack is not supported on this device$"):
             getattr(old, f"{op}_base_chain_disable_conntrack")("output")
-        with pytest.raises(ValueError, match="no default-jump-target"):
+        with pytest.raises(ValueError, match="chain forward default-jump-target is not supported on this device$"):
             getattr(new, f"{op}_base_chain_default_jump_target")("forward", *(["LAN"] if op == "set" else []))
-        with pytest.raises(ValueError, match="no default-log"):
+        with pytest.raises(ValueError, match="chain prerouting_raw default-log is not supported on this device$"):
             getattr(new, f"{op}_base_chain_default_log")("prerouting_raw")
-    with pytest.raises(ValueError, match="does not exist"):
+    with pytest.raises(ValueError, match="base chain .+ is not supported on this device$"):
         old.set_base_chain_rule("prerouting_raw", 5)
     assert old.is_empty() and new.is_empty()
 

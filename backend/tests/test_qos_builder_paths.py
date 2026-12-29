@@ -125,7 +125,7 @@ V15_REJECTED_ON_14 = [row for row in V15_ONLY if not row[0].endswith("flow_isola
 
 @pytest.mark.parametrize("method, args, op, path", V15_REJECTED_ON_14, ids=[row[0] for row in V15_REJECTED_ON_14])
 def test_v15_only_ops_raise_on_v14(method, args, op, path):
-    with pytest.raises(ValueError, match="not supported on this device|no leaf"):
+    with pytest.raises(ValueError, match="is not supported on this device$"):
         _ops("1.4.3", method, args)
 
 

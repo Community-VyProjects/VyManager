@@ -6,7 +6,7 @@ already called ``require_node``.
 
 from typing import FrozenSet, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, supported
 
 from ..bgp import BgpMapper
 
@@ -79,9 +79,7 @@ class BgpMapperV1_5(BgpMapper):
         return self._peer_group(name) + ["solo"]
 
     def get_parameters_as_notation(self, value: str) -> List[str]:
-        if value not in self.as_notation_values():
-            raise ValueError(
-                f"as-notation {value} is not supported on this device")
+        supported("as-notation", value, self.as_notation_values())
         return self._bgp() + ["parameters", "as-notation", value]
 
     def get_parameters_as_notation_delete(self) -> List[str]:

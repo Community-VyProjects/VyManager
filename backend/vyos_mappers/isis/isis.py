@@ -9,7 +9,7 @@ redistribute ipv4 nhrp exist only on VyOS 1.5; the subclass in
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import bfd_profile_name, choice, interface_name, route_map_name
+from vyos_builders.value_checks import bfd_profile_name, choice, interface_name, route_map_name, supported
 
 from ..base import BaseFeatureMapper
 
@@ -131,9 +131,7 @@ class IsisMapper(BaseFeatureMapper):
         raise ValueError(f"unknown IS-IS redistribute address family {af}")
 
     def _require_redistribute(self, af: str, protocol: str) -> None:
-        if protocol not in self._redistribute_protocols(af):
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self._redistribute_protocols(af))
 
     def lfa_priority_limit_values(self) -> List[str]:
         """``fast-reroute lfa local priority-limit`` children."""
@@ -176,8 +174,7 @@ class IsisMapper(BaseFeatureMapper):
         return ["plaintext-password"]
 
     def _require_domain_password_mode(self, mode: str) -> None:
-        if mode not in self.domain_password_modes():
-            raise ValueError(f"domain-password {mode} is not supported on this device")
+        supported("domain-password", mode, self.domain_password_modes())
 
     def srv6_node_msd_types(self) -> List[str]:
         """``segment-routing srv6 node-msd`` children; none on 1.4."""

@@ -5,7 +5,8 @@ r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_ch
 2. No builder or mapper module keeps a private copy of a shared check under the
    check's name or under a name the removed copies had, or of a shared constant;
    a function named after a shared check binds that check and no other; and no
-   function writes out the description length check or a decimal range check.
+   function writes out the description length check, a decimal range check or the
+   per-version allowlist gate (``supported``).
 3. Every routing mapper path method that takes an interface name refuses a
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
@@ -21,7 +22,10 @@ is compared as written. ``0-9`` and ``\d`` inside a larger class are not one spe
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
-a length limit other than 255 / 256 are not copies. An inline ``if value not in allowed: raise`` is not seen (#2315).
+a length limit other than 255 / 256 are not copies. A membership test beside a ``raise`` is seen only when a string
+of the same function holds a gate text (``is not supported``, ``on this device``) written in one piece, and not
+when its list is the ``versioned_nodes()`` call itself (#2319); a membership test that answers any other text
+(``must be one of``, ``does not exist``) is not seen (#2315).
 """
 
 import ast
@@ -419,6 +423,12 @@ COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "get_precedence",
         "a real hand-written decimal range check (the precedence id) in a mapper outside this change: #2312",
     ),
+    (
+        "vyos_builders/vrf/vrf_protocol.py",
+        "_require_vrf_support",
+        "its memberships are refusal lists: an op suffix found in a NOT_IN_VRF_TREE / DEFAULT_VRF_ONLY table is "
+        "refused below a VRF, and one found in a VRF_AFI_LISTS row selects the family gate, which calls supported",
+    ),
 ]
 
 
@@ -517,8 +527,13 @@ def test_private_copies_reports_a_copy_and_passes_a_thin_binder():
 
 
 def private_checks(source: str) -> List[Tuple[int, str]]:
-    """Every finding of the three function scans in one module."""
-    return private_copies(source) + inline_description_checks(source) + hand_written_decimal_checks(source)
+    """Every finding of the four function scans in one module."""
+    return (
+        private_copies(source)
+        + inline_description_checks(source)
+        + hand_written_decimal_checks(source)
+        + inline_allowlist_gates(source)
+    )
 
 
 def test_no_module_keeps_a_private_copy_of_a_shared_check():
@@ -536,7 +551,7 @@ def test_no_module_keeps_a_private_copy_of_a_shared_check():
 
 
 # ---------------------------------------------------------------------------
-# 2b. No inline description check, no hand-written decimal check
+# 2b. No inline description check, no hand-written decimal check, no inline allowlist gate
 # ---------------------------------------------------------------------------
 
 DESCRIPTION_LIMITS, DESCRIPTION_LIMIT_NAME = (255, 256), "DESCRIPTION_MAX_LENGTH"
@@ -687,8 +702,103 @@ def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
     return found
 
 
+# What a per-version allowlist gate answers; ``supported`` is the one place that writes it. The second
+# text catches a gate worded another way ("has no rule <x> on this device").
+GATE_TEXTS = ("is not supported", "on this device")
+# The versioned-node gate reads this table; its copies are #2319's, not a value gate.
+NODE_TABLE = "versioned_nodes"
+
+
+def _strings(function: ast.FunctionDef) -> List[str]:
+    """Every string constant of the function, the pieces of an f-string each on their own; the
+    docstring is left out."""
+    docstring = ast.get_docstring(function, clean=False)
+    return [
+        part.value
+        for part in ast.walk(function)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str) and part.value != docstring
+    ]
+
+
+def _is_node_table(node: ast.expr) -> bool:
+    """Whether the expression is itself a call of ``versioned_nodes``."""
+    if not isinstance(node, ast.Call):
+        return False
+    called = node.func
+    return (isinstance(called, ast.Attribute) and called.attr == NODE_TABLE) or (
+        isinstance(called, ast.Name) and called.id == NODE_TABLE
+    )
+
+
+def inline_allowlist_gates(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function that writes out the per-version allowlist gate: it tests a
+    membership (``in`` or ``not in``, anywhere in the function), it raises, and one of its strings
+    holds a gate text. The shared ``supported`` writes that sentence once, so two mappers cannot
+    answer the same gate in two texts. A membership test whose list is the ``versioned_nodes()``
+    call itself is the versioned-node gate and does not count; a refusal that tests no membership
+    (a boolean capability) is not a gate."""
+    found = []
+    for function in _functions(_parsed(source)):
+        if not any(isinstance(node, ast.Raise) for node in ast.walk(function)):
+            continue
+        if not any(text in string for string in _strings(function) for text in GATE_TEXTS):
+            continue
+        if any(
+            isinstance(operator, (ast.In, ast.NotIn)) and not _is_node_table(right)
+            for _left, operator, right in _compared(function)
+        ):
+            found.append((function.lineno, function.name))
+    return found
+
+
 # The checks this branch moved onto the shared module, as they were written on beta, and other
 # spellings of the same checks: (what it is, the scan that reads it, source, the functions reported).
+BETA_RIPNG_REDISTRIBUTE = """
+class Mapper:
+    def _redistribute(self, protocol):
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
+        return self._ripng() + ["redistribute", protocol]
+"""
+BETA_BGP_AF_LEAF = """
+class Mapper:
+    def _require_af_leaf(self, afi, leaf):
+        if leaf not in self.af_leaves(afi):
+            raise ValueError(
+                f"{leaf} is not supported for address-family {afi} on this device")
+"""
+BETA_VRF_AFI = """
+def _require_vrf_support(inner, method, proto, label, value):
+    afi = (value or "").split(",", 1)[0]
+    if afi and afi not in getattr(inner.m, method)():
+        raise ValueError(f"{proto} {label} is not supported for {afi} in a VRF on this device")
+"""
+BETA_BRIDGE_ACTION = """
+class Mapper:
+    def get_chain_default_action(self, chain, action):
+        allowed = self.base_default_actions() if self._is_base_chain(chain) else self.custom_default_actions()
+        if action not in allowed:
+            raise ValueError(f"Bridge firewall default-action {action} is not supported on the {chain} chain")
+        return self._get_chain_base(chain) + ["default-action", action]
+"""
+BETA_QOS_DELETE_LEAF = """
+class Mapper:
+    @staticmethod
+    def _delete_leaf(table, flags, leaf, what):
+        if leaf in table or leaf in _containers((*table, *flags)):
+            return leaf.split("/")
+        raise ValueError(f"qos {what} has no leaf {leaf} on this device")
+"""
+BETA_FAMILY_RULE_NODE = """
+class Mapper:
+    def rule_path(self, chain, rule_number, is_custom, node="", *value):
+        base = [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
+        if not node:
+            return base
+        if node not in self.rule_nodes(self.chain_key(chain, is_custom)):
+            raise ValueError(f"firewall {self.family} chain {chain} has no rule {node} on this device")
+        return [*base, *node.split(" "), *value]
+"""
 BETA_DHCPV6_DESCRIPTION = """
 class Builder:
     def set_network_description(self, name, desc):
@@ -735,6 +845,47 @@ def _text(value):
     return value
 """
 WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str, List[str]]] = [
+    ("ripng redistribute gate on beta", inline_allowlist_gates, BETA_RIPNG_REDISTRIBUTE, ["_redistribute"]),
+    ("bgp family leaf gate on beta", inline_allowlist_gates, BETA_BGP_AF_LEAF, ["_require_af_leaf"]),
+    ("vrf family gate beside another condition", inline_allowlist_gates, BETA_VRF_AFI, ["_require_vrf_support"]),
+    ("bridge action gate against a local list", inline_allowlist_gates, BETA_BRIDGE_ACTION, ["get_chain_default_action"]),
+    ("qos leaf gate that returns early on beta", inline_allowlist_gates, BETA_QOS_DELETE_LEAF, ["_delete_leaf"]),
+    ("firewall rule node gate in another text on beta", inline_allowlist_gates, BETA_FAMILY_RULE_NODE, ["rule_path"]),
+    (
+        "a gate that raises in the else branch",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if v in self.values():\n        return v\n    else:\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
+    (
+        "a gate with the membership negated as a whole",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if not (v in self.values()):\n"
+        "        raise ValueError(f'{v} is not supported')\n",
+        ["check"],
+    ),
+    (
+        "a gate that keeps the sentence and the membership in variables",
+        inline_allowlist_gates,
+        "def check(self, v):\n    known = v in self.values()\n    message = f'{v} is not supported on this device'\n"
+        "    if not known:\n        if v:\n            raise ValueError(message)\n",
+        ["check"],
+    ),
+    (
+        "a value gate beside a versioned-node test",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if 'as' not in self.versioned_nodes() or v not in self.values():\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
+    (
+        "a value gate whose list is picked by a versioned-node test",
+        inline_allowlist_gates,
+        "def check(self, v):\n    if v not in (self.NEW if 'nhrp' in self.versioned_nodes() else self.OLD):\n"
+        "        raise ValueError(f'{v} is not supported on this device')\n",
+        ["check"],
+    ),
     ("dhcpv6 description on beta", inline_description_checks, BETA_DHCPV6_DESCRIPTION, ["set_network_description"]),
     (
         "description against the named limit",
@@ -872,9 +1023,45 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["check"],
     ),
 ]
-# Not a written-out check: the shared function is called, the limit or the value is another one, or nothing is
-# compared with a bound.
+# Not a written-out check: the shared function is called, the limit or the value is another one, nothing is
+# compared with a bound, or (for the allowlist gate) the list is the versioned-node table, no membership is
+# tested, the text is no gate text or only the docstring holds it.
 NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] = [
+    (
+        "the shared gate",
+        inline_allowlist_gates,
+        f"from {SHARED_MODULE} import supported\n\ndef check(self, protocol):\n"
+        "    supported('redistribute', protocol, self.redistribute_protocol_list())\n",
+    ),
+    (
+        "the versioned-node gate",
+        inline_allowlist_gates,
+        "def require_node(self, node):\n    if node not in self.versioned_nodes():\n"
+        "        raise ValueError(f'{node} is not supported on this device')\n",
+    ),
+    (
+        "a refusal that tests no membership",
+        inline_allowlist_gates,
+        "def check(self):\n    if not self.supports_gpe():\n"
+        "        raise ValueError('vxlan gpe is not supported on this device')\n",
+    ),
+    (
+        "a membership test with another text",
+        inline_allowlist_gates,
+        "def check(value, allowed):\n    if value not in allowed:\n"
+        "        raise ValueError(f'{value} is not a NAT match group type')\n",
+    ),
+    (
+        "a gate text only in the docstring",
+        inline_allowlist_gates,
+        "def check(value, allowed):\n    '''What is not supported on this device raises.'''\n"
+        "    if value not in allowed:\n        raise ValueError('unknown value')\n",
+    ),
+    (
+        "a membership test in a function that raises nothing",
+        inline_allowlist_gates,
+        "def label(value, allowed):\n    return 'on this device' if value in allowed else 'elsewhere'\n",
+    ),
     (
         "the shared description beside a length",
         inline_description_checks,

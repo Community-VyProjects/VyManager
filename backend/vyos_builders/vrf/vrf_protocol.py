@@ -21,6 +21,7 @@ from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
 from vyos_builders.rpki.rpki_batch_builder import RpkiBatchBuilder
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
+from vyos_builders.value_checks import supported
 from vyos_builders.vrf.feature_modes import DIRECT, DROP
 from vyos_mappers.feature_leaves import (
     DhcpExtraLeaves,
@@ -179,8 +180,8 @@ def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: 
             continue
         afi = (value or "").split(",", 1)[0]
         # No AFI: the builder call below raises the arity error.
-        if afi and afi not in getattr(inner.m, method)():
-            raise ValueError(f"{proto} {label} is not supported for {afi} in a VRF on this device")
+        if afi:
+            supported(f"VRF {proto} {label} address-family", afi, getattr(inner.m, method)())
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:

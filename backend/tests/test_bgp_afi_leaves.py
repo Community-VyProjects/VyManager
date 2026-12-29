@@ -244,6 +244,6 @@ def test_batch_leaf_missing_on_the_afi_is_400(client):
     ]})
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == (
-        "network is not supported for address-family ipv4-flowspec on this device"
+        "address-family ipv4-flowspec network is not supported on this device"
     )
     assert executed == []

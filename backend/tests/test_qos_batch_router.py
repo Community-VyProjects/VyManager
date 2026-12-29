@@ -141,7 +141,7 @@ def test_unknown_op_is_400(client, op, detail):
 @pytest.mark.parametrize("op, value, detail", [
     ("set_tmg", "TG1", "qos traffic-match-group is not supported on this device"),
     ("set_class_match_group", "shaper,SH1,10,TG1", "qos class match-group is not supported on this device"),
-    ("set_policy_flag", "cake,CK1,no-split-gso", "qos policy cake has no leaf no-split-gso on this device"),
+    ("set_policy_flag", "cake,CK1,no-split-gso", "qos policy cake leaf no-split-gso is not supported on this device"),
 ])
 def test_v15_only_op_on_v14_is_400(client, op, value, detail):
     resp = _post(client, [{"op": "set_policy", "value": "shaper,SH1"}, {"op": op, "value": value}])
@@ -154,7 +154,7 @@ def test_leaf_outside_the_lab_table_is_400(client, commit):
     commit["version"] = "1.5-rolling-202512010000"
     resp = _post(client, [{"op": "set_policy_field", "value": "shaper,SH1,../../system/host-name,x"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "qos policy shaper has no leaf ../../system/host-name on this device"
+    assert resp.json()["detail"] == "qos policy shaper leaf ../../system/host-name is not supported on this device"
     assert client.executed == []
 
 

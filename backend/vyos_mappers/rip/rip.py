@@ -5,7 +5,7 @@ which only 1.5 has (``rip_versions/v1_5.py``).
 """
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, supported
 
 from ..base import BaseFeatureMapper
 
@@ -42,8 +42,7 @@ class RipMapper(BaseFeatureMapper):
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def _redistribute(self, protocol: str) -> List[str]:
-        if protocol not in self.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self.redistribute_protocol_list())
         return self._rip() + ["redistribute", protocol]
 
     def _interface(self, iface: str) -> List[str]:

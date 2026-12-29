@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Mapping, Tuple, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import supported
 
 # Parsed rule field -> (set op, kind) for restore_rule. kind is "value"
 # (one set when present), "list" (one set per value), "flag" (presence
@@ -131,8 +132,7 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
     def _group_path(self, method: str, chain: str, rule_number: int, group_type: str, *value: str) -> List[str]:
         """Group match path; the group type must be one the lab template has."""
         path = self._versioned_path("group", method, chain, rule_number, group_type, *value)
-        if group_type not in self._m().group_types():
-            raise ValueError(f"Bridge firewall group type {group_type!r} is not supported on this device")
+        supported("Bridge firewall group type", group_type, self._m().group_types())
         return path
 
     # ========================================================================

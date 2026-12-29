@@ -220,7 +220,7 @@ def test_batch_group_op_on_1_4_is_400(monkeypatch, rule_type, operation):
 def test_batch_unknown_group_type_is_400(client, service):
     resp = _post(client, [{"op": "set_source_rule_source_group", "value": "interface-group:T-X"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "nat66 group type 'interface-group' is not supported on this device"
+    assert resp.json()["detail"] == "nat66 group type interface-group is not supported on this device"
     assert service.executed == []
 
 

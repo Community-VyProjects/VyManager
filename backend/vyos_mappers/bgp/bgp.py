@@ -21,6 +21,7 @@ from vyos_builders.value_checks import (
     padded_number,
     prefix as prefix_value,
     secret,
+    supported,
     word,
 )
 
@@ -261,15 +262,13 @@ class BgpMapper(BaseFeatureMapper):
         return list(self._LOCAL_ROLES)
 
     def _require_local_role(self, role: str) -> None:
-        if role not in self.local_roles():
-            raise ValueError(f"local-role {role} is not supported on this device")
+        supported("local-role", role, self.local_roles())
 
     def bmp_monitor_afis(self) -> List[str]:
         return list(self._BMP_MONITOR_AFIS)
 
     def _require_bmp_monitor_afi(self, afi: str) -> None:
-        if afi not in self.bmp_monitor_afis():
-            raise ValueError(f"BMP monitor address-family {afi} is not supported on this device")
+        supported("BMP monitor address-family", afi, self.bmp_monitor_afis())
 
     def path_attribute_discard_safe(self) -> bool:
         # FRR bgpd aborts when a stored path-attribute discard value is
@@ -290,9 +289,7 @@ class BgpMapper(BaseFeatureMapper):
         return frozenset()
 
     def _require_redistribute(self, afi: str, protocol: str) -> None:
-        if protocol not in self.redistribute_protocols(afi):
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self.redistribute_protocols(afi))
 
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return frozenset(self._TABLE_AFIS)
@@ -308,17 +305,13 @@ class BgpMapper(BaseFeatureMapper):
         return frozenset()
 
     def _require_redistribute_table(self, afi: str) -> None:
-        if afi not in self.redistribute_table_afis():
-            raise ValueError(
-                f"redistribute table is not supported for {afi} on this device")
+        supported("redistribute table address-family", afi, self.redistribute_table_afis())
 
     def maximum_paths_afis(self) -> FrozenSet[str]:
         return frozenset(self._MAXIMUM_PATHS_AFIS)
 
     def _require_maximum_paths(self, afi: str) -> None:
-        if afi not in self.maximum_paths_afis():
-            raise ValueError(
-                f"maximum-paths is not supported for {afi} on this device")
+        supported("maximum-paths address-family", afi, self.maximum_paths_afis())
 
     def address_families(self) -> List[str]:
         return list(self._AF_LEAVES)
@@ -327,9 +320,7 @@ class BgpMapper(BaseFeatureMapper):
         return frozenset(self._AF_LEAVES.get(afi, ()))
 
     def _require_af_leaf(self, afi: str, leaf: str) -> None:
-        if leaf not in self.af_leaves(afi):
-            raise ValueError(
-                f"{leaf} is not supported for address-family {afi} on this device")
+        supported(f"address-family {afi}", leaf, self.af_leaves(afi))
 
     def neighbor_address_families(self) -> List[str]:
         return list(self._NEIGHBOR_AF_LEAVES)
@@ -338,9 +329,7 @@ class BgpMapper(BaseFeatureMapper):
         return frozenset(self._NEIGHBOR_AF_LEAVES.get(afi, ()))
 
     def _require_neighbor_af_leaf(self, afi: str, leaf: str) -> None:
-        if leaf not in self.neighbor_af_leaves(afi):
-            raise ValueError(
-                f"{leaf} is not supported for neighbor address-family {afi} on this device")
+        supported(f"neighbor address-family {afi}", leaf, self.neighbor_af_leaves(afi))
 
     def peer_group_address_families(self) -> List[str]:
         return list(self._PEER_GROUP_AFIS)
@@ -351,9 +340,7 @@ class BgpMapper(BaseFeatureMapper):
         return self.neighbor_af_leaves(afi)
 
     def _require_peer_group_af_leaf(self, afi: str, leaf: str) -> None:
-        if leaf not in self.peer_group_af_leaves(afi):
-            raise ValueError(
-                f"{leaf} is not supported for peer-group address-family {afi} on this device")
+        supported(f"peer-group address-family {afi}", leaf, self.peer_group_af_leaves(afi))
 
     def as_notation_values(self) -> List[str]:
         return []
@@ -373,9 +360,7 @@ class BgpMapper(BaseFeatureMapper):
         return ["explicit-null", "ipv4-explicit-null", "ipv6-explicit-null"]
 
     def _require_graceful_restart(self, value: str) -> None:
-        if value not in self.graceful_restart_values():
-            raise ValueError(
-                f"graceful-restart {value} is not supported on this device")
+        supported("graceful-restart", value, self.graceful_restart_values())
 
     def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only leaves this device has.
@@ -408,25 +393,19 @@ class BgpMapper(BaseFeatureMapper):
         return frozenset(self._BMP_MONITOR_POLICIES)
 
     def _require_bmp_monitor_policy(self, policy: str) -> None:
-        if policy not in self.bmp_monitor_policies():
-            raise ValueError(
-                f"BMP monitor policy {policy} is not supported on this device")
+        supported("BMP monitor policy", policy, self.bmp_monitor_policies())
 
     def l2vpn_evpn_control_flags(self) -> FrozenSet[str]:
         return frozenset(self._L2VPN_EVPN_CONTROL_FLAGS)
 
     def _require_l2vpn_evpn_control_flag(self, flag: str) -> None:
-        if flag not in self.l2vpn_evpn_control_flags():
-            raise ValueError(
-                f"l2vpn-evpn flag {flag} is not supported on this device")
+        supported("l2vpn-evpn flag", flag, self.l2vpn_evpn_control_flags())
 
     def l2vpn_evpn_vni_flags(self) -> FrozenSet[str]:
         return frozenset(self._L2VPN_EVPN_VNI_FLAGS)
 
     def _require_l2vpn_evpn_vni_flag(self, flag: str) -> None:
-        if flag not in self.l2vpn_evpn_vni_flags():
-            raise ValueError(
-                f"l2vpn-evpn vni flag {flag} is not supported on this device")
+        supported("l2vpn-evpn vni flag", flag, self.l2vpn_evpn_vni_flags())
 
     # ========================================================================
     # Helper base paths
@@ -442,18 +421,15 @@ class BgpMapper(BaseFeatureMapper):
         return ["protocols", "bgp", "peer-group", word("peer-group", name)]
 
     def _af(self, afi: str) -> List[str]:
-        if afi not in self.address_families():
-            raise ValueError(f"address-family {afi} is not supported on this device")
+        supported("address-family", afi, self.address_families())
         return ["protocols", "bgp", "address-family", afi]
 
     def _neighbor_af(self, neighbor: str, afi: str) -> List[str]:
-        if afi not in self.neighbor_address_families():
-            raise ValueError(f"neighbor address-family {afi} is not supported on this device")
+        supported("neighbor address-family", afi, self.neighbor_address_families())
         return self._neighbor(neighbor) + ["address-family", afi]
 
     def _peer_group_af(self, name: str, afi: str) -> List[str]:
-        if afi not in self.peer_group_address_families():
-            raise ValueError(f"peer-group address-family {afi} is not supported on this device")
+        supported("peer-group address-family", afi, self.peer_group_address_families())
         return self._peer_group(name) + ["address-family", afi]
 
     def _bmp_target(self, name: str) -> List[str]:
@@ -531,9 +507,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._bgp() + ["parameters", "minimum-holdtime"]
 
     def get_parameters_labeled_unicast(self, value: str) -> List[str]:
-        if value not in self.labeled_unicast_values():
-            raise ValueError(
-                f"labeled-unicast {value} is not supported on this device")
+        supported("labeled-unicast", value, self.labeled_unicast_values())
         return self._bgp() + ["parameters", "labeled-unicast", value]
 
     def get_parameters_labeled_unicast_delete(self) -> List[str]:
@@ -548,9 +522,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._bgp() + ["parameters", "bestpath", "as-path", option]
 
     def get_parameters_bestpath_bandwidth(self, value: str) -> List[str]:
-        if value not in self.bestpath_bandwidth_values():
-            raise ValueError(
-                f"bestpath bandwidth {value} is not supported on this device")
+        supported("bestpath bandwidth", value, self.bestpath_bandwidth_values())
         return self._bgp() + ["parameters", "bestpath", "bandwidth", value]
 
     def get_parameters_bestpath_bandwidth_delete(self) -> List[str]:
@@ -560,9 +532,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._bgp() + ["parameters", "bestpath", "compare-routerid"]
 
     def get_parameters_bestpath_med(self, option: str) -> List[str]:
-        if option not in self.bestpath_med_values():
-            raise ValueError(
-                f"bestpath med {option} is not supported on this device")
+        supported("bestpath med", option, self.bestpath_med_values())
         return self._bgp() + ["parameters", "bestpath", "med", option]
 
     def get_parameters_bestpath_peer_type_multipath_relax(self) -> List[str]:
@@ -1732,7 +1702,7 @@ class BgpMapper(BaseFeatureMapper):
     def get_af_redistribute_all_delete(self, afi: str) -> List[str]:
         """The ``redistribute`` node of a family that redistributes."""
         if not self.redistribute_protocols(afi):
-            raise ValueError(f"redistribute is not supported for address-family {afi} on this device")
+            raise ValueError(f"address-family {afi} redistribute is not supported on this device")
         return self._af(afi) + ["redistribute"]
 
     # Distance
