@@ -1065,7 +1065,7 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     """``<table>.get(<value>)`` with no default, the value made from an argument, in a function
     that also tests something against ``None``, or tests the truth of the lookup itself (``if not
     TABLE.get(value)``, ``if not (node := TABLE.get(value))``) or of the name it was assigned to
-    (``if not node``, ``if node and node.enabled``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
+    (``if not node``, ``if node and node.enabled``, ``if not (node and node.enabled)``): the lookup that stands for ``<value> in <table>``. A lookup with a fallback
     (``TABLE.get(value) or {}``) is not the bare lookup, so a truth test of its name does not count."""
     derived = _from_arguments(function)
 
@@ -1095,7 +1095,8 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
     def operands(test: ast.expr) -> Iterator[ast.expr]:
-        """The test, or each operand of its ``and`` / ``or``, however deep."""
+        """What a test asks the truth of: the test itself, or each operand of its ``and`` / ``or``,
+        however deep. A ``not`` below is a test of its own (the walk reaches it)."""
         if isinstance(test, ast.BoolOp):
             for value in test.values:
                 yield from operands(value)
@@ -1103,9 +1104,10 @@ def _looks_up_a_table(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
             yield test
 
     tested_for_truth = any(
-        (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) and is_found(node.operand))
-        or (isinstance(node, (ast.If, ast.IfExp, ast.While)) and any(is_found(operand) for operand in operands(node.test)))
+        isinstance(node, (ast.If, ast.IfExp, ast.While, ast.UnaryOp))
+        and any(is_found(operand) for operand in operands(node.operand if isinstance(node, ast.UnaryOp) else node.test))
         for node in ast.walk(function)
+        if not isinstance(node, ast.UnaryOp) or isinstance(node.op, ast.Not)
     )
     return tested_for_none or tested_for_truth
 
@@ -1719,6 +1721,20 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["path"],
     ),
     (
+        "a table lookup tested for truth inside a negated and",
+        inline_choices,
+        "def leaf(token):\n    node = TABLE.get(token)\n    if not (node and node.enabled):\n"
+        "        raise ValueError(f'Unknown option {token}')\n    return node\n",
+        ["leaf"],
+    ),
+    (
+        "a table lookup whose negated truth is kept in a name",
+        inline_choices,
+        "def leaf(token):\n    node = TABLE.get(token)\n    missing = not node\n    if missing:\n"
+        "        raise ValueError(f'Unknown option {token}')\n    return node\n",
+        ["leaf"],
+    ),
+    (
         "a table lookup tested for truth as an operand of and",
         inline_choices,
         "def leaf(token):\n    node = TABLE.get(token)\n    if node and node.enabled:\n        return node\n"
@@ -2203,6 +2219,11 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "a table lookup with a fallback, its name tested for truth",
         inline_choices,
         "def read(config, key):\n    node = config.get(key) or {}\n    if not node:\n        raise ValueError('empty')\n",
+    ),
+    (
+        "a table lookup whose result is negated as a number",
+        inline_choices,
+        "def bound(table, key):\n    low = table.get(key)\n    if key < 0:\n        raise ValueError('key')\n    return -low\n",
     ),
     (
         "a table lookup kept in a name, the truth of another name tested",
