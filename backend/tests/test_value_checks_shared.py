@@ -13,8 +13,10 @@ r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_ch
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
 The tests enumerate the project; the only hand-kept lists are the exemptions
-(each with its reason), the private names of removed copies and the sample
-arguments by parameter name.
+(each with its reason), the private names of removed copies, the sample
+arguments by parameter name, and the routing features the enumeration must at
+least find (``ROUTING_FEATURES``, with ``ONLY_1_5``): a floor, not the list of
+what is checked.
 
 The source scans (1 and 2) read the modules ``project_modules`` lists: all of ``vyos_builders`` and
 ``vyos_mappers`` (the regex scan and the inline-choice scan also all of ``routers``) but the shared module itself
@@ -67,7 +69,8 @@ another exception type (``HTTPException``, ``KeyError``) is not seen, nor is a `
 raised by that name (``error = ValueError(...)``, ``raise error``). A list tested without ``in`` is seen in
 two spellings. As ``<table>.get(<value>)`` with no default, the value anything but a constant, beside a test for ``None`` or a truth test of the lookup or of the
 name it was assigned to: the operand of a ``not``, or the test of an ``if``, a conditional expression or a
-``while``, read through ``and`` / ``or`` (a lookup with a fallback, ``... or {}``, is not that; nor is the truth
+``while``, read through ``and`` / ``or`` (a lookup with a fallback, ``... or {}``, is not that; nor is a name the
+lookup reached through a chained or unpacking assignment, ``m = n = TABLE.get(v)``; nor is the truth
 of an ``and`` / ``or`` result kept in a name first, ``bool(node)``, ``assert node``, the ``if`` of a
 comprehension or ``all(TABLE.get(v) for v in values)``). And as a set operation:
 a ``-`` or an ordering (``<=``, ``>=``, ``<``, ``>``) with a set written out on one side (``set(...)``,
@@ -948,7 +951,12 @@ def _from_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Set[str
             targets, value = [node.target], node.iter
         else:
             continue
-        bound = {inner.id for target in targets for inner in ast.walk(target) if isinstance(inner, ast.Name)}
+        bound = {
+            inner.id
+            for target in targets
+            for inner in ast.walk(target)
+            if isinstance(inner, ast.Name) and isinstance(inner.ctx, ast.Store)
+        }
         bindings.append((bound, value))
     grown = True
     while grown:
@@ -1728,9 +1736,9 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
     (
         "a table lookup by an attribute of self",
         inline_choices,
-        "class Builder:\n    def __init__(self, kind):\n        self.kind = kind\n        node = KINDS.get(self.kind)\n"
-        "        if node is None:\n            raise ValueError(f'unsupported kind: {kind}')\n        self.node = node\n",
-        ["__init__"],
+        "class Builder:\n    def path(self):\n        node = KINDS.get(self.kind)\n"
+        "        if node is None:\n            raise ValueError(f'unsupported kind: {self.kind}')\n        return node\n",
+        ["path"],
     ),
     (
         "a table lookup tested for None in a comprehension",
@@ -2276,6 +2284,11 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "a table lookup with a fallback, its name tested for truth",
         inline_choices,
         "def read(config, key):\n    node = config.get(key) or {}\n    if not node:\n        raise ValueError('empty')\n",
+    ),
+    (
+        "a number parsed from an attribute of self, beside an argument stored on self",
+        hand_written_decimal_checks,
+        "class Builder:\n    def set(self, k):\n        self.k = k\n        if int(self.limit) > 5:\n            raise ValueError\n",
     ),
     (
         "a table lookup whose result is negated as a number",
