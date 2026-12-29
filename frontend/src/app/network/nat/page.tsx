@@ -36,8 +36,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { natService, type NATConfigResponse, type NATCapabilities, type SourceNATRule, type DestinationNATRule, type StaticNATRule } from "@/lib/api/nat";
 import {
   buildNatReorderItems,
@@ -61,6 +61,7 @@ import { StaticNATModal } from "@/components/network/StaticNATModal";
 import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { reorderMoveCount } from "@/lib/rule-list";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -137,7 +138,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       activationConstraint: {
         distance: 8,
       },
-    })
+    }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   /** Config, capabilities and (when readable) firewall groups; Refresh and Try again retry all three. */
@@ -224,11 +226,11 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
     const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
     const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
+    if (oldIndex === -1 || newIndex === -1) return;
     const moved = arrayMove(currentRules, oldIndex, newIndex);
-    const stored = rulesOf(listType);
     setReorderError(null);
-    // An order dragged back to the stored one is no pending change.
-    const unchanged = moved.every((rule, i) => rule.rule_number === stored[i]?.rule_number);
+    // An order dragged back to one that renumbers no rule is no pending change.
+    const unchanged = reorderMoveCount(moved.map((rule) => rule.rule_number)) === 0;
     setReorder(unchanged ? null : { type: listType, rules: moved });
   };
 
@@ -238,7 +240,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   };
 
   const handleSaveReorder = async () => {
-    if (!reorder) return;
+    if (!hasWrite || !reorder) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
@@ -423,7 +425,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                 variant="outline"
                 size="icon"
                 onClick={() => void reload()}
-                disabled={loading}
+                disabled={writeBusy}
+                aria-label={tc("refresh")}
                 className="h-8 w-8"
               >
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
@@ -642,7 +645,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                     variant="outline"
                     size="sm"
                     onClick={() => void reload()}
-                    disabled={loading}
+                    disabled={writeBusy}
                     className="gap-2"
                   >
                     <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -819,6 +822,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                   <DndContext
                     sensors={sensors}
                     collisionDetection={closestCenter}
+                    accessibility={ruleDragAccessibility(tc)}
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
                   >
@@ -899,7 +903,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                                 canWrite={hasWrite}
                                 actionsDisabled={writeBusy}
                                 editDisabled={ruleDialogBlocked}
-                                dragDisabled={loading || savingReorder}
+                                dragDisabled={loading || savingReorder || !!searchQuery}
                                 groups={groupsConfig}
                               />
                             ))

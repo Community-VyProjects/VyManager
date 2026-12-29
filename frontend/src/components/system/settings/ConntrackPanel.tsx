@@ -69,6 +69,7 @@ import {
 import {
   DndContext,
   closestCenter,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -79,10 +80,13 @@ import {
   verticalListSortingStrategy,
   useSortable,
   arrayMove,
+  sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { reorderMoveCount } from "@/lib/rule-list";
+import { cn } from "@/lib/utils";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import {
   EditableCard,
   FlagField,
@@ -142,6 +146,7 @@ function RuleSortableRow({
   rule,
   isReadOnly,
   busy,
+  dragDisabled,
   onEdit,
   onDelete,
 }: {
@@ -149,11 +154,18 @@ function RuleSortableRow({
   rule: AnyRule;
   isReadOnly: boolean;
   busy: boolean;
+  /** No drag while a save runs, a card is being edited, or the other list holds an unsaved order. */
+  dragDisabled: boolean;
   onEdit: (rule: AnyRule) => void;
   onDelete: (rule: AnyRule) => void;
 }) {
+  const t = useTranslations("systemConntrack");
   const tc = useTranslations("common");
-  const { attributes, listeners, setNodeRef, transform, transition, isOver } = useSortable({ id: ruleKey(rule) });
+  const { attributes, listeners, setNodeRef, transform, transition, isOver } = useSortable({
+    id: ruleKey(rule),
+    disabled: dragDisabled,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+  });
   const style = { transform: CSS.Transform.toString(transform), transition };
   const anyLabel = <span className="text-muted-foreground">{tc("shown.any")}</span>;
   const endpoint = (address: string | null, port: string | null) =>
@@ -161,7 +173,12 @@ function RuleSortableRow({
   return (
     <TableRow ref={setNodeRef} style={style} className={isOver ? "border-t-4 border-t-primary" : undefined}>
       {!isReadOnly && (
-        <TableCell className="w-8 text-muted-foreground cursor-grab active:cursor-grabbing" {...attributes} {...listeners}>
+        <TableCell
+          className={cn("w-8 text-muted-foreground", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
+          {...attributes}
+          {...listeners}
+          aria-label={t("rule.drag", { family: rule.ip_version, id: rule.rule_id })}
+        >
           <GripVertical className="h-4 w-4" />
         </TableCell>
       )}
@@ -623,8 +640,14 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const [reorderKind, setReorderKind] = useState<ConntrackRuleKind | null>(null);
   const [reordered, setReordered] = useState<AnyRule[]>([]);
   const [reorderError, setReorderError] = useState<string | null>(null);
-  const ignoreSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-  const timeoutSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const ignoreSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const timeoutSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const loadedRules = (kind: ConntrackRuleKind): AnyRule[] => (kind === "ignore" ? ignoreRules : timeoutRules);
   const shown = (kind: ConntrackRuleKind): AnyRule[] => (reorderKind === kind ? reordered : loadedRules(kind));
   const orderOf = (rules: AnyRule[], family: string) =>
@@ -637,11 +660,21 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     setReorderKind(null);
     setReorderError(null);
   };
+  // While an order is unsaved, a save elsewhere would reload and drop it.
+  const ruleBusy = busy || reorderKind !== null;
+  // A card being edited saves through the same `busy`; no order is started beside it.
+  const editingCard = sizes.editing || tcp.editing || log.editing || timeouts.editing || addingEvent;
+  const dragDisabled = (kind: ConntrackRuleKind) =>
+    isReadOnly || busy || editingCard || (reorderKind !== null && reorderKind !== kind);
+  const cardsEditable = canEdit && reorderKind === null;
+  const ruleName = (id: string | number) => {
+    const [family, number] = String(id).split("-");
+    return t("rule.name", { family, id: number });
+  };
 
   const handleDragEnd = (kind: ConntrackRuleKind) => (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    if (reorderKind && reorderKind !== kind) return;
+    if (!over || active.id === over.id || dragDisabled(kind)) return;
     const source = shown(kind);
     const from = source.findIndex((rule) => ruleKey(rule) === String(active.id));
     const to = source.findIndex((rule) => ruleKey(rule) === String(over.id));
@@ -662,8 +695,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
    * does not show included; a refusal names the family it was for.
    */
   const saveReorder = async () => {
-    if (!reorderKind) return;
+    if (isReadOnly || !reorderKind) return;
     const table = reorderKind;
+    setReorderError(null);
     const families = familiesOf(reordered).filter(
       (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
@@ -691,10 +725,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       toast.error(tc("saveFailed"), message);
       clearReorder();
     };
-    if (await run(send, t("orderSaved"), fail)) setReorderKind(null);
+    if (await run(send, t("orderSaved"), fail)) clearReorder();
   };
-
-  const ruleBusy = busy || reorderKind !== null;
 
   const ruleCard = (kind: ConntrackRuleKind) => {
     const rules = shown(kind);
@@ -711,7 +743,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             )}
           </div>
         </CardHeader>
-        {reorderKind === kind && (
+        {!isReadOnly && reorderKind === kind && (
           <RuleReorderBanner
             count={renumberedCount(reordered)}
             saving={busy}
@@ -720,7 +752,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             onCancel={clearReorder}
           />
         )}
-        <CardContent className="space-y-3">
+        <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
@@ -739,6 +771,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             <DndContext
               sensors={kind === "ignore" ? ignoreSensors : timeoutSensors}
               collisionDetection={closestCenter}
+              accessibility={ruleDragAccessibility(tc, ruleName)}
               onDragEnd={handleDragEnd(kind)}
             >
               <SortableContext items={rules.map(ruleKey)} strategy={verticalListSortingStrategy}>
@@ -757,6 +790,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
                         rule={rule}
                         isReadOnly={isReadOnly}
                         busy={ruleBusy}
+                        dragDisabled={dragDisabled(kind)}
                         onEdit={(edited) => openRule(kind, edited)}
                         onDelete={(deleted) => askDeleteRule(kind, deleted)}
                       />
@@ -785,7 +819,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
                 <Checkbox
                   id={`module-${module}`}
                   checked={enabledModules.has(module)}
-                  disabled={isReadOnly || busy}
+                  disabled={isReadOnly || ruleBusy}
                   onCheckedChange={(value) => toggleModule(module, value === true)}
                 />
                 <Label htmlFor={`module-${module}`} className="font-mono">{module}</Label>
@@ -796,7 +830,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </Card>
 
       {/* Table sizes */}
-      <EditableCard id="table-sizes" className="scroll-mt-24" title={t("sizes.title")} card={sizes} canEdit={canEdit}>
+      <EditableCard id="table-sizes" className="scroll-mt-24" title={t("sizes.title")} card={sizes} canEdit={cardsEditable}>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           <TextField
             id="ct-table-size"
@@ -833,7 +867,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </EditableCard>
 
       {/* TCP settings */}
-      <EditableCard id="tcp-settings" className="scroll-mt-24" title={t("tcp.title")} card={tcp} canEdit={canEdit}>
+      <EditableCard id="tcp-settings" className="scroll-mt-24" title={t("tcp.title")} card={tcp} canEdit={cardsEditable}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <ListField
             id="ct-tcp-loose"
@@ -863,7 +897,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </EditableCard>
 
       {/* Log */}
-      <EditableCard title={t("log.title")} card={log} canEdit={canEdit}>
+      <EditableCard title={t("log.title")} card={log} canEdit={cardsEditable}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <ListField
             id="ct-log-level"
@@ -896,7 +930,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={ruleBusy}
               onClick={() => { setLogEvent(""); setLogProtocol(""); setEventError(null); setAddingEvent(true); }}
             >
               <Plus className="h-4 w-4 mr-2" />{t("log.addEvent")}
@@ -955,7 +989,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={busy}
+                        disabled={ruleBusy}
                         aria-label={tc("removeValue", { value: `${entry.event}/${entry.protocol}` })}
                         className="text-destructive hover:text-destructive"
                         onClick={() =>
@@ -980,7 +1014,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
 
       {/* Global timeouts (1.4) */}
       {(timeoutNodes.tcp || timeoutNodes.udp || timeoutNodes.icmp || timeoutNodes.other) && (
-        <EditableCard title={t("global.title")} card={timeouts} canEdit={canEdit}>
+        <EditableCard title={t("global.title")} card={timeouts} canEdit={cardsEditable}>
           {timeoutNodes.tcp && (
             <div>
               <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.tcp")}</p>

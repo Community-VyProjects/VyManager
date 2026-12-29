@@ -79,6 +79,8 @@
     "deleteTitle": "Delete Timeout Rule"
   },
   "rule": {
+    "name": "{family} rule {id}",
+    "drag": "Drag {family} rule {id}",
     "saved": "{family} rule {id} saved",
     "deleted": "{family} rule {id} deleted",
     "deleteConfirm": "Delete {family} rule {id}?",

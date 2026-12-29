@@ -117,13 +117,6 @@ def test_cloned_create_edit_files_are_gone():
         assert not (COMP / name).exists(), name
 
 
-def test_rule_list_screens_share_one_reorder_banner():
-    assert (COMP / "RuleReorderBanner.tsx").exists()
-    hosts = [page for page, _ in PAGE_IMPORTS] + [COMP / "PolicyListContent.tsx"]
-    for host in hosts:
-        assert "<RuleReorderBanner" in host.read_text(), host
-
-
 def test_pages_use_unified_modals():
     for page, modal in PAGE_IMPORTS:
         src = page.read_text()

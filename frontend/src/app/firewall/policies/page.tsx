@@ -428,7 +428,10 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     }
     // Dropped beside a bar without passing a rule, the order is unchanged.
     const order = next.flatMap((entry) => (entry.kind === "rule" ? [entry.rule] : []));
-    if (order.some((rule, i) => rule !== shownRules[i])) setReordered(order);
+    if (order.every((rule, i) => rule === shownRules[i])) return;
+    // An order dragged back to one that renumbers no rule is no pending change.
+    setReorderError(null);
+    setReordered(reorderMoves(order).some((move) => move.old_number !== move.new_number) ? order : null);
   };
 
   const saveReorder = async () => {

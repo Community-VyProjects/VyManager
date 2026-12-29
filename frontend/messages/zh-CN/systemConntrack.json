@@ -79,6 +79,8 @@
     "deleteTitle": "删除超时规则"
   },
   "rule": {
+    "name": "{family} 规则 {id}",
+    "drag": "拖动 {family} 规则 {id}",
     "saved": "{family} 规则 {id} 已保存",
     "deleted": "{family} 规则 {id} 已删除",
     "deleteConfirm": "删除 {family} 规则 {id}？",

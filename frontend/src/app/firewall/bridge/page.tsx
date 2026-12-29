@@ -441,8 +441,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     if (oldIndex === -1 || newIndex === -1) return;
     const moved = arrayMove(items, oldIndex, newIndex);
     setReorderError(null);
-    // An order that renumbers no rule is no pending change.
-    setReorderedRules(moved.some((rule, index) => rule.rule_number !== REORDER_BASE + index) ? moved : null);
+    // An order dragged back to the stored one is no pending change.
+    setReorderedRules(moved.every((rule, index) => rule === loadedRules[index]) ? null : moved);
   };
 
   const handleCancelReorder = () => {

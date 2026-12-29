@@ -56,6 +56,7 @@ export function NATRuleRow({
   groups = null,
 }: NATRuleRowProps) {
   const t = useTranslations("nat");
+  const tc = useTranslations("common");
   const draggable = canWrite && !dragDisabled;
   const {
     attributes,
@@ -65,7 +66,11 @@ export function NATRuleRow({
     transition,
     isDragging: isSortableDragging,
     isOver,
-  } = useSortable({ id: rule.rule_number, disabled: !draggable });
+  } = useSortable({
+    id: rule.rule_number,
+    disabled: !draggable,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
