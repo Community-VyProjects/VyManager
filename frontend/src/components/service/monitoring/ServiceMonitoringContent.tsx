@@ -20,7 +20,7 @@ import { TelegrafTab } from "./TelegrafTab";
 import { ZabbixTab } from "./ZabbixTab";
 import { PrometheusTab } from "./PrometheusTab";
 import { NetworkEventTab } from "./NetworkEventTab";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function ServiceMonitoringContent() {
   const t = useTranslations("serviceMonitoring");
@@ -83,14 +83,7 @@ export function ServiceMonitoringContent() {
   }
 
   if (error && !config) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={() => loadData()}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => loadData()} />;
   }
 
   const showPrometheus = caps?.features.prometheus.supported ?? false;

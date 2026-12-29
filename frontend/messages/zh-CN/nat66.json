@@ -6,8 +6,6 @@
     "tabSource": "源",
     "tabDestination": "目标",
     "searchPlaceholder": "搜索规则...",
-    "loadingRules": "正在加载 NAT66 规则...",
-    "tryAgain": "重试",
     "ruleNumber": "规则编号",
     "sourcePrefix": "源前缀",
     "srcPort": "源端口",

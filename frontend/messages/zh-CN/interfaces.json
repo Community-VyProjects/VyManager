@@ -3,8 +3,6 @@
     "title": "接口",
     "total": "共 {count} 个",
     "loadFailed": "加载接口数据失败",
-    "loading": "正在加载接口...",
-    "tryAgain": "重试",
     "noTypes": "此设备上没有你可查看的接口类型。"
   },
   "types": {

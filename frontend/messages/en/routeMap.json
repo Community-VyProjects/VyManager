@@ -2,7 +2,6 @@
   "page": {
     "loadFailed": "Failed to load route-map configuration",
     "reorderFailed": "Failed to save reordered rules",
-    "errorTitle": "Error Loading Route Maps",
     "title": "Route Maps",
     "summary": "{mapCount, plural, one {# map} other {# maps}} · {ruleCount, plural, one {# rule} other {# rules}}",
     "searchPlaceholder": "Search route-maps...",

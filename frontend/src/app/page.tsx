@@ -3,10 +3,12 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Loader2, Plus, Save, Edit3, X } from "lucide-react";
+import { Plus, Save, Edit3, X } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
+import { ScreenLoading } from "@/components/layout/PageStates";
 import { answeredMessage } from "@/lib/api-error";
 import { Github, Globe, MessageCircle, Sparkles, ArrowUpCircle, Tag } from "lucide-react";
 import { authClient, useSession } from "@/lib/auth-client";
@@ -152,6 +154,9 @@ export default function Home() {
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
+  // Cancel's read of the saved layout is running. One at a time, and no save beside it: a second
+  // answer landing after the first would replace cards the user has begun to edit.
+  const [layoutReading, setLayoutReading] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [canEditDashboard, setCanEditDashboard] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
@@ -263,11 +268,7 @@ export default function Home() {
   }, [router, session, isPending, loadSession, loadDashboard]);
 
   if (isPending || isChecking) {
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   if (!activeSession) {
@@ -290,11 +291,7 @@ export default function Home() {
       );
     }
     // Instances exist but none is connected - redirect to /sites is in flight
-    return (
-      <div className="min-h-screen w-full flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ScreenLoading />;
   }
 
   // Handler functions
@@ -441,9 +438,12 @@ export default function Home() {
     }
   };
 
+  // Cancel, and asking again after a failed read of the layout: both read the saved layout,
+  // discarding changes. Cancel, Save and the retry wait while it runs.
   const handleCancel = async () => {
-    // Reload the dashboard from the saved state, discarding changes
+    setLayoutReading(true);
     if (await loadDashboard()) setHasUnsavedChanges(false);
+    setLayoutReading(false);
   };
 
   const handleCardConfigChange = (cardId: string, config: Record<string, unknown>) => {
@@ -534,11 +534,11 @@ export default function Home() {
                 <>
                   {hasUnsavedChanges && (
                     <>
-                      <Button variant="outline" onClick={handleCancel} disabled={saving}>
+                      <Button variant="outline" onClick={handleCancel} disabled={saving || layoutReading}>
                         <X className="h-4 w-4 mr-2" />
                         {tc("cancel")}
                       </Button>
-                      <Button onClick={handleSave} disabled={saving}>
+                      <Button onClick={handleSave} disabled={saving || layoutReading}>
                         <Save className="h-4 w-4 mr-2" />
                         {saving ? tc("saving") : t("page.saveLayout")}
                       </Button>
@@ -652,9 +652,11 @@ export default function Home() {
 
         {layoutError && (
           <div className="mb-6">
-            <FormErrorLine
-              message={layoutError.text || (layoutError.failed === "load" ? t("page.loadFailed") : tc("saveFailed"))}
-            />
+            {layoutError.failed === "load" ? (
+              <LoadFailedLine message={layoutError.text || t("page.loadFailed")} onRetry={() => void handleCancel()} busy={layoutReading} disabled={saving} />
+            ) : (
+              <FormErrorLine message={layoutError.text || tc("saveFailed")} />
+            )}
           </div>
         )}
 

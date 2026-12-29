@@ -16,7 +16,6 @@
     "advancedCreate": "Advanced Create",
     "emptyHint": "Create your first OpenVPN tunnel to get started.",
     "emptyTitle": "No OpenVPN interfaces yet",
-    "loadConfigFailed": "Failed to load configuration",
     "loadFailed": "Failed to load OpenVPN configuration",
     "noMatchHint": "Try adjusting your search or filter.",
     "noMatchTitle": "No matching interfaces",

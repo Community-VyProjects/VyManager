@@ -30,7 +30,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { WANInterfaceModal } from "./WANInterfaceModal";
 import { WANRuleModal } from "./WANRuleModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Delete Dialog
@@ -309,6 +309,10 @@ export function WANContent() {
     return <PageLoading />;
   }
 
+  if (error && !config) {
+    return <PageLoadFailed message={error} onRetry={() => void handleRefresh()} busy={refreshing} />;
+  }
+
   return (
     <div className="space-y-6 p-6">
       {/* Header */}
@@ -321,7 +325,7 @@ export function WANContent() {
         </div>
         <div className="flex gap-2">
           {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)} disabled={!config}>
+            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)}>
               <Settings2 className="h-4 w-4 mr-2" />
               {t("globalSettings")}
             </Button>

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
@@ -181,6 +181,14 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
     return (
       <AppLayout>
         <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (error && !config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
       </AppLayout>
     );
   }

@@ -119,11 +119,11 @@ describe("the interfaces page after a load that failed", () => {
     const guard = inner.lastIndexOf("\n  if (error) {\n    return (", layout);
     assert.ok(guard > 0, "the error is returned before the page's layout");
     const shown = inner.slice(guard, layout);
-    assert.match(shown, /\{error\}/);
+    assert.match(shown, /<PageLoadFailed\s+message=\{error\}/);
     assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
-    assert.match(shown, /disabled=\{loading\}/);
-    // Whatever else the page holds is of an earlier load: the box may use these names and no other.
-    const may = "if error return AppLayout div className FormErrorLine message t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
+    assert.match(shown, /busy=\{loading\}/);
+    // Whatever else the page holds is of an earlier load: the view may use these names and no other.
+    const may = "if error return AppLayout PageLoadFailed message onRetry busy loading setLoading true void loadData".split(" ");
     const names = shown.replace(/"[^"]*"/g, "").replace(/`[^`$]*\$\{([^}]*)\}[^`]*`/g, "$1").match(/[A-Za-z_]\w*/g) ?? [];
     assert.deepEqual([...new Set(names)].filter((name) => !may.includes(name)), []);
     // Nothing between the two returns but the end of the guard.
@@ -159,7 +159,7 @@ describe("the interfaces page after a load that failed", () => {
     assert.equal(load.match(/\bawait\b/g)?.length, 1);
     // The load shows no spinner of its own: a reload after a save leaves the lists in view.
     assert.deepEqual(load.match(/\bsetLoading\([^)]*\)/g), ["setLoading(false)"]);
-    // Nor does a caller: the page's one setLoading(true) is the error box's retry, checked above.
+    // Nor does a caller: the page's one setLoading(true) is the failed view's retry, checked above.
     assert.deepEqual(inner.match(/\bsetLoading\([^)]*\)/g)?.sort(), ["setLoading(false)", "setLoading(true)"]);
     assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*setRefreshing\(false\);\s*\}\s*\}$/);
   });

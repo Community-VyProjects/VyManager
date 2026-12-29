@@ -3,7 +3,6 @@
   "page": {
     "title": "Access Lists",
     "totals": "{ipv4} IPv4 · {ipv6} IPv6",
-    "errorLoading": "Error Loading Access Lists",
     "loadFailed": "Failed to load access-list configuration",
     "reorderFailed": "Failed to save reordered rules",
     "searchLists": "Search lists...",

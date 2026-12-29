@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,6 @@ import {
   Plus,
   Trash2,
   Pencil,
-  RefreshCw,
   Users,
   Server,
   Building2,
@@ -443,15 +443,7 @@ export function RoleMappingManager({
 
       {error ? (
         // Kept while the retry runs, so the view does not flash back to the spinner.
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <FormErrorLine message={error} />
-          </div>
-          <Button variant="ghost" size="sm" onClick={reloadMappings} disabled={refreshing}>
-            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            {tc("retry")}
-          </Button>
-        </div>
+        <LoadFailedLine message={error} onRetry={reloadMappings} busy={refreshing} />
       ) : load === null ? (
         <div className="flex items-center justify-center py-16">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -582,15 +574,7 @@ export function RoleMappingManager({
                       </Button>
                     </div>
                     {targetsError && (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <FormErrorLine message={targetsError} />
-                        </div>
-                        <Button variant="ghost" size="sm" onClick={reloadMappings} disabled={refreshing}>
-                          <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                          {tc("retry")}
-                        </Button>
-                      </div>
+                      <LoadFailedLine message={targetsError} onRetry={reloadMappings} busy={refreshing} />
                     )}
                     {selected.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">

@@ -2,7 +2,6 @@
   "page": {
     "title": "Policy Route",
     "summary": "{policies, plural, one {# policy} other {# policies}} · {rules, plural, one {# rule} other {# rules}}",
-    "errorLoading": "Error Loading Route Policies",
     "loadFailed": "Failed to load route policies",
     "reorderFailed": "Failed to save rule order",
     "searchLists": "Search policies...",

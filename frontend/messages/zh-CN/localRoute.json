@@ -3,7 +3,6 @@
     "title": "本地路由",
     "subtitle": "针对 IPv4 和 IPv6 流量的策略路由",
     "createRule": "创建规则",
-    "errorLoading": "加载本地路由规则出错",
     "loadFailed": "加载本地路由规则失败",
     "reorderFailed": "保存规则顺序失败",
     "searchRules": "搜索规则...",

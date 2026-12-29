@@ -9,7 +9,6 @@
   "example": "e.g., {value}",
   "page": {
     "loadFailed": "Failed to load VRF configuration",
-    "errorLoading": "Error Loading Configuration",
     "instancesTitle": "VRF Instances",
     "subtitle": "Virtual Routing & Forwarding",
     "noInstances": "No VRF instances",

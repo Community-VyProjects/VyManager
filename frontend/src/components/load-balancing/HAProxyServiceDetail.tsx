@@ -26,6 +26,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
 import { PageLoading } from "@/components/layout/PageStates";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 
 // ============================================================================
 // Helpers
@@ -166,7 +167,11 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
         <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
-        <FormErrorLine message={error ?? t("serviceDetail.notFound", { name: serviceName })} />
+        {error ? (
+          <LoadFailedLine message={error} onRetry={() => void handleRefresh()} busy={refreshing} />
+        ) : (
+          <FormErrorLine message={t("serviceDetail.notFound", { name: serviceName })} />
+        )}
       </div>
     );
   }

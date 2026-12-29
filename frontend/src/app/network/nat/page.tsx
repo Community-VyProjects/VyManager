@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
@@ -142,7 +142,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  /** Config, capabilities and (when readable) firewall groups; Refresh and Try again retry all three. */
+  /** Config, capabilities and (when readable) firewall groups; Refresh and Retry read all three again. */
   const fetchConfig = useCallback(async (refresh: boolean) => {
     const capabilitiesLoad = natService.getCapabilities().then(
       (caps) => {
@@ -404,6 +404,14 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     return (
       <AppLayout>
         <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (error && !config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
       </AppLayout>
     );
   }
@@ -701,7 +709,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
             <div className="space-y-2 mb-4">
               <FormErrorLine message={capabilitiesError} />
               {selectedType !== "static" && <FormErrorLine message={groupsError} />}
-              {hasWrite && config && ruleRange && nextRuleNumber === null && (
+              {hasWrite && ruleRange && nextRuleNumber === null && (
                 <FormErrorLine
                   message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ruleRange.max })}
                 />
@@ -806,16 +814,9 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           {/* Rules Table */}
           <div className="flex-1 overflow-auto">
             {loading ? (
-              <LoadingSpinner message={t("page.loadingRules")} />
+              <PaneLoading />
             ) : error ? (
-              <div className="flex items-center justify-center h-full">
-                <div className="max-w-md w-full space-y-4 p-6">
-                  <FormErrorLine message={error} />
-                  <Button onClick={() => void reload()} variant="outline">
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
-              </div>
+              <PaneLoadFailed message={error} onRetry={() => void reload()} />
             ) : (
               <div className="p-6 pt-0">
                 <div className="rounded-lg border border-border bg-card">

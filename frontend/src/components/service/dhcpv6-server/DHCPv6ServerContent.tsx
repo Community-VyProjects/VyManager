@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -23,7 +24,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Plus,
   RefreshCw,
@@ -66,7 +66,7 @@ import { DHCPv6ServerSubnetModal } from "./DHCPv6ServerSubnetModal";
 import { DHCPv6ServerAddressRangeModal } from "./DHCPv6ServerAddressRangeModal";
 import { DHCPv6ServerPrefixDelegationModal } from "./DHCPv6ServerPrefixDelegationModal";
 import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -220,19 +220,7 @@ export function DHCPv6ServerContent() {
   }
 
   if (!config || !caps) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-center space-y-4">
-          <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-          <h2 className="text-xl font-semibold">{t("content.errorTitle")}</h2>
-          <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
-          <Button onClick={retry} variant="outline">
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {tc("retry")}
-          </Button>
-        </div>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   // A refresh that changed the subject of an open confirm closes it.
@@ -660,14 +648,8 @@ export function DHCPv6ServerContent() {
       {/* Main content */}
       <SplitPageContent className="flex flex-col overflow-hidden">
         {error && (
-          <div className="border-b border-border px-6 py-3 flex items-start gap-2">
-            <div className="flex-1 min-w-0">
-              <FormErrorLine message={error} />
-            </div>
-            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
-              {tc("retry")}
-            </Button>
+          <div className="border-b border-border px-6 py-3">
+            <LoadFailedLine message={error} onRetry={() => void refresh()} busy={refreshing} />
           </div>
         )}
         {config.disabled && (

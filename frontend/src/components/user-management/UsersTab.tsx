@@ -2,8 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -186,15 +186,7 @@ export function UsersTab() {
 
         {error ? (
           // Kept while the retry runs, so the tab does not flash back to the spinner.
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <FormErrorLine message={error} />
-            </div>
-            <Button variant="ghost" size="sm" onClick={reloadUsers} disabled={refreshing}>
-              <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-              {tc("retry")}
-            </Button>
-          </div>
+          <LoadFailedLine message={error} onRetry={reloadUsers} busy={refreshing} />
         ) : load === null ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />

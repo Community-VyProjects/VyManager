@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -257,15 +257,7 @@ export function ViewInstanceAccessModal({
           <div className="px-6 py-4">
             {error ? (
               // Kept while the retry runs, so the sheet does not flash back to the spinner.
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <FormErrorLine message={error} />
-                </div>
-                <Button variant="ghost" size="sm" onClick={reloadUsers} disabled={refreshing}>
-                  <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                  {tc("retry")}
-                </Button>
-              </div>
+              <LoadFailedLine message={error} onRetry={reloadUsers} busy={refreshing} />
             ) : load === null ? (
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />

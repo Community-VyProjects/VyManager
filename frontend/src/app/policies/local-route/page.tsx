@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Search, RefreshCw, Route, AlertCircle } from "lucide-react";
+import { Plus, Search, RefreshCw, Route } from "lucide-react";
 import {
   DndContext,
   type DragEndEvent,
@@ -41,7 +41,7 @@ import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
 
@@ -239,17 +239,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loadError !== null) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">{t("page.errorLoading")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
-            <Button onClick={retry} variant="outline">
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={loadError} onRetry={retry} />
       </AppLayout>
     );
   }

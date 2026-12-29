@@ -38,7 +38,7 @@ import { DNSDynamicGlobalModal } from "./DNSDynamicGlobalModal";
 import { DNSDynamicEntryModal } from "./DNSDynamicEntryModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** What the page confirm deletes: one entry by name, or the whole service. */
 type ConfirmSubject = { kind: "entry"; name: string } | { kind: "service" };
@@ -208,12 +208,7 @@ export function DNSDynamicContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const entries = config.entries;

@@ -9,6 +9,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -923,13 +924,8 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                     </div>
                   )}
                   {labelsLoad.state === "failed" && (
-                    <div className="mb-4 flex items-start gap-2">
-                      <div className="flex-1">
-                        <FormErrorLine message={labelsLoad.error} />
-                      </div>
-                      <Button variant="outline" size="sm" onClick={retryLabels}>
-                        {tc("retry")}
-                      </Button>
+                    <div className="mb-4">
+                      <LoadFailedLine message={labelsLoad.error} onRetry={retryLabels} />
                     </div>
                   )}
                   {shownSessionError !== null ? (

@@ -57,7 +57,7 @@ import { SNMPv3UserModal } from "./SNMPv3UserModal";
 import { SNMPv3GroupModal } from "./SNMPv3GroupModal";
 import { SNMPv3ViewModal } from "./SNMPv3ViewModal";
 import { SNMPv3TrapTargetModal } from "./SNMPv3TrapTargetModal";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "general" | "communities" | "traps" | "v3" | "extensions";
 
@@ -181,14 +181,7 @@ export function SNMPContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const v3 = config.v3;

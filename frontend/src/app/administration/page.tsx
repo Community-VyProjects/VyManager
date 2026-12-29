@@ -6,11 +6,11 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Loader2, Pencil, RefreshCw, Server, Users, KeyRound, Key, Download } from "lucide-react";
+import { Loader2, Pencil, Server, Users, KeyRound, Key, Download } from "lucide-react";
 import {
   administrationPathAfterEditorClose,
   administrationTabFromSearch,
@@ -52,7 +52,6 @@ async function readLocalInstance(): Promise<Instance | null> {
 
 function AdministrationPageInner() {
   const t = useTranslations("admin");
-  const tc = useTranslations("common");
   // The users and authentication tabs are titled as their panels are.
   const tu = useTranslations("userManagement");
   const ta = useTranslations("authentication");
@@ -183,15 +182,7 @@ function AdministrationPageInner() {
           <TabsContent value="instance">
             {error ? (
               // Kept while the retry runs, so the page does not flash back to the spinner.
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <FormErrorLine message={error} />
-                </div>
-                <Button variant="ghost" size="sm" onClick={reloadInstance} disabled={loading}>
-                  <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-                  {tc("retry")}
-                </Button>
-              </div>
+              <LoadFailedLine message={error} onRetry={reloadInstance} busy={loading} />
             ) : loading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />

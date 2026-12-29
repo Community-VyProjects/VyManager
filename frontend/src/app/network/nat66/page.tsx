@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import {
@@ -43,7 +43,6 @@ import {
   TooltipContent,
   TooltipProvider,
 } from "@/components/ui/tooltip";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT66RuleDialog } from "@/components/network/NAT66RuleDialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -293,6 +292,14 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     );
   }
 
+  if (error && !config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex-1 flex flex-col h-full">
@@ -406,16 +413,9 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
         {/* Table */}
         <div className="flex-1 overflow-auto">
           {loading ? (
-            <LoadingSpinner message={t("page.loadingRules")} />
+            <PaneLoading />
           ) : error ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="max-w-md w-full space-y-4 p-6">
-                <FormErrorLine message={error} />
-                <Button onClick={() => void reload()} variant="outline">
-                  {t("page.tryAgain")}
-                </Button>
-              </div>
-            </div>
+            <PaneLoadFailed message={error} onRetry={() => void reload()} />
           ) : (
             <div className="p-6 pt-4">
               <TooltipProvider delayDuration={200}>

@@ -80,7 +80,6 @@
   },
   "page": {
     "loadFailed": "Failed to load WireGuard configuration",
-    "loadFailedTitle": "Failed to load configuration",
     "newTunnel": "New Tunnel",
     "importConfFile": "Import .conf file",
     "quickSetup": "Quick Setup",

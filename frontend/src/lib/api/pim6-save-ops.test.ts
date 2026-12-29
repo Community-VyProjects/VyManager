@@ -520,7 +520,7 @@ describe("screens", () => {
     // The re-read runs after the dialog closed, so it cannot hold it open.
     assert.match(action, /onSuccess: \(\) => void reload\(\),/);
     assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
-    assert.equal(page.match(/<FormErrorLine/g)?.length, 5);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
   });
 
   it("every write control waits while a commit runs", () => {

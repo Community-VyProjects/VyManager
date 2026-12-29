@@ -46,7 +46,6 @@ import {
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
 import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { ArpEntryModal } from "@/components/routing/ArpEntryModal";
@@ -61,7 +60,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** A delete the page confirms; the accordion hands up its table and table-route deletes. */
 type ConfirmSubject =
@@ -299,18 +298,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   }
 
   if (error) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <div className="flex flex-col items-center gap-4 max-w-md">
-          <h2 className="text-xl font-semibold text-foreground">{t("page.errorTitle")}</h2>
-          <FormErrorLine message={error} />
-          <Button onClick={reload} variant="outline">
-            <RefreshCw className="h-4 w-4 mr-2" />
-            {tc("retry")}
-          </Button>
-        </div>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={reload} />;
   }
 
   return (

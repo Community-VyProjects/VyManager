@@ -3,7 +3,6 @@
   "page": {
     "title": "前缀列表",
     "totals": "{ipv4} 个 IPv4 · {ipv6} 个 IPv6",
-    "errorLoading": "加载前缀列表出错",
     "loadFailed": "加载前缀列表配置失败",
     "reorderFailed": "保存规则顺序失败",
     "searchLists": "搜索列表...",

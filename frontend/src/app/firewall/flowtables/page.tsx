@@ -1,7 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,7 +26,6 @@ import {
   Plus,
   Search,
   RefreshCw,
-  AlertCircle,
   Zap,
   MoreHorizontal,
   Pencil,
@@ -57,7 +56,7 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  /** A failed first load replaces the list; a failed re-read is a line above it. */
+  /** A failed first load replaces the screen; a failed re-read is a line above the list. */
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -162,6 +161,14 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
     );
   }
 
+  if (!config) {
+    return (
+      <AppLayout>
+        <PageLoadFailed message={error} onRetry={() => void reload()} busy={refreshing} />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex flex-col h-full">
@@ -190,7 +197,7 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
                 <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
               {hasWrite && (
-                <Button onClick={openCreate} disabled={!config || refreshing}>
+                <Button onClick={openCreate} disabled={refreshing}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("createFlowtable")}
                 </Button>
@@ -220,23 +227,8 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
 
         {/* Content */}
         <div className="flex-1 overflow-auto p-6 space-y-4">
-          {config && <FormErrorLine message={error} />}
-          {!config ? (
-            <div className="flex items-center justify-center h-full">
-              <Card className="border-destructive max-w-md">
-                <CardContent className="flex items-center gap-4 py-8">
-                  <AlertCircle className="h-8 w-8 text-destructive" />
-                  <div className="flex-1">
-                    <h3 className="font-semibold text-destructive">{t("page.errorTitle")}</h3>
-                    <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{error}</p>
-                  </div>
-                  <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
-                    {tc("retry")}
-                  </Button>
-                </CardContent>
-              </Card>
-            </div>
-          ) : filteredFlowtables.length === 0 ? (
+          <FormErrorLine message={error} />
+          {filteredFlowtables.length === 0 ? (
             <div className="flex items-center justify-center h-full">
               <Card className="max-w-md">
                 <CardContent className="flex flex-col items-center text-center py-12 px-8">

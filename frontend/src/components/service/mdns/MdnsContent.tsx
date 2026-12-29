@@ -15,7 +15,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { MdnsSettingsModal } from "./MdnsSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function MdnsContent() {
   const t = useTranslations("mdns");
@@ -95,14 +95,7 @@ export function MdnsContent() {
   }
 
   if (!config || !capabilities || !cacheEntriesRange) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const writeBusy = refreshing;

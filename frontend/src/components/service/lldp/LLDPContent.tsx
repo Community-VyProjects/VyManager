@@ -37,7 +37,7 @@ import { LLDPSettingsModal } from "./LLDPSettingsModal";
 import { LLDPInterfaceModal } from "./LLDPInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type ModeKey = "rxTx" | "rx" | "tx" | "disable";
 
@@ -163,14 +163,7 @@ export function LLDPContent() {
   }
 
   if (!config || !capabilities) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
-        <FormErrorLine message={error ?? t("content.loadFailed")} />
-        <Button variant="outline" onClick={retry}>
-          {tc("retry")}
-        </Button>
-      </div>
-    );
+    return <PageLoadFailed message={error ?? t("content.loadFailed")} onRetry={retry} />;
   }
 
   const protocols = capabilities.values.legacy_protocols.filter(

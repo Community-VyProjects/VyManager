@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -89,6 +89,20 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
     return (
       <AppLayout>
         <PageLoading />
+      </AppLayout>
+    );
+  }
+
+  if (error && (!config || !capabilities)) {
+    return (
+      <AppLayout>
+        <PageLoadFailed
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void load();
+          }}
+        />
       </AppLayout>
     );
   }

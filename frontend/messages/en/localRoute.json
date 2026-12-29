@@ -3,7 +3,6 @@
     "title": "Local Route",
     "subtitle": "Policy-based routing for IPv4 and IPv6 traffic",
     "createRule": "Create Rule",
-    "errorLoading": "Error Loading Local Route Rules",
     "loadFailed": "Failed to load local route rules",
     "reorderFailed": "Failed to save reordered rules",
     "searchRules": "Search rules...",

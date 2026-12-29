@@ -26,6 +26,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
 import { PageLoading } from "@/components/layout/PageStates";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
 
 // ============================================================================
 // Helpers
@@ -164,7 +165,11 @@ export function HAProxyBackendDetail({ backendName }: Props) {
         <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
-        <FormErrorLine message={error ?? t("backendDetail.notFound", { name: backendName })} />
+        {error ? (
+          <LoadFailedLine message={error} onRetry={() => void handleRefresh()} busy={refreshing} />
+        ) : (
+          <FormErrorLine message={t("backendDetail.notFound", { name: backendName })} />
+        )}
       </div>
     );
   }

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadFailedLine } from "@/components/ui/load-failed-line";
+import { PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
 import { Toaster } from "@/components/ui/toaster";
 import { Input } from "@/components/ui/input";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -708,7 +709,7 @@ export default function SitesPage() {
                 </div>
               ) : sitesError ? (
                 <div className="py-3">
-                  <FormErrorLine message={sitesError} />
+                  <LoadFailedLine message={sitesError} onRetry={reloadSites} busy={sitesLoading} />
                 </div>
               ) : filteredSites.length === 0 ? (
                 <div className="p-4 text-center">
@@ -897,11 +898,9 @@ export default function SitesPage() {
               {/* Instances Grid/Table */}
               <div className="flex-1 overflow-auto p-6">
                 {!instancesCurrent ? (
-                  <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                  </div>
+                  <PaneLoading />
                 ) : instancesError ? (
-                  <FormErrorLine message={instancesError} />
+                  <PaneLoadFailed message={instancesError} onRetry={reloadInstances} busy={instancesLoading} />
                 ) : instances.length === 0 ? (
                   <div className="flex items-center justify-center py-12">
                     <div className="text-center">

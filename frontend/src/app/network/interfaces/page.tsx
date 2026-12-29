@@ -3,12 +3,11 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading, PaneLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
 import { apiClient } from "@/lib/api/client";
 import { useNavTitle } from "@/i18n/nav-title";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -1397,22 +1396,14 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   if (error) {
     return (
       <AppLayout>
-        <div className="p-6">
-          <FormErrorLine message={error} />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={loading}
-            onClick={() => {
-              setLoading(true);
-              void loadData();
-            }}
-            className="mt-3"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
-            {t("page.tryAgain")}
-          </Button>
-        </div>
+        <PageLoadFailed
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void loadData();
+          }}
+          busy={loading}
+        />
       </AppLayout>
     );
   }
@@ -2450,9 +2441,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
           {/* Table Content */}
           <div className="flex-1 overflow-auto p-6">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
+              <PaneLoading />
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */
               filteredInterfaces.length === 0 ? (

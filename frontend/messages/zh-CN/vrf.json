@@ -9,7 +9,6 @@
   "example": "例如：{value}",
   "page": {
     "loadFailed": "加载 VRF 配置失败",
-    "errorLoading": "加载配置出错",
     "instancesTitle": "VRF 实例",
     "subtitle": "虚拟路由与转发",
     "noInstances": "没有 VRF 实例",

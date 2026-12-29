@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,6 @@ import {
   Plus,
   RefreshCw,
   Loader2,
-  AlertCircle,
   Network,
   Key,
   Users,
@@ -346,17 +345,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
   if (error && !config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <p className="text-destructive font-medium">{t("page.loadFailedTitle")}</p>
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <Button onClick={() => fetchConfig(true)}>
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("retry")}
-            </Button>
-          </div>
-        </div>
+        <PageLoadFailed message={error} onRetry={() => fetchConfig(true)} />
       </AppLayout>
     );
   }

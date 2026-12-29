@@ -17,7 +17,6 @@
     "loadFailed": "Failed to load static routes configuration"
   },
   "page": {
-    "errorTitle": "Error Loading Static Routes",
     "title": "Static Routes",
     "subtitle": "Manage static routes, ARP entries, multicast routes, and neighbor proxies"
   },

@@ -26,7 +26,7 @@ import {
 import { SuricataEditor } from "./SuricataEditor";
 import { useIssueText } from "./SuricataFields";
 import { SuricataSetup } from "./SuricataSetup";
-import { PageLoading } from "@/components/layout/PageStates";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function SuricataContent() {
   const t = useTranslations("suricata");
@@ -116,12 +116,7 @@ export function SuricataContent() {
   }
 
   if (error && !original) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center gap-4">
-        <FormErrorLine message={error} />
-        <Button variant="outline" onClick={() => void load(true)}>{tc("retry")}</Button>
-      </div>
-    );
+    return <PageLoadFailed message={error} onRetry={() => void load(true)} />;
   }
 
   const supported = capabilities?.features.suricata.supported ?? false;

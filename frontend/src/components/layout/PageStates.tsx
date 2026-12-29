@@ -5,9 +5,22 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { cn } from "@/lib/utils";
 import { useSessionStore } from "@/store/session-store";
 
 const CENTERED = "flex items-center justify-center h-[calc(100vh-200px)]";
+
+/** What a failed read hands its view: the message, the way to ask again, and whether that is already running. */
+interface LoadFailedProps {
+  message: string | null;
+  onRetry: () => void;
+  busy?: boolean;
+}
+
+/** The whole window with nothing to show yet: before the session is known there is no layout to put a page in. */
+export function ScreenLoading({ message }: { message?: string }) {
+  return <LoadingSpinner className="h-screen bg-background" message={message} />;
+}
 
 /** A page with nothing to show yet. The read gate and a screen's first load show this same view, so one runs into the other. */
 export function PageLoading() {
@@ -19,24 +32,39 @@ export function PageLoading() {
   );
 }
 
-/** The way to ask again, under a view that has nothing to show. */
-function RetryButton({ onRetry }: { onRetry: () => void }) {
+/** A pane with nothing to show yet, under a page frame that is already on screen. */
+export function PaneLoading() {
+  return <LoadingSpinner />;
+}
+
+/** The way to ask again, under a view that has nothing to show. It waits while the asking runs. */
+function RetryButton({ onRetry, busy }: Pick<LoadFailedProps, "onRetry" | "busy">) {
   const tc = useTranslations("common");
   return (
-    <Button onClick={onRetry}>
-      <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
+    <Button onClick={onRetry} disabled={busy}>
+      <RefreshCw className={cn("h-4 w-4 mr-2", busy && "animate-spin")} /> {tc("retry")}
     </Button>
   );
 }
 
 /** A page whose first read failed: the message, and a way to ask again. */
-export function PageLoadFailed({ message, onRetry }: { message: string | null; onRetry: () => void }) {
+export function PageLoadFailed({ message, onRetry, busy }: LoadFailedProps) {
   return (
     <div className={CENTERED}>
       <div className="flex flex-col items-center gap-4">
         <FormErrorLine message={message} />
-        <RetryButton onRetry={onRetry} />
+        <RetryButton onRetry={onRetry} busy={busy} />
       </div>
+    </div>
+  );
+}
+
+/** A pane whose read failed, under a page frame that is already on screen: the message, and a way to ask again. */
+export function PaneLoadFailed({ message, onRetry, busy }: LoadFailedProps) {
+  return (
+    <div className="flex flex-col items-center justify-center h-full gap-4">
+      <FormErrorLine message={message} />
+      <RetryButton onRetry={onRetry} busy={busy} />
     </div>
   );
 }

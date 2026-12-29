@@ -74,7 +74,6 @@
   },
   "content": {
     "loadFailed": "Failed to load DHCPv6 server configuration",
-    "errorTitle": "Error Loading DHCPv6 Server",
     "title": "DHCPv6 Server",
     "noNetworks": "No shared networks configured",
     "stats": {
