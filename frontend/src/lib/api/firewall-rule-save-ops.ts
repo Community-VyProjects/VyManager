@@ -23,7 +23,7 @@ import { isFqdn } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isMacAddress } from "../validators/mac-address";
-import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { numberPastHighest, type NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { flag, leaf, textList } from "../save-ops";
 
@@ -459,10 +459,9 @@ export function ruleNumberProblem(
   return rules.some((rule) => String(rule.rule_number) === number) ? saveIssue("ruleNumberExists", { number }) : null;
 }
 
-/** The number a new rule gets: past the last one, else the first free one; null when the chain is full. */
+/** The number a new rule gets; null when the chain is full. */
 export function nextRuleNumber(rules: readonly FirewallRule[], range: NumberRange): number | null {
-  const used = rules.map((rule) => rule.rule_number);
-  return firstFreeNumber(used, Math.max(FIRST_RULE - 1, ...used) + 1, range) ?? firstFreeNumber(used, range.min, range);
+  return numberPastHighest(rules.map((rule) => rule.rule_number), FIRST_RULE, range);
 }
 
 // ============================================================================

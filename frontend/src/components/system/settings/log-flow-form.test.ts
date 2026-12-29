@@ -93,8 +93,8 @@ describe("log and flow form checks", () => {
     assert.equal(nextRuleNumber([rule("ipv4", 1), rule("ipv4", 5)], "ipv4", range), 2);
     const full = [1, 2, 3, 4, 5].map((id) => rule("ipv4", id));
     assert.equal(nextRuleNumber(full, "ipv4", range), 6);
-    // A stored number below the range still counts as the highest: one past the range minimum.
-    assert.equal(nextRuleNumber([rule("ipv4", 0)], "ipv4", range), 2);
+    // A stored number below the range: the range starts.
+    assert.equal(nextRuleNumber([rule("ipv4", 0)], "ipv4", range), 1);
     assert.equal(nextRuleNumber([rule("ipv4", 0), rule("ipv4", 5)], "ipv4", range), 1);
   });
 });

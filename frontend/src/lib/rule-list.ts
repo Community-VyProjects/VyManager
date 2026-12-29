@@ -1,4 +1,4 @@
-import { firstFreeNumber, type NumberRange } from "./validators/number-range";
+import { numberPastHighest, type NumberRange } from "./validators/number-range";
 
 /** How many rules a pending reorder renumbers: those not already at their sorted slot. */
 export function reorderMoveCount(order: number[]): number {
@@ -6,16 +6,12 @@ export function reorderMoveCount(order: number[]): number {
   return order.filter((number, i) => number !== slots[i]).length;
 }
 
-/**
- * A free rule number inside the served range, as form text: 100 for an empty list (held inside
- * the range), else the next after the highest, else the lowest unused one; blank when all are taken.
- */
+/** The number an empty rule list starts at. */
+const FIRST_RULE = 100;
+
+/** The number a new rule gets inside the served range, as form text; blank when all are taken. */
 export function nextRuleNumber(numbers: number[], range: NumberRange): string {
-  const { min, max } = range;
-  if (numbers.length === 0) return String(Math.min(Math.max(100, min), max));
-  const next = Math.max(...numbers) + 1;
-  if (next <= max) return String(next);
-  return String(firstFreeNumber(numbers, min, range) ?? "");
+  return String(numberPastHighest(numbers, FIRST_RULE, range) ?? "");
 }
 
 /** The catalog word of a served rule action, or null for one the catalogs have no text for. */

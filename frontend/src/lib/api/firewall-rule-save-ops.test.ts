@@ -237,6 +237,8 @@ describe("rule numbers and moves", () => {
   it("take the next number, else the first free one", () => {
     assert.equal(nextRuleNumber([], { min: 1, max: 99 }), 10);
     assert.equal(nextRuleNumber(rules, { min: 1, max: 99 }), 22);
+    // Rules below the first number of an empty chain: one past the highest all the same.
+    assert.equal(nextRuleNumber([rule(3), rule(5)], { min: 1, max: 99 }), 6);
     assert.equal(nextRuleNumber(rules, { min: 1, max: 21 }), 1);
     assert.equal(nextRuleNumber([rule(1), rule(2)], { min: 1, max: 2 }), null);
   });

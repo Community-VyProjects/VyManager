@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ANY_WHOLE, decimalInRange, firstFreeId, firstFreeNumber, inRange, parseWhole, wholeOrNull, wholeText } from "./number-range.ts";
+import {
+  ANY_WHOLE,
+  decimalInRange,
+  firstFreeId,
+  firstFreeNumber,
+  idPastHighest,
+  inRange,
+  numberPastHighest,
+  parseWhole,
+  wholeOrNull,
+  wholeText,
+} from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -150,5 +161,57 @@ describe("firstFreeId", () => {
 
   it("is blank when every number of the range is taken", () => {
     assert.equal(firstFreeId(["0", "1", "2", "3"], 0, RANGE), "");
+  });
+});
+
+describe("numberPastHighest", () => {
+  const RANGE = { min: 1, max: 9 };
+
+  it("is the first number for an empty list, held inside the range", () => {
+    assert.equal(numberPastHighest([], 5, RANGE), 5);
+    assert.equal(numberPastHighest([], 0, RANGE), 1);
+    // A first number past the range: the first free one of the range.
+    assert.equal(numberPastHighest([], 100, RANGE), 1);
+  });
+
+  it("is one past the highest, whatever the first number is", () => {
+    assert.equal(numberPastHighest([2, 4], 1, RANGE), 5);
+    assert.equal(numberPastHighest([4, 2], 7, RANGE), 5);
+    // A stored number below the range: the range starts.
+    assert.equal(numberPastHighest([0], 5, { min: 3, max: 9 }), 3);
+  });
+
+  it("is the first free number of the range once the highest is at its end or past it", () => {
+    assert.equal(numberPastHighest([1, 9], 5, RANGE), 2);
+    assert.equal(numberPastHighest([1, 2, 40], 1, RANGE), 3);
+  });
+
+  it("is null when every number of the range is taken", () => {
+    assert.equal(numberPastHighest([1, 2, 3], 1, { min: 1, max: 3 }), null);
+  });
+
+  it("skips what is not a number", () => {
+    assert.equal(numberPastHighest([NaN, 3, Infinity], 1, RANGE), 4);
+    assert.equal(numberPastHighest([NaN], 2, RANGE), 2);
+  });
+});
+
+describe("idPastHighest", () => {
+  const RANGE = { min: 0, max: 9 };
+
+  it("gives one past the highest id as text, and the first number for no id", () => {
+    assert.equal(idPastHighest([], 0, RANGE), "0");
+    assert.equal(idPastHighest([], 1, RANGE), "1");
+    assert.equal(idPastHighest(["1", "4"], 0, RANGE), "5");
+  });
+
+  it("counts an id in any padding, and skips a blank and a name", () => {
+    assert.equal(idPastHighest([" 03 ", "1"], 0, RANGE), "4");
+    assert.equal(idPastHighest(["", " ", "LAN", "1a"], 2, RANGE), "2");
+  });
+
+  it("is the first free id past the end of the range, and blank when every one is taken", () => {
+    assert.equal(idPastHighest(["1", "9"], 1, { min: 1, max: 9 }), "2");
+    assert.equal(idPastHighest(["1", "2"], 1, { min: 1, max: 2 }), "");
   });
 });

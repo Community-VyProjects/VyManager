@@ -80,3 +80,24 @@ export function firstFreeId(used: Iterable<string>, first: number, range: Number
   const numbers = [...used].map(parseWhole).filter((n) => n !== null);
   return String(firstFreeNumber(numbers, first, range) ?? "");
 }
+
+/**
+ * The number a new rule or row gets: one past the highest of `used`, or `first` when `used` holds
+ * no number. When that one is past `range.max`, the first free number of the range instead; null
+ * when every one is taken.
+ */
+export function numberPastHighest(used: Iterable<number>, first: number, range: NumberRange): number | null {
+  const taken = [...used].filter((n) => Number.isFinite(n));
+  const past = taken.length === 0 ? first : Math.max(...taken) + 1;
+  return firstFreeNumber(taken, past, range) ?? firstFreeNumber(taken, range.min, range);
+}
+
+/**
+ * `numberPastHighest` over ids held as form text, as the text of the new id: an id counts as its
+ * number in any padding, a name or a blank is no number and is skipped, and the result is blank when
+ * every number is taken.
+ */
+export function idPastHighest(used: Iterable<string>, first: number, range: NumberRange): string {
+  const numbers = [...used].map(parseWhole).filter((n) => n !== null);
+  return String(numberPastHighest(numbers, first, range) ?? "");
+}

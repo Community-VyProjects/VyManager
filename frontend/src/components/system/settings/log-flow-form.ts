@@ -3,7 +3,7 @@
  * the capabilities `ranges`; a blank field means "unset".
  */
 
-import { firstFreeNumber, inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, numberPastHighest, type NumberRange } from "@/lib/validators/number-range";
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
 export function validName(text: string): boolean {
@@ -91,15 +91,14 @@ export function conntrackIgnoreProblem(draft: {
 }
 
 /**
- * Next free rule number of a family inside `bounds`: one past the highest, or the lowest free number
- * when that runs past the max. Past the max with no gap, one past the highest (the save check names the range).
+ * The number a new rule of a family gets inside `bounds`. With every number taken, one past the max
+ * (the save check names the range).
  */
 export function nextRuleNumber(
   rules: { ip_version: string; rule_id: number }[],
   family: string,
   bounds: NumberRange,
 ): number {
-  const numbers = new Set(rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id));
-  const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;
-  return firstFreeNumber(numbers, next, bounds) ?? firstFreeNumber(numbers, bounds.min, bounds) ?? next;
+  const numbers = rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
+  return numberPastHighest(numbers, bounds.min, bounds) ?? bounds.max + 1;
 }
