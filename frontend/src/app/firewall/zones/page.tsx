@@ -653,10 +653,15 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     setActiveId(String(event.active.id));
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
+  /** Escape, or the window losing the drag: nothing is being dragged any more. */
+  const handleDragCancel = () => {
     setActiveId(null);
     setActiveSeparatorId(null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    handleDragCancel();
     if (!over || active.id === over.id) return;
 
     // Dragging a separator → reposition it (DB only, instant, no VyOS write).
@@ -666,6 +671,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     }
 
     // Dragging a rule → existing reorder (focused pair, reorder mode only).
+    setReorderError(null);
     setReorderedRows((prev) => {
       const oldIdx = prev.findIndex((r) => rowId(r) === active.id);
       const newIdx = prev.findIndex((r) => rowId(r) === over.id);
@@ -1320,6 +1326,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
+                onDragCancel={handleDragCancel}
                 accessibility={ruleDragAccessibility(tc, dragName)}
               >
                 <Table>

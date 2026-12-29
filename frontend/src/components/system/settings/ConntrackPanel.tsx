@@ -173,13 +173,15 @@ function RuleSortableRow({
   return (
     <TableRow ref={setNodeRef} style={style} className={isOver ? "border-t-4 border-t-primary" : undefined}>
       {!isReadOnly && (
-        <TableCell
-          className={cn("w-8 text-muted-foreground", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
-          {...attributes}
-          {...listeners}
-          aria-label={t("rule.drag", { family: rule.ip_version, id: rule.rule_id })}
-        >
-          <GripVertical className="h-4 w-4" />
+        <TableCell className="w-8 text-muted-foreground">
+          <div
+            {...attributes}
+            {...listeners}
+            aria-label={t("rule.drag", { family: rule.ip_version, id: rule.rule_id })}
+            className={cn("p-1", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
+          >
+            <GripVertical className="h-4 w-4" />
+          </div>
         </TableCell>
       )}
       <TableCell className="font-mono">{rule.rule_id}</TableCell>

@@ -825,6 +825,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                     accessibility={ruleDragAccessibility(tc)}
                     onDragStart={handleDragStart}
                     onDragEnd={handleDragEnd}
+                    onDragCancel={() => setActiveId(null)}
                   >
                     <Table>
                       <TableHeader>

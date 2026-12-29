@@ -204,6 +204,22 @@ describe("the rule reorder banner", () => {
     assert.doesNotMatch(conntrack.slice(conntrack.indexOf("const ruleCard = ")), /disabled=\{(?:isReadOnly \|\| )?busy\}(?! onClick=\{\(\) => \{ setAddingEvent\(false\)|>\{busy \? )/);
   });
 
+  it("leaves no drag or order behind when the drag is cancelled or the link changes", () => {
+    // dnd-kit calls only onDragCancel on Escape: a host that keeps the dragged id clears it there.
+    for (const path of hosts) {
+      const host = read(path);
+      const keepsDragged = /\bsetActive\w*Id\(/.test(host);
+      assert.equal(/\bonDragCancel=\{/.test(host), keepsDragged, path);
+    }
+    assert.match(read("app/network/nat/page.tsx"), /onDragCancel=\{\(\) => setActiveId\(null\)\}/);
+    assert.match(read("app/firewall/zones/page.tsx"), /const handleDragCancel = \(\) => \{\n\s*setActiveId\(null\);\n\s*setActiveSeparatorId\(null\);\n\s*\};/);
+    // The firewall policies page takes its chain from the link: a new link drops the unsaved order.
+    assert.match(
+      read("app/firewall/policies/page.tsx"),
+      /if \(seenLink !== linkKey\) \{\n[^}]*setPicked\(\{\}\);\n[^}]*setReordered\(null\);\n\s*setReorderError\(null\);\n\s*\}/,
+    );
+  });
+
   it("can be reached from the keyboard, with translated drag texts, on every screen", () => {
     for (const path of hosts) {
       const host = read(path);
