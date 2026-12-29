@@ -54,7 +54,8 @@ inside one of its comprehensions, an inner function or class, an inner import fr
 nested in the function binds for itself and what is below it; the body of an inner class binds nothing for the
 function, and a name that body assigns and then reads is read as the module's; a name a ``match`` pattern captures is not read as
 bound);
-a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
+a number parsed by anything but ``int()`` of a value that comes from an argument (an argument stored on an
+attribute or a table item first, ``self.v = v`` then ``int(self.v)``, is not followed), or tested with ``==`` / ``in``, and
 a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
 ``raise`` only when a string of the same function holds a gate text (``is not supported``, ``on this device``)
 written in one piece, and not when its list is the ``versioned_nodes()`` call itself (#2319).
