@@ -63,7 +63,7 @@ function configNotices(config: ParsedConfig, list: (values: string[]) => string)
   const notices: Notice[] = [];
   if (config.interface.addresses.length === 0) notices.push({ field: "[Interface] Address", key: "noAddress" });
   if (config.interface.has_dns) notices.push({ field: "[Interface] DNS", key: "dnsIgnored" });
-  if (config.interface.has_scripts) notices.push({ field: "PostUp / PostDown", key: "scriptsIgnored" });
+  if (config.interface.scripts.length > 0) notices.push({ field: config.interface.scripts.join(" / "), key: "scriptsIgnored" });
   if (config.unknown_entries.length > 0) {
     notices.push({
       field: null,
@@ -252,7 +252,7 @@ export function ImportConfigModal({
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
                       <div className="min-w-0 flex-1">
                         <span className="font-medium text-xs text-muted-foreground">
-                          {notice.field ?? t("importConfig.fields.unknownFields")}:{" "}
+                          {notice.field ?? t("importConfig.fields.unknownEntries")}:{" "}
                         </span>
                         <span className="text-xs">{t(`importConfig.validation.${notice.key}`, notice.values)}</span>
                       </div>

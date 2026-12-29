@@ -241,7 +241,7 @@
       "unknownIgnored": "{keys} will be ignored"
     },
     "fields": {
-      "unknownFields": "Unknown entries"
+      "unknownEntries": "Unknown entries"
     },
     "importFailed": "Import failed",
     "fileReadFailed": "Could not read the file",

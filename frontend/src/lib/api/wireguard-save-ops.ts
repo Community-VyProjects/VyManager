@@ -60,7 +60,6 @@ import {
   type SecretMaskProblem,
   text,
   textList,
-  texts,
 } from "../save-ops";
 
 /** Keepalive the generated client peers get (inside every lab range). */
@@ -534,7 +533,8 @@ export interface ParsedConfig {
     mtu?: string;
     fwmark?: string;
     has_dns: boolean;
-    has_scripts: boolean;
+    /** The hook keys the file has, by their wg-quick names. */
+    scripts: string[];
   };
   peers: ParsedPeer[];
   /** What the import does not read: unknown keys and lines without a key (`[Peer] ...` in a peer), other sections, lines above the first section. */
@@ -586,10 +586,13 @@ function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
   splitEndpoint(peer, endpoint);
   // A value with neither a host nor a port to take stays whole as the address, for the save check to refuse.
   const parts: (string | undefined)[] = [peer.endpoint_address, peer.endpoint_hostname, peer.endpoint_port];
-  if (!parts.some((part) => part?.trim())) peer.endpoint_address = endpoint;
+  if (!parts.some(Boolean)) peer.endpoint_address = endpoint;
 }
 
-/** The keys `wg` itself reads. It ignores whitespace inside them and refuses one without a value. */
+/** The wg-quick hook keys, by the lower case this import compares them in. */
+const HOOK_KEYS: Record<string, string> = { preup: "PreUp", postup: "PostUp", predown: "PreDown", postdown: "PostDown" };
+
+/** The keys `wg` itself reads. It removes all whitespace from their lines and refuses one without a value. */
 const WG_KEYS = {
   Interface: ["privatekey", "listenport", "fwmark"],
   Peer: ["publickey", "presharedkey", "allowedips", "endpoint", "persistentkeepalive"],
@@ -603,7 +606,7 @@ const WG_KEYS = {
  */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
-    interface: { addresses: [], has_dns: false, has_scripts: false },
+    interface: { addresses: [], has_dns: false, scripts: [] },
     peers: [],
     unknown_entries: [],
     empty_keys: [],
@@ -639,21 +642,23 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
     // The name of the line in a notice: its key, or the whole line when it has none.
     const name = line.slice(0, Math.max(eq, 0)).trim() || line;
     const unknown = section === "Peer" ? `[Peer] ${name}` : name;
-    const value = eq < 0 ? "" : line.slice(eq + 1).trim();
-    const values = (separator: string | RegExp) => texts(value.split(separator));
+    const written = eq < 0 ? "" : line.slice(eq + 1).trim();
     const wgKey = name.replace(/\s+/g, "").toLowerCase();
     if (section === null) {
       note(result.unknown_entries, unknown);
     } else if (WG_KEYS[section].includes(wgKey)) {
-      if (!value) note(result.empty_keys, `[${section}] ${name}`);
-      else if (section === "Interface") {
+      const value = written.replace(/\s+/g, "");
+      // `wg` refuses the key without a value, and an AllowedIPs list with an empty entry.
+      if (!value || (wgKey === "allowedips" && value.split(",").includes(""))) {
+        note(result.empty_keys, `[${section}] ${name}`);
+      } else if (section === "Interface") {
         if (wgKey === "privatekey") result.interface.private_key = value;
         else if (wgKey === "listenport") result.interface.listen_port = value;
         else result.interface.fwmark = value;
       } else if (peer) {
         if (wgKey === "publickey") peer.public_key = value;
         else if (wgKey === "presharedkey") peer.preshared_key = value;
-        else if (wgKey === "allowedips") peer.allowed_ips.push(...values(","));
+        else if (wgKey === "allowedips") peer.allowed_ips.push(...value.split(","));
         else if (wgKey === "persistentkeepalive") peer.persistent_keepalive = value;
         else {
           peer.raw_endpoint = value;
@@ -663,12 +668,13 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
     } else if (section === "Peer" || eq < 0) {
       note(result.unknown_entries, unknown);
     } else {
-      // The keys wg-quick reads itself, as written; without a value they are unset.
+      // The keys wg-quick reads itself, compared as written. An empty Address or DNS adds nothing
+      // and an empty MTU unsets it. (This import lists such a key without `=` instead of reading it.)
       const key = name.toLowerCase();
-      if (key === "address") result.interface.addresses.push(...values(/[,\s]+/));
-      else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "dns") result.interface.has_dns = value !== "";
-      else if (["postup", "postdown", "preup", "predown"].includes(key)) result.interface.has_scripts = true;
+      if (key === "address") result.interface.addresses.push(...written.split(/[,\s]+/).filter(Boolean));
+      else if (key === "mtu") result.interface.mtu = written;
+      else if (key === "dns") result.interface.has_dns ||= written !== "";
+      else if (key in HOOK_KEYS) note(result.interface.scripts, HOOK_KEYS[key]);
       else note(result.unknown_entries, unknown);
     }
   }

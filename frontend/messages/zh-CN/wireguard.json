@@ -241,7 +241,7 @@
       "unknownIgnored": "{keys} 将被忽略"
     },
     "fields": {
-      "unknownFields": "未知条目"
+      "unknownEntries": "未知条目"
     },
     "importFailed": "导入失败",
     "fileReadFailed": "无法读取该文件",
