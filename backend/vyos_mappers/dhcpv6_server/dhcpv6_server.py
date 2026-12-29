@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dhcpv6-server"]
@@ -333,10 +335,7 @@ class DHCPv6ServerMapper(BaseFeatureMapper):
         Without ``value`` it is the leaf delete. A leaf this device does not
         have below that scope raises ``ValueError``.
         """
-        if leaf not in self.option_leaves(scope):
-            raise ValueError(
-                f"dhcpv6-server {scope.replace('_', '-')} option {leaf} is not supported on this device"
-            )
+        supported(f"dhcpv6-server {scope.replace('_', '-')} option", leaf, self.option_leaves(scope))
         path = (
             self._option_parent(scope, anchors)
             + list(self.OPTION_CONTAINERS[scope])

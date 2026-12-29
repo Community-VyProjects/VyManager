@@ -10,7 +10,7 @@ import datetime
 import ipaddress
 import re
 import unicodedata
-from typing import Literal, Mapping
+from typing import Container, Literal, Mapping
 
 # The lab regex `.{0,255}` of a policy description counts bytes: 85 three-byte
 # characters pass, 86 do not (prefix-list, access-list, route-map, the BGP
@@ -163,6 +163,14 @@ def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
         if len(allowed) > _LISTED_CHOICES:
             raise ValueError(f"{label} must be one of the {len(allowed)} allowed values")
         raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
+    return value
+
+
+def supported(label: str, value: str, allowed: Container[str]) -> str:
+    """A value from a list the mapper serves for this device's version (a redistribute source,
+    an address family, a leaf of a family). ``choice`` is for a list every device has."""
+    if value not in allowed:
+        raise ValueError(f"{label} {value} is not supported on this device")
     return value
 
 

@@ -7,7 +7,7 @@ Version-specific logic is in version-specific files.
 
 from typing import Any, Dict, FrozenSet, List
 
-from vyos_builders.value_checks import choice, interface_name, padded_number, prefix_list_name, word
+from vyos_builders.value_checks import choice, interface_name, padded_number, prefix_list_name, supported, word
 
 from ..base import BaseFeatureMapper
 
@@ -45,14 +45,10 @@ class BabelMapper(BaseFeatureMapper):
         return self._REDIST_IPV6
 
     def _require_redistribute_ipv4(self, protocol: str) -> None:
-        if protocol not in self.redistribute_ipv4_protocols():
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self.redistribute_ipv4_protocols())
 
     def _require_redistribute_ipv6(self, protocol: str) -> None:
-        if protocol not in self.redistribute_ipv6_protocols():
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self.redistribute_ipv6_protocols())
 
     def interface_type_values(self) -> List[str]:
         """``interface <if> type`` allowed values (both labs)."""

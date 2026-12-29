@@ -9,6 +9,9 @@ names every path method under each one, and the builder checks
 """
 
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
+
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
 from .family import RULE_NUMBER, RULE_RANGES
 
@@ -342,8 +345,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
             # Named chains: firewall bridge name <chain-name>
             return ["firewall", "bridge", "name", chain]
 
-        if chain not in self.get_supported_chains():
-            raise ValueError(f"Bridge firewall {chain} chain is not supported on this device")
+        supported("Bridge firewall chain", chain, self.get_supported_chains())
 
         # Base chains use: firewall bridge <chain> filter on 1.4 and 1.5.
         return ["firewall", "bridge", chain, "filter"]
@@ -355,8 +357,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
     def get_chain_default_action(self, chain: str, action: str) -> List[str]:
         """Get command path for setting default action on a chain."""
         allowed = self.base_default_actions() if self._is_base_chain(chain) else self.custom_default_actions()
-        if action not in allowed:
-            raise ValueError(f"Bridge firewall default-action {action} is not supported on the {chain} chain")
+        supported(f"Bridge firewall {chain} chain default-action", action, allowed)
         return self._get_chain_base(chain) + ["default-action", action]
 
     def get_chain_default_action_path(self, chain: str) -> List[str]:
@@ -407,10 +408,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
     def get_rule_action(self, chain: str, rule_number: int, action: str) -> List[str]:
         """Get command path for setting rule action."""
-        if action not in self.get_supported_rule_actions(chain):
-            raise ValueError(
-                f"Bridge firewall rule action {action} is not supported on the {chain} chain of this device"
-            )
+        supported(f"Bridge firewall {chain} chain rule action", action, self.get_supported_rule_actions(chain))
         return self._rule(chain, rule_number, "action", action)
 
     def get_rule_action_path(self, chain: str, rule_number: int) -> List[str]:

@@ -4,6 +4,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.nat66 import NAT66Mapper
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import supported
 
 
 class NAT66BatchBuilder(BatchBuilder):
@@ -32,8 +33,7 @@ class NAT66BatchBuilder(BatchBuilder):
     def _group_path(self, node: str, method: str, rule_number: int, group_type: str, *value: str) -> List[str]:
         """Group match path; the group type must be one the lab template has."""
         path = self._versioned_path(node, method, rule_number, group_type, *value)
-        if group_type not in self._m().group_types():
-            raise ValueError(f"nat66 group type {group_type!r} is not supported on this device")
+        supported("nat66 group type", group_type, self._m().group_types())
         return path
 
     # ==================== Source Rule operations ====================

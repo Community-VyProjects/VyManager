@@ -516,7 +516,7 @@ def _table_args(name, afi="ipv4-unicast"):
 def test_redistribute_table_is_refused_below_a_vrf_on_1_4(version, name):
     getattr(BgpBatchBuilder(version), name)(*_table_args(name))  # the global leaf is fine on 1.4
     with pytest.raises(
-        ValueError, match=r"^bgp redistribute table is not supported for ipv4-unicast in a VRF on this device$",
+        ValueError, match=r"^VRF bgp redistribute table address-family ipv4-unicast is not supported on this device$",
     ) as error:
         _run_vrf(version, name, _table_args(name))
     assert not isinstance(error.value, ArityError)
@@ -562,6 +562,6 @@ def test_vrf_redistribute_table_gate_reads_the_mapper_not_the_version(monkeypatc
     monkeypatch.setattr(BgpMapperV1_5, "vrf_redistribute_table_afis", lambda self: frozenset())
     assert _run_vrf("1.4", "set_af_redistribute_table", ["ipv4-unicast", "10"])
     assert vrf_protocol_capabilities("bgp", "1.4")["redistribute_table_afis"] == ["ipv4-unicast"]
-    with pytest.raises(ValueError, match="redistribute table is not supported for ipv4-unicast in a VRF"):
+    with pytest.raises(ValueError, match="VRF bgp redistribute table address-family ipv4-unicast is not supported"):
         _run_vrf("1.5", "set_af_redistribute_table", ["ipv4-unicast", "10"])
     assert vrf_protocol_capabilities("bgp", "1.5")["redistribute_table_afis"] == []

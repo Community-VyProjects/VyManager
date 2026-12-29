@@ -11,7 +11,7 @@ class holds every command and the registry returns it for both.
 
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, supported
 
 from ..base import BaseFeatureMapper
 
@@ -77,8 +77,7 @@ class Ospfv3Mapper(BaseFeatureMapper):
         return ["protocols", "ospfv3", "interface", interface_name("interface", iface)]
 
     def _redistribute(self, protocol: str) -> List[str]:
-        if protocol not in self.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported")
+        supported("redistribute", protocol, self.redistribute_protocol_list())
         return ["protocols", "ospfv3", "redistribute", protocol]
 
     # ========================================================================

@@ -124,7 +124,7 @@ VPN_AF_OPS = [
 @pytest.mark.parametrize("method", VPN_AF_OPS)
 def test_vpn_and_distance_deletes_keep_the_af_leaf_check(method):
     """The deletes check the family like the sets: no path on ipv4-vpn."""
-    with pytest.raises(ValueError, match="is not supported for address-family ipv4-vpn"):
+    with pytest.raises(ValueError, match=r"^address-family ipv4-vpn .+ is not supported on this device$"):
         getattr(BgpBatchBuilder("1.5"), method)("ipv4-vpn")
 
 ONLY_15 = [

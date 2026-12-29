@@ -68,9 +68,9 @@ def test_conditionally_advertise_and_orf_leaf_deletes(kind, owner, base):
 
 def test_af_leaf_checks_hold_for_the_peer_group():
     # nexthop-local is an IPv6 leaf; capability is not on ipv6-vpn.
-    with pytest.raises(ValueError, match="nexthop-local is not supported for peer-group address-family ipv4-unicast"):
+    with pytest.raises(ValueError, match="peer-group address-family ipv4-unicast nexthop-local is not supported"):
         BgpBatchBuilder("1.5").set_peer_group_af_nexthop_local_unchanged("PG", "ipv4-unicast")
-    with pytest.raises(ValueError, match="capability is not supported for peer-group address-family ipv6-vpn"):
+    with pytest.raises(ValueError, match="peer-group address-family ipv6-vpn capability is not supported"):
         BgpBatchBuilder("1.5").set_peer_group_af_capability_orf_prefix_list_send("PG", "ipv6-vpn")
 
 

@@ -254,7 +254,7 @@ def test_mapper_redistribute_getters_check_the_protocol():
     for name in getters:
         method = getattr(mapper, name)
         extra = ["1"] * (len(inspect.signature(method).parameters) - 1)
-        with pytest.raises(ValueError, match="^redistribute ospf is not supported$"):
+        with pytest.raises(ValueError, match="^redistribute ospf is not supported on this device$"):
             method("ospf", *extra)
         assert method("bgp", *extra)[:4] == BASE + ["redistribute", "bgp"]
 

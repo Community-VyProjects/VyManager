@@ -13,7 +13,7 @@ on the subclass in ``ospf_versions``.
 
 from typing import Any, Dict, FrozenSet, List
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, supported
 
 from ..base import BaseFeatureMapper
 
@@ -147,8 +147,7 @@ class OspfMapper(BaseFeatureMapper):
         return ["protocols", "ospf", "interface", interface_name("interface", iface)]
 
     def _redistribute(self, protocol: str) -> List[str]:
-        if protocol not in self.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported on this device")
+        supported("redistribute", protocol, self.redistribute_protocol_list())
         return ["protocols", "ospf", "redistribute", protocol]
 
     # ========================================================================

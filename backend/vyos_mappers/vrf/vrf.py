@@ -9,6 +9,9 @@ name rule.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import supported
+
 from ..base import BaseFeatureMapper
 from ..vrf_names import VRF_NAME_COMMITS_V1_4, VRF_RESERVED_NAMES
 
@@ -51,8 +54,7 @@ class VrfMapper(BaseFeatureMapper):
     def require_protocol(self, family: str, protocol: str) -> None:
         """Reject an ``ip``/``ipv6 protocol`` value this device does not accept."""
         allowed = self.ip_protocols() if family == "ip" else self.ipv6_protocols()
-        if protocol not in allowed:
-            raise ValueError(f"vrf {family} protocol {protocol} is not supported on this device")
+        supported(f"vrf {family} protocol", protocol, allowed)
 
     # ========================================================================
     # Lab rules of the instance leaves

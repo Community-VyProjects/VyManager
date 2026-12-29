@@ -359,7 +359,7 @@ def test_local_install_is_a_flowspec_leaf():
         ("delete_af_local_install_interface", ("ipv4-unicast", "dum91")),
         ("delete_af_local_install", ("l2vpn-evpn",)),
     ]:
-        with pytest.raises(ValueError, match="local-install is not supported for address-family"):
+        with pytest.raises(ValueError, match=r"^address-family \S+ local-install is not supported on this device$"):
             getattr(builder, name)(*args)
     assert builder.get_operations() == []
 
@@ -371,7 +371,7 @@ def test_route_map_vrf_import_is_an_ipv4_unicast_leaf(version):
     builder.set_af_route_map_vrf_import("ipv4-unicast", "RM").delete_af_route_map_vrf_import("ipv4-unicast")
     builder.set_af_route_map_vpn_import("ipv6-unicast", "RM")
     for name, args in [("set_af_route_map_vrf_import", ("RM",)), ("delete_af_route_map_vrf_import", ())]:
-        with pytest.raises(ValueError, match="route-map vrf is not supported for address-family ipv6-unicast"):
+        with pytest.raises(ValueError, match="address-family ipv6-unicast route-map vrf is not supported"):
             getattr(builder, name)("ipv6-unicast", *args)
     leaves = builder.get_capabilities()["address_family_leaves"]["global"]
     assert "route-map vrf" in leaves["ipv4-unicast"]
@@ -385,7 +385,7 @@ def test_path_limit_is_an_ipv6_network_leaf():
         builder.delete_af_network_path_limit(afi, "2001:db8::/48")
     for afi in ("ipv4-unicast", "ipv4-multicast", "ipv6-labeled-unicast", "ipv6-vpn"):
         for name, args in [("set_af_network_path_limit", ("5",)), ("delete_af_network_path_limit", ())]:
-            with pytest.raises(ValueError, match="network path-limit is not supported for address-family"):
+            with pytest.raises(ValueError, match=r"^address-family \S+ network path-limit is not supported on this device$"):
                 getattr(builder, name)(afi, "2001:db8::/48", *args)
     assert len(builder.get_operations()) == 4
 
@@ -953,31 +953,31 @@ def test_update_delay_delete_is_a_1_5_node():
 
 
 @pytest.mark.parametrize("name, args, message", [
-    ("delete_af_rd", ("ipv4-multicast",), "rd is not supported for address-family ipv4-multicast on this device"),
-    ("delete_af_sid", ("ipv4-vpn",), "sid is not supported for address-family ipv4-vpn on this device"),
-    ("delete_af_label", ("l2vpn-evpn",), "label is not supported for address-family l2vpn-evpn on this device"),
-    ("delete_af_export", ("ipv4-flowspec",), "export is not supported for address-family ipv4-flowspec on this device"),
+    ("delete_af_rd", ("ipv4-multicast",), "address-family ipv4-multicast rd is not supported on this device"),
+    ("delete_af_sid", ("ipv4-vpn",), "address-family ipv4-vpn sid is not supported on this device"),
+    ("delete_af_label", ("l2vpn-evpn",), "address-family l2vpn-evpn label is not supported on this device"),
+    ("delete_af_export", ("ipv4-flowspec",), "address-family ipv4-flowspec export is not supported on this device"),
     ("delete_af_route_target", ("ipv6-multicast",),
-     "route-target is not supported for address-family ipv6-multicast on this device"),
+     "address-family ipv6-multicast route-target is not supported on this device"),
     ("delete_af_route_map_vrf", ("ipv6-unicast",),
-     "route-map vrf is not supported for address-family ipv6-unicast on this device"),
-    ("delete_af_route_map", ("ipv4-vpn",), "route-map is not supported for address-family ipv4-vpn on this device"),
+     "address-family ipv6-unicast route-map vrf is not supported on this device"),
+    ("delete_af_route_map", ("ipv4-vpn",), "address-family ipv4-vpn route-map is not supported on this device"),
     ("delete_af_redistribute_all", ("ipv4-multicast",),
-     "redistribute is not supported for address-family ipv4-multicast on this device"),
+     "address-family ipv4-multicast redistribute is not supported on this device"),
     ("delete_af_redistribute_all", ("l2vpn-evpn",),
-     "redistribute is not supported for address-family l2vpn-evpn on this device"),
+     "address-family l2vpn-evpn redistribute is not supported on this device"),
     ("delete_af_redistribute_all", ("ipv4-anycast",),
-     "redistribute is not supported for address-family ipv4-anycast on this device"),
+     "address-family ipv4-anycast redistribute is not supported on this device"),
     ("delete_neighbor_af_capability_orf_prefix_list", ("192.0.2.1", "ipv4-vpn"),
-     "capability is not supported for neighbor address-family ipv4-vpn on this device"),
+     "neighbor address-family ipv4-vpn capability is not supported on this device"),
     ("delete_peer_group_af_capability_orf_prefix_list", ("PG", "ipv4-multicast"),
-     "capability is not supported for peer-group address-family ipv4-multicast on this device"),
+     "peer-group address-family ipv4-multicast capability is not supported on this device"),
     ("delete_neighbor_af_nexthop_local", ("192.0.2.1", "ipv4-unicast"),
-     "nexthop-local is not supported for neighbor address-family ipv4-unicast on this device"),
+     "neighbor address-family ipv4-unicast nexthop-local is not supported on this device"),
     ("delete_peer_group_af_capability", ("PG", "ipv4-vpn"),
-     "capability is not supported for peer-group address-family ipv4-vpn on this device"),
+     "peer-group address-family ipv4-vpn capability is not supported on this device"),
     ("delete_neighbor_af_soft_reconfiguration", ("192.0.2.1", "link-state"),
-     "soft-reconfiguration is not supported for neighbor address-family link-state on this device"),
+     "neighbor address-family link-state soft-reconfiguration is not supported on this device"),
     ("delete_bmp_target_monitor_afi", ("T1", "ipv4-multicast"),
      "BMP monitor address-family ipv4-multicast is not supported on this device"),
 ])
@@ -1125,18 +1125,18 @@ def test_row_leaf_deletes_keep_the_row(version, name, args, path):
 
 @pytest.mark.parametrize("name, args, message", [
     ("delete_af_network_route_map", ("ipv4-vpn", "198.51.100.0/24"),
-     "network route-map is not supported for address-family ipv4-vpn on this device"),
+     "address-family ipv4-vpn network route-map is not supported on this device"),
     ("delete_af_network_route_map", ("ipv4-unicast", "a b"),
      "network must not be empty or contain whitespace or control characters"),
     ("delete_af_redistribute_metric", ("ipv4-unicast", "ospfv3"), "redistribute ospfv3 is not supported on this device"),
     ("delete_af_redistribute_route_map", ("ipv4-multicast", "connected"),
      "redistribute connected is not supported on this device"),
     ("delete_af_redistribute_table_metric", ("ipv4-multicast", "10"),
-     "redistribute table is not supported for ipv4-multicast on this device"),
+     "redistribute table address-family ipv4-multicast is not supported on this device"),
     ("delete_af_redistribute_table_route_map", ("ipv4-unicast", "201"),
      "redistribute table must be a number from 1 to 200"),
     ("delete_af_aggregate_address_as_set", ("ipv4-vpn", "10.0.0.0/8"),
-     "aggregate-address is not supported for address-family ipv4-vpn on this device"),
+     "address-family ipv4-vpn aggregate-address is not supported on this device"),
     ("delete_af_aggregate_address_route_map", ("ipv4-unicast", ""),
      "aggregate-address must not be empty or contain whitespace or control characters"),
 ])
@@ -1149,7 +1149,7 @@ def test_row_leaf_deletes_are_gated_like_their_sets(name, args, message):
 
 def test_redistribute_table_leaf_deletes_follow_the_version_table_families():
     BgpBatchBuilder("1.5").delete_af_redistribute_table_metric("ipv6-unicast", "10")
-    with pytest.raises(ValueError, match="^redistribute table is not supported for ipv6-unicast on this device$"):
+    with pytest.raises(ValueError, match="^redistribute table address-family ipv6-unicast is not supported on this device$"):
         BgpBatchBuilder("1.4").delete_af_redistribute_table_metric("ipv6-unicast", "10")
 
 
