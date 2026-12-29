@@ -10,7 +10,6 @@ answered 409 by the site and instance handlers, as the organization ones do.
 import ast
 import asyncio
 import re
-from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,41 +69,93 @@ def _names(node: ast.AST) -> set[str]:
     return {inner.id for inner in ast.walk(node) if isinstance(inner, ast.Name)}
 
 
+def _own_fields(model: ast.ClassDef) -> list[ast.AnnAssign]:
+    return [
+        statement for statement in model.body
+        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)
+    ]
+
+
+def _sent_in_the_body(argument: ast.arg, default: ast.expr | None) -> bool:
+    """Whether a route parameter is read from the request body or form, not from the path."""
+    return (
+        isinstance(default, ast.Call)
+        and isinstance(default.func, ast.Name)
+        and default.func.id in ("Body", "Form")
+    )
+
+
 def _request_name_fields() -> dict[tuple[str, str], str]:
     """The annotation of every name field a route of a database-writing router can be sent.
 
     Of every router module that holds a write statement: the models its routes
     take, however the annotation wraps them (``List[Model]``, ``Optional``),
-    and the models those nest.
+    the models those nest and the base classes they inherit fields from, also
+    when the model is defined in another router module, and a name a route
+    takes as a body or form parameter of its own (keyed by the route).
     """
+    trees = {path: ast.parse(path.read_text()) for path in sorted(ROUTERS.rglob("*.py"))}
+    defined: dict[str, list[ast.ClassDef]] = {}
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                defined.setdefault(node.name, []).append(node)
+
     found: dict[tuple[str, str], str] = {}
-    for path in sorted(ROUTERS.rglob("*.py")):
-        source = path.read_text()
-        if not WRITES.search(source):
+    for path, tree in trees.items():
+        if not WRITES.search(path.read_text()):
             continue
-        tree = ast.parse(source)
-        classes = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
-        pending = [
-            name
-            for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.decorator_list
-            for argument in node.args.args + node.args.kwonlyargs
-            if argument.annotation is not None
-            for name in _names(argument.annotation)
-        ]
+        local = {node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+
+        def resolve(name: str) -> ast.ClassDef | None:
+            if name in local:
+                return local[name]
+            elsewhere = defined.get(name, [])
+            return elsewhere[0] if len(elsewhere) == 1 else None
+
+        pending: list[str] = []
+        for node in ast.walk(tree):
+            if not (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.decorator_list):
+                continue
+            positional = node.args.args
+            defaults = [None] * (len(positional) - len(node.args.defaults)) + list(node.args.defaults)
+            for argument, default in [*zip(positional, defaults), *zip(node.args.kwonlyargs, node.args.kw_defaults)]:
+                if argument.annotation is None:
+                    continue
+                pending.extend(_names(argument.annotation))
+                if argument.arg in NAME_FIELDS and _sent_in_the_body(argument, default):
+                    found[(node.name, argument.arg)] = ast.unparse(argument.annotation)
         seen: set[str] = set()
         while pending:
             name = pending.pop()
-            if name in seen or name not in classes:
+            model = resolve(name)
+            if name in seen or model is None:
                 continue
             seen.add(name)
-            for statement in classes[name].body:
-                if not (isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name)):
-                    continue
+            for base in model.bases:
+                pending.extend(_names(base))
+            for statement in _own_fields(model):
                 pending.extend(_names(statement.annotation))
-                if statement.target.id in NAME_FIELDS:
-                    found[(name, statement.target.id)] = ast.unparse(statement.annotation)
+            # A field is the model's own or the nearest base's that declares it.
+            for field in NAME_FIELDS:
+                annotation = _field_annotation(model, field, resolve)
+                if annotation is not None:
+                    found[(name, field)] = annotation
     return found
+
+
+def _field_annotation(model: ast.ClassDef, field: str, resolve) -> str | None:
+    for statement in _own_fields(model):
+        if cast(ast.Name, statement.target).id == field:
+            return ast.unparse(statement.annotation)
+    for base in model.bases:
+        for name in _names(base):
+            parent = resolve(name)
+            if parent is not None:
+                inherited = _field_annotation(parent, field, resolve)
+                if inherited is not None:
+                    return inherited
+    return None
 
 
 def test_every_name_a_database_writing_route_takes_is_on_the_shared_type():
@@ -123,6 +174,30 @@ def test_the_scan_follows_wrapped_and_nested_models():
     assert ("PPPoESessionLabelDefinitionResponse", "name") in fields
     assert ("SeparatorUpsert", "label") in fields
     assert ("ProviderUpsertInput", "displayName") in fields
+
+
+def test_the_scan_sees_an_inherited_name_and_a_name_sent_as_a_parameter(tmp_path, monkeypatch):
+    (tmp_path / "base.py").write_text(
+        "class Named(BaseModel):\n"
+        "    name: str\n"
+    )
+    (tmp_path / "things.py").write_text(
+        "from .base import Named\n"
+        "class ThingCreate(Named):\n"
+        "    colour: str\n"
+        "@router.post('')\n"
+        "async def create_thing(body: ThingCreate, conn):\n"
+        "    await conn.execute('INSERT INTO things (name) VALUES ($1)', body.name)\n"
+        "@router.put('/{thing_id}')\n"
+        "async def rename_thing(thing_id: str, title: str = Body(...), name: str = ''):\n"
+        "    await conn.execute('UPDATE things SET title = $2 WHERE id = $1', thing_id, title)\n"
+    )
+    monkeypatch.setitem(globals(), "ROUTERS", tmp_path)
+    assert _request_name_fields() == {
+        ("ThingCreate", "name"): "str",
+        ("Named", "name"): "str",
+        ("rename_thing", "title"): "str",
+    }
 
 
 @pytest.mark.parametrize("sent, stored", [
@@ -238,11 +313,26 @@ def test_an_organization_update_without_a_name_keeps_the_stored_one(org_routes):
 PROVIDER = {"providerId": "oidc", "clientId": "id", "clientSecret": "secret"}
 
 
-def test_a_provider_cannot_be_created_or_renamed_with_a_blank_name():
-    for sent in BLANK:
-        with pytest.raises(ValidationError):
-            oauth_config.ProviderUpsertInput(displayName=sent, **PROVIDER)
-    assert oauth_config.ProviderUpsertInput(displayName="  Company SSO ", **PROVIDER).displayName == "Company SSO"
+class _NoWrites:
+    """A connection the provider routes may not reach with a blank name."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the handler ran conn.{name} for a blank name")
+
+
+@pytest.mark.parametrize("sent", BLANK, ids=repr)
+def test_a_provider_route_refuses_a_blank_name_before_any_query(monkeypatch, sent):
+    async def allow(_request):
+        return None
+
+    monkeypatch.setattr(oauth_config, "require_super_admin", allow)
+    app = FastAPI()
+    app.include_router(oauth_config.router)
+    app.dependency_overrides[org_scope.org_conn_admin] = lambda: _NoWrites()
+    client = TestClient(app)
+    prefix = oauth_config.router.prefix
+    assert client.post(prefix, json={**PROVIDER, "displayName": sent}).status_code == 422
+    assert client.put(f"{prefix}/oidc", json={"displayName": sent}).status_code == 422
 
 
 def test_a_provider_is_still_not_created_without_a_name(monkeypatch):
@@ -275,10 +365,6 @@ class _TakenConn:
             "org_id": "org-1", "siteId": "site-1", "name": "edge", "host": "192.0.2.1", "sshPort": 22,
             "sshUsername": None, "vyosVersion": "1.5", "commitConfirmEnabled": False,
         }
-
-    @asynccontextmanager
-    async def transaction(self):
-        yield
 
 
 def _session_request() -> Request:

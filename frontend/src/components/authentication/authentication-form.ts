@@ -174,8 +174,8 @@ export function providerCreateInput(
 
 /**
  * An edit sends the name, an endpoint, or the scopes only when what the save would store differs
- * from what is stored: the backend keeps a field left out, and stores an empty text as it is or
- * as none. So a field left as it was sends nothing, a blanked one sends the catalogue's value, and
+ * from what is stored: the backend keeps a field left out, refuses a blank name, and stores an
+ * empty endpoint or scopes as none. So a field left as it was sends nothing, a blanked one sends the catalogue's value, and
  * an empty text goes out only for an endpoint that had a value, has no catalogue value, and that
  * `providerDraftProblem` found the set complete without. The secret is sent only when one was typed.
  */
