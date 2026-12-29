@@ -18,6 +18,8 @@ interface Shape {
   copies: string[];
   /** Lines that look alike and are something else. */
   others: string[];
+  /** Files outside the home whose matching text is another job: the exact text, and why it is no copy. */
+  exempt?: Record<string, { text: string; reason: string }>;
 }
 
 const SHAPES: Record<string, Shape> = {
@@ -136,13 +138,29 @@ const SHAPES: Record<string, Shape> = {
   },
   "numberPastHighest / idPastHighest": {
     home: ["lib/validators/number-range.ts"],
-    // One past the highest of a spread list, on the spot or through a floor (`Math.max(0, ...used) + 1`).
-    pattern: /Math\.max\([^()]*\.\.\.[^()]*\)\s*\+\s*1\b/,
+    // One past the highest of a spread list, on the spot or through a floor (`Math.max(0, ...used) + 1`);
+    // the list may be a call with a callback (`...rules.map((rule) => rule.rule_number)`).
+    pattern: /Math\.max\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\.\.\.(?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*\+\s*1\b/,
     copies: ["const next = Math.max(...numbers) + 1;", "const next = Math.max(0, ...used) + 1;",
       "return firstFreeNumber(used, Math.max(FIRST_RULE - 1, ...used) + 1, range);",
       "const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;",
+      "const next = Math.max(...rules.map((rule) => rule.rule_number)) + 1;",
+      "const next = Math.max(0, ...rules.map((rule) => rule.rule_number)) + 1;",
+      "const next = Math.max(...ids.map(Number)) + 1;",
     ],
-    others: ["const widest = Math.max(...widths);", "const columns = Math.max(1, count) + 1;", "const last = Math.max(...ids) + 10;"],
+    others: ["const widest = Math.max(...widths);", "const columns = Math.max(1, count) + 1;", "const last = Math.max(...ids) + 10;",
+      "const columns = Math.max(1, cells.map((cell) => cell.span).length) + 1;",
+    ],
+    exempt: {
+      "app/firewall/policies/page.tsx": {
+        text: "insertZone(Math.max(...shownRules.map(ruleNumberOf)) + 1)",
+        reason: "the position of a separator below the last rule: no range and no free-number search",
+      },
+      "lib/firewall-separator-order.ts": {
+        text: "?? Math.max(0, ...rules(entries)) + 1;",
+        reason: "the position of a separator dropped below the last rule: no range and no free-number search",
+      },
+    },
   },
   isAsciiText: {
     home: ["lib/validators/config-value.ts"],
@@ -219,10 +237,21 @@ const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .map((file) => ({ file, text: readFileSync(join(SRC, file), "utf8") }));
 
 describe("shared value checks", () => {
-  for (const [name, { home, pattern, copies, others }] of Object.entries(SHAPES)) {
+  for (const [name, { home, pattern, copies, others, exempt = {} }] of Object.entries(SHAPES)) {
     it(`${name}: written only in its home`, () => {
       const found = sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
-      assert.deepEqual(found.sort(), [...home].sort());
+      assert.deepEqual(found.sort(), [...home, ...Object.keys(exempt)].sort());
+    });
+
+    it(`${name}: an exempt file matches only by its exempt text`, () => {
+      const every = new RegExp(pattern.source, "g");
+      for (const [file, { text, reason }] of Object.entries(exempt)) {
+        assert.notEqual(reason, "");
+        assert.match(text, pattern);
+        const matches = sources.find((source) => source.file === file)?.text.match(every) ?? [];
+        assert.equal(matches.length, 1, file);
+        assert.equal(text.includes(matches[0]), true, file);
+      }
     });
 
     it(`${name}: the scan sees a copy and nothing else`, () => {
