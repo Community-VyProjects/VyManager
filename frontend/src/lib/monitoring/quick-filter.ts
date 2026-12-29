@@ -11,3 +11,8 @@ export function quickFilterValues<T extends string>(
   const known = active === null || order.includes(active) ? order : [...order, active];
   return known.filter((value) => (counts[value] ?? 0) > 0 || value === active);
 }
+
+/** The filter after a count button is pressed: that value, or none when it was the one filtered on. */
+export function toggledFilter<T extends string>(active: T | null, pressed: T): T | null {
+  return active === pressed ? null : pressed;
+}

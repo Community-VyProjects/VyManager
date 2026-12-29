@@ -27,8 +27,8 @@ import {
 import { copyText } from "@/lib/clipboard";
 import { downloadBlob, stampedFilename } from "@/lib/download";
 import { TrafficEntry, parseTrafficLine, parseChunks } from "@/lib/monitoring/parsers";
-import { quickFilterValues } from "@/lib/monitoring/quick-filter";
 import { cn } from "@/lib/utils";
+import { CountFilterButtons } from "./CountFilterButtons";
 
 // ─── PCAP binary export ───────────────────────────────────────────────────────
 
@@ -276,10 +276,11 @@ export function TrafficTable({
   // Flush buffer on resume
   const handleResume = () => {
     setPaused(false);
-    if (bufferRef.current.length > 0) {
+    const buffered = bufferRef.current;
+    bufferRef.current = [];
+    if (buffered.length > 0) {
       setEntries((prev) => {
-        const combined = [...prev, ...bufferRef.current];
-        bufferRef.current = [];
+        const combined = [...prev, ...buffered];
         return combined.length > MAX_ENTRIES ? combined.slice(-MAX_ENTRIES) : combined;
       });
     }
@@ -366,12 +367,6 @@ export function TrafficTable({
     onClear();
   };
 
-  const displayProtos = quickFilterValues(
-    [...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])],
-    protoCounts,
-    protoFilter,
-  );
-
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
       {/* Toolbar */}
@@ -399,22 +394,13 @@ export function TrafficTable({
           <span className="text-xs text-muted-foreground">
             {t("traffic.packets", { count: entries.length })}
           </span>
-          {displayProtos.map((proto) => (
-            <button
-              key={proto}
-              type="button"
-              aria-pressed={protoFilter === proto}
-              onClick={() => setProtoFilter(protoFilter === proto ? null : proto)}
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
-                protoFilter === proto
-                  ? PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-              )}
-            >
-              {proto} {protoCounts[proto] ?? 0}
-            </button>
-          ))}
+          <CountFilterButtons
+            order={[...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])]}
+            counts={protoCounts}
+            active={protoFilter}
+            onChange={setProtoFilter}
+            activeClassName={(proto) => PROTO_STYLES[proto] ?? "border-primary bg-primary/10 text-primary"}
+          />
           {paused && bufferedCount > 0 && (
             <Badge variant="secondary" className="text-[10px]">
               {t("traffic.buffered", { count: bufferedCount })}
@@ -458,7 +444,7 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2"
             onClick={exportPcap}
-            disabled={entries.length === 0}
+            disabled={filteredEntries.length === 0}
             title={t("traffic.exportPcap")}
           >
             <Download className="h-3.5 w-3.5" />
@@ -468,7 +454,7 @@ export function TrafficTable({
             size="sm"
             className="h-7 px-2 text-muted-foreground"
             onClick={handleClear}
-            disabled={entries.length === 0}
+            disabled={entries.length === 0 && bufferedCount === 0}
             title={tc("clear")}
           >
             <Trash2 className="h-3.5 w-3.5" />
