@@ -1140,6 +1140,9 @@ PersistentKeepalive = 25`;
     assert.deepEqual(endpoint("vpn.example.com:51820"), { address: undefined, hostName: "vpn.example.com", port: "51820" });
     assert.deepEqual(endpoint("[2001:db8::1]:51820"), { address: "2001:db8::1", hostName: undefined, port: "51820" });
     assert.deepEqual(endpoint("[fe80::1%eth0]:51820"), { address: "fe80::1%eth0", hostName: undefined, port: "51820" });
+    // `wg` takes the brackets off any host, not only an IPv6 address.
+    assert.deepEqual(endpoint("[vpn.example.com]:51820"), { address: undefined, hostName: "vpn.example.com", port: "51820" });
+    assert.deepEqual(endpoint("[203.0.113.1]:51820"), { address: "203.0.113.1", hostName: undefined, port: "51820" });
     // A bare IPv6 or link-local literal is not split at its last colon.
     assert.deepEqual(endpoint("2001:db8::1"), { address: "2001:db8::1", hostName: undefined, port: undefined });
     assert.deepEqual(endpoint("fe80::1%eth0"), { address: "fe80::1%eth0", hostName: undefined, port: undefined });
@@ -1245,7 +1248,7 @@ PersistentKeepalive = 25`;
   it("drops no line without a trace", () => {
     const base = parseWireGuardConfig(conf);
     const peerStart = conf.indexOf("[Peer]");
-    const lines = ["= 5", "MTU", "Address", "DNS", "word", "Preshared Key", "Listen Port", "Endpoint", "PublicKey =", "FwMark=", "Table = off", "[x]", "x = 1"];
+    const lines = ["= 5", "MTU", "Address", "DNS", "word", "Preshared Key", "Listen Port", "Endpoint", "PublicKey =", "FwMark=", "Table = off", "[x]", "x = 1", "constructor = 1", "__proto__ = 1", "toString", "hasOwnProperty ="];
     for (const line of lines) {
       for (const text of [`${line}\n${conf}`, `${conf.slice(0, peerStart)}${line}\n${conf.slice(peerStart)}`, `${conf}\n${line}`]) {
         const parsed = parseWireGuardConfig(text);

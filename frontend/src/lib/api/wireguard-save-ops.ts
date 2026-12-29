@@ -539,7 +539,7 @@ export interface ParsedConfig {
   peers: ParsedPeer[];
   /** What the import does not read: unknown keys and lines without a key (`[Peer] ...` in a peer), other sections, lines above the first section. */
   unknown_entries: string[];
-  /** `[Section] Key` of each `wg` key written without a value. */
+  /** `[Section] Key` of each `wg` key written without a value, or as an AllowedIPs list with an empty entry. */
   empty_keys: string[];
 }
 
@@ -564,7 +564,7 @@ function splitEndpoint(peer: ParsedPeer, endpoint: string): void {
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
     if (close < 0) return;
-    peer.endpoint_address = endpoint.slice(1, close);
+    setEndpointHost(peer, endpoint.slice(1, close));
     if (endpoint[close + 1] === ":") peer.endpoint_port = endpoint.slice(close + 2);
     return;
   }
@@ -590,7 +590,7 @@ function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
 }
 
 /** The wg-quick hook keys, by the lower case this import compares them in. */
-const HOOK_KEYS: Record<string, string> = { preup: "PreUp", postup: "PostUp", predown: "PreDown", postdown: "PostDown" };
+const HOOK_KEYS = new Map([["preup", "PreUp"], ["postup", "PostUp"], ["predown", "PreDown"], ["postdown", "PostDown"]]);
 
 /** The keys `wg` itself reads. It removes all whitespace from their lines and refuses one without a value. */
 const WG_KEYS = {
@@ -602,7 +602,8 @@ const WG_KEYS = {
  * Read a wg-quick `.conf` file. As in `wg`, a line ends at its first `#`, `[Interface]` and `[Peer]`
  * are compared without whitespace or case, a repeated key replaces the earlier value and a repeated
  * list key adds to it. No line is dropped without a trace: one this import does not read is listed
- * in `unknown_entries`, and a `wg` key without a value in `empty_keys`.
+ * in `unknown_entries`, and a `wg` key without a value (or an AllowedIPs list with an empty entry) in
+ * `empty_keys`.
  */
 export function parseWireGuardConfig(source: string): ParsedConfig {
   const result: ParsedConfig = {
@@ -671,10 +672,11 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
       // The keys wg-quick reads itself, compared as written. An empty Address or DNS adds nothing
       // and an empty MTU unsets it. (This import lists such a key without `=` instead of reading it.)
       const key = name.toLowerCase();
+      const hook = HOOK_KEYS.get(key);
       if (key === "address") result.interface.addresses.push(...written.split(/[,\s]+/).filter(Boolean));
       else if (key === "mtu") result.interface.mtu = written;
       else if (key === "dns") result.interface.has_dns ||= written !== "";
-      else if (key in HOOK_KEYS) note(result.interface.scripts, HOOK_KEYS[key]);
+      else if (hook) note(result.interface.scripts, hook);
       else note(result.unknown_entries, unknown);
     }
   }
