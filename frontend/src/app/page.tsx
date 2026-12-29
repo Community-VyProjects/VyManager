@@ -561,13 +561,13 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
   // the dashboard: each one costs the router an extra op per cycle. Computed
   // plainly, not memoized: useDashboardSSE keys its connection on the joined names,
   // not array identity.
-  // The stream opens once, with the channels of the cards that were read: it waits for the first
-  // read of the layout to answer or fail, so it is not opened without them and then again with them.
-  const layoutSettled = layoutLoaded || layoutError !== null;
   const streamInterests: string[] = [];
   if (cards.some((card) => card.type === "pppoe-statistics")) streamInterests.push("pppoe-sessions");
   if (cards.some((card) => card.type === "transceiver-health")) streamInterests.push("transceiver-health");
   if (cards.some((card) => card.type === "firewall-hits")) streamInterests.push("firewall-statistics");
+  // The stream opens once, with the channels of the cards that were read: it waits for the first
+  // read of the layout to answer or fail, so it is not opened without them and then again with them.
+  const layoutSettled = layoutLoaded || layoutError !== null;
 
   return (
     <AppLayout>
