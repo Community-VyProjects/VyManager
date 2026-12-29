@@ -240,7 +240,7 @@ describe("their catalogs", () => {
   });
 
   it("hold no key the screens stopped reading", () => {
-    const checks = ["src/lib/api/firewall-rule-save-ops.ts", "src/lib/validators/description.ts"];
+    const checks = ["src/lib/api/firewall-rule-save-ops.ts"];
     const sources: Record<string, string[]> = {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],

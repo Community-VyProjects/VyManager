@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   QOS_RED_DEFAULT_MAXIMUM_THRESHOLD,
@@ -1606,5 +1607,14 @@ describe("zero-padded whole numbers", () => {
     const d = shaper([cls("02", { priority: "07" })]);
     assert.deepEqual(normalizePolicyDraft(d).classes, [cls("2", { priority: "07" })]);
     assert.deepEqual(normalizePolicyDraft(d, CAPS15).classes, [cls("2", { priority: "7" })]);
+  });
+});
+
+describe("QoS description problem text", () => {
+  it("is the common text behind the row the description belongs to", () => {
+    const form = readFileSync(new URL("../../components/qos/QoSFieldForm.tsx", import.meta.url), "utf8");
+    assert.ok(
+      form.includes('if (isDescriptionProblem(problem.key)) return tc("rowError", { name: where, error: tc(problem.key, problem.values) });'),
+    );
   });
 });

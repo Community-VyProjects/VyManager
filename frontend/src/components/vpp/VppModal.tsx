@@ -153,7 +153,7 @@ export function VppModal({
     if (isDescriptionProblem(p.key)) {
       const line = tc(p.key, p.values);
       const vlan = p.values?.vlan;
-      return vlan === undefined ? line : tc("rowError", { name: vlan, error: line });
+      return vlan === undefined ? line : tc("rowError", { name: t("vif.row", { vlan }), error: line });
     }
     switch (p.key) {
       case "capabilitiesMissing":

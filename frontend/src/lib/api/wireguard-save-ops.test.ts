@@ -1702,6 +1702,14 @@ describe("dialogs", () => {
   const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
   const read = (file: string) => readFileSync(join(FRONTEND, "src/components/vpn", file), "utf8");
 
+  it("name the peer in front of the common text of its description problem", () => {
+    const hook = read("wireguard-problem.ts");
+    assert.match(
+      hook,
+      /if \(isDescriptionProblem\(problem\.key\)\) \{\s*const line = tc\(problem\.key, problem\.values\);\s*const name = problem\.values\?\.name;\s*return name === undefined \? line : tc\("rowError", \{ name, error: line \}\);/,
+    );
+  });
+
   it("scroll their body inside the 90vh frame and show the backend's text, not client English", () => {
     for (const file of [
       "InterfaceModal.tsx",

@@ -99,6 +99,7 @@
   "vif": {
     "add": "添加 VIF",
     "remove": "移除 VIF",
+    "row": "VIF {vlan}",
     "vlanId": "VLAN ID",
     "addresses": "地址"
   }

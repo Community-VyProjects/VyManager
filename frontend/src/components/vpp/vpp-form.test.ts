@@ -127,6 +127,18 @@ describe("VPP dialogs", () => {
     }
   });
 
+  it("opens the VIF tab for a VIF row's description problem and names the row", () => {
+    const s = source("./VppModal.tsx");
+    assert.ok(
+      s.includes('setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.key]);'),
+    );
+    assert.ok(s.includes('tc("rowError", { name: t("vif.row", { vlan }), error: line })'));
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = JSON.parse(source(`../../../messages/${locale}/vpp.json`)) as { vif: { row: string } };
+      assert.equal(catalog.vif.row, "VIF {vlan}", locale);
+    }
+  });
+
   it("uses the shared interface pickers and keeps the tunnel type controlled", () => {
     const s = source("./VppModal.tsx");
     assert.ok(s.includes("<InterfaceMultiSelect"));

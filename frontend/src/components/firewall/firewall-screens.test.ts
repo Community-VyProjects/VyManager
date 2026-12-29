@@ -120,7 +120,7 @@ describe("their catalogs", () => {
   });
 
   it("hold no key the screens stopped reading", () => {
-    const checks = (name: string) => [`src/lib/api/${name}-save-ops.ts`, "src/lib/validators/description.ts"];
+    const checks = (name: string) => [`src/lib/api/${name}-save-ops.ts`];
     const sources: Record<string, string[]> = {
       firewallBridge: [
         BRIDGE,

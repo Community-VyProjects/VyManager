@@ -7,7 +7,7 @@ import type {
 } from "./policy-list";
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
-import { descriptionIssue } from "../validators/description";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = PolicyListCapabilities;
@@ -120,9 +120,7 @@ export type PolicyListProblemKey =
   | "nameInvalid"
   | "nameWhitespace"
   | "nameTaken"
-  | "descriptionQuote"
-  | "descriptionTooLong"
-  | "descriptionMultiline";
+  | DescriptionProblemKey;
 
 export type PolicyListRuleProblemKey =
   | "ruleNumberRequired"
@@ -130,9 +128,7 @@ export type PolicyListRuleProblemKey =
   | "ruleNumberTaken"
   | "actionRequired"
   | "actionInvalid"
-  | "descriptionQuote"
-  | "descriptionTooLong"
-  | "descriptionMultiline"
+  | DescriptionProblemKey
   | "regexRequired"
   | "regexQuote"
   | "regexCharacter"
