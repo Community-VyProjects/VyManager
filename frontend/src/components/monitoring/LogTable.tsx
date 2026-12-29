@@ -18,6 +18,7 @@ import { copyText } from "@/lib/clipboard";
 import { downloadText, stampedFilename } from "@/lib/download";
 import { logCsv } from "@/lib/monitoring/log-csv";
 import { LogEntry, LogSeverity, parseLogLine, parseChunks } from "@/lib/monitoring/parsers";
+import { quickFilterValues } from "@/lib/monitoring/quick-filter";
 import { cn } from "@/lib/utils";
 
 interface LogTableProps {
@@ -158,10 +159,11 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
     setEntries([]);
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setSeverityFilter(null);
     onClear();
   };
 
-  const activeSeverities = SEVERITY_ORDER.filter((s) => severityCounts[s]);
+  const activeSeverities = quickFilterValues(SEVERITY_ORDER, severityCounts, severityFilter);
 
   return (
     <div className="flex flex-col rounded-lg border bg-card overflow-hidden">
@@ -184,6 +186,8 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
           {activeSeverities.map((sev) => (
             <button
               key={sev}
+              type="button"
+              aria-pressed={severityFilter === sev}
               onClick={() => setSeverityFilter(severityFilter === sev ? null : sev)}
               className={cn(
                 "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
@@ -192,7 +196,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
                   : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
-              {t(`log.severities.${sev}`)} {severityCounts[sev]}
+              {t(`log.severities.${sev}`)} {severityCounts[sev] ?? 0}
             </button>
           ))}
         </div>
@@ -236,7 +240,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning ? t("log.waiting") : entries.length > 0 ? t("log.noMatch") : t("log.empty")}
+                  {entries.length > 0 ? t("log.noMatch") : isRunning ? t("log.waiting") : t("log.empty")}
                 </TableCell>
               </TableRow>
             ) : (

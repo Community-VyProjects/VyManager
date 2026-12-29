@@ -27,6 +27,7 @@ import {
 import { copyText } from "@/lib/clipboard";
 import { downloadBlob, stampedFilename } from "@/lib/download";
 import { TrafficEntry, parseTrafficLine, parseChunks } from "@/lib/monitoring/parsers";
+import { quickFilterValues } from "@/lib/monitoring/quick-filter";
 import { cn } from "@/lib/utils";
 
 // ─── PCAP binary export ───────────────────────────────────────────────────────
@@ -201,6 +202,8 @@ interface TrafficTableProps {
 
 const MAX_ENTRIES = 1000;
 
+const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
+
 const PROTO_STYLES: Record<string, string> = {
   TCP: "bg-blue-500/10 text-blue-700 border-blue-500/20 dark:text-blue-400",
   UDP: "bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-400",
@@ -359,12 +362,14 @@ export function TrafficTable({
     setBufferedCount(0);
     parsedOffsetRef.current = output.length;
     setSelectedEntry(null);
+    setProtoFilter(null);
     onClear();
   };
 
-  const TOP_PROTOS = ["TCP", "UDP", "ICMP", "ARP", "ICMPv6"];
-  const displayProtos = [...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])].filter(
-    (p) => protoCounts[p]
+  const displayProtos = quickFilterValues(
+    [...new Set([...TOP_PROTOS, ...Object.keys(protoCounts)])],
+    protoCounts,
+    protoFilter,
   );
 
   return (
@@ -397,6 +402,8 @@ export function TrafficTable({
           {displayProtos.map((proto) => (
             <button
               key={proto}
+              type="button"
+              aria-pressed={protoFilter === proto}
               onClick={() => setProtoFilter(protoFilter === proto ? null : proto)}
               className={cn(
                 "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
@@ -405,7 +412,7 @@ export function TrafficTable({
                   : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
-              {proto} {protoCounts[proto]}
+              {proto} {protoCounts[proto] ?? 0}
             </button>
           ))}
           {paused && bufferedCount > 0 && (
@@ -494,10 +501,10 @@ export function TrafficTable({
             {filteredEntries.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={9} className="py-16 text-center text-muted-foreground text-sm">
-                  {isRunning
-                    ? t("traffic.waiting")
-                    : entries.length > 0
+                  {entries.length > 0
                     ? t("traffic.noMatch")
+                    : isRunning
+                    ? t("traffic.waiting")
                     : t("traffic.empty")}
                 </TableCell>
               </TableRow>
