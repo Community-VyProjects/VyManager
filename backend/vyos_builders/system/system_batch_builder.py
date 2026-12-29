@@ -36,7 +36,7 @@ performance profile.
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import IP_PROTOCOL, choice, padded_number
+from vyos_builders.value_checks import IP_PROTOCOL, choice, number, stored_number
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.system.system import (
@@ -112,17 +112,13 @@ class SystemBatchBuilder(BatchBuilder):
         self.mapper.require_node(node)
         return getattr(self.mapper, method)(*args)
 
-    def _in_range(self, value: str, key: str, label: str) -> str:
-        """A number inside this version's ``ranges()[key]``."""
-        bounds = self.mapper.ranges()[key]
-        low, high = bounds["min"], bounds["max"]
-        if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
-            raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
-        return value
+    def _ranged_number(self, value: str, key: str, label: str) -> str:
+        """A number the op writes, inside this version's ``ranges()[key]``."""
+        return number(label, value, self.mapper.ranges()[key])
 
     def _auto_or_range(self, value: str, key: str, label: str) -> str:
         """``auto`` (the kernel decides) or a number inside ``ranges()[key]``."""
-        return value if value == "auto" else self._in_range(value, key, label)
+        return value if value == "auto" else self._ranged_number(value, key, label)
 
     def _cpu_set(self, cpus: str) -> str:
         """A CPU list (``1``, ``4-7``, ``1,2-5,7``), checked like the lab ``cpu`` validator.
@@ -132,20 +128,18 @@ class SystemBatchBuilder(BatchBuilder):
         """
         last = -1
         for part in cpus.split(","):
-            bounds = [int(self._in_range(cpu, "kernel_cpu", "kernel CPU")) for cpu in part.split("-", 1)]
+            bounds = [int(self._ranged_number(cpu, "kernel_cpu", "kernel CPU")) for cpu in part.split("-", 1)]
             if bounds[0] <= last or bounds[0] > bounds[-1]:
                 raise ValueError(f"Invalid kernel CPU list: {cpus} (CPUs must rise, no repeats)")
             last = bounds[-1]
         return cpus
 
     def _engine_id(self, engine_id: str) -> str:
-        """``netflow engine-id``: a u32, or two numbers 0-255 joined by a colon (lab regex, no leading zero)."""
+        """``netflow engine-id``: a u32, or two numbers 0-255 joined by a colon (the lab regex takes no leading zero)."""
         parts = engine_id.split(":", 1)
         key = "netflow_engine_id_part" if len(parts) == 2 else "netflow_engine_id"
         for part in parts:
-            self._in_range(part, key, "NetFlow engine-id")
-            if len(part) > 1 and part[0] == "0":
-                raise ValueError(f"Invalid NetFlow engine-id: {engine_id} (no leading zero)")
+            self._ranged_number(part, key, "NetFlow engine-id")
         return engine_id
 
     def _protocol(self, proto: str) -> str:
@@ -155,12 +149,12 @@ class SystemBatchBuilder(BatchBuilder):
         validator but fails the commit on both, so it is refused here.
         """
         if proto.isascii() and proto.isdigit():
-            return padded_number("conntrack ignore protocol", proto, IP_PROTOCOL)
+            return number("conntrack ignore protocol", proto, IP_PROTOCOL)
         return choice("conntrack ignore protocol", proto, self.mapper.conntrack_ignore_protocols())
 
     def _rule(self, ip_version: str, rule: str) -> Tuple[str, str]:
         """(family, rule number) of a conntrack ignore or timeout custom rule, both checked."""
-        return self._family(ip_version), self._in_range(rule, "conntrack_rule", "conntrack rule number")
+        return self._family(ip_version), stored_number("conntrack rule number", rule, self.mapper.ranges()["conntrack_rule"])
 
     def _family(self, ip_version: str) -> str:
         return choice("conntrack rule family", ip_version, CONNTRACK_RULE_FAMILIES)
@@ -323,7 +317,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_user_public_key_path(username, key_name))
 
     def set_login_timeout(self, scope: str, seconds: str) -> "SystemBatchBuilder":
-        self._in_range(seconds, "login_timeout", "login timeout")
+        self._ranged_number(seconds, "login_timeout", "login timeout")
         return self.add_set(self.mapper.get_login_timeout_path(seconds))
 
     def delete_login_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -342,7 +336,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_pre_login_banner_path())
 
     def set_max_login_session(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "max_login_session", "max login sessions")
+        self._ranged_number(count, "max_login_session", "max login sessions")
         return self.add_set(self.mapper.get_max_login_session_path(count))
 
     def delete_max_login_session(self, scope: str) -> "SystemBatchBuilder":
@@ -360,21 +354,21 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_radius_server_key_path(server, key))
 
     def set_radius_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "radius_server_port", "RADIUS server port")
+        self._ranged_number(port, "radius_server_port", "RADIUS server port")
         return self.add_set(self.mapper.get_radius_server_port_path(server, port))
 
     def delete_radius_server_port(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_radius_server_port_path(server))
 
     def set_radius_server_priority(self, server: str, priority: str) -> "SystemBatchBuilder":
-        self._in_range(priority, "radius_server_priority", "RADIUS server priority")
+        self._ranged_number(priority, "radius_server_priority", "RADIUS server priority")
         return self.add_set(self.mapper.get_radius_server_priority_path(server, priority))
 
     def delete_radius_server_priority(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_radius_server_priority_path(server))
 
     def set_radius_server_timeout(self, server: str, timeout: str) -> "SystemBatchBuilder":
-        self._in_range(timeout, "radius_server_timeout", "RADIUS server timeout")
+        self._ranged_number(timeout, "radius_server_timeout", "RADIUS server timeout")
         return self.add_set(self.mapper.get_radius_server_timeout_path(server, timeout))
 
     def delete_radius_server_timeout(self, server: str) -> "SystemBatchBuilder":
@@ -420,7 +414,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_tacacs_server_key_path(server, key))
 
     def set_tacacs_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "tacacs_server_port", "TACACS server port")
+        self._ranged_number(port, "tacacs_server_port", "TACACS server port")
         return self.add_set(self.mapper.get_tacacs_server_port_path(server, port))
 
     def delete_tacacs_server_port(self, server: str) -> "SystemBatchBuilder":
@@ -446,7 +440,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_tacacs_source_address_path())
 
     def set_tacacs_timeout(self, scope: str, timeout: str) -> "SystemBatchBuilder":
-        self._in_range(timeout, "tacacs_timeout", "TACACS timeout")
+        self._ranged_number(timeout, "tacacs_timeout", "TACACS timeout")
         return self.add_set(self.mapper.get_tacacs_timeout_path(timeout))
 
     def delete_tacacs_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -498,7 +492,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_syslog_remote_facility_path(host, facility))
 
     def set_syslog_remote_port(self, host: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "syslog_remote_port", "syslog remote port")
+        self._ranged_number(port, "syslog_remote_port", "syslog remote port")
         return self.add_set(self.mapper.get_syslog_remote_port_path(host, port))
 
     def delete_syslog_remote_port(self, host: str) -> "SystemBatchBuilder":
@@ -534,7 +528,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_syslog_preserve_fqdn_path())
 
     def set_syslog_marker_interval(self, scope: str, interval: str) -> "SystemBatchBuilder":
-        self._in_range(interval, "syslog_marker_interval", "syslog marker interval")
+        self._ranged_number(interval, "syslog_marker_interval", "syslog marker interval")
         return self.add_set(self.mapper.get_syslog_marker_interval_path(interval))
 
     def delete_syslog_marker_interval(self, scope: str) -> "SystemBatchBuilder":
@@ -598,21 +592,21 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_conntrack_module_path(module))
 
     def set_conntrack_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "conntrack_table_size", "conntrack table size")
+        self._ranged_number(size, "conntrack_table_size", "conntrack table size")
         return self.add_set(self.mapper.get_conntrack_table_size_path(size))
 
     def delete_conntrack_table_size(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_conntrack_table_size_path())
 
     def set_conntrack_hash_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "conntrack_hash_size", "conntrack hash size")
+        self._ranged_number(size, "conntrack_hash_size", "conntrack hash size")
         return self.add_set(self.mapper.get_conntrack_hash_size_path(size))
 
     def delete_conntrack_hash_size(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_conntrack_hash_size_path())
 
     def set_conntrack_expect_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "conntrack_expect_table_size", "conntrack expect table size")
+        self._ranged_number(size, "conntrack_expect_table_size", "conntrack expect table size")
         return self.add_set(self.mapper.get_conntrack_expect_table_size_path(size))
 
     def delete_conntrack_expect_table_size(self, scope: str) -> "SystemBatchBuilder":
@@ -626,14 +620,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_conntrack_tcp_loose_path())
 
     def set_conntrack_tcp_half_open(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "conntrack_tcp_half_open", "conntrack half-open connections")
+        self._ranged_number(count, "conntrack_tcp_half_open", "conntrack half-open connections")
         return self.add_set(self.mapper.get_conntrack_tcp_half_open_path(count))
 
     def delete_conntrack_tcp_half_open(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_conntrack_tcp_half_open_path())
 
     def set_conntrack_tcp_max_retrans(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "conntrack_tcp_max_retrans", "conntrack tcp max-retrans")
+        self._ranged_number(count, "conntrack_tcp_max_retrans", "conntrack tcp max-retrans")
         return self.add_set(self.mapper.get_conntrack_tcp_max_retrans_path(count))
 
     def delete_conntrack_tcp_max_retrans(self, scope: str) -> "SystemBatchBuilder":
@@ -662,7 +656,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_conntrack_log_level_path())
 
     def set_conntrack_log_queue_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "conntrack_log_queue_size", "conntrack log queue size")
+        self._ranged_number(size, "conntrack_log_queue_size", "conntrack log queue size")
         return self.add_set(self.mapper.get_conntrack_log_queue_size_path(size))
 
     def delete_conntrack_log_queue_size(self, scope: str) -> "SystemBatchBuilder":
@@ -751,7 +745,7 @@ class SystemBatchBuilder(BatchBuilder):
     # Conntrack global timeouts (1.4)
     def set_conntrack_timeout_icmp(self, scope: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_ICMP_NODE, "get_conntrack_timeout_icmp_path", value)
-        self._in_range(value, "conntrack_timeout", "conntrack icmp timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack icmp timeout")
         return self.add_set(path)
 
     def delete_conntrack_timeout_icmp(self, scope: str) -> "SystemBatchBuilder":
@@ -761,7 +755,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_conntrack_timeout_other(self, scope: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_OTHER_NODE, "get_conntrack_timeout_other_path", value)
-        self._in_range(value, "conntrack_timeout", "conntrack other timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack other timeout")
         return self.add_set(path)
 
     def delete_conntrack_timeout_other(self, scope: str) -> "SystemBatchBuilder":
@@ -772,7 +766,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_conntrack_timeout_tcp(self, scope: str, state: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_TCP_NODE, "get_conntrack_timeout_tcp_path", state, value)
         choice("conntrack tcp state", state, CONNTRACK_TCP_STATES)
-        self._in_range(value, "conntrack_timeout", "conntrack tcp timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack tcp timeout")
         return self.add_set(path)
 
     def delete_conntrack_timeout_tcp(self, scope: str, state: str) -> "SystemBatchBuilder":
@@ -783,7 +777,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_conntrack_timeout_udp(self, scope: str, subtype: str, value: str) -> "SystemBatchBuilder":
         path = self._versioned_path(CONNTRACK_TIMEOUT_UDP_NODE, "get_conntrack_timeout_udp_path", subtype, value)
         choice("conntrack udp state", subtype, self.mapper.conntrack_timeout_udp_states())
-        self._in_range(value, "conntrack_timeout", "conntrack udp timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack udp timeout")
         return self.add_set(path)
 
     def delete_conntrack_timeout_udp(self, scope: str, subtype: str) -> "SystemBatchBuilder":
@@ -889,7 +883,7 @@ class SystemBatchBuilder(BatchBuilder):
         self, ip_version: str, rule: str, state: str, value: str
     ) -> "SystemBatchBuilder":
         choice("conntrack tcp state", state, CONNTRACK_TCP_STATES)
-        self._in_range(value, "conntrack_timeout", "conntrack tcp timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack tcp timeout")
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(*self._rule(ip_version, rule), state, value)
         )
@@ -905,7 +899,7 @@ class SystemBatchBuilder(BatchBuilder):
         self, ip_version: str, rule: str, subtype: str, value: str
     ) -> "SystemBatchBuilder":
         choice("conntrack udp state", subtype, CONNTRACK_RULE_UDP_STATES)
-        self._in_range(value, "conntrack_timeout", "conntrack udp timeout")
+        self._ranged_number(value, "conntrack_timeout", "conntrack udp timeout")
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_udp_state_path(
                 *self._rule(ip_version, rule), subtype, value
@@ -926,7 +920,7 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_commit_revisions(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "commit_revisions", "commit revisions")
+        self._ranged_number(count, "commit_revisions", "commit revisions")
         return self.add_set(self.mapper.get_commit_revisions_path(count))
 
     def delete_commit_revisions(self, scope: str) -> "SystemBatchBuilder":
@@ -988,7 +982,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_watchdog_timeout(self, scope: str, timeout: str) -> "SystemBatchBuilder":
         path = self._versioned_path(WATCHDOG_NODE, "get_watchdog_timeout_path", timeout)
-        self._in_range(timeout, "watchdog_timeout", "watchdog timeout")
+        self._ranged_number(timeout, "watchdog_timeout", "watchdog timeout")
         return self.add_set(path)
 
     def delete_watchdog_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -996,7 +990,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_watchdog_reboot_timeout(self, scope: str, timeout: str) -> "SystemBatchBuilder":
         path = self._versioned_path(WATCHDOG_NODE, "get_watchdog_reboot_timeout_path", timeout)
-        self._in_range(timeout, "watchdog_reboot_timeout", "watchdog reboot timeout")
+        self._ranged_number(timeout, "watchdog_reboot_timeout", "watchdog reboot timeout")
         return self.add_set(path)
 
     def delete_watchdog_reboot_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -1004,7 +998,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_watchdog_shutdown_timeout(self, scope: str, timeout: str) -> "SystemBatchBuilder":
         path = self._versioned_path(WATCHDOG_NODE, "get_watchdog_shutdown_timeout_path", timeout)
-        self._in_range(timeout, "watchdog_shutdown_timeout", "watchdog shutdown timeout")
+        self._ranged_number(timeout, "watchdog_shutdown_timeout", "watchdog shutdown timeout")
         return self.add_set(path)
 
     def delete_watchdog_shutdown_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -1047,7 +1041,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_frr_bmp_path())
 
     def set_frr_descriptors(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "frr_descriptors", "FRR descriptors")
+        self._ranged_number(count, "frr_descriptors", "FRR descriptors")
         return self.add_set(self.mapper.get_frr_descriptors_path(count))
 
     def delete_frr_descriptors(self, scope: str) -> "SystemBatchBuilder":
@@ -1094,7 +1088,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_ip_disable_forwarding_path())
 
     def set_ip_import_table(self, table: str) -> "SystemBatchBuilder":
-        self._in_range(table, "ip_import_table", "import table")
+        self._ranged_number(table, "ip_import_table", "import table")
         return self.add_set(self.mapper.get_ip_import_table_path(table))
 
     def delete_ip_import_table(self, table: str) -> "SystemBatchBuilder":
@@ -1119,14 +1113,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_ip_nht_no_resolve_via_default_path())
 
     def set_ip_tcp_mss_base(self, scope: str, value: str) -> "SystemBatchBuilder":
-        self._in_range(value, "ip_tcp_mss_base", "TCP MSS base")
+        self._ranged_number(value, "ip_tcp_mss_base", "TCP MSS base")
         return self.add_set(self.mapper.get_ip_tcp_mss_base_path(value))
 
     def delete_ip_tcp_mss_base(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_ip_tcp_mss_base_path())
 
     def set_ip_tcp_mss_floor(self, scope: str, value: str) -> "SystemBatchBuilder":
-        self._in_range(value, "ip_tcp_mss_floor", "TCP MSS floor")
+        self._ranged_number(value, "ip_tcp_mss_floor", "TCP MSS floor")
         return self.add_set(self.mapper.get_ip_tcp_mss_floor_path(value))
 
     def delete_ip_tcp_mss_floor(self, scope: str) -> "SystemBatchBuilder":
@@ -1199,28 +1193,28 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_logrotate_atop_max_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "logrotate_atop_max_size", "atop log max size")
+        self._ranged_number(size, "logrotate_atop_max_size", "atop log max size")
         return self.add_set(self.mapper.get_logrotate_atop_max_size_path(size))
 
     def delete_logrotate_atop_max_size(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_logrotate_atop_max_size_path())
 
     def set_logrotate_atop_rotate(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "logrotate_atop_rotate", "atop log rotate count")
+        self._ranged_number(count, "logrotate_atop_rotate", "atop log rotate count")
         return self.add_set(self.mapper.get_logrotate_atop_rotate_path(count))
 
     def delete_logrotate_atop_rotate(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_logrotate_atop_rotate_path())
 
     def set_logrotate_messages_max_size(self, scope: str, size: str) -> "SystemBatchBuilder":
-        self._in_range(size, "logrotate_messages_max_size", "messages log max size")
+        self._ranged_number(size, "logrotate_messages_max_size", "messages log max size")
         return self.add_set(self.mapper.get_logrotate_messages_max_size_path(size))
 
     def delete_logrotate_messages_max_size(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_logrotate_messages_max_size_path())
 
     def set_logrotate_messages_rotate(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "logrotate_messages_rotate", "messages log rotate count")
+        self._ranged_number(count, "logrotate_messages_rotate", "messages log rotate count")
         return self.add_set(self.mapper.get_logrotate_messages_rotate_path(count))
 
     def delete_logrotate_messages_rotate(self, scope: str) -> "SystemBatchBuilder":
@@ -1304,7 +1298,7 @@ class SystemBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             REBOOT_ON_UPGRADE_FAILURE_NODE, "get_option_reboot_on_upgrade_failure_path", minutes
         )
-        self._in_range(minutes, "reboot_on_upgrade_failure", "reboot-on-upgrade-failure minutes")
+        self._ranged_number(minutes, "reboot_on_upgrade_failure", "reboot-on-upgrade-failure minutes")
         return self.add_set(path)
 
     def delete_option_reboot_on_upgrade_failure(self, scope: str) -> "SystemBatchBuilder":
@@ -1449,7 +1443,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_option_kernel_memory_hugepage_count(self, size: str, count: str) -> "SystemBatchBuilder":
         path = self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_hugepage_count_path", size, count)
         choice("hugepage size", size, self.mapper.hugepage_sizes())
-        self._in_range(count, "hugepage_count", "hugepage count")
+        self._ranged_number(count, "hugepage_count", "hugepage count")
         return self.add_set(path)
 
     def delete_option_kernel_memory_hugepage_size(self, size: str) -> "SystemBatchBuilder":
@@ -1468,7 +1462,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_proxy_url_path())
 
     def set_proxy_port(self, scope: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "proxy_port", "proxy port")
+        self._ranged_number(port, "proxy_port", "proxy port")
         return self.add_set(self.mapper.get_proxy_port_path(port))
 
     def delete_proxy_port(self, scope: str) -> "SystemBatchBuilder":
@@ -1515,14 +1509,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_engine_id_path())
 
     def set_flow_accounting_netflow_max_flows(self, scope: str, count: str) -> "SystemBatchBuilder":
-        self._in_range(count, "netflow_max_flows", "NetFlow max flows")
+        self._ranged_number(count, "netflow_max_flows", "NetFlow max flows")
         return self.add_set(self.mapper.get_flow_accounting_netflow_max_flows_path(count))
 
     def delete_flow_accounting_netflow_max_flows(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_max_flows_path())
 
     def set_flow_accounting_netflow_sampling_rate(self, scope: str, rate: str) -> "SystemBatchBuilder":
-        self._in_range(rate, "netflow_sampling_rate", "NetFlow sampling rate")
+        self._ranged_number(rate, "netflow_sampling_rate", "NetFlow sampling rate")
         return self.add_set(self.mapper.get_flow_accounting_netflow_sampling_rate_path(rate))
 
     def delete_flow_accounting_netflow_sampling_rate(self, scope: str) -> "SystemBatchBuilder":
@@ -1535,7 +1529,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_flow_accounting_netflow_server_path(server))
 
     def set_flow_accounting_netflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "netflow_server_port", "NetFlow server port")
+        self._ranged_number(port, "netflow_server_port", "NetFlow server port")
         return self.add_set(self.mapper.get_flow_accounting_netflow_server_port_path(server, port))
 
     def delete_flow_accounting_netflow_server_port(self, server: str) -> "SystemBatchBuilder":
@@ -1568,7 +1562,7 @@ class SystemBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             NETFLOW_ACTIVE_TIMEOUT_NODE, "get_flow_accounting_netflow_active_timeout_path", timeout
         )
-        self._in_range(timeout, "netflow_active_timeout", "NetFlow active timeout")
+        self._ranged_number(timeout, "netflow_active_timeout", "NetFlow active timeout")
         return self.add_set(path)
 
     def delete_flow_accounting_netflow_active_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -1580,7 +1574,7 @@ class SystemBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             NETFLOW_INACTIVE_TIMEOUT_NODE, "get_flow_accounting_netflow_inactive_timeout_path", timeout
         )
-        self._in_range(timeout, "netflow_inactive_timeout", "NetFlow inactive timeout")
+        self._ranged_number(timeout, "netflow_inactive_timeout", "NetFlow inactive timeout")
         return self.add_set(path)
 
     def delete_flow_accounting_netflow_inactive_timeout(self, scope: str) -> "SystemBatchBuilder":
@@ -1657,7 +1651,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_sflow_agent_interface_path())
 
     def set_sflow_drop_monitor_limit(self, scope: str, limit: str) -> "SystemBatchBuilder":
-        self._in_range(limit, "sflow_drop_monitor_limit", "sFlow drop monitor limit")
+        self._ranged_number(limit, "sflow_drop_monitor_limit", "sFlow drop monitor limit")
         return self.add_set(self.mapper.get_sflow_drop_monitor_limit_path(limit))
 
     def delete_sflow_drop_monitor_limit(self, scope: str) -> "SystemBatchBuilder":
@@ -1677,14 +1671,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_sflow_interface_path(iface))
 
     def set_sflow_polling(self, scope: str, interval: str) -> "SystemBatchBuilder":
-        self._in_range(interval, "sflow_polling", "sFlow polling interval")
+        self._ranged_number(interval, "sflow_polling", "sFlow polling interval")
         return self.add_set(self.mapper.get_sflow_polling_path(interval))
 
     def delete_sflow_polling(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_sflow_polling_path())
 
     def set_sflow_sampling_rate(self, scope: str, rate: str) -> "SystemBatchBuilder":
-        self._in_range(rate, "sflow_sampling_rate", "sFlow sampling rate")
+        self._ranged_number(rate, "sflow_sampling_rate", "sFlow sampling rate")
         return self.add_set(self.mapper.get_sflow_sampling_rate_path(rate))
 
     def delete_sflow_sampling_rate(self, scope: str) -> "SystemBatchBuilder":
@@ -1697,7 +1691,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_sflow_server_path(server))
 
     def set_sflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
-        self._in_range(port, "sflow_server_port", "sFlow server port")
+        self._ranged_number(port, "sflow_server_port", "sFlow server port")
         return self.add_set(self.mapper.get_sflow_server_port_path(server, port))
 
     def delete_sflow_server_port(self, server: str) -> "SystemBatchBuilder":
@@ -1725,7 +1719,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_flow_accounting_sflow_sampling_rate(self, scope: str, rate: str) -> "SystemBatchBuilder":
         path = self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_sampling_rate_path", rate)
-        self._in_range(rate, "flow_accounting_sflow_sampling_rate", "flow-accounting sFlow sampling rate")
+        self._ranged_number(rate, "flow_accounting_sflow_sampling_rate", "flow-accounting sFlow sampling rate")
         return self.add_set(path)
 
     def delete_flow_accounting_sflow_sampling_rate(self, scope: str) -> "SystemBatchBuilder":
@@ -1747,7 +1741,7 @@ class SystemBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_port_path", server, port
         )
-        self._in_range(port, "flow_accounting_sflow_server_port", "flow-accounting sFlow server port")
+        self._ranged_number(port, "flow_accounting_sflow_server_port", "flow-accounting sFlow server port")
         return self.add_set(path)
 
     def delete_flow_accounting_sflow_server_port(self, server: str) -> "SystemBatchBuilder":

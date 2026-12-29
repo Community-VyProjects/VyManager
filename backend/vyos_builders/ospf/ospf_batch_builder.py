@@ -15,11 +15,16 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, choice, ospf_area_id, padded_number, route_map_name
+from vyos_builders.value_checks import bfd_profile_name, choice, number, ospf_area_id, route_map_name, stored_number
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
+
+
+def _key_id(value: str) -> str:
+    """An MD5 key id: a tag, in the spelling it was stored with."""
+    return stored_number("md5_key_id", str(value).strip(), RANGES["md5_key_id"])
 
 
 def _area_id(value: str) -> str:
@@ -31,7 +36,7 @@ def _route_map(value: str) -> str:
 
 
 def _access_list(value: str) -> str:
-    return padded_number("access-list", str(value).strip(), RANGES["access_list"])
+    return stored_number("access-list", str(value).strip(), RANGES["access_list"])
 
 
 def _bfd_profile(value: str) -> str:
@@ -241,7 +246,7 @@ class OspfBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address, str(value).strip())
         # After the gate: a version without the leaf has no bounds for it.
-        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
         return self.add_set(path)
 
     def delete_area_virtual_link_retransmit_window(self, area_id: str, address: str) -> "OspfBatchBuilder":
@@ -256,7 +261,7 @@ class OspfBatchBuilder(BatchBuilder):
         self, area_id: str, address: str, key_id: str, value: str
     ) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_authentication_md5_key_id_md5_key(
-            _area_id(area_id), address, _ranged_number("md5_key_id", key_id), value))
+            _area_id(area_id), address, _key_id(key_id), value))
 
     def delete_area_virtual_link_authentication_md5_key_id(
         self, area_id: str, address: str, key_id: str
@@ -335,7 +340,7 @@ class OspfBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             "interface retransmit-window", "get_interface_retransmit_window", iface, str(value).strip())
         # After the gate: a version without the leaf has no bounds for it.
-        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
         return self.add_set(path)
 
     def delete_interface_retransmit_window(self, iface: str) -> "OspfBatchBuilder":
@@ -403,11 +408,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_authentication_delete(iface))
 
     def set_interface_authentication_md5_key_id(self, iface: str, key_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_authentication_md5_key_id(iface, _ranged_number("md5_key_id", key_id)))
+        return self.add_set(self.m.get_interface_authentication_md5_key_id(iface, _key_id(key_id)))
 
     def set_interface_authentication_md5_key_id_md5_key(self, iface: str, key_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_interface_authentication_md5_key_id_md5_key(
-            iface, _ranged_number("md5_key_id", key_id), value))
+            iface, _key_id(key_id), value))
 
     def delete_interface_authentication_md5_key_id(self, iface: str, key_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_authentication_md5_key_id(iface, key_id))

@@ -21,8 +21,9 @@ from vyos_builders.value_checks import (
     ip_address,
     ipv4_address,
     ipv6_address,
-    padded_number,
+    number,
     route_map_name,
+    stored_number,
     vrf_name,
     word,
 )
@@ -39,13 +40,13 @@ U32_MAX = 4294967295
 
 
 def _ranged_number(key: str, label: str, value: str) -> str:
-    return padded_number(label, value, RANGES[key])
+    return number(label, value, RANGES[key])
 
 
 def _part(key: str, value: str) -> bool:
     """Whether one part of a composite value is a number inside RANGES[key]."""
     try:
-        padded_number(key, value, RANGES[key])
+        number(key, value, RANGES[key])
     except ValueError:
         return False
     return True
@@ -86,8 +87,8 @@ def _as_list(label: str, value: str) -> str:
 
 
 def _ip_access_list(label: str, value: str) -> str:
-    """An IPv4 access-list number: any u32 (ASCII digits)."""
-    return _ranged_number("ip_access_list", label, value)
+    """An IPv4 access-list number: any u32, in the spelling the list was stored with."""
+    return stored_number(label, value, RANGES["ip_access_list"])
 
 
 def _metric(value: str) -> str:
@@ -161,7 +162,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def _rule(self, name: str, rule: str) -> RouteMapMapper:
         mapper = self._map(name)
-        _ranged_number("rule", "rule", rule)
+        stored_number("rule", rule, RANGES["rule"])
         return mapper
 
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
@@ -392,7 +393,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_evpn_vni(self, name: str, rule: str, vni: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_match_evpn_vni(name, rule, padded_number("match evpn vni", vni, mapper.ranges()["evpn_vni"])))
+        return self.add_set(mapper.get_match_evpn_vni(name, rule, number("match evpn vni", vni, mapper.ranges()["evpn_vni"])))
 
     def delete_match_evpn_vni(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_evpn_vni_path(name, rule))
@@ -963,7 +964,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_table(self, name: str, rule: str, table: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_table(name, rule, padded_number("set table", table, mapper.ranges()["table"])))
+        return self.add_set(mapper.get_set_table(name, rule, number("set table", table, mapper.ranges()["table"])))
 
     def delete_set_table(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_table_path(name, rule))

@@ -21,9 +21,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import List
+from typing import Callable, List, Mapping
 
-from vyos_builders.value_checks import PORT, choice, interface_name, padded_number
+from vyos_builders.value_checks import PORT, choice, interface_name, number, stored_number
 
 from ..suricata import SuricataMapper
 
@@ -136,7 +136,8 @@ class SuricataMapperV1_5(SuricataMapper):
         return self.get_port_group(name) + ["port", self._port(value)]
 
     def get_port_delete(self, name: str, value: str) -> List[str]:
-        return self.get_port(name, value)
+        """One stored value of the ``multi:`` port list: a number in it keeps its stored spelling."""
+        return self.get_port_group(name) + ["port", self._port(value, stored_number)]
 
     def get_port_group_ref(self, name: str, ref: str) -> List[str]:
         return self.get_port_group(name) + ["group", self._group_ref(ref)]
@@ -207,28 +208,25 @@ class SuricataMapperV1_5(SuricataMapper):
         return value
 
     @staticmethod
-    def _port_number(text: str) -> int:
-        # The lab port-range validator takes leading zeros (080 is port 80).
-        return int(padded_number("port", text, PORT))
-
-    @staticmethod
-    def _port(value: str) -> str:
+    def _port(value: str, check: Callable[[str, str, Mapping[str, int]], str] = number) -> str:
         """Port, start-end range, or /etc/services name, optionally prefixed by !.
 
-        Mirrors the lab port-range validator: a range is 1-5 digits on each
-        side, a bare number is a digit string (ten digits at most here), and anything else must be a
-        service name (the device checks it against /etc/services on commit).
+        A range is 1-5 digits on each side (the lab port-range validator), a
+        bare number is a digit string, and anything else must be a service name
+        (the device checks it against /etc/services on commit). ``check`` is the
+        rule of the numbers: ``number`` for a port the op writes (the lab takes
+        ``080``, the shared rule does not), ``stored_number`` for one a delete names.
         """
         _reject_comma(value, "port or port range")
         body = value[1:] if value.startswith("!") else value
         if not body or body.startswith("!"):
             raise ValueError("Invalid port or port range")
         if _PORT_RANGE.match(body):
-            start_s, end_s = body.split("-", 1)
-            if SuricataMapperV1_5._port_number(start_s) > SuricataMapperV1_5._port_number(end_s):
+            start, end = (int(check("port", end, PORT)) for end in body.split("-", 1))
+            if start > end:
                 raise ValueError("Port range start must not exceed the end")
         elif body.isascii() and body.isdigit():
-            SuricataMapperV1_5._port_number(body)
+            check("port", body, PORT)
         elif not _SERVICE_NAME.match(body):
             raise ValueError("Invalid port or port range")
         return value

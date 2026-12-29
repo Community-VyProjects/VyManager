@@ -16,7 +16,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import choice, description, padded_number, prefix, route_map_name
+from vyos_builders.value_checks import choice, description, number, prefix, route_map_name
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server.dhcpv6_server import (
     ADDRESS_RANGE_NODE,
@@ -63,19 +63,19 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     # Core
     # -------------------------------------------------------------------------
 
-    def _versioned_path(self, node: str, method: str, *args: str, number: Optional[str] = None) -> List[str]:
+    def _versioned_path(self, node: str, method: str, *args: str, ranged: Optional[str] = None) -> List[str]:
         """Path for a node only one VyOS version has; ValueError elsewhere.
 
-        ``number`` names the lab range the last argument must fall in.
+        ``ranged`` names the lab range the last argument must fall in.
         """
         self.m.require_node(node)
-        if number is not None:
-            self._ranged_number(number, args[-1])
+        if ranged is not None:
+            self._ranged_number(ranged, args[-1])
         return getattr(self.m, method)(*args)
 
     def _ranged_number(self, key: str, value: str) -> str:
         """A numeric leaf inside the lab range of this device."""
-        return padded_number(_LABELS[key], value, self.m.ranges()[key])
+        return number(_LABELS[key], value, self.m.ranges()[key])
 
     # The shared-network, range and NIS domain names have the lab route-map name regex.
     @staticmethod
@@ -275,7 +275,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_subnet_id(self, name: str, subnet: str, sid: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(SUBNET_ID_NODE, "get_subnet_id", self._net(name), self._subnet(subnet), sid, number="subnet_id")
+            self._versioned_path(SUBNET_ID_NODE, "get_subnet_id", self._net(name), self._subnet(subnet), sid, ranged="subnet_id")
         )
 
     def delete_subnet_id(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
@@ -436,7 +436,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 self._subnet(subnet),
                 prefix,
                 length,
-                number="pd_delegated_length",
+                ranged="pd_delegated_length",
             )
         )
 
@@ -460,7 +460,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 self._subnet(subnet),
                 prefix,
                 length,
-                number="pd_prefix_length",
+                ranged="pd_prefix_length",
             )
         )
 
@@ -498,7 +498,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 self._subnet(subnet),
                 prefix,
                 length,
-                number="pd_excluded_prefix_length",
+                ranged="pd_excluded_prefix_length",
             )
         )
 
@@ -536,7 +536,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 self._subnet(subnet),
                 start,
                 length,
-                number="pd_start_prefix_length",
+                ranged="pd_start_prefix_length",
             )
         )
 

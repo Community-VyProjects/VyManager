@@ -7,7 +7,7 @@ Version-specific logic is in version-specific files.
 
 from typing import Any, Dict, FrozenSet, List
 
-from vyos_builders.value_checks import choice, interface_name, padded_number, prefix_list_name, supported, word
+from vyos_builders.value_checks import choice, interface_name, number, prefix_list_name, stored_number, supported, word
 
 from ..base import BaseFeatureMapper
 
@@ -72,10 +72,10 @@ class BabelMapper(BaseFeatureMapper):
 
     @staticmethod
     def _require_number(kind: str, key: str, value: str) -> None:
-        padded_number(kind, value, RANGES[key])
+        number(kind, value, RANGES[key])
 
     def _require_access_list_ipv4(self, acl: str) -> None:
-        self._require_number("access-list", "access_list", acl)
+        stored_number("access-list", acl, RANGES["access_list"])
 
     @staticmethod
     def _require_access_list_ipv6(acl: str) -> None:

@@ -17,7 +17,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ripng.ripng import RANGES, RipNgMapper
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
-    padded_number,
+    number,
     prefix as prefix_value,
     prefix_list_name,
     route_map_name,
@@ -26,7 +26,7 @@ from vyos_builders.value_checks import (
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv6_prefix(value: str) -> str:

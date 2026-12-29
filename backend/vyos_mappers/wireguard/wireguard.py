@@ -22,7 +22,7 @@ import binascii
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number
 from vyos_builders.value_checks import description as description_value
 
 from ..base import BaseFeatureMapper
@@ -79,7 +79,7 @@ _LABELS: Dict[str, str] = {
 
 
 def _n(value: str, key: str) -> str:
-    return padded_number(_LABELS[key], value, RANGES[key])
+    return number(_LABELS[key], value, RANGES[key])
 
 
 def _key(value: str, label: str) -> str:
