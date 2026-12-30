@@ -19,7 +19,7 @@ form and resolve it against the device's locations.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, Dict, List, Any, Literal, cast
+from typing import Optional, Dict, List, Any, Literal, Tuple, cast
 import logging
 
 from routers.config.config import shown_changes
@@ -54,35 +54,54 @@ MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
 # No VyOS config nests anywhere near this deep; a deeper backup is refused
 # before the diff and the response encoder walk it recursively.
 MAX_ARCHIVE_DIFF_DEPTH = 64
+# The diff hides secrets by looking up every node's whole path, so its work is
+# the sum of the depths of all nodes, and the length of each name. A backup is
+# not our own data: a config with fifty thousand leaves has about half a
+# million path parts, and no node or tag is named in more than a few hundred
+# characters.
+MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
+MAX_ARCHIVE_DIFF_NAME_CHARS = 1024
 
 
-def _nesting_depth(tree: Any) -> int:
-    """How deep the nested dicts of ``tree`` go (iterative, so any depth is safe)."""
-    deepest = 0
+def _tree_size(tree: Any) -> Tuple[int, int, int]:
+    """(deepest nesting, path parts of all nodes together, longest name) of a config tree.
+
+    Iterative, so any depth is safe.
+    """
+    deepest = parts = longest = 0
     stack = [(tree, 1)]
     while stack:
         node, depth = stack.pop()
         if isinstance(node, dict):
             deepest = max(deepest, depth)
-            stack.extend((child, depth + 1) for child in node.values())
+            parts += depth * len(node)
+            for name, child in node.items():
+                longest = max(longest, len(str(name)))
+                stack.append((child, depth + 1))
         elif isinstance(node, list):
             stack.extend((child, depth) for child in node)
-    return deepest
+    return deepest, parts, longest
 
 
 def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> Dict[str, Any]:
     """Strict-parse a backup file and diff it against the running config, the secrets hidden.
 
     CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
-    that is not well formed, and for blocks nested deeper than
-    ``MAX_ARCHIVE_DIFF_DEPTH`` (no VyOS config nests that deep).
+    that is not well formed, and for a tree no VyOS config has: blocks nested
+    deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or longer names than the
+    diff is given time for.
     """
     try:
         backup_config = parse_vyos_config(content, strict=True)
     except RecursionError:
         raise ValueError("blocks are nested too deeply") from None
-    if _nesting_depth(backup_config) > MAX_ARCHIVE_DIFF_DEPTH:
+    deepest, parts, longest = _tree_size(backup_config)
+    if deepest > MAX_ARCHIVE_DIFF_DEPTH:
         raise ValueError("blocks are nested too deeply")
+    if parts > MAX_ARCHIVE_DIFF_PATH_PARTS:
+        raise ValueError("it has too many nodes")
+    if longest > MAX_ARCHIVE_DIFF_NAME_CHARS:
+        raise ValueError("a name is too long")
     return shown_changes(backup_config, full_config, version)
 
 
@@ -759,7 +778,8 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
         return VyOSResponse(
             success=response.status == 200,
             data=response.result if isinstance(response.result, dict) else None,
-            error=response.error if response.error else None,
+            # VyOS 1.4 quotes the URL it could not load, with the password in it.
+            error=response.error.replace(load_url, mask_archive_location(load_url)) if response.error else None,
         )
     except HTTPException:
         raise

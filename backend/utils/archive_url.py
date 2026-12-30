@@ -297,7 +297,9 @@ async def _connect_sftp(
     if open_conn is None or instance_id is None:
         raise ValueError("SFTP archive connections require an active instance")
     port = location.port or 22
-    connect_kwargs: Dict[str, Any] = {}
+    # No compression: asyncssh unpacks a compressed packet without a limit, before
+    # any SFTP packet is seen, so a few hundred kilobytes could fill the memory.
+    connect_kwargs: Dict[str, Any] = {"compression_algs": ["none"]}
     if location.password:
         connect_kwargs["password"] = location.password
 
@@ -896,11 +898,13 @@ def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
     """
     Transform an archive (save) URL + filename into the URL the router loads.
 
-    The router reads it with ``urlsplit`` (``vyos.remote``), so an IPv6 host
-    keeps its brackets and SCP is written like SFTP.
+    The router reads it with ``urlsplit`` (``vyos.remote``) and logs in with
+    the user name and password in it, for HTTP as for the others. So an IPv6
+    host keeps its brackets, SCP is written like SFTP, and the credentials
+    stay. A caller that shows the URL, or an error quoting it, masks it.
 
-      - SCP/SFTP/FTP: the location with the filename appended
-      - HTTP/HTTPS/TFTP: the same without credentials
+      - SCP/SFTP/FTP/HTTP/HTTPS: the location with the filename appended
+      - TFTP: the same; it has no login
       - git+https: Not supported for load
 
     Raises ArchiveError.
@@ -917,8 +921,8 @@ def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
     if location.username:
         credentials = f"{location.username}:{location.password}@" if location.password else f"{location.username}@"
 
-    if location.scheme in ("scp", "sftp", "ftp"):
+    if location.scheme in ("scp", "sftp", "ftp", "http", "https"):
         return f"{location.scheme}://{credentials}{location.host}{port}{location.path}{filename}"
-    if location.scheme in ("http", "https", "tftp"):
+    if location.scheme == "tftp":
         return f"{location.scheme}://{location.host}{port}{location.path}{filename}"
     raise ArchiveError("Unsupported protocol")

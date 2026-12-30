@@ -269,9 +269,12 @@ def test_a_location_that_does_not_parse_is_a_fixed_error(location, quoted):
     ("sftp://u:pw@[fd00::5]:2222/cfg", "sftp://u:pw@[fd00::5]:2222/cfg/config.boot"),
     ("scp://u@[fd00::5]/cfg", "scp://u@[fd00::5]/cfg/config.boot"),
     ("ftp://u:p%40ss@h:2121/dir/", "ftp://u:p%40ss@h:2121/dir/config.boot"),
-    ("http://u:pw@[2001:db8::1]:8080/a", "http://[2001:db8::1]:8080/a/config.boot"),
-    ("HTTPS://u:pw@h/a/", "https://h/a/config.boot"),
+    # The router logs in to an HTTP archive with the credentials in the URL, like to the others.
+    ("http://u:pw@[2001:db8::1]:8080/a", "http://u:pw@[2001:db8::1]:8080/a/config.boot"),
+    ("HTTPS://u:pw@h/a/", "https://u:pw@h/a/config.boot"),
+    ("https://h/a", "https://h/a/config.boot"),
     ("tftp://h/cfg", "tftp://h/cfg/config.boot"),
+    ("tftp://u@h/cfg", "tftp://h/cfg/config.boot"),
 ])
 def test_the_load_url_is_one_the_router_can_split(location, load_url):
     assert archive_url.transform_archive_to_load_url(location, "config.boot") == load_url
@@ -1570,8 +1573,30 @@ def test_the_socket_is_closed_when_the_ssh_handshake_fails_or_times_out(monkeypa
         assert str(raised.value) == error
         assert left.fileno() == -1
         assert seen["sock"] is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
+        assert seen["compression_algs"] == ["none"]
     finally:
         right.close()
+
+
+def test_a_server_that_only_speaks_compressed_ssh_is_refused(monkeypatch):
+    """asyncssh unpacks a compressed packet without a limit, so no compression is agreed to."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_SFTPServer, compression_algs=["zlib@openssh.com"])
+        location = f"sftp://vyos:pw@backup.example:{port}/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            listed = await archive_url.list_archive_files(location, **kwargs)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return listed, str(raised.value)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    assert _run(scenario()) == ([], "SFTP connection failed")
 
 
 def test_the_checked_addresses_are_tried_in_turn(monkeypatch):
@@ -1637,12 +1662,33 @@ def test_a_checked_ipv6_address_is_connected_to():
 
 HTTP_LOCATION = "http://backup.lab/cfg/"
 UNPARSED_LOCATION = "sftp://vyos:Sup3r/secret@backup.lab/cfg/"
-RUNNING = {"system": {"config-management": {"commit-archive": {"location": [HTTP_LOCATION, UNPARSED_LOCATION]}}}}
+SECRET_LOCATION = "sftp://vyos:Sup3rSecret@backup.lab/cfg/"
+RUNNING = {
+    "system": {"config-management": {"commit-archive": {"location": [HTTP_LOCATION, UNPARSED_LOCATION, SECRET_LOCATION]}}},
+}
+
+
+class _RefusingLoad(SystemService):
+    """A VyOS 1.4 that cannot reach the archive: its error quotes the URL it was told to load."""
+
+    def __init__(self, config):
+        super().__init__(version="1.4", config=config)
+        self.loaded: List[str] = []
+
+    def load_config_file(self, url):
+        self.loaded.append(url)
+        error = f'Unable to download "{url}": [Errno 111] Connection refused\nNo such config file at \'{url}\''
+        return type("Response", (), {"status": 400, "result": None, "error": error})()
 
 
 @pytest.fixture
-def client(monkeypatch):
-    test_client = system_client(monkeypatch, SystemService(config=RUNNING))
+def service():
+    return _RefusingLoad(RUNNING)
+
+
+@pytest.fixture
+def client(monkeypatch, service):
+    test_client = system_client(monkeypatch, service)
     app = cast(FastAPI, test_client.app)
 
     @app.middleware("http")
@@ -1681,3 +1727,21 @@ def test_a_location_that_does_not_parse_is_a_400_that_does_not_quote_the_passwor
         assert response.json()["detail"] == "Archive location is not a valid URL"
     # The test client logs the request it sent, with the location in its query; the application logs nothing of it.
     assert [r.getMessage() for r in caplog.records if r.name != "httpx" and "Sup3r" in r.getMessage()] == []
+
+
+def test_a_failed_restore_does_not_show_the_password_of_the_url_the_router_loaded(client, service):
+    response = client.post(
+        "/vyos/system/config/restore", json={"archive_location": SECRET_LOCATION, "filename": "config.boot"},
+    )
+
+    assert response.status_code == 200, response.text
+    # The router was told the real URL, and quoted it back twice.
+    assert service.loaded == ["sftp://vyos:Sup3rSecret@backup.lab/cfg/config.boot"]
+    assert response.json() == {
+        "success": False,
+        "data": None,
+        "error": (
+            'Unable to download "sftp://vyos:***@backup.lab/cfg/config.boot": [Errno 111] Connection refused\n'
+            "No such config file at 'sftp://vyos:***@backup.lab/cfg/config.boot'"
+        ),
+    }

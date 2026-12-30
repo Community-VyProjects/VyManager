@@ -135,6 +135,28 @@ def test_the_diff_hides_every_secret_of_the_backup_and_of_the_running_config(cli
     assert "discard_keeps" not in body
 
 
+@pytest.mark.parametrize("limit, fault", [
+    ("MAX_ARCHIVE_DIFF_PATH_PARTS", "it has too many nodes"),
+    ("MAX_ARCHIVE_DIFF_NAME_CHARS", "a name is too long"),
+])
+def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetched, monkeypatch, limit, fault):
+    """Hiding the secrets looks up every node's whole path: the work is bounded before it starts."""
+    from routers.system import system as router
+
+    calls = []
+    monkeypatch.setattr(router, "shown_changes", lambda *args: calls.append(args))
+    fetched["content"] = "system {\n    host-name r0\n    login {\n        user bob {\n        }\n    }\n}\n"
+    # The tree above: five dicts deep; 1 + 2 * 2 + 3 + 4 = 12 path parts; "host-name" has nine characters.
+    assert router._tree_size({"system": {"host-name": "r0", "login": {"user": {"bob": {}}}}}) == (5, 12, 9)
+
+    monkeypatch.setattr(router, limit, 8)
+    response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"Backup file is not a valid VyOS config: {fault}"
+    assert calls == []
+
+
 def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
     """The strict parse and the diff recurse per block; a hostile backup nests thousands deep."""
     depth = 3000
