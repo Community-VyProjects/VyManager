@@ -1,20 +1,23 @@
 """One sign-in and one recheck for the console and the monitoring WebSocket (#2335)."""
 
 import asyncio
+import errno
 import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import asyncssh
 import pytest
+from fastapi import WebSocketDisconnect
 
 import stream_auth
 from middleware import session as session_middleware
 from rbac_permissions import FeatureGroup, PermissionLevel
 from routers.console import console
 from routers.monitoring import monitoring
-from utils.stream_tasks import run_until_first_ends
+from utils import stream_tasks
 
 LIVE = {"user_id": "user-1", "in_date": True}
 EXPIRED = {"user_id": "user-1", "in_date": False}
@@ -276,13 +279,60 @@ def test_a_refused_sign_in_is_told_and_closed(monkeypatch, router, handler, feat
     assert socket.closed is True
 
 
+class _Gone(_Socket):
+    async def send_json(self, data):
+        raise WebSocketDisconnect(1006)
+
+    async def close(self, code=None):
+        raise RuntimeError("the socket is closed")
+
+
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_client_that_left_during_a_refusal_raises_nothing(monkeypatch, router, handler, feature, refusal, ending):
+    async def refuse(websocket):
+        raise stream_auth.SignInRefused("Session expired")
+
+    monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
+    monkeypatch.setattr(router, "sign_in_websocket", refuse)
+    asyncio.run(handler(_Gone()))
+
+
+def test_a_client_that_left_before_a_second_capture_is_refused_raises_nothing(opened, monkeypatch):
+    async def scenario():
+        running = asyncio.create_task(asyncio.Event().wait())
+        monkeypatch.setattr(monitoring, "_active_sessions", {"user-1": running})
+        await monitoring.websocket_monitor(_Gone())
+        assert monitoring._active_sessions == {"user-1": running}
+        running.cancel()
+
+    asyncio.run(scenario())
+
+
+def test_input_that_cannot_be_written_leaves_the_end_to_the_output(opened):
+    """The closed channel is told by the reading side, with its reason."""
+    frames = iter([{"type": "input", "data": "x"}] * 2)
+
+    class Socket(_Socket):
+        async def receive_json(self):
+            frame = next(frames, None)
+            return frame if frame else await asyncio.Event().wait()
+
+    opened["reason"] = "Session expired"
+    socket = Socket()
+    asyncio.run(console.websocket_console(socket))  # the fake process has no stdin: every write raises
+    assert next(frames, None) is None
+    assert {"type": "disconnected", "reason": "Session expired"} in socket.sent
+
+
 class _Stdout:
     """What the router sends: nothing, or always more."""
 
-    def __init__(self, busy):
-        self.busy = busy
+    def __init__(self, busy, lost):
+        self.busy, self.lost = busy, lost
 
     async def read(self, _n):
+        if self.lost:
+            raise self.lost
         if not self.busy:
             await asyncio.Event().wait()
         return "packet"  # at once: it is already in the SSH buffer
@@ -291,7 +341,7 @@ class _Stdout:
 @pytest.fixture
 def opened(monkeypatch):
     """Both routers with a sign-in, a permission and a fake SSH session; what became of each session."""
-    state = {"busy": False, "ended": [], "sessions": 0, "reason": None, "decoding": [], "slow": None}
+    state = {"busy": False, "ended": [], "sessions": 0, "reason": None, "decoding": [], "slow": None, "lost": None, "refused": None}
 
     async def sign_in(websocket):
         return stream_auth.SignedIn(user_id="user-1", instance_id="inst-1")
@@ -311,7 +361,7 @@ def opened(monkeypatch):
 
     class Process:
         def __init__(self, number):
-            self.number, self.stdout = number, _Stdout(state["busy"])
+            self.number, self.stdout = number, _Stdout(state["busy"], state["lost"])
 
         def terminate(self):
             state["ended"].append(("process", self.number))
@@ -326,6 +376,10 @@ def opened(monkeypatch):
 
         async def create_process(self, *args, **kwargs):
             state["decoding"].append(kwargs.get("errors"))
+            if state["refused"] == "silent":
+                await asyncio.Event().wait()
+            if state["refused"]:
+                raise state["refused"]
             return Process(self.number)
 
         def close(self):
@@ -385,6 +439,115 @@ def test_a_running_stream_ends_with_the_reason_of_the_recheck(opened, router, ha
     assert socket.closed is True
     after = socket.sent[socket.sent.index(ending("Active instance removed")) + 1:]
     assert len([frame for frame in after if frame["type"] == "output"]) < 10  # the few on their way, not a stream
+
+
+class _Stalled(_Socket):
+    """A client that stops reading once output flows: a send or a close never returns."""
+
+    async def send_json(self, data):
+        await super().send_json(data)
+        if any(frame["type"] == "output" for frame in self.sent):
+            await asyncio.Event().wait()
+
+    async def close(self, code=None):
+        await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize("cause", ["recheck", "cap"])
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_client_that_does_not_read_cannot_keep_its_stream(opened, monkeypatch, router, handler, feature, refusal, ending, cause):
+    opened["busy"] = True
+    if cause == "recheck":
+        opened["reason"] = "Permissions revoked"
+    else:
+        monkeypatch.setattr(router, "MAX_DURATION_SECONDS", 0.01)
+    monkeypatch.setattr(stream_tasks, "FAREWELL_SECONDS", 0.01)
+
+    async def scenario():
+        async with asyncio.timeout(5):
+            await handler(_Stalled())
+
+    asyncio.run(scenario())
+    assert opened["ended"] == [("process", 1), ("connection", 1)]
+
+
+def test_a_new_console_takes_over_from_one_that_does_not_read(opened, monkeypatch, bus):
+    opened["busy"] = True
+    monkeypatch.setattr(stream_tasks, "FAREWELL_SECONDS", 0.01)
+
+    async def scenario():
+        stalled = _Stalled()
+        first = asyncio.create_task(console.websocket_console(stalled))
+        await _until(lambda: stalled.sent and stalled.sent[-1]["type"] == "output")
+        opened["busy"] = False
+        second = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["sessions"] == 2)
+        assert first.done()
+        second.cancel()
+        await asyncio.wait([second])
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("error", [
+    asyncssh.ConnectionLost("Connection lost"),
+    ConnectionResetError(errno.ECONNRESET, "reset"),
+    TimeoutError(errno.ETIMEDOUT, "timed out"),
+    OSError(errno.EHOSTUNREACH, "no route"),
+], ids=lambda error: type(error).__name__)
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_lost_ssh_connection_is_told_as_one(opened, caplog, router, handler, feature, refusal, ending, error):
+    opened["lost"] = error
+    socket = _Socket()
+    asyncio.run(handler(socket))
+    assert ending("SSH connection lost") in socket.sent
+    assert "Internal server error" not in str(socket.sent) and "inactivity" not in str(socket.sent)
+    assert "Traceback" not in caplog.text
+
+
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_silent_process_is_ended_as_idle(opened, monkeypatch, router, handler, feature, refusal, ending):
+    monkeypatch.setattr(router, "IDLE_TIMEOUT_SECONDS", 0.01)
+    socket = _Socket()
+    asyncio.run(handler(socket))
+    assert "Session timed out due to inactivity" in str(socket.sent) and "lost" not in str(socket.sent)
+    assert opened["ended"] == [("process", 1), ("connection", 1)]
+
+
+@pytest.mark.parametrize("router, handler, text", [
+    pytest.param(console, console.websocket_console, "Failed to open shell", id="console"),
+    pytest.param(monitoring, monitoring.websocket_monitor, "Failed to start the command", id="monitoring"),
+])
+@pytest.mark.parametrize("answer", [asyncssh.ChannelOpenError(1, "refused"), ConnectionResetError(), "silent"], ids=str)
+def test_a_channel_that_does_not_open_is_told_as_one(opened, monkeypatch, router, handler, text, answer):
+    opened["refused"] = answer
+    monkeypatch.setattr(router, "SSH_TIMEOUT_SECONDS", 0.05)
+    socket = _Socket()
+    asyncio.run(handler(socket))
+    assert text in str(socket.sent) and "Internal server error" not in str(socket.sent)
+    assert opened["ended"] == [("connection", 1)]
+
+
+def test_only_a_stop_frame_or_a_closed_socket_ends_the_capture(opened):
+    async def run(last):
+        frames = iter([{"command": "anything"}, ValueError("not JSON"), KeyError("text"), ["stop"], {"type": "other"}, last])
+
+        class Socket(_Socket):
+            async def receive_json(self):
+                frame = next(frames)
+                if isinstance(frame, Exception):
+                    raise frame
+                return frame
+
+        socket = Socket()
+        async with asyncio.timeout(5):
+            await monitoring.websocket_monitor(socket)
+        assert next(frames, None) is None
+        assert socket.sent[-1] == {"type": "stopped"}
+        assert "Internal server error" not in str(socket.sent)
+
+    for last in ({"type": "stop"}, WebSocketDisconnect(), RuntimeError("WebSocket is not connected")):
+        asyncio.run(run(last))
 
 
 @pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
@@ -571,11 +734,11 @@ def test_what_the_first_part_raised_is_raised_and_the_rest_ended():
 
 
 async def _together(*parts):
-    await run_until_first_ends(*[part() for part in parts])
+    await stream_tasks.run_until_first_ends(*[part() for part in parts])
 
 
 def test_the_websocket_streams_do_not_wait_with_wait_for():
     """On Python 3.11, which production runs, it drops a cancel that arrives with its result."""
     backend = Path(__file__).resolve().parent.parent
-    for relative in ("stream_auth.py", "routers/console/console.py", "routers/monitoring/monitoring.py"):
+    for relative in ("stream_auth.py", "utils/stream_tasks.py", "routers/console/console.py", "routers/monitoring/monitoring.py"):
         assert "asyncio.wait_for(" not in (backend / relative).read_text(), relative

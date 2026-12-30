@@ -1,10 +1,52 @@
-"""Run the parts of one long-lived stream together."""
+"""Run the parts of one long-lived stream together, and end it."""
 
 import asyncio
 import logging
 from typing import Coroutine
 
+import asyncssh
+from fastapi import WebSocket
+
 logger = logging.getLogger(__name__)
+
+FAREWELL_SECONDS = 2  # a client that has stopped reading must not hold up the end of its stream
+
+
+class SshIdle(Exception):
+    """The SSH process sent nothing for the time allowed."""
+
+
+class SshLost(Exception):
+    """The SSH connection ended under a running process."""
+
+
+async def read_output(process: asyncssh.SSHClientProcess, idle_seconds: float) -> str:
+    """The next output of the SSH process, empty at its end. Raises ``SshIdle`` or ``SshLost``."""
+    idle = asyncio.timeout(idle_seconds)
+    try:
+        async with idle:
+            return await process.stdout.read(4096)
+    except (OSError, asyncssh.Error) as exc:
+        # asyncssh raises the error of the transport as it is, a TimeoutError among them.
+        raise (SshIdle if idle.expired() else SshLost) from exc
+
+
+async def send_last(websocket: WebSocket, frame: dict) -> None:
+    """Tell the client why its stream ends, as far as it still listens."""
+    try:
+        async with asyncio.timeout(FAREWELL_SECONDS):
+            await websocket.send_json(frame)
+    except Exception:
+        pass  # Best effort: the client is gone, or does not read.
+
+
+async def close_socket(websocket: WebSocket) -> None:
+    """Close a WebSocket whose stream has ended."""
+    try:
+        async with asyncio.timeout(FAREWELL_SECONDS):
+            await websocket.close()
+    except Exception:
+        pass  # Best effort: it is closed already, or the client does not read.
 
 
 async def run_until_first_ends(*parts: Coroutine) -> None:

@@ -34,7 +34,14 @@ from ssh_key_manager import open_private_key
 from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
-from utils.stream_tasks import run_until_first_ends
+from utils.stream_tasks import (
+    SshIdle,
+    SshLost,
+    close_socket,
+    read_output,
+    run_until_first_ends,
+    send_last,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +52,7 @@ _active_console_sessions: dict[str, asyncio.Task | None] = {}
 
 IDLE_TIMEOUT_SECONDS = 600    # 10 minutes of inactivity disconnects the session
 MAX_DURATION_SECONDS = 14400  # 4 hour hard cap
+SSH_TIMEOUT_SECONDS = 15      # for the login, and again for opening the shell
 
 DEFAULT_COLS = 220
 DEFAULT_ROWS = 50
@@ -131,12 +139,12 @@ async def websocket_console(websocket: WebSocket):
         signed_in = await sign_in_websocket(websocket)
 
     except SignInRefused as refused:
-        await websocket.send_json({
+        await send_last(websocket, {
             "type": "error",
             "message": refused.reason,
         })
 
-        await websocket.close()
+        await close_socket(websocket)
         return
 
     user_id = signed_in.user_id
@@ -244,7 +252,7 @@ async def websocket_console(websocket: WebSocket):
             return
 
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
                 ssh_conn = await connect_ssh(
                     open_conn=lambda: ws_org_conn(websocket, user_id, instance_id),
                     instance_id=instance_id,
@@ -290,14 +298,15 @@ async def websocket_console(websocket: WebSocket):
         # With request_pty=True the PTY merges stderr into stdout at the OS
         # level, so we do not pass stderr=asyncssh.STDOUT.
         try:
-            ssh_process = await ssh_conn.create_process(
-                term_type="xterm-256color",
-                term_size=(DEFAULT_COLS, DEFAULT_ROWS),
-                request_pty=True,
-                errors="replace",  # a byte that is not UTF-8 must not end the shell
-            )
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
+                ssh_process = await ssh_conn.create_process(
+                    term_type="xterm-256color",
+                    term_size=(DEFAULT_COLS, DEFAULT_ROWS),
+                    request_pty=True,
+                    errors="replace",  # a byte that is not UTF-8 must not end the shell
+                )
 
-        except asyncssh.Error:
+        except (OSError, asyncssh.Error):
             logger.exception(
                 "Console: failed to open shell on instance %s",
                 instance_id,
@@ -313,14 +322,11 @@ async def websocket_console(websocket: WebSocket):
 
         await websocket.send_json({"type": "connected"})
 
-        start_time = asyncio.get_event_loop().time()
-
         async def stream_output():
             """Forward SSH stdout to WebSocket."""
             try:
                 while True:
-                    async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
-                        data = await ssh_process.stdout.read(4096)
+                    data = await read_output(ssh_process, IDLE_TIMEOUT_SECONDS)
 
                     if not data:
                         break
@@ -330,16 +336,24 @@ async def websocket_console(websocket: WebSocket):
                         "data": data,
                     })
 
-            except TimeoutError:
-                await _safe_send(websocket, {
+            except SshIdle:
+                await send_last(websocket, {
                     "type": "disconnected",
                     "reason": (
                         "Session timed out due to inactivity (10 minutes)"
                     ),
                 })
 
-            except (ConnectionError, WebSocketDisconnect):
-                return  # Client disconnected normally; stop forwarding output.
+            except SshLost:
+                logger.warning("Console: SSH connection to instance %s lost", instance_id)
+
+                await send_last(websocket, {
+                    "type": "disconnected",
+                    "reason": "SSH connection lost",
+                })
+
+            except WebSocketDisconnect:
+                pass  # The client left; the caller tears down.
 
         async def forward_input():
             while True:
@@ -377,8 +391,7 @@ async def websocket_console(websocket: WebSocket):
                         ssh_process.stdin.write(data)
 
                     except Exception:
-                        # SSH channel closed — let stream_output detect EOF and end the session.
-                        return
+                        continue  # SSH channel closed: stream_output ends the session and says why.
 
                 elif msg_type == "resize":
                     try:
@@ -405,25 +418,17 @@ async def websocket_console(websocket: WebSocket):
 
         async def check_max_duration():
             """Enforce the maximum session duration hard cap."""
-            while True:
-                await asyncio.sleep(60)
+            await asyncio.sleep(MAX_DURATION_SECONDS)
 
-                elapsed = asyncio.get_event_loop().time() - start_time
-
-                if elapsed >= MAX_DURATION_SECONDS:
-                    await _safe_send(websocket, {
-                        "type": "disconnected",
-                        "reason": (
-                            "Maximum session duration reached (4 hours)"
-                        ),
-                    })
-
-                    return
+            await send_last(websocket, {
+                "type": "disconnected",
+                "reason": "Maximum session duration reached (4 hours)",
+            })
 
         async def watch_access():
             """End the shell once the login, the connection to the instance or the permission is gone."""
             async def on_close(reason):
-                await _safe_send(websocket, {
+                await send_last(websocket, {
                     "type": "disconnected",
                     "reason": reason,
                 })
@@ -449,7 +454,7 @@ async def websocket_console(websocket: WebSocket):
     except Exception:
         logger.exception("Unexpected error in console WebSocket")
 
-        await _safe_send(websocket, {
+        await send_last(websocket, {
             "type": "error",
             "message": "Internal server error",
         })
@@ -507,25 +512,9 @@ async def websocket_console(websocket: WebSocket):
                     "Console: failed during SSH connection cleanup",
                 )
 
-        await _safe_send(websocket, {
+        await send_last(websocket, {
             "type": "disconnected",
             "reason": "Session ended",
         })
 
-        try:
-            await websocket.close()
-
-        except Exception:
-            pass  # Best effort: the socket may already be closed.
-
-
-# ============================================================================
-# Helper Functions
-# ============================================================================
-
-async def _safe_send(websocket: WebSocket, data: dict) -> None:
-    try:
-        await websocket.send_json(data)
-
-    except Exception:
-        pass  # Best effort: the client may already be gone.
+        await close_socket(websocket)
