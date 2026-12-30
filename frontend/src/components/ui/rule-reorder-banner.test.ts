@@ -231,8 +231,8 @@ describe("the rule reorder banner", () => {
     assert.match(read("app/firewall/zones/page.tsx"), /const handleDragCancel = \(\) => \{\n\s*setActiveId\(null\);\n\s*setActiveSeparatorId\(null\);\n\s*\};/);
     // The firewall policies page takes its chain from the link: a new link drops the unsaved order.
     assert.match(
-      read("app/firewall/policies/page.tsx"),
-      /if \(seenLink !== linkKey\) \{\n[^}]*setPicked\(\{\}\);\n[^}]*setReordered\(null\);\n\s*setReorderError\(null\);\n\s*\}/,
+      sourceCode("app/firewall/policies/page.tsx"),
+      /if \(seenLink !== linkKey\) \{\n[^}]*setPicked\(\{\}\);\s*setReordered\(null\);\n\s*setReorderError\(null\);\n\s*\}/,
     );
     // A save still running then has no banner for its refusal: the page shows it instead.
     assert.match(read("app/firewall/policies/page.tsx"), /\{!reordered && <FormErrorLine message=\{reorderError\} \/>\}/);

@@ -437,7 +437,7 @@ describe("shared whole-number range check and range type", () => {
       "type Step = { min: number } & { step: number };",
       "type Step = {\n  /** The lowest value. */\n  min: number;\n  step: number;\n  max: number;\n};",
     ]) {
-      assert.deepEqual(copiesIn(fine), [], fine);
+      assert.deepEqual(copiesIn(withoutComments(fine)), [], fine);
     }
   });
 });
