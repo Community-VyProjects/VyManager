@@ -759,7 +759,7 @@ describe("whole numbers", () => {
     ["set_table", "set_table"],
     ["set_tag", "set_tag"],
   ];
-  /** A value every leaf takes after rule 1 (continue and goto point past the rule). */
+  /** A new rule 1 form with one change. Rule 1, so that `continue` and `on-match goto` of 10 point past the rule. */
   const first = (change: Partial<RouteMapRuleForm>) => ({ ...emptyRuleForm("1", "permit"), ...change });
 
   /** A stored rule 1 holding one leaf, as the config response serves it. */

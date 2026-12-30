@@ -389,7 +389,6 @@ def shared_patterns() -> FrozenSet[str]:
 # a shared pattern.
 RETIRED_PATTERNS: Dict[str, str] = {
     r"\d{1,10}": "padded_number on beta: ASCII digits with leading zeros, ten at most; stored_number has no digit cap (#2310)",
-    "[0-9]{1,10}": "the same rule as the copies on beta spelled it (#2310)",
     r"0|[1-9]\d{0,9}": "number on beta: a plain decimal of ten digits at most; the bounds decide the length now (#2310)",
     r"(\d+)([smhdw])": "a count and its time unit in seconds_or_units on beta: the count took leading zeros (#2310)",
     r"(0|[1-9]\d*)([smhdw])": (
