@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -10,102 +10,23 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  ArrowLeft, Database, Loader2, Pencil, Plus, RefreshCw,
-  Server, Shield, Trash2,
+  ArrowLeft, Database, Pencil, RefreshCw, Server, Shield,
 } from "lucide-react";
-import { lbService, LBConfig, LBCapabilities, LBBackendRule } from "@/lib/api/load-balancing";
+import { lbService, type LBConfig, type LBCapabilities } from "@/lib/api/load-balancing";
 import { caughtMessage } from "@/lib/api-error";
+import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { AdvancedDetails, DetailRow } from "./HAProxyFields";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
-import { HAProxyRuleModal } from "./HAProxyRuleModal";
+import { HAProxyRulesPanel } from "./HAProxyRulesPanel";
 import { PageLoading } from "@/components/layout/PageStates";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
 
-// ============================================================================
-// Helpers
-// ============================================================================
-
-function ruleMatchSummary(rule: LBBackendRule): string {
-  const parts: string[] = [];
-  if (rule.domain_name.length > 0)
-    parts.push(rule.domain_name.join(", "));
-  if (rule.wildcard_domain)
-    parts.push("subdomains");
-  if (rule.ssl)
-    parts.push(`ssl:${rule.ssl}`);
-  if (rule.url_path.begin.length > 0)
-    parts.push(rule.url_path.begin.map((p) => `${p}*`).join(", "));
-  if (rule.url_path.end.length > 0)
-    parts.push(rule.url_path.end.map((p) => `*${p}`).join(", "));
-  if (rule.url_path.exact.length > 0)
-    parts.push(rule.url_path.exact.map((p) => `=${p}`).join(", "));
-  return parts.join("  ·  ") || "—";
-}
-
-// label null = no action (translated at render time)
-function ruleActionSummary(rule: LBBackendRule): { label: string | null; variant: "default" | "secondary" | "outline" } {
-  if (rule.set.server)
-    return { label: `→ ${rule.set.server}`, variant: "secondary" };
-  if (rule.set.redirect_location)
-    return { label: `↪ ${rule.set.redirect_location}`, variant: "outline" };
-  return { label: null, variant: "outline" };
-}
-
-// ============================================================================
-// Delete dialog
-// ============================================================================
-
-function DeleteRuleDialog({
-  open, onOpenChange, ruleId, onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  ruleId: string;
-  onConfirm: () => Promise<void>;
-}) {
-  const t = useTranslations("haproxy");
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => { if (open) setError(null); }, [open]);
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("deleteRuleTitle", { id: ruleId })}</DialogTitle>
-          <DialogDescription>{t("deleteRuleDescription")}</DialogDescription>
-        </DialogHeader>
-        <FormErrorLine message={error} />
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button variant="destructive" disabled={loading} onClick={async () => {
-            setLoading(true);
-            setError(null);
-            try { await onConfirm(); onOpenChange(false); }
-            catch (err) { setError(caughtMessage(err, tc("deleteFailed"))); }
-            finally { setLoading(false); }
-          }}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {tc("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ============================================================================
-// Main component
-// ============================================================================
+const DETAIL_TABS = ["config", "rules"] as const;
+type DetailTab = (typeof DETAIL_TABS)[number];
 
 interface Props { backendName: string }
 
@@ -123,9 +44,11 @@ export function HAProxyBackendDetail({ backendName }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const [editConfigOpen, setEditConfigOpen] = useState(false);
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
-  const [editRule, setEditRule] = useState<LBBackendRule | null>(null);
-  const [deleteRuleTarget, setDeleteRuleTarget] = useState<LBBackendRule | null>(null);
+  const searchParams = useSearchParams();
+  const [pickedTab, setPickedTab] = useState<SectionPick<DetailTab> | null>(null);
+  // A tab from the URL applies until the user picks one for that URL.
+  const link = searchParams.toString();
+  const tab = shownSection(DETAIL_TABS, searchParams.get("tab"), link, pickedTab) ?? "config";
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -157,7 +80,8 @@ export function HAProxyBackendDetail({ backendName }: Props) {
     return <PageLoading />;
   }
 
-  const backend = config?.reverse_proxy.backends.find((b) => b.name === backendName);
+  const proxy = config?.reverse_proxy;
+  const backend = proxy?.backends.find((b) => b.name === backendName);
 
   if (!backend) {
     return (
@@ -173,9 +97,6 @@ export function HAProxyBackendDetail({ backendName }: Props) {
       </div>
     );
   }
-
-  const rules = [...backend.rules].sort((a, b) => Number(a.rule_id) - Number(b.rule_id));
-  const serverNames = backend.servers.map((s) => s.name);
 
   return (
     <div className="space-y-6 p-6">
@@ -211,32 +132,29 @@ export function HAProxyBackendDetail({ backendName }: Props) {
 
       <FormErrorLine message={error} />
 
-      <Tabs defaultValue="config">
+      <Tabs value={tab} onValueChange={(id) => setPickedTab({ link, id: id as DetailTab })}>
         <TabsList>
           <TabsTrigger value="config">{t("configuration")}</TabsTrigger>
           <TabsTrigger value="rules">
             {t("rules")}
-            {rules.length > 0 && (
-              <Badge variant="secondary" className="ml-2 text-xs">{rules.length}</Badge>
+            {backend.rules.length > 0 && (
+              <Badge variant="secondary" className="ml-2 text-xs">{backend.rules.length}</Badge>
             )}
           </TabsTrigger>
         </TabsList>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* Configuration tab                                                */}
-        {/* ---------------------------------------------------------------- */}
         <TabsContent value="config" className="mt-4 space-y-4">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Card>
               <CardContent className="pt-4 pb-3">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t("mode")}</p>
-                <p className="font-semibold">{backend.mode ?? "—"}</p>
+                <p className="font-semibold">{backend.mode ?? tc("default")}</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="pt-4 pb-3">
-                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t("balance")}</p>
-                <p className="font-semibold">{backend.balance ?? "—"}</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t("balanceAlgorithm")}</p>
+                <p className="font-semibold">{backend.balance ?? tc("default")}</p>
               </CardContent>
             </Card>
             <Card>
@@ -248,7 +166,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
             <Card>
               <CardContent className="pt-4 pb-3">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t("healthCheck")}</p>
-                <p className="font-semibold">{backend.health_check ?? tc("none")}</p>
+                <p className="font-semibold">{backend.http_check ? t("httpCheck") : backend.health_check ?? tc("none")}</p>
               </CardContent>
             </Card>
           </div>
@@ -258,7 +176,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold">{t("backendDetail.details")}</p>
                 {canEdit && (
-                  <Button size="sm" variant="outline" onClick={() => setEditConfigOpen(true)}>
+                  <Button size="sm" variant="outline" disabled={refreshing} onClick={() => setEditConfigOpen(true)}>
                     <Pencil className="h-3.5 w-3.5 mr-1.5" /> {t("editConfiguration")}
                   </Button>
                 )}
@@ -294,9 +212,11 @@ export function HAProxyBackendDetail({ backendName }: Props) {
                           </TableCell>
                           <TableCell className="py-1.5">
                             <div className="flex gap-1">
-                              {srv.check && <Badge variant="secondary" className="text-xs">{tc("shown.check")}</Badge>}
+                              {srv.check && <Badge variant="secondary" className="text-xs">{tc("shown.check")}{srv.check_port && ` :${srv.check_port}`}</Badge>}
                               {srv.backup && <Badge variant="outline" className="text-xs">{tc("shown.backup")}</Badge>}
-                              {srv.send_proxy && <Badge variant="outline" className="text-xs">{tc("shown.proxy")}</Badge>}
+                              {(srv.send_proxy || srv.send_proxy_v2) && (
+                                <Badge variant="outline" className="text-xs">{tc("shown.proxy")} {srv.send_proxy_v2 ? "v2" : "v1"}</Badge>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -306,133 +226,44 @@ export function HAProxyBackendDetail({ backendName }: Props) {
                 </div>
               )}
 
-              {/* SSL */}
-              {backend.ssl && (
-                <div className="space-y-1 text-sm">
-                  <p className="text-xs text-muted-foreground uppercase tracking-wide">SSL</p>
-                  {backend.ssl.ca_certificate && (
-                    <p>{t("backendDetail.caCertificate")} <Badge variant="secondary" className="text-xs">{backend.ssl.ca_certificate}</Badge></p>
-                  )}
-                  {backend.ssl.no_verify && <p className="text-muted-foreground">{t("backendDetail.sslVerificationDisabled")}</p>}
-                </div>
-              )}
+              <div className="space-y-2 text-sm">
+                {backend.ssl?.ca_certificate && (
+                  <DetailRow label={t("caCertificate")}>
+                    <Badge variant="secondary" className="text-xs">{backend.ssl.ca_certificate}</Badge>
+                  </DetailRow>
+                )}
+                {backend.ssl?.no_verify && <DetailRow label="SSL">{t("backendModal.sslNoVerify")}</DetailRow>}
+                {backend.http_server_close && <DetailRow label={t("backendModal.serverClose")}>{t("yes")}</DetailRow>}
+                <AdvancedDetails timeouts={backend.timeout} headers={backend.http_response_headers} logging={backend.logging} />
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
 
-        {/* ---------------------------------------------------------------- */}
-        {/* Rules tab                                                        */}
-        {/* ---------------------------------------------------------------- */}
         <TabsContent value="rules" className="mt-4">
-          <div className="rounded-lg border border-border bg-card">
-            <div className="flex items-center justify-between p-4 border-b border-border">
-              <div>
-                <p className="text-sm font-semibold">{t("routingRules")}</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {t("rulesEvaluatedInOrder")}
-                </p>
-              </div>
-              {canEdit && (
-                <Button size="sm" onClick={() => { setEditRule(null); setRuleModalOpen(true); }}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("addRule")}
-                </Button>
-              )}
-            </div>
-
-            {rules.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-14 text-center">
-                <p className="text-sm font-medium">{t("noRoutingRules")}</p>
-                <p className="text-xs text-muted-foreground mt-1 mb-4">
-                  {t("backendDetail.noRulesHint")}
-                </p>
-                {canEdit && (
-                  <Button size="sm" onClick={() => { setEditRule(null); setRuleModalOpen(true); }}>
-                    <Plus className="h-3.5 w-3.5 mr-1" /> {t("addFirstRule")}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-20">{t("ruleId")}</TableHead>
-                    <TableHead>{t("matchConditions")}</TableHead>
-                    <TableHead className="w-56">{t("action")}</TableHead>
-                    {canEdit && <TableHead className="w-20" />}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rules.map((rule) => {
-                    const action = ruleActionSummary(rule);
-                    return (
-                      <TableRow key={rule.rule_id}>
-                        <TableCell>
-                          <span className="font-mono text-sm font-medium">{rule.rule_id}</span>
-                        </TableCell>
-                        <TableCell>
-                          <span className="text-sm text-muted-foreground">{ruleMatchSummary(rule)}</span>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={action.variant} className="text-xs font-mono">
-                            {action.label ?? t("noAction")}
-                          </Badge>
-                        </TableCell>
-                        {canEdit && (
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="sm" className="h-7 w-7 p-0"
-                                onClick={() => { setEditRule(rule); setRuleModalOpen(true); }}>
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button variant="ghost" size="sm"
-                                className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                onClick={() => setDeleteRuleTarget(rule)}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </div>
+          {capabilities && (
+            <HAProxyRulesPanel
+              owner={backend.name}
+              context={{ kind: "backend", rules: backend.rules, targets: backend.servers, mode: backend.mode }}
+              capabilities={capabilities}
+              canEdit={canEdit}
+              refreshing={refreshing}
+              emptyHint={t("backendDetail.noRulesHint")}
+              onChanged={() => void handleRefresh()}
+            />
+          )}
         </TabsContent>
       </Tabs>
 
-      {/* Modals */}
-      <HAProxyBackendModal
-        open={editConfigOpen}
-        onOpenChange={setEditConfigOpen}
-        backend={backend}
-        capabilities={capabilities}
-        onSuccess={() => loadData(true)}
-      />
-
-      <HAProxyRuleModal
-        open={ruleModalOpen}
-        onOpenChange={setRuleModalOpen}
-        type="backend"
-        entityName={backend.name}
-        rule={editRule}
-        entityOptions={serverNames}
-        capabilities={capabilities}
-        nextRuleId={rules.length + 10}
-        onSuccess={() => loadData(true)}
-      />
-
-      <DeleteRuleDialog
-        open={!!deleteRuleTarget}
-        onOpenChange={(o) => !o && setDeleteRuleTarget(null)}
-        ruleId={deleteRuleTarget?.rule_id ?? ""}
-        onConfirm={async () => {
-          await lbService.deleteBackendRule(backend.name, deleteRuleTarget!.rule_id, backend.rules);
-          setDeleteRuleTarget(null);
-          await loadData(true);
-        }}
-      />
+      {editConfigOpen && proxy && capabilities && (
+        <HAProxyBackendModal
+          backend={backend}
+          proxy={proxy}
+          capabilities={capabilities}
+          onOpenChange={setEditConfigOpen}
+          onSuccess={() => void handleRefresh()}
+        />
+      )}
     </div>
   );
 }

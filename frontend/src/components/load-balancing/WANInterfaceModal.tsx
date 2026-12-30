@@ -1,297 +1,184 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
-import { FormErrorLine } from "@/components/ui/form-error-line";
-import { caughtMessage } from "@/lib/api-error";
+import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
+import { Plus, Trash2 } from "lucide-react";
+import { lbService, type LBCapabilities, type WANInterfaceHealth } from "@/lib/api/load-balancing";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import { Loader2, Plus, Trash2 } from "lucide-react";
-import { lbService, LBCapabilities, WANInterfaceHealth, WANHealthTest } from "@/lib/api/load-balancing";
-import { nextWanTestId, wanInterfaceRangeProblem } from "@/lib/api/load-balancing-wan-ops";
+  newWanTest, NEXTHOP_DHCP, wanHealthDraft, wanHealthIssue, wanTestTakes, type WanHealthDraft, type WanTestDraft,
+} from "@/lib/api/load-balancing-wan-ops";
+import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
+import { replaceAt } from "./LoadBalancingFields";
+import { useWanIssueText } from "./WANFields";
 
-// ============================================================================
-// Form types
-// ============================================================================
-
-interface TestForm {
-  test_id: string;
-  type: string;
-  target: string;
+interface Props extends LoadBalancingDialogProps {
+  /** Null adds one. */
+  health: WANInterfaceHealth | null;
+  /** The configured ones, whose interface a new one may not take. */
+  configured: WANInterfaceHealth[];
+  capabilities: LBCapabilities;
 }
 
-interface FormState {
-  interface: string;
-  nexthop: string;
-  failure_count: string;
-  success_count: string;
-  tests: TestForm[];
-}
-
-const emptyTest = (id: number): TestForm => ({
-  test_id: String(id), type: "ping", target: "",
-});
-
-const emptyForm = (): FormState => ({
-  interface: "", nexthop: "", failure_count: "", success_count: "",
-  tests: [emptyTest(1)],
-});
-
-function ifaceToForm(i: WANInterfaceHealth): FormState {
-  return {
-    interface: i.interface,
-    nexthop: i.nexthop ?? "",
-    failure_count: i.failure_count ?? "",
-    success_count: i.success_count ?? "",
-    tests: i.tests.length > 0
-      ? i.tests.map((t) => ({ test_id: t.test_id, type: t.type ?? "ping", target: t.target ?? "" }))
-      : [emptyTest(1)],
-  };
-}
-
-function formToIface(f: FormState): WANInterfaceHealth {
-  return {
-    interface: f.interface.trim(),
-    nexthop: f.nexthop || null,
-    failure_count: f.failure_count || null,
-    success_count: f.success_count || null,
-    tests: f.tests
-      .filter((t) => t.test_id.trim())
-      .map((t): WANHealthTest => ({
-        test_id: t.test_id,
-        type: t.type || null,
-        target: t.target || null,
-        resp_time: null, ttl_limit: null, test_script: null,
-      })),
-  };
-}
-
-const COUNT_LABELS = {
-  failure_count: "interfaceModal.failureCount",
-  success_count: "interfaceModal.successCount",
-} as const;
-
-// ============================================================================
-// Props
-// ============================================================================
-
-interface Props {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  iface?: WANInterfaceHealth | null;
-  capabilities: LBCapabilities | null;
-  onSuccess: () => void;
-}
-
-// ============================================================================
-// Component
-// ============================================================================
-
-export function WANInterfaceModal({ open, onOpenChange, iface, capabilities, onSuccess }: Props) {
+export function WANInterfaceModal({ health, configured, capabilities, ...dialog }: Props) {
   const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
-  const isEdit = !!iface;
+  const isEdit = health !== null;
+  const { defaults, ranges, values } = capabilities;
+  const [form, setForm] = useState<WanHealthDraft>(() => wanHealthDraft(health, capabilities));
+  const { loading, error, save, close } = useLoadBalancingSave(dialog, useWanIssueText());
 
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setForm(iface ? ifaceToForm(iface) : emptyForm());
-      setError(null);
-    }
-  }, [open, iface]);
-
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
-    setForm((f) => ({ ...f, [key]: val }));
-
-  const setTest = <K extends keyof TestForm>(idx: number, key: K, val: TestForm[K]) =>
-    setForm((f) => {
-      const tests = [...f.tests];
-      tests[idx] = { ...tests[idx], [key]: val };
-      return { ...f, tests };
-    });
-
-  const addTest = () => {
-    if (!capabilities) {
-      setError(tc("capabilitiesMissing"));
-      return;
-    }
-    const nextId = nextWanTestId(form.tests.map((test) => test.test_id), capabilities.ranges.wan_test_id);
-    if (nextId === null) return;
-    setForm((f) => ({ ...f, tests: [...f.tests, emptyTest(nextId)] }));
-  };
-
-  const removeTest = (idx: number) =>
-    setForm((f) => ({ ...f, tests: f.tests.filter((_, i) => i !== idx) }));
-
-  const handleSubmit = async () => {
-    if (!form.interface.trim()) { setError(tc("interfaceNameRequired")); return; }
-    if (!form.nexthop.trim()) { setError(t("interfaceModal.nexthopRequired")); return; }
-    const data = formToIface(form);
-    const problem = wanInterfaceRangeProblem(data, capabilities?.ranges);
-    if (problem?.problem === "capabilitiesMissing") {
-      setError(tc("capabilitiesMissing"));
-      return;
-    }
-    if (problem) {
-      setError(tc("rangeError", { field: t(COUNT_LABELS[problem.field]), ...problem.params }));
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      if (isEdit && iface) {
-        await lbService.updateInterfaceHealth(iface, data);
-      } else {
-        await lbService.createInterfaceHealth(data);
-      }
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      setError(caughtMessage(err, tc("operationFailed")));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const set = <K extends keyof WanHealthDraft>(key: K, value: WanHealthDraft[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const setTest = (index: number, change: Partial<WanTestDraft>) =>
+    setForm((prev) => ({ ...prev, tests: replaceAt(prev.tests, index, change) }));
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("interfaceModal.description")}
-          </DialogDescription>
-        </DialogHeader>
+    <LoadBalancingDialog
+      title={isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}
+      description={t("interfaceModal.description")}
+      saveLabel={isEdit ? tc("saveChanges") : tc("addInterface")}
+      loading={loading}
+      error={error}
+      close={close}
+      onSave={() => void save(
+        wanHealthIssue(health, form, configured, capabilities),
+        () => lbService.saveInterfaceHealth(health, form, capabilities),
+      )}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="wan-health-interface">{t("interface")} <span className="text-destructive">*</span></Label>
+          <InterfaceSelect
+            id="wan-health-interface"
+            value={form.interface}
+            onValueChange={(name) => set("interface", name)}
+            filter={(iface) => !configured.some((item) => item.interface === iface.name)}
+            disabled={isEdit || loading}
+          />
+        </div>
+        <KeywordValueField
+          id="wan-health-nexthop"
+          label={t("nexthopGateway")}
+          keywords={[{ value: NEXTHOP_DHCP, label: NEXTHOP_DHCP }]}
+          labels={{ none: tc("notSet"), custom: t("interfaceModal.nexthopAddress") }}
+          placeholder="203.0.113.1"
+          value={form.nexthop}
+          onChange={(nexthop) => set("nexthop", nexthop)}
+          inputClassName="font-mono"
+          disabled={loading}
+        />
+        <NumberField
+          id="wan-failure-count"
+          label={t("interfaceModal.failureCount")}
+          value={form.failure_count}
+          onChange={(count) => set("failure_count", count)}
+          range={ranges.wan_failure_count}
+          placeholder={tc("defaultPlaceholder", { value: defaults.wan_failure_count })}
+        />
+        <NumberField
+          id="wan-success-count"
+          label={t("interfaceModal.successCount")}
+          value={form.success_count}
+          onChange={(count) => set("success_count", count)}
+          range={ranges.wan_success_count}
+          placeholder={tc("defaultPlaceholder", { value: defaults.wan_success_count })}
+        />
+      </div>
 
-        <fieldset disabled={loading} className="min-w-0">
-          <div className="space-y-4 py-2">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t("interface")} <span className="text-destructive">*</span></Label>
-                <InterfaceSelect
-                  value={form.interface}
-                  onValueChange={(v) => set("interface", v)}
-                  disabled={isEdit || loading}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("nexthopGateway")} <span className="text-destructive">*</span></Label>
-                <Input
-                  value={form.nexthop}
-                  onChange={(e) => set("nexthop", e.target.value)}
-                  placeholder="203.0.113.1"
-                />
-              </div>
+      <Separator />
+
+      <div className="space-y-3" role="group" aria-labelledby="wan-health-tests">
+        <div className="flex items-center justify-between">
+          <p id="wan-health-tests" className="text-sm font-semibold">{t("healthTests")}</p>
+          <Button
+            type="button" variant="outline" size="sm" disabled={loading}
+            onClick={() => set("tests", [...form.tests, newWanTest(health, form.tests, ranges.wan_test_id)])}
+          >
+            <Plus className="h-3.5 w-3.5 mr-1" /> {t("interfaceModal.addTest")}
+          </Button>
+        </div>
+
+        {form.tests.map((test, index) => (
+          <div key={index} className="rounded-lg border border-border bg-muted/30 p-3 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-muted-foreground">{t("interfaceModal.testN", { id: test.test_id })}</span>
+              <Button
+                type="button" variant="ghost" size="sm"
+                className="h-6 w-6 p-0 text-destructive hover:text-destructive"
+                disabled={loading}
+                onClick={() => set("tests", form.tests.filter((_, i) => i !== index))}
+                aria-label={tc("removeValue", { value: t("interfaceModal.testN", { id: test.test_id }) })}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <NumberField
-                id="wan-failure-count"
-                className="space-y-1.5"
-                label={t(COUNT_LABELS.failure_count)}
-                value={form.failure_count}
-                onChange={(value) => set("failure_count", value)}
-                range={capabilities?.ranges.wan_failure_count}
-                placeholder="5"
+            <div className="grid grid-cols-2 gap-3">
+              <SelectField
+                id={`wan-test-type-${index}`}
+                label={t("interfaceModal.type")}
+                value={test.type}
+                names={values.wan_test_types}
+                onChange={(type) => setTest(index, { type })}
+                noneLabel={tc("default")}
+                disabled={loading}
               />
-              <NumberField
-                id="wan-success-count"
-                className="space-y-1.5"
-                label={t(COUNT_LABELS.success_count)}
-                value={form.success_count}
-                onChange={(value) => set("success_count", value)}
-                range={capabilities?.ranges.wan_success_count}
-                placeholder="5"
-              />
-            </div>
-
-            <Separator />
-
-            {/* Tests */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold">{t("healthTests")}</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addTest}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("interfaceModal.addTest")}
-                </Button>
-              </div>
-
-              {form.tests.map((test, idx) => (
-                <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-muted-foreground">{t("interfaceModal.testN", { id: test.test_id })}</span>
-                    {form.tests.length > 1 && (
-                      <Button
-                        type="button" variant="ghost" size="sm"
-                        className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                        onClick={() => removeTest(idx)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="space-y-1">
-                      <Label className="text-xs">{t("interfaceModal.type")}</Label>
-                      <Select
-                        disabled={loading}
-                        value={test.type}
-                        onValueChange={(v) => setTest(idx, "type", v)}
-                      >
-                        <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ping">{t("interfaceModal.testPing")}</SelectItem>
-                          <SelectItem value="ttl">TTL</SelectItem>
-                          <SelectItem value="user-defined">{t("interfaceModal.userDefined")}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">
-                        {test.type === "user-defined" ? t("interfaceModal.script") : t("interfaceModal.target")}
-                      </Label>
-                      <Input
-                        className="h-8 text-sm"
-                        value={test.target}
-                        onChange={(e) => setTest(idx, "target", e.target.value)}
-                        placeholder={test.type === "user-defined" ? "/etc/check.sh" : "8.8.8.8"}
-                      />
-                    </div>
-                  </div>
+              {wanTestTakes("target", test.type, capabilities) && (
+                <div className="space-y-2">
+                  <Label htmlFor={`wan-test-target-${index}`}>{t("interfaceModal.target")}</Label>
+                  <Input
+                    id={`wan-test-target-${index}`}
+                    value={test.target}
+                    onChange={(e) => setTest(index, { target: e.target.value })}
+                    placeholder="192.0.2.1"
+                    className="font-mono"
+                  />
                 </div>
-              ))}
+              )}
+              {wanTestTakes("resp_time", test.type, capabilities) && (
+                <NumberField
+                  id={`wan-test-resp-time-${index}`}
+                  label={t("interfaceModal.respTime")}
+                  value={test.resp_time}
+                  onChange={(resp_time) => setTest(index, { resp_time })}
+                  range={ranges.wan_resp_time}
+                  placeholder={tc("defaultPlaceholder", { value: defaults.wan_resp_time })}
+                />
+              )}
+              {wanTestTakes("ttl_limit", test.type, capabilities) && (
+                <NumberField
+                  id={`wan-test-ttl-limit-${index}`}
+                  label={t("interfaceModal.ttlLimit")}
+                  value={test.ttl_limit}
+                  onChange={(ttl_limit) => setTest(index, { ttl_limit })}
+                  range={ranges.wan_ttl_limit}
+                  placeholder={tc("defaultPlaceholder", { value: defaults.wan_ttl_limit })}
+                />
+              )}
+              {wanTestTakes("test_script", test.type, capabilities) && (
+                <div className="space-y-2">
+                  <Label htmlFor={`wan-test-script-${index}`}>{t("interfaceModal.script")} <span className="text-destructive">*</span></Label>
+                  <Input
+                    id={`wan-test-script-${index}`}
+                    value={test.test_script}
+                    onChange={(e) => setTest(index, { test_script: e.target.value })}
+                    placeholder="/config/scripts/check-wan"
+                    className="font-mono"
+                  />
+                </div>
+              )}
             </div>
           </div>
-        </fieldset>
-
-        <FormErrorLine message={error} />
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {isEdit ? tc("saveChanges") : tc("addInterface")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        ))}
+      </div>
+    </LoadBalancingDialog>
   );
 }

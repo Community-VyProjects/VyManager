@@ -371,6 +371,8 @@ type KeyedMerge = [string, string, string, string, string, string?, [string, str
 const KEYED_MERGES: KeyedMerge[] = [
   ["src/components/dashboard/router-setup.ts", "withPendingValue(draft.nameServers, draft.nameServerTyped, canonicalAddress)",
     "src/components/dashboard/RouterSetupWizard.tsx", "draft.nameServers", "canonicalAddress"],
+  ["src/components/load-balancing/HAProxyServiceModal.tsx", "withPendingValue(form.listen_addresses, pending.address, canonicalAddress)",
+    "src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "canonicalAddress"],
   ["src/components/service/lldp/LLDPSettingsModal.tsx", "withPendingValue(draft.managementAddresses, addressDraft, canonicalAddress)",
     "src/components/service/lldp/LLDPSettingsModal.tsx", "draft.managementAddresses", "canonicalAddress"],
   ["src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "withPendingValue(draft.masters, pendingMaster, canonicalAddress)",
@@ -565,7 +567,6 @@ describe("multi-value input", () => {
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_end", "pending.end"],
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_exact", "pending.exact"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "pending.address"],
-      ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "pending.cert"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "pending.mime"],
     ];
     for (const [file, values, pending] of lists) {
@@ -685,7 +686,9 @@ describe("multi-value input", () => {
       assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
     }
     for (const file of [...CALLERS.slice(CALLERS.indexOf("src/components/pim6/Pim6RpAddressModal.tsx")), ...CALLERS_WITH_OTHER_BADGES]) {
-      const src = read(file);
+      const own = read(file);
+      // The load-balancing dialogs share one frame: it holds the error line, the close guard and the Cancel.
+      const src = own.includes("<LoadBalancingDialog") ? own + read("src/components/load-balancing/LoadBalancingDialog.tsx") : own;
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
       assert.ok(!src.includes("AlertCircle"), file);
       assert.ok(!src.includes("err instanceof Error"), file);

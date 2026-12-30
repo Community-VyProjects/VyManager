@@ -1,586 +1,370 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
-import { FormErrorLine } from "@/components/ui/form-error-line";
-import { caughtMessage } from "@/lib/api-error";
-import { descriptionIssue } from "@/lib/validators/description";
-import { Button } from "@/components/ui/button";
+import { natGroupNames } from "@/components/network/nat-groups";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import { Input } from "@/components/ui/input";
-import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
+import { usePickLists } from "@/hooks/usePickLists";
+import { lbService, type LBCapabilities, type WANConfig, type WANRule } from "@/lib/api/load-balancing";
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  Collapsible, CollapsibleContent, CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { wholeText } from "@/lib/validators/number-range";
-import { lbService, WANRule, WANRuleInterface, WANInterfaceHealth, LBCapabilities } from "@/lib/api/load-balancing";
-import { wanRuleIdTaken, wanRuleRangeProblem, weightWithoutInterface } from "@/lib/api/load-balancing-wan-ops";
+  emptyOutboundDraft, WAN_ADDRESS_MATCHES, WAN_PORT_MATCHES, WAN_SIDES, wanRuleDraft, wanRuleIssue, wanTakesPorts,
+  type WanAddressMatch, type WanOutboundDraft, type WanPortMatch, type WanRuleDraft, type WanSide, type WanSideDraft,
+} from "@/lib/api/load-balancing-wan-ops";
+import { inverted, plain, withInvert } from "@/lib/api/nat-save-ops";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
+import { FlagField, FoldedSection, replaceAt, RowList } from "./LoadBalancingFields";
+import { InvertField, useWanIssueText } from "./WANFields";
 
-// ============================================================================
-// Form types
-// ============================================================================
+const PICKS = ["firewallGroups"] as const;
 
-interface IfaceForm {
-  interface: string;
-  weight: string;
+/** The CLI value for every inbound interface. */
+const ANY_INTERFACE = "any";
+
+interface Props extends LoadBalancingDialogProps {
+  /** Null adds one. */
+  rule: WANRule | null;
+  wan: WANConfig;
+  capabilities: LBCapabilities;
 }
 
-interface FormState {
-  rule_id: string;
-  description: string;
-  inbound_interface: string;
-  protocol: string;
-  failover: boolean;
-  per_packet_balancing: boolean;
-  exclude: boolean;
-  interfaces: IfaceForm[];
-  limit_burst: string;
-  limit_period: string;
-  limit_rate: string;
-  limit_threshold: string;
-  source_address: string;
-  source_port: string;
-  source_address_group: string;
-  source_network_group: string;
-  source_domain_group: string;
-  source_port_group: string;
-  destination_address: string;
-  destination_port: string;
-  destination_address_group: string;
-  destination_network_group: string;
-  destination_domain_group: string;
-  destination_port_group: string;
-}
-
-const emptyForm = (): FormState => ({
-  rule_id: "", description: "", inbound_interface: "", protocol: "",
-  failover: false, per_packet_balancing: false, exclude: false,
-  interfaces: [{ interface: "", weight: "" }],
-  limit_burst: "", limit_period: "", limit_rate: "", limit_threshold: "",
-  source_address: "", source_port: "",
-  source_address_group: "", source_network_group: "", source_domain_group: "", source_port_group: "",
-  destination_address: "", destination_port: "",
-  destination_address_group: "", destination_network_group: "", destination_domain_group: "", destination_port_group: "",
-});
-
-function ruleToForm(r: WANRule): FormState {
-  return {
-    rule_id: r.rule_id,
-    description: r.description ?? "",
-    inbound_interface: r.inbound_interface ?? "",
-    protocol: r.protocol ?? "",
-    failover: r.failover,
-    per_packet_balancing: r.per_packet_balancing,
-    exclude: r.exclude,
-    interfaces: r.interfaces.length > 0
-      ? r.interfaces.map((i) => ({ interface: i.interface, weight: i.weight ?? "" }))
-      : [{ interface: "", weight: "" }],
-    limit_burst: r.limit?.burst ?? "",
-    limit_period: r.limit?.period ?? "",
-    limit_rate: r.limit?.rate ?? "",
-    limit_threshold: r.limit?.threshold ?? "",
-    source_address: r.source?.address ?? "",
-    source_port: r.source?.port ?? "",
-    source_address_group: r.source?.group?.address_group ?? "",
-    source_network_group: r.source?.group?.network_group ?? "",
-    source_domain_group: r.source?.group?.domain_group ?? "",
-    source_port_group: r.source?.group?.port_group ?? "",
-    destination_address: r.destination?.address ?? "",
-    destination_port: r.destination?.port ?? "",
-    destination_address_group: r.destination?.group?.address_group ?? "",
-    destination_network_group: r.destination?.group?.network_group ?? "",
-    destination_domain_group: r.destination?.group?.domain_group ?? "",
-    destination_port_group: r.destination?.group?.port_group ?? "",
-  };
-}
-
-function formGroup(address: string, network: string, domain: string, port: string) {
-  if (!address && !network && !domain && !port) return null;
-  return {
-    address_group: address || null,
-    network_group: network || null,
-    domain_group: domain || null,
-    port_group: port || null,
-  };
-}
-
-function formToRule(f: FormState): WANRule {
-  const ifaces: WANRuleInterface[] = f.interfaces
-    .filter((i) => i.interface.trim())
-    .map((i) => ({ interface: i.interface.trim(), weight: i.weight || null }));
-
-  const srcGroup = formGroup(
-    f.source_address_group, f.source_network_group, f.source_domain_group, f.source_port_group,
-  );
-  const dstGroup = formGroup(
-    f.destination_address_group, f.destination_network_group, f.destination_domain_group, f.destination_port_group,
-  );
-  const hasSrc = !!(f.source_address || f.source_port || srcGroup);
-  const hasDst = !!(f.destination_address || f.destination_port || dstGroup);
-  const hasLimit = !!(f.limit_burst || f.limit_period || f.limit_rate || f.limit_threshold);
-
-  return {
-    rule_id: f.rule_id.trim(),
-    description: f.description || null,
-    inbound_interface: f.inbound_interface || null,
-    protocol: f.protocol || null,
-    failover: f.failover,
-    per_packet_balancing: f.per_packet_balancing,
-    exclude: f.exclude,
-    interfaces: ifaces,
-    limit: hasLimit ? {
-      burst: f.limit_burst || null,
-      period: f.limit_period || null,
-      rate: f.limit_rate || null,
-      threshold: f.limit_threshold || null,
-    } : null,
-    source: hasSrc ? {
-      address: f.source_address || null,
-      port: f.source_port || null,
-      group: srcGroup,
-    } : null,
-    destination: hasDst ? {
-      address: f.destination_address || null,
-      port: f.destination_port || null,
-      group: dstGroup,
-    } : null,
-  };
-}
-
-const RANGE_LABELS = {
-  rule_id: "ruleModal.ruleId",
-  weight: "ruleModal.weight",
-  burst: "ruleModal.burst",
-  rate: "ruleModal.rate",
-} as const;
-
-// ============================================================================
-// Props
-// ============================================================================
-
-interface Props {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  rule?: WANRule | null;
-  /** The configured rule numbers, which a new rule may not reuse. */
-  existingIds: string[];
-  interfaceHealth: WANInterfaceHealth[];
-  capabilities: LBCapabilities | null;
-  onSuccess: () => void;
-}
-
-// ============================================================================
-// Component
-// ============================================================================
-
-export function WANRuleModal({ open, onOpenChange, rule, existingIds, interfaceHealth, capabilities, onSuccess }: Props) {
+export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
   const t = useTranslations("wanLoadBalancing");
   const tc = useTranslations("common");
-  const isEdit = !!rule;
-  const groupsSupported = capabilities?.features.wan_rule_groups?.supported === true;
-
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const isEdit = rule !== null;
+  const { defaults, features, ranges, values } = capabilities;
+  const groupsSupported = features.wan_rule_groups.supported;
+  const [form, setForm] = useState<WanRuleDraft>(() => wanRuleDraft(rule, wan.rules, capabilities));
+  const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
   const [matchOpen, setMatchOpen] = useState(false);
+  const { loading, error, save, close } = useLoadBalancingSave(dialog, useWanIssueText());
+  const { lists, error: picksError } = usePickLists(PICKS, groupsSupported);
 
-  useEffect(() => {
-    if (open) {
-      setForm(rule ? ruleToForm(rule) : emptyForm());
-      setError(null);
-      setMatchOpen(false);
-    }
-  }, [open, rule]);
+  const set = <K extends keyof WanRuleDraft>(key: K, value: WanRuleDraft[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const setOutbound = (index: number, change: Partial<WanOutboundDraft>) =>
+    setForm((prev) => ({ ...prev, interfaces: replaceAt(prev.interfaces, index, change) }));
 
-  const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
-    setForm((f) => ({ ...f, [key]: val }));
+  // An outbound interface takes effect only with a health check; one another row has is not offered.
+  const outboundOptions = (index: number) =>
+    wan.interface_health
+      .filter((item) => !form.interfaces.some((row, i) => i !== index && row.interface === item.interface))
+      .map((item) => ({ name: item.interface, type: "", description: null }));
 
-  const setIface = <K extends keyof IfaceForm>(idx: number, key: K, val: IfaceForm[K]) =>
-    setForm((f) => {
-      const interfaces = [...f.interfaces];
-      interfaces[idx] = { ...interfaces[idx], [key]: val };
-      return { ...f, interfaces };
-    });
-
-  const addIface = () =>
-    setForm((f) => ({ ...f, interfaces: [...f.interfaces, { interface: "", weight: "" }] }));
-
-  const removeIface = (idx: number) =>
-    setForm((f) => ({ ...f, interfaces: f.interfaces.filter((_, i) => i !== idx) }));
-
-  const handleSubmit = async () => {
-    if (!form.rule_id.trim()) { setError(t("ruleModal.ruleIdRequired")); return; }
-    if (form.interfaces.filter((i) => i.interface.trim()).length === 0 && !form.exclude) {
-      setError(t("ruleModal.interfaceRequired")); return;
-    }
-    const loose = weightWithoutInterface(form.interfaces);
-    if (loose) {
-      setError(tc("rowError", { name: `${t("ruleModal.weight")} ${loose}`, error: tc("interfaceNameRequired") }));
-      return;
-    }
-    const described = descriptionIssue(form.description);
-    if (described) {
-      setError(tc(described.problem, described.params));
-      return;
-    }
-    const data = formToRule(form);
-    const problem = wanRuleRangeProblem(rule ?? null, data, capabilities?.ranges);
-    if (problem?.problem === "capabilitiesMissing") {
-      setError(tc("capabilitiesMissing"));
-      return;
-    }
-    if (problem) {
-      const label = t(RANGE_LABELS[problem.field]);
-      setError(tc("rangeError", { field: problem.interface ? `${problem.interface}: ${label}` : label, ...problem.params }));
-      return;
-    }
-    if (!rule && wanRuleIdTaken(data.rule_id, existingIds)) {
-      setError(tc("alreadyConfigured", { name: `${t("ruleModal.ruleId")} ${wholeText(data.rule_id)}` }));
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      if (isEdit && rule) {
-        await lbService.updateWANRule(rule, data);
-      } else {
-        await lbService.createWANRule(data);
-      }
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      setError(caughtMessage(err, tc("operationFailed")));
-    } finally {
-      setLoading(false);
-    }
+  const handleSave = () => {
+    const issue = wanRuleIssue(rule, form, wan, capabilities);
+    // The value at fault may be in the folded part.
+    if (issue) setMatchOpen(true);
+    void save(issue, () => lbService.saveWANRule(rule, form, capabilities));
   };
 
-  // Outbound interfaces only take effect when they have interface-health.
-  const healthInterfaceOptions = interfaceHealth.map((i) => ({ name: i.interface, type: "", description: null }));
-
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{isEdit ? t("ruleModal.editTitle") : t("ruleModal.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("ruleModal.description")}
-          </DialogDescription>
-        </DialogHeader>
+    <LoadBalancingDialog
+      title={isEdit ? t("ruleModal.editTitle") : t("ruleModal.addTitle")}
+      description={t("ruleModal.description")}
+      saveLabel={isEdit ? tc("saveChanges") : t("ruleModal.create")}
+      loading={loading}
+      error={error}
+      loadError={picksError}
+      close={close}
+      onSave={handleSave}
+    >
+      <div className="grid grid-cols-2 gap-4">
+        <NumberField
+          id="wan-rule-id"
+          label={t("ruleModal.ruleId")}
+          required
+          value={form.rule_id}
+          onChange={(id) => set("rule_id", id)}
+          range={ranges.wan_rule_id}
+          disabled={isEdit || loading}
+        />
+        <div className="space-y-2">
+          <Label htmlFor="wan-rule-description">{tc("description")}</Label>
+          <Input
+            id="wan-rule-description"
+            value={form.description}
+            onChange={(e) => set("description", e.target.value)}
+            placeholder={tc("optionalDescription")}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="wan-rule-inbound">{t("ruleModal.inboundInterface")} <span className="text-destructive">*</span></Label>
+          <InterfaceSelect
+            id="wan-rule-inbound"
+            value={form.inbound_interface}
+            onValueChange={(name) => set("inbound_interface", name)}
+            extraOptions={[{ value: ANY_INTERFACE, label: tc("shown.any") }]}
+            disabled={loading}
+          />
+        </div>
+        <div className="space-y-2">
+          {protocolByNumber ? (
+            <NumberField
+              id="wan-rule-protocol"
+              label={t("ruleModal.protocol")}
+              value={form.protocol}
+              onChange={(protocol) => set("protocol", protocol)}
+              range={ranges.wan_protocol}
+            />
+          ) : (
+            <>
+              <SelectField
+                id="wan-rule-protocol"
+                label={t("ruleModal.protocol")}
+                value={plain(form.protocol)}
+                names={values.wan_protocols}
+                onChange={(name) => set("protocol", name && withInvert(name, inverted(form.protocol)))}
+                noneLabel={tc("default")}
+                disabled={loading}
+              />
+              <InvertField
+                id="wan-rule-protocol-invert"
+                field={t("ruleModal.protocol")}
+                value={form.protocol}
+                onChange={(protocol) => set("protocol", protocol)}
+                disabled={loading}
+              />
+            </>
+          )}
+          <FlagField
+            id="wan-rule-protocol-by-number"
+            label={t("ruleModal.protocolByNumber")}
+            checked={protocolByNumber}
+            onChange={(on) => {
+              setProtocolByNumber(on);
+              set("protocol", "");
+            }}
+            disabled={loading}
+          />
+        </div>
+      </div>
 
-        <fieldset disabled={loading} className="min-w-0">
-          <div className="space-y-4 py-2">
-            {/* Basic */}
+      <div className="flex flex-wrap gap-4">
+        <FlagField
+          id="wan-rule-exclude"
+          label={t("ruleModal.exclude")}
+          checked={form.exclude}
+          onChange={(on) => set("exclude", on)}
+          disabled={loading}
+        />
+        {!form.exclude && (
+          <FlagField
+            id="wan-rule-failover"
+            label={t("ruleModal.failoverMode")}
+            checked={form.failover}
+            onChange={(on) => set("failover", on)}
+            disabled={loading}
+          />
+        )}
+        <FlagField
+          id="wan-rule-per-packet"
+          label={t("ruleModal.perPacketBalancing")}
+          checked={form.per_packet_balancing}
+          onChange={(on) => set("per_packet_balancing", on)}
+          disabled={loading}
+        />
+      </div>
+
+      <Separator />
+
+      <RowList
+        id="wan-rule-outbound"
+        title={t("outboundInterfaces")}
+        addLabel={tc("add")}
+        count={form.interfaces.length}
+        removeLabel={(index) => tc("removeValue", { value: form.interfaces[index].interface || t("ruleModal.outboundN", { n: index + 1 }) })}
+        onAdd={() => set("interfaces", [...form.interfaces, emptyOutboundDraft()])}
+        onRemove={(index) => set("interfaces", form.interfaces.filter((_, i) => i !== index))}
+        disabled={loading}
+        renderRow={(index) => (
+          <>
+            <div className="space-y-2">
+              <Label htmlFor={`wan-rule-outbound-${index}`}>{t("interface")}</Label>
+              <InterfaceSelect
+                id={`wan-rule-outbound-${index}`}
+                value={form.interfaces[index].interface}
+                onValueChange={(name) => setOutbound(index, { interface: name })}
+                interfaces={outboundOptions(index)}
+                disabled={loading}
+              />
+            </div>
+            <NumberField
+              id={`wan-rule-weight-${index}`}
+              label={t("ruleModal.weight")}
+              value={form.interfaces[index].weight}
+              onChange={(weight) => setOutbound(index, { weight })}
+              range={ranges.wan_weight}
+              placeholder={tc("defaultPlaceholder", { value: defaults.wan_weight })}
+            />
+          </>
+        )}
+      />
+
+      {!form.exclude && (
+        <>
+          <Separator />
+          <div className="space-y-3" role="group" aria-labelledby="wan-rule-limit">
+            <p id="wan-rule-limit" className="text-sm font-semibold">{t("ruleModal.rateLimit")}</p>
             <div className="grid grid-cols-2 gap-4">
               <NumberField
-                id="wan-rule-id"
-                className="space-y-1.5"
-                label={t("ruleModal.ruleId")}
-                required
-                value={form.rule_id}
-                onChange={(value) => set("rule_id", value)}
-                range={capabilities?.ranges.wan_rule_id}
-                placeholder="10"
-                disabled={isEdit}
+                id="wan-rule-burst"
+                label={t("ruleModal.burst")}
+                value={form.burst}
+                onChange={(burst) => set("burst", burst)}
+                range={ranges.wan_burst}
+                placeholder={tc("defaultPlaceholder", { value: defaults.wan_burst })}
               />
-              <div className="space-y-1.5">
-                <Label>{tc("description")}</Label>
-                <Input
-                  value={form.description}
-                  onChange={(e) => set("description", e.target.value)}
-                  placeholder={tc("optionalDescription")}
-                />
-              </div>
+              <SelectField
+                id="wan-rule-period"
+                label={t("ruleModal.period")}
+                value={form.period}
+                names={values.wan_limit_periods}
+                onChange={(period) => set("period", period)}
+                noneLabel={tc("default")}
+                disabled={loading}
+              />
+              <NumberField
+                id="wan-rule-rate"
+                label={t("ruleModal.rate")}
+                value={form.rate}
+                onChange={(rate) => set("rate", rate)}
+                range={ranges.wan_rate}
+                placeholder={tc("defaultPlaceholder", { value: defaults.wan_rate })}
+              />
+              <SelectField
+                id="wan-rule-threshold"
+                label={t("ruleModal.threshold")}
+                value={form.threshold}
+                names={values.wan_limit_thresholds}
+                onChange={(threshold) => set("threshold", threshold)}
+                noneLabel={tc("default")}
+                disabled={loading}
+              />
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label>{t("ruleModal.inboundInterface")}</Label>
-                <InterfaceSelect
-                  disabled={loading}
-                  value={form.inbound_interface}
-                  onValueChange={(v) => set("inbound_interface", v)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("ruleModal.protocol")}</Label>
-                <Select
-                  disabled={loading}
-                  value={form.protocol || "_any"}
-                  onValueChange={(v) => set("protocol", v === "_any" ? "" : v)}
-                >
-                  <SelectTrigger><SelectValue placeholder={t("ruleModal.any")} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_any">{t("ruleModal.any")}</SelectItem>
-                    <SelectItem value="tcp">TCP</SelectItem>
-                    <SelectItem value="udp">UDP</SelectItem>
-                    <SelectItem value="tcp_udp">TCP + UDP</SelectItem>
-                    <SelectItem value="icmp">ICMP</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Flags */}
-            <div className="flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox checked={form.failover} onCheckedChange={(c) => set("failover", !!c)} />
-                {t("ruleModal.failoverMode")}
-              </label>
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox
-                  checked={form.per_packet_balancing}
-                  onCheckedChange={(c) => set("per_packet_balancing", !!c)}
-                />
-                {t("ruleModal.perPacketBalancing")}
-              </label>
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
-                <Checkbox checked={form.exclude} onCheckedChange={(c) => set("exclude", !!c)} />
-                {t("ruleModal.exclude")}
-              </label>
-            </div>
-
-            <Separator />
-
-            {/* Outbound Interfaces */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-semibold">{t("outboundInterfaces")}</Label>
-                <Button type="button" variant="outline" size="sm" onClick={addIface}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {tc("add")}
-                </Button>
-              </div>
-
-              {form.interfaces.map((iface, idx) => (
-                <div key={idx} className="flex items-end gap-2">
-                  <div className="flex-1 space-y-1">
-                    <Label className="text-xs">{t("interface")}</Label>
-                    <InterfaceSelect
-                      disabled={loading}
-                      className="h-8 text-sm"
-                      value={iface.interface}
-                      onValueChange={(v) => setIface(idx, "interface", v)}
-                      interfaces={healthInterfaceOptions}
-                    />
-                  </div>
-                  <NumberField
-                    id={`wan-rule-weight-${idx}`}
-                    className="w-20 space-y-1"
-                    labelClassName="text-xs"
-                    inputClassName="h-8 text-sm"
-                    label={t("ruleModal.weight")}
-                    value={iface.weight}
-                    onChange={(value) => setIface(idx, "weight", value)}
-                    range={capabilities?.ranges.wan_weight}
-                    placeholder="1"
-                  />
-                  {form.interfaces.length > 1 && (
-                    <Button
-                      type="button" variant="ghost" size="sm"
-                      className="h-8 w-8 p-0 text-destructive hover:text-destructive mb-0"
-                      onClick={() => removeIface(idx)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <Separator />
-
-            <div className="space-y-3">
-              <Label className="text-sm font-semibold">{t("ruleModal.rateLimit")}</Label>
-              <div className="grid grid-cols-2 gap-3">
-                <NumberField
-                  id="wan-rule-burst"
-                  className="space-y-1.5"
-                  labelClassName="text-sm"
-                  label={t("ruleModal.burst")}
-                  value={form.limit_burst}
-                  onChange={(value) => set("limit_burst", value)}
-                  range={capabilities?.ranges.wan_burst}
-                  placeholder={tc("optional")}
-                />
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.period")}</Label>
-                  <Input
-                    value={form.limit_period}
-                    onChange={(e) => set("limit_period", e.target.value)}
-                    placeholder={tc("optional")}
-                  />
-                </div>
-                <NumberField
-                  id="wan-rule-rate"
-                  className="space-y-1.5"
-                  labelClassName="text-sm"
-                  label={t("ruleModal.rate")}
-                  value={form.limit_rate}
-                  onChange={(value) => set("limit_rate", value)}
-                  range={capabilities?.ranges.wan_rate}
-                  placeholder={tc("optional")}
-                />
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("ruleModal.threshold")}</Label>
-                  <Input
-                    value={form.limit_threshold}
-                    onChange={(e) => set("limit_threshold", e.target.value)}
-                    placeholder={tc("optional")}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            {/* Match criteria */}
-            <Collapsible open={matchOpen} onOpenChange={setMatchOpen}>
-              <CollapsibleTrigger className="flex w-full items-center justify-between py-1 text-sm font-semibold hover:text-foreground text-muted-foreground transition-colors">
-                {t("ruleModal.matchCriteria")}
-                <ChevronDown className={cn("h-4 w-4 transition-transform", matchOpen && "rotate-180")} />
-              </CollapsibleTrigger>
-              <CollapsibleContent className="space-y-3 pt-3">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("ruleModal.source")}</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
-                    <Input
-                      value={form.source_address}
-                      onChange={(e) => set("source_address", e.target.value)}
-                      placeholder="192.168.1.0/24"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{tc("port")}</Label>
-                    <Input
-                      value={form.source_port}
-                      onChange={(e) => set("source_port", e.target.value)}
-                      placeholder="1024-65535"
-                    />
-                  </div>
-                </div>
-                {groupsSupported && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
-                      <Input
-                        value={form.source_address_group}
-                        onChange={(e) => set("source_address_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
-                      <Input
-                        value={form.source_network_group}
-                        onChange={(e) => set("source_network_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
-                      <Input
-                        value={form.source_domain_group}
-                        onChange={(e) => set("source_domain_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
-                      <Input
-                        value={form.source_port_group}
-                        onChange={(e) => set("source_port_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-1">{t("ruleModal.destination")}</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{t("ruleModal.addressNetwork")}</Label>
-                    <Input
-                      value={form.destination_address}
-                      onChange={(e) => set("destination_address", e.target.value)}
-                      placeholder="0.0.0.0/0"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-sm">{tc("port")}</Label>
-                    <Input
-                      value={form.destination_port}
-                      onChange={(e) => set("destination_port", e.target.value)}
-                      placeholder="80,443"
-                    />
-                  </div>
-                </div>
-                {groupsSupported && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.addressGroup")}</Label>
-                      <Input
-                        value={form.destination_address_group}
-                        onChange={(e) => set("destination_address_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.networkGroup")}</Label>
-                      <Input
-                        value={form.destination_network_group}
-                        onChange={(e) => set("destination_network_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.domainGroup")}</Label>
-                      <Input
-                        value={form.destination_domain_group}
-                        onChange={(e) => set("destination_domain_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-sm">{t("ruleModal.portGroup")}</Label>
-                      <Input
-                        value={form.destination_port_group}
-                        onChange={(e) => set("destination_port_group", e.target.value)}
-                        placeholder={t("ruleModal.groupName")}
-                      />
-                    </div>
-                  </div>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
           </div>
-        </fieldset>
+        </>
+      )}
 
-        <FormErrorLine message={error} />
+      <Separator />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {isEdit ? tc("saveChanges") : t("ruleModal.create")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <FoldedSection title={t("ruleModal.matchCriteria")} open={matchOpen} onOpenChange={setMatchOpen}>
+        {WAN_SIDES.map((side) => (
+          <SideFields
+            key={side}
+            side={side}
+            value={form[side]}
+            onChange={(change) => setForm((prev) => ({ ...prev, [side]: { ...prev[side], ...change } }))}
+            groups={lists.firewallGroups}
+            groupsSupported={groupsSupported}
+            ports={wanTakesPorts(form.protocol, capabilities)}
+            disabled={loading}
+          />
+        ))}
+      </FoldedSection>
+    </LoadBalancingDialog>
+  );
+}
+
+/** The source or destination a rule matches: an address or a group, and a port or a port group. */
+function SideFields({ side, value, onChange, groups, groupsSupported, ports, disabled }: {
+  side: WanSide;
+  value: WanSideDraft;
+  onChange: (change: Partial<WanSideDraft>) => void;
+  groups: GroupsConfigResponse | null;
+  groupsSupported: boolean;
+  /** The rule's protocol takes ports. */
+  ports: boolean;
+  disabled: boolean;
+}) {
+  const t = useTranslations("wanLoadBalancing");
+  const tc = useTranslations("common");
+  const id = `wan-rule-${side}`;
+  const labels: Record<WanAddressMatch | WanPortMatch, string> = {
+    address: t("ruleModal.addressNetwork"),
+    address_group: t("ruleModal.addressGroup"),
+    network_group: t("ruleModal.networkGroup"),
+    domain_group: t("ruleModal.domainGroup"),
+    port: tc("port"),
+    port_group: t("ruleModal.portGroup"),
+  };
+
+  /** The value of a match: text for an address or ports, a pick for a group. */
+  const matchField = (match: WanAddressMatch | WanPortMatch, placeholder: string) => {
+    const invert = (
+      <InvertField
+        id={`${id}-${match}-invert`}
+        field={labels[match]}
+        value={value[match]}
+        onChange={(next) => onChange({ [match]: next })}
+        disabled={disabled}
+      />
+    );
+    if (match === "address" || match === "port") {
+      return (
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-${match}`}>{labels[match]}</Label>
+          <Input
+            id={`${id}-${match}`}
+            value={plain(value[match])}
+            onChange={(e) => onChange({ [match]: withInvert(e.target.value, inverted(value[match]) || inverted(e.target.value)) })}
+            placeholder={placeholder}
+            className="font-mono"
+          />
+          {invert}
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-2">
+        <SelectField
+          id={`${id}-${match}`}
+          label={labels[match]}
+          value={plain(value[match])}
+          names={natGroupNames(groups, match.replace("_", "-"))}
+          onChange={(name) => onChange({ [match]: name && withInvert(name, inverted(value[match])) })}
+          noneLabel={tc("notSet")}
+          disabled={disabled}
+        />
+        {invert}
+      </div>
+    );
+  };
+
+  /** Which match the side uses; the text one is the first item. */
+  const matchPick = <M extends WanAddressMatch | WanPortMatch>(
+    key: "address" | "port", label: string, matches: readonly M[], picked: M, pick: (match: M) => void,
+  ) => (
+    <SelectField
+      id={`${id}-${key}-match`}
+      label={label}
+      value={picked === matches[0] ? "" : picked}
+      names={matches.slice(1)}
+      labels={labels}
+      onChange={(match) => pick(matches.find((item) => item === match) ?? matches[0])}
+      noneLabel={labels[matches[0]]}
+      disabled={disabled}
+    />
+  );
+
+  return (
+    <div className="space-y-3" role="group" aria-labelledby={`${id}-label`}>
+      <p id={`${id}-label`} className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t(`ruleModal.${side}`)}</p>
+      <div className="grid grid-cols-2 gap-4">
+        {groupsSupported && matchPick(
+          "address", t("ruleModal.matchAddressBy"), WAN_ADDRESS_MATCHES, value.address_match, (address_match) => onChange({ address_match }),
+        )}
+        {matchField(value.address_match, side === "source" ? "192.168.1.0/24" : "0.0.0.0/0")}
+        {ports && groupsSupported && matchPick(
+          "port", t("ruleModal.matchPortBy"), WAN_PORT_MATCHES, value.port_match, (port_match) => onChange({ port_match }),
+        )}
+        {ports && matchField(value.port_match, side === "source" ? "1024-65535" : "80,443")}
+      </div>
+    </div>
   );
 }

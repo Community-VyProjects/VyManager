@@ -1,253 +1,573 @@
-import type { BatchOperation, LBRanges, WANInterfaceHealth, WANRule } from "./load-balancing";
-import { wholeLeaf } from "../save-ops";
-import { rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
-import { idPastHighest, parseWhole, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import type {
+  BatchOperation,
+  LBCapabilities,
+  WANConfig,
+  WANHealthTest,
+  WANInterfaceHealth,
+  WANRule,
+  WANRuleEndpoint,
+} from "./load-balancing";
+import {
+  changedNumberIssue,
+  FIRST_RULE,
+  firstIssue,
+  newRuleNumberIssue,
+  SEPARATOR,
+  whileShown,
+} from "./load-balancing-save-ops";
+import { CUSTOM_UNTYPED } from "../keyword-value-mode";
+import { changedValue, flag, invertibleText, leaf, multi, rawText, requiredLeaf, text, wholeLeaf } from "../save-ops";
+import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { quoteIn } from "../validators/config-value";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isAddressMatch, splitNegation } from "../validators/firewall-values";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { idPastHighest, wholeText, type NumberRange } from "../validators/number-range";
+import { isPortMulti } from "../validators/port-multi";
 
-/** The WAN fields a range check names; the capabilities serve each as `wan_<field>`. */
-type WanRangeField = "failure_count" | "success_count" | "rule_id" | "weight" | "burst" | "rate";
+type Op = BatchOperation;
 
-interface WanRangeIssue<F extends WanRangeField> extends FieldRangeIssue<F> {
-  /** The outbound interface a weight belongs to. */
-  interface?: string;
+// ============================================================================
+// Issues
+// ============================================================================
+
+/** The numeric fields a range issue names; the screen maps each to its label. */
+export type WanField =
+  | "failure_count"
+  | "success_count"
+  | "resp_time"
+  | "ttl_limit"
+  | "rule_id"
+  | "protocol"
+  | "weight"
+  | "burst"
+  | "rate";
+
+/** Each is a key of `wanLoadBalancing.issues`. */
+export type WanProblemKey =
+  | "healthRequired"
+  | "nexthopRequired"
+  | "nexthopInvalid"
+  | "targetInvalid"
+  | "scriptRequired"
+  | "scriptInvalid"
+  | "ruleNumberRequired"
+  | "inboundRequired"
+  | "outboundRequired"
+  | "groupRequired"
+  | "addressInvalid"
+  | "portInvalid";
+
+/** Each is a key of `common`. */
+export type WanCommonProblemKey = DescriptionProblemKey | "alreadyConfigured" | "duplicateName" | "interfaceNameRequired";
+
+/** What part of the form an issue is in: a health test, an outbound interface (position from 1), or a side of the match. */
+export type WanIssueRow =
+  | { kind: "test"; id: string }
+  | { kind: "outbound"; n: number; name: string }
+  | { kind: WanSide };
+
+export type WanIssue = (SaveIssue<WanProblemKey> | SaveIssue<WanCommonProblemKey> | FieldRangeIssue<WanField>) & {
+  row?: WanIssueRow;
+};
+
+function inRow(row: WanIssueRow, issue: WanIssue | null): WanIssue | null {
+  return issue && { ...issue, row };
 }
 
-/** The first value outside its served range, read as the emit sends it. A blank value is unset and passes. */
-function firstWanProblem<F extends WanRangeField>(
-  ranges: LBRanges | null | undefined,
-  checks: [field: F, value: string | null | undefined, iface?: string][],
-): WanRangeIssue<F> | SaveIssue<"capabilitiesMissing"> | null {
-  if (!ranges) return saveIssue("capabilitiesMissing");
-  for (const [field, value, iface] of checks) {
-    const issue = rangeIssue("rangeError", wholeText(value), ranges[`wan_${field}`]);
-    if (issue) return { ...issue, field, interface: iface };
+/** A script path with its arguments: VyOS takes any text without a quote or a control character. */
+function changedScriptIssue(before: string, after: string): WanIssue | null {
+  const script = changedValue(before, after);
+  return script && (quoteIn(script) || /\p{Cc}/u.test(script)) ? saveIssue("scriptInvalid") : null;
+}
+
+// ============================================================================
+// Interface health
+// ============================================================================
+
+/** The `nexthop` that is not an address: the router takes the gateway from the DHCP lease. */
+export const NEXTHOP_DHCP = "dhcp";
+
+export interface WanTestDraft {
+  test_id: string;
+  /** Blank is the router's default type. */
+  type: string;
+  target: string;
+  resp_time: string;
+  ttl_limit: string;
+  test_script: string;
+}
+
+export interface WanHealthDraft {
+  interface: string;
+  nexthop: string;
+  failure_count: string;
+  success_count: string;
+  tests: WanTestDraft[];
+}
+
+const TEST_LEAVES = ["target", "resp_time", "ttl_limit", "test_script"] as const;
+type WanTestLeaf = (typeof TEST_LEAVES)[number];
+
+/** The test types that read each leaf; the others ignore it. */
+const LEAF_TYPES: Record<WanTestLeaf, readonly string[]> = {
+  target: ["ping", "ttl"],
+  resp_time: ["ping", "ttl"],
+  ttl_limit: ["ttl"],
+  test_script: ["user-defined"],
+};
+
+/** Whether a test of this type reads the leaf; an unset type is the router's default. */
+export function wanTestTakes(field: WanTestLeaf, type: string, caps: LBCapabilities): boolean {
+  return LEAF_TYPES[field].includes(text(type) || caps.defaults.wan_test_type);
+}
+
+function testDraft(test: WANHealthTest): WanTestDraft {
+  return {
+    test_id: test.test_id,
+    type: rawText(test.type),
+    target: rawText(test.target),
+    resp_time: rawText(test.resp_time),
+    ttl_limit: rawText(test.ttl_limit),
+    test_script: rawText(test.test_script),
+  };
+}
+
+/**
+ * A new health test, numbered past the ones in the form and the stored ones: a stored number the
+ * edit removed is not used again, or the new test would keep its leaves.
+ */
+export function newWanTest(original: WANInterfaceHealth | null, tests: readonly WanTestDraft[], range: NumberRange): WanTestDraft {
+  const used = [...tests, ...(original?.tests ?? [])].map((test) => test.test_id);
+  return { test_id: idPastHighest(used, 1, range), type: "", target: "", resp_time: "", ttl_limit: "", test_script: "" };
+}
+
+/** The dialog's draft of an interface's health check; null is a new one, with one test. */
+export function wanHealthDraft(health: WANInterfaceHealth | null, caps: LBCapabilities): WanHealthDraft {
+  return {
+    interface: rawText(health?.interface),
+    nexthop: health ? rawText(health.nexthop) : CUSTOM_UNTYPED,
+    failure_count: rawText(health?.failure_count),
+    success_count: rawText(health?.success_count),
+    tests: health ? health.tests.map(testDraft) : [newWanTest(null, [], caps.ranges.wan_test_id)],
+  };
+}
+
+function readTest(test: WanTestDraft): WanTestDraft {
+  return {
+    test_id: test.test_id,
+    type: text(test.type),
+    target: text(test.target),
+    resp_time: wholeText(test.resp_time),
+    ttl_limit: wholeText(test.ttl_limit),
+    test_script: text(test.test_script),
+  };
+}
+
+function readHealth(draft: WanHealthDraft) {
+  return {
+    nexthop: text(draft.nexthop),
+    failure_count: wholeText(draft.failure_count),
+    success_count: wholeText(draft.success_count),
+    tests: new Map(draft.tests.map((test) => [test.test_id, readTest(test)])),
+  };
+}
+
+const NO_TEST: WanTestDraft = { test_id: "", type: "", target: "", resp_time: "", ttl_limit: "", test_script: "" };
+
+/** The stored and the wanted values. A leaf the test's type does not read is not the draft's to change. */
+function healthChange(original: WANInterfaceHealth | null, draft: WanHealthDraft, caps: LBCapabilities) {
+  const before = readHealth(wanHealthDraft(original, caps));
+  if (!original) before.tests.clear();
+  const after = readHealth(draft);
+  for (const [id, test] of after.tests) {
+    const was = before.tests.get(id) ?? NO_TEST;
+    for (const field of TEST_LEAVES) {
+      const shown = wanTestTakes(field, test.type, caps);
+      test[field] = whileShown(shown, wanTestTakes(field, was.type, caps), test[field], was[field], "");
+    }
+    // The type has no delete, so going back to the default sets it.
+    if (!test.type && was.type) test.type = caps.defaults.wan_test_type;
+  }
+  return { before, after };
+}
+
+function testIssue(before: WanTestDraft | undefined, after: WanTestDraft, caps: LBCapabilities): WanIssue | null {
+  const was = before ?? NO_TEST;
+  const target = changedValue(was.target, after.target);
+  if (target && !isIPv4Address(target)) return saveIssue("targetInvalid", { value: target });
+  if (wanTestTakes("test_script", after.type, caps) && !after.test_script) {
+    const stored = before !== undefined && wanTestTakes("test_script", was.type, caps) && !was.test_script;
+    if (!stored) return saveIssue("scriptRequired");
+  }
+  return changedScriptIssue(was.test_script, after.test_script)
+    ?? changedNumberIssue<"resp_time" | "ttl_limit">(was, after, { resp_time: caps.ranges.wan_resp_time, ttl_limit: caps.ranges.wan_ttl_limit });
+}
+
+/** The first reason an interface's health check cannot be saved. Only what the draft adds or changes is checked. */
+export function wanHealthIssue(
+  original: WANInterfaceHealth | null, draft: WanHealthDraft, configured: readonly WANInterfaceHealth[], caps: LBCapabilities,
+): WanIssue | null {
+  const { before, after } = healthChange(original, draft, caps);
+  return firstIssue<WanIssue>(
+    () => {
+      if (original) return null;
+      const name = text(draft.interface);
+      if (!name) return saveIssue("interfaceNameRequired");
+      return configured.some((item) => item.interface === name) ? saveIssue("alreadyConfigured", { name }) : null;
+    },
+    () => {
+      if (after.nexthop === CUSTOM_UNTYPED || (!after.nexthop && (!original || before.nexthop))) return saveIssue("nexthopRequired");
+      const nexthop = changedValue(before.nexthop, after.nexthop);
+      return nexthop && nexthop !== NEXTHOP_DHCP && !isIPv4Address(nexthop) ? saveIssue("nexthopInvalid", { value: nexthop }) : null;
+    },
+    () => changedNumberIssue<"failure_count" | "success_count">(before, after, {
+      failure_count: caps.ranges.wan_failure_count, success_count: caps.ranges.wan_success_count,
+    }),
+    ...[...after.tests].map(([id, test]) => () => inRow({ kind: "test", id }, testIssue(before.tests.get(id), test, caps))),
+  );
+}
+
+/** The ops of a health check save, under its interface as the batch item. */
+export function wanHealthSaveOps(original: WANInterfaceHealth | null, draft: WanHealthDraft, caps: LBCapabilities): Op[] {
+  const { before, after } = healthChange(original, draft, caps);
+  const ops: Op[] = [];
+  if (!original) ops.push({ op: "create_wan_interface_health" });
+  // The commit fails on a health check with no next hop, so it is replaced, never deleted.
+  requiredLeaf(ops, "set_wan_interface_health_nexthop", original ? before.nexthop : "", after.nexthop);
+  wholeLeaf(
+    ops, "set_wan_interface_health_failure_count", "delete_wan_interface_health_failure_count", before.failure_count, after.failure_count,
+  );
+  wholeLeaf(
+    ops, "set_wan_interface_health_success_count", "delete_wan_interface_health_success_count", before.success_count, after.success_count,
+  );
+
+  for (const id of before.tests.keys()) if (!after.tests.has(id)) ops.push({ op: "delete_wan_interface_health_test", value: id });
+  for (const [id, test] of after.tests) {
+    const was = before.tests.get(id);
+    if (!was) ops.push({ op: "create_wan_interface_health_test", value: id });
+    requiredLeaf(ops, "set_wan_interface_health_test_type", was?.type, test.type, id, SEPARATOR);
+    leaf(
+      ops, "set_wan_interface_health_test_target", "delete_wan_interface_health_test_target", was?.target, test.target, id, SEPARATOR,
+    );
+    wholeLeaf(
+      ops, "set_wan_interface_health_test_resp_time", "delete_wan_interface_health_test_resp_time",
+      was?.resp_time, test.resp_time, id, SEPARATOR,
+    );
+    wholeLeaf(
+      ops, "set_wan_interface_health_test_ttl_limit", "delete_wan_interface_health_test_ttl_limit",
+      was?.ttl_limit, test.ttl_limit, id, SEPARATOR,
+    );
+    leaf(
+      ops, "set_wan_interface_health_test_script", "delete_wan_interface_health_test_script",
+      was?.test_script, test.test_script, id, SEPARATOR,
+    );
+  }
+  return ops;
+}
+
+// ============================================================================
+// Rules
+// ============================================================================
+
+export type WanSide = "source" | "destination";
+export const WAN_SIDES: readonly WanSide[] = ["source", "destination"];
+
+const GROUPS = ["address_group", "network_group", "domain_group", "port_group"] as const;
+/** The ways to match the address of a side; VyOS takes one of them. */
+export const WAN_ADDRESS_MATCHES = ["address", "address_group", "network_group", "domain_group"] as const;
+/** The ways to match the port of a side; VyOS takes one of them. */
+export const WAN_PORT_MATCHES = ["port", "port_group"] as const;
+const LIMIT_LEAVES = ["burst", "period", "rate", "threshold"] as const;
+
+export type WanAddressMatch = (typeof WAN_ADDRESS_MATCHES)[number];
+export type WanPortMatch = (typeof WAN_PORT_MATCHES)[number];
+
+/** One side of the match. Every value may start with `!`, which inverts it. */
+export interface WanSideDraft extends Record<WanAddressMatch | WanPortMatch, string> {
+  address_match: WanAddressMatch;
+  port_match: WanPortMatch;
+}
+
+export interface WanOutboundDraft {
+  interface: string;
+  weight: string;
+}
+
+export interface WanRuleDraft extends Record<WanSide, WanSideDraft> {
+  rule_id: string;
+  description: string;
+  inbound_interface: string;
+  protocol: string;
+  exclude: boolean;
+  failover: boolean;
+  per_packet_balancing: boolean;
+  interfaces: WanOutboundDraft[];
+  burst: string;
+  period: string;
+  rate: string;
+  threshold: string;
+}
+
+export const emptyOutboundDraft = (): WanOutboundDraft => ({ interface: "", weight: "" });
+
+function sideDraft(side: WANRuleEndpoint | null | undefined): WanSideDraft {
+  const values = {
+    address: rawText(side?.address),
+    port: rawText(side?.port),
+    address_group: rawText(side?.group?.address_group),
+    network_group: rawText(side?.group?.network_group),
+    domain_group: rawText(side?.group?.domain_group),
+    port_group: rawText(side?.group?.port_group),
+  };
+  return {
+    ...values,
+    address_match: WAN_ADDRESS_MATCHES.find((match) => values[match]) ?? "address",
+    port_match: WAN_PORT_MATCHES.find((match) => values[match]) ?? "port",
+  };
+}
+
+/** The dialog's draft of a rule; null is a new one, numbered past `rules`, with one blank outbound row. */
+export function wanRuleDraft(rule: WANRule | null, rules: readonly WANRule[], caps: LBCapabilities): WanRuleDraft {
+  return {
+    rule_id: rule?.rule_id ?? idPastHighest(rules.map((item) => item.rule_id), FIRST_RULE, caps.ranges.wan_rule_id),
+    description: rawText(rule?.description),
+    inbound_interface: rawText(rule?.inbound_interface),
+    protocol: rawText(rule?.protocol),
+    exclude: rule?.exclude ?? false,
+    failover: rule?.failover ?? false,
+    per_packet_balancing: rule?.per_packet_balancing ?? false,
+    interfaces: rule ? rule.interfaces.map((item) => ({ interface: item.interface, weight: rawText(item.weight) })) : [emptyOutboundDraft()],
+    burst: rawText(rule?.limit?.burst),
+    period: rawText(rule?.limit?.period),
+    rate: rawText(rule?.limit?.rate),
+    threshold: rawText(rule?.limit?.threshold),
+    source: sideDraft(rule?.source),
+    destination: sideDraft(rule?.destination),
+  };
+}
+
+function readSide(side: WanSideDraft): WanSideDraft {
+  const values = { ...side };
+  for (const field of [...WAN_ADDRESS_MATCHES, ...WAN_PORT_MATCHES]) values[field] = invertibleText(side[field]);
+  return values;
+}
+
+function readRule(draft: WanRuleDraft) {
+  return {
+    rule_id: wholeText(draft.rule_id),
+    description: text(draft.description),
+    inbound_interface: text(draft.inbound_interface),
+    protocol: wholeText(invertibleText(draft.protocol)),
+    exclude: draft.exclude,
+    failover: draft.failover,
+    per_packet_balancing: draft.per_packet_balancing,
+    /** Outbound interface to its weight. */
+    interfaces: new Map(draft.interfaces.filter((row) => text(row.interface)).map((row) => [text(row.interface), wholeText(row.weight)])),
+    burst: wholeText(draft.burst),
+    period: text(draft.period),
+    rate: wholeText(draft.rate),
+    threshold: text(draft.threshold),
+    source: readSide(draft.source),
+    destination: readSide(draft.destination),
+  };
+}
+
+type RuleValues = ReturnType<typeof readRule>;
+
+/** Whether a rule with this protocol commits with a port or a port group. */
+export function wanTakesPorts(protocol: string, caps: LBCapabilities): boolean {
+  return caps.values.wan_port_protocols.includes(invertibleText(protocol));
+}
+
+/** The stored and the wanted values of a rule. A leaf the dialog does not show is not the draft's to change. */
+function ruleChange(original: WANRule | null, draft: WanRuleDraft, caps: LBCapabilities) {
+  const before = readRule(wanRuleDraft(original, [], caps));
+  const after = readRule(draft);
+  // The commit fails on an excluded rule with failover or a limit.
+  const balanced = !after.exclude;
+  const wasBalanced = !before.exclude;
+  after.failover = whileShown(balanced, wasBalanced, after.failover, before.failover, false);
+  for (const field of LIMIT_LEAVES) after[field] = whileShown(balanced, wasBalanced, after[field], before[field], "");
+
+  const ports = wanTakesPorts(after.protocol, caps);
+  const hadPorts = wanTakesPorts(before.protocol, caps);
+  for (const name of WAN_SIDES) {
+    const side = after[name];
+    const was = before[name];
+    // Another match clears the one it replaces.
+    for (const field of WAN_ADDRESS_MATCHES) {
+      if (field !== side.address_match) side[field] = side.address_match === was.address_match ? was[field] : "";
+    }
+    for (const field of WAN_PORT_MATCHES) {
+      if (field !== side.port_match) side[field] = side.port_match === was.port_match ? was[field] : "";
+      side[field] = whileShown(ports, hadPorts, side[field], was[field], "");
+    }
+  }
+  return { before, after, ports };
+}
+
+function outboundIssue(draft: WanRuleDraft, before: RuleValues, caps: LBCapabilities): WanIssue | null {
+  const seen = new Set<string>();
+  for (const [index, row] of draft.interfaces.entries()) {
+    const name = text(row.interface);
+    const weight = wholeText(row.weight);
+    if (!name && !weight) continue;
+    const at: WanIssueRow = { kind: "outbound", n: index + 1, name };
+    if (!name) return inRow(at, saveIssue("interfaceNameRequired"));
+    if (seen.has(name)) return saveIssue("duplicateName", { name });
+    seen.add(name);
+    const issue = changedNumberIssue<"weight">({ weight: before.interfaces.get(name) ?? "" }, { weight }, { weight: caps.ranges.wan_weight });
+    if (issue) return inRow(at, issue);
   }
   return null;
 }
 
-/** `original` is null for a new rule: only then is the typed number checked, an edit keeps the stored one. */
-export function wanRuleRangeProblem(
-  original: WANRule | null, rule: WANRule, ranges: LBRanges | null | undefined,
-): WanRangeIssue<"rule_id" | "weight" | "burst" | "rate"> | SaveIssue<"capabilitiesMissing"> | null {
-  return firstWanProblem(ranges, [
-    ["rule_id", original ? null : rule.rule_id],
-    ...rule.interfaces.map((item): ["weight", string | null, string] => ["weight", item.weight, item.interface]),
-    ["burst", rule.limit?.burst],
-    ["rate", rule.limit?.rate],
-  ]);
+function sideIssue(before: WanSideDraft, after: WanSideDraft, ports: boolean): WanIssue | null {
+  if (after.address_match !== "address" && !after[after.address_match]) return saveIssue("groupRequired");
+  const address = changedValue(before.address, after.address);
+  if (address && !isAddressMatch(address, "ipv4")) return saveIssue("addressInvalid", { value: address });
+  if (!ports) return null;
+  if (after.port_match === "port_group" && !after.port_group) return saveIssue("groupRequired");
+  const port = changedValue(before.port, after.port);
+  return port && !isPortMulti(port) ? saveIssue("portInvalid", { value: port }) : null;
 }
 
-/** The first weight typed on an outbound row with no interface; the save skips only a blank row. */
-export function weightWithoutInterface(rows: readonly { interface: string; weight: string }[]): string | null {
-  return rows.find((row) => !row.interface.trim() && row.weight.trim())?.weight.trim() ?? null;
+/** The first reason a rule cannot be saved. Only what the draft adds or changes is checked. */
+export function wanRuleIssue(
+  original: WANRule | null, draft: WanRuleDraft, wan: Pick<WANConfig, "rules" | "interface_health">, caps: LBCapabilities,
+): WanIssue | null {
+  const { before, after, ports } = ruleChange(original, draft, caps);
+  return firstIssue<WanIssue>(
+    () => (original ? null : newRuleNumberIssue(after.rule_id, wan.rules, caps.ranges.wan_rule_id)),
+    () => (!original && wan.interface_health.length === 0 ? saveIssue("healthRequired") : null),
+    () => descriptionIssue(changedValue(before.description, after.description) ?? ""),
+    () => (!after.inbound_interface && (!original || before.inbound_interface) ? saveIssue("inboundRequired") : null),
+    () => {
+      const protocol = changedValue(before.protocol, after.protocol);
+      // The CLI takes a number beside the served names.
+      if (!protocol || caps.values.wan_protocols.includes(splitNegation(protocol).value)) return null;
+      return firstRangeIssue({ protocol }, { protocol: caps.ranges.wan_protocol });
+    },
+    () => outboundIssue(draft, before, caps),
+    () => {
+      const idle = (rule: RuleValues) => !rule.exclude && rule.interfaces.size === 0;
+      return idle(after) && !(original && idle(before)) ? saveIssue("outboundRequired") : null;
+    },
+    () => changedNumberIssue<"burst" | "rate">(before, after, { burst: caps.ranges.wan_burst, rate: caps.ranges.wan_rate }),
+    ...WAN_SIDES.map((side) => () => inRow({ kind: side }, sideIssue(before[side], after[side], ports))),
+  );
 }
 
-/** Whether a new rule's number is a configured one, in any padding: its save would merge into that rule. */
-export function wanRuleIdTaken(ruleId: string, existingIds: readonly string[]): boolean {
-  return existingIds.some((id) => wholeText(id) === wholeText(ruleId));
+function limitOps(ops: Op[], original: WANRule | null, before: RuleValues, after: RuleValues): void {
+  const limited = (rule: RuleValues) => LIMIT_LEAVES.some((field) => rule[field]);
+  // An empty `limit` node counts for the commit of an excluded rule, so the last leaf takes the node along.
+  const excluded = after.exclude && !before.exclude;
+  if (original?.limit && !limited(after) && (limited(before) || excluded)) {
+    ops.push({ op: "delete_wan_rule_limit" });
+    return;
+  }
+  for (const field of LIMIT_LEAVES) leaf(ops, `set_wan_rule_limit_${field}`, `delete_wan_rule_limit_${field}`, before[field], after[field]);
 }
 
-export function wanInterfaceRangeProblem(
-  iface: WANInterfaceHealth, ranges: LBRanges | null | undefined,
-): WanRangeIssue<"failure_count" | "success_count"> | SaveIssue<"capabilitiesMissing"> | null {
-  return firstWanProblem(ranges, [
-    ["failure_count", iface.failure_count],
-    ["success_count", iface.success_count],
-  ]);
-}
-
-/** The number of a new health test; null when every one is taken. */
-export function nextWanTestId(testIds: string[], range: NumberRange): number | null {
-  return parseWhole(idPastHighest(testIds, 1, range));
-}
-
-/** The two health counters of a WAN interface; `original` is null for a new one. */
-export function appendWanCountOps(ops: BatchOperation[], original: WANInterfaceHealth | null, updated: WANInterfaceHealth): void {
-  for (const field of ["failure_count", "success_count"] as const) {
-    wholeLeaf(
-      ops, `set_wan_interface_health_${field}`, `delete_wan_interface_health_${field}`, original?.[field], updated[field],
+function sideOps(ops: Op[], side: WanSide, before: WanSideDraft, after: WanSideDraft): void {
+  const grouped = (values: WanSideDraft) => GROUPS.some((field) => values[field]);
+  const matches = (values: WanSideDraft) => grouped(values) || values.address !== "" || values.port !== "";
+  if (matches(before) && !matches(after)) {
+    ops.push({ op: `delete_wan_rule_${side}` });
+    return;
+  }
+  leaf(ops, `set_wan_rule_${side}_address`, `delete_wan_rule_${side}_address`, before.address, after.address);
+  leaf(ops, `set_wan_rule_${side}_port`, `delete_wan_rule_${side}_port`, before.port, after.port);
+  if (grouped(before) && !grouped(after)) {
+    ops.push({ op: `delete_wan_rule_${side}_group` });
+    return;
+  }
+  for (const kind of ["address", "network", "domain", "port"] as const) {
+    leaf(
+      ops, `set_wan_rule_${side}_group_${kind}`, `delete_wan_rule_${side}_group_${kind}`, before[`${kind}_group`], after[`${kind}_group`],
     );
   }
 }
 
-export interface WANGlobalsSettings {
+/** The ops of a rule save, under its number as the batch item. */
+export function wanRuleSaveOps(original: WANRule | null, draft: WanRuleDraft, caps: LBCapabilities): Op[] {
+  const { before, after } = ruleChange(original, draft, caps);
+  const ops: Op[] = [];
+  if (!original) ops.push({ op: "create_wan_rule" });
+  leaf(ops, "set_wan_rule_description", "delete_wan_rule_description", before.description, after.description);
+  // The commit fails on a rule with no inbound interface, so it is replaced, never deleted.
+  requiredLeaf(ops, "set_wan_rule_inbound_interface", before.inbound_interface, after.inbound_interface);
+  leaf(ops, "set_wan_rule_protocol", "delete_wan_rule_protocol", before.protocol, after.protocol);
+  flag(ops, "set_wan_rule_exclude", "delete_wan_rule_exclude", before.exclude, after.exclude);
+  flag(ops, "set_wan_rule_failover", "delete_wan_rule_failover", before.failover, after.failover);
+  flag(
+    ops, "set_wan_rule_per_packet_balancing", "delete_wan_rule_per_packet_balancing",
+    before.per_packet_balancing, after.per_packet_balancing,
+  );
+
+  multi(ops, "set_wan_rule_interface", "delete_wan_rule_interface", before.interfaces.keys(), after.interfaces.keys());
+  for (const [name, weight] of after.interfaces) {
+    wholeLeaf(
+      ops, "set_wan_rule_interface_weight", "delete_wan_rule_interface_weight", before.interfaces.get(name), weight, name, SEPARATOR,
+    );
+  }
+
+  limitOps(ops, original, before, after);
+  for (const side of WAN_SIDES) sideOps(ops, side, before[side], after[side]);
+  return ops;
+}
+
+// ============================================================================
+// Global settings
+// ============================================================================
+
+export interface WanGlobalsDraft {
   disable_source_nat: boolean;
   enable_local_traffic: boolean;
   flush_connections: boolean;
+  only_default_route: boolean;
   sticky_inbound: boolean;
-  hook: string | null;
+  hook: string;
 }
 
-type WANGroup = NonNullable<NonNullable<WANRule["source"]>["group"]>;
-
-/** The limit with its two numbers as they are compared and sent. */
-function wholeLimit(limit: WANRule["limit"]): WANRule["limit"] {
-  if (!limit) return null;
-  const whole = { ...limit, burst: wholeOrNull(limit.burst), rate: wholeOrNull(limit.rate) };
-  return Object.values(whole).some(Boolean) ? whole : null;
+export function wanGlobalsDraft(wan: WANConfig): WanGlobalsDraft {
+  return {
+    disable_source_nat: wan.disable_source_nat,
+    enable_local_traffic: wan.enable_local_traffic,
+    flush_connections: wan.flush_connections,
+    only_default_route: wan.only_default_route,
+    sticky_inbound: wan.sticky_connections.inbound,
+    hook: rawText(wan.hook),
+  };
 }
 
-function appendInterfaceOps(ops: BatchOperation[], interfaces: WANRule["interfaces"]): void {
-  for (const iface of interfaces) {
-    const weight = wholeOrNull(iface.weight);
-    ops.push({ op: "set_wan_rule_interface", value: iface.interface });
-    if (weight) ops.push({ op: "set_wan_rule_interface_weight", value: `${iface.interface}|${weight}` });
-  }
+function hasSettings(draft: WanGlobalsDraft): boolean {
+  return Object.values({ ...draft, hook: text(draft.hook) }).some(Boolean);
 }
 
-function appendLimitOps(ops: BatchOperation[], limit: WANRule["limit"]): void {
-  if (!limit) return;
-  if (limit.burst) ops.push({ op: "set_wan_rule_limit_burst", value: limit.burst });
-  if (limit.period) ops.push({ op: "set_wan_rule_limit_period", value: limit.period });
-  if (limit.rate) ops.push({ op: "set_wan_rule_limit_rate", value: limit.rate });
-  if (limit.threshold) ops.push({ op: "set_wan_rule_limit_threshold", value: limit.threshold });
+/** Whether the section holds rules or settings, which VyOS refuses without an interface health check. */
+export function wanNeedsHealth(wan: WANConfig): boolean {
+  return wan.rules.length > 0 || hasSettings(wanGlobalsDraft(wan));
 }
 
-function appendGroupOps(
-  ops: BatchOperation[],
-  side: "source" | "destination",
-  group: WANGroup | null | undefined,
-): void {
-  if (!group) return;
-  if (group.address_group)
-    ops.push({ op: `set_wan_rule_${side}_group_address`, value: group.address_group });
-  if (group.network_group)
-    ops.push({ op: `set_wan_rule_${side}_group_network`, value: group.network_group });
-  if (group.domain_group)
-    ops.push({ op: `set_wan_rule_${side}_group_domain`, value: group.domain_group });
-  if (group.port_group)
-    ops.push({ op: `set_wan_rule_${side}_group_port`, value: group.port_group });
+export function wanGlobalsIssue(wan: WANConfig, draft: WanGlobalsDraft): WanIssue | null {
+  if (wan.interface_health.length === 0 && hasSettings(draft)) return saveIssue("healthRequired");
+  return changedScriptIssue(rawText(wan.hook), draft.hook);
 }
 
-function groupJson(group: WANGroup | null | undefined): string {
-  return JSON.stringify(group ?? null);
-}
-
-export function buildWanRuleCreateOps(rule: WANRule): BatchOperation[] {
-  const ops: BatchOperation[] = [{ op: "create_wan_rule" }];
-
-  if (rule.description)
-    ops.push({ op: "set_wan_rule_description", value: rule.description });
-  if (rule.inbound_interface)
-    ops.push({ op: "set_wan_rule_inbound_interface", value: rule.inbound_interface });
-  if (rule.protocol)
-    ops.push({ op: "set_wan_rule_protocol", value: rule.protocol });
-  if (rule.failover)
-    ops.push({ op: "set_wan_rule_failover" });
-  if (rule.per_packet_balancing)
-    ops.push({ op: "set_wan_rule_per_packet_balancing" });
-  if (rule.exclude)
-    ops.push({ op: "set_wan_rule_exclude" });
-
-  appendInterfaceOps(ops, rule.interfaces);
-
-  if (rule.source?.address)
-    ops.push({ op: "set_wan_rule_source_address", value: rule.source.address });
-  if (rule.source?.port)
-    ops.push({ op: "set_wan_rule_source_port", value: rule.source.port });
-  if (rule.destination?.address)
-    ops.push({ op: "set_wan_rule_destination_address", value: rule.destination.address });
-  if (rule.destination?.port)
-    ops.push({ op: "set_wan_rule_destination_port", value: rule.destination.port });
-
-  appendLimitOps(ops, wholeLimit(rule.limit));
-  appendGroupOps(ops, "source", rule.source?.group);
-  appendGroupOps(ops, "destination", rule.destination?.group);
-
-  return ops;
-}
-
-export function buildWanRuleUpdateOps(original: WANRule, updated: WANRule): BatchOperation[] {
-  const ops: BatchOperation[] = [];
-
-  if (updated.description !== original.description) {
-    if (updated.description)
-      ops.push({ op: "set_wan_rule_description", value: updated.description });
-    else
-      ops.push({ op: "delete_wan_rule_description" });
+/** The ops of the global settings; none of them takes a batch item. */
+export function wanGlobalsSaveOps(wan: WANConfig, draft: WanGlobalsDraft, caps: LBCapabilities): Op[] {
+  const before = wanGlobalsDraft(wan);
+  const ops: Op[] = [];
+  flag(ops, "set_wan_disable_source_nat", "delete_wan_disable_source_nat", before.disable_source_nat, draft.disable_source_nat);
+  flag(ops, "set_wan_enable_local_traffic", "delete_wan_enable_local_traffic", before.enable_local_traffic, draft.enable_local_traffic);
+  flag(ops, "set_wan_flush_connections", "delete_wan_flush_connections", before.flush_connections, draft.flush_connections);
+  if (caps.features.wan_only_default_route.supported) {
+    flag(ops, "set_wan_only_default_route", "delete_wan_only_default_route", before.only_default_route, draft.only_default_route);
   }
-
-  if (updated.inbound_interface !== original.inbound_interface && updated.inbound_interface)
-    ops.push({ op: "set_wan_rule_inbound_interface", value: updated.inbound_interface });
-
-  if (updated.protocol !== original.protocol) {
-    if (updated.protocol)
-      ops.push({ op: "set_wan_rule_protocol", value: updated.protocol });
-    else
-      ops.push({ op: "delete_wan_rule_protocol" });
-  }
-
-  if (updated.failover !== original.failover) {
-    if (updated.failover)
-      ops.push({ op: "set_wan_rule_failover" });
-    else
-      ops.push({ op: "delete_wan_rule_failover" });
-  }
-
-  if (updated.per_packet_balancing !== original.per_packet_balancing) {
-    if (updated.per_packet_balancing)
-      ops.push({ op: "set_wan_rule_per_packet_balancing" });
-    else
-      ops.push({ op: "delete_wan_rule_per_packet_balancing" });
-  }
-
-  for (const iface of original.interfaces)
-    ops.push({ op: "delete_wan_rule_interface", value: iface.interface });
-  appendInterfaceOps(ops, updated.interfaces);
-
-  if (updated.source?.address !== original.source?.address) {
-    if (updated.source?.address)
-      ops.push({ op: "set_wan_rule_source_address", value: updated.source.address });
-  }
-  if (updated.destination?.address !== original.destination?.address) {
-    if (updated.destination?.address)
-      ops.push({ op: "set_wan_rule_destination_address", value: updated.destination.address });
-  }
-
-  const limit = wholeLimit(updated.limit);
-  if (JSON.stringify(limit) !== JSON.stringify(wholeLimit(original.limit))) {
-    ops.push({ op: "delete_wan_rule_limit" });
-    appendLimitOps(ops, limit);
-  }
-
-  if (groupJson(updated.source?.group) !== groupJson(original.source?.group)) {
-    ops.push({ op: "delete_wan_rule_source_group" });
-    appendGroupOps(ops, "source", updated.source?.group);
-  }
-  if (groupJson(updated.destination?.group) !== groupJson(original.destination?.group)) {
-    ops.push({ op: "delete_wan_rule_destination_group" });
-    appendGroupOps(ops, "destination", updated.destination?.group);
-  }
-
-  return ops;
-}
-
-export function buildWanGlobalsOps(settings: WANGlobalsSettings): BatchOperation[] {
-  const ops: BatchOperation[] = [];
-
-  if (settings.disable_source_nat)
-    ops.push({ op: "set_wan_disable_source_nat" });
-  else
-    ops.push({ op: "delete_wan_disable_source_nat" });
-
-  if (settings.enable_local_traffic)
-    ops.push({ op: "set_wan_enable_local_traffic" });
-  else
-    ops.push({ op: "delete_wan_enable_local_traffic" });
-
-  if (settings.flush_connections)
-    ops.push({ op: "set_wan_flush_connections" });
-  else
-    ops.push({ op: "delete_wan_flush_connections" });
-
-  if (settings.sticky_inbound)
-    ops.push({ op: "set_wan_sticky_connections_inbound" });
-  else
-    ops.push({ op: "delete_wan_sticky_connections_inbound" });
-
-  if (settings.hook)
-    ops.push({ op: "set_wan_hook", value: settings.hook });
-  else
-    ops.push({ op: "delete_wan_hook" });
-
+  // `inbound` is all the node holds, and the node is what is deleted.
+  flag(ops, "set_wan_sticky_connections_inbound", "delete_wan_sticky_connections", before.sticky_inbound, draft.sticky_inbound);
+  leaf(ops, "set_wan_hook", "delete_wan_hook", before.hook, draft.hook);
   return ops;
 }
