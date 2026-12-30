@@ -115,9 +115,11 @@ def _no_name_lookup(request, monkeypatch):
     """No test asks a name server; a host name does not resolve unless the test stubs an answer.
 
     An asyncssh test server looks up this machine's own name (its GSS default),
-    so a slow or missing resolver would delay the suite. Addresses, localhost
-    and address parses (AI_NUMERICHOST) need no name server and stay real.
-    Database tests are left alone: DATABASE_URL may name its host.
+    so a slow or missing resolver would delay the suite. getaddrinfo stays real
+    for addresses, localhost and address parses (AI_NUMERICHOST), which need no
+    name server; gethostbyaddr is always refused, and getfqdn then returns the
+    name it was given. Database tests are left alone: DATABASE_URL
+    may name its host.
     """
     if request.node.get_closest_marker("db"):
         return
