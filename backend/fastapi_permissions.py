@@ -53,7 +53,7 @@ def require_instance(request: Request) -> Dict[str, Any]:
     """The instance the request acts on (``active_instance``), or the 404 that says what that client has to do.
 
     For a handler that needs the instance after its permission check, which lets a site
-    administrator through without one. A handler that also reaches the router gets its service
+    administrator through without one. A handler that uses the router's API gets its service
     from ``session_vyos_service``, which refuses first.
     """
     instance = active_instance(request)

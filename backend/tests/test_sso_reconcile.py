@@ -8,7 +8,10 @@ import os
 
 import pytest
 
+from fastapi import HTTPException
+
 from routers.internal.sso_reconcile import (
+    _require_internal_auth,
     extract_claim_values,
     resolve_role_mapping,
     _decode_jwt_claims,
@@ -35,6 +38,15 @@ def _jwt(payload: dict) -> str:
 def _rule(claim_value, site_role=None, instance_role=None, **target):
     return {"claimValue": claim_value, "siteRole": site_role, "instanceId": None, "siteId": None,
             "instanceRole": instance_role, "featurePermissions": None, **target}
+
+
+@pytest.mark.parametrize("header", [None, "", "another", "s\xe9cret"])
+def test_a_wrong_internal_secret_is_refused_whatever_its_characters(monkeypatch, header):
+    monkeypatch.setenv("INTERNAL_API_SECRET", "secret")
+    assert _require_internal_auth("secret") is None
+    with pytest.raises(HTTPException) as refused:
+        _require_internal_auth(header)
+    assert refused.value.status_code == 401
 
 
 def test_decode_jwt_claims_reads_groups():
