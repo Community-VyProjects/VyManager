@@ -1,7 +1,9 @@
 r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
 
 1. No builder, mapper or router module keeps its own copy of a regex the shared
-   module compiles.
+   module compiles, or of a regex of ``RETIRED_PATTERNS``: the number
+   patterns the module had before #2310 and the time-unit one it builds at
+   run time, which the scan of the module cannot read.
 2. No builder or mapper module keeps a private copy of a shared check under the
    check's name or under a name the removed copies had, or of a shared constant;
    a function named after a shared check binds that check and no other; no
@@ -13,7 +15,8 @@ r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_ch
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
 The tests enumerate the project; the only hand-kept lists are the exemptions
-(each with its reason), the private names of removed copies, the sample
+(each with its reason), the retired number patterns (each with its reason),
+the private names of removed copies, the sample
 arguments by parameter name, and the routing features the enumeration must at
 least find (``ROUTING_FEATURES``, with ``ONLY_1_5``): a floor, not the list of
 what is checked.
@@ -381,9 +384,24 @@ def shared_patterns() -> FrozenSet[str]:
     return frozenset(map(normalised, patterns))
 
 
+# Regexes the shared module compiled on beta and no longer does, with what each was, and the one it builds at
+# run time now. A private copy of one would bring a third number rule back, so the scan reads them as it reads
+# a shared pattern.
+RETIRED_PATTERNS: Dict[str, str] = {
+    r"\d{1,10}": "padded_number on beta: ASCII digits with leading zeros, ten at most; stored_number has no digit cap (#2310)",
+    r"0|[1-9]\d{0,9}": "number on beta: a plain decimal of ten digits at most; the bounds decide the length now (#2310)",
+    r"(\d+)([smhdw])": "a count and its time unit in seconds_or_units on beta: the count took leading zeros (#2310)",
+    r"(0|[1-9]\d*)([smhdw])": (
+        "the same since #2310, with a plain count: the shared module builds it from its plain-decimal pattern in an "
+        "f-string, which the scan of the shared module cannot read, so it is listed here"
+    ),
+}
+
+
 def copies_in(source: str) -> List[Tuple[int, str]]:
-    """Line and pattern of every regex in the source that the shared module compiles too."""
-    shared = shared_patterns()
+    """Line and pattern of every regex in the source that the shared module compiles too, or that is a
+    row of ``RETIRED_PATTERNS`` (a number pattern of beta, or one the module builds at run time)."""
+    shared = shared_patterns() | frozenset(map(normalised, RETIRED_PATTERNS))
     return [(line, pattern) for line, pattern in candidate_patterns(source) if normalised(pattern) in shared]
 
 
@@ -435,10 +453,21 @@ def test_normalised_reads_every_spelling_as_one():
     assert normalised(r"[)]\)(a)") == r"[)]\)(a)"
 
 
-# The copies this branch removed, in the spellings they had on beta.
+# The copies the shared module replaced, in the spellings they had on beta. The decimal rows come twice: in
+# the spellings the number rules had on beta (``RETIRED_PATTERNS``, which stay refused) and in the pattern
+# the shared module compiles since #2310.
 REMOVED_COPIES = [
     ('import re\nX = re.compile(r"\\d{1,10}", re.ASCII)\n', r"\d{1,10}"),
     ('import re\nX = re.compile(r"[0-9]{1,10}")\n', "[0-9]{1,10}"),
+    ('import re\nPART = re.compile(r"(\\d+)([smhdw])", re.ASCII)\n', r"(\d+)([smhdw])"),
+    ('import re\nPART = re.compile(r"(0|[1-9]\\d*)([smhdw])", re.ASCII)\n', r"(0|[1-9]\d*)([smhdw])"),
+    ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]{0,9})$", v)\n', "(?:0|[1-9][0-9]{0,9})$"),
+    ('import re\nX = re.compile(pattern=r"\\d{1,10}")\n', r"\d{1,10}"),
+    ('NAMES = {"x+", r"\\d{1,10}"}\n', r"\d{1,10}"),
+    ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"\\d{1,10}", "y+"\n', r"\d{1,10}"),
+    ('class M:\n    if FLAG:\n        NAME = r"\\d{1,10}"\n', r"\d{1,10}"),
+    ('import re\nX = re.compile(r"0|[1-9]\\d*", re.ASCII)\n', r"0|[1-9]\d*"),
+    ('import re\nX = re.compile(r"0|[1-9][0-9]*")\n', "0|[1-9][0-9]*"),
     ('import re\nX = re.compile(r"[-_a-zA-Z0-9]+\\Z")\n', r"[-_a-zA-Z0-9]+\Z"),
     ('import re\nX = re.compile(r"^[-_a-zA-Z0-9][\\w\\-\\.\\+]*$")\n', r"^[-_a-zA-Z0-9][\w\-\.\+]*$"),
     ('import re\nX = re.compile(r"(?:(?![,\'\\"])[\\x21-\\x7e])+\\Z")\n', "(?:(?![,'\\\"])[\\x21-\\x7e])+\\Z"),
@@ -451,7 +480,7 @@ REMOVED_COPIES = [
         "[-_a-zA-Z0-9]{1,32}",
     ),
     ('import re\n\ndef check(v):\n    return re.fullmatch(r"[A-Za-z0-9][-.A-Za-z0-9]*", v)\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
-    ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]{0,9})$", v)\n', "(?:0|[1-9][0-9]{0,9})$"),
+    ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]*)$", v)\n', "(?:0|[1-9][0-9]*)$"),
     ('import re\n\ndef check(v):\n    return re.search(r"\\A([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\\Z", v)\n', r"\A([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z"),
     # A constant no ``re`` call of the module is given: capabilities served it (policy-list ``name_pattern``),
     # or another module matched with it (the DHCPv6 mapper constant the builder gave to ``re.fullmatch``).
@@ -478,7 +507,7 @@ REMOVED_COPIES = [
     ),
     ('Name = constr(pattern=r"[-_a-zA-Z0-9]{1,32}")\n', "[-_a-zA-Z0-9]{1,32}"),
     ('Name = Annotated[str, StringConstraints(pattern=r"[A-Za-z0-9][-.A-Za-z0-9]*")]\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
-    ('import re\nX = re.compile(pattern=r"\\d{1,10}")\n', r"\d{1,10}"),
+    ('import re\nX = re.compile(pattern=r"0|[1-9]\\d*")\n', r"0|[1-9]\d*"),
     ('class Body(BaseModel):\n    name: str = Field(..., regex="^[-_a-zA-Z0-9]+$")\n', "^[-_a-zA-Z0-9]+$"),
     # A regex kept in a table or served by a method, as the firewall groups mapper (``_OTHER_NAME_PATTERNS``)
     # and the wireless mapper (``patterns()``) write theirs: in a dict, tuple, list or set display assigned at
@@ -487,7 +516,7 @@ REMOVED_COPIES = [
     ('class M:\n    PATTERNS = ("tun[0-9]+", r"[-_a-zA-Z0-9]{1,32}")\n', "[-_a-zA-Z0-9]{1,32}"),
     ('class M:\n    PATTERNS: Dict[str, str] = {"name": r"^[A-Za-z0-9_-]+$"}\n', "^[A-Za-z0-9_-]+$"),
     ('NAMES = ["x+", r"[A-Za-z0-9][-.A-Za-z0-9]*"]\n', "[A-Za-z0-9][-.A-Za-z0-9]*"),
-    ('NAMES = {"x+", r"\\d{1,10}"}\n', r"\d{1,10}"),
+    ('NAMES = {"x+", r"0|[1-9]\\d*"}\n', r"0|[1-9]\d*"),
     ('LABELS = {r"[-_a-zA-Z0-9]+": "name", "x+": "other"}\n', "[-_a-zA-Z0-9]+"),
     ('TABLE = {"groups": [("x", "x+"), ("name", r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*")]}\n', r"[-_a-zA-Z0-9][\w\-\.\+]*"),
     (
@@ -496,11 +525,11 @@ REMOVED_COPIES = [
     ),
     ('class M:\n    def name_pattern(self):\n        return r"^[-_a-zA-Z0-9][\\w\\-\\.\\+]*$"\n', r"^[-_a-zA-Z0-9][\w\-\.\+]*$"),
     ('class M:\n    def patterns(self):\n        return ["x+", (r"[-_a-zA-Z0-9]{1,32}", "y+")]\n', "[-_a-zA-Z0-9]{1,32}"),
-    ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"\\d{1,10}", "y+"\n', r"\d{1,10}"),
+    ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"0|[1-9]\\d*", "y+"\n', r"0|[1-9]\d*"),
     # An assignment under a compound statement of the module or class body.
     ('import sys\n\nif sys.version_info >= (3, 12):\n    NAME = r"[-_a-zA-Z0-9]+"\nelse:\n    NAME = "x+"\n', "[-_a-zA-Z0-9]+"),
     ('try:\n    import fast\nexcept ImportError:\n    PATTERNS = {"name": r"[-_a-zA-Z0-9]{1,32}"}\n', "[-_a-zA-Z0-9]{1,32}"),
-    ('class M:\n    if FLAG:\n        NAME = r"\\d{1,10}"\n', r"\d{1,10}"),
+    ('class M:\n    if FLAG:\n        NAME = r"0|[1-9]\\d*"\n', r"0|[1-9]\d*"),
     ('match MODE:\n    case "strict":\n        NAME = r"[-_a-zA-Z0-9]+"\n    case _:\n        NAME = "x+"\n', "[-_a-zA-Z0-9]+"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
@@ -515,7 +544,7 @@ NOT_COPIES = [
     'import re\n\ndef check(v):\n    NAME = "[-_a-zA-Z0-9]+"\n    return re.fullmatch(NAME + "x", v)\n',
     # Stated as not read: a pattern written as a parameter default.
     'def check(v, pattern="[-_a-zA-Z0-9]+"):\n    return bool(v) and bool(pattern)\n',
-    'import re\nX = re.compile(PATTERN)\nY = other.compile(r"\\d{1,10}")\n',
+    'import re\nX = re.compile(PATTERN)\nY = other.compile(r"0|[1-9]\\d*")\n',
     # Another class: a member less, a member more, a negated one.
     'import re\nX = re.compile(r"[A-Za-z0-9_]+")\n',
     'import re\nX = re.compile(r"[A-Za-z0-9_.-]+")\n',
@@ -551,10 +580,22 @@ def test_the_scan_leaves_another_pattern_alone(tmp_path, source):
     assert copies_in(module.read_text()) == []
 
 
+def test_a_retired_pattern_is_one_the_scan_of_the_shared_module_does_not_find():
+    """A row is a pattern of beta the module no longer has, or one it builds at run time (the time-unit pattern
+    is put together in an f-string), which the scan cannot read: either way only the table makes it refused."""
+    shared = shared_patterns()
+    for pattern, reason in RETIRED_PATTERNS.items():
+        assert normalised(pattern) not in shared, f"{pattern!r} is a shared pattern again: drop the row"
+        assert "#2310" in reason
+        assert copies_in(f'import re\nX = re.compile(r"{pattern}")\n') == [(2, pattern)]
+    # The pattern the rules have now is found as a shared one, not as a retired one.
+    assert normalised(r"0|[1-9]\d*") in shared
+
+
 def test_shared_module_patterns_and_names_are_found():
     assert len(shared_patterns()) >= 8
     checks, constants = shared_names()
-    assert {"choice", "description", "number", "padded_number", "interface_name", "fqdn"} <= checks
+    assert {"choice", "description", "number", "stored_number", "interface_name", "fqdn"} <= checks
     assert {"DESCRIPTION_MAX_LENGTH", "PORT"} <= constants
 
 
@@ -570,7 +611,7 @@ def test_the_regex_scan_reads_the_routers(tmp_path):
         "routers/loose.py": 'import re\n\nOTHER = re.compile(r"tun[0-9]+")\n',
         "vyos_mappers/y.py": 'NAME = "[-_a-zA-Z0-9]{1,32}"\n',
         "vyos_mappers/y/config_parse.py": copy,
-        "vyos_builders/z/z_batch_builder.py": 'import re\n\n\ndef check(v):\n    return re.fullmatch(r"\\d{1,10}", v)\n',
+        "vyos_builders/z/z_batch_builder.py": 'import re\n\n\ndef check(v):\n    return re.fullmatch(r"0|[1-9]\\d*", v)\n',
         "vyos_builders/value_checks.py": SHARED.read_text(),
         "tests/test_x.py": copy,
         "services/x.py": copy,
@@ -580,7 +621,7 @@ def test_the_regex_scan_reads_the_routers(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source)
     assert copied_patterns(tmp_path) == [
-        ("vyos_builders/z/z_batch_builder.py", 5, r"\d{1,10}"),
+        ("vyos_builders/z/z_batch_builder.py", 5, r"0|[1-9]\d*"),
         ("vyos_mappers/y.py", 1, "[-_a-zA-Z0-9]{1,32}"),
         ("routers/x/models.py", 5, "^[A-Za-z0-9_-]+$"),
         ("routers/x/x.py", 3, "[-_a-zA-Z0-9]+"),
@@ -615,31 +656,11 @@ REMOVED_COPY_NAMES = frozenset({
 # (path relative to backend/, function or constant name, why the module keeps it)
 COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
-        "vyos_builders/system/system_batch_builder.py",
-        "_in_range",
-        "the lab numeric validator takes any count of leading zeros and beta accepts them, with bounds up to "
-        "twenty digits; padded_number stops at ten digits: #2312",
-    ),
-    (
         "vyos_builders/route/route_batch_builder.py",
         "DESCRIPTION_MAX_LENGTH",
         "a real copy of the constant: the policy route builder serves it to the screen as the capability "
         "description_max_length (#2312); nothing in the builder or the mapper checks a description against "
         "it, the two description ops send the text as given (#2163)",
-    ),
-    (
-        "vyos_mappers/qos/qos.py",
-        "_class_table",
-        "a real hand-written decimal range check: int() of the class id against the policy type's bounds "
-        "after an ASCII digit test, so leading zeros and any count of digits pass; the shared number takes "
-        "no leading zero and padded_number ten digits at most, so moving it changes what the op accepts: #2312",
-    ),
-    (
-        "vyos_mappers/qos/qos.py",
-        "get_precedence",
-        "a real hand-written decimal range check: int() of the precedence id against the mapper's range "
-        "after an ASCII digit test, so leading zeros and any count of digits pass; the shared number takes "
-        "no leading zero and padded_number ten digits at most, so moving it changes what the op accepts: #2312",
     ),
     (
         "vyos_builders/vrf/vrf_protocol.py",
@@ -766,7 +787,7 @@ def private_copies(source: str) -> List[Tuple[int, str]]:
 
     A function named after a shared check (with or without a leading
     underscore) has to bind that check: its body reads the shared function of
-    its own name, so a ``number`` that wraps ``padded_number`` is a copy. A
+    its own name, so a ``number`` that wraps ``stored_number`` is a copy. A
     function named after a removed copy has to read some shared function. A
     module does not assign a constant the shared module defines.
     """
@@ -807,13 +828,13 @@ def test_private_copies_reports_a_copy_and_passes_a_thin_binder():
     assert private_copies(binder) == private_copies(aliased) == []
     # Named after one shared check and bound to another (OpenFabric ``number`` as it was): a copy of the name.
     misnamed = (
-        f"from {SHARED_MODULE} import padded_number\n\nRANGES = {{}}\n\n"
-        "def number(value, key):\n    return padded_number(key, value, RANGES[key])\n"
+        f"from {SHARED_MODULE} import stored_number\n\nRANGES = {{}}\n\n"
+        "def number(value, key):\n    return stored_number(key, value, RANGES[key])\n"
     )
     assert private_copies(misnamed) == [(5, "number")]
     assert private_copies(misnamed.replace("def number(", "def _number(")) == [(5, "_number")]
     assert private_copies(misnamed.replace("def number(", "def ranged_number(")) == []
-    assert private_copies(misnamed.replace("def number(", "def _padded_number(")) == []
+    assert private_copies(misnamed.replace("def number(", "def _stored_number(")) == []
     assert private_copies("def _other(value, allowed):\n    return value in allowed\n") == []
 
 
@@ -848,7 +869,7 @@ def test_no_module_keeps_a_private_copy_of_a_shared_check():
 DESCRIPTION_LIMITS, DESCRIPTION_LIMIT_NAME = (255, 256), "DESCRIPTION_MAX_LENGTH"
 # The lab regex of a description leaf, as ``normalised`` spells it.
 DESCRIPTION_PATTERN = ".{0,255}"
-NUMBER_CHECKS = frozenset({"number", "padded_number"})
+NUMBER_CHECKS = frozenset({"number", "stored_number"})
 ORDERINGS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 
 
@@ -972,7 +993,7 @@ def _from_arguments(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Set[str
 def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
     """Line and name of each function that puts ``int()`` of an argument, or of a value made from
     one (written in the comparison or kept in a variable first), in an ordering comparison with
-    something that is not such a number, and calls neither the shared ``number`` nor ``padded_number``."""
+    something that is not such a number, and calls neither the shared ``number`` nor ``stored_number``."""
     tree = _parsed(source)
     imports = shared_imports(tree)
     found = []
@@ -1250,7 +1271,7 @@ class Builder:
             return proto
         return self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
 """
-SYSTEM_IN_RANGE = """
+BETA_SYSTEM_IN_RANGE = """
 class Builder:
     def _in_range(self, value, key, label):
         bounds = self.mapper.ranges()[key]
@@ -1520,7 +1541,7 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["_DESCRIPTION"],
     ),
     ("system protocol on beta", hand_written_decimal_checks, BETA_SYSTEM_PROTOCOL, ["_protocol"]),
-    ("system range check", hand_written_decimal_checks, SYSTEM_IN_RANGE, ["_in_range"]),
+    ("system range check on beta", hand_written_decimal_checks, BETA_SYSTEM_IN_RANGE, ["_in_range"]),
     ("openfabric number on beta, in two statements", hand_written_decimal_checks, BETA_OPENFABRIC_NUMBER, ["ranged"]),
     (
         "isdecimal, the bound first",
@@ -1572,7 +1593,7 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["check"],
     ),
     (
-        "qos class id, an argument named cls",
+        "qos class id on beta, an argument named cls",
         hand_written_decimal_checks,
         "class M:\n    def _class_table(self, ptype, cls):\n        lo, hi = self.class_id_ranges()[ptype]\n"
         "        if not lo <= int(cls) <= hi:\n            raise ValueError\n",
@@ -2173,10 +2194,10 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
     ("a byte limit of 63", inline_description_checks, "def check(v):\n    return len(v.encode()) > 63\n"),
     ("255 that is no length", inline_description_checks, "def check(v):\n    v.encode()\n    return int(v) > 255\n"),
     (
-        "a binder of the shared padded_number",
+        "a binder of the shared stored_number",
         hand_written_decimal_checks,
-        f"from {SHARED_MODULE} import choice, padded_number\n\ndef check(v, names):\n"
-        "    if v.isascii() and v.isdigit():\n        return padded_number('protocol', v, IP_PROTOCOL)\n"
+        f"from {SHARED_MODULE} import choice, stored_number\n\ndef check(v, names):\n"
+        "    if v.isascii() and v.isdigit():\n        return stored_number('protocol', v, IP_PROTOCOL)\n"
         "    return choice('protocol', v, names)\n",
     ),
     (

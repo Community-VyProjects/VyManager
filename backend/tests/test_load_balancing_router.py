@@ -217,7 +217,7 @@ def test_routes_check_the_load_balancing_permission(monkeypatch):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_every_builder_op_takes_the_item_and_at_most_one_value(version):
+def test_every_builder_op_takes_the_item_and_at_most_two_values(version):
     from vyos_builders.load_balancing import LoadBalancingBatchBuilder
 
     builder = LoadBalancingBatchBuilder(version)
@@ -228,7 +228,7 @@ def test_every_builder_op_takes_the_item_and_at_most_one_value(version):
     }
     assert params
     for name, names in params.items():
-        assert 1 <= len(names) <= 2, name
+        assert 1 <= len(names) <= 3, name
         assert names[0] in ("name", "_name"), name
 
 
@@ -250,6 +250,20 @@ def test_batch_emits_item_and_value_ops(monkeypatch):
         ["load-balancing", "haproxy", "service", "svc"],
         ["load-balancing", "wan", "hook", "/h"],
     ]
+
+
+def test_a_two_value_op_gets_both_parts(monkeypatch):
+    service = Service()
+    resp = _post(_app(monkeypatch, service), "bk", [{"op": "set_rp_backend_server_address", "value": "s1|192.0.2.1"}])
+    assert resp.status_code == 200, resp.text
+    assert service.executed[0][0]["path"][-5:] == ["bk", "server", "s1", "address", "192.0.2.1"]
+
+
+@pytest.mark.parametrize("value", ["s1", "s1|", "|192.0.2.1"])
+def test_a_two_value_op_with_one_part_is_400(monkeypatch, value):
+    resp = _post(_app(monkeypatch, Service()), "bk", [{"op": "set_rp_backend_server_address", "value": value}])
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Operation set_rp_backend_server_address requires 2 values"
 
 
 @pytest.mark.parametrize("op", ["set_rp_backend_mode", "set_wan_hook"])

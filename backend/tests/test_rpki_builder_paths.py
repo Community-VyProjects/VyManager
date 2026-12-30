@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.rpki.rpki_batch_builder import DEFAULTS, RpkiBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
@@ -211,9 +211,9 @@ def test_ssh_username_is_1_to_128_ascii(username):
     assert _ops(builder) == [("set", CACHE + ["ssh", "username", "x" * 128])]
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_cache_port", ("192.0.2.1", "0323")),
-    ("set_polling_period", ("0300",)),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_cache_port", ("192.0.2.1", "0323"), "323", number_refusal("rpki cache port", 1, 65535)),
+    ("set_polling_period", ("0300",), "300", number_refusal("rpki polling-period", 1, 86400)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(RpkiBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: RpkiBatchBuilder("1.5"), method, args, plain, refusal)

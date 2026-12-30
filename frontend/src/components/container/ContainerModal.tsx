@@ -52,7 +52,7 @@ import {
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
-import { SECTION_LABEL_KEYS } from "./container-form";
+import { publishedPortsNoteKey, SECTION_LABEL_KEYS } from "./container-form";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -113,6 +113,8 @@ export function ContainerModal({
   const [draft, setDraft] = useState<ContainerForm>(() => seed(container));
   const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
   const attachment: ContainerNetworkAttachment | undefined = draft.networks[0];
+  const attachedNetwork = availableNetworks.find((n) => n.name === attachment?.name);
+  const portsNoteKey = publishedPortsNoteKey(draft.allow_host_networks, attachedNetwork, draft.ports.length);
   const health: ContainerHealthCheck = draft.health_check ?? {};
   const macKeywords = values.network_mac_keywords || [];
   const intervalKeywords = values.health_check_interval_keywords || [];
@@ -640,6 +642,7 @@ export function ContainerModal({
                     </>
                   )}
                 </RowList>
+                {portsNoteKey && <p className="text-xs text-muted-foreground">{t(portsNoteKey)}</p>}
 
                 <MultiValueInput
                   label={t("modal.nameServers")}

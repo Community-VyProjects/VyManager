@@ -22,7 +22,7 @@ from vyos_builders.value_checks import (
     choice,
     ipv4_address,
     ospf_area_id,
-    padded_number,
+    number,
     prefix as prefix_value,
     route_map_name,
     word,
@@ -30,7 +30,7 @@ from vyos_builders.value_checks import (
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv4(label: str, value: str) -> str:

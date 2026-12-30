@@ -9,7 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal, check_trimmed_value_reaches_the_path
 from vyos_builders.ripng.ripng_batch_builder import RipNgBatchBuilder
 from vyos_mappers.ripng.ripng import RANGES
 from vyos_mappers import CommandMapperRegistry
@@ -324,9 +324,9 @@ def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(RipNgBatchBuilder)
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_default_metric", ("01",)),
-    ("set_timers_update", ("030",)),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_default_metric", ("01",), "1", number_refusal("metric", 1, 16)),
+    ("set_timers_update", ("030",), "30", number_refusal("timer", 5, 2147483647)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(RipNgBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: RipNgBatchBuilder("1.5"), method, args, plain, refusal)

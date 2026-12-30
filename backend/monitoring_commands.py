@@ -22,12 +22,10 @@ class MonitoringCommand:
     def __init__(
         self,
         name: str,
-        description: str,
         template: str,
         params: Optional[Dict[str, dict]] = None,
     ):
         self.name = name
-        self.description = description
         self.template = template
         self.params = params or {}
 
@@ -36,24 +34,20 @@ class MonitoringCommand:
 COMMANDS: Dict[str, MonitoringCommand] = {
     "monitor_traffic": MonitoringCommand(
         name="monitor_traffic",
-        description="Monitor traffic on an interface (tcpdump)",
         template="monitor traffic interface {iface}",
         params={
             "iface": {
                 "required": True,
                 "pattern": INTERFACE_PATTERN,
-                "description": "Network interface name (e.g., eth0, bond0)",
             },
             "filter": {
                 "required": False,
                 "pattern": FILTER_PATTERN,
-                "description": "Packet filter expression (e.g., 'host 10.0.0.1')",
             },
         },
     ),
     "monitor_log": MonitoringCommand(
         name="monitor_log",
-        description="Monitor system log in real-time",
         template="monitor log",
         params={},
     ),
@@ -61,44 +55,37 @@ COMMANDS: Dict[str, MonitoringCommand] = {
     # and 1.5. The streaming leaf tails the daemon journal.
     "monitor_protocol_bgp": MonitoringCommand(
         name="monitor_protocol_bgp",
-        description="BGP protocol logs",
         template="monitor log protocol bgp",
         params={},
     ),
     "monitor_protocol_ospf": MonitoringCommand(
         name="monitor_protocol_ospf",
-        description="OSPF protocol logs",
         template="monitor log protocol ospf",
         params={},
     ),
     "show_log_tail": MonitoringCommand(
         name="show_log_tail",
-        description="Show recent log entries",
         template="show log tail {lines}",
         params={
             "lines": {
                 "required": False,
                 "pattern": LINES_PATTERN,
-                "description": "Number of lines to show (default: 50)",
                 "default": "50",
             },
         },
     ),
     "show_log_vpn_ipsec": MonitoringCommand(
         name="show_log_vpn_ipsec",
-        description="IPsec VPN connection logs",
         template="monitor log vpn",
         params={},
     ),
     "show_log_openvpn": MonitoringCommand(
         name="show_log_openvpn",
-        description="OpenVPN connection logs",
         template="monitor log openvpn",
         params={},
     ),
     "show_log_l2tp": MonitoringCommand(
         name="show_log_l2tp",
-        description="L2TP VPN connection logs",
         template="monitor log l2tp",
         params={},
     ),
@@ -106,19 +93,21 @@ COMMANDS: Dict[str, MonitoringCommand] = {
 
 
 def get_available_commands() -> List[dict]:
-    """Return list of available commands with their descriptions and parameters."""
+    """The commands and their parameters, by name.
+
+    No display text: the screen names a command from ``commands`` in the
+    ``monitoring`` message catalog, so every locale has it.
+    """
     result = []
     for cmd_name, cmd in COMMANDS.items():
         params_info = {}
         for param_name, param_def in cmd.params.items():
             params_info[param_name] = {
                 "required": param_def["required"],
-                "description": param_def["description"],
                 "default": param_def.get("default"),
             }
         result.append({
             "name": cmd_name,
-            "description": cmd.description,
             "params": params_info,
         })
     return result

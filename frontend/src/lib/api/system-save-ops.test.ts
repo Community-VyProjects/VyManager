@@ -925,3 +925,115 @@ describe("archive location mask", () => {
     for (const [url, masked] of cases) assert.equal(maskArchiveLocation(url), masked, url);
   });
 });
+
+describe("numeric leaves are sent as plain decimals", () => {
+  let checked = 0;
+
+  /** Each leaf: a typed `010` is one set of `10`, and a padded number against the plain one is no change. */
+  function plain<T extends object>(empty: T, keys: (keyof T & string)[], ops: (before: T, after: T) => Op[], target = ""): void {
+    for (const key of keys) {
+      const typed = ops(empty, { ...empty, [key]: " 010 " });
+      assert.equal(typed.length, 1, key);
+      assert.equal(typed[0].value, `${target}10`, key);
+      assert.ok(typed[0].op.startsWith("set_"), key);
+      assert.deepEqual(ops({ ...empty, [key]: "010" }, { ...empty, [key]: "10" }), [], key);
+      assert.deepEqual(ops({ ...empty, [key]: "10" }, { ...empty, [key]: "010" }), [], key);
+      assert.deepEqual(ops({ ...empty, [key]: "010" }, { ...empty, [key]: "010" }), [], key);
+      assert.equal(ops({ ...empty, [key]: "010" }, empty)[0].op.startsWith("delete_"), true, key);
+      checked += 1;
+    }
+  }
+
+  it("every card leaf the router checks as a number", () => {
+    plain({ commitRevisions: "" }, ["commitRevisions"], configManagementOps);
+    plain(OPTIONS, ["rebootOnUpgradeFailure"], systemOptionOps);
+    plain(KERNEL, ["maxMapCount", "shmmax"], kernelOps);
+    plain(WATCHDOG, ["timeout", "rebootTimeout", "shutdownTimeout"], watchdogOps);
+    plain(FRR, ["descriptors"], frrOps);
+    plain(LOGS, ["atopMaxSize", "atopRotate", "messagesMaxSize", "messagesRotate"], logsOps);
+    plain(PROXY, ["port"], proxyOps);
+    plain(IP, ["tcpMssBase", "tcpMssFloor"], ipOps);
+    plain({ timeout: "", maxSessions: "", preBanner: "", postBanner: "" }, ["timeout", "maxSessions"], loginSettingsOps);
+    plain({ securityMode: "", sourceAddress: "", timeout: "", vrf: "" }, ["timeout"], tacacsGlobalOps);
+    plain(syslogSettingsValues(config()), ["markerInterval"], (before, after) => syslogSettingsOps(before, after, true));
+    plain(conntrackSizesValues(config()), ["tableSize", "hashSize", "expectTableSize"], conntrackSizesOps);
+    plain(conntrackTcpValues(config()), ["tcpHalfOpen", "tcpMaxRetrans"], conntrackTcpOps);
+    plain(conntrackLogValues(config()), ["queueSize"], conntrackLogOps);
+    plain(conntrackTimeoutsValues(config(), [], []), ["icmp", "other"], conntrackTimeoutsOps);
+    plain(netflowValues(config()), ["maxFlows", "samplingRate", "activeTimeout", "inactiveTimeout"],
+      (before, after) => netflowOps(before, after, { sourceAddress: true, activeTimeout: true, inactiveTimeout: true }));
+    plain(flowAccountingSflowValues(config()), ["samplingRate"], flowAccountingSflowOps);
+    plain(sflowValues(config()), ["dropMonitorLimit", "polling", "samplingRate"], (before, after) => sflowOps(before, after, true));
+    assert.equal(checked, 35);
+  });
+
+  it("the leaves of a named entry: servers, collectors, a remote syslog host", () => {
+    const auth: AuthServerValues = { key: "", port: "", priority: "", timeout: "", disable: false };
+    const radius: RadiusServer = { server: "192.0.2.1", port: 1812, priority: 10, timeout: 10, disable: false };
+    assert.deepEqual(radiusServerOps(radius, { ...auth, port: "01813", priority: "010", timeout: "010" }), [
+      { op: "set_radius_server_port", value: "1813" },
+    ]);
+    assert.deepEqual(radiusServerOps(null, { ...auth, key: "k", port: "01812", priority: "07", timeout: "05" }).slice(2), [
+      { op: "set_radius_server_port", value: "1812" },
+      { op: "set_radius_server_priority", value: "7" },
+      { op: "set_radius_server_timeout", value: "5" },
+    ]);
+    const tacacs: TacacsServer = { server: "192.0.2.2", port: 49, disable: false };
+    assert.deepEqual(tacacsServerOps(tacacs, { ...auth, port: "049" }), []);
+    assert.deepEqual(tacacsServerOps(tacacs, { ...auth, port: "0149" }), [{ op: "set_tacacs_server_port", value: "149" }]);
+
+    const collector = { ...collectorValues(null), server: "192.0.2.9" };
+    const stored = { ...collector, port: "02055" };
+    for (const [ops, op] of [
+      [(before: typeof collector, after: typeof collector) => netflowServerOps(before, after, SERVER_NODES_15), "set_flow_accounting_netflow_server_port"],
+      [flowAccountingSflowServerOps, "set_flow_accounting_sflow_server_port"],
+      [sflowServerOps, "set_sflow_server_port"],
+    ] as const) {
+      assert.deepEqual(ops(collector, { ...collector, port: "02055" }), [{ op, value: "2055" }], op);
+      assert.deepEqual(ops(stored, { ...collector, port: "2055" }), [], op);
+    }
+
+    const remote = syslogTargetValues("remote", config(), null);
+    assert.deepEqual(syslogTargetOps("remote", remote, { ...remote, port: "0514" }), [{ op: "set_syslog_remote_port", value: "514" }]);
+    assert.deepEqual(syslogTargetOps("remote", { ...remote, port: "0514" }, { ...remote, port: "514" }), []);
+  });
+
+  it("conntrack timeouts by state, global and of a custom rule; the rule number stays as loaded", () => {
+    const before = conntrackTimeoutsValues(config(), ["established"], ["stream"]);
+    assert.deepEqual(conntrackTimeoutsOps(before, { ...before, tcp: { established: "07200" }, udp: { stream: "0180" } }), [
+      { op: "set_conntrack_timeout_tcp", value: "established,7200" },
+      { op: "set_conntrack_timeout_udp", value: "stream,180" },
+    ]);
+    const padded = { ...before, tcp: { established: "07200" }, udp: { stream: "0180" } };
+    assert.deepEqual(conntrackTimeoutsOps(padded, { ...before, tcp: { established: "7200" }, udp: { stream: "180" } }), []);
+
+    const rule = { ...conntrackRuleValues(null, "ipv4", 20), states: { established: "600" } };
+    assert.deepEqual(conntrackRuleOps("timeout", rule, { ...rule, states: { established: "0600", "close-wait": "060" } }), [
+      { op: "set_conntrack_timeout_custom_rule_tcp_state", value: "20,close-wait,60" },
+    ]);
+    const udp = { ...rule, timeoutProtocol: "udp" as const, states: { stream: "0120" } };
+    assert.deepEqual(conntrackRuleOps("timeout", null, udp), [
+      { op: "set_conntrack_timeout_custom_rule", value: "20" },
+      { op: "set_conntrack_timeout_custom_rule_udp_state", value: "20,stream,120" },
+    ]);
+  });
+
+  it("text leaves of digits stay as typed: a stored protocol number, a hostname, an engine id", () => {
+    const rule = { ...conntrackRuleValues(null, "ipv4", 10), protocol: "06" };
+    assert.deepEqual(conntrackRuleOps("ignore", rule, { ...rule, description: "x" }), [
+      { op: "set_conntrack_ignore_rule_description", value: "10,x" },
+    ]);
+    const general: GeneralValues = { hostname: "", domainName: "", timeZone: "", nameServers: [], domainSearch: [], performance: [] };
+    assert.deepEqual(generalOps(general, { ...general, hostname: "007" }, false), [{ op: "set_hostname", value: "007" }]);
+    const netflow = netflowValues(config());
+    const nodes = { sourceAddress: false, activeTimeout: false, inactiveTimeout: false };
+    assert.deepEqual(netflowOps({ ...netflow, engineId: "01:02" }, { ...netflow, engineId: "01:02" }, nodes), []);
+    assert.deepEqual(kernelOps({ ...KERNEL, isolateCpus: "01-03" }, { ...KERNEL, isolateCpus: "01-03", quiet: true }), [
+      { op: "set_option_kernel_quiet" },
+    ]);
+    assert.deepEqual(kernelOps(KERNEL, { ...KERNEL, maxMapCount: "auto", shmmax: "018446744073709551615" }), [
+      { op: "set_option_resource_limits_max_map_count", value: "auto" },
+      { op: "set_option_resource_limits_shmmax", value: "18446744073709551615" },
+    ]);
+  });
+});

@@ -19,12 +19,12 @@ import {
 import {
   groupPreview,
   isGroupName,
+  isNewPortValue,
   slugGroupName,
   variableName,
   type SuricataGroup,
   type SuricataMember,
 } from "@/lib/api/suricata-save-ops";
-import { isPortRangeValue } from "@/lib/validators/port-multi";
 import { isIPAddressOrPrefix } from "@/lib/validators/ip-address";
 
 export function GroupDialog({
@@ -55,7 +55,7 @@ export function GroupDialog({
   const [error, setError] = useState<string | null>(null);
 
   const name = editing ? initial.name : slugGroupName(nameInput);
-  const check = kind === "address" ? isIPAddressOrPrefix : isPortRangeValue;
+  const check = kind === "address" ? isIPAddressOrPrefix : isNewPortValue;
   const refChoices = others.filter((item) => item !== name);
 
   function addMember() {

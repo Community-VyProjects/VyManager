@@ -21,7 +21,7 @@ builder already called ``require_node``.
 
 from typing import Dict, List
 
-from vyos_builders.value_checks import choice, padded_number
+from vyos_builders.value_checks import choice, number
 
 from ..dns_forwarding import BASE, LABELS, DNSForwardingMapper
 
@@ -42,7 +42,7 @@ RANGES_V1_5: Dict[str, Dict[str, int]] = {
 
 
 def _n(value: str, key: str) -> str:
-    return padded_number(LABELS[key], value, RANGES_V1_5[key])
+    return number(LABELS[key], value, RANGES_V1_5[key])
 
 
 class DNSForwardingMapperV1_5(DNSForwardingMapper):

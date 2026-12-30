@@ -55,8 +55,7 @@ class BgpPeerStatus(BaseModel):
 
 class BgpAddressFamilyStatus(BaseModel):
     """Live state for one BGP address family (one summary section)."""
-    afi: str                               # raw key, e.g. "ipv4_unicast"
-    label: str                             # display label, e.g. "IPv4 Unicast"
+    afi: str                               # raw key, e.g. "ipv4_unicast"; the screen names it
     router_id: Optional[str] = None
     local_as: Optional[int] = None
     vrf_name: Optional[str] = None
@@ -182,26 +181,6 @@ class BgpPeerNames:
         return name or _decode_peer_addr(key, kind)
 
 
-# Pretty labels for the address-family key fragments.
-_AFI_WORDS = {
-    "ipv4": "IPv4",
-    "ipv6": "IPv6",
-    "l2vpn": "L2VPN",
-    "evpn": "EVPN",
-    "vpn": "VPN",
-    "unicast": "Unicast",
-    "multicast": "Multicast",
-    "labeled": "Labeled",
-    "flowspec": "Flowspec",
-}
-
-
-def _afi_label(afi: str) -> str:
-    # FRR's ``l2VpnEvpn`` arrives as ``l2_vpn_evpn``.
-    words = afi.replace("l2_vpn", "l2vpn").split("_")
-    return " ".join(_AFI_WORDS.get(word, word.title()) for word in words)
-
-
 def _parse_address_family(afi: str, section: dict, names: BgpPeerNames) -> BgpAddressFamilyStatus:
     peers: List[BgpPeerStatus] = []
     for key, peer in (section.get("peers") or {}).items():
@@ -223,7 +202,6 @@ def _parse_address_family(afi: str, section: dict, names: BgpPeerNames) -> BgpAd
     peers.sort(key=lambda p: (not p.established, p.neighbor))
     return BgpAddressFamilyStatus(
         afi=afi,
-        label=_afi_label(afi),
         router_id=section.get("router_id"),
         local_as=_int(section.get("as")),
         vrf_name=section.get("vrf_name"),

@@ -161,20 +161,17 @@ class VrfBatchBuilder(BatchBuilder):
         path = self.m.get_vrf_ip_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_delete(path)
 
-    def set_vrf_ip_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
-        """Set IP protocol route-map. Value format: 'protocol,route-map-name'."""
-        protocol, _, route_map = value.partition(",")
-        if not protocol or not route_map:
-            raise ArityError("Operation set_vrf_ip_protocol_route_map requires 'protocol,route-map'")
+    def set_vrf_ip_protocol_route_map(self, name: str, protocol: str, route_map: str) -> "VrfBatchBuilder":
+        """Set IP protocol route-map."""
         self.m.require_protocol("ip", protocol)
         name = self._checked_name(name)
         path = self.m.get_vrf_ip_protocol_route_map(name, protocol, route_map_name("route-map", route_map))
         return self.add_set(path)
 
-    def delete_vrf_ip_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
-        """Delete IP protocol route-map. Value is the protocol name."""
-        self.m.require_protocol("ip", value)
-        path = self.m.get_vrf_ip_protocol_route_map_delete(self._checked_name(name), value)
+    def delete_vrf_ip_protocol_route_map(self, name: str, protocol: str) -> "VrfBatchBuilder":
+        """Delete IP protocol route-map."""
+        self.m.require_protocol("ip", protocol)
+        path = self.m.get_vrf_ip_protocol_route_map_delete(self._checked_name(name), protocol)
         return self.add_delete(path)
 
     # ========================================================================
@@ -197,20 +194,17 @@ class VrfBatchBuilder(BatchBuilder):
         path = self.m.get_vrf_ipv6_nht_no_resolve_via_default(self._checked_name(name))
         return self.add_delete(path)
 
-    def set_vrf_ipv6_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
-        """Set IPv6 protocol route-map. Value format: 'protocol,route-map-name'."""
-        protocol, _, route_map = value.partition(",")
-        if not protocol or not route_map:
-            raise ArityError("Operation set_vrf_ipv6_protocol_route_map requires 'protocol,route-map'")
+    def set_vrf_ipv6_protocol_route_map(self, name: str, protocol: str, route_map: str) -> "VrfBatchBuilder":
+        """Set IPv6 protocol route-map."""
         self.m.require_protocol("ipv6", protocol)
         name = self._checked_name(name)
         path = self.m.get_vrf_ipv6_protocol_route_map(name, protocol, route_map_name("route-map", route_map))
         return self.add_set(path)
 
-    def delete_vrf_ipv6_protocol_route_map(self, name: str, value: str) -> "VrfBatchBuilder":
-        """Delete IPv6 protocol route-map. Value is the protocol name."""
-        self.m.require_protocol("ipv6", value)
-        path = self.m.get_vrf_ipv6_protocol_route_map_delete(self._checked_name(name), value)
+    def delete_vrf_ipv6_protocol_route_map(self, name: str, protocol: str) -> "VrfBatchBuilder":
+        """Delete IPv6 protocol route-map."""
+        self.m.require_protocol("ipv6", protocol)
+        path = self.m.get_vrf_ipv6_protocol_route_map_delete(self._checked_name(name), protocol)
         return self.add_delete(path)
 
     # ========================================================================
@@ -318,6 +312,8 @@ class VrfBatchBuilder(BatchBuilder):
                 {
                     "ranges": {**dhcp_mapper.option_ranges(), **dhcp_mapper.ranges()},
                     "values": {
+                        "ha_mode": dhcp_mapper.failover_modes(),
+                        "ha_status": dhcp_mapper.failover_statuses(),
                         "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
                         "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
                     },

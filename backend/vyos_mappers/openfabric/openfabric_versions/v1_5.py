@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from typing import Dict, List
 
-from vyos_builders.value_checks import interface_name, padded_number, secret
+from vyos_builders.value_checks import interface_name, number, secret
 
 from ..openfabric import OpenfabricMapper, domain_name, net
 
@@ -57,7 +57,7 @@ RANGES_V1_5: Dict[str, Dict[str, int]] = {
 
 def ranged_number(value: str, key: str) -> str:
     """A lab `numeric --range` leaf, named as the CLI spells it."""
-    return padded_number(key.replace("_", "-"), value, RANGES_V1_5[key])
+    return number(key.replace("_", "-"), value, RANGES_V1_5[key])
 
 
 def _domain(domain: str) -> List[str]:

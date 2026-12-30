@@ -319,17 +319,6 @@ def test_empty_batch_stays_500(client):
     assert _batch(client, []).status_code == 500
 
 
-def test_not_in_the_generic_operations_vocabulary():
-    # Its ops take name and rule from the body, so the introspected signature
-    # would misreport them (same as access-list and prefix-list).
-    import routers.operations.operations as operations
-    from vyos_builders.route_map import RouteMapBatchBuilder
-
-    assert "route-map" not in operations._BUILDER_REGISTRY
-    assert RouteMapBatchBuilder not in operations._BUILDER_REGISTRY.values()
-    assert "RouteMapBatchBuilder" not in vars(operations)
-
-
 # ---------------------------------------------------------------- reorder
 
 

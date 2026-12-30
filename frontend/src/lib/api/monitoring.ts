@@ -4,6 +4,7 @@
  * Handles SSH key management and real-time monitoring WebSocket connections.
  */
 
+import type { Messages } from "next-intl";
 import { apiClient, resolveWsBase } from "./client";
 
 // ============================================================================
@@ -30,13 +31,14 @@ export interface GenericResponse {
 
 export interface MonitoringCommandParam {
   required: boolean;
-  description: string;
   default?: string | null;
 }
 
+/** A command is named by its key in `monitoring.commands`. */
+export type MonitoringCommandName = keyof Messages["monitoring"]["commands"];
+
 export interface MonitoringCommand {
-  name: string;
-  description: string;
+  name: MonitoringCommandName;
   params: Record<string, MonitoringCommandParam>;
 }
 

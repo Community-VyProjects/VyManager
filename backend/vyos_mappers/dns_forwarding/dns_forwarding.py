@@ -8,16 +8,17 @@ mapper and holds every path both versions have. The 1.5-only nodes
 ``require_node`` before it reads one of their paths, so 1.4 gets a
 ``ValueError``.
 
-Value checks follow the lab validators: numeric leaves take ASCII digits in
-the lab range, enumerated leaves take the lab ``allowed:`` values. Addresses
-and names are left to the device.
+Value checks follow the lab validators: a numeric leaf is a plain decimal in
+the lab range (the shared ``number``), a NAPTR rule or SRV entry number is a
+tag and keeps its stored spelling (``stored_number``), enumerated leaves take
+the lab ``allowed:`` values. Addresses and names are left to the device.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import choice, padded_number
+from vyos_builders.value_checks import choice, number, stored_number
 
 from ..base import BaseFeatureMapper
 
@@ -84,7 +85,12 @@ LABELS: Dict[str, str] = {
 
 
 def _n(value: str, key: str) -> str:
-    return padded_number(LABELS[key], value, RANGES[key])
+    return number(LABELS[key], value, RANGES[key])
+
+
+def _tag(value: str, key: str) -> str:
+    """A NAPTR rule or SRV entry number: a tag, in the spelling it was stored with."""
+    return stored_number(LABELS[key], value, RANGES[key])
 
 
 class DNSForwardingMapper(BaseFeatureMapper):
@@ -444,7 +450,7 @@ class DNSForwardingMapper(BaseFeatureMapper):
 
     # NAPTR records: `rule <0-65535>` tag
     def get_auth_naptr_rule(self, domain: str, hostname: str, rule: str) -> List[str]:
-        return self._record(domain, "naptr", hostname) + ["rule", _n(rule, "naptr_rule")]
+        return self._record(domain, "naptr", hostname) + ["rule", _tag(rule, "naptr_rule")]
 
     def get_auth_naptr_rule_delete(self, domain: str, hostname: str, rule: str) -> List[str]:
         return self.get_auth_naptr_rule(domain, hostname, rule)
@@ -495,7 +501,7 @@ class DNSForwardingMapper(BaseFeatureMapper):
 
     # SRV records: `entry <0-65535>` tag
     def get_auth_srv_entry(self, domain: str, hostname: str, entry: str) -> List[str]:
-        return self._record(domain, "srv", hostname) + ["entry", _n(entry, "srv_entry")]
+        return self._record(domain, "srv", hostname) + ["entry", _tag(entry, "srv_entry")]
 
     def get_auth_srv_entry_delete(self, domain: str, hostname: str, entry: str) -> List[str]:
         return self.get_auth_srv_entry(domain, hostname, entry)

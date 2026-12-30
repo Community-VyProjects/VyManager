@@ -170,8 +170,8 @@ describe("ddns numeric fields", () => {
     assert.match(ttl, /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);
     assert.doesNotMatch(ttl, /placeholder/);
     for (const locale of ["en", "zh-CN"]) {
-      const { ddns } = JSON.parse(readFileSync(`messages/${locale}/dhcpServer.json`, "utf8")) as { ddns: { ttlPercent: string } };
-      assert.doesNotMatch(ddns.ttlPercent, /\d/, locale);
+      const { catalog } = JSON.parse(readFileSync(`messages/${locale}/dhcpServer.json`, "utf8")) as { catalog: { labels: Record<string, string> } };
+      assert.doesNotMatch(catalog.labels["ttl-percent"], /\d/, locale);
     }
   });
 

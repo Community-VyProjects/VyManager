@@ -5,7 +5,7 @@ import { systemSettingsService, type SystemCapabilities, type SystemConfig } fro
 import { kernelOps, kernelValues, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
-import { AUTO_LIMIT, bigMax, optionalAutoOrRange, optionalCpuSet, systemOptionProblem } from "./advanced-form";
+import { AUTO_LIMIT, bigMax, cpuSetAllowed, optionalAutoOrRange, systemOptionProblem } from "./advanced-form";
 import { rangeIssue } from "@/lib/save-issue";
 import { text } from "@/lib/save-ops";
 
@@ -138,19 +138,20 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
 export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const t = useTranslations("systemAdvanced");
   const { values, versioned_nodes: nodes } = capabilities;
+  const loaded = kernelValues(config);
   const card = useCardDraft({
-    loaded: kernelValues(config),
+    loaded,
     opsOf: kernelOps,
     save: (before, after) => systemSettingsService.saveKernelOptions(before, after),
     check: (draft) => {
       const cpuRange = capabilities.ranges.kernel_cpu;
       const cpuFields = [
-        [draft.isolateCpus, t("kernel.isolateCpus")],
-        [draft.nohzFull, t("kernel.nohzFull")],
-        [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
+        [draft.isolateCpus, loaded.isolateCpus, t("kernel.isolateCpus")],
+        [draft.nohzFull, loaded.nohzFull, t("kernel.nohzFull")],
+        [draft.rcuNoCbs, loaded.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
-      for (const [cpus, field] of cpuFields) {
-        if (cpuRange && !optionalCpuSet(cpus, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
+      for (const [cpus, stored, field] of cpuFields) {
+        if (cpuRange && !cpuSetAllowed(cpus, stored, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
       }
       const limits = [
         [draft.maxMapCount, capabilities.ranges.resource_limits_max_map_count, t("kernel.maxMapCount")],

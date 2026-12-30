@@ -313,12 +313,6 @@
       "server": "Server",
       "subnet": "Subnet"
     },
-    "options": {
-      "activeActive": "Active-active",
-      "activePassive": "Active-passive",
-      "primary": "Primary",
-      "secondary": "Secondary"
-    },
     "dhcpClientClass": {
       "group": {
         "label": "Client Class",

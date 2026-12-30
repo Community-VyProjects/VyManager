@@ -8,6 +8,8 @@ itself printed for each key.
 """
 
 import asyncio
+import json
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -263,26 +265,41 @@ def test_a_dynamic_peer_that_starts_with_zero_groups_is_named_as_frr_prints_it(k
 
 # One neighbor per address family on both labs: FRR's family name and the key it arrives under.
 LAB_FAMILIES = [
-    ("ipv4Unicast", "ipv4_unicast", "IPv4 Unicast"),
-    ("ipv4Multicast", "ipv4_multicast", "IPv4 Multicast"),
-    ("ipv4Vpn", "ipv4_vpn", "IPv4 VPN"),
-    ("ipv4LabeledUnicast", "ipv4_labeled_unicast", "IPv4 Labeled Unicast"),
-    ("ipv4Flowspec", "ipv4_flowspec", "IPv4 Flowspec"),
-    ("ipv6Unicast", "ipv6_unicast", "IPv6 Unicast"),
-    ("ipv6Multicast", "ipv6_multicast", "IPv6 Multicast"),
-    ("ipv6Vpn", "ipv6_vpn", "IPv6 VPN"),
-    ("ipv6LabeledUnicast", "ipv6_labeled_unicast", "IPv6 Labeled Unicast"),
-    ("ipv6Flowspec", "ipv6_flowspec", "IPv6 Flowspec"),
-    ("l2VpnEvpn", "l2_vpn_evpn", "L2VPN EVPN"),
+    ("ipv4Unicast", "ipv4_unicast", "ipv4-unicast"),
+    ("ipv4Multicast", "ipv4_multicast", "ipv4-multicast"),
+    ("ipv4Vpn", "ipv4_vpn", "ipv4-vpn"),
+    ("ipv4LabeledUnicast", "ipv4_labeled_unicast", "ipv4-labeled-unicast"),
+    ("ipv4Flowspec", "ipv4_flowspec", "ipv4-flowspec"),
+    ("ipv6Unicast", "ipv6_unicast", "ipv6-unicast"),
+    ("ipv6Multicast", "ipv6_multicast", "ipv6-multicast"),
+    ("ipv6Vpn", "ipv6_vpn", "ipv6-vpn"),
+    ("ipv6LabeledUnicast", "ipv6_labeled_unicast", "ipv6-labeled-unicast"),
+    ("ipv6Flowspec", "ipv6_flowspec", "ipv6-flowspec"),
+    ("l2VpnEvpn", "l2_vpn_evpn", "l2vpn-evpn"),
 ]
 
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
-@pytest.mark.parametrize("frr_name, key, label", LAB_FAMILIES)
-def test_each_lab_family_gets_its_label(frr_name, key, label):
+
+@pytest.mark.parametrize("frr_name, key, name_key", LAB_FAMILIES)
+def test_each_lab_family_is_sent_by_key_and_named_by_the_screen(frr_name, key, name_key):
+    """The status carries no display text: the card names a family from ``bgp.content.afiNames`` (#1194)."""
     assert op_result_key(frr_name) == key
     payload = build_bgp_status(_answer({key: {"peers": {}}}))
     assert payload is not None
-    assert [(family["afi"], family["label"]) for family in payload["address_families"]] == [(key, label)]
+    assert [family["afi"] for family in payload["address_families"]] == [key]
+    assert "label" not in payload["address_families"][0]
+    # What ``statusAfiNameKey`` in frontend/src/components/bgp/afi-name.ts does with the key.
+    assert key.replace("l2_vpn", "l2vpn").replace("_", "-") == name_key
+    for locale in ("en", "zh-CN"):
+        names = json.loads((FRONTEND / "messages" / locale / "bgp.json").read_text(encoding="utf-8"))["content"]["afiNames"]
+        assert names[name_key].strip()
+
+
+def test_the_card_names_a_family_from_the_catalog():
+    card = (FRONTEND / "src/components/dashboard/BgpStatusCard.tsx").read_text()
+    assert "nameKey ? tb(`content.afiNames.${nameKey}`) : formatUnknownAfi(family.afi)" in card
+    assert "family.label" not in card
 
 
 def test_a_dynamic_ipv4_peer_needs_no_range():

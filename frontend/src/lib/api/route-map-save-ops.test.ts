@@ -23,6 +23,7 @@ import {
   mapCreateOps,
   mapDeleteOps,
   mapUpdateOps,
+  normalizeRuleForm,
   routeMapProblem,
   routeMapRuleProblem,
   ruleDeleteOps,
@@ -729,6 +730,147 @@ describe("chip drafts", () => {
 
   it("every list has a draft", () => {
     assert.deepEqual(Object.keys(NO_DRAFTS).sort(), [...LIST_KEYS].sort());
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Whole numbers: a written number is a plain decimal, a stored name keeps its spelling
+// ----------------------------------------------------------------------------
+
+describe("whole numbers", () => {
+  /** Every whole-number leaf with its set op. */
+  const NUMERIC: [keyof RouteMapRuleForm, string][] = [
+    ["continue_rule", "set_rule_continue"],
+    ["on_match_goto", "set_rule_on_match_goto"],
+    ["match_local_preference", "set_match_local_preference"],
+    ["match_metric", "set_match_metric"],
+    ["match_tag", "set_match_tag"],
+    ["match_evpn_vni", "set_match_evpn_vni"],
+    ["match_ip_address_prefix_len", "set_match_ip_address_prefix_len"],
+    ["match_ipv6_address_prefix_len", "set_match_ipv6_address_prefix_len"],
+    ["match_ip_nexthop_prefix_len", "set_match_ip_nexthop_prefix_len"],
+    ["set_as_path_prepend_last_as", "set_as_path_prepend_last_as"],
+    ["set_extcommunity_bandwidth", "set_extcommunity_bandwidth"],
+    ["set_aggregator_as", "set_aggregator_as"],
+    ["set_local_preference", "set_local_preference"],
+    ["set_metric", "set_metric"],
+    ["set_weight", "set_weight"],
+    ["set_distance", "set_distance"],
+    ["set_table", "set_table"],
+    ["set_tag", "set_tag"],
+  ];
+  /** A new rule 1 form with one change. Rule 1, so that `continue` and `on-match goto` of 10 point past the rule. */
+  const first = (change: Partial<RouteMapRuleForm>) => ({ ...emptyRuleForm("1", "permit"), ...change });
+
+  /** A stored rule 1 holding one leaf, as the config response serves it. */
+  function storedWith(key: string, value: number | string): RouteMapRule {
+    if (key.startsWith("match_")) return rule({ [key.slice("match_".length)]: value }, {}, { rule_number: 1 });
+    if (key.startsWith("set_")) return rule({}, { [key.slice("set_".length)]: value }, { rule_number: 1 });
+    return rule({}, {}, { rule_number: 1, [key]: value });
+  }
+
+  it("a typed 010 on any numeric leaf is sent as 10, and the check reads that text", () => {
+    for (const [key, op] of NUMERIC) {
+      const form = first({ [key]: " 010 " });
+      assert.deepEqual(ruleSaveOps(null, form, CAPS15).at(-1), { op, value: "10" }, key);
+      assert.equal(routeMapRuleProblem(null, form, CAPS15, []), null, key);
+      // Padding past ten digits is still the number it spells.
+      assert.equal(routeMapRuleProblem(null, first({ [key]: "00000000010" }), CAPS15, []), null, key);
+    }
+  });
+
+  it("a stored 10 against a typed 010 is no change", () => {
+    for (const [key] of NUMERIC) {
+      const stored = storedWith(key, key === "set_extcommunity_bandwidth" ? "10" : 10);
+      assert.deepEqual(edit(stored, { [key]: "010" }), [], key);
+    }
+    // A leaf served as text is read the same way on the stored side.
+    assert.deepEqual(edit(storedWith("set_extcommunity_bandwidth", "010"), { set_extcommunity_bandwidth: "10" }), []);
+  });
+
+  it("a changed padded leaf is one set of the plain number", () => {
+    assert.deepEqual(edit(storedWith("set_weight", 10), { set_weight: "020" }), [{ op: "set_weight", value: "20" }]);
+    assert.deepEqual(edit(storedWith("set_weight", 10), { set_weight: "000" }), [{ op: "set_weight", value: "0" }]);
+  });
+
+  it("an out-of-range padded leaf is refused as the number it is", () => {
+    assert.deepEqual(routeMapRuleProblem(null, first({ set_distance: "0256" }), CAPS15, []), {
+      problem: "distanceRange",
+      params: { rule: "1", value: "256", ...CAPS15.ranges.distance },
+    });
+  });
+
+  it("a bandwidth keyword and every text leaf stay as typed", () => {
+    const form = first({ description: "007", set_extcommunity_bandwidth: "cumulative", match_as_path: "010" });
+    assert.deepEqual(ruleSaveOps(null, form, CAPS15).slice(2), [
+      { op: "set_rule_description", value: "007" },
+      { op: "set_match_as_path", value: "010" },
+      { op: "set_extcommunity_bandwidth", value: "cumulative" },
+    ]);
+  });
+
+  it("an access-list pick names a stored list: it keeps the list's spelling", () => {
+    for (const field of ["ip_address_access_list", "ip_nexthop_access_list", "ip_route_source_access_list"] as const) {
+      const key = `match_${field}` as const;
+      assert.deepEqual(ruleSaveOps(null, first({ [key]: "010" }), CAPS15).at(-1), { op: `set_${key}`, value: "010" }, key);
+      assert.equal(routeMapRuleProblem(null, first({ [key]: "010" }), CAPS15, []), null, key);
+      // Lists 010 and 10 are two lists: picking the other one is a change.
+      assert.deepEqual(edit(storedWith(key, "010"), {}), [], key);
+      assert.deepEqual(edit(storedWith(key, "010"), { [key]: "10" }), [{ op: `set_${key}`, value: "10" }], key);
+    }
+  });
+
+  it("a padded part of a composite value is refused, as the builder refuses it on a set", () => {
+    const refused: [Partial<RouteMapRuleForm>, string][] = [
+      [{ set_community_add: ["010:1"] }, "communityValueInvalid"],
+      [{ set_community_replace: ["1:01"] }, "communityValueInvalid"],
+      [{ set_large_community_add: ["1:02:3"] }, "largeCommunityValueInvalid"],
+      [{ set_large_community_replace: ["01:2:3"] }, "largeCommunityValueInvalid"],
+      [{ set_extcommunity_rt: ["065000:1"] }, "extcommunityRtInvalid"],
+      [{ set_extcommunity_rt: ["65000:01"] }, "extcommunityRtInvalid"],
+      [{ set_extcommunity_soo: ["192.0.2.1:01"] }, "extcommunitySooInvalid"],
+      [{ match_evpn_rd: "065000:1" }, "evpnRdInvalid"],
+      [{ match_evpn_rd: "65000:01" }, "evpnRdInvalid"],
+      [{ set_as_path_prepend: "65001 065002" }, "asPathPrependInvalid"],
+      [{ set_as_path_exclude: "065001" }, "asPathExcludeInvalid"],
+      [{ set_metric: "+010" }, "metricInvalid"],
+      [{ set_metric: "-010" }, "metricInvalid"],
+    ];
+    for (const [change, problem] of refused) {
+      assert.equal(routeMapRuleProblem(null, first(change), CAPS15, [])?.problem, problem, JSON.stringify(change));
+    }
+  });
+
+  it("a plain metric is sent without its leading zeros; a signed one and rtt stay as typed", () => {
+    const sent = (typed: string) => ruleSaveOps(null, first({ set_metric: typed }), CAPS15).at(-1);
+    assert.deepEqual(sent(" 010 "), { op: "set_metric", value: "10" });
+    assert.equal(routeMapRuleProblem(null, first({ set_metric: "010" }), CAPS15, []), null);
+    for (const kept of ["rtt", "+rtt", "-rtt", "-5", "+5"]) {
+      assert.deepEqual(sent(kept), { op: "set_metric", value: kept }, kept);
+      assert.equal(routeMapRuleProblem(null, first({ set_metric: kept }), CAPS15, []), null, kept);
+    }
+    assert.equal(normalizeRuleForm(first({ set_metric: "+010" })).set_metric, "+010");
+  });
+
+  it("the delete of a stored padded list value names it as stored", () => {
+    const stored = rule({}, { community_add_values: ["010:1", "2:2"], extcommunity_rt: ["065000:1", "1:1"] });
+    assert.deepEqual(edit(stored, { set_community_add: ["2:2"], set_extcommunity_rt: ["1:1"] }), [
+      { op: "delete_set_community_add", value: "010:1" },
+      { op: "delete_set_extcommunity_rt", value: "065000:1" },
+    ]);
+  });
+
+  it("a new rule number is the number it spells; the check reads that text", () => {
+    assert.equal(normalizeRuleForm(createForm({ rule_number: " 0020 " })).rule_number, "20");
+    assert.equal(routeMapRuleProblem(null, createForm({ rule_number: "00000000020" }), CAPS15, [10]), null);
+    assert.deepEqual(routeMapRuleProblem(null, createForm({ rule_number: "065536" }), CAPS15, []), {
+      problem: "ruleNumberRange",
+      params: { value: "65536", ...CAPS15.ranges.rule },
+    });
+    assert.deepEqual(routeMapRuleProblem(null, createForm({ rule_number: "010" }), CAPS15, [10]), {
+      problem: "ruleNumberTaken",
+      params: { rule: "10" },
+    });
   });
 });
 

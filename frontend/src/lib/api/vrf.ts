@@ -215,8 +215,8 @@ export type VrfDhcpRangeKey = keyof DHCPServerRanges | "bootfile_size" | "interf
 export type VrfDhcpv6RangeKey = Exclude<DHCPv6RangeKey, "pd_start_prefix_length">;
 
 export type VrfDhcpRanges = Record<VrfDhcpRangeKey, NumberRange>;
-/** The CLI values of the dynamic DNS leaves that take a fixed set. */
-export type VrfDhcpValues = Record<"ddns_toggle" | "ddns_replace_client_name", string[]>;
+/** The CLI values of the high-availability and dynamic DNS leaves that take a fixed set. */
+export type VrfDhcpValues = Record<"ha_mode" | "ha_status" | "ddns_toggle" | "ddns_replace_client_name", string[]>;
 export type VrfDhcpv6Ranges = Record<VrfDhcpv6RangeKey, NumberRange>;
 
 export interface VrfCapabilities {

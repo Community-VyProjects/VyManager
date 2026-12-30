@@ -8,37 +8,29 @@ const leaves: DhcpCatalogLeaf[] = [
   {
     token: "ignore-client-id",
     kind: "flag",
-    label: "Ignore client ID",
-    help: "Ignore the client identifier",
     choices: [],
-    group: "Subnet",
+    group: "subnet",
     range: null,
   },
   {
     token: "bootfile-size",
     kind: "text",
-    label: "Bootfile size",
-    help: "Size",
     choices: [],
-    group: "Options",
+    group: "options",
     range: { min: 1, max: 16 },
   },
   {
     token: "pop-server",
     kind: "multi",
-    label: "POP server",
-    help: "POP",
     choices: [],
-    group: "Options",
+    group: "options",
     range: null,
   },
   {
     token: "static-route",
     kind: "route",
-    label: "Static route",
-    help: "Route",
     choices: [],
-    group: "Options",
+    group: "options",
     range: null,
   },
 ];
@@ -94,7 +86,7 @@ describe("catalogRangeProblem", () => {
 
   it("names a numeric leaf outside the range it carries", () => {
     for (const bad of ["0", "17", "64e", "1.5", "-1", "abc"]) {
-      assert.deepEqual(catalogRangeProblem(leaves, size(bad)), { field: "Bootfile size", min: 1, max: 16 }, bad);
+      assert.deepEqual(catalogRangeProblem(leaves, size(bad)), { token: "bootfile-size", min: 1, max: 16 }, bad);
     }
     for (const ok of ["", " ", "1", "16", " 04 "]) assert.equal(catalogRangeProblem(leaves, size(ok)), null, ok);
   });
@@ -120,9 +112,22 @@ describe("catalogRangeProblem", () => {
       const source = readFileSync(`src/components/service/dhcp-server/${file}.tsx`, "utf8");
       const check = source.indexOf(`catalogRangeProblem(${name}, catalogDraft)`);
       assert.ok(check > 0 && check < source.search(/catalog(?:Create)?Ops\(/), file);
-      assert.ok(source.includes('setError(tc("rangeError", badOption));\n      return;'), file);
+      assert.ok(source.includes('setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));\n      return;'), file);
     }
     const fields = readFileSync("src/components/service/dhcp-server/DhcpCatalogFields.tsx", "utf8");
-    assert.match(fields, /leaf\.range \? \(\s*<div>\s*<NumberField/);
+    assert.match(fields, /leaf\.range \? \(\s*<NumberField/);
+  });
+
+  it("picks a client class from the configured ones, in the subnet and the range dialog", () => {
+    const fields = readFileSync("src/components/service/dhcp-server/DhcpCatalogFields.tsx", "utf8");
+    assert.ok(fields.includes("const names = picks[leaf.token] ?? (leaf.choices.length > 0 ? leaf.choices : null);"));
+    assert.match(fields, /\) : names \? \([\s\S]*?<NamedListSelect[\s\S]*?names=\{names\}/);
+    const content = readFileSync("src/components/service/dhcp-server/DHCPServerContent.tsx", "utf8");
+    assert.ok(content.includes("const clientClassNames = (config?.client_classes ?? []).map((item) => item.name);"));
+    for (const file of ["DHCPServerModal", "RangeModal"]) {
+      const source = readFileSync(`src/components/service/dhcp-server/${file}.tsx`, "utf8");
+      assert.ok(source.includes('picks={{ "client-class": clientClasses }}'), file);
+      assert.match(content, new RegExp(`<${file}\\b(?:(?!\\/>)[\\s\\S])*?clientClasses=\\{clientClassNames\\}`), file);
+    }
   });
 });

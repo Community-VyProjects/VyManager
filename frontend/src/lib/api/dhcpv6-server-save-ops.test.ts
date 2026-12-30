@@ -1004,3 +1004,65 @@ describe("option editor edits", () => {
     }
   });
 });
+
+describe("numeric leaves are sent as plain decimals", () => {
+  const stored = subnet("2001:db8::/64", { subnet_id: 10, lease_default: 600, lease_minimum: 60, lease_maximum: 6000 });
+  const net = network("LAN", [stored, subnet("2001:db8:1::/64", { subnet_id: 2 })]);
+  const cfg = config([net]);
+
+  it("a typed subnet id or lease time loses its leading zeros; the stored number typed padded is no change", () => {
+    const same = { ...subnetDraftFromConfig(stored, V15), subnetId: "010", leaseDefault: "0600", leaseMinimum: "060", leaseMaximum: "06000" };
+    assert.equal(subnetProblem(cfg, net, stored, same, V15), null);
+    assert.deepEqual(subnetOps(cfg, "LAN", stored, same, V15), []);
+    const changed = { ...same, subnetId: "011", leaseDefault: "0700", leaseMinimum: "070", leaseMaximum: "07000" };
+    assert.deepEqual(subnetOps(cfg, "LAN", stored, changed, V15), [
+      { op: "set_subnet_id", value: "LAN,2001:db8::/64,11" },
+      { op: "set_subnet_lease_default", value: "LAN,2001:db8::/64,700" },
+      { op: "set_subnet_lease_minimum", value: "LAN,2001:db8::/64,70" },
+      { op: "set_subnet_lease_maximum", value: "LAN,2001:db8::/64,7000" },
+    ]);
+    // A padded id is the id another subnet holds.
+    assert.equal(subnetProblem(cfg, net, stored, { ...same, subnetId: "002" }, V15)?.key, "subnetIdUsed");
+  });
+
+  it("a typed preference and info-refresh-time lose their leading zeros", () => {
+    const loaded = config([net], { preference: 7 });
+    assert.deepEqual(globalOps(loaded, { ...globalDraftFromConfig(loaded), preference: "007" }, V15), []);
+    assert.deepEqual(globalOps(loaded, { ...globalDraftFromConfig(loaded), preference: "010" }, V15), [
+      { op: "set_preference", value: "10" },
+    ]);
+    const withOption = { ...stored, options: { ...emptyOptions(), info_refresh_time: 3600 } };
+    const draft = subnetDraftFromConfig(withOption, V15);
+    draft.options.values["info-refresh-time"] = "03600";
+    assert.deepEqual(subnetOps(cfg, "LAN", withOption, draft, V15), []);
+    draft.options.values["info-refresh-time"] = "07200";
+    const ops = subnetOps(cfg, "LAN", withOption, draft, V15);
+    assert.equal(ops.length, 1);
+    assert.equal(ops[0].value, "LAN,2001:db8::/64,7200");
+  });
+
+  it("prefix-delegation lengths lose their leading zeros", () => {
+    const p1: DHCPv6PrefixDelegation = {
+      prefix: "2001:db8:100::", delegated_length: 64, prefix_length: 48, excluded_prefix: "2001:db8:100::",
+      excluded_prefix_length: 72, start: null, stop: null,
+    };
+    const loaded = prefixDelegationDraftFromConfig("2001:db8::/64", p1);
+    const same = { ...loaded, delegatedLength: "064", prefixLength: "048", excludedPrefixLength: "072" };
+    assert.deepEqual(prefixDelegationOps("LAN", p1, same, V15), []);
+    const changed = { ...loaded, delegatedLength: "060", prefixLength: "044", excludedPrefixLength: "070" };
+    assert.deepEqual(prefixDelegationOps("LAN", p1, changed, V15), [
+      { op: "set_subnet_pd_prefix_delegated_length", value: "LAN,2001:db8::/64,2001:db8:100::,60" },
+      { op: "set_subnet_pd_prefix_length", value: "LAN,2001:db8::/64,2001:db8:100::,44" },
+      { op: "set_subnet_pd_prefix_excluded_prefix_length", value: "LAN,2001:db8::/64,2001:db8:100::,70" },
+    ]);
+    const s1: DHCPv6PrefixDelegation = {
+      prefix: null, delegated_length: null, prefix_length: 56, excluded_prefix: null, excluded_prefix_length: null,
+      start: "2001:db8:200::", stop: "2001:db8:2ff::",
+    };
+    const start = prefixDelegationDraftFromConfig("2001:db8::/64", s1);
+    assert.deepEqual(prefixDelegationOps("LAN", s1, { ...start, prefixLength: "056" }, V14), []);
+    assert.deepEqual(prefixDelegationOps("LAN", s1, { ...start, prefixLength: "060" }, V14), [
+      { op: "set_subnet_pd_start_prefix_length", value: "LAN,2001:db8::/64,2001:db8:200::,60" },
+    ]);
+  });
+});

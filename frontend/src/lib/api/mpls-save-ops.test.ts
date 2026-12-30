@@ -463,6 +463,16 @@ describe("LDP neighbors", () => {
     ]);
   });
 
+  it("reads a stored padded ttl-security as its number: untouched it is no change", () => {
+    const padded: MplsLdpNeighbor = { ...NEIGHBOR, ttl_security: "05" };
+    assert.deepEqual(neighbor(padded, {}), []);
+    assert.deepEqual(neighbor(padded, { ttl_security: "5" }), []);
+    assert.deepEqual(neighbor(padded, { session_holdtime: "200" }), [
+      { op: "set_ldp_neighbor_session_holdtime", value: "192.0.2.2,200" },
+    ]);
+    assert.deepEqual(neighbor(padded, { ttl_security: "06" }), [{ op: "set_ldp_neighbor_ttl_security", value: "192.0.2.2,6" }]);
+  });
+
   it("never sends the mask", () => {
     const fresh = { address: "192.0.2.5", password: null, session_holdtime: null, ttl_security: null };
     const ops = mplsLdpNeighborSaveOps(fresh, normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(fresh), password: "***" }));
@@ -550,8 +560,45 @@ describe("LDP filters", () => {
       { op: "set_ldp_import_ipv4_filter_access_list", value: "13" },
       { op: "set_ldp_import_ipv4_neighbor_access_list", value: "14" },
       { op: "set_ldp_import_ipv6_filter_access_list", value: "23" },
-      { op: "set_ldp_import_ipv6_neighbor_access_list", value: "24" },
+      { op: "set_ldp_import_ipv6_neighbor_access_list", value: "024" },
     ]);
+  });
+
+  it("keeps the stored spelling of a picked list: 010 is another list than 10", () => {
+    const stored = fullLdp();
+    stored.allocation = { ipv4_access_list: "010", ipv6_access_list: "010" };
+    for (const family of ["ipv4", "ipv6"] as const) {
+      stored.export[`${family}_export_filter`] = { filter_access_list: "010", neighbor_access_list: "010" };
+      stored.ldp_import[`${family}_import_filter`] = { filter_access_list: "010", neighbor_access_list: "010" };
+    }
+    // Untouched: nothing is sent.
+    assert.deepEqual(filters(stored, () => undefined), []);
+    // Each pick moved to list 10 is a change, sent as picked.
+    const ops = filters(stored, (d) => {
+      d.allocation = { ipv4: "10", ipv6: "10" };
+      for (const family of ["ipv4", "ipv6"] as const) {
+        d.export[family] = { ...d.export[family], filter_access_list: "10", neighbor_access_list: "10" };
+        d.import[family] = { filter_access_list: "10", neighbor_access_list: "10" };
+      }
+    });
+    assert.deepEqual(ops.map((op) => op.value), Array(10).fill("10"));
+    assert.deepEqual(ops.map((op) => op.op), [
+      "set_ldp_allocation_ipv4_access_list",
+      "set_ldp_allocation_ipv6_access_list",
+      "set_ldp_export_ipv4_filter_access_list",
+      "set_ldp_export_ipv4_neighbor_access_list",
+      "set_ldp_export_ipv6_filter_access_list",
+      "set_ldp_export_ipv6_neighbor_access_list",
+      "set_ldp_import_ipv4_filter_access_list",
+      "set_ldp_import_ipv4_neighbor_access_list",
+      "set_ldp_import_ipv6_filter_access_list",
+      "set_ldp_import_ipv6_neighbor_access_list",
+    ]);
+    // And the other way: picking the stored 010 where 10 is set sends 010.
+    const picked = filters(fullLdp(), (d) => {
+      d.allocation = { ...d.allocation, ipv4: "010" };
+    });
+    assert.deepEqual(picked, [{ op: "set_ldp_allocation_ipv4_access_list", value: "010" }]);
   });
 
   it("sends nothing when untouched", () => {

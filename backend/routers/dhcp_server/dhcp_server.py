@@ -648,7 +648,8 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                 op_name = operation.op
                 op_value = operation.value
                 method = resolve_batch_method(builder, op_name)
-                params = list(inspect.signature(method).parameters.keys())
+                parameters = inspect.signature(method).parameters
+                params = list(parameters)
                 args: List[str] = []
 
                 if "network_name" in params:
@@ -672,11 +673,14 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                             status_code=400,
                             detail=f"Operation {op_name} requires a value",
                         )
+                    # Trailing parameters with a default (the values of a catalog
+                    # option, whose number depends on the option) may be left out.
+                    required = sum(1 for p in remaining if parameters[p].default is inspect.Parameter.empty)
                     values = split_packed_value(op_value, len(remaining))
-                    if len(values) != len(remaining) or not all(values):
+                    if len(values) < required or not all(values):
                         raise HTTPException(
                             status_code=400,
-                            detail=f"Operation {op_name} requires {len(remaining)} values",
+                            detail=f"Operation {op_name} requires {required} values",
                         )
                     args.extend(values)
 

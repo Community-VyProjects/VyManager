@@ -81,11 +81,25 @@ describe("inRange", () => {
     const wide = { min: 1024, max: 26843545600000 };
     assert.equal(inRange("26843545600000", wide), true);
     assert.equal(inRange("26843545600001", wide), false);
-    assert.equal(inRange("000000000001024", wide), false);
-    assert.equal(inRange("0000001024", U32), true);
-    assert.equal(inRange("00000001024", U32), false);
+    assert.equal(inRange("123456789012345", wide), false);
+    assert.equal(inRange("12345678901", U32), false);
     assert.equal(inRange("12345678901", { min: 0, max: Number.MAX_SAFE_INTEGER }), true);
     assert.equal(inRange("99999999999999999", { min: 0, max: Number.MAX_SAFE_INTEGER }), false);
+  });
+
+  it("reads a number without its leading zeros, as the save sends it", () => {
+    const wide = { min: 1024, max: 26843545600000 };
+    assert.equal(inRange("00000008080", { min: 1, max: 65535 }), true);
+    assert.equal(inRange("00000001024", U32), true);
+    assert.equal(inRange("000000000001024", wide), true);
+    assert.equal(inRange(" 0016 ", RANGE), true);
+    assert.equal(inRange("0000000000000000000000004294967295", U32), true);
+    // Still that number: outside the range it is refused, however it is padded.
+    assert.equal(inRange("00000065536", { min: 1, max: 65535 }), false);
+    assert.equal(inRange("0000000000004294967296", U32), false);
+    assert.equal(inRange("000000000000", RANGE), false);
+    assert.equal(inRange("00012345678901", U32), false);
+    assert.equal(inRange("000", { min: 0, max: 5 }), true);
   });
 
   it("takes a lower bound alone as a range with no max", () => {
@@ -102,7 +116,7 @@ describe("ANY_WHOLE", () => {
   });
 
   it("refuses a sign, exponent, fraction, text or 11 digits", () => {
-    for (const bad of ["-1", "+1", "1e3", "1.5", "abc", "1 2", "12345678901"]) assert.equal(inRange(bad, ANY_WHOLE), false, bad);
+    for (const bad of ["-1", "+1", "1e3", "1.5", "abc", "1 2", "12345678901", "012345678901"]) assert.equal(inRange(bad, ANY_WHOLE), false, bad);
   });
 
   it("names bounds a message can show", () => {

@@ -144,7 +144,7 @@ def test_capabilities_drop_version_echo():
 def test_ddns_scalar_rejects_unknown_field():
     builder = DHCPServerBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
-        builder.set_ddns_scalar("bogus-leaf|x")
+        builder.set_ddns_scalar("bogus-leaf", "x")
     with pytest.raises(ValueError, match="not supported"):
         builder.delete_ddns_scalar("bogus-leaf")
 
@@ -158,20 +158,12 @@ def test_ddns_domain_rejects_unknown_kind():
 @pytest.mark.parametrize("field", DDNS_SCALAR_FIELDS)
 def test_v15_builder_ddns_scalar_set_delete(field):
     builder = DHCPServerBatchBuilder(version="1.5")
-    builder.set_ddns_scalar(f"{field}|x")
+    builder.set_ddns_scalar(field, "x")
     builder.delete_ddns_scalar(field)
     assert builder.get_operations() == [
         {"op": "set", "path": ["service", "dhcp-server", "dynamic-dns-update", field, "x"]},
         {"op": "delete", "path": ["service", "dhcp-server", "dynamic-dns-update", field]},
     ]
-
-
-def test_ddns_scalar_value_keeps_embedded_pipe():
-    # A value containing "|" must survive; only the first separator is the
-    # field/value boundary.
-    builder = DHCPServerBatchBuilder(version="1.5")
-    builder.set_ddns_scalar("hostname-char-set|[a|b]")
-    assert builder.get_operations()[0]["path"][-1] == "[a|b]"
 
 
 def test_ddns_container_delete_is_shared():

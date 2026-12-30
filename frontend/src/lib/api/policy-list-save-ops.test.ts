@@ -90,6 +90,12 @@ describe("forms", () => {
     });
     assert.deepEqual(normalizeListForm({ name: " T x ", description: "  " }), { name: "T x", description: "" });
   });
+
+  it("a new rule number is the number it spells; a text leaf with zeros stays as typed", () => {
+    const n = normalizeRuleForm({ rule_number: " 0020 ", action: "deny", description: "007", regex: "010" });
+    assert.deepEqual(n, { rule_number: "20", action: "deny", description: "007", regex: "010" });
+    assert.equal(normalizeRuleForm({ rule_number: "000", action: "", description: "", regex: "" }).rule_number, "0");
+  });
 });
 
 // ----------------------------------------------------------------------------
@@ -295,6 +301,10 @@ describe("rule save checks", () => {
     assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { number: 10 } });
     assert.deepEqual(check(form({ rule_number: "010" })), { problem: "ruleNumberTaken", params: { number: 10 } });
     assert.equal(check(form({ rule_number: "65535" })), null);
+    // The check reads the number the request sends: padding past ten digits is still that number.
+    assert.equal(check(form({ rule_number: "00000000020" })), null);
+    assert.deepEqual(check(form({ rule_number: "065536" })), { problem: "ruleNumberRange", params: { min: 1, max: 65535, value: "65536" } });
+    assert.deepEqual(check(form({ rule_number: "00000000010" })), { problem: "ruleNumberTaken", params: { number: 10 } });
     assert.deepEqual(check(form({ rule_number: "50" }), caps({ ranges: { rule: { min: 100, max: 200 } } })), {
       problem: "ruleNumberRange",
       params: { min: 100, max: 200, value: "50" },

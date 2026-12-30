@@ -24,7 +24,7 @@ the 1.5 ranges live on the subclass in ``qos_versions``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 import re
 
-from vyos_builders.value_checks import choice, supported
+from vyos_builders.value_checks import choice, stored_number, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
@@ -442,8 +442,8 @@ class QoSMapper(BaseFeatureMapper):
         if cls == "default":
             return self.default_leaves()[ptype]
         lo, hi = self.class_id_ranges()[ptype]
-        if not cls.isascii() or not cls.isdigit() or not lo <= int(cls) <= hi:
-            raise ValueError(f"qos policy {ptype} class must be {lo}-{hi}")
+        # A tag: a class the device holds as ``010`` is named by that spelling.
+        stored_number(f"qos policy {ptype} class", cls, {"min": lo, "max": hi})
         return self.class_leaves()[ptype]
 
     @staticmethod
@@ -514,8 +514,7 @@ class QoSMapper(BaseFeatureMapper):
     # ------------------------------------------------ random-detect precedence
     def get_precedence(self, name: str, precedence: str) -> List[str]:
         lo, hi = self.precedence_id_range()
-        if not precedence.isascii() or not precedence.isdigit() or not lo <= int(precedence) <= hi:
-            raise ValueError(f"qos precedence must be {lo}-{hi}")
+        stored_number("qos precedence", precedence, {"min": lo, "max": hi})
         return self.get_policy("random-detect", name) + ["precedence", precedence]
 
     def get_precedence_field(self, name: str, precedence: str, leaf: str, value: str) -> List[str]:

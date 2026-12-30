@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from routers.dns_forwarding.dns_forwarding import DNSForwardingConfig
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, named, number_refusal, padded_argument_rows
 from vyos_builders.dns_forwarding.dns_forwarding_batch_builder import (
     DNSForwardingBatchBuilder,
 )
@@ -490,16 +490,35 @@ def test_parse_reaches_the_router_model():
     assert parsed.ttl_percent == 10
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_cache_size", ("0100",)),
-    ("set_port", ("053",)),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_cache_size", ("0100",), "100", number_refusal("Cache size", 0, 2147483647)),
+    ("set_port", ("053",), "53", number_refusal("Port", 1, 65535)),
     # The leaves only 1.5 has.
-    ("set_minimum_ttl_override", ("010",)),
-    ("set_ttl_percent", ("010",)),
-    ("set_zone_cache_max_zone_size", ("example.net", "010")),
-    ("set_zone_cache_refresh_interval", ("example.net", "03600")),
-    ("set_zone_cache_retry_interval", ("example.net", "060")),
-    ("set_zone_cache_timeout", ("example.net", "010")),
+    ("set_minimum_ttl_override", ("010",), "10", number_refusal("Minimum TTL override", 0, 2147483647)),
+    ("set_ttl_percent", ("010",), "10", number_refusal("TTL percent", 0, 100)),
+    ("set_zone_cache_max_zone_size", ("example.net", "010"), "10", number_refusal("Max zone size", 0, 1024)),
+    ("set_zone_cache_refresh_interval", ("example.net", "03600"), "3600", number_refusal("Refresh interval", 0, 31536000)),
+    ("set_zone_cache_retry_interval", ("example.net", "060"), "60", number_refusal("Retry interval", 1, 86400)),
+    ("set_zone_cache_timeout", ("example.net", "010"), "10", number_refusal("Zone cache timeout", 1, 3600)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(DNSForwardingBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: DNSForwardingBatchBuilder(version="1.5"), method, args, plain, refusal)
+
+
+# A NAPTR rule and an SRV entry are tag nodes: every op below one names it as the device stores it.
+STORED_ROWS = padded_argument_rows(DNSForwardingBatchBuilder, CASES, named("rule", "entry"), ("1.4", "1.5"))
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(DNSForwardingBatchBuilder(version=version), method, args, stored)
+
+
+def test_every_op_that_names_a_naptr_rule_or_an_srv_entry_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(DNSForwardingBatchBuilder, inspect.isfunction)
+        if {"rule", "entry"} & set(inspect.signature(method).parameters)
+    }

@@ -241,6 +241,45 @@ def test_v15_names_outside_the_lab_rule_raise(method, args):
         _ops("1.5-rolling-202512010000", method, args)
 
 
+# A class and a precedence are tags: the op names the one the device holds, in its spelling (#2310).
+PADDED_CLASS_OPS = [
+    ("set_class", (), "set", []),
+    ("delete_class", (), "delete", []),
+    ("set_class_field", ("set-dscp", "EF"), "set", ["set-dscp", "EF"]),
+    ("delete_class_field", ("set-dscp",), "delete", ["set-dscp"]),
+    ("set_class_match", ("M1",), "set", ["match", "M1"]),
+    ("delete_class_match", ("M1",), "delete", ["match", "M1"]),
+]
+PADDED_PRECEDENCE_OPS = [
+    ("set_precedence", (), "set", []),
+    ("delete_precedence", (), "delete", []),
+    ("set_precedence_field", ("queue-limit", "5"), "set", ["queue-limit", "5"]),
+    ("delete_precedence_field", ("queue-limit",), "delete", ["queue-limit"]),
+]
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5-rolling-202512010000"])
+@pytest.mark.parametrize("method, rest, op, tail", PADDED_CLASS_OPS, ids=[row[0] for row in PADDED_CLASS_OPS])
+def test_a_padded_class_reaches_the_path_as_stored(version, method, rest, op, tail):
+    low, high = QoSMapper(version).class_id_ranges()["shaper"]
+    for cls in ("010", f"00{low}", f"0{high}"):
+        assert _ops(version, method, ("shaper", "SH1", cls, *rest)) == [(op, SH + ["class", cls, *tail])]
+    for bad in (str(high + 1), f"0{high + 1}", str(low - 1), "000", "", "x", "１０", " 10", "-1"):
+        with pytest.raises(ValueError, match=f"^qos policy shaper class must be a number from {low} to {high}$"):
+            _ops(version, method, ("shaper", "SH1", bad, *rest))
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5-rolling-202512010000"])
+@pytest.mark.parametrize("method, rest, op, tail", PADDED_PRECEDENCE_OPS, ids=[row[0] for row in PADDED_PRECEDENCE_OPS])
+def test_a_padded_precedence_reaches_the_path_as_stored(version, method, rest, op, tail):
+    low, high = QoSMapper(version).precedence_id_range()
+    for precedence in ("03", f"00{low}", f"0{high}"):
+        assert _ops(version, method, ("RD1", precedence, *rest)) == [(op, RD + ["precedence", precedence, *tail])]
+    for bad in (str(high + 1), f"0{high + 1}", "", "x", "３", " 3", "-1"):
+        with pytest.raises(ValueError, match=f"^qos precedence must be a number from {low} to {high}$"):
+            _ops(version, method, ("RD1", bad, *rest))
+
+
 def test_class_container_delete_is_the_curve():
     assert _ops("1.4.3", "delete_class_field", ("shaper-hfsc", "H1", "default", "upperlimit")) == [
         ("delete", Q + ["policy", "shaper-hfsc", "H1", "default", "upperlimit"])

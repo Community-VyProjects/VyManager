@@ -94,7 +94,7 @@ export function SuricataContent() {
   );
 
   async function save(next: SuricataConfig, base: SuricataConfig) {
-    const reasons = blockers(next, eve);
+    const reasons = blockers(next, eve, base);
     if (reasons.length > 0) {
       setError(issueText(reasons[0]));
       return;
@@ -121,7 +121,7 @@ export function SuricataContent() {
 
   const supported = capabilities?.features.suricata.supported ?? false;
   const dirty = original && draft ? !configsEqual(original, draft) : false;
-  const saveBlocked = draft ? blockers(draft, eve) : [];
+  const saveBlocked = draft ? blockers(draft, eve, original) : [];
 
   return (
     <div className="flex h-full flex-col">
@@ -205,6 +205,7 @@ export function SuricataContent() {
           <>
             <SuricataEditor
               draft={draft}
+              stored={original}
               onChange={setDraft}
               interfaces={interfaces}
               eve={eve}

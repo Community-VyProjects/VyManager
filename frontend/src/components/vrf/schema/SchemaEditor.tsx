@@ -253,14 +253,14 @@ function FieldControl({
     );
   }
 
-  if ((field.type === "text" || field.type === "select") && names) {
+  if (field.type === "select" || (field.type === "text" && names)) {
     return (
       <div className="space-y-1.5">
         <Label htmlFor={id} className="text-xs">{label}</Label>
         <NamedListSelect
           id={id}
           value={(value as string) || ""}
-          names={names}
+          names={names || []}
           disabled={disabled}
           onValueChange={onChange}
         />
@@ -292,23 +292,6 @@ function FieldControl({
           checked={Boolean(value)}
           disabled={disabled}
           onCheckedChange={(checked) => onChange(checked === true)}
-        />
-      </div>
-    );
-  }
-
-  if (field.type === "select") {
-    const options = field.options ?? [];
-    return (
-      <div className="space-y-1.5">
-        <Label htmlFor={id} className="text-xs">{label}</Label>
-        <NamedListSelect
-          id={id}
-          value={(value as string) || ""}
-          names={options.map((o) => o.value)}
-          labels={Object.fromEntries(options.map((o) => [o.value, st.option(o)]))}
-          disabled={disabled}
-          onValueChange={onChange}
         />
       </div>
     );

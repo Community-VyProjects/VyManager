@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from routers.salt_minion.salt_minion import SaltMinionConfig
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.salt_minion import SaltMinionBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.salt_minion import SaltMinionMapper, salt_minion_versions
@@ -225,8 +225,8 @@ def test_parse_reaches_the_router_model():
     assert parsed.source_interface == "eth0"
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_interval", ("010",)),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interval", ("010",), "10", number_refusal("Interval in minutes", 1, 1440)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(SaltMinionBatchBuilder(version="1.4"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: SaltMinionBatchBuilder(version="1.4"), method, args, plain, refusal)
