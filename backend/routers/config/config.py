@@ -12,7 +12,6 @@ from typing import Optional, Callable, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import itertools
 import candidate_state
 import commit_confirm_state
 import config_commits
@@ -99,25 +98,6 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
             removed[path + (key,)] = saved[key]
 
     return added, removed, modified
-
-
-def deep_diff(current: Dict, saved: Dict) -> tuple:
-    """
-    Recursively compare two configuration dictionaries, for the archive diff.
-    The unsaved changes are shown through ``unsaved_changes``.
-
-    Each change is keyed by its path joined with dots, for a client to show.
-    The key cannot be split back into the path (a name may hold dots), so
-    the backend builds no command from it; Discard uses the paths themselves.
-    The diff dialogs still split it for the commands they print (#1754).
-
-    Returns:
-        tuple: (added, removed, modified)
-    """
-    return tuple(
-        {".".join(path): value for path, value in changes.items()}
-        for changes in _diff_by_path(current, saved)
-    )
 
 
 def _expand_set_ops(path_parts: list, value) -> list:
@@ -218,20 +198,32 @@ def _keeping(
     return target, kept
 
 
-def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
-    """The unsaved changes as clients are shown them (``ConfigDiffResponse``), the secrets in them hidden."""
+def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) -> Dict[str, Any]:
+    """What differs between two config trees as clients are shown it, the secrets hidden.
+
+    For the unsaved changes and for the diff against an archived backup.
+    Each change is keyed by its path joined with dots. The key cannot be
+    split back into the path (a name may hold dots), so the backend builds
+    no command from it; Discard uses the paths themselves. The diff dialogs
+    still split it for the commands they print (#1754).
+    """
     train = kinds.train_for(version)
-    added, removed, modified = _diff_by_path(running, baseline)
+    added, removed, modified = _diff_by_path(current, saved)
 
     def shown(changes: Dict[ConfigPath, Any], node: Callable[[List[str], Any], Any]) -> Dict[str, Any]:
         out: Dict[str, Any] = {}
+        # Two names that are secrets read the same once they are hidden: the
+        # later ones are numbered. The last number given per name is kept, so
+        # a tree with many of them (an archived backup is not our own data)
+        # is not searched from 2 again for each.
+        numbered: Dict[str, int] = {}
         for path, value in changes.items():
             name = key = ".".join(masking.masked(list(path), train))
-            # Two names that are secrets read the same once they are hidden.
-            for number in itertools.count(2):
-                if key not in out:
-                    break
+            number = numbered.get(name, 1)
+            while key in out:
+                number += 1
                 key = f"{name}({number})"
+            numbered[name] = number
             out[key] = node(list(path), value)
         return out
 
@@ -244,6 +236,13 @@ def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: 
         "removed": shown(removed, hidden),
         "modified": shown(modified, lambda path, change: {side: hidden(path, value) for side, value in change.items()}),
         "summary": {"added": len(added), "removed": len(removed), "modified": len(modified)},
+    }
+
+
+def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
+    """The unsaved changes as clients are shown them (``ConfigDiffResponse``), the secrets in them hidden."""
+    return {
+        **shown_changes(running, baseline, version),
         "discard_keeps": bool(_keeping(baseline, running, version)[1]),
     }
 

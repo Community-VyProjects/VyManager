@@ -17,12 +17,16 @@ form and resolve it against the device's locations.
 """
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, Dict, List, Any, Literal, cast
+from typing import Optional, Dict, List, Any, Literal, Tuple, cast
+import re
+import unicodedata
+from urllib.parse import quote, unquote
 import logging
 
-from routers.config.config import deep_diff
+from routers.config.config import shown_changes
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -32,6 +36,8 @@ from vyos_mappers.system.system import SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
 from utils.archive_url import (
+    ArchiveError,
+    ArchiveFileTooLarge,
     list_archive_files as _list_archive_files,
     fetch_archive_file_content,
     transform_archive_to_load_url,
@@ -47,41 +53,152 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/system", tags=["system"])
 
 # A config.boot of a large router is a few MB; anything far above that is not a
-# backup the diff should parse.
-MAX_ARCHIVE_DIFF_CHARS = 16 * 1024 * 1024
+# backup the diff should parse. The archive fetch stops reading at this size.
+MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
 # No VyOS config nests anywhere near this deep; a deeper backup is refused
 # before the diff and the response encoder walk it recursively.
 MAX_ARCHIVE_DIFF_DEPTH = 64
+# The diff hides secrets by looking up the whole path of every node and of
+# every value, each part of it and each character. A backup is not our own
+# data, so that work is bounded before it starts. A node or a value costs
+# about as much as four parts however short its path is, and is counted so. A
+# config with fifty thousand leaves has less than a million parts by this
+# count and a few million characters in its paths and values.
+MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
+_ENTRY_PARTS = 4
+MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
+# Text is normalized a slice at a time while its length is counted, so that no
+# single call runs long and the counting can stop.
+_READ_SLICE_CHARS = 4096
+# What a router answers when it cannot load a backup may quote the URL it was
+# told to load, with the login in it. A proxy's error page is answered the
+# same way, so the text does not say the load failed.
+RESTORE_ERROR_WITHHELD = (
+    "The restore was answered with an error. It is not shown, because it may hold the archive login."
+)
 
 
-def _nesting_depth(tree: Any) -> int:
-    """How deep the nested dicts of ``tree`` go (iterative, so any depth is safe)."""
-    deepest = 0
-    stack = [(tree, 1)]
-    while stack:
-        node, depth = stack.pop()
+def _read_length(text: str, most: int) -> int:
+    """The length of ``text`` as the masking reads it, NFKC-normalized; counted until it passes ``most``.
+
+    One character can stand for eighteen, so the written length says little.
+    """
+    if text.isascii():
+        return len(text)
+    length = 0
+    for start in range(0, len(text), _READ_SLICE_CHARS):
+        length += len(unicodedata.normalize("NFKC", text[start:start + _READ_SLICE_CHARS]))
+        if length > most:
+            break
+    return length
+
+
+def _tree_size(tree: Any) -> Tuple[int, int, int]:
+    """(deepest nesting, path parts, path characters) of a config tree.
+
+    The parts and the characters are those of the full path of every node and
+    of every value, added up: a name is counted once for each node and value
+    under it, a value of a multi leaf like any other. Each node and value adds
+    ``_ENTRY_PARTS`` for itself. The characters are counted as the masking
+    reads them. The counting stops where the parts or the characters pass their
+    limit: what it returns is then over that limit, not the size. Iterative, so
+    any depth is safe; only blocks and lists that hold something wait on the
+    stack, values and valueless nodes are counted where they are met.
+    """
+    deepest = parts = chars = 0
+    # A block or a list with the number of parts and of characters of the path to it.
+    stack = [(tree, 0, 0)]
+
+    def within() -> bool:
+        return parts <= MAX_ARCHIVE_DIFF_PATH_PARTS and chars <= MAX_ARCHIVE_DIFF_PATH_CHARS
+
+    while stack and within():
+        node, depth, length = stack.pop()
         if isinstance(node, dict):
-            deepest = max(deepest, depth)
-            stack.extend((child, depth + 1) for child in node.values())
-        elif isinstance(node, list):
-            stack.extend((child, depth) for child in node)
-    return deepest
+            deepest = max(deepest, depth + 1)
+            children = ((child, depth + 1, length, name) for name, child in node.items())
+        else:
+            children = ((item, depth, length, None) for item in node)
+        for child, below, here, name in children:
+            if name is not None:
+                here += _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+                parts += below + _ENTRY_PARTS
+                chars += here
+            elif isinstance(child, dict):
+                # The parser gives a node that is there twice as a list of its blocks.
+                parts += below + _ENTRY_PARTS
+                chars += here
+            if isinstance(child, (dict, list)):
+                if child:
+                    stack.append((child, below, here))
+                elif isinstance(child, dict):
+                    deepest = max(deepest, below + 1)
+            else:
+                parts += below + 1 + _ENTRY_PARTS
+                chars += here + _read_length(str(child), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+            if not within():
+                break
+    return deepest, parts, chars
 
 
-def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> tuple:
-    """Strict-parse a backup file and diff it against the running config.
+# What a login is written in when every reader of a URL ends it at the same
+# place: RFC 3986's userinfo. Anything else ("/", a backslash, "?", "#", "@",
+# a space, a character that is not ASCII) is cut or respelled by one of them.
+_PLAIN_LOGIN = re.compile(r"[A-Za-z0-9\-._~!$&'()*+,;=%]*(:[A-Za-z0-9\-._~!$&'()*+,;=%:]*)?", re.ASCII)
 
-    CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
-    that is not well formed, and for blocks nested deeper than
-    ``MAX_ARCHIVE_DIFF_DEPTH`` (no VyOS config nests that deep).
+
+def _load_error(error: str, location: str) -> str:
+    """A router's error of a failed load from ``location`` as clients are shown it.
+
+    VyOS 1.4 quotes the URL it could not load, and an HTTP error quotes the
+    URL that was asked for in the end: after a redirect, with the path
+    normalized and percent-encoded its own way, and cut where the reply was.
+    No rewriting finds every form. So for a location with a login, an error
+    naming any URL, or holding the login's secret in any spelling, is
+    withheld. The secret is the password, or the user name when the login is
+    a token alone (``mask_archive_location``).
+
+    The login is what the masking hides: everything up to the last ``@``.
+    The router's readers of a URL end it elsewhere when it holds more than a
+    plain login does, and parts of the secret are then the host, the port
+    and the path they ask for. Every error of such a location is withheld.
+    """
+    rest = location.partition("://")[2]
+    if "@" not in rest:
+        return error
+    login = rest.rpartition("@")[0]
+    if not _PLAIN_LOGIN.fullmatch(login):
+        return RESTORE_ERROR_WITHHELD
+    username, colon, password = login.partition(":")
+    secret = password if colon else username
+    spellings = {secret, unquote(secret), quote(secret), quote(secret, safe="")} if secret else set()
+    if "://" in error or any(spelling in text for spelling in spellings for text in (error, unquote(error))):
+        return RESTORE_ERROR_WITHHELD
+    return error
+
+
+def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> JSONResponse:
+    """Strict-parse a backup file and diff it against the running config, the secrets hidden.
+
+    CPU-bound; the handler runs it in the threadpool. It returns the response
+    already written, because FastAPI would encode a dict on the event loop and
+    the diff of a large backup is a large one. Raises ValueError for text
+    that is not well formed, and for a tree no VyOS config has: blocks nested
+    deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or more text in their
+    paths than the diff is given time for.
     """
     try:
         backup_config = parse_vyos_config(content, strict=True)
     except RecursionError:
         raise ValueError("blocks are nested too deeply") from None
-    if _nesting_depth(backup_config) > MAX_ARCHIVE_DIFF_DEPTH:
+    deepest, parts, chars = _tree_size(backup_config)
+    if deepest > MAX_ARCHIVE_DIFF_DEPTH:
         raise ValueError("blocks are nested too deeply")
-    return deep_diff(backup_config, full_config)
+    if parts > MAX_ARCHIVE_DIFF_PATH_PARTS:
+        raise ValueError("it has too many nodes")
+    if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
+        raise ValueError("its names and values are too long")
+    return JSONResponse(shown_changes(backup_config, full_config, version))
 
 
 def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
@@ -644,6 +761,8 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
         return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
         raise
+    except ArchiveError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SshHostKeyRejected as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     except Exception:
@@ -684,36 +803,25 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
             content = await fetch_archive_file_content(
                 validated_location,
                 filename,
+                max_bytes=MAX_ARCHIVE_DIFF_BYTES,
                 open_conn=lambda: independent_org_conn(request),
                 instance_id=instance["id"],
             )
-        except ValueError as exc:
+        except ArchiveFileTooLarge:
+            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
+        except ArchiveError as exc:
+            # Its text is fixed; any other error may quote the location and its password.
             raise HTTPException(status_code=400, detail=str(exc))
 
-        if len(content) > MAX_ARCHIVE_DIFF_CHARS:
-            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
-
         try:
-            added, removed, modified = await run_in_threadpool(
-                _diff_backup_against_running, content, full_config
+            return await run_in_threadpool(
+                _diff_backup_against_running, content, full_config, service.get_version()
             )
         except ValueError as exc:
             # Strict parse: a stray brace or an unclosed quote is refused
             # instead of diffing a truncated tree. The message names only the
             # fault, never file content.
             raise HTTPException(status_code=400, detail=f"Backup file is not a valid VyOS config: {exc}")
-
-        return {
-            "has_changes": bool(added or removed or modified),
-            "added": added,
-            "removed": removed,
-            "modified": modified,
-            "summary": {
-                "added": len(added),
-                "removed": len(removed),
-                "modified": len(modified),
-            },
-        }
     except HTTPException:
         raise
     except SshHostKeyRejected as exc:
@@ -759,14 +867,14 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
             load_url = transform_archive_to_load_url(
                 validated_location, body.filename
             )
-        except ValueError as exc:
+        except ArchiveError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.load_config_file, load_url)
         return VyOSResponse(
             success=response.status == 200,
             data=response.result if isinstance(response.result, dict) else None,
-            error=response.error if response.error else None,
+            error=_load_error(response.error, validated_location) if response.error else None,
         )
     except HTTPException:
         raise

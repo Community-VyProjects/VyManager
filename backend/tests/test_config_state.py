@@ -8,7 +8,7 @@ Most cases are checked three ways, because a baseline that looks plausible can
 still break the banner:
 
 - the merged baseline itself
-- ``deep_diff(current, baseline)``, which is what the banner renders
+- ``deep_diff(current, baseline)``, the changes the banner renders
 - ``_discard_operations`` on the same diff keyed by path, which is what Discard executes
 
 and every baseline must stay JSON serializable, since ``/vyos/config/diff``
@@ -27,7 +27,8 @@ from config_state import (
     set_managed_config,
     set_saved_config,
 )
-from routers.config.config import _diff_by_path, _discard_operations, deep_diff
+from routers.config.config import _diff_by_path, _discard_operations
+from tests.config_diff import deep_diff
 
 
 @pytest.fixture

@@ -341,7 +341,7 @@ def test_with_no_saved_baseline_the_arm_counts_unsaved_changes():
 
 
 def test_the_shared_diff_treats_a_single_value_list_as_that_value():
-    from routers.config.config import deep_diff
+    from tests.config_diff import deep_diff
 
     assert deep_diff({"ntp": {"server": ["a"]}}, {"ntp": {"server": "a"}}) == ({}, {}, {})
     assert deep_diff({"ntp": {"server": ["a", "b"]}}, {"ntp": {"server": "a"}})[2] == {
