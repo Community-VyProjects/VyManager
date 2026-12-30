@@ -32,6 +32,11 @@ def _jwt(payload: dict) -> str:
     return f"{b64({'alg': 'none'})}.{b64(payload)}.sig"
 
 
+def _rule(claim_value, site_role=None, instance_role=None, **target):
+    return {"claimValue": claim_value, "siteRole": site_role, "instanceId": None, "siteId": None,
+            "instanceRole": instance_role, "featurePermissions": None, **target}
+
+
 def test_decode_jwt_claims_reads_groups():
     token = _jwt({"groups": ["admins", "ops"], "email": "a@b.c"})
     claims = _decode_jwt_claims(token)
@@ -70,6 +75,52 @@ def test_resolve_guid_group_claims_case_insensitive():
     resolved = resolve_role_mapping(True, rules, ["11111111-2222-3333-4444-555555555555"])
     assert resolved["denied"] is False
     assert resolved["siteRole"] == "ADMIN"
+
+
+# The same pairs are in frontend/src/lib/sso-role-mapping.test.ts: a login the frontend
+# allows and the backend denies is signed in without the mapped role and grants.
+@pytest.mark.parametrize("rule_value, claim_value, matches", [
+    ("{11111111-2222-3333-4444-55555555ABCD}", "11111111-2222-3333-4444-55555555abcd", True),
+    ("11111111222233334444555555555555", "11111111-2222-3333-4444-555555555555", True),
+    (" Admins ", "admins", True),
+    ("{admins}", "admins", True),
+    ("net{admins}", "netadmins", False),
+    ("net-admins", "netadmins", False),
+])
+def test_claim_matches_rule_like_the_frontend(rule_value, claim_value, matches):
+    rules = [_rule(rule_value, "ADMIN")]
+    assert resolve_role_mapping(True, rules, [claim_value])["denied"] is not matches
+
+
+def test_resolve_disabled_mapping_changes_nothing():
+    assert resolve_role_mapping(False, [_rule("admins", "ADMIN")], ["admins"]) == {
+        "denied": False, "siteRole": None, "instanceGrants": [], "siteGrants": []}
+
+
+@pytest.mark.parametrize("order", [1, -1], ids=["viewer first", "admin first"])
+def test_resolve_admin_outranks_viewer(order):
+    rules = [_rule("staff", "VIEWER"), _rule("admins", "ADMIN")][::order]
+    assert resolve_role_mapping(True, rules, ["staff", "admins"])["siteRole"] == "ADMIN"
+
+
+def _instance_and_site_rules():
+    return [_rule("ops", None, "VIEWER", instanceId="i1"),
+            _rule("ops", None, "ADMIN", instanceId="i2"),
+            _rule("ops", None, "OPERATOR", siteId="s1")]
+
+
+def test_resolve_keeps_each_target_apart():
+    resolved = resolve_role_mapping(True, _instance_and_site_rules(), ["ops"])
+    assert resolved["siteRole"] is None
+    assert [(g["instanceId"], g["instanceRole"]) for g in resolved["instanceGrants"]] == [
+        ("i1", "VIEWER"), ("i2", "ADMIN")]
+    assert [(g["siteId"], g["instanceRole"]) for g in resolved["siteGrants"]] == [("s1", "OPERATOR")]
+
+
+def test_resolve_site_admin_gets_no_grants():
+    rules = _instance_and_site_rules() + [_rule("admins", "ADMIN")]
+    assert resolve_role_mapping(True, rules, ["ops", "admins"]) == {
+        "denied": False, "siteRole": "ADMIN", "instanceGrants": [], "siteGrants": []}
 
 
 # ---------------------------------------------------------------------------
