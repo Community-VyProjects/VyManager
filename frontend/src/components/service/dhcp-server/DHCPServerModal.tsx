@@ -610,7 +610,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeRange(index)}
-                          aria-label={tc("removeValue", { value: range.start || range.stop ? `${range.start}-${range.stop}` : t("subnetForm.ipRanges") })}
+                          aria-label={tc("removeValue", { value: [range.start, range.stop].filter(Boolean).join("-") || t("subnetForm.ipRanges") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />

@@ -143,8 +143,8 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
       subnet.ranges.length > 0
         ? subnet.ranges.map((range) => ({
             range_id: range.range_id,
-            start: range.start,
-            stop: range.stop,
+            start: range.start ?? "",
+            stop: range.stop ?? "",
           }))
         : [{ range_id: "0", start: "", stop: "" }],
     excludes: [...subnet.excludes],

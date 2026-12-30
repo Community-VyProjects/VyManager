@@ -218,8 +218,11 @@ describe("dhcp server form", () => {
 
   it("removes a stored range that has only one address", () => {
     const first = { range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" };
-    const stored = subnet({ ranges: [first, { range_id: "1", start: "192.168.1.10" }] });
+    // The API sends null for the unset one.
+    const half = JSON.parse('{"range_id": "1", "start": "192.168.1.10", "stop": null}');
+    const stored = subnet({ ranges: [first, half] });
     const untouched = serverDraftFrom("LAN", stored);
+    assert.deepEqual(untouched.ranges[1], { range_id: "1", start: "192.168.1.10", stop: "" });
     assert.equal(validateServerShared(untouched, stored, RANGES)?.key, "subnetForm.errors.rangeInvalid");
     const draft = { ...untouched, ranges: [first] };
     assert.equal(validateServerShared(draft, stored, RANGES), null);
