@@ -2,14 +2,13 @@
 
 import ast
 import re
-from pathlib import Path
 from typing import Iterator, List, Tuple
 
 import pytest
 
-BACKEND = Path(__file__).resolve().parents[1]
+from tests.backend_sources import backend_sources
+
 OWNER = "gql_show.py"
-SKIPPED_DIRS = {"tests", "venv", ".venv"}
 
 # These read ``success`` of the REST API's reply, which is not an op's result.
 REST_REPLY_READERS = {"pyvyos/core/rest_client.py", "vyos_service.py"}
@@ -57,10 +56,7 @@ def _private_copies(source: str) -> List[str]:
 
 
 def _modules() -> Iterator[Tuple[str, str]]:
-    for path in sorted(BACKEND.rglob("*.py")):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] not in SKIPPED_DIRS and relative.as_posix() != OWNER:
-            yield relative.as_posix(), path.read_text(encoding="utf-8")
+    return ((name, source) for name, source in backend_sources() if name != OWNER)
 
 
 def test_no_module_keeps_a_private_copy():

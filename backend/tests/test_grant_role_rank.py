@@ -9,7 +9,6 @@ import os
 import re
 from datetime import datetime
 from itertools import permutations
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,8 +17,8 @@ from middleware.session import granted_connection, granted_instance
 from rbac_permissions import highest_grant_role
 from routers.internal.sso_reconcile import _reconcile_grants, resolve_role_mapping
 from routers.session.session import list_user_sites
+from tests.backend_sources import backend_sources
 
-BACKEND = Path(__file__).resolve().parent.parent
 
 requires_db = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="the grant lookups need DATABASE_URL")
@@ -137,10 +136,7 @@ def test_the_scan_knows_the_forms_of_a_ranking(source):
 
 
 def test_only_the_shared_table_ranks_the_roles():
-    ranked = [
-        str(path.relative_to(BACKEND)) for path in BACKEND.rglob("*.py")
-        if "tests" not in path.relative_to(BACKEND).parts and RANKING.search(path.read_text())
-    ]
+    ranked = [name for name, source in backend_sources() if RANKING.search(source)]
     assert ranked == ["rbac_permissions.py"]
 
 

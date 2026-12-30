@@ -1,7 +1,6 @@
 """Batch builders construct only the feature mappers they use."""
 
-from pathlib import Path
-
+from tests.backend_sources import backend_sources
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.lldp.lldp_batch_builder import LLDPBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
@@ -53,13 +52,9 @@ def test_get_mappers_constructs_only_requested_features(monkeypatch):
 
 
 def test_callers_do_not_use_get_all_mappers():
-    root = Path(__file__).resolve().parents[1]
-    offenders = sorted(
-        str(p.relative_to(root))
-        for p in root.rglob("*.py")
-        if "tests" not in p.parts
-        and p != root / "vyos_mappers" / "base.py"
-        and "get_all_mappers" in p.read_text()
-    )
+    offenders = [
+        name for name, source in backend_sources()
+        if name != "vyos_mappers/base.py" and "get_all_mappers" in source
+    ]
     assert offenders == []
 

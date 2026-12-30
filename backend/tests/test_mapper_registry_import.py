@@ -5,9 +5,8 @@ redundant, and code-quality flags it as an unused import."""
 import ast
 import subprocess
 import sys
-from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[1]
+from tests.backend_sources import BACKEND, backend_sources
 
 # Features whose routers and tests used to carry the redundant import.
 FEATURES = (
@@ -47,8 +46,8 @@ def test_base_import_alone_registers_features():
     assert result.returncode == 0, result.stderr
 
 
-def _redundant_package_imports(path: Path) -> list[int]:
-    tree = ast.parse(path.read_text(), filename=str(path))
+def _redundant_package_imports(source: str) -> list[int]:
+    tree = ast.parse(source)
     has_submodule_import = any(
         isinstance(node, ast.ImportFrom)
         and node.level == 0
@@ -66,10 +65,9 @@ def _redundant_package_imports(path: Path) -> list[int]:
 
 
 def test_no_bare_package_import_beside_submodule_import():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        rel = path.relative_to(BACKEND)
-        if rel.parts[0] in {"venv", ".venv"} or "__pycache__" in rel.parts:
-            continue
-        offenders += [f"{rel}:{line}" for line in _redundant_package_imports(path)]
+    offenders = [
+        f"{name}:{line}"
+        for name, source in backend_sources(with_tests=True)
+        for line in _redundant_package_imports(source)
+    ]
     assert offenders == []

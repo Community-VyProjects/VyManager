@@ -9,7 +9,6 @@ so it never showed as unsaved.
 
 import ast
 import asyncio
-import pathlib
 import threading
 from types import SimpleNamespace
 
@@ -20,12 +19,12 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
+from tests.backend_sources import backend_trees, parsed
 from tests.config_diff import by_path, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-rmw"
 ROW_SAME_ROUTER = "inst-rmw-2"
-BACKEND = pathlib.Path(__file__).resolve().parent.parent
 
 SAVED = {"system": {"host-name": "lab"}}
 COMMITTED = {"system": {"host-name": "lab"}, "interfaces": {"dummy": {"dum1": {}}}}
@@ -545,6 +544,42 @@ def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monk
     assert by_path(after.added) == {"interfaces": {"dummy": {"dum1": {}}}} and after.removed == [] and after.modified == []
 
 
+PLAIN_LOCKS = {"write_lock", "_write_lock_of", "router_write_lock"}
+RECONCILERS = {"reconcile_baseline", "shown_baseline"}
+
+
+def _names(node, wanted):
+    """Whether ``node`` is one of the ``wanted`` functions, by name or as an attribute."""
+    return isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "attr", getattr(node, "id", None)) in wanted
+
+
+def _users_of_a_plain_lock(tree):
+    """The functions that name a plain lock, called or handed on; ``<module>`` for one named outside a function."""
+    users, inside = set(), set()
+    for function in ast.walk(tree):
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for node in ast.walk(function):
+                inside.add(id(node))
+                if _names(node, PLAIN_LOCKS):
+                    users.add(function.name)
+    if any(_names(node, PLAIN_LOCKS) and id(node) not in inside for node in ast.walk(tree)):
+        users.add("<module>")
+    return users
+
+
+def _unmarked_reconciles(tree):
+    """Lines that reconcile without ``read`` or ``version``, or hand the function to something that is not given them."""
+    marked = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            given = {
+                kw.arg for kw in node.keywords if not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+            }
+            if {"read", "version"} <= given:
+                marked |= {id(part) for part in (node.func, *node.args)}
+    return sorted(node.lineno for node in ast.walk(tree) if _names(node, RECONCILERS) and id(node) not in marked)
+
+
 def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_router():
     """Whatever changes a router's config holds ``writing``; the plain lock is for these readers."""
     only_read = {
@@ -554,20 +589,23 @@ def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_rout
         # A service is retired between writes; retiring writes nothing.
         ("device_keys.py", "router_write_lock"), ("vyos_service.py", "retire"),
     }
-    found = set()
-    for path in BACKEND.rglob("*.py"):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] in ("tests", "venv", ".venv"):
-            continue
-        for function in ast.walk(ast.parse(path.read_text())):
-            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for node in ast.walk(function):
-                name = isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None))
-                if name in ("write_lock", "_write_lock_of", "router_write_lock"):
-                    found.add((relative.as_posix(), function.name))
 
-    assert found <= only_read, found - only_read
+    assert {(name, user) for name, tree in backend_trees() for user in _users_of_a_plain_lock(tree)} == only_read
+
+
+@pytest.mark.parametrize("source, users", [
+    ("def f():\n    with device_keys.write_lock(row):\n        pass", {"f"}),
+    ("from device_keys import write_lock\ndef f():\n    write_lock(row).acquire()", {"f"}),
+    ("from device_keys import write_lock as held\nasync def f():\n    with held(row):\n        pass", {"f"}),
+    ("def f():\n    from device_keys import router_write_lock as held\n    held(key)", {"f"}),
+    ("import device_keys as keys\ndef f():\n    keys.write_lock(row)", {"f"}),
+    ("def f():\n    held = device_keys.write_lock\n    held(row)", {"f"}),
+    ("held = device_keys.write_lock\ndef f():\n    held(row)", {"<module>"}),
+    ("def f():\n    with device_keys.writing(row):\n        pass", set()),
+    ("from device_keys import writing as held\ndef f():\n    held(row)", set()),
+])
+def test_the_scan_knows_who_takes_a_plain_lock(source, users):
+    assert _users_of_a_plain_lock(parsed(source)) == users
 
 
 def test_every_reconcile_outside_the_tests_says_when_its_config_was_read_and_of_which_version():
@@ -575,21 +613,19 @@ def test_every_reconcile_outside_the_tests_says_when_its_config_was_read_and_of_
 
     Only a test may leave them out.
     """
-    unmarked = []
-    for path in BACKEND.rglob("*.py"):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] in ("tests", "venv", ".venv"):
-            continue
-        for node in ast.walk(ast.parse(path.read_text())):
-            if not isinstance(node, ast.Call):
-                continue
-            name = getattr(node.func, "attr", getattr(node.func, "id", None))
-            if name not in ("reconcile_baseline", "shown_baseline"):
-                continue
-            given = {
-                kw.arg for kw in node.keywords if not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
-            }
-            if not {"read", "version"} <= given:
-                unmarked.append(f"{relative}:{node.lineno}")
+    assert [f"{name}:{line}" for name, tree in backend_trees() for line in _unmarked_reconciles(tree)] == []
 
-    assert unmarked == []
+
+@pytest.mark.parametrize("source, lines", [
+    ("reconcile_baseline(row, config)", [1]),
+    ("config_state.shown_baseline(row, config, read=mark)", [1]),
+    ("reconcile_baseline(row, config, read=None, version=version)", [1]),
+    ("from config_state import reconcile_baseline as settle\nsettle(row, config)", [2]),
+    ("run_in_threadpool(reconcile_baseline, row, config)", [1]),
+    ("settle = config_state.reconcile_baseline", [1]),
+    ("reconcile_baseline(row, config, read=mark, version=version)", []),
+    ("run_in_threadpool(config_state.shown_baseline, row, config, read=mark, version=version)", []),
+    ("from config_state import reconcile_baseline as settle\nsettle(row, config, read=mark, version=version)", []),
+])
+def test_the_scan_knows_a_reconcile_that_does_not_say(source, lines):
+    assert _unmarked_reconciles(parsed(source)) == lines

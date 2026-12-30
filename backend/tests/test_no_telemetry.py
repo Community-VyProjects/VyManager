@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import app
+from tests.backend_sources import backend_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -63,10 +64,8 @@ def test_no_opentelemetry_sdk_or_exporter_is_installed_or_imported():
     named = [line for line in lines if "opentelemetry" in line]
     # The API package alone records and sends nothing; FastAPI cannot be imported without it.
     assert len(named) == 1 and re.fullmatch(r"opentelemetry-api==[0-9.]+", named[0]), named
-    for path in (ROOT / "backend").rglob("*.py"):
-        if "tests" in path.parts or "venv" in path.parts or ".venv" in path.parts:
-            continue
-        assert not re.search(r"^\s*(import|from)\s+opentelemetry\b", path.read_text(), re.M), path
+    for name, source in backend_sources():
+        assert not re.search(r"^\s*(import|from)\s+opentelemetry\b", source, re.M), name
 
 
 def test_the_frontend_images_build_and_run_with_telemetry_off():

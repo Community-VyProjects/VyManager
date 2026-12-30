@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-BACKEND = Path(__file__).resolve().parents[1]
+from tests.backend_sources import BACKEND, backend_trees
 
 # handler, file, blocking attribute, expected offload count
 OFFLOADED = [
@@ -614,7 +614,6 @@ GENERIC_ROUTER_CALLS = {"show", "generate", "reset"}
 VYOS_RECEIVERS = {"service", "vyos_service", "svc", "device", "vyos", "get_session_vyos_service"}
 # Calls that run their first argument on a worker thread.
 OFFLOADERS = {"run_in_threadpool", "to_thread", "run_in_executor"}
-NOT_SCANNED = {"tests", "pyvyos", "__pycache__", "venv", ".venv", "node_modules"}
 
 
 def _call_name(node: ast.AST):
@@ -677,8 +676,8 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
     where it is called: by its name, like any other helper.
 
     Not followed: a sync function handed around as a value and called on the
-    loop elsewhere, a helper imported under another name, a class whose
-    ``__init__`` reads the router, and a property that does.
+    loop elsewhere, a class whose ``__init__`` reads the router, and a
+    property that does.
     """
     found = []
     for function in ast.walk(tree):
@@ -703,12 +702,8 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
 
 @functools.lru_cache(maxsize=None)
 def _backend_trees() -> dict[str, ast.AST]:
-    trees = {}
-    for path in sorted(BACKEND.rglob("*.py")):
-        rel = path.relative_to(BACKEND)
-        if not any(part in NOT_SCANNED for part in rel.parts):
-            trees[str(rel)] = ast.parse(path.read_text())
-    return trees
+    # pyvyos is the device client itself: every call in it is a router call.
+    return {name: tree for name, tree in backend_trees() if not name.startswith("pyvyos/")}
 
 
 def test_nothing_on_the_event_loop_waits_for_the_router():
