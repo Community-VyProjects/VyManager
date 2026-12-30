@@ -3,8 +3,6 @@
 The router's texts are the ones the lab routers (1.4.3 and rolling) gave for these operations.
 """
 
-import json
-
 import pytest
 
 import candidate_state
@@ -43,7 +41,7 @@ def ops(*operations):
 
 
 def shown(text, *operations, config=None, train="rolling"):
-    return without_secrets(text, ops(*operations), config or {}, train)
+    return without_secrets(text, ops(*operations), [config or {}], train)
 
 
 # --- the text ---
@@ -93,12 +91,21 @@ def test_the_names_of_config_nodes_are_not_secrets():
         ("the value 1 is wrong", f"the value {MASK} is wrong"),
         ("the value '1'.", f"the value '{MASK}'."),
         ("the login u:1@host", f"the login u:{MASK}@host"),
+        ("the login a1:1@host", f"the login a1:{MASK}@host"),
+        ("value:1 and bad:1", f"value:{MASK} and bad:{MASK}"),
         ("10.0.0.1, 10.1.0.0/16, eth0.1, eth1, wg-1, 10.0.0.0/1 and 100", None),
+        ("\"2001:db8::1\", ::1, 1::, 00:50:56:aa:bb:1, 1:50:56:aa:bb:01, 8080:1 and 10.0.0.9:1.", None),
     ],
 )
 def test_a_short_secret_is_hidden_where_it_stands_as_a_word(text, expected):
     variable = ("set", "container", "name", "web", "environment", "DEBUG", "value", "1")
     assert shown(text, variable) == (expected or text)
+
+
+def test_a_value_that_is_an_address_is_not_taken_for_a_part_of_another():
+    variable = ("set", "container", "name", "web", "environment", "PEER", "value", "10.0.0.1")
+    text = "10.0.0.10, 110.0.0.1, 10.0.0.1/32 and 10.0.0.1:80 but not 10.0.0.1."
+    assert shown(text, variable) == text.replace("not 10.0.0.1.", f"not {MASK}.")
 
 
 def test_a_long_secret_is_hidden_inside_a_longer_word():
@@ -117,6 +124,21 @@ def test_a_url_whose_password_cannot_be_placed_is_hidden_whole():
     location = "sftp://admin:s3c/ret@backup.lab/cfg"
     archive = ("set", "system", "config-management", "commit-archive", "location", location)
     assert shown(f"no {location} here", archive) == f"no {MASK} here"
+
+
+def test_another_secret_in_what_is_shown_of_a_url_hides_it_whole():
+    location = "https://u:s3cret@backup.lab/othersecret"
+    archive = ("set", "system", "config-management", "commit-archive", "location", location)
+    community = ("set", "service", "snmp", "community", "othersecret")
+    assert shown(f"no {location} here", archive, community) == f"no {MASK} here"
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_url_that_is_a_secret_in_one_place_is_hidden_whole(order):
+    location = "https://u:s3cret@backup.lab/x"
+    archive = ("set", "system", "config-management", "commit-archive", "location", location)
+    variable = ("set", "container", "name", "web", "environment", "URL", "value", location)
+    assert shown(f"no {location} here", *[archive, variable][::order]) == f"no {MASK} here"
 
 
 def test_secrets_that_overlap_are_hidden_as_one():
@@ -184,7 +206,7 @@ def test_a_discard_hides_a_value_only_the_saved_config_holds(stored):
 
     response = config_router._discard_unsaved(svc, ROW)
 
-    assert (svc.sent, response.status) == ([ops(BOGUS[:-1] + ("bogus",))], 400)
+    assert (svc.sent, response.status) == ([ops(BOGUS)], 400)
     assert response.error == NOT_VALID_SHOWN
 
 
@@ -197,6 +219,14 @@ def test_the_error_is_withheld_when_the_routers_secrets_cannot_be_read(stored):
     assert (response.status, response.error) == (400, vyos_service.ERROR_WITHHELD)
 
 
+def test_the_last_read_serves_when_the_router_cannot_be_read_again(stored):
+    svc = service([reply(KEY_USED)], live=TUNNELS)
+    svc.get_full_config()
+    svc.device.show = lambda path=None: ApiResponse(status=500, request={}, result={}, error="HTTP Error 500: no")
+
+    assert svc.commit_operations(ops(MOVED)).error == KEY_USED.replace("77123", MASK)
+
+
 def test_a_lost_answer_costs_no_read_of_the_router(stored):
     svc = service([ApiResponse(status=502, request={}, result={}, error="HTTP Error 502: s3cretname")])
 
@@ -204,10 +234,11 @@ def test_a_lost_answer_costs_no_read_of_the_router(stored):
     assert svc.reads == []
 
 
-def test_the_config_already_read_is_used(stored):
-    svc = service([reply(KEY_USED)], live=TUNNELS)
+@pytest.mark.parametrize("key_now, key_read", [("77123", "55555"), (None, "77123")], ids=["set-since", "removed-since"])
+@pytest.mark.parametrize("send", ["commit_operations", "_validate_on_router"])
+def test_a_secret_is_hidden_whether_the_last_read_or_only_the_router_now_has_it(stored, send, key_now, key_read):
+    svc = service([reply(KEY_USED)], live={"interfaces": {"tunnel": {"tun1": tunnel(9, key_read)}}})
     svc.get_full_config()
-    svc.live = json.loads("{}")
+    svc.live = {"interfaces": {"tunnel": {"tun1": tunnel(9, key_now)}}} if key_now else {}
 
-    assert MASK in svc.commit_operations(ops(MOVED)).error
-    assert len(svc.reads) == 1
+    assert getattr(svc, send)(ops(MOVED)).error == KEY_USED.replace("77123", MASK)

@@ -70,7 +70,7 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
 
 # In place of the router's error when its config, whose secrets the error may quote, cannot be read.
 ERROR_WITHHELD = (
-    "The router did not take this change. Its error message may quote a secret and is not shown, "
+    "The router answered this change with an error. The message may quote a secret and is not shown, "
     "because the router's configuration could not be read."
 )
 
@@ -613,16 +613,22 @@ class VyOSService:
         """
         if not response.error:
             return
-        config: Dict[str, Any] = {}
+        configs: List[Dict[str, Any]] = []
         if response.status == 400:  # only a rejection quotes the config
+            # As last read, which has what a partly landed commit may have removed since, and
+            # as it is now, which has what was set on the router since that read.
+            known = self._cached_config
+            if known is not None:
+                configs.append(known)
             try:
-                config = self._read_router_config()
+                configs.append(self._read_router_config(refresh=True))
             except Exception:
                 logger.exception("Could not read config for instance %s to check an error text", self.config.instance_id)
-                response.error = ERROR_WITHHELD
-                return
+                if known is None:
+                    response.error = ERROR_WITHHELD
+                    return
         response.error = masking.without_secrets(
-            str(response.error), operations, config, kinds.train_for(self.config.version))
+            str(response.error), operations, configs, kinds.train_for(self.config.version))
 
     def commit_operations(
         self, operations: List[Dict[str, Any]], history: Optional[str] = None, patient: bool = False,

@@ -190,7 +190,7 @@ def test_vyos_s_own_rejection_of_a_load_or_a_discard_from_a_row_not_verified_bef
     assert device_keys.key_for("inst-stage") == ROUTER  # the read that answered verifies the row, like any other
     assert len(reads) == 1
     assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
-    assert len(reads) == 1  # verified now: not asked again
+    assert len(reads) == 2  # verified now: not asked again; the read is for the secrets the error may quote
 
     assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [
         ("restore", "rejected", ROUTER), ("discard", "rejected", ROUTER),
