@@ -129,6 +129,21 @@ def test_token_creation_org_confined_under_enforcement(
     assert same.status_code == 200
 
 
+def test_api_token_cannot_mint_a_child_with_broader_scope(adversarial_world):
+    created = as_user(adversarial_world, "a_member").post(
+        "/tokens",
+        json={"name": "adv-parent", "expires_in_days": 1,
+              "allowed_instance_ids": [IDS["instance_a"]],
+              "allowed_site_ids": []})
+    assert created.status_code == 200
+
+    child = adversarial_world.post(
+        "/tokens",
+        headers={"Authorization": f"Bearer {created.json()['token']}"},
+        json={"name": "adv-child"})
+    assert child.status_code == 403
+
+
 def test_cross_org_grant_is_never_minted(adversarial_world, monkeypatch):
     # assign_user_to_instances resolves each target's org and asserts it
     # is the caller's acting org (mirroring remove_assignment). Today the

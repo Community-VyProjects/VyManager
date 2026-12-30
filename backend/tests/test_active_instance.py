@@ -30,6 +30,7 @@ from routers.firewall import separators
 from routers.monitoring import monitoring
 from routers.pppoe_server import pppoe_server
 from routers.session import session as session_router
+from routers.tokens import tokens as tokens_router
 
 BACKEND = Path(__file__).resolve().parent.parent
 SESSION_ROWS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+active_sessions\b")
@@ -534,6 +535,15 @@ def test_a_token_cannot_end_its_owners_connection_and_is_refused_before_a_connec
     (route,) = [route for route in session_router.router.routes if route.path == "/session/disconnect"]
     calls = [dependency.call for dependency in route.dependant.dependencies]
     assert calls.index(session_router.reject_api_token) < calls.index(session_router.org_conn_admin)
+
+
+def test_an_api_token_cannot_create_another_token_before_opening_a_connection():
+    (route,) = [
+        route for route in tokens_router.router.routes
+        if route.path == "/tokens" and "POST" in route.methods
+    ]
+    calls = [dependency.call for dependency in route.dependant.dependencies]
+    assert calls.index(fastapi_permissions.reject_api_token) < calls.index(tokens_router.org_conn_admin)
 
 
 @pytest.mark.parametrize("token, hint", [

@@ -19,7 +19,7 @@ import logging
 from middleware.auth import get_current_user
 from api_token_crypto import generate_api_token
 from record_name import RecordName
-from fastapi_permissions import reject_read_only_token
+from fastapi_permissions import reject_api_token, reject_read_only_token
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,11 @@ def _reject_read_only(request: Request) -> None:
     )
 
 
-@router.post("", response_model=TokenCreateResponse)
+@router.post(
+    "",
+    response_model=TokenCreateResponse,
+    dependencies=[Depends(reject_api_token)],
+)
 async def create_token(request: Request, body: TokenCreateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     user = get_current_user(request)
     _reject_read_only(request)
