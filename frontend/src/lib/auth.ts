@@ -8,7 +8,6 @@ import {
   resolveRoleMapping,
   DEFAULT_GROUPS_CLAIM,
   type ProviderMappingConfig,
-  type InstanceFeaturePermission,
 } from "./sso-role-mapping";
 import { publishedOAuthRedirectURI } from "./oauth-callback";
 import { betterAuthIpAddress } from "./login-rate-limit";
@@ -209,10 +208,11 @@ async function buildAuth() {
   });
 
   // Load SSO role-mapping rules for those providers (issue #359) and index them
-  // by providerId so the login hook can resolve roles from IdP claims.
+  // by providerId so the login hook can resolve the site role from IdP claims.
   const mappingRows = providers.length
     ? await prisma.oAuthRoleMapping.findMany({
         where: { providerId: { in: providers.map((p) => p.providerId) } },
+        select: { providerId: true, claimValue: true, siteRole: true },
       })
     : [];
 
@@ -226,12 +226,6 @@ async function buildAuth() {
         .map((m) => ({
           claimValue: m.claimValue,
           siteRole: m.siteRole,
-          instanceId: m.instanceId,
-          siteId: m.siteId,
-          instanceRole: m.instanceRole,
-          featurePermissions:
-            (m.featurePermissions as InstanceFeaturePermission[] | null) ?? null,
-          priority: m.priority,
         })),
     });
   }

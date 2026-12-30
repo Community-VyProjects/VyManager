@@ -7,8 +7,10 @@ oauth_role_mappings itself, then reconciles user_instance_roles /
 user_feature_permissions. Any claims in the request body are ignored by
 construction — the body carries none.
 
-This is a port of the frontend's sso-role-mapping.resolveRoleMapping and
-auth.ts reconcileGrants, with claim extraction moved server-side.
+The instance and site grants are built only here. The frontend's
+sso-role-mapping.ts matches claims to rules the same way to deny a login and
+pick its site role: a change to extract_claim_values, _normalize_claim_value
+or SITE_ROLE_RANK belongs in that file too.
 """
 
 import base64
@@ -85,7 +87,7 @@ def extract_claim_values(profile: Dict[str, Any], claim_name: str) -> List[str]:
 
 
 # ---------------------------------------------------------------------------
-# Mapping resolution (port of resolveRoleMapping / buildGrants)
+# Mapping resolution
 # ---------------------------------------------------------------------------
 
 def _merge_perms(base: List[dict], extra: List[dict]) -> List[dict]:
@@ -169,7 +171,7 @@ def resolve_role_mapping(enabled: bool, rules: List[dict],
 
 
 # ---------------------------------------------------------------------------
-# Grant reconciliation (port of auth.ts reconcileGrants), server-side
+# Grant reconciliation
 # ---------------------------------------------------------------------------
 
 async def _reconcile_grants(conn: asyncpg.Connection, user_id: str,
