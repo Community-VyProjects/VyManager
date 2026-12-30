@@ -463,6 +463,16 @@ describe("LDP neighbors", () => {
     ]);
   });
 
+  it("reads a stored padded ttl-security as its number: untouched it is no change", () => {
+    const padded: MplsLdpNeighbor = { ...NEIGHBOR, ttl_security: "05" };
+    assert.deepEqual(neighbor(padded, {}), []);
+    assert.deepEqual(neighbor(padded, { ttl_security: "5" }), []);
+    assert.deepEqual(neighbor(padded, { session_holdtime: "200" }), [
+      { op: "set_ldp_neighbor_session_holdtime", value: "192.0.2.2,200" },
+    ]);
+    assert.deepEqual(neighbor(padded, { ttl_security: "06" }), [{ op: "set_ldp_neighbor_ttl_security", value: "192.0.2.2,6" }]);
+  });
+
   it("never sends the mask", () => {
     const fresh = { address: "192.0.2.5", password: null, session_holdtime: null, ttl_security: null };
     const ops = mplsLdpNeighborSaveOps(fresh, normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(fresh), password: "***" }));

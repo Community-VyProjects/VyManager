@@ -49,7 +49,9 @@ outside every function is the row ``<module>``.
 Limits of the static scan: a caller of a binder is looked for by the binder's
 bare name (a name or an attribute, ``self._rule``) in the binder's own module
 only, so a binder called from another module through an instance is not
-seen (a module-level binder imported elsewhere is refused); one level is read,
+seen (a module-level binder imported elsewhere by name, ``from ... import
+_binder``, absolute or relative, is refused; one reached as an attribute of an
+imported module, ``module._binder(...)``, is not seen); one level is read,
 so the callers of a function that calls a binder (``BgpMapper._vni``) are not
 rows; a function that reads ``stored_number`` and does more than return it
 (``PrefixListBatchBuilder._rule``) is a reader, not a binder, and its callers

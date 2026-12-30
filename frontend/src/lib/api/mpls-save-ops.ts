@@ -26,6 +26,7 @@ import {
   text,
   textList,
   textOrNull,
+  wholeLeaf,
 } from "../save-ops";
 
 export const MPLS_FAMILIES = ["ipv4", "ipv6"] as const;
@@ -746,7 +747,8 @@ export function mplsLdpNeighborSaveOps(
   secretLeaf(ops, "set_ldp_neighbor_password", "delete_ldp_neighbor_password", original?.password, updated.password, address);
   leaf(ops, "set_ldp_neighbor_session_holdtime", "delete_ldp_neighbor_session_holdtime",
     original?.session_holdtime, updated.session_holdtime, address);
-  leaf(ops, "set_ldp_neighbor_ttl_security", "delete_ldp_neighbor_ttl_security",
+  // The config returns the stored text of this leaf (the holdtime is a number), so both sides are read as numbers.
+  wholeLeaf(ops, "set_ldp_neighbor_ttl_security", "delete_ldp_neighbor_ttl_security",
     original?.ttl_security, updated.ttl_security, address);
   return ops;
 }
