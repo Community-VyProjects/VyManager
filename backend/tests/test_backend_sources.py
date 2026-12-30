@@ -158,9 +158,10 @@ def _walks_of_the_backend(source: str, file: Path) -> List[int]:
 def test_no_test_walks_the_backend_itself():
     found = {
         name: lines
-        for name, source in backend_sources(backend=TESTS)
-        if ("__file__" in source or "BACKEND" in source)  # what the scan can follow starts at one of the two
-        and (lines := _walks_of_the_backend(source, TESTS / name))
+        for name, source in backend_sources(with_tests=True)
+        if name.startswith("tests/")
+        and ("__file__" in source or "BACKEND" in source)  # what the scan can follow starts at one of the two
+        and (lines := _walks_of_the_backend(source, BACKEND / name))
     }
     assert found == {}
 
