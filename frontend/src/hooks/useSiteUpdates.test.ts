@@ -15,8 +15,8 @@ describe("what is shown of a site's update check", () => {
     assert.deepEqual(siteUpdatesView(about("a"), null, null), NOTHING);
   });
 
-  it("keeps the last summary while the site is checked again, without the last failure", () => {
-    assert.deepEqual(siteUpdatesView(about("a", "why"), "a", "a"), { summary, loading: true, error: null });
+  it("keeps the last answer while the site is checked again, its failure too", () => {
+    assert.deepEqual(siteUpdatesView(about("a", "why"), "a", "a"), { summary, loading: true, error: "why" });
     // A re-check of the site shown before says nothing about this one.
     assert.deepEqual(siteUpdatesView(about("a", "why"), "b", "a"), { summary, loading: false, error: "why" });
   });

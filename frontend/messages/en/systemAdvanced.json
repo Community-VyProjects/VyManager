@@ -130,7 +130,11 @@
     "title": "Update Check",
     "checkUrl": "Check URL",
     "autoCheck": "Check automatically",
-    "urlRequired": "Automatic checks need a check URL."
+    "urlRequired": "Automatic checks need a check URL.",
+    "currentVersion": "Current version",
+    "availableVersion": "Available version",
+    "imageUrl": "Image URL",
+    "checkAgain": "Check again"
   },
   "proxy": {
     "saved": "Proxy settings saved",

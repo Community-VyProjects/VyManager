@@ -20,12 +20,13 @@ export interface SiteAnswer {
 
 /**
  * What is shown for `siteId`: only an answer about it, and "loading" until there is one or while
- * its re-check (`refreshing`: the site one runs for) is under way.
+ * its re-check (`refreshing`: the site one runs for) is under way. The last answer, a failure too,
+ * stays until the re-check ends.
  */
 export function siteUpdatesView(answer: SiteAnswer | null, refreshing: string | null, siteId: string | null) {
   const current = siteId !== null && answer?.siteId === siteId ? answer : null;
   const loading = siteId !== null && (current === null || refreshing === siteId);
-  return { summary: current?.summary ?? null, loading, error: loading ? null : (current?.error ?? null) };
+  return { summary: current?.summary ?? null, loading, error: current?.error ?? null };
 }
 
 /**
