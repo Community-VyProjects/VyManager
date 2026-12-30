@@ -24,6 +24,6 @@ Manages the router's container support (Podman on VyOS): containers, networks, r
 
 ## Power actions
 
-Scheduled reboot and poweroff live on the [Settings](settings) page: run now, at a specific time, or in N minutes. While an action is scheduled, a banner on every page shows a live countdown, who scheduled it, and a Cancel button.
+Scheduled reboot and poweroff live on the [Settings](settings) page: run now, at a specific time with an optional date, or in N minutes. While an action is scheduled, a banner on every page shows a live countdown, who scheduled it, and a Cancel button.
 
 The Logs, Services and Users entries under System are placeholders in this release.

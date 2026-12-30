@@ -22,6 +22,7 @@ word of the path (``eth0.10`` built from two) is not an interface name here; a
 path a builder writes without a mapper is not read.
 """
 
+import datetime
 import functools
 import inspect
 import itertools
@@ -222,6 +223,7 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("QoSMapper", "get_class_field_delete"): {"ptype": "shaper", "leaf": "bandwidth"},
     ("QoSMapper", "get_class_match_field"): {"ptype": "shaper", "leaf": "interface"},
     ("QoSMapper", "get_class_match_field_delete"): {"ptype": "shaper", "leaf": "interface"},
+    ("PowerMapper", "get_at_path"): {"time": "19:30", "on": datetime.date(2030, 1, 31)},
     ("QoSMapper", "get_class_match_flag"): {"ptype": "shaper", "leaf": "ip/tcp/ack"},
     ("QoSMapper", "get_policy_field"): {"ptype": "shaper", "leaf": "bandwidth"},
     ("QoSMapper", "get_policy_field_delete"): {"ptype": "shaper", "leaf": "bandwidth"},

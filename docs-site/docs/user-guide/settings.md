@@ -6,7 +6,7 @@ sidebar_position: 13
 
 # Settings and administration
 
-The Settings page itself contains power management for the connected router: schedule a reboot or poweroff — immediately, at a time, or in N minutes. Scheduled actions show a countdown banner on every page with a cancel button.
+The Settings page itself contains power management for the connected router: schedule a reboot or poweroff — immediately, at a time (optionally on a date, both on the router's clock), or in N minutes. Scheduled actions show a countdown banner on every page with a cancel button.
 
 Administration of VyManager itself — users, tokens, single sign-on — lives in the Site Manager's left rail (see [Sites](sites)), because it is independent of any connected instance. These sections require the global ADMIN role; the backend rejects changes from anyone else.
 
