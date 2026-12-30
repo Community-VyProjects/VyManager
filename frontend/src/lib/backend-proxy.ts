@@ -23,8 +23,8 @@ export function sessionCookieHeader(
 
 /**
  * The backend path of decoded segments, each encoded again so the backend decodes
- * the value the client sent. Null for a segment no URL can carry: `new URL` drops
- * `.` and `..` even when they are encoded, and would answer from another route.
+ * the value the client sent. Null for a segment that names no value: `new URL` resolves
+ * `.` and `..`, even encoded, so another route would answer, and an empty one is no segment.
  */
 export function backendPath(segments: readonly string[]): string | null {
   if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
