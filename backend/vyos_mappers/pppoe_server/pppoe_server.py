@@ -660,7 +660,7 @@ class PPPoEServerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_pppoe_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Op mode

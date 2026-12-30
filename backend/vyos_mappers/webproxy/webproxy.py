@@ -130,7 +130,7 @@ class WebProxyMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_webproxy_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Global scalar settings
@@ -227,7 +227,7 @@ class WebProxyMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_authentication_delete(self) -> List[str]:
-        return AUTH
+        return list(AUTH)
 
     def get_authentication_children(self, value: str) -> List[str]:
         return AUTH + ["children", value]
@@ -377,7 +377,7 @@ class WebProxyMapper(BaseFeatureMapper):
     # ------------------------------------------------------------------
 
     def get_squidguard_delete(self) -> List[str]:
-        return SG
+        return list(SG)
 
     def get_squidguard_allow_category(self, value: str) -> List[str]:
         return SG + ["allow-category", value]

@@ -542,7 +542,7 @@ class IPoEServerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_ipoe_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Config parsing
