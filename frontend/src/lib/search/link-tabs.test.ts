@@ -10,7 +10,9 @@ import {
 } from "@/lib/query-tabs";
 import { GROUP_TYPES } from "@/lib/api/firewall-groups-save-ops";
 import { ALL_VPP_SUB_TYPES } from "@/lib/api/vpp-save-ops";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { INFRASTRUCTURE_FEATURES, MULTICAST_FEATURES, PAGE_FEATURES, UNICAST_PROTOCOL_FEATURES } from "@/lib/page-features";
 import { navigation } from "@/lib/navigation";
 import { configSources } from "./config-sources";
 import { englishSearchI18n } from "./i18n";
@@ -23,8 +25,6 @@ import type { SearchResult } from "./types";
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const triggers = (path: string) => [...read(path).matchAll(/<TabsTrigger\s+value="([^"]+)"/g)].map((match) => match[1]);
 const panes = (path: string) => [...read(path).matchAll(/\{activeTab === "([^"]+)" && \(/g)].map((match) => match[1]);
-/** The ids of a page's `{ id: "...", ... permission: ... }` list. */
-const listed = (path: string) => [...read(path).matchAll(/\{ id: "([^"]+)"[^\n]*permission/g)].map((match) => match[1]);
 
 const get = (params: URLSearchParams) => (key: string) => params.get(key);
 
@@ -145,14 +145,14 @@ const PAGES: Record<string, Record<string, Reader>> = {
   "/service/dhcp-server": { section: oneOf(DHCP_SERVER_TABS) },
   "/service/suricata": { section: cards("components/service/suricata/SuricataEditor.tsx") },
   "/routing/unicast-protocols": {
-    protocol: oneOf(listed("app/routing/unicast-protocols/page.tsx")),
+    protocol: oneOf(Object.keys(UNICAST_PROTOCOL_FEATURES)),
     tab: tabOf("protocol", PROTOCOL_TABS),
   },
   "/routing/infrastructure": {
-    section: oneOf(listed("app/routing/infrastructure/page.tsx")),
+    section: oneOf(Object.keys(INFRASTRUCTURE_FEATURES)),
     tab: tabOf("section", INFRASTRUCTURE_TABS),
   },
-  "/routing/multicast": { section: oneOf(listed("app/routing/multicast/page.tsx")) },
+  "/routing/multicast": { section: oneOf(Object.keys(MULTICAST_FEATURES)) },
   "/routing/static-failover/static-routes": { section: oneOf(STATIC_ROUTE_TABS), family: FAMILIES },
   "/pki": { tab: oneOf(PKI_TABS) },
   "/policies/access-list": { section: FAMILIES },
@@ -438,7 +438,7 @@ describe("indexed objects", () => {
       });
       const { dynamicIndexers } = await import("./indexers");
       // Before the merge of equal rows, which keeps one of two that share a title.
-      return (await Promise.all(dynamicIndexers.map((indexer) => indexer.index(englishSearchI18n)))).flat();
+      return (await Promise.all(dynamicIndexers.map((indexer) => indexer.index(englishSearchI18n, () => true)))).flat();
     })());
   const href = async (id: string) => {
     const hit = (await index()).find((result) => result.id === id);
@@ -510,5 +510,17 @@ describe("indexed objects", () => {
     assert.equal(await href("interface-red"), "/network/vrf?vrf=red");
     assert.equal(await href("interface-cust.a"), "/network/vrf?vrf=cust.a");
     assert.equal(await href("interface-tailscale0"), "/network/interfaces");
+  });
+
+  it("name for an interface the features that open that list", async () => {
+    const openedBy = async (id: string) => (await index()).find((result) => result.id === id)?.openedBy;
+    assert.deepEqual(await openedBy("interface-eth0"), [[FeatureGroup.ETHERNET]]);
+    assert.deepEqual(await openedBy("interface-eth0.10"), [[FeatureGroup.ETHERNET]]);
+    assert.deepEqual(await openedBy("interface-bond0.20"), [[FeatureGroup.BONDING]]);
+    assert.deepEqual(await openedBy("interface-wg0"), [[FeatureGroup.WIREGUARD]]);
+    assert.deepEqual(await openedBy("interface-vtun0"), [[FeatureGroup.OPENVPN]]);
+    assert.deepEqual(await openedBy("interface-vppgre1"), [[FeatureGroup.VPP]]);
+    assert.deepEqual(await openedBy("interface-red"), [[FeatureGroup.VRF]]);
+    assert.deepEqual(await openedBy("interface-tailscale0"), [PAGE_FEATURES[FeatureGroup.INTERFACES]]);
   });
 });

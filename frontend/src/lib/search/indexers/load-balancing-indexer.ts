@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { lbService } from "@/lib/api/load-balancing";
 import { Scale } from "lucide-react";
 import { buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -119,8 +120,8 @@ function indexHaproxy({ backends, services }: ReverseProxy, i18n: SearchI18n): S
 
 export const loadBalancingIndexer: SearchIndexer = {
   id: "load-balancing",
-  index: async (i18n) =>
-    safeIndex("haproxy", async () => {
+  index: async (i18n, canRead) =>
+    safeIndex("haproxy", canRead(FeatureGroup.LOAD_BALANCING), async () => {
       const config = await apiClient.whenFree(() => lbService.getConfig());
       const reverseProxy = config.reverse_proxy;
       if (!reverseProxy) return [];

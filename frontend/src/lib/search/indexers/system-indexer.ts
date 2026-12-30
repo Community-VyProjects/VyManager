@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { containerService } from "@/lib/api/container";
 import { Server, Box } from "lucide-react";
@@ -145,14 +146,14 @@ function indexContainers(
 
 export const systemIndexer: SearchIndexer = {
   id: "system",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const [system, containers] = await Promise.all([
-      safeIndex("system-settings", async () => {
+      safeIndex("system-settings", canRead(FeatureGroup.SYSTEM), async () => {
         const config = await apiClient.whenFree(() => systemSettingsService.getConfig());
         return buildLocalized(i18n, (l) => indexSystemSettings(config, l));
       }),
 
-      safeIndex("containers", async () => {
+      safeIndex("containers", canRead(FeatureGroup.CONTAINER), async () => {
         const config = await apiClient.whenFree(() => containerService.getConfig());
         return buildLocalized(i18n, (l) => indexContainers(config, l));
       }),

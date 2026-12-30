@@ -20,27 +20,23 @@ import { Settings, ChevronRight, Activity, Box, Waypoints, Globe, Shield, GitBra
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
+import { INFRASTRUCTURE_FEATURES, PAGE_FEATURES, readableTabs } from "@/lib/page-features";
 import { shownSection } from "@/lib/query-tabs";
 import { useSectionPick } from "@/hooks/useSectionPick";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type InfraType = "bfd" | "mpls" | "segment-routing" | "nhrp" | "rpki" | "traffic-engineering";
+type InfraType = keyof typeof INFRASTRUCTURE_FEATURES;
 
-const allInfrastructure: {
-  id: InfraType;
-  icon: React.ComponentType<{ className?: string }>;
-  permission: FeatureGroup;
-  requiresCapability?: boolean;
-}[] = [
-  { id: "bfd", icon: Activity, permission: FeatureGroup.BFD },
-  { id: "mpls", icon: Box, permission: FeatureGroup.MPLS },
-  { id: "segment-routing", icon: Waypoints, permission: FeatureGroup.SEGMENT_ROUTING },
-  { id: "nhrp", icon: Globe, permission: FeatureGroup.NHRP },
-  { id: "rpki", icon: Shield, permission: FeatureGroup.RPKI },
-  { id: "traffic-engineering", icon: GitBranch, permission: FeatureGroup.TRAFFIC_ENGINEERING, requiresCapability: true },
-];
+const ICONS: Record<InfraType, React.ComponentType<{ className?: string }>> = {
+  bfd: Activity,
+  mpls: Box,
+  "segment-routing": Waypoints,
+  nhrp: Globe,
+  rpki: Shield,
+  "traffic-engineering": GitBranch,
+};
 
 function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
@@ -70,15 +66,15 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
 
   // A component the user may not read, or this router does not have, stays hidden. The gate opened the page for
   // one the user may read, so none is left only for a reader of traffic engineering alone on a router without it.
-  const infrastructure = allInfrastructure.filter(
-    (infra) => canRead(infra.permission) && (!infra.requiresCapability || teSupported === true),
+  const infrastructure = readableTabs(INFRASTRUCTURE_FEATURES, canRead).filter(
+    (infra) => infra !== "traffic-engineering" || teSupported === true,
   );
   // A click picks a component until the link changes.
   const [pick, setPick] = useSectionPick<InfraType>(link);
   // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
   const teUnanswered = readsTe && teSupported === null;
   const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link));
-  const selectedInfra = shownSection(infrastructure.map((infra) => infra.id), asked, link, pick);
+  const selectedInfra = shownSection(infrastructure, asked, link, pick);
 
   // Nothing to show until the router has said whether it has traffic engineering: the gate's spinner goes on.
   if (waiting) {
@@ -117,14 +113,14 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
                 </div>
               ) : (
                 infrastructure.map((infra) => {
-                const Icon = infra.icon;
+                const Icon = ICONS[infra];
                 return (
                   <button
-                    key={infra.id}
-                    onClick={() => setPick({ link, id: infra.id })}
+                    key={infra}
+                    onClick={() => setPick({ link, id: infra })}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
-                      selectedInfra === infra.id
+                      selectedInfra === infra
                         ? "bg-accent text-accent-foreground shadow-sm"
                         : "hover:bg-accent/50"
                     )}
@@ -132,27 +128,27 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
                     <div className="flex items-start gap-3">
                       <div className={cn(
                         "mt-0.5 rounded-md p-1.5",
-                        selectedInfra === infra.id ? "bg-primary/10" : "bg-muted"
+                        selectedInfra === infra ? "bg-primary/10" : "bg-muted"
                       )}>
                         <Icon className={cn(
                           "h-4 w-4",
-                          selectedInfra === infra.id ? "text-primary" : "text-muted-foreground"
+                          selectedInfra === infra ? "text-primary" : "text-muted-foreground"
                         )} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <span className={cn(
                             "font-medium text-sm",
-                            selectedInfra === infra.id ? "text-foreground" : "text-foreground"
+                            selectedInfra === infra ? "text-foreground" : "text-foreground"
                           )}>
-                            {t(`infrastructure.items.${infra.id}.name`)}
+                            {t(`infrastructure.items.${infra}.name`)}
                           </span>
-                          {selectedInfra === infra.id && (
+                          {selectedInfra === infra && (
                             <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                           )}
                         </div>
                         <span className="text-xs text-muted-foreground">
-                          {t(`infrastructure.items.${infra.id}.description`)}
+                          {t(`infrastructure.items.${infra}.description`)}
                         </span>
                       </div>
                     </div>
@@ -192,7 +188,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
 function InfrastructurePageInner() {
   const navTitle = useNavTitle();
   return (
-    <ReadGate feature={allInfrastructure.map((infra) => infra.permission)} page={navTitle("Routing Infrastructure")}>
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.ROUTING_INFRASTRUCTURE]} page={navTitle("Routing Infrastructure")}>
       {({ canRead }) => <InfrastructureScreen canRead={canRead} />}
     </ReadGate>
   );
