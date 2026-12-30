@@ -13,6 +13,7 @@ import {
   type LBServiceRule,
 } from "./load-balancing";
 import {
+  acceptingAddresses,
   backendDeleteIssue,
   emptyServerDraft,
   haproxyBackendDraft,
@@ -32,7 +33,11 @@ import {
   haproxyServiceSaveOps,
   healthCheckNames,
   HTTP_CHECK,
+  listenAddressChoices,
+  ruleTargetNames,
   shownHealthCheck,
+  usesSsl,
+  withListenAddresses,
   type HaproxyBackendDraft,
   type HaproxyIssue,
   type HaproxyRule,
@@ -58,7 +63,7 @@ function capabilities(v15: boolean): LBCapabilities {
     version: v15 ? "1.5" : "1.4",
     rp_key: v15 ? "haproxy" : "reverse-proxy",
     features,
-    values: { health_checks: ["ldap", "mysql", "redis", "smtp"] },
+    values: { health_checks: ["ldap", "mysql", "redis", "smtp"], log_format_variables: ["c", "ci", "cp", "o", "ST", "Tr"] },
     defaults: { rp_mode: "http", rp_log_level: "err" },
     ranges: {
       rp_max_connections: { min: 1, max: 2000000 }, rp_timeout: { min: 1, max: 3600 }, rp_server_port: port, rp_service_port: port,
@@ -244,6 +249,18 @@ describe("HAProxy backend save", () => {
       { op: "delete_rp_backend_logging_facility", value: "local0" },
       { op: "set_rp_backend_logging_facility_level", value: "daemon|err" },
     ]);
+    // The stored level is the default already.
+    const logged = { ...BACKEND, logging: { daemon: { level: "err" } } };
+    assert.deepEqual(backendOps({ logging: [{ facility: "daemon", level: "" }] }, logged), []);
+  });
+});
+
+describe("SSL of a backend and a service", () => {
+  it("is not the bare node", () => {
+    for (const ssl of [null, { ca_certificate: null, no_verify: false }, { certificates: [] }]) assert.equal(usesSsl(ssl), false, JSON.stringify(ssl));
+    for (const ssl of [{ ca_certificate: "CA", no_verify: false }, { ca_certificate: null, no_verify: true }, { certificates: ["c1"] }]) {
+      assert.equal(usesSsl(ssl), true, JSON.stringify(ssl));
+    }
   });
 });
 
@@ -268,7 +285,8 @@ describe("HAProxy backend check", () => {
       [{ servers: [] }, "serverRequired"],
       [{ servers: [emptyServerDraft()] }, "serverRequired"],
       [{ servers: [server({ name: " " })] }, "serverNameRequired"],
-      [{ servers: [server({ name: "s 1" })] }, "nameInvalid"],
+      [{ servers: [server({ name: "s 1" })] }, "serverNameInvalid"],
+      [{ servers: [server({ name: "a+b" })] }, "serverNameInvalid"],
       [{ servers: [server(), server()] }, "duplicateName"],
       [{ servers: [server({ address: "" })] }, "addressRequired"],
       [{ servers: [server({ address: "web.example" })] }, "addressInvalid"],
@@ -276,9 +294,11 @@ describe("HAProxy backend check", () => {
       [{ servers: [server({ port: "64e" })] }, "rangeError"],
       [{ servers: [server({ check: true, check_port: "0" })] }, "rangeError"],
       [{ health_check: HTTP_CHECK, check_uri: "health" }, "checkUriInvalid"],
+      [{ health_check: HTTP_CHECK, check_uri: "/a\\" }, "checkUriBackslash"],
       [{ health_check: HTTP_CHECK, expect: "string", expect_string: " " }, "expectRequired"],
       [{ health_check: HTTP_CHECK, expect: "string", expect_string: "a b" }, "expectStringInvalid"],
       [{ health_check: HTTP_CHECK, expect: "string", expect_string: "a#b" }, "expectStringInvalid"],
+      [{ health_check: HTTP_CHECK, expect: "string", expect_string: "a\\\\\\" }, "expectStringBackslash"],
       [{ health_check: HTTP_CHECK, expect: "status", expect_status: "400" }, "rangeError"],
       [{ ssl: "ca-certificate" }, "caRequired"],
       [{ timeout_check: "3601" }, "rangeError"],
@@ -292,9 +312,16 @@ describe("HAProxy backend check", () => {
       [{ logging: [{ facility: "", level: "info" }] }, "facilityRequired"],
     ];
     for (const [over, expected] of cases) assert.equal(problem(backendIssue(newBackend(over), null)), expected, JSON.stringify(over));
-    for (const value of ["50%%", "%[src]", "%{+Q}o", "%ci"]) {
-      assert.equal(backendIssue(newBackend({ headers: [{ name: "X-A", value }] }), null), null, value);
+    assert.equal(backendIssue(newBackend({ servers: [server({ name: "web.1" }), server({ name: "a:b" })] }), null), null);
+  });
+
+  it("takes a header value HAProxy can read as a log format", () => {
+    const issue = (value: string) => problem(backendIssue(newBackend({ headers: [{ name: "X-A", value }] }), null));
+    for (const value of ["50%%", "50%% off", "%[src]", "%[int(1),add(2)]", "%{+Q}o", "%ci", "%ci:%cp", "%ci-x", "%(n)ci", "%(n){+X}Tr", "a\\b", "a\\\\"]) {
+      assert.equal(issue(value), null, value);
     }
+    for (const value of ["50%", "50%off", "50% off", "%C3%A9", "%[src", "%[]", "%cix", "%{+Q", "%%%"]) assert.equal(issue(value), "headerValuePercent", value);
+    for (const value of ["a\\", "\\", "a\\\\\\"]) assert.equal(issue(value), "headerValueBackslash", value);
   });
 
   it("names the row and the field", () => {
@@ -379,6 +406,25 @@ describe("HAProxy service save", () => {
     assert.deepEqual(serviceOps({ accept_proxy: [], timeout_client: "", http_compression_algorithm: "" }, SERVICE, V14), []);
   });
 
+  it("saves the accept-proxy ticks it shows when an address is typed again in another spelling", () => {
+    const ticked = { ...SERVICE, listen_addresses: [{ address: "2001:db8::1", accept_proxy: true }] };
+    const removed = withListenAddresses(haproxyServiceDraft(ticked), []);
+    assert.deepEqual(removed.accept_proxy, []);
+    const typed = withListenAddresses(removed, ["2001:DB8::1"]);
+    assert.deepEqual(acceptingAddresses(typed), []);
+    assert.deepEqual(haproxyServiceSaveOps(ticked, typed, V15), [{ op: "delete_rp_service_listen_address_accept_proxy", value: "2001:db8::1" }]);
+    // Ticked again, it is what is stored.
+    const again = { ...typed, accept_proxy: ["2001:DB8::1"] };
+    assert.deepEqual(acceptingAddresses(again), ["2001:DB8::1"]);
+    assert.deepEqual(haproxyServiceSaveOps(ticked, again, V15), []);
+    // A change to another address keeps the tick.
+    assert.deepEqual(withListenAddresses(again, ["2001:db8::1", "192.0.2.1"]).accept_proxy, ["2001:DB8::1"]);
+  });
+
+  it("suggests the router's own addresses HAProxy can listen on", () => {
+    assert.deepEqual(listenAddressChoices(["192.0.2.1", "fe80::1", "2001:db8::1"], ["2001:DB8::1"]), ["192.0.2.1"]);
+  });
+
   it("diffs lists per value, and drops headers and compression with HTTP mode", () => {
     assert.deepEqual(serviceOps({ ssl_certificates: ["c2"], http_compression_mime_types: ["text/html"] }), [
       { op: "delete_rp_service_ssl_certificate", value: "c1" },
@@ -399,7 +445,10 @@ describe("HAProxy service check", () => {
       [{ port: "1e3" }, "rangeError"],
       [{ inspect_delay: "0" }, "rangeError"],
       [{ timeout_client: "3601" }, "rangeError"],
-      [{ listen_addresses: ["fe80::1%eth0"] }, "addressInvalid"],
+      [{ listen_addresses: ["fe80::1%eth0"] }, "addressLinkLocal"],
+      [{ listen_addresses: ["FEBF::1"] }, "addressLinkLocal"],
+      [{ listen_addresses: ["192.0.2.1%eth0"] }, "addressInvalid"],
+      [{ listen_addresses: ["web.example"] }, "addressInvalid"],
       [{ backends: ["gone"] }, "notConfigured"],
       [{ backends: ["tcp"] }, "backendModeMismatch"],
       [{ http_compression_algorithm: "gzip" }, "compressionIncomplete"],
@@ -426,6 +475,12 @@ describe("HAProxy rules", () => {
     problem(haproxyRuleIssue(original, { ...haproxyRuleDraft(original, "20"), ...over }, ctx, caps));
   const ops = (original: HaproxyRule | null, over: Partial<HaproxyRuleDraft>, kind: "service" | "backend" = "service", caps = V15) =>
     haproxyRuleSaveOps(kind, original, { ...haproxyRuleDraft(original, "20"), ...over }, caps);
+
+  it("offers only the server names a rule takes, and every backend", () => {
+    const targets = [{ name: "web.1" }, { name: "s1" }];
+    assert.deepEqual(ruleTargetNames(context({ kind: "backend", targets })), ["s1"]);
+    assert.deepEqual(ruleTargetNames(context()), ["web", "tcp"]);
+  });
 
   it("sends nothing for an untouched rule, and a full new one under its plain number", () => {
     assert.deepEqual(ops(RULE, {}), []);

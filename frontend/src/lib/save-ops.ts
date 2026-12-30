@@ -77,6 +77,15 @@ export function changedValue(before: Scalar, after: Scalar): string | null {
   return value && value !== text(before) ? value : null;
 }
 
+/**
+ * A value only some choices take (a mode, a type): the draft's while its field is shown, `empty` once
+ * the edit left the choice that takes it, and the stored one when the stored choice never took it.
+ */
+export function whileShown<T>(shown: boolean, wasShown: boolean, draft: T, stored: T, empty: T): T {
+  if (shown) return draft;
+  return wasShown ? empty : stored;
+}
+
 /** The first value a list repeats (blanks do not count), compared by `key`; null when each is listed once. */
 export function firstDuplicate(values: Iterable<Scalar>, key: (value: string) => string = sameText): string | null {
   const seen = new Set<string>();

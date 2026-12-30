@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField } from "@/components/network/ValueFieldControls";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -10,14 +12,12 @@ import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { lbService, type LBCapabilities } from "@/lib/api/load-balancing";
 import {
-  FIRST_RULE, haproxyRuleDraft, haproxyRuleIssue,
+  FIRST_RULE, haproxyRuleDraft, haproxyRuleIssue, ruleTargetNames,
   type HaproxyRule, type HaproxyRuleAction, type HaproxyRuleContext, type HaproxyRuleDraft,
 } from "@/lib/api/load-balancing-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { idPastHighest } from "@/lib/validators/number-range";
 import { useHaproxyIssueText } from "./HAProxyFields";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
-import { FlagField } from "./LoadBalancingFields";
 
 /** Text in each chip list's add box; a save merges it into its list. */
 interface PendingValues {
@@ -34,7 +34,7 @@ const NO_PENDING: PendingValues = { domain: "", begin: "", end: "", exact: "" };
 
 const ACTIONS: HaproxyRuleAction[] = ["target", "redirect"];
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   /** The service or backend the rule is in. */
   owner: string;
   context: HaproxyRuleContext;
@@ -51,13 +51,13 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
   const [form, setForm] = useState<HaproxyRuleDraft>(() =>
     haproxyRuleDraft(rule, idPastHighest(context.rules.map((item) => item.rule_id), FIRST_RULE, ranges.rp_rule_id)));
   const [pending, setPending] = useState<PendingValues>(NO_PENDING);
-  const { loading, error, setError, save, close } = useLoadBalancingSave(dialog, useHaproxyIssueText());
+  const { saving, error, clearError, save } = useFormSave(dialog, useHaproxyIssueText());
 
   const set = <K extends keyof HaproxyRuleDraft>(key: K, value: HaproxyRuleDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
-  const editList = listEditor(() => setError(null));
+  const editList = listEditor(clearError);
 
   const handleSave = () => {
     // A value typed but not added with + is saved too, not dropped.
@@ -70,7 +70,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
     };
     setForm(saved);
     setPending(NO_PENDING);
-    void save(
+    return save(
       haproxyRuleIssue(rule, saved, context, capabilities),
       () => lbService.saveProxyRule(context.kind, owner, rule, saved, capabilities),
     );
@@ -79,14 +79,15 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
   const routed = context.kind === "service";
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={rule ? t("ruleModal.editTitle", { id: rule.rule_id }) : t("addRule")}
       description={t("ruleModal.description")}
-      saveLabel={isEdit ? tc("saveChanges") : t("addRule")}
-      loading={loading}
+      submitLabel={isEdit ? tc("saveChanges") : t("addRule")}
+      saving={saving}
       error={error}
-      close={close}
-      onSave={handleSave}
+      onSubmit={handleSave}
     >
       {!isEdit && (
         <NumberField
@@ -110,16 +111,16 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           draft={pending.domain}
           onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, domain: text })))}
           placeholder="example.com"
-          disabled={loading}
+          disabled={saving}
         />
 
         {features.backend_rule_wildcard_domain.supported && (
-          <FlagField
+          <CheckField
             id="haproxy-rule-wildcard"
             label={t("ruleModal.matchSubdomains")}
             checked={form.wildcard_domain}
             onChange={(on) => set("wildcard_domain", on)}
-            disabled={loading}
+            disabled={saving}
           />
         )}
 
@@ -130,7 +131,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           names={values.ssl_matches}
           onChange={(ssl) => set("ssl", ssl)}
           noneLabel={tc("none")}
-          disabled={loading}
+          disabled={saving}
         />
 
         <div className="space-y-3" role="group" aria-labelledby="haproxy-rule-url-path">
@@ -143,7 +144,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             draft={pending.begin}
             onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, begin: text })))}
             placeholder={URL_PATH_EXAMPLES.begin}
-            disabled={loading}
+            disabled={saving}
           />
           <MultiValueInput
             id="haproxy-rule-url-end"
@@ -153,7 +154,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             draft={pending.end}
             onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, end: text })))}
             placeholder={URL_PATH_EXAMPLES.end}
-            disabled={loading}
+            disabled={saving}
           />
           <MultiValueInput
             id="haproxy-rule-url-exact"
@@ -163,7 +164,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             draft={pending.exact}
             onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, exact: text })))}
             placeholder={URL_PATH_EXAMPLES.exact}
-            disabled={loading}
+            disabled={saving}
           />
         </div>
       </div>
@@ -179,17 +180,17 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           labels={{ target: routed ? t("ruleModal.routeToBackend") : t("ruleModal.routeToServer"), redirect: t("ruleModal.redirect") }}
           onChange={(action) => set("action", action as HaproxyRuleAction)}
           noneLabel={t("noAction")}
-          disabled={loading}
+          disabled={saving}
         />
         {form.action === "target" && (
           <SelectField
             id="haproxy-rule-target"
             label={routed ? t("backend") : tc("server")}
             value={form.target}
-            names={context.targets.map((target) => target.name)}
+            names={ruleTargetNames(context)}
             onChange={(target) => set("target", target)}
             noneLabel={tc("notSet")}
-            disabled={loading}
+            disabled={saving}
           />
         )}
         {form.action === "redirect" && (
@@ -205,6 +206,6 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           </div>
         )}
       </div>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

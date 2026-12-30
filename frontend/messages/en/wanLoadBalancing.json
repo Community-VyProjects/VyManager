@@ -23,6 +23,7 @@
     "ruleNumberRequired": "Rule ID is required.",
     "inboundRequired": "Inbound interface is required.",
     "outboundRequired": "A rule needs an outbound interface unless it is excluded.",
+    "protocolNotInvertible": "Protocol {value} cannot be inverted.",
     "groupRequired": "Select a group.",
     "addressInvalid": "{value} is not an IPv4 address, a prefix without host bits, or a range such as 192.0.2.1-192.0.2.9.",
     "portInvalid": "{value} is not a list of ports, ranges or service names such as 22,http,1001-1005."

@@ -27,6 +27,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { RowList } from "@/components/ui/row-list";
 import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
@@ -51,7 +52,6 @@ import {
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { RowList } from "./RowList";
 import { publishedPortsNoteKey, SECTION_LABEL_KEYS } from "./container-form";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";

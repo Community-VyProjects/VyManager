@@ -17,19 +17,22 @@ import {
   flag,
   leaf,
   multi,
+  op,
   rawLeaf,
   rawList,
   rawText,
   requiredLeaf,
   text,
   textList,
+  whileShown,
   wholeLeaf,
   type Target,
 } from "../save-ops";
-import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { changedNumberIssue, firstIssue, firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, isAsciiText, quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { canonicalAddress, isFqdn, isIPAddress } from "../validators/ip-address";
+import { canonicalAddress, isFqdn, isIPAddress, isIPAddressNotLinkLocal } from "../validators/ip-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isPlainName } from "../validators/tag-name";
 
@@ -61,25 +64,30 @@ export type HaproxyProblemKey =
   | "backendNameRequired"
   | "serviceNameRequired"
   | "nameInvalid"
+  | "serverNameInvalid"
   | "notConfigured"
   | "backendInUse"
   | "backendModeInUse"
   | "backendModeMismatch"
   | "checkUriInvalid"
+  | "checkUriBackslash"
   | "expectRequired"
   | "expectStringInvalid"
+  | "expectStringBackslash"
   | "caRequired"
   | "serverRequired"
   | "serverNameRequired"
   | "serverInUse"
   | "addressRequired"
   | "addressInvalid"
+  | "addressLinkLocal"
   | "portRequired"
   | "headerNameRequired"
   | "headerNameInvalid"
   | "headerValueRequired"
   | "headerValueInvalid"
   | "headerValuePercent"
+  | "headerValueBackslash"
   | "facilityRequired"
   | "compressionIncomplete"
   | "mimeTypeInvalid"
@@ -116,24 +124,6 @@ function inRow(row: HaproxyIssueRow, issue: HaproxyIssue | null): HaproxyIssue |
   return issue && { ...issue, row };
 }
 
-/** The first issue the checks find, in their order. */
-export function firstIssue<Issue>(...checks: (() => Issue | null)[]): Issue | null {
-  for (const check of checks) {
-    const issue = check();
-    if (issue) return issue;
-  }
-  return null;
-}
-
-/** The first number the edit changed to a value outside its served range. */
-export function changedNumberIssue<F extends string>(
-  before: Record<NoInfer<F>, string>, after: Record<NoInfer<F>, string>, ranges: Partial<Record<F, NumberRange>>,
-): FieldRangeIssue<F> | null {
-  const typed: Record<F, string> = { ...after };
-  for (const field of Object.keys(ranges) as F[]) typed[field] = changedValue(before[field], after[field]) ?? "";
-  return firstRangeIssue<F>(typed, ranges);
-}
-
 /** The number of the first rule; later ones go past the highest. */
 export const FIRST_RULE = 10;
 
@@ -166,26 +156,13 @@ export function isHttpMode(mode: string | null, caps: LBCapabilities): boolean {
   return (text(mode) || caps.defaults.rp_mode) === "http";
 }
 
-/**
- * A value only some choices take (a mode, a test type): the draft's while its field is shown, `empty` once
- * the edit left the choice that takes it, and the stored one when the stored choice never took it.
- */
-export function whileShown<T>(shown: boolean, wasShown: boolean, draft: T, stored: T, empty: T): T {
-  if (shown) return draft;
-  return wasShown ? empty : stored;
-}
-
 /** Leaves whose only delete is the one of the node they share: losing one deletes it and sets the rest again. */
 function sharedDeleteLeaves(
   ops: Op[], deleteOp: string, leaves: { set: string; before: string; after: string }[], target?: Target,
 ): void {
   const removed = leaves.some((item) => item.before && !item.after);
-  if (removed) ops.push({ op: deleteOp, ...(target == null ? {} : { value: joined(target) }) });
+  if (removed) ops.push(op(deleteOp, target, SEPARATOR));
   for (const item of leaves) requiredLeaf(ops, item.set, removed ? "" : item.before, item.after, target, SEPARATOR);
-}
-
-function joined(target: NonNullable<Target>): string {
-  return typeof target === "string" ? target : target.join(SEPARATOR);
 }
 
 // ============================================================================
@@ -206,8 +183,21 @@ export interface HaproxyLoggingDraft {
 /** The lab header value is at most this many ASCII characters. */
 const HEADER_VALUE_MAX = 256;
 const HEADER_NAME = /^[-a-zA-Z]+$/;
-/** HAProxy reads the value as a log format: a lone `%` keeps it from starting. */
-const LOG_FORMAT = /^(?:[^%]|%[%[{a-zA-Z])*$/;
+
+/**
+ * HAProxy reads a header value as a log format and does not start with a `%` it cannot read: `%%` is the
+ * character, `%[fetch]` a sample and `%ci` one of the served variables, the last two with an optional
+ * `(name)` and `{flags}`.
+ */
+function isLogFormat(value: string, caps: LBCapabilities): boolean {
+  const variables = caps.values.log_format_variables.join("|");
+  return new RegExp(`^(?:[^%]|%%|%(?:\\([^)]*\\))?(?:\\{[^}]*\\})?(?:\\[[^\\]]+\\]|(?:${variables})(?![A-Za-z0-9])))*$`).test(value);
+}
+
+/** An odd number of backslashes at the end escapes what follows the value in the HAProxy config. */
+function endsInEscape(value: string): boolean {
+  return /(?:^|[^\\])(?:\\\\)*\\$/.test(value);
+}
 
 function headerDrafts(headers: LBHeaders | undefined): HaproxyHeaderDraft[] {
   return Object.entries(headers ?? {}).map(([name, value]) => ({ name, value: rawText(value) }));
@@ -226,7 +216,7 @@ function loggingMap(rows: readonly HaproxyLoggingDraft[]): Map<string, string> {
   return new Map(rows.filter((row) => text(row.facility)).map((row) => [text(row.facility), text(row.level)]));
 }
 
-function headersIssue(stored: Map<string, string>, rows: readonly HaproxyHeaderDraft[]): HaproxyIssue | null {
+function headersIssue(stored: Map<string, string>, rows: readonly HaproxyHeaderDraft[], caps: LBCapabilities): HaproxyIssue | null {
   const seen = new Set<string>();
   for (const [index, { name: typed, value }] of rows.entries()) {
     const name = text(typed);
@@ -241,7 +231,8 @@ function headersIssue(stored: Map<string, string>, rows: readonly HaproxyHeaderD
     if (!isAsciiText(value, HEADER_VALUE_MAX) || quoteIn(value) || /\p{Cc}/u.test(value)) {
       return inRow(row, saveIssue("headerValueInvalid", { max: HEADER_VALUE_MAX }));
     }
-    if (!LOG_FORMAT.test(value)) return inRow(row, saveIssue("headerValuePercent"));
+    if (!isLogFormat(value, caps)) return inRow(row, saveIssue("headerValuePercent"));
+    if (endsInEscape(value)) return inRow(row, saveIssue("headerValueBackslash"));
   }
   return null;
 }
@@ -261,25 +252,27 @@ function loggingIssue(rows: readonly HaproxyLoggingDraft[]): HaproxyIssue | null
 function headerOps(ops: Op[], scope: "backend" | "service", before: Map<string, string>, after: Map<string, string>): void {
   const set = `set_rp_${scope}_http_response_header`;
   const remove = `delete_rp_${scope}_http_response_header`;
-  for (const name of before.keys()) if (!after.has(name)) ops.push({ op: remove, value: name });
+  for (const name of before.keys()) if (!after.has(name)) ops.push(op(remove, name));
   for (const [name, value] of after) rawLeaf(ops, set, remove, before.get(name), value, name, SEPARATOR);
 }
 
 /**
  * The commit fails on a `logging` node with no facility left, so the last one goes with the node. The
- * level has no delete and a facility no bare set: a blank level is sent as the router's default.
+ * level has no delete and a facility no bare set: a blank level is the router's default, sent as such.
  */
 function loggingOps(
   ops: Op[], scope: "global" | "backend" | "service", before: Map<string, string>, after: Map<string, string>, caps: LBCapabilities,
 ): void {
   if (before.size > 0 && after.size === 0) {
-    ops.push({ op: `delete_rp_${scope}_logging` });
+    ops.push(op(`delete_rp_${scope}_logging`));
     return;
   }
-  for (const name of before.keys()) if (!after.has(name)) ops.push({ op: `delete_rp_${scope}_logging_facility`, value: name });
+  for (const name of before.keys()) if (!after.has(name)) ops.push(op(`delete_rp_${scope}_logging_facility`, name));
   for (const [name, level] of after) {
-    if (before.get(name) === level) continue;
-    ops.push({ op: `set_rp_${scope}_logging_facility_level`, value: joined([name, level || caps.defaults.rp_log_level]) });
+    const was = before.get(name);
+    const wanted = level || caps.defaults.rp_log_level;
+    if (was !== undefined && (was || caps.defaults.rp_log_level) === wanted) continue;
+    ops.push(op(`set_rp_${scope}_logging_facility_level`, [name, wanted], SEPARATOR));
   }
 }
 
@@ -306,7 +299,8 @@ export interface HaproxyServerDraft {
   proxy: HaproxyProxyVersion;
 }
 
-const BACKEND_TIMEOUTS = ["check", "connect", "server"] as const;
+/** The timeouts a backend has of its own; `tunnel` only on some versions. */
+export const HAPROXY_BACKEND_TIMEOUTS = ["check", "connect", "server", "tunnel"] as const;
 
 export interface HaproxyBackendDraft {
   name: string;
@@ -357,6 +351,12 @@ function expectKind(backend: LBBackend | null): HaproxyExpect {
 function sslKind(backend: LBBackend | null): HaproxyBackendSsl {
   if (backend?.ssl?.ca_certificate) return "ca-certificate";
   return backend?.ssl?.no_verify ? "no-verify" : "";
+}
+
+/** Whether a backend talks SSL to its servers, or a service to its clients: the bare `ssl` node does neither. */
+export function usesSsl(ssl: LBBackend["ssl"] | LBService["ssl"]): boolean {
+  if (!ssl) return false;
+  return "certificates" in ssl ? ssl.certificates.length > 0 : ssl.no_verify || !!ssl.ca_certificate;
 }
 
 /** The dialog's draft of a backend; null is a new one, with one blank server row. */
@@ -468,14 +468,19 @@ function healthCheckIssue(draft: HaproxyBackendDraft, { before, after }: ReturnT
   if (after.health_check !== HTTP_CHECK) return null;
   const uri = changedValue(before.check_uri, after.check_uri);
   if (uri && (!CHECK_URI.test(uri) || quoteIn(uri))) return saveIssue("checkUriInvalid");
+  if (uri && endsInEscape(uri)) return saveIssue("checkUriBackslash");
   if (draft.expect && !after.expect_status && !after.expect_string) return saveIssue("expectRequired");
   const expected = changedValue(before.expect_string, after.expect_string);
   if (expected && (hasWhitespaceOrControl(expected) || expected.includes("#") || quoteIn(expected))) return saveIssue("expectStringInvalid");
+  if (expected && endsInEscape(expected)) return saveIssue("expectStringBackslash");
   return changedNumberIssue(before, after, { expect_status: caps.ranges.rp_expect_status });
 }
 
+/** HAProxy takes more in a server name than VyOS does in the name a rule routes to (`isPlainName`). */
+const SERVER_NAME = /^[-_.:a-zA-Z0-9]+$/;
+
 function serverIssue(before: ServerValues | undefined, after: ServerValues, caps: LBCapabilities): HaproxyIssue | null {
-  if (!before && !isPlainName(after.name)) return saveIssue("nameInvalid", { name: after.name });
+  if (!before && !SERVER_NAME.test(after.name)) return saveIssue("serverNameInvalid", { name: after.name });
   if (!after.address && (!before || before.address)) return saveIssue("addressRequired");
   const address = changedValue(before?.address, after.address);
   if (address && !isIPAddress(address)) return saveIssue("addressInvalid", { value: address });
@@ -535,16 +540,16 @@ export function haproxyBackendIssue(
       timeout_server: caps.ranges.rp_timeout,
       timeout_tunnel: caps.ranges.rp_timeout_tunnel,
     }),
-    () => (http ? headersIssue(before.headers, draft.headers) : null),
+    () => (http ? headersIssue(before.headers, draft.headers, caps) : null),
     () => loggingIssue(draft.logging),
   );
 }
 
 function serverOps(ops: Op[], before: Map<string, ServerValues>, after: Map<string, ServerValues>): void {
-  for (const name of before.keys()) if (!after.has(name)) ops.push({ op: "delete_rp_backend_server", value: name });
+  for (const name of before.keys()) if (!after.has(name)) ops.push(op("delete_rp_backend_server", name));
   for (const [name, server] of after) {
     const was = before.get(name);
-    if (!was) ops.push({ op: "create_rp_backend_server", value: name });
+    if (!was) ops.push(op("create_rp_backend_server", name));
     // Address and port are required on a server: each is replaced, never deleted.
     requiredLeaf(ops, "set_rp_backend_server_address", was?.address, server.address, name, SEPARATOR);
     requiredLeaf(ops, "set_rp_backend_server_port", was?.port, server.port, name, SEPARATOR);
@@ -563,7 +568,7 @@ function serverOps(ops: Op[], before: Map<string, ServerValues>, after: Map<stri
 export function haproxyBackendSaveOps(original: LBBackend | null, draft: HaproxyBackendDraft, caps: LBCapabilities): Op[] {
   const { before, after } = backendChange(original, draft, caps);
   const ops: Op[] = [];
-  if (!original) ops.push({ op: "create_rp_backend" });
+  if (!original) ops.push(op("create_rp_backend"));
   leaf(ops, "set_rp_backend_description", "delete_rp_backend_description", before.description, after.description);
   leaf(ops, "set_rp_backend_mode", "delete_rp_backend_mode", before.mode, after.mode);
   leaf(ops, "set_rp_backend_balance", "delete_rp_backend_balance", before.balance, after.balance);
@@ -586,13 +591,13 @@ export function haproxyBackendSaveOps(original: LBBackend | null, draft: Haproxy
   loggingOps(ops, "backend", before.logging, after.logging, caps);
 
   if ((before.ca_certificate || before.no_verify) && !after.ca_certificate && !after.no_verify) {
-    ops.push({ op: "delete_rp_backend_ssl" });
+    ops.push(op("delete_rp_backend_ssl"));
   } else {
     leaf(ops, "set_rp_backend_ssl_ca_certificate", "delete_rp_backend_ssl_ca_certificate", before.ca_certificate, after.ca_certificate);
     flag(ops, "set_rp_backend_ssl_no_verify", "delete_rp_backend_ssl_no_verify", before.no_verify, after.no_verify);
   }
 
-  for (const key of [...BACKEND_TIMEOUTS, "tunnel"] as const) {
+  for (const key of HAPROXY_BACKEND_TIMEOUTS) {
     wholeLeaf(ops, `set_rp_backend_timeout_${key}`, `delete_rp_backend_timeout_${key}`, before[`timeout_${key}`], after[`timeout_${key}`]);
   }
   serverOps(ops, before.servers, after.servers);
@@ -642,6 +647,23 @@ export function haproxyServiceDraft(service: LBService | null): HaproxyServiceDr
     inspect_delay: rawText(service?.tcp_request?.inspect_delay),
     timeout_client: rawText(service?.timeout.client),
   };
+}
+
+/** Those of the router's own addresses HAProxy can listen on (not an IPv6 link-local one), without the ones the service has already. */
+export function listenAddressChoices(local: readonly string[], listed: readonly string[]): string[] {
+  return addedValues(listed, local, canonicalAddress).filter(isIPAddressNotLinkLocal);
+}
+
+/** The draft with other listen addresses: an address that is gone takes its accept-proxy tick along. */
+export function withListenAddresses(draft: HaproxyServiceDraft, addresses: string[]): HaproxyServiceDraft {
+  const listed = new Set(addresses.map(canonicalAddress));
+  return { ...draft, listen_addresses: addresses, accept_proxy: draft.accept_proxy.filter((address) => listed.has(canonicalAddress(address))) };
+}
+
+/** The listen addresses that accept the PROXY protocol, as the list spells them and the save compares them. */
+export function acceptingAddresses(draft: HaproxyServiceDraft): string[] {
+  const accepting = new Set(draft.accept_proxy.map(canonicalAddress));
+  return draft.listen_addresses.filter((address) => accepting.has(canonicalAddress(address)));
 }
 
 function readService(draft: HaproxyServiceDraft) {
@@ -700,8 +722,8 @@ export function haproxyServiceIssue(
       timeout_client: caps.ranges.rp_timeout,
     }),
     () => {
-      const value = addedValues(before.listen_addresses, after.listen_addresses, canonicalAddress).find((address) => !isIPAddress(address));
-      return value ? saveIssue("addressInvalid", { value }) : null;
+      const value = addedValues(before.listen_addresses, after.listen_addresses, canonicalAddress).find((address) => !isIPAddressNotLinkLocal(address));
+      return value ? saveIssue(isIPv6LinkLocal(value) ? "addressLinkLocal" : "addressInvalid", { value }) : null;
     },
     () => {
       const name = added.find((backend) => !backends.some((item) => item.name === backend));
@@ -723,7 +745,7 @@ export function haproxyServiceIssue(
       const value = addedValues(before.mime_types, after.mime_types).find((type) => !MIME_TYPE.test(type));
       return value ? saveIssue("mimeTypeInvalid", { value }) : null;
     },
-    () => (http ? headersIssue(before.headers, draft.headers) : null),
+    () => (http ? headersIssue(before.headers, draft.headers, caps) : null),
     () => loggingIssue(draft.logging),
   );
 }
@@ -732,7 +754,7 @@ export function haproxyServiceIssue(
 export function haproxyServiceSaveOps(original: LBService | null, draft: HaproxyServiceDraft, caps: LBCapabilities): Op[] {
   const { before, after } = serviceChange(original, draft, caps);
   const ops: Op[] = [];
-  if (!original) ops.push({ op: "create_rp_service" });
+  if (!original) ops.push(op("create_rp_service"));
   leaf(ops, "set_rp_service_description", "delete_rp_service_description", before.description, after.description);
   leaf(ops, "set_rp_service_mode", "delete_rp_service_mode", before.mode, after.mode);
   // The commit fails on a service with no port, so it is replaced, never deleted.
@@ -763,7 +785,7 @@ export function haproxyServiceSaveOps(original: LBService | null, draft: Haproxy
 
   const compressed = (values: typeof after) => values.algorithm !== "" || values.mime_types.length > 0;
   if (compressed(before) && !compressed(after)) {
-    ops.push({ op: "delete_rp_service_http_compression" });
+    ops.push(op("delete_rp_service_http_compression"));
   } else {
     leaf(
       ops, "set_rp_service_http_compression_algorithm", "delete_rp_service_http_compression_algorithm",
@@ -870,6 +892,12 @@ export interface HaproxyRuleContext {
   mode: string | null;
 }
 
+/** The names a rule can route to: `set server` takes fewer characters than a server name does. */
+export function ruleTargetNames({ kind, targets }: HaproxyRuleContext): string[] {
+  const names = targets.map((target) => target.name);
+  return kind === "backend" ? names.filter(isPlainName) : names;
+}
+
 /** The first reason a rule cannot be saved. */
 export function haproxyRuleIssue(
   original: HaproxyRule | null, draft: HaproxyRuleDraft, { kind, rules, targets, mode }: HaproxyRuleContext, caps: LBCapabilities,
@@ -925,14 +953,14 @@ export function haproxyRuleSaveOps(kind: HaproxyRuleKind, original: HaproxyRule 
   const rule = original?.rule_id ?? after.rule_id;
   const inRule = { target: rule, separator: SEPARATOR };
   const ops: Op[] = [];
-  if (!original) ops.push({ op: `create_rp_${kind}_rule`, value: rule });
+  if (!original) ops.push(op(`create_rp_${kind}_rule`, rule));
   multi(ops, `set_rp_${kind}_rule_domain_name`, `delete_rp_${kind}_rule_domain_name`, before.domains, after.domains, inRule);
   flag(ops, `set_rp_${kind}_rule_wildcard_domain`, `delete_rp_${kind}_rule_wildcard_domain`, before.wildcard, after.wildcard, rule);
   leaf(ops, `set_rp_${kind}_rule_ssl`, `delete_rp_${kind}_rule_ssl`, before.ssl, after.ssl, rule, SEPARATOR);
 
   const matched = (values: RuleValues) => URL_PATHS.some((key) => values[key].length > 0);
   if (matched(before) && !matched(after)) {
-    ops.push({ op: `delete_rp_${kind}_rule_url_path`, value: rule });
+    ops.push(op(`delete_rp_${kind}_rule_url_path`, rule));
   } else {
     for (const key of URL_PATHS) {
       multi(ops, `set_rp_${kind}_rule_url_path_${key}`, `delete_rp_${kind}_rule_url_path_${key}`, before[key], after[key], inRule);
@@ -1061,7 +1089,7 @@ export function haproxyQuickSetupIssue(
 
 /** Both objects in one commit: VyOS refuses either one without the other. */
 export function haproxyQuickSetupOps(draft: HaproxyQuickSetupDraft, caps: LBCapabilities): Op[] {
-  const named = (name: string, ops: Op[]): Op[] => ops.map((op) => ({ ...op, item_name: text(name) }));
+  const named = (name: string, ops: Op[]): Op[] => ops.map((item) => ({ ...item, item_name: text(name) }));
   return [
     ...named(draft.backend.name, haproxyBackendSaveOps(null, draft.backend, caps)),
     ...named(draft.service.name, haproxyServiceSaveOps(null, quickSetupService(draft), caps)),

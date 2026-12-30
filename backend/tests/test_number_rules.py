@@ -648,6 +648,7 @@ DIGIT_READERS: Dict[str, str] = {
     "stored_number": "the rule of a stored number: ASCII digits with leading zeros, then `_in_bounds` of the number",
     "_in_bounds": "the bounds compare of both rules; no other function calls it",
     "number_or_span": "each end through `number`; `int()` only orders the two ends it has checked",
+    "match_protocol": "`isdecimal` tells a protocol number from a name; the number goes through `number`",
     "port_or_range": "`_PLAIN_DECIMAL` tells two numbers from a service name; each number goes through `number`",
     "seconds_or_units": "a count before a time unit is `_PLAIN_DECIMAL` (via `_TIME_PART`); bare seconds go through `number`",
     "address_or_prefix": "prefix length: `_PREFIX_LENGTH`, a plain decimal of three digits at most; the address library bounds it",

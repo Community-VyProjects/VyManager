@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { KeywordValueField } from "@/components/interfaces/KeywordValueField";
 import { SelectField } from "@/components/network/ValueFieldControls";
 import { Button } from "@/components/ui/button";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
@@ -15,11 +16,10 @@ import { lbService, type LBCapabilities, type WANInterfaceHealth } from "@/lib/a
 import {
   newWanTest, NEXTHOP_DHCP, wanHealthDraft, wanHealthIssue, wanTestTakes, type WanHealthDraft, type WanTestDraft,
 } from "@/lib/api/load-balancing-wan-ops";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
-import { replaceAt } from "./LoadBalancingFields";
+import { replaceAt } from "@/lib/replace-at";
 import { useWanIssueText } from "./WANFields";
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   /** Null adds one. */
   health: WANInterfaceHealth | null;
   /** The configured ones, whose interface a new one may not take. */
@@ -33,7 +33,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
   const isEdit = health !== null;
   const { defaults, ranges, values } = capabilities;
   const [form, setForm] = useState<WanHealthDraft>(() => wanHealthDraft(health, capabilities));
-  const { loading, error, save, close } = useLoadBalancingSave(dialog, useWanIssueText());
+  const { saving, error, save } = useFormSave(dialog, useWanIssueText());
 
   const set = <K extends keyof WanHealthDraft>(key: K, value: WanHealthDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -41,14 +41,15 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
     setForm((prev) => ({ ...prev, tests: replaceAt(prev.tests, index, change) }));
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}
       description={t("interfaceModal.description")}
-      saveLabel={isEdit ? tc("saveChanges") : tc("addInterface")}
-      loading={loading}
+      submitLabel={isEdit ? tc("saveChanges") : tc("addInterface")}
+      saving={saving}
       error={error}
-      close={close}
-      onSave={() => void save(
+      onSubmit={() => save(
         wanHealthIssue(health, form, configured, capabilities),
         () => lbService.saveInterfaceHealth(health, form, capabilities),
       )}
@@ -61,19 +62,20 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
             value={form.interface}
             onValueChange={(name) => set("interface", name)}
             filter={(iface) => !configured.some((item) => item.interface === iface.name)}
-            disabled={isEdit || loading}
+            disabled={isEdit || saving}
           />
         </div>
         <KeywordValueField
           id="wan-health-nexthop"
           label={t("nexthopGateway")}
+          required
           keywords={[{ value: NEXTHOP_DHCP, label: NEXTHOP_DHCP }]}
           labels={{ none: tc("notSet"), custom: t("interfaceModal.nexthopAddress") }}
           placeholder="203.0.113.1"
           value={form.nexthop}
           onChange={(nexthop) => set("nexthop", nexthop)}
           inputClassName="font-mono"
-          disabled={loading}
+          disabled={saving}
         />
         <NumberField
           id="wan-failure-count"
@@ -99,7 +101,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
         <div className="flex items-center justify-between">
           <p id="wan-health-tests" className="text-sm font-semibold">{t("healthTests")}</p>
           <Button
-            type="button" variant="outline" size="sm" disabled={loading}
+            type="button" variant="outline" size="sm" disabled={saving}
             onClick={() => set("tests", [...form.tests, newWanTest(health, form.tests, ranges.wan_test_id)])}
           >
             <Plus className="h-3.5 w-3.5 mr-1" /> {t("interfaceModal.addTest")}
@@ -113,7 +115,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
               <Button
                 type="button" variant="ghost" size="sm"
                 className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                disabled={loading}
+                disabled={saving}
                 onClick={() => set("tests", form.tests.filter((_, i) => i !== index))}
                 aria-label={tc("removeValue", { value: t("interfaceModal.testN", { id: test.test_id }) })}
               >
@@ -128,8 +130,8 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
                 value={test.type}
                 names={values.wan_test_types}
                 onChange={(type) => setTest(index, { type })}
-                noneLabel={tc("default")}
-                disabled={loading}
+                noneLabel={tc("defaultPlaceholder", { value: defaults.wan_test_type })}
+                disabled={saving}
               />
               {wanTestTakes("target", test.type, capabilities) && (
                 <div className="space-y-2">
@@ -179,6 +181,6 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
           </div>
         ))}
       </div>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

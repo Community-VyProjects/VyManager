@@ -8,10 +8,10 @@ already called ``require_node``.
 import re
 from typing import Dict, List
 
-from vyos_builders.value_checks import choice, vrf_name
+from vyos_builders.value_checks import choice, match_group, vrf_name
 
 from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
-from ..load_balancing import LoadBalancingMapper, _group
+from ..load_balancing import LoadBalancingMapper
 
 # Lab validators of the 1.5-only leaves.
 RANGES_V1_5: Dict[str, Dict[str, int]] = {
@@ -182,7 +182,7 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_source_group_address_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "source", "group", "address-group",
-            _group("source address-group", value),
+            match_group("source address-group", value),
         ]
 
     def get_wan_rule_source_group_address_delete_path(self, name: str) -> List[str]:
@@ -191,20 +191,20 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_source_group_network_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "source", "group", "network-group",
-            _group("source network-group", value),
+            match_group("source network-group", value),
         ]
 
     def get_wan_rule_source_group_network_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["source", "group", "network-group"]
 
     def get_wan_rule_source_group_domain_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["source", "group", "domain-group", _group("source domain-group", value)]
+        return self.get_wan_rule_path(name) + ["source", "group", "domain-group", match_group("source domain-group", value)]
 
     def get_wan_rule_source_group_domain_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["source", "group", "domain-group"]
 
     def get_wan_rule_source_group_port_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["source", "group", "port-group", _group("source port-group", value)]
+        return self.get_wan_rule_path(name) + ["source", "group", "port-group", match_group("source port-group", value)]
 
     def get_wan_rule_source_group_port_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["source", "group", "port-group"]
@@ -215,7 +215,7 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_destination_group_address_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "destination", "group", "address-group",
-            _group("destination address-group", value),
+            match_group("destination address-group", value),
         ]
 
     def get_wan_rule_destination_group_address_delete_path(self, name: str) -> List[str]:
@@ -224,7 +224,7 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_destination_group_network_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "destination", "group", "network-group",
-            _group("destination network-group", value),
+            match_group("destination network-group", value),
         ]
 
     def get_wan_rule_destination_group_network_delete_path(self, name: str) -> List[str]:
@@ -233,7 +233,7 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_destination_group_domain_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "destination", "group", "domain-group",
-            _group("destination domain-group", value),
+            match_group("destination domain-group", value),
         ]
 
     def get_wan_rule_destination_group_domain_delete_path(self, name: str) -> List[str]:
@@ -242,7 +242,7 @@ class LoadBalancingMapperV1_5(LoadBalancingMapper):
     def get_wan_rule_destination_group_port_path(self, name: str, value: str) -> List[str]:
         return self.get_wan_rule_path(name) + [
             "destination", "group", "port-group",
-            _group("destination port-group", value),
+            match_group("destination port-group", value),
         ]
 
     def get_wan_rule_destination_group_port_delete_path(self, name: str) -> List[str]:

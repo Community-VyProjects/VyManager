@@ -4,21 +4,22 @@ A path method checks the value it writes against the lab validator of that
 leaf and raises ValueError, which the batch router answers with 400.
 """
 
+import ipaddress
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from vyos_builders.value_checks import (
-    address_or_prefix,
-    address_or_range,
+    IP_PROTOCOL,
     choice,
     description,
     fqdn,
     interface_name,
     ip_address,
     ipv4_address,
-    ipv6_address,
+    match_address,
+    match_ports,
+    match_protocol,
     number,
-    port_list,
     prefix_list_name,
     secret,
     stored_number,
@@ -45,7 +46,7 @@ RANGES: Dict[str, Dict[str, int]] = {
     "wan_ttl_limit": {"min": 1, "max": 254},
     "wan_rule_id": {"min": 1, "max": 9999},
     "wan_weight": {"min": 1, "max": 255},
-    "wan_protocol": {"min": 0, "max": 255},
+    "wan_protocol": IP_PROTOCOL,
     "wan_burst": {"min": 0, "max": 4294967295},
     "wan_rate": {"min": 0, "max": 4294967295},
 }
@@ -71,8 +72,18 @@ DEFAULTS: Dict[str, str] = {
 
 _HEADER_NAME = re.compile(r"[-a-zA-Z]+")
 _HEADER_VALUE_MAX_LENGTH = 256
-# HAProxy reads the value as a log format: a lone `%` stops it from starting (`%%` is the character).
-_LOG_FORMAT = re.compile(r"(?:[^%]|%[%\[{a-zA-Z])*")
+# HAProxy reads a header value as a log format and does not start with a `%` it cannot read: one takes `%%`
+# (the character), `%[fetch]`, or a variable (HAProxy 2.6, both labs), which may have `(name)` and `{flags}`.
+LOG_FORMAT_VARIABLES = (
+    "B CC CS H HM HP HPO HQ HU HV ID ST T TR Ta Tc Td Th Ti Tl Tq Tr Ts Tt Tu Tw U ac b bc bi bp bq ci cp f fc fi fp "
+    "ft hr hrl hs hsl lc ms o pid r rc rt s sc si sp sq sslc sslv t tr trg trl tsc"
+).split()
+_LOG_FORMAT = re.compile(
+    r"(?:[^%]|%%|%(?:\([^)]*\))?(?:\{[^}]*\})?(?:\[[^\]]+\]|(?:" + "|".join(LOG_FORMAT_VARIABLES) + r")(?![A-Za-z0-9])))*"
+)
+# A closing quote or the next word would be read as part of the value.
+_TRAILING_BACKSLASH = re.compile(r"(?:.*[^\\])?(?:\\\\)*\\", re.DOTALL)
+_SERVER_NAME = re.compile(r"[-_.:a-zA-Z0-9]+")
 _CHECK_URI = re.compile(r"/[^?#\s]*(?:\?[^#\s]*)?")
 _URL_PATH = re.compile(r"/[\w\-./]+", re.ASCII)
 
@@ -87,21 +98,34 @@ def _header_value(label: str, value: str) -> str:
     if not value.isascii() or len(value) > _HEADER_VALUE_MAX_LENGTH:
         raise ValueError(f"{label} must be at most {_HEADER_VALUE_MAX_LENGTH} ASCII characters")
     if not _LOG_FORMAT.fullmatch(value):
-        raise ValueError(f"{label} must write a percent sign as %%")
-    return secret(label, value)
+        raise ValueError(f"{label} must write a percent sign as %%, or use a HAProxy variable such as %ci or %[src]")
+    return secret(label, _no_trailing_backslash(label, value))
+
+
+def _no_trailing_backslash(label: str, value: str) -> str:
+    if _TRAILING_BACKSLASH.fullmatch(value):
+        raise ValueError(f"{label} must not end with a backslash")
+    return value
+
+
+def _server_name(label: str, value: str) -> str:
+    """The CLI takes any name; HAProxy does not start with one outside these characters."""
+    if not _SERVER_NAME.fullmatch(value):
+        raise ValueError(f"{label} may only contain letters, digits, hyphen, underscore, dot and colon")
+    return value
 
 
 def _expect_string(label: str, value: str) -> str:
     """One word: VyOS writes it unquoted into the HAProxy config, where a space ends it and ``#`` starts a comment."""
     if "#" in value:
         raise ValueError(f"{label} must not contain #")
-    return word(label, value)
+    return word(label, _no_trailing_backslash(label, value))
 
 
 def _check_uri(label: str, value: str) -> str:
     if not _CHECK_URI.fullmatch(value):
         raise ValueError(f"{label} must be a path such as /health, with an optional query")
-    return word(label, value)
+    return word(label, _no_trailing_backslash(label, value))
 
 
 def _url_path(label: str, value: str) -> str:
@@ -116,40 +140,14 @@ def _url_path_or_root(label: str, value: str) -> str:
 
 
 def _listen_address(label: str, value: str) -> str:
-    """An IP address, or an IPv6 link-local address with its interface (``fe80::1%eth0``)."""
-    address, zone, interface = value.partition("%")
-    if not zone:
-        return ip_address(label, value)
-    if not ipv6_address(label, address).lower().startswith("fe80:"):
-        raise ValueError(f"{label} takes an interface only on an IPv6 link-local address")
-    interface_name(label, interface)
+    """HAProxy cannot listen on an IPv6 link-local address, with its interface (``fe80::1%eth0``) or without."""
+    if "%" in value or ipaddress.ip_address(ip_address(label, value)).is_link_local and ":" in value:
+        raise ValueError(f"{label} must not be an IPv6 link-local address")
     return value
 
 
 def _nexthop(label: str, value: str) -> str:
     return value if value == "dhcp" else ipv4_address(label, value)
-
-
-def _match_address(label: str, value: str) -> str:
-    """An IPv4 address, prefix or range, with an optional ``!``."""
-    plain = value.removeprefix("!")
-    if "-" in plain:
-        address_or_range(label, plain, "ipv4")
-    else:
-        address_or_prefix(label, plain, "ipv4")
-    return value
-
-
-def _match_ports(label: str, value: str) -> str:
-    """A port list with an optional ``!`` in front of the whole list."""
-    port_list(label, value.removeprefix("!"))
-    return value
-
-
-def _group(label: str, value: str) -> str:
-    """A firewall group name with an optional ``!``."""
-    word(label, value.removeprefix("!"))
-    return value
 
 
 class LoadBalancingMapper(BaseFeatureMapper):
@@ -307,6 +305,10 @@ class LoadBalancingMapper(BaseFeatureMapper):
         """1.4 has no ``http-compression``."""
         return []
 
+    def log_format_variables(self) -> List[str]:
+        """What a response header value may name after ``%``."""
+        return list(LOG_FORMAT_VARIABLES)
+
     def wan_test_types(self) -> List[str]:
         return ["ping", "ttl", "user-defined"]
 
@@ -344,11 +346,7 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return vrf_name(label, value, None)
 
     def _protocol(self, value: str) -> str:
-        """A protocol name with an optional ``!``, or a number."""
-        if value.isdecimal():
-            return self._number("protocol", value, "wan_protocol")
-        choice("protocol", value.removeprefix("!"), tuple(self.wan_protocols()))
-        return value
+        return match_protocol(value, tuple(self.wan_protocols()))
 
     # =========================================================================
     # Base paths
@@ -542,7 +540,11 @@ class LoadBalancingMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_rp_backend_server_path(self, name: str, server_name: str) -> List[str]:
-        return self.get_rp_backend_path(name) + ["server", prefix_list_name("server name", server_name)]
+        return self.get_rp_backend_path(name) + ["server", _server_name("server name", server_name)]
+
+    def get_rp_backend_server_delete_path(self, name: str, server_name: str) -> List[str]:
+        """A stored server with a name HAProxy does not start with must stay deletable."""
+        return self.get_rp_backend_path(name) + ["server", secret("server name", server_name)]
 
     def get_rp_backend_server_address_path(self, name: str, server_name: str, address: str) -> List[str]:
         return self.get_rp_backend_server_path(name, server_name) + ["address", ip_address("server address", address)]
@@ -659,6 +661,10 @@ class LoadBalancingMapper(BaseFeatureMapper):
 
     def get_rp_service_listen_address_path(self, name: str, value: str) -> List[str]:
         return self.get_rp_service_path(name) + ["listen-address", _listen_address("listen-address", value)]
+
+    def get_rp_service_listen_address_delete_path(self, name: str, value: str) -> List[str]:
+        """A stored address HAProxy cannot listen on must stay deletable."""
+        return self.get_rp_service_path(name) + ["listen-address", word("listen-address", value)]
 
     def get_rp_service_http_response_header_path(self, name: str, header: str) -> List[str]:
         return self.get_rp_service_path(name) + [
@@ -923,13 +929,13 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return self.get_wan_rule_path(name) + ["limit"]
 
     def get_wan_rule_source_address_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["source", "address", _match_address("source address", value)]
+        return self.get_wan_rule_path(name) + ["source", "address", match_address("source address", value, "ipv4")]
 
     def get_wan_rule_source_address_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["source", "address"]
 
     def get_wan_rule_source_port_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["source", "port", _match_ports("source port", value)]
+        return self.get_wan_rule_path(name) + ["source", "port", match_ports("source port", value)]
 
     def get_wan_rule_source_port_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["source", "port"]
@@ -938,13 +944,13 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return self.get_wan_rule_path(name) + ["source"]
 
     def get_wan_rule_destination_address_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["destination", "address", _match_address("destination address", value)]
+        return self.get_wan_rule_path(name) + ["destination", "address", match_address("destination address", value, "ipv4")]
 
     def get_wan_rule_destination_address_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["destination", "address"]
 
     def get_wan_rule_destination_port_path(self, name: str, value: str) -> List[str]:
-        return self.get_wan_rule_path(name) + ["destination", "port", _match_ports("destination port", value)]
+        return self.get_wan_rule_path(name) + ["destination", "port", match_ports("destination port", value)]
 
     def get_wan_rule_destination_port_delete_path(self, name: str) -> List[str]:
         return self.get_wan_rule_path(name) + ["destination", "port"]

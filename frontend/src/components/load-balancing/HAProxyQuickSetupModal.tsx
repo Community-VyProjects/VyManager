@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { SelectField } from "@/components/network/ValueFieldControls";
+import { NhrpTextField } from "@/components/nhrp/NhrpFormFields";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
@@ -13,26 +15,28 @@ import { Database, Globe, Plus, Trash2 } from "lucide-react";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lbService, type LBCapabilities, type LBReverseProxy } from "@/lib/api/load-balancing";
 import {
-  emptyServerDraft, haproxyQuickSetupDraft, haproxyQuickSetupIssue,
+  emptyServerDraft, haproxyQuickSetupDraft, haproxyQuickSetupIssue, listenAddressChoices,
   type HaproxyBackendDraft, type HaproxyQuickSetupDraft, type HaproxyServerDraft, type HaproxyServiceDraft,
 } from "@/lib/api/load-balancing-save-ops";
+import { replaceAt } from "@/lib/replace-at";
 import { useHaproxyIssueText } from "./HAProxyFields";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
 
 const PICKS = ["pki"] as const;
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   proxy: LBReverseProxy;
+  /** The router's own addresses (`config.local_addresses`), suggested as listen addresses. */
+  localAddresses: string[];
   capabilities: LBCapabilities;
 }
 
 /** A backend and the service that routes to it, in one commit: VyOS refuses either one without the other. */
-export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props) {
+export function HAProxyQuickSetupModal({ proxy, localAddresses, capabilities, ...dialog }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
-  const { ranges, values } = capabilities;
+  const { defaults, ranges, values } = capabilities;
   const [form, setForm] = useState<HaproxyQuickSetupDraft>(() => haproxyQuickSetupDraft(proxy));
-  const { loading, error, save, close } = useLoadBalancingSave(dialog, useHaproxyIssueText());
+  const { saving, error, save } = useFormSave(dialog, useHaproxyIssueText());
   const { lists, error: picksError } = usePickLists(PICKS);
   const { backend, service } = form;
 
@@ -41,18 +45,19 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
   const setService = (change: Partial<HaproxyServiceDraft>) =>
     setForm((prev) => ({ ...prev, service: { ...prev.service, ...change } }));
   const setServer = (index: number, change: Partial<HaproxyServerDraft>) =>
-    setBackend({ servers: backend.servers.map((server, i) => (i === index ? { ...server, ...change } : server)) });
+    setForm((prev) => ({ ...prev, backend: { ...prev.backend, servers: replaceAt(prev.backend.servers, index, change) } }));
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={t("quickSetupModal.title")}
       description={t("quickSetupModal.description")}
-      saveLabel={t("quickSetupModal.create")}
-      loading={loading}
+      submitLabel={t("quickSetupModal.create")}
+      saving={saving}
       error={error}
       loadError={picksError}
-      close={close}
-      onSave={() => void save(haproxyQuickSetupIssue(form, proxy, capabilities), () => lbService.quickSetup(form, capabilities))}
+      onSubmit={() => save(haproxyQuickSetupIssue(form, proxy, capabilities), () => lbService.quickSetup(form, capabilities))}
     >
       <div className="space-y-3">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -70,8 +75,8 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
               value={backend.mode}
               names={values.proxy_modes}
               onChange={(mode) => setBackend({ mode })}
-              noneLabel={tc("default")}
-              disabled={loading}
+              noneLabel={tc("defaultPlaceholder", { value: defaults.rp_mode })}
+              disabled={saving}
             />
             <SelectField
               id="haproxy-setup-backend-balance"
@@ -79,8 +84,8 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
               value={backend.balance}
               names={values.balance_algorithms}
               onChange={(balance) => setBackend({ balance })}
-              noneLabel={tc("default")}
-              disabled={loading}
+              noneLabel={tc("defaultPlaceholder", { value: defaults.rp_balance })}
+              disabled={saving}
             />
           </div>
 
@@ -88,7 +93,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
             <div className="flex items-center justify-between">
               <p id="haproxy-setup-servers" className="text-sm font-medium">{t("servers")}</p>
               <Button
-                type="button" variant="outline" size="sm" disabled={loading}
+                type="button" variant="outline" size="sm" disabled={saving}
                 onClick={() => setBackend({ servers: [...backend.servers, emptyServerDraft()] })}
               >
                 <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addServer")}
@@ -97,7 +102,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
             {backend.servers.map((server, index) => (
               <div key={index} className="grid grid-cols-[1fr_1fr_90px_auto_auto] gap-2 items-end">
                 <div className="space-y-2">
-                  <Label htmlFor={`haproxy-setup-server-name-${index}`}>{tc("name")}</Label>
+                  <Label htmlFor={`haproxy-setup-server-name-${index}`}>{tc("name")} <span className="text-destructive">*</span></Label>
                   <Input
                     id={`haproxy-setup-server-name-${index}`}
                     value={server.name}
@@ -106,7 +111,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor={`haproxy-setup-server-address-${index}`}>{t("address")}</Label>
+                  <Label htmlFor={`haproxy-setup-server-address-${index}`}>{t("address")} <span className="text-destructive">*</span></Label>
                   <Input
                     id={`haproxy-setup-server-address-${index}`}
                     value={server.address}
@@ -117,6 +122,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
                 <NumberField
                   id={`haproxy-setup-server-port-${index}`}
                   label={tc("port")}
+                  required
                   value={server.port}
                   onChange={(port) => setServer(index, { port })}
                   range={ranges.rp_server_port}
@@ -127,7 +133,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
                     <Checkbox
                       id={`haproxy-setup-server-check-${index}`}
                       checked={server.check}
-                      disabled={loading}
+                      disabled={saving}
                       onCheckedChange={(on) => setServer(index, { check: on === true })}
                     />
                   </div>
@@ -135,7 +141,7 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
                 <Button
                   type="button" variant="ghost" size="icon"
                   className="text-destructive hover:text-destructive"
-                  disabled={loading || backend.servers.length === 1}
+                  disabled={saving || backend.servers.length === 1}
                   onClick={() => setBackend({ servers: backend.servers.filter((_, i) => i !== index) })}
                   aria-label={tc("removeValue", { value: server.name || t("rows.server", { n: index + 1 }) })}
                 >
@@ -164,8 +170,8 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
             value={service.mode}
             names={values.proxy_modes}
             onChange={(mode) => setService({ mode })}
-            noneLabel={tc("default")}
-            disabled={loading}
+            noneLabel={tc("defaultPlaceholder", { value: defaults.rp_mode })}
+            disabled={saving}
           />
           <NumberField
             id="haproxy-setup-service-port"
@@ -175,15 +181,15 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
             onChange={(port) => setService({ port })}
             range={ranges.rp_service_port}
           />
-          <div className="space-y-2">
-            <Label htmlFor="haproxy-setup-listen-address">{t("quickSetupModal.listenAddress")}</Label>
-            <Input
-              id="haproxy-setup-listen-address"
-              value={service.listen_addresses[0] ?? ""}
-              onChange={(e) => setService({ listen_addresses: [e.target.value] })}
-              placeholder={t("allAddresses")}
-            />
-          </div>
+          <NhrpTextField
+            id="haproxy-setup-listen-address"
+            label={t("quickSetupModal.listenAddress")}
+            value={service.listen_addresses[0] ?? ""}
+            keywords={listenAddressChoices(localAddresses, [])}
+            onChange={(address) => setService({ listen_addresses: [address] })}
+            placeholder={t("allAddresses")}
+            disabled={saving}
+          />
           <SelectField
             id="haproxy-setup-certificate"
             label={t("quickSetupModal.sslCertificate")}
@@ -191,10 +197,10 @@ export function HAProxyQuickSetupModal({ proxy, capabilities, ...dialog }: Props
             names={lists.pki.unlockedCertificates}
             onChange={(certificate) => setService({ ssl_certificates: certificate ? [certificate] : [] })}
             noneLabel={tc("none")}
-            disabled={loading}
+            disabled={saving}
           />
         </div>
       </div>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

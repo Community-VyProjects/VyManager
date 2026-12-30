@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField, ValueChecks } from "@/components/network/ValueFieldControls";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -13,13 +15,13 @@ import { Separator } from "@/components/ui/separator";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lbService, type LBCapabilities, type LBReverseProxy, type LBService } from "@/lib/api/load-balancing";
 import {
-  haproxyServiceDraft, haproxyServiceIssue, isHttpMode, type HaproxyServiceDraft,
+  acceptingAddresses, haproxyServiceDraft, haproxyServiceIssue, isHttpMode, listenAddressChoices, withListenAddresses,
+  type HaproxyServiceDraft,
 } from "@/lib/api/load-balancing-save-ops";
 import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { HeadersEditor, LoggingEditor, TimeoutField, useHaproxyIssueText } from "./HAProxyFields";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
-import { FlagField, FoldedSection } from "./LoadBalancingFields";
+import { FoldedSection } from "./FoldedSection";
 
 const PICKS = ["pki"] as const;
 
@@ -31,29 +33,31 @@ interface PendingValues {
 
 const NO_PENDING: PendingValues = { address: "", mime: "" };
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   /** Null adds one. */
   service: LBService | null;
   proxy: LBReverseProxy;
+  /** The router's own addresses (`config.local_addresses`), suggested as listen addresses. */
+  localAddresses: string[];
   capabilities: LBCapabilities;
 }
 
-export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }: Props) {
+export function HAProxyServiceModal({ service, proxy, localAddresses, capabilities, ...dialog }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
   const isEdit = service !== null;
-  const { features, ranges, values } = capabilities;
+  const { defaults, features, ranges, values } = capabilities;
   const [form, setForm] = useState<HaproxyServiceDraft>(() => haproxyServiceDraft(service));
   const [pending, setPending] = useState<PendingValues>(NO_PENDING);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const { loading, error, setError, save, close } = useLoadBalancingSave(dialog, useHaproxyIssueText());
+  const { saving, error, clearError, save } = useFormSave(dialog, useHaproxyIssueText());
   const { lists, error: picksError } = usePickLists(PICKS);
 
   const set = <K extends keyof HaproxyServiceDraft>(key: K, value: HaproxyServiceDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
   /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
-  const editList = listEditor(() => setError(null));
+  const editList = listEditor(clearError);
 
   const http = isHttpMode(form.mode, capabilities);
   // A stored backend that is gone stays listed, so it can be unticked.
@@ -74,19 +78,20 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
     const issue = haproxyServiceIssue(service, saved, proxy.backends, proxy.services, capabilities);
     // The value at fault may be in the folded part.
     if (issue) setAdvancedOpen(true);
-    void save(issue, () => lbService.saveService(service, saved, capabilities));
+    return save(issue, () => lbService.saveService(service, saved, capabilities));
   };
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("serviceModal.editTitle") : t("content.addService")}
       description={t("serviceModal.description")}
-      saveLabel={isEdit ? tc("saveChanges") : t("serviceModal.create")}
-      loading={loading}
+      submitLabel={isEdit ? tc("saveChanges") : t("serviceModal.create")}
+      saving={saving}
       error={error}
       loadError={picksError}
-      close={close}
-      onSave={handleSave}
+      onSubmit={handleSave}
     >
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
@@ -96,7 +101,7 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
             placeholder="https-frontend"
-            disabled={isEdit || loading}
+            disabled={isEdit || saving}
           />
         </div>
         <div className="space-y-2">
@@ -114,8 +119,8 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
           value={form.mode}
           names={values.proxy_modes}
           onChange={(mode) => set("mode", mode)}
-          noneLabel={tc("default")}
-          disabled={loading}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_mode })}
+          disabled={saving}
         />
         <NumberField
           id="haproxy-service-port"
@@ -131,21 +136,22 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
         id="haproxy-service-listen-address"
         label={t("listenAddresses")}
         values={form.listen_addresses}
-        onChange={editList((addresses: string[]) => set("listen_addresses", addresses))}
+        onChange={editList((addresses: string[]) => setForm((prev) => withListenAddresses(prev, addresses)))}
         draft={pending.address}
         onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, address: text })))}
         compareKey={canonicalAddress}
-        placeholder={t("allAddresses")}
-        disabled={loading}
+        suggestions={listenAddressChoices(localAddresses, form.listen_addresses)}
+        placeholder={form.listen_addresses.length === 0 ? t("allAddresses") : undefined}
+        disabled={saving}
       />
       {features.listen_address_accept_proxy.supported && form.listen_addresses.length > 0 && (
         <ValueChecks
           id="haproxy-service-accept-proxy"
           label={t("serviceModal.acceptProxy")}
           values={form.listen_addresses}
-          selected={form.accept_proxy.filter((address) => form.listen_addresses.includes(address))}
+          selected={acceptingAddresses(form)}
           onChange={(addresses) => set("accept_proxy", addresses)}
-          disabled={loading}
+          disabled={saving}
         />
       )}
 
@@ -159,7 +165,7 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
               <label key={backend.name} className="flex items-center gap-2 text-sm cursor-pointer rounded-md border border-border p-2 hover:bg-accent/50">
                 <Checkbox
                   checked={form.backends.includes(backend.name)}
-                  disabled={loading}
+                  disabled={saving}
                   onCheckedChange={(on) =>
                     set("backends", on === true ? [...form.backends, backend.name] : form.backends.filter((name) => name !== backend.name))}
                 />
@@ -179,15 +185,15 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
         values={lists.pki.unlockedCertificates}
         selected={form.ssl_certificates}
         onChange={(certificates) => set("ssl_certificates", certificates)}
-        disabled={loading}
+        disabled={saving}
         emptyText={lists.pki.loaded ? t("noCertificates") : undefined}
       />
-      <FlagField
+      <CheckField
         id="haproxy-service-redirect"
         label={t("redirectHttpToHttps")}
         checked={form.redirect_http_to_https}
         onChange={(on) => set("redirect_http_to_https", on)}
-        disabled={loading}
+        disabled={saving}
       />
 
       <Separator />
@@ -221,7 +227,7 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
               names={values.compression_algorithms}
               onChange={(algorithm) => set("http_compression_algorithm", algorithm)}
               noneLabel={tc("none")}
-              disabled={loading}
+              disabled={saving}
             />
             <MultiValueInput
               id="haproxy-service-mime-type"
@@ -231,21 +237,21 @@ export function HAProxyServiceModal({ service, proxy, capabilities, ...dialog }:
               draft={pending.mime}
               onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, mime: text })))}
               placeholder="text/html"
-              disabled={loading}
+              disabled={saving}
             />
           </>
         )}
         {http && (
-          <HeadersEditor id="haproxy-service-headers" value={form.headers} onChange={(headers) => set("headers", headers)} disabled={loading} />
+          <HeadersEditor id="haproxy-service-headers" value={form.headers} onChange={(headers) => set("headers", headers)} disabled={saving} />
         )}
         <LoggingEditor
           id="haproxy-service-logging"
           value={form.logging}
           onChange={(logging) => set("logging", logging)}
           capabilities={capabilities}
-          disabled={loading}
+          disabled={saving}
         />
       </FoldedSection>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

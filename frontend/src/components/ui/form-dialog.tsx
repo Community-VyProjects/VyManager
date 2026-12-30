@@ -14,25 +14,27 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
-import type { PkiIssue } from "@/lib/api/pki-save-ops";
-import { usePkiProblemText } from "./usePkiProblemText";
+import { cn } from "@/lib/utils";
 
-/** What every PKI dialog takes. The page remounts it per open, so it seeds its fields once. */
-export interface PkiDialogProps {
-  open: boolean;
+/** What a form dialog tells its page. */
+export interface FormDialogHandlers {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
 }
 
-/** One save of a PKI dialog: the check, the call, and closing only after the device took it. */
-export function usePkiSave({ onOpenChange, onSuccess }: Pick<PkiDialogProps, "onOpenChange" | "onSuccess">) {
-  const problemText = usePkiProblemText();
+/**
+ * One save of a form dialog: the check, the call, and closing only after the device took it. The check's
+ * issue is shown as the feature's `issueText` words it, a refused commit with the device's own text.
+ */
+export function useFormSave<Issue>({ onOpenChange, onSuccess }: FormDialogHandlers, issueText: (issue: Issue) => string) {
+  const tc = useTranslations("common");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const save = async (problem: PkiIssue | null, call: () => Promise<unknown>, failed: string) => {
-    if (problem) {
-      setError(problemText(problem));
+  /** `failed` is shown when the call fails without a text of its own. */
+  const save = async (issue: Issue | null, call: () => Promise<unknown>, failed = tc("operationFailed")) => {
+    if (issue) {
+      setError(issueText(issue));
       return;
     }
     setSaving(true);
@@ -52,37 +54,47 @@ export function usePkiSave({ onOpenChange, onSuccess }: Pick<PkiDialogProps, "on
   return { saving, error, clearError: () => setError(null), save };
 }
 
-interface PkiFormDialogProps extends Pick<PkiDialogProps, "open" | "onOpenChange"> {
-  icon: LucideIcon;
+interface FormDialogProps {
+  /** Left out by a dialog that is rendered only while open. */
+  open?: boolean;
+  onOpenChange: (open: boolean) => void;
+  icon?: LucideIcon;
   title: string;
   description: string;
   submitLabel: string;
-  savingLabel: string;
+  /** Replaces `submitLabel` while a save runs. */
+  savingLabel?: string;
   submitDisabled?: boolean;
   saving: boolean;
   error: string | null;
+  /** A pick list that failed to load. */
+  loadError?: string | null;
   onSubmit: () => Promise<void>;
+  /** The width, `max-w-lg` unless given. */
+  className?: string;
   children: ReactNode;
 }
 
 /**
- * The frame of every PKI dialog. While a save runs its fields are locked and it ignores a close,
- * so a failure is never lost. Radix selects inside need `disabled={saving}` of their own.
+ * The frame of a form dialog. While a save runs its fields are locked and it ignores a close, so a
+ * failure is never lost. Radix selects inside need `disabled={saving}` of their own.
  */
-export function PkiFormDialog({
-  open,
+export function FormDialog({
+  open = true,
   onOpenChange,
   icon: Icon,
   title,
   description,
   submitLabel,
-  savingLabel,
+  savingLabel = submitLabel,
   submitDisabled = false,
   saving,
   error,
+  loadError = null,
   onSubmit,
+  className,
   children,
-}: PkiFormDialogProps) {
+}: FormDialogProps) {
   const tc = useTranslations("common");
 
   const handleOpenChange = (next: boolean) => {
@@ -97,14 +109,16 @@ export function PkiFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent className={cn("max-w-lg max-h-[85vh] overflow-y-auto", className)}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Icon className="h-5 w-5" />
+            {Icon && <Icon className="h-5 w-5" />}
             {title}
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+
+        <FormErrorLine message={loadError} />
 
         <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">

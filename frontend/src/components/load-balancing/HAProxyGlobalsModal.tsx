@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { SelectField, ValueChecks } from "@/components/network/ValueFieldControls";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
@@ -12,9 +13,8 @@ import {
   HAPROXY_TIMEOUTS, haproxyGlobalsDraft, haproxyGlobalsIssue, type HaproxyGlobalsDraft,
 } from "@/lib/api/load-balancing-save-ops";
 import { LoggingEditor, TimeoutField, useHaproxyIssueText } from "./HAProxyFields";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   proxy: LBReverseProxy;
   capabilities: LBCapabilities;
 }
@@ -22,22 +22,23 @@ interface Props extends LoadBalancingDialogProps {
 export function HAProxyGlobalsModal({ proxy, capabilities, ...dialog }: Props) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
-  const { features, ranges, values } = capabilities;
+  const { defaults, features, ranges, values } = capabilities;
   const [form, setForm] = useState<HaproxyGlobalsDraft>(() => haproxyGlobalsDraft(proxy));
-  const { loading, error, save, close } = useLoadBalancingSave(dialog, useHaproxyIssueText());
+  const { saving, error, save } = useFormSave(dialog, useHaproxyIssueText());
 
   const set = <K extends keyof HaproxyGlobalsDraft>(key: K, value: HaproxyGlobalsDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={t("globals.title")}
       description={t("globals.description")}
-      saveLabel={tc("saveChanges")}
-      loading={loading}
+      submitLabel={tc("saveChanges")}
+      saving={saving}
       error={error}
-      close={close}
-      onSave={() => void save(haproxyGlobalsIssue(proxy, form, capabilities), () => lbService.saveProxyGlobals(proxy, form, capabilities))}
+      onSubmit={() => save(haproxyGlobalsIssue(proxy, form, capabilities), () => lbService.saveProxyGlobals(proxy, form, capabilities))}
     >
       <div className="grid grid-cols-2 gap-4">
         <NumberField
@@ -54,7 +55,7 @@ export function HAProxyGlobalsModal({ proxy, capabilities, ...dialog }: Props) {
             value={form.vrf}
             onValueChange={(vrf) => set("vrf", vrf)}
             noneLabel={tc("default")}
-            disabled={loading}
+            disabled={saving}
           />
         </div>
         <SelectField
@@ -63,8 +64,8 @@ export function HAProxyGlobalsModal({ proxy, capabilities, ...dialog }: Props) {
           value={form.tls_version_min}
           names={values.tls_versions}
           onChange={(version) => set("tls_version_min", version)}
-          noneLabel={tc("default")}
-          disabled={loading}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_tls_version_min })}
+          disabled={saving}
         />
       </div>
 
@@ -74,7 +75,7 @@ export function HAProxyGlobalsModal({ proxy, capabilities, ...dialog }: Props) {
         values={values.ssl_bind_ciphers}
         selected={form.ssl_bind_ciphers}
         onChange={(ciphers) => set("ssl_bind_ciphers", ciphers)}
-        disabled={loading}
+        disabled={saving}
       />
 
       {features.global_timeout.supported && (
@@ -102,8 +103,8 @@ export function HAProxyGlobalsModal({ proxy, capabilities, ...dialog }: Props) {
         value={form.logging}
         onChange={(logging) => set("logging", logging)}
         capabilities={capabilities}
-        disabled={loading}
+        disabled={saving}
       />
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

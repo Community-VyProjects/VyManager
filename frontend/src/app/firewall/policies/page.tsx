@@ -744,6 +744,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder={t("page.searchPlaceholder")}
+                aria-label={t("page.searchPlaceholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 disabled={reordered !== null}

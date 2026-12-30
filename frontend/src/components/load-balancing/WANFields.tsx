@@ -3,10 +3,10 @@
 /** What the WAN dialogs share: the issue texts and the inversion of a match value. */
 
 import { useTranslations } from "next-intl";
-import type { WanCommonProblemKey, WanField, WanIssue, WanIssueRow } from "@/lib/api/load-balancing-wan-ops";
-import { inverted, withInvert } from "@/lib/api/nat-save-ops";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
+import { invertMatch, type WanCommonProblemKey, type WanField, type WanIssue, type WanIssueRow } from "@/lib/api/load-balancing-wan-ops";
+import { inverted, plain } from "@/lib/api/nat-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
-import { FlagField } from "./LoadBalancingFields";
 
 function isCommonProblem(problem: string): problem is WanCommonProblemKey {
   return ["alreadyConfigured", "duplicateName", "interfaceNameRequired"].includes(problem) || isDescriptionProblem(problem);
@@ -44,7 +44,7 @@ export function useWanIssueText(): (issue: WanIssue) => string {
   return (issue) => (issue.row ? tc("rowError", { name: rowName(issue.row), error: plain(issue) }) : plain(issue));
 }
 
-/** Matches everything but the value: its leading `!`. */
+/** Matches everything but the value: its leading `!`. Without a value there is nothing to invert. */
 export function InvertField({ id, field, value, onChange, disabled }: {
   id: string;
   /** The label of the value. */
@@ -55,12 +55,12 @@ export function InvertField({ id, field, value, onChange, disabled }: {
 }) {
   const t = useTranslations("wanLoadBalancing");
   return (
-    <FlagField
+    <CheckField
       id={id}
       label={t("ruleModal.invert", { field })}
       checked={inverted(value)}
-      onChange={(on) => onChange(withInvert(value, on))}
-      disabled={disabled}
+      onChange={(on) => onChange(invertMatch(value, on))}
+      disabled={disabled || !plain(value)}
     />
   );
 }

@@ -255,7 +255,7 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_backend_server_path(name, server_name))
 
     def delete_rp_backend_server(self, name: str, server_name: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_backend_server_path(name, server_name))
+        return self.add_delete(self._m().get_rp_backend_server_delete_path(name, server_name))
 
     def set_rp_backend_server_address(self, name: str, server_name: str, address: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(self._m().get_rp_backend_server_address_path(name, server_name, address))
@@ -417,7 +417,7 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_rp_service_listen_address_path(name, value))
 
     def delete_rp_service_listen_address(self, name: str, value: str) -> "LoadBalancingBatchBuilder":
-        return self.add_delete(self._m().get_rp_service_listen_address_path(name, value))
+        return self.add_delete(self._m().get_rp_service_listen_address_delete_path(name, value))
 
     def set_rp_service_listen_address_accept_proxy(self, name: str, address: str) -> "LoadBalancingBatchBuilder":
         return self.add_set(
@@ -931,6 +931,7 @@ class LoadBalancingBatchBuilder(BatchBuilder):
                 "tls_versions": m.tls_versions(),
                 "ssl_bind_ciphers": m.ssl_bind_ciphers(),
                 "compression_algorithms": m.compression_algorithms(),
+                "log_format_variables": m.log_format_variables(),
                 "wan_test_types": m.wan_test_types(),
                 "wan_limit_periods": m.wan_limit_periods(),
                 "wan_limit_thresholds": m.wan_limit_thresholds(),

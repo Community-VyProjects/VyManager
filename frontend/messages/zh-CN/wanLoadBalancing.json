@@ -23,6 +23,7 @@
     "ruleNumberRequired": "规则 ID 为必填项。",
     "inboundRequired": "入站接口为必填项。",
     "outboundRequired": "除非规则被排除，否则需要出站接口。",
+    "protocolNotInvertible": "协议 {value} 不能取反。",
     "groupRequired": "请选择一个组。",
     "addressInvalid": "{value} 不是 IPv4 地址、不含主机位的前缀，或类似 192.0.2.1-192.0.2.9 的范围。",
     "portInvalid": "{value} 不是由端口、端口范围或服务名组成的列表，例如 22,http,1001-1005。"

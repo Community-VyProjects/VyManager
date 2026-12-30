@@ -687,19 +687,19 @@ describe("multi-value input", () => {
     }
     for (const file of [...CALLERS.slice(CALLERS.indexOf("src/components/pim6/Pim6RpAddressModal.tsx")), ...CALLERS_WITH_OTHER_BADGES]) {
       const own = read(file);
-      // The load-balancing dialogs share one frame: it holds the error line, the close guard and the Cancel.
-      const src = own.includes("<LoadBalancingDialog") ? own + read("src/components/load-balancing/LoadBalancingDialog.tsx") : own;
+      // A dialog on the shared form frame: the frame holds the error line, the close guard and the Cancel.
+      const src = own.includes("<FormDialog") ? own + read("src/components/ui/form-dialog.tsx") : own;
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
       assert.ok(!src.includes("AlertCircle"), file);
       assert.ok(!src.includes("err instanceof Error"), file);
       assert.ok(!src.includes("ScrollArea"), file);
       // Esc or an overlay click cannot close the dialog while its save runs, and Cancel goes the same way.
       assert.match(src, /<Dialog open(=\{open\})? onOpenChange=\{(handleOpenChange|close)\}>|<Dialog open=\{open\} onOpenChange=\{\(o\) => \{ if \(!loading\) \{/, file);
-      assert.match(src, /if \(!next && loading\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
+      assert.match(src, /if \(!next && (loading|saving)\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
       assert.ok(!src.includes("onOpenChange={onOpenChange}"), file);
       // The footer Cancel is disabled while the save runs.
-      assert.match(src, /<Button variant="outline" onClick=\{\(\) => (\{ if \(!isEdit\) resetForm\(\); onOpenChange\(false\); \}|(handleOpenChange|close)\(false\))\} disabled=\{loading\}>/, file);
-      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\]/, file);
+      assert.match(src, /<Button (type="button" )?variant="outline" onClick=\{\(\) => (\{ if \(!isEdit\) resetForm\(\); onOpenChange\(false\); \}|(handleOpenChange|close)\(false\))\} disabled=\{(loading|saving)\}>/, file);
+      assert.match(src, /<DialogContent className=(\{cn\()?"[^"]*max-h-\[85vh\]/, file);
     }
   });
 

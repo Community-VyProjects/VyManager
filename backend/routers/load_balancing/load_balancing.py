@@ -280,6 +280,8 @@ class LBWanConfig(BaseModel):
 
 
 class LBConfig(BaseModel):
+    # The router's own interface addresses, which a service can listen on.
+    local_addresses: List[str]
     reverse_proxy: LBReverseProxy
     wan: LBWanConfig
 

@@ -19,12 +19,12 @@ import {
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   AlertCircle, Database, Globe, Info, Pencil, Plus,
-  RefreshCw, Search, Server, Settings2, Shield, Trash2, Zap,
+  RefreshCw, Search, Server, Settings2, Trash2, Zap,
 } from "lucide-react";
 import {
   lbService, type LBConfig, type LBCapabilities,
 } from "@/lib/api/load-balancing";
-import { backendDeleteIssue } from "@/lib/api/load-balancing-save-ops";
+import { backendDeleteIssue, usesSsl } from "@/lib/api/load-balancing-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -33,7 +33,7 @@ import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyGlobalsModal } from "./HAProxyGlobalsModal";
 import { HAProxyQuickSetupModal } from "./HAProxyQuickSetupModal";
-import { useHaproxyIssueText } from "./HAProxyFields";
+import { SslIcon, useHaproxyIssueText } from "./HAProxyFields";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 const HAPROXY_TABS = ["backends", "services"] as const;
@@ -100,6 +100,7 @@ export function HAProxyContent() {
   };
 
   const proxy = config?.reverse_proxy;
+  const localAddresses = config?.local_addresses ?? [];
   const backends = proxy?.backends ?? [];
   const services = proxy?.services ?? [];
 
@@ -396,8 +397,8 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {backend.ssl
-                            ? <Shield className="h-3.5 w-3.5 text-green-500" />
+                          {usesSsl(backend.ssl)
+                            ? <SslIcon />
                             : <span className="text-xs text-muted-foreground">—</span>
                           }
                         </TableCell>
@@ -544,9 +545,9 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {svc.ssl ? (
+                          {usesSsl(svc.ssl) ? (
                             <div className="flex items-center gap-1">
-                              <Shield className="h-3.5 w-3.5 text-green-500" />
+                              <SslIcon />
                               {svc.redirect_http_to_https && (
                                 <Badge variant="outline" className="text-xs">{t("content.redirectBadge")}</Badge>
                               )}
@@ -604,7 +605,13 @@ export function HAProxyContent() {
       </Tabs>
 
       {proxy && capabilities && dialog === "quickSetup" && (
-        <HAProxyQuickSetupModal proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+        <HAProxyQuickSetupModal
+          proxy={proxy}
+          localAddresses={localAddresses}
+          capabilities={capabilities}
+          onOpenChange={closeDialog}
+          onSuccess={reload}
+        />
       )}
       {proxy && capabilities && dialog === "globals" && (
         <HAProxyGlobalsModal proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
@@ -613,7 +620,14 @@ export function HAProxyContent() {
         <HAProxyBackendModal backend={null} proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
       )}
       {proxy && capabilities && dialog === "service" && (
-        <HAProxyServiceModal service={null} proxy={proxy} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+        <HAProxyServiceModal
+          service={null}
+          proxy={proxy}
+          localAddresses={localAddresses}
+          capabilities={capabilities}
+          onOpenChange={closeDialog}
+          onSuccess={reload}
+        />
       )}
 
       <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />

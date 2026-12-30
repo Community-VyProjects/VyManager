@@ -3,22 +3,24 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { natGroupNames } from "@/components/network/nat-groups";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField } from "@/components/network/ValueFieldControls";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
+import { RowList } from "@/components/ui/row-list";
 import { Separator } from "@/components/ui/separator";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lbService, type LBCapabilities, type WANConfig, type WANRule } from "@/lib/api/load-balancing";
 import {
-  emptyOutboundDraft, WAN_ADDRESS_MATCHES, WAN_PORT_MATCHES, WAN_SIDES, wanRuleDraft, wanRuleIssue, wanTakesPorts,
-  type WanAddressMatch, type WanOutboundDraft, type WanPortMatch, type WanRuleDraft, type WanSide, type WanSideDraft,
+  emptyOutboundDraft, invertMatch, protocolTakesInvert, WAN_ADDRESS_MATCHES, WAN_PORT_MATCHES, WAN_SIDES, wanRuleDraft, wanRuleIssue, wanTakesPorts,
+  type WanAddressMatch, type WanPortMatch, type WanRuleDraft, type WanSide, type WanSideDraft,
 } from "@/lib/api/load-balancing-wan-ops";
-import { inverted, plain, withInvert } from "@/lib/api/nat-save-ops";
+import { inverted, plain } from "@/lib/api/nat-save-ops";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
-import { FlagField, FoldedSection, replaceAt, RowList } from "./LoadBalancingFields";
+import { FoldedSection } from "./FoldedSection";
 import { InvertField, useWanIssueText } from "./WANFields";
 
 const PICKS = ["firewallGroups"] as const;
@@ -26,7 +28,7 @@ const PICKS = ["firewallGroups"] as const;
 /** The CLI value for every inbound interface. */
 const ANY_INTERFACE = "any";
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   /** Null adds one. */
   rule: WANRule | null;
   wan: WANConfig;
@@ -42,13 +44,11 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
   const [form, setForm] = useState<WanRuleDraft>(() => wanRuleDraft(rule, wan.rules, capabilities));
   const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
   const [matchOpen, setMatchOpen] = useState(false);
-  const { loading, error, save, close } = useLoadBalancingSave(dialog, useWanIssueText());
+  const { saving, error, save } = useFormSave(dialog, useWanIssueText());
   const { lists, error: picksError } = usePickLists(PICKS, groupsSupported);
 
   const set = <K extends keyof WanRuleDraft>(key: K, value: WanRuleDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
-  const setOutbound = (index: number, change: Partial<WanOutboundDraft>) =>
-    setForm((prev) => ({ ...prev, interfaces: replaceAt(prev.interfaces, index, change) }));
 
   // An outbound interface takes effect only with a health check; one another row has is not offered.
   const outboundOptions = (index: number) =>
@@ -60,19 +60,20 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
     const issue = wanRuleIssue(rule, form, wan, capabilities);
     // The value at fault may be in the folded part.
     if (issue) setMatchOpen(true);
-    void save(issue, () => lbService.saveWANRule(rule, form, capabilities));
+    return save(issue, () => lbService.saveWANRule(rule, form, capabilities));
   };
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("ruleModal.editTitle") : t("ruleModal.addTitle")}
       description={t("ruleModal.description")}
-      saveLabel={isEdit ? tc("saveChanges") : t("ruleModal.create")}
-      loading={loading}
+      submitLabel={isEdit ? tc("saveChanges") : t("ruleModal.create")}
+      saving={saving}
       error={error}
       loadError={picksError}
-      close={close}
-      onSave={handleSave}
+      onSubmit={handleSave}
     >
       <div className="grid grid-cols-2 gap-4">
         <NumberField
@@ -82,7 +83,7 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
           value={form.rule_id}
           onChange={(id) => set("rule_id", id)}
           range={ranges.wan_rule_id}
-          disabled={isEdit || loading}
+          disabled={isEdit || saving}
         />
         <div className="space-y-2">
           <Label htmlFor="wan-rule-description">{tc("description")}</Label>
@@ -100,7 +101,7 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
             value={form.inbound_interface}
             onValueChange={(name) => set("inbound_interface", name)}
             extraOptions={[{ value: ANY_INTERFACE, label: tc("shown.any") }]}
-            disabled={loading}
+            disabled={saving}
           />
         </div>
         <div className="space-y-2">
@@ -119,20 +120,20 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
                 label={t("ruleModal.protocol")}
                 value={plain(form.protocol)}
                 names={values.wan_protocols}
-                onChange={(name) => set("protocol", name && withInvert(name, inverted(form.protocol)))}
-                noneLabel={tc("default")}
-                disabled={loading}
+                onChange={(name) => set("protocol", invertMatch(name, inverted(form.protocol) && protocolTakesInvert(name)))}
+                noneLabel={tc("defaultPlaceholder", { value: defaults.wan_protocol })}
+                disabled={saving}
               />
               <InvertField
                 id="wan-rule-protocol-invert"
                 field={t("ruleModal.protocol")}
                 value={form.protocol}
                 onChange={(protocol) => set("protocol", protocol)}
-                disabled={loading}
+                disabled={saving || (!protocolTakesInvert(form.protocol) && !inverted(form.protocol))}
               />
             </>
           )}
-          <FlagField
+          <CheckField
             id="wan-rule-protocol-by-number"
             label={t("ruleModal.protocolByNumber")}
             checked={protocolByNumber}
@@ -140,71 +141,71 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
               setProtocolByNumber(on);
               set("protocol", "");
             }}
-            disabled={loading}
+            disabled={saving}
           />
         </div>
       </div>
 
       <div className="flex flex-wrap gap-4">
-        <FlagField
+        <CheckField
           id="wan-rule-exclude"
           label={t("ruleModal.exclude")}
           checked={form.exclude}
           onChange={(on) => set("exclude", on)}
-          disabled={loading}
+          disabled={saving}
         />
         {!form.exclude && (
-          <FlagField
+          <CheckField
             id="wan-rule-failover"
             label={t("ruleModal.failoverMode")}
             checked={form.failover}
             onChange={(on) => set("failover", on)}
-            disabled={loading}
+            disabled={saving}
           />
         )}
-        <FlagField
+        <CheckField
           id="wan-rule-per-packet"
           label={t("ruleModal.perPacketBalancing")}
           checked={form.per_packet_balancing}
           onChange={(on) => set("per_packet_balancing", on)}
-          disabled={loading}
+          disabled={saving}
         />
       </div>
 
       <Separator />
 
       <RowList
-        id="wan-rule-outbound"
         title={t("outboundInterfaces")}
+        rows={form.interfaces}
+        onChange={(interfaces) => set("interfaces", interfaces)}
+        newRow={emptyOutboundDraft}
         addLabel={tc("add")}
-        count={form.interfaces.length}
-        removeLabel={(index) => tc("removeValue", { value: form.interfaces[index].interface || t("ruleModal.outboundN", { n: index + 1 }) })}
-        onAdd={() => set("interfaces", [...form.interfaces, emptyOutboundDraft()])}
-        onRemove={(index) => set("interfaces", form.interfaces.filter((_, i) => i !== index))}
-        disabled={loading}
-        renderRow={(index) => (
+        removeLabel={(row, index) => tc("removeValue", { value: row.interface || t("ruleModal.outboundN", { n: index + 1 }) })}
+        disabled={saving}
+      >
+        {(row, index, update) => (
           <>
             <div className="space-y-2">
               <Label htmlFor={`wan-rule-outbound-${index}`}>{t("interface")}</Label>
               <InterfaceSelect
                 id={`wan-rule-outbound-${index}`}
-                value={form.interfaces[index].interface}
-                onValueChange={(name) => setOutbound(index, { interface: name })}
+                value={row.interface}
+                onValueChange={(name) => update({ interface: name })}
                 interfaces={outboundOptions(index)}
-                disabled={loading}
+                disabled={saving}
               />
             </div>
             <NumberField
               id={`wan-rule-weight-${index}`}
               label={t("ruleModal.weight")}
-              value={form.interfaces[index].weight}
-              onChange={(weight) => setOutbound(index, { weight })}
+              value={row.weight}
+              onChange={(weight) => update({ weight })}
               range={ranges.wan_weight}
               placeholder={tc("defaultPlaceholder", { value: defaults.wan_weight })}
             />
           </>
         )}
-      />
+      </RowList>
 
       {!form.exclude && (
         <>
@@ -226,8 +227,8 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
                 value={form.period}
                 names={values.wan_limit_periods}
                 onChange={(period) => set("period", period)}
-                noneLabel={tc("default")}
-                disabled={loading}
+                noneLabel={tc("defaultPlaceholder", { value: defaults.wan_limit_period })}
+                disabled={saving}
               />
               <NumberField
                 id="wan-rule-rate"
@@ -243,8 +244,8 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
                 value={form.threshold}
                 names={values.wan_limit_thresholds}
                 onChange={(threshold) => set("threshold", threshold)}
-                noneLabel={tc("default")}
-                disabled={loading}
+                noneLabel={tc("defaultPlaceholder", { value: defaults.wan_limit_threshold })}
+                disabled={saving}
               />
             </div>
           </div>
@@ -263,11 +264,11 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
             groups={lists.firewallGroups}
             groupsSupported={groupsSupported}
             ports={wanTakesPorts(form.protocol, capabilities)}
-            disabled={loading}
+            disabled={saving}
           />
         ))}
       </FoldedSection>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }
 
@@ -312,7 +313,7 @@ function SideFields({ side, value, onChange, groups, groupsSupported, ports, dis
           <Input
             id={`${id}-${match}`}
             value={plain(value[match])}
-            onChange={(e) => onChange({ [match]: withInvert(e.target.value, inverted(value[match]) || inverted(e.target.value)) })}
+            onChange={(e) => onChange({ [match]: invertMatch(e.target.value, inverted(value[match]) || inverted(e.target.value)) })}
             placeholder={placeholder}
             className="font-mono"
           />
@@ -327,7 +328,7 @@ function SideFields({ side, value, onChange, groups, groupsSupported, ports, dis
           label={labels[match]}
           value={plain(value[match])}
           names={natGroupNames(groups, match.replace("_", "-"))}
-          onChange={(name) => onChange({ [match]: name && withInvert(name, inverted(value[match])) })}
+          onChange={(name) => onChange({ [match]: invertMatch(name, inverted(value[match])) })}
           noneLabel={tc("notSet")}
           disabled={disabled}
         />

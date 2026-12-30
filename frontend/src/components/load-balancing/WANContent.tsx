@@ -197,6 +197,7 @@ export function WANContent() {
             >
               <div className={`h-1.5 w-1.5 rounded-full mb-1.5 ${active ? "bg-primary" : "bg-muted-foreground/30"}`} />
               {label}
+              <span className="sr-only">: {active ? tc("enabled") : tc("disabled")}</span>
             </div>
           ))}
         </div>

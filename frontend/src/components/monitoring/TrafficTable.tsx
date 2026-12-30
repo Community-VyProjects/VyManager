@@ -418,6 +418,7 @@ export function TrafficTable({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("traffic.filterRows")}
+              aria-label={t("traffic.filterRows")}
               className="h-7 pl-6 pr-2 text-xs w-40"
             />
             {search && (

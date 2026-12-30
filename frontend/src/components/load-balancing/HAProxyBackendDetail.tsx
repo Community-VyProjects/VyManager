@@ -12,14 +12,15 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  ArrowLeft, Database, Pencil, RefreshCw, Server, Shield,
+  ArrowLeft, Database, Pencil, RefreshCw, Server,
 } from "lucide-react";
 import { lbService, type LBConfig, type LBCapabilities } from "@/lib/api/load-balancing";
+import { usesSsl } from "@/lib/api/load-balancing-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { AdvancedDetails, DetailRow } from "./HAProxyFields";
+import { AdvancedDetails, DetailRow, SslIcon } from "./HAProxyFields";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyRulesPanel } from "./HAProxyRulesPanel";
 import { PageLoading } from "@/components/layout/PageStates";
@@ -116,7 +117,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
               <div className="flex items-center gap-2 mt-0.5">
                 {backend.mode && <Badge variant="outline" className="text-xs uppercase">{backend.mode}</Badge>}
                 {backend.balance && <span className="text-sm text-muted-foreground">{backend.balance}</span>}
-                {backend.ssl && <Shield className="h-3.5 w-3.5 text-green-500" />}
+                {usesSsl(backend.ssl) && <SslIcon />}
                 {backend.description && (
                   <span className="text-sm text-muted-foreground">{backend.description}</span>
                 )}

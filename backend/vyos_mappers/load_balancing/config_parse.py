@@ -6,6 +6,8 @@ the tree.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from ..local_addresses import local_addresses
+
 if TYPE_CHECKING:
     from .load_balancing import LoadBalancingMapper
 
@@ -315,6 +317,7 @@ def parse_config(mapper: "LoadBalancingMapper", full_config: Dict[str, Any]) -> 
     lb_config = full_config.get("load-balancing", {}) or {}
     rp_key = mapper.rp_section()
     return {
+        "local_addresses": local_addresses(full_config.get("interfaces")),
         "reverse_proxy": _parse_reverse_proxy(lb_config.get(rp_key, {}) or {}, rp_key in lb_config),
         "wan": _parse_wan(lb_config.get("wan", {}) or {}, "wan" in lb_config),
     }

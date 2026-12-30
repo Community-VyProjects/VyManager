@@ -12,7 +12,9 @@ import {
   type WANRule,
 } from "./load-balancing";
 import {
+  invertMatch,
   newWanTest,
+  protocolTakesInvert,
   wanGlobalsDraft,
   wanGlobalsIssue,
   wanGlobalsSaveOps,
@@ -335,6 +337,12 @@ describe("WAN rule save", () => {
     assert.deepEqual(ruleOps(side("source", { address: "!" })), [{ op: "delete_wan_rule_source_address" }]);
   });
 
+  it("inverts no empty value and not the protocol all", () => {
+    assert.deepEqual([invertMatch("", true), invertMatch("!", true), invertMatch("WEB", true), invertMatch("!WEB", false)], ["", "", "!WEB", "WEB"]);
+    for (const protocol of ["", "!", "all", "!all"]) assert.equal(protocolTakesInvert(protocol), false, protocol);
+    for (const protocol of ["tcp", "!tcp"]) assert.equal(protocolTakesInvert(protocol), true, protocol);
+  });
+
   it("deletes a rule alone", async () => {
     await lbService.deleteWANRule("010");
     assert.deepEqual(posts, [{ item_name: "010", operations: [{ op: "delete_wan_rule" }] }]);
@@ -375,6 +383,8 @@ describe("WAN rule check", () => {
 
   it("takes a listed protocol, its inversion or a number", () => {
     for (const protocol of ["all", "!tcp", "0", "255", "006", ""]) assert.equal(ruleIssue({ protocol }), null, protocol);
+    assert.deepEqual(ruleIssue({ protocol: "!all" }), { problem: "protocolNotInvertible", params: { value: "all" } });
+    assert.equal(ruleIssue({ description: "new" }, { ...RULE, protocol: "!all" }), null);
     for (const protocol of ["256", "!6", "nope"]) assert.equal(field(ruleIssue({ protocol })), "protocol", protocol);
   });
 

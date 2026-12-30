@@ -164,3 +164,8 @@ def test_an_empty_container_is_there():
     assert backend["http_check"] == {"method": None, "uri": None, "expect": {"status": None, "string": None}}
     assert backend["ssl"] is None
     assert parsed["wan"]["rules"][0]["limit"] == {"burst": None, "period": None, "rate": None, "threshold": None}
+
+
+def test_the_addresses_a_service_can_listen_on():
+    tree = {"interfaces": {"ethernet": {"eth0": {"address": ["192.0.2.1/24", "dhcp"]}, "eth1": {"address": "2001:db8::1/64"}}}}
+    assert _mapper("1.5").parse_config(tree)["local_addresses"] == ["192.0.2.1", "2001:db8::1"]

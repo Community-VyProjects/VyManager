@@ -1,7 +1,8 @@
 """Load-balancing values: the lists and bounds the capabilities serve, and what a path method refuses.
 
-Every refusal below was seen on both lab routers: the router refuses the
-value at set, or commits it and HAProxy then does not start.
+A refusal below stands for a value both lab routers refuse at set, or commit
+and HAProxy then does not start (``080``, ``!all`` and ``authpriv`` follow the
+project's own rules for numbers, protocols and the served lists).
 """
 
 import inspect
@@ -63,11 +64,16 @@ ACCEPTED = [
     ("set_rp_backend_http_check_uri", ("bk", "/h?a=1")),
     ("set_rp_backend_http_response_header", ("bk", "X-A", "max-age=1; includeSub")),
     ("set_rp_backend_http_response_header", ("bk", "X-A", "50%% off")),
-    ("set_rp_backend_http_response_header", ("bk", "X-A", "%[src]")),
+    ("set_rp_backend_http_response_header", ("bk", "X-A", "%[src] %[int(1),add(2)]")),
+    ("set_rp_backend_http_response_header", ("bk", "X-A", "%ci:%cp %{+Q}o %(n)ci-x")),
+    ("set_rp_service_http_response_header", ("svc", "X-A", "a\\b")),
+    ("create_rp_backend_server", ("bk", "web.1:a")),
+    ("set_rp_backend_server_port", ("bk", "web.1", "80")),
+    ("delete_rp_backend_server", ("bk", "s 9")),
+    ("delete_rp_service_listen_address", ("svc", "fe80::1%eth0")),
     ("set_rp_backend_rule_url_path_exact", ("bk", "10", "/")),
     ("set_rp_backend_server_address", ("bk", "s1", "2001:db8::5")),
     ("set_rp_service_listen_address", ("svc", "::")),
-    ("set_rp_service_listen_address", ("svc", "fe80::1%eth0")),
     ("set_rp_service_description", ("svc", "\u6f22" * 85)),
     ("delete_rp_service_logging_facility", ("svc", "authpriv")),
     ("delete_rp_backend_rule", ("bk", "010")),
@@ -94,6 +100,7 @@ REFUSED = [
     ("create_rp_backend", ("a b",)),
     ("create_rp_service", ("a.b",)),
     ("create_rp_backend_server", ("bk", "s 9")),
+    ("create_rp_backend_server", ("bk", "a+b")),
     ("create_rp_backend_rule", ("bk", "10001")),
     ("create_rp_service_rule", ("svc", "0")),
     ("set_rp_backend_balance", ("bk", "least-conn")),
@@ -108,6 +115,14 @@ REFUSED = [
     ("set_rp_backend_http_check_expect_string", ("bk", "a#b")),
     ("set_rp_backend_http_response_header", ("bk", "X-1", "a")),
     ("set_rp_backend_http_response_header", ("bk", "X-A", "50%")),
+    ("set_rp_backend_http_response_header", ("bk", "X-A", "50%off")),
+    ("set_rp_backend_http_response_header", ("bk", "X-A", "/caf%C3%A9")),
+    ("set_rp_backend_http_response_header", ("bk", "X-A", "%cix")),
+    ("set_rp_service_http_response_header", ("svc", "X-A", "%[src")),
+    ("set_rp_service_http_response_header", ("svc", "X-A", "%[]")),
+    ("set_rp_service_http_response_header", ("svc", "X-A", "a\\")),
+    ("set_rp_backend_http_check_expect_string", ("bk", "a\\")),
+    ("set_rp_backend_http_check_uri", ("bk", "/a\\")),
     ("set_rp_backend_http_response_header", ("bk", "X-A", "a'b")),
     ("set_rp_backend_http_response_header", ("bk", "X-A", "a" * 257)),
     ("set_rp_backend_logging_facility_level", ("bk", "authpriv", "info")),
@@ -122,6 +137,8 @@ REFUSED = [
     ("set_rp_vrf", ("", "eth0")),
     ("set_rp_service_description", ("svc", "\u6f22" * 86)),
     ("set_rp_service_listen_address", ("svc", "192.0.2.1%eth0")),
+    ("set_rp_service_listen_address", ("svc", "fe80::1")),
+    ("set_rp_service_listen_address", ("svc", "fe80::1%eth0")),
     ("set_rp_service_rule_ssl", ("svc", "10", "hello")),
     ("set_rp_service_rule_url_path_end", ("svc", "10", ".php")),
     ("set_rp_service_rule_url_path_exact", ("svc", "10", "/")),
@@ -136,6 +153,7 @@ REFUSED = [
     ("set_wan_interface_health_test_ttl_limit", ("eth0", "1", "255")),
     ("set_wan_rule_protocol", ("10", "256")),
     ("set_wan_rule_protocol", ("10", "tcpp")),
+    ("set_wan_rule_protocol", ("10", "!all")),
     ("set_wan_rule_source_address", ("10", "192.0.2.5/24")),
     ("set_wan_rule_source_address", ("10", "!")),
     ("set_wan_rule_source_port", ("10", "22,!80")),
@@ -162,6 +180,7 @@ def test_refused_before_the_op_is_queued(version, method, args):
         ("set_rp_timeout_tunnel", ("", "86401")),
         ("set_rp_backend_server_check_port", ("bk", "s1", "0")),
         ("set_wan_rule_source_group_address", ("10", "!")),
+        ("set_wan_rule_source_group_address", ("10", "!!G")),
     ],
 )
 def test_refused_on_the_1_5_leaves(method, args):

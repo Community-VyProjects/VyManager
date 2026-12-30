@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 import { SelectField } from "@/components/network/ValueFieldControls";
 import { Button } from "@/components/ui/button";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
@@ -12,19 +14,19 @@ import { Plus, Trash2 } from "lucide-react";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lbService, type LBBackend, type LBCapabilities, type LBReverseProxy } from "@/lib/api/load-balancing";
 import {
-  emptyServerDraft, HTTP_CHECK, haproxyBackendDraft, haproxyBackendIssue, healthCheckNames, isHttpMode, shownHealthCheck,
+  emptyServerDraft, HAPROXY_BACKEND_TIMEOUTS, HTTP_CHECK, haproxyBackendDraft, haproxyBackendIssue, healthCheckNames, isHttpMode, shownHealthCheck,
   type HaproxyBackendDraft, type HaproxyBackendSsl, type HaproxyExpect, type HaproxyProxyVersion, type HaproxyServerDraft,
 } from "@/lib/api/load-balancing-save-ops";
+import { replaceAt } from "@/lib/replace-at";
 import { HeadersEditor, LoggingEditor, TimeoutField, useHaproxyIssueText } from "./HAProxyFields";
-import { LoadBalancingDialog, useLoadBalancingSave, type LoadBalancingDialogProps } from "./LoadBalancingDialog";
-import { FlagField, FoldedSection } from "./LoadBalancingFields";
+import { FoldedSection } from "./FoldedSection";
 
 const PICKS = ["pki"] as const;
 const PROXY_VERSIONS: HaproxyProxyVersion[] = ["v1", "v2"];
 const EXPECT_KINDS: HaproxyExpect[] = ["status", "string"];
 const SSL_KINDS: HaproxyBackendSsl[] = ["no-verify", "ca-certificate"];
 
-interface Props extends LoadBalancingDialogProps {
+interface Props extends FormDialogHandlers {
   /** Null adds one. */
   backend: LBBackend | null;
   proxy: LBReverseProxy;
@@ -35,17 +37,17 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
   const isEdit = backend !== null;
-  const { features, ranges, values } = capabilities;
+  const { defaults, features, ranges, values } = capabilities;
   const [form, setForm] = useState<HaproxyBackendDraft>(() => haproxyBackendDraft(backend));
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const { loading, error, save, close } = useLoadBalancingSave(dialog, useHaproxyIssueText());
+  const { saving, error, save } = useFormSave(dialog, useHaproxyIssueText());
   const { lists, error: picksError } = usePickLists(PICKS);
 
   const set = <K extends keyof HaproxyBackendDraft>(key: K, value: HaproxyBackendDraft[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
   const setServer = (index: number, change: Partial<HaproxyServerDraft>) =>
-    setForm((prev) => ({ ...prev, servers: prev.servers.map((server, i) => (i === index ? { ...server, ...change } : server)) }));
+    setForm((prev) => ({ ...prev, servers: replaceAt(prev.servers, index, change) }));
 
   const http = isHttpMode(form.mode, capabilities);
   const healthCheck = shownHealthCheck(backend, form, capabilities);
@@ -54,19 +56,20 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
     const issue = haproxyBackendIssue(backend, form, proxy, capabilities);
     // The value at fault may be in the folded part.
     if (issue) setAdvancedOpen(true);
-    void save(issue, () => lbService.saveBackend(backend, form, capabilities));
+    return save(issue, () => lbService.saveBackend(backend, form, capabilities));
   };
 
   return (
-    <LoadBalancingDialog
+    <FormDialog
+      className="max-w-2xl"
+      onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("backendModal.editTitle") : t("content.addBackend")}
       description={t("backendModal.description")}
-      saveLabel={isEdit ? tc("saveChanges") : t("backendModal.create")}
-      loading={loading}
+      submitLabel={isEdit ? tc("saveChanges") : t("backendModal.create")}
+      saving={saving}
       error={error}
       loadError={picksError}
-      close={close}
-      onSave={handleSave}
+      onSubmit={handleSave}
     >
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
@@ -76,7 +79,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
             value={form.name}
             onChange={(e) => set("name", e.target.value)}
             placeholder="web-backends"
-            disabled={isEdit || loading}
+            disabled={isEdit || saving}
           />
         </div>
         <div className="space-y-2">
@@ -94,8 +97,8 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
           value={form.mode}
           names={values.proxy_modes}
           onChange={(mode) => set("mode", mode)}
-          noneLabel={tc("default")}
-          disabled={loading}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_mode })}
+          disabled={saving}
         />
         <SelectField
           id="haproxy-backend-balance"
@@ -103,8 +106,8 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
           value={form.balance}
           names={values.balance_algorithms}
           onChange={(balance) => set("balance", balance)}
-          noneLabel={tc("default")}
-          disabled={loading}
+          noneLabel={tc("defaultPlaceholder", { value: defaults.rp_balance })}
+          disabled={saving}
         />
       </div>
 
@@ -113,7 +116,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
       <div className="space-y-3" role="group" aria-labelledby="haproxy-backend-servers">
         <div className="flex items-center justify-between">
           <p id="haproxy-backend-servers" className="text-sm font-semibold">{t("servers")}</p>
-          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => set("servers", [...form.servers, emptyServerDraft()])}>
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => set("servers", [...form.servers, emptyServerDraft()])}>
             <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addServer")}
           </Button>
         </div>
@@ -125,7 +128,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
               <Button
                 type="button" variant="ghost" size="sm"
                 className="h-6 w-6 p-0 text-destructive hover:text-destructive"
-                disabled={loading}
+                disabled={saving}
                 onClick={() => set("servers", form.servers.filter((_, i) => i !== index))}
                 aria-label={tc("removeValue", { value: server.name || t("rows.server", { n: index + 1 }) })}
               >
@@ -135,17 +138,17 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
 
             <div className="grid grid-cols-3 gap-2">
               <div className="space-y-2">
-                <Label htmlFor={`haproxy-server-name-${index}`}>{tc("name")}</Label>
+                <Label htmlFor={`haproxy-server-name-${index}`}>{tc("name")} <span className="text-destructive">*</span></Label>
                 <Input
                   id={`haproxy-server-name-${index}`}
                   value={server.name}
                   onChange={(e) => setServer(index, { name: e.target.value })}
                   placeholder="web1"
-                  disabled={server.stored || loading}
+                  disabled={server.stored || saving}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor={`haproxy-server-address-${index}`}>{t("address")}</Label>
+                <Label htmlFor={`haproxy-server-address-${index}`}>{t("address")} <span className="text-destructive">*</span></Label>
                 <Input
                   id={`haproxy-server-address-${index}`}
                   value={server.address}
@@ -156,6 +159,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
               <NumberField
                 id={`haproxy-server-port-${index}`}
                 label={tc("port")}
+                required
                 value={server.port}
                 onChange={(port) => setServer(index, { port })}
                 range={ranges.rp_server_port}
@@ -167,7 +171,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
                 names={PROXY_VERSIONS}
                 onChange={(proxy) => setServer(index, { proxy: proxy as HaproxyProxyVersion })}
                 noneLabel={tc("none")}
-                disabled={loading}
+                disabled={saving}
               />
               {features.server_check_port.supported && server.check && (
                 <NumberField
@@ -181,19 +185,19 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
             </div>
 
             <div className="flex flex-wrap gap-4">
-              <FlagField
+              <CheckField
                 id={`haproxy-server-check-${index}`}
                 label={t("healthCheck")}
                 checked={server.check}
                 onChange={(check) => setServer(index, { check })}
-                disabled={loading}
+                disabled={saving}
               />
-              <FlagField
+              <CheckField
                 id={`haproxy-server-backup-${index}`}
                 label={t("backup")}
                 checked={server.backup}
                 onChange={(backup) => setServer(index, { backup })}
-                disabled={loading}
+                disabled={saving}
               />
             </div>
           </div>
@@ -211,7 +215,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
           labels={{ [HTTP_CHECK]: t("httpCheck") }}
           onChange={(check) => set("health_check", check)}
           noneLabel={tc("none")}
-          disabled={loading}
+          disabled={saving}
         />
         {healthCheck === HTTP_CHECK && (
           <>
@@ -222,7 +226,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
               names={values.http_check_methods}
               onChange={(method) => set("check_method", method)}
               noneLabel={tc("default")}
-              disabled={loading}
+              disabled={saving}
             />
             <div className="space-y-2">
               <Label htmlFor="haproxy-backend-check-uri">URI</Label>
@@ -241,7 +245,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
               labels={{ status: t("backendModal.expectStatus"), string: t("backendModal.expectString") }}
               onChange={(expect) => set("expect", expect as HaproxyExpect)}
               noneLabel={tc("default")}
-              disabled={loading}
+              disabled={saving}
             />
             {form.expect === "status" && (
               <NumberField
@@ -275,7 +279,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
           labels={{ "no-verify": t("backendModal.sslNoVerify"), "ca-certificate": t("backendModal.sslVerifyCa") }}
           onChange={(ssl) => set("ssl", ssl as HaproxyBackendSsl)}
           noneLabel={tc("none")}
-          disabled={loading}
+          disabled={saving}
         />
         {form.ssl === "ca-certificate" && (
           <SelectField
@@ -285,7 +289,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
             names={lists.pki.cas}
             onChange={(ca) => set("ca_certificate", ca)}
             noneLabel={tc("notSet")}
-            disabled={loading}
+            disabled={saving}
           />
         )}
       </div>
@@ -294,7 +298,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
 
       <FoldedSection title={t("advancedOptions")} open={advancedOpen} onOpenChange={setAdvancedOpen}>
         <div className="grid grid-cols-2 gap-4">
-          {(["check", "connect", "server", "tunnel"] as const)
+          {HAPROXY_BACKEND_TIMEOUTS
             .filter((timeout) => timeout !== "tunnel" || features.backend_tunnel_timeout.supported)
             .map((timeout) => (
               <TimeoutField
@@ -309,25 +313,25 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
             ))}
         </div>
         {http && features.http_server_close.supported && (
-          <FlagField
+          <CheckField
             id="haproxy-backend-server-close"
             label={t("backendModal.serverClose")}
             checked={form.http_server_close}
             onChange={(on) => set("http_server_close", on)}
-            disabled={loading}
+            disabled={saving}
           />
         )}
         {http && (
-          <HeadersEditor id="haproxy-backend-headers" value={form.headers} onChange={(headers) => set("headers", headers)} disabled={loading} />
+          <HeadersEditor id="haproxy-backend-headers" value={form.headers} onChange={(headers) => set("headers", headers)} disabled={saving} />
         )}
         <LoggingEditor
           id="haproxy-backend-logging"
           value={form.logging}
           onChange={(logging) => set("logging", logging)}
           capabilities={capabilities}
-          disabled={loading}
+          disabled={saving}
         />
       </FoldedSection>
-    </LoadBalancingDialog>
+    </FormDialog>
   );
 }

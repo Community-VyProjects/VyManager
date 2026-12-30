@@ -1032,6 +1032,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                         value={areaSearch}
                         onChange={(e) => setAreaSearch(e.target.value)}
                         placeholder={t("areas.filterPlaceholder")}
+                        aria-label={t("areas.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>
@@ -1166,6 +1167,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                         value={ifaceSearch}
                         onChange={(e) => setIfaceSearch(e.target.value)}
                         placeholder={t("interfaces.filterPlaceholder")}
+                        aria-label={t("interfaces.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>

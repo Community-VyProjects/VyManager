@@ -13,9 +13,9 @@ Two pages: HAProxy (reverse proxy) and WAN load balancing.
 Manages the router's HAProxy: `load-balancing reverse-proxy` on VyOS 1.4, `load-balancing haproxy` on 1.5. Tabs for Backends and Services, with counters for backends, services and total servers.
 
 - **Global Settings** — maximum connections, minimum TLS version, TLS ciphers, logging, VRF, and on 1.5 the default timeouts.
-- **Backends** — mode, balance algorithm, servers, health check, SSL to the servers, timeouts, response headers and logging. Clicking a backend opens its detail page, where the configuration and the rules are edited. A backend that a service uses cannot be deleted.
+- **Backends** — mode, balance algorithm, servers, health check, SSL to the servers, timeouts, response headers and logging; on 1.5 also the tunnel timeout, closing the server connection after each response, and a check port per server. Clicking a backend opens its detail page, where the configuration and the rules are edited. A backend that a service uses cannot be deleted.
 - **Services** — mode, port, listen addresses, backends, certificates, HTTP to HTTPS redirect, TCP inspect delay, response headers and logging; on 1.5 also compression, the client timeout and the PROXY protocol per listen address. Each service has its own detail page.
-- **Rules** — on a service, a rule sends matching requests to a backend; on a backend, to a server. Either can redirect to a path instead. A rule matches domain names and URL paths, and keeps its number.
+- **Rules** — on a service, a rule sends matching requests to a backend; on a backend, to a server. Either can redirect to a path instead. A rule matches domain names (on 1.5 also their subdomains), the SSL server name (SNI) and URL paths, and keeps its number.
 
 A Quick Setup dialog creates a backend and a service together. The page warns when the configuration is incomplete: VyOS requires at least one backend and one service to exist together. Deleting the last of either removes the whole HAProxy configuration, as does **Remove HAProxy configuration**.
 

@@ -4,7 +4,7 @@
  */
 
 import { throwIfFailed } from "@/lib/api-error";
-import { text } from "@/lib/save-ops";
+import { op, text } from "@/lib/save-ops";
 import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { apiClient } from "./client";
 import {
@@ -103,6 +103,8 @@ export type LBValueKey =
   | "tls_versions"
   | "ssl_bind_ciphers"
   | "compression_algorithms"
+  /** What a response header value may name after `%`. */
+  | "log_format_variables"
   | "wan_test_types"
   | "wan_limit_periods"
   | "wan_limit_thresholds"
@@ -332,6 +334,8 @@ export interface WANConfig {
 // ============================================================================
 
 export interface LBConfig {
+  /** The static addresses of the router's own interfaces, which a service can listen on. */
+  local_addresses: string[];
   reverse_proxy: LBReverseProxy;
   wan: WANConfig;
 }
@@ -354,7 +358,7 @@ class LoadBalancingService {
   }
 
   /** One commit. Global ops ignore itemName, and an op's own item_name wins over it. Throws ApiError on a rejected commit. */
-  async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
+  private async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/load-balancing/batch", { item_name: itemName, operations });
     return throwIfFailed(result);
@@ -363,11 +367,11 @@ class LoadBalancingService {
   // ---- HAProxy ----
 
   async deleteBackend(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_rp_backend" }]);
+    return this.batchConfigure(name, [op("delete_rp_backend")]);
   }
 
   async deleteService(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_rp_service" }]);
+    return this.batchConfigure(name, [op("delete_rp_service")]);
   }
 
   /** `original` is null for a new backend. An edit sends only what it changed. */
@@ -392,7 +396,7 @@ class LoadBalancingService {
   }
 
   async deleteProxyRule(kind: HaproxyRuleKind, owner: string, ruleId: string): Promise<VyOSResponse> {
-    return this.batchConfigure(owner, [{ op: `delete_rp_${kind}_rule`, value: ruleId }]);
+    return this.batchConfigure(owner, [op(`delete_rp_${kind}_rule`, ruleId)]);
   }
 
   async saveProxyGlobals(proxy: LBReverseProxy, draft: HaproxyGlobalsDraft, caps: LBCapabilities): Promise<VyOSResponse> {
@@ -400,7 +404,7 @@ class LoadBalancingService {
   }
 
   async deleteReverseProxy(): Promise<VyOSResponse> {
-    return this.batchConfigure("", [{ op: "delete_rp" }]);
+    return this.batchConfigure("", [op("delete_rp")]);
   }
 
   // ---- WAN ----
@@ -419,15 +423,15 @@ class LoadBalancingService {
   }
 
   async deleteInterfaceHealth(iface: string): Promise<VyOSResponse> {
-    return this.batchConfigure(iface, [{ op: "delete_wan_interface_health" }]);
+    return this.batchConfigure(iface, [op("delete_wan_interface_health")]);
   }
 
   async deleteWANRule(ruleId: string): Promise<VyOSResponse> {
-    return this.batchConfigure(ruleId, [{ op: "delete_wan_rule" }]);
+    return this.batchConfigure(ruleId, [op("delete_wan_rule")]);
   }
 
   async deleteWAN(): Promise<VyOSResponse> {
-    return this.batchConfigure("", [{ op: "delete_wan" }]);
+    return this.batchConfigure("", [op("delete_wan")]);
   }
 }
 

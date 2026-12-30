@@ -30,6 +30,8 @@ interface KeywordValueFieldProps {
   inputClassName?: string;
   /** `numeric` when the typed value is a number. */
   inputMode?: "numeric";
+  /** Marks the label of a field the save check requires. */
+  required?: boolean;
   disabled?: boolean;
 }
 
@@ -48,6 +50,7 @@ export function KeywordValueField({
   compact,
   inputClassName,
   inputMode,
+  required,
   disabled,
 }: KeywordValueFieldProps) {
   const values = keywords.map((k) => k.value);
@@ -55,7 +58,10 @@ export function KeywordValueField({
   const size = compact ? "h-8 text-sm" : "";
   return (
     <div className="space-y-2">
-      <Label htmlFor={id} className={compact ? "text-xs" : undefined}>{label}</Label>
+      <Label htmlFor={id} className={compact ? "text-xs" : undefined}>
+        {label}
+        {required && <span className="text-destructive"> *</span>}
+      </Label>
       <Select
         value={item}
         onValueChange={(picked) => onChange(valueOfItem(picked, values))}

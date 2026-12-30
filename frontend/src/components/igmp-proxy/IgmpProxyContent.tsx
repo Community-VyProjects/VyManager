@@ -451,6 +451,7 @@ export function IgmpProxyContent() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t("content.searchInterfaces")}
+                    aria-label={t("content.searchInterfaces")}
                     className="pl-9"
                   />
                 </div>

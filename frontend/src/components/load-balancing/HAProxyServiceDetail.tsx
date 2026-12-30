@@ -9,14 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  ArrowLeft, Globe, Pencil, RefreshCw, Shield,
+  ArrowLeft, Globe, Pencil, RefreshCw,
 } from "lucide-react";
 import { lbService, type LBConfig, type LBCapabilities } from "@/lib/api/load-balancing";
+import { usesSsl } from "@/lib/api/load-balancing-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { AdvancedDetails, DetailRow } from "./HAProxyFields";
+import { AdvancedDetails, DetailRow, SslIcon } from "./HAProxyFields";
 import { HAProxyServiceModal } from "./HAProxyServiceModal";
 import { HAProxyRulesPanel } from "./HAProxyRulesPanel";
 import { PageLoading } from "@/components/layout/PageStates";
@@ -95,6 +96,9 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
     );
   }
 
+  const ssl = usesSsl(service.ssl);
+  const certificates = service.ssl?.certificates ?? [];
+
   return (
     <div className="space-y-6 p-6">
       {/* Header */}
@@ -113,7 +117,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
               <div className="flex items-center gap-2 mt-0.5">
                 {service.mode && <Badge variant="outline" className="text-xs uppercase">{service.mode}</Badge>}
                 {service.port && <span className="text-sm text-muted-foreground">:{service.port}</span>}
-                {service.ssl && <Shield className="h-3.5 w-3.5 text-green-500" />}
+                {ssl && <SslIcon />}
                 {service.description && (
                   <span className="text-sm text-muted-foreground">{service.description}</span>
                 )}
@@ -158,7 +162,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
               <CardContent className="pt-4 pb-3">
                 <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">SSL</p>
                 <p className="font-semibold">
-                  {service.ssl ? t("serviceDetail.certCount", { count: service.ssl.certificates.length }) : tc("none")}
+                  {ssl ? t("serviceDetail.certCount", { count: certificates.length }) : tc("none")}
                 </p>
               </CardContent>
             </Card>
@@ -200,9 +204,9 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
                     : <span className="text-muted-foreground">{tc("none")}</span>
                   }
                 </DetailRow>
-                {service.ssl && (
+                {ssl && (
                   <DetailRow label={t("sslCertificates")}>
-                    {service.ssl.certificates.map((c) => (
+                    {certificates.map((c) => (
                       <Badge key={c} variant="secondary" className="text-xs mr-1">{c}</Badge>
                     ))}
                   </DetailRow>
@@ -240,6 +244,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
         <HAProxyServiceModal
           service={service}
           proxy={proxy}
+          localAddresses={config?.local_addresses ?? []}
           capabilities={capabilities}
           onOpenChange={setEditConfigOpen}
           onSuccess={() => void handleRefresh()}

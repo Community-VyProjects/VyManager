@@ -9,12 +9,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
+import { RowList } from "@/components/ui/row-list";
+import { Shield } from "lucide-react";
 import type { LBCapabilities, LBHeaders, LBLogging, LBReverseProxy } from "@/lib/api/load-balancing";
 import {
   HAPROXY_TIMEOUTS, type HaproxyField, type HaproxyHeaderDraft, type HaproxyIssue, type HaproxyLoggingDraft,
 } from "@/lib/api/load-balancing-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
-import { replaceAt, RowList } from "./LoadBalancingFields";
 
 export type HaproxyTimeout = (typeof HAPROXY_TIMEOUTS)[number];
 
@@ -88,22 +89,22 @@ export function HeadersEditor({ id, value, onChange, disabled = false }: {
   const tc = useTranslations("common");
   return (
     <RowList
-      id={id}
       title={t("headers.title")}
+      rows={value}
+      onChange={onChange}
+      newRow={() => ({ name: "", value: "" })}
       addLabel={t("headers.add")}
-      removeLabel={(index) => tc("removeValue", { value: value[index].name || t("rows.header", { n: index + 1 }) })}
-      onAdd={() => onChange([...value, { name: "", value: "" }])}
-      onRemove={(index) => onChange(value.filter((_, i) => i !== index))}
+      removeLabel={(row, index) => tc("removeValue", { value: row.name || t("rows.header", { n: index + 1 }) })}
       disabled={disabled}
-      count={value.length}
-      renderRow={(index) => (
+    >
+      {(row, index, update) => (
         <>
           <div className="space-y-2">
             <Label htmlFor={`${id}-${index}-name`}>{tc("name")}</Label>
             <Input
               id={`${id}-${index}-name`}
-              value={value[index].name}
-              onChange={(e) => onChange(replaceAt(value, index, { name: e.target.value }))}
+              value={row.name}
+              onChange={(e) => update({ name: e.target.value })}
               placeholder={"X-Frame-Options"}
               className="font-mono"
               disabled={disabled}
@@ -113,8 +114,8 @@ export function HeadersEditor({ id, value, onChange, disabled = false }: {
             <Label htmlFor={`${id}-${index}-value`}>{t("headers.value")}</Label>
             <Input
               id={`${id}-${index}-value`}
-              value={value[index].value}
-              onChange={(e) => onChange(replaceAt(value, index, { value: e.target.value }))}
+              value={row.value}
+              onChange={(e) => update({ value: e.target.value })}
               placeholder={"SAMEORIGIN"}
               className="font-mono"
               disabled={disabled}
@@ -122,7 +123,7 @@ export function HeadersEditor({ id, value, onChange, disabled = false }: {
           </div>
         </>
       )}
-    />
+    </RowList>
   );
 }
 
@@ -136,42 +137,49 @@ export function LoggingEditor({ id, value, onChange, capabilities, disabled = fa
 }) {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
+  const { log_facilities, log_levels } = capabilities.values;
   const free = (index: number) =>
-    capabilities.values.log_facilities.filter((name) => !value.some((row, i) => i !== index && row.facility === name));
+    log_facilities.filter((name) => !value.some((row, i) => i !== index && row.facility === name));
   return (
     <RowList
-      id={id}
       title={t("logging.title")}
+      rows={value}
+      onChange={onChange}
+      newRow={() => ({ facility: "", level: "" })}
       addLabel={t("logging.add")}
-      removeLabel={(index) => tc("removeValue", { value: value[index].facility || t("rows.logging", { n: index + 1 }) })}
-      onAdd={() => onChange([...value, { facility: "", level: "" }])}
-      onRemove={(index) => onChange(value.filter((_, i) => i !== index))}
+      removeLabel={(row, index) => tc("removeValue", { value: row.facility || t("rows.logging", { n: index + 1 }) })}
       disabled={disabled}
-      count={value.length}
-      renderRow={(index) => (
+    >
+      {(row, index, update) => (
         <>
           <SelectField
             id={`${id}-${index}-facility`}
             label={t("logging.facility")}
-            value={value[index].facility}
+            value={row.facility}
             names={free(index)}
-            onChange={(facility) => onChange(replaceAt(value, index, { facility }))}
+            onChange={(facility) => update({ facility })}
             noneLabel={tc("notSet")}
             disabled={disabled}
           />
           <SelectField
             id={`${id}-${index}-level`}
             label={t("logging.level")}
-            value={value[index].level}
-            names={capabilities.values.log_levels}
-            onChange={(level) => onChange(replaceAt(value, index, { level }))}
-            noneLabel={tc("default")}
-            disabled={disabled}
+            value={row.level}
+            names={log_levels}
+            onChange={(level) => update({ level })}
+            noneLabel={tc("defaultPlaceholder", { value: capabilities.defaults.rp_log_level })}
+            // A stored facility the device does not serve takes no level: it can only be removed.
+            disabled={disabled || (row.facility !== "" && !log_facilities.includes(row.facility))}
           />
         </>
       )}
-    />
+    </RowList>
   );
+}
+
+/** Marks a backend or a service that uses SSL. */
+export function SslIcon() {
+  return <Shield role="img" aria-label="SSL" className="h-3.5 w-3.5 text-green-500" />;
 }
 
 /** One configured value on a detail page. */

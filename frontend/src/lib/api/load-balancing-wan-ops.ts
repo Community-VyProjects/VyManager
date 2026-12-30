@@ -7,17 +7,11 @@ import type {
   WANRule,
   WANRuleEndpoint,
 } from "./load-balancing";
-import {
-  changedNumberIssue,
-  FIRST_RULE,
-  firstIssue,
-  newRuleNumberIssue,
-  SEPARATOR,
-  whileShown,
-} from "./load-balancing-save-ops";
+import { FIRST_RULE, newRuleNumberIssue, SEPARATOR } from "./load-balancing-save-ops";
+import { inverted, plain, withInvert } from "./nat-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
-import { changedValue, flag, invertibleText, leaf, multi, rawText, requiredLeaf, text, wholeLeaf } from "../save-ops";
-import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { changedValue, flag, invertibleText, leaf, multi, op, rawText, requiredLeaf, text, whileShown, wholeLeaf } from "../save-ops";
+import { changedNumberIssue, firstIssue, firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isAddressMatch, splitNegation } from "../validators/firewall-values";
@@ -54,6 +48,7 @@ export type WanProblemKey =
   | "ruleNumberRequired"
   | "inboundRequired"
   | "outboundRequired"
+  | "protocolNotInvertible"
   | "groupRequired"
   | "addressInvalid"
   | "portInvalid";
@@ -232,7 +227,7 @@ export function wanHealthIssue(
 export function wanHealthSaveOps(original: WANInterfaceHealth | null, draft: WanHealthDraft, caps: LBCapabilities): Op[] {
   const { before, after } = healthChange(original, draft, caps);
   const ops: Op[] = [];
-  if (!original) ops.push({ op: "create_wan_interface_health" });
+  if (!original) ops.push(op("create_wan_interface_health"));
   // The commit fails on a health check with no next hop, so it is replaced, never deleted.
   requiredLeaf(ops, "set_wan_interface_health_nexthop", original ? before.nexthop : "", after.nexthop);
   wholeLeaf(
@@ -242,10 +237,10 @@ export function wanHealthSaveOps(original: WANInterfaceHealth | null, draft: Wan
     ops, "set_wan_interface_health_success_count", "delete_wan_interface_health_success_count", before.success_count, after.success_count,
   );
 
-  for (const id of before.tests.keys()) if (!after.tests.has(id)) ops.push({ op: "delete_wan_interface_health_test", value: id });
+  for (const id of before.tests.keys()) if (!after.tests.has(id)) ops.push(op("delete_wan_interface_health_test", id));
   for (const [id, test] of after.tests) {
     const was = before.tests.get(id);
-    if (!was) ops.push({ op: "create_wan_interface_health_test", value: id });
+    if (!was) ops.push(op("create_wan_interface_health_test", id));
     requiredLeaf(ops, "set_wan_interface_health_test_type", was?.type, test.type, id, SEPARATOR);
     leaf(
       ops, "set_wan_interface_health_test_target", "delete_wan_interface_health_test_target", was?.target, test.target, id, SEPARATOR,
@@ -375,6 +370,17 @@ function readRule(draft: WanRuleDraft) {
 
 type RuleValues = ReturnType<typeof readRule>;
 
+/** Whether the protocol can be inverted: neither an unset one nor `all`, which leaves nothing to match, can. */
+export function protocolTakesInvert(protocol: string): boolean {
+  const name = plain(protocol);
+  return name !== "" && name !== "all";
+}
+
+/** `withInvert` for a match value: an empty one takes no inversion, or a lone `!` is left. */
+export function invertMatch(value: string, on: boolean): string {
+  return plain(value) && withInvert(value, on);
+}
+
 /** Whether a rule with this protocol commits with a port or a port group. */
 export function wanTakesPorts(protocol: string, caps: LBCapabilities): boolean {
   return caps.values.wan_port_protocols.includes(invertibleText(protocol));
@@ -446,6 +452,7 @@ export function wanRuleIssue(
     () => {
       const protocol = changedValue(before.protocol, after.protocol);
       // The CLI takes a number beside the served names.
+      if (protocol && inverted(protocol) && !protocolTakesInvert(protocol)) return saveIssue("protocolNotInvertible", { value: plain(protocol) });
       if (!protocol || caps.values.wan_protocols.includes(splitNegation(protocol).value)) return null;
       return firstRangeIssue({ protocol }, { protocol: caps.ranges.wan_protocol });
     },
@@ -464,7 +471,7 @@ function limitOps(ops: Op[], original: WANRule | null, before: RuleValues, after
   // An empty `limit` node counts for the commit of an excluded rule, so the last leaf takes the node along.
   const excluded = after.exclude && !before.exclude;
   if (original?.limit && !limited(after) && (limited(before) || excluded)) {
-    ops.push({ op: "delete_wan_rule_limit" });
+    ops.push(op("delete_wan_rule_limit"));
     return;
   }
   for (const field of LIMIT_LEAVES) leaf(ops, `set_wan_rule_limit_${field}`, `delete_wan_rule_limit_${field}`, before[field], after[field]);
@@ -474,13 +481,13 @@ function sideOps(ops: Op[], side: WanSide, before: WanSideDraft, after: WanSideD
   const grouped = (values: WanSideDraft) => GROUPS.some((field) => values[field]);
   const matches = (values: WanSideDraft) => grouped(values) || values.address !== "" || values.port !== "";
   if (matches(before) && !matches(after)) {
-    ops.push({ op: `delete_wan_rule_${side}` });
+    ops.push(op(`delete_wan_rule_${side}`));
     return;
   }
   leaf(ops, `set_wan_rule_${side}_address`, `delete_wan_rule_${side}_address`, before.address, after.address);
   leaf(ops, `set_wan_rule_${side}_port`, `delete_wan_rule_${side}_port`, before.port, after.port);
   if (grouped(before) && !grouped(after)) {
-    ops.push({ op: `delete_wan_rule_${side}_group` });
+    ops.push(op(`delete_wan_rule_${side}_group`));
     return;
   }
   for (const kind of ["address", "network", "domain", "port"] as const) {
@@ -494,7 +501,7 @@ function sideOps(ops: Op[], side: WanSide, before: WanSideDraft, after: WanSideD
 export function wanRuleSaveOps(original: WANRule | null, draft: WanRuleDraft, caps: LBCapabilities): Op[] {
   const { before, after } = ruleChange(original, draft, caps);
   const ops: Op[] = [];
-  if (!original) ops.push({ op: "create_wan_rule" });
+  if (!original) ops.push(op("create_wan_rule"));
   leaf(ops, "set_wan_rule_description", "delete_wan_rule_description", before.description, after.description);
   // The commit fails on a rule with no inbound interface, so it is replaced, never deleted.
   requiredLeaf(ops, "set_wan_rule_inbound_interface", before.inbound_interface, after.inbound_interface);
