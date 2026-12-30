@@ -13,10 +13,10 @@ Security / safety notes:
   additionally requires SYSTEM read on the active instance and, for everyone
   but a site or org ADMIN, on each listed instance. A foreign/invalid site_id
   yields an empty list, not data.
-- The fan-out is the only new resource risk, so it is bounded: per-instance
-  timeout (each instance's configured timeout), a concurrency semaphore, and a
-  short server-side TTL cache keyed by instance id (shared across users/sites)
-  with ``?refresh=true`` to force. This protects both VyManager and the routers.
+- The fan-out is the only new resource risk, so it is bounded: the instance's
+  configured timeout on each of a check's two reads, a concurrency semaphore,
+  and a short server-side TTL cache keyed by instance id (shared across
+  users/sites) with ``?refresh=true`` to force. This protects both VyManager and the routers.
 - Credentials (VyOS API keys) are used to build each instance's service and are
   never logged or returned. Per-instance failures are reported coarsely.
 """
@@ -115,9 +115,10 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
     """Blocking: poll a single instance for update info. Runs in a threadpool.
 
     ``row_read`` is ``device_keys.read_time()`` from before the row was read.
-    Any failure is mapped to a coarse status; exception detail is logged by
-    type only and never surfaced to the caller. Only the 409 of an instance
-    that was edited is raised: it says nothing about the router.
+    Any failure is mapped to a coarse status, never surfaced in detail to the
+    caller: a refusal is logged with the router's text, any other exception by
+    type only. Only the 409 of an instance that was edited is raised: it says
+    nothing about the router.
     """
     base = _described(inst)
 

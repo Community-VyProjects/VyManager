@@ -25,9 +25,10 @@ describe("system updates", () => {
     assert.match(read("system/settings/RouterUpdateStatus.tsx"), /systemUpdatesService\.getActiveInstanceUpdates\(\)/);
     assert.match(
       read("system/settings/AdvancedCards.tsx"),
-      /<RouterUpdateStatus key=\{config\.update_check\.url\} url=\{config\.update_check\.url\} onUrlChanged=\{onRefresh\} \/>/,
+      /\{!editing && config\.update_check\?\.url && \(\s*<RouterUpdateStatus key=\{config\.update_check\.url\} url=\{config\.update_check\.url\} onUrlChanged=\{onRefresh\} \/>/,
     );
     assert.match(read("system/settings/RouterUpdateStatus.tsx"), /if \(info\.check_url !== url\) return null;/);
+    assert.match(read("system/settings/RouterUpdateStatus.tsx"), /if \(answer\.check_url !== url\) void onUrlChanged\(\);/);
   });
 
   it("calls a site up to date only when every router is", () => {

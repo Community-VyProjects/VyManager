@@ -392,7 +392,7 @@ async def get_system_updates(request: Request):
     except HTTPException:
         raise
     except UpdatesRefused as e:
-        logger.warning("'show system updates' failed (%s)", e)
+        logger.warning("Update check refused (%s)", e)
         raise HTTPException(status_code=500, detail="Unable to read system updates")
     except Exception:
         logger.exception("Unhandled error")

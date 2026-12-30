@@ -12,8 +12,9 @@ import { Loads } from "@/lib/overlapping-reads";
 import { cn } from "@/lib/utils";
 
 /**
- * The router's own update check of `url`: asked when shown, and again on request. Shows nothing for a
- * URL that is staged: the router still checks another one.
+ * The router's own update check of `url`, the one the page's config names: asked when shown, and again
+ * on request. When the router checks another one, that config is read again. If it names the same URL
+ * then, that one is staged and has no result yet: nothing is shown.
  */
 export function RouterUpdateStatus({ url, onUrlChanged }: { url: string; onUrlChanged: () => Promise<void> }) {
   const t = useTranslations("systemAdvanced");
@@ -29,34 +30,34 @@ export function RouterUpdateStatus({ url, onUrlChanged }: { url: string; onUrlCh
     const overtaken = loads.begin();
     try {
       const answer = await systemUpdatesService.getActiveInstanceUpdates();
-      if (overtaken()) return null;
+      if (overtaken()) return;
       setInfo(answer);
       setFailure(null);
-      return answer;
+      if (answer.check_url !== url) void onUrlChanged();
     } catch (err) {
-      if (overtaken()) return null;
+      if (overtaken()) return;
       setInfo(null);
       setFailure(answeredMessage(err, "") || { key: "checkFailed" });
-      return null;
     } finally {
       if (!overtaken()) setChecking(false);
     }
-  }, [loads]);
+  }, [loads, url, onUrlChanged]);
 
   useEffect(() => {
     void read();
-  }, [read]);
+    return () => {
+      loads.begin(); // an answer still on its way is for a card that is gone
+    };
+  }, [read, loads]);
 
-  const checkAgain = async () => {
+  const checkAgain = () => {
     setChecking(true);
-    const answer = await read();
-    // Changed on the router since the page loaded: the card shows the new URL with its result.
-    if (answer && answer.check_url !== url) await onUrlChanged();
+    void read();
   };
 
   if (failure) {
     const message = typeof failure === "string" ? failure : tm(`siteUpdates.${failure.key}`);
-    return <LoadFailedLine message={message} onRetry={() => void checkAgain()} busy={checking} />;
+    return <LoadFailedLine message={message} onRetry={checkAgain} busy={checking} />;
   }
   if (!info) {
     return (
@@ -77,7 +78,7 @@ export function RouterUpdateStatus({ url, onUrlChanged }: { url: string; onUrlCh
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <UpdateStatusBadge update={{ ...info, available_version: null }} />
-        <Button type="button" variant="ghost" size="sm" onClick={() => void checkAgain()} disabled={checking}>
+        <Button type="button" variant="ghost" size="sm" onClick={checkAgain} disabled={checking}>
           <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} />
           {t("uc.checkAgain")}
         </Button>

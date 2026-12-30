@@ -323,7 +323,8 @@ export function UpdateCheckCard({ config, canEdit, onRefresh }: AdvancedCardProp
         editing={editing}
         onChange={(autoCheck) => update({ autoCheck })}
       />
-      {config.update_check?.url && (
+      {/* Not beside a draft: it can read the config again. */}
+      {!editing && config.update_check?.url && (
         <RouterUpdateStatus key={config.update_check.url} url={config.update_check.url} onUrlChanged={onRefresh} />
       )}
     </EditableCard>
