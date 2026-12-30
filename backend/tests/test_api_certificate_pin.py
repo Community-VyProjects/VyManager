@@ -32,6 +32,7 @@ import session_vyos_service
 import vyos_service
 from pyvyos.core.device import VyDevice
 from routers.session import session as session_router
+from tests.backend_sources import BACKEND, backend_sources, backend_trees, parsed
 from utils import api_cert
 
 # pytest starts every test with its own warning filters, so the one utils.api_cert sets is gone here.
@@ -39,7 +40,6 @@ pytestmark = pytest.mark.filterwarnings("ignore::urllib3.exceptions.InsecureRequ
 
 # conftest replaces ``show`` so no test reaches a router by accident; these reach a local one.
 REAL_SHOW = VyDevice.show
-BACKEND = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 CONFIG = {"system": {"host-name": "edge"}}
 
@@ -718,13 +718,6 @@ def test_a_session_service_is_built_with_the_instance_pin():
     assert session_vyos_service._differs(built, _instance_row(verify_ssl=True)) is True
 
 
-def _backend_sources() -> List[Path]:
-    return [
-        path for path in BACKEND.rglob("*.py")
-        if not {"tests", "venv", ".venv", "__pycache__"} & set(path.relative_to(BACKEND).parts)
-    ]
-
-
 def _dotted(node: ast.AST) -> str:
     parts = []
     while isinstance(node, ast.Attribute):
@@ -738,14 +731,14 @@ def _dotted(node: ast.AST) -> str:
 def test_every_device_config_takes_its_verify_from_the_pin():
     """A device config built with the row's bare "Verify SSL" flag would reach the router unchecked."""
     builders = []
-    for path in _backend_sources():
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+    for name, tree in backend_trees():
+        for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and _dotted(node.func).split(".")[-1] == "VyOSDeviceConfig"):
                 continue
             verify = next((keyword.value for keyword in node.keywords if keyword.arg == "verify"), None)
-            builders.append(path.relative_to(BACKEND).as_posix())
+            builders.append(name)
             assert isinstance(verify, ast.Call) and _dotted(verify.func) == "api_cert.verify_for", (
-                f"{path}:{node.lineno} builds a VyOSDeviceConfig without api_cert.verify_for"
+                f"{name}:{node.lineno} builds a VyOSDeviceConfig without api_cert.verify_for"
             )
     # One place: the same instance row always gives the same settings (#2221).
     assert builders == ["session_vyos_service.py"]
@@ -758,11 +751,10 @@ def test_every_httpx_client_for_a_router_takes_its_verify_from_the_service_confi
     its router; the other httpx clients of the backend go elsewhere.
     """
     checked = 0
-    for path in _backend_sources():
-        source = path.read_text(encoding="utf-8")
+    for name, source in backend_sources():
         if "httpx" not in source:
             continue
-        for function in ast.walk(ast.parse(source)):
+        for function in ast.walk(parsed(source)):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             if "service.config" not in (ast.get_source_segment(source, function) or ""):
@@ -781,7 +773,7 @@ def test_every_httpx_client_for_a_router_takes_its_verify_from_the_service_confi
                 assert verify is not None and (
                     _dotted(verify) == "service.config.verify"
                     or (isinstance(verify, ast.Name) and verify.id in from_config)
-                ), f"{path}:{node.lineno} reaches a router's API without service.config.verify"
+                ), f"{name}:{node.lineno} reaches a router's API without service.config.verify"
                 checked += 1
     # The dashboard, hardware, firewall, PPPoE, dynamic DNS, DHCP, IPsec and container reads.
     assert checked == 14

@@ -23,16 +23,14 @@ functions so that neither holds both, is not seen.
 
 import ast
 import functools
-from pathlib import Path
-from typing import Dict, Iterator, List, Set, Tuple
+from typing import Dict, List, Set, Tuple
 
 import pytest
 
+from tests.backend_sources import backend_trees
 from vyos_mappers.rule_tree import tree_set_paths
 
-BACKEND = Path(__file__).resolve().parents[1]
 SHARED = "vyos_mappers/rule_tree.py"
-SKIPPED_DIRECTORIES = ("tests", "venv", ".venv", "node_modules")
 
 # file -> function -> why it is not a copy of the reorder walk. None recreates a
 # rule under a new number.
@@ -114,17 +112,9 @@ def test_the_base_path_is_not_changed():
 # =============================================================================
 
 
-def _sources() -> Iterator[Tuple[str, ast.Module]]:
-    for path in sorted(BACKEND.rglob("*.py")):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] in SKIPPED_DIRECTORIES:
-            continue
-        yield relative.as_posix(), ast.parse(path.read_text(encoding="utf-8"))
-
-
 @functools.cache
 def _project() -> Tuple[Tuple[str, ast.Module], ...]:
-    return tuple(_sources())
+    return tuple(backend_trees())
 
 
 def _is_call_of(node: ast.AST, name: str) -> bool:

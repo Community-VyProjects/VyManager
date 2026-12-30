@@ -6,10 +6,8 @@ module-level ``import os``, does nothing.
 """
 
 import ast
-from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
+from tests.backend_sources import backend_sources
 
 
 def _bindings(node: ast.Import):
@@ -68,9 +66,7 @@ def test_allows_distinct_bindings_and_first_local_import():
 
 
 def test_no_redundant_imports_in_backend():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        if _SKIP_DIRS.intersection(path.relative_to(BACKEND).parts):
-            continue
-        offenders += [f"{path.relative_to(BACKEND)}:{n}" for n in redundant_imports(path.read_text())]
+    offenders = [
+        f"{name}:{n}" for name, source in backend_sources(with_tests=True) for n in redundant_imports(source)
+    ]
     assert offenders == []
