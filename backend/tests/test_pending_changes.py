@@ -925,6 +925,16 @@ def test_a_removal_is_noted_for_the_router_it_was_made_on_though_the_row_loses_i
     assert [(entry["device_key"], [change["id"] for change in entry["changes"]]) for entry in noted] == [(router, [bobs.id])]
 
 
+def test_nothing_is_removed_for_a_row_that_does_not_share_the_router(client, noted):
+    bobs = staged(BOB)
+    pending.device_keys.rejected("inst-1")  # it still names the router
+
+    assert pending._remove_between_commits("inst-1", [bobs], None) == []
+
+    assert candidate_state.pending_on(candidate_tests.ROUTER) == (bobs,)
+    assert noted == []
+
+
 def test_the_router_is_looked_up_once_for_a_removal(client, noted, monkeypatch):
     bobs = staged(BOB)
     client.admins.add("u-alice")

@@ -16,8 +16,9 @@ stage, so a row cannot read or add to another organization's pending changes
 by typing that router's address.
 
 Callers pass an instance id; it is mapped to the router here. The functions
-ending in ``_on`` take the router ``router_of`` gave. Whoever adds to
-a router's candidate holds that router's write lock (``device_keys.write_lock``).
+ending in ``_on`` take the router's key instead, for a caller that looked the
+router up itself. Whoever adds to a router's candidate holds that router's
+write lock (``device_keys.write_lock``).
 
 A change keeps the instance id it was staged from in memory; the table drops
 it when that instance row is deleted.
@@ -331,9 +332,8 @@ def pending_on(key: str) -> Tuple[StagedChange, ...]:
 def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
     """Take these changes out of this router's candidate; returns the ids removed.
 
-    By router, not by row: the caller looks the router up once (``router_of``)
-    and must not lose it in between, and a row can stop being verified
-    meanwhile. Nothing is noted in the history here: a caller that takes out
+    By router, not by row: the caller looked the router up once and must not
+    lose it in between, and a row can stop being verified meanwhile. Nothing is noted in the history here: a caller that takes out
     changes of other users without committing them notes that itself
     (``routers.config.pending``).
     """
