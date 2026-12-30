@@ -332,9 +332,9 @@
     "confirm": "释放租约"
   },
   "clientClass": {
-    "title": "客户端类别",
+    "title": "客户端类",
     "description": "在子网或地址范围分配地址之前匹配中继代理信息",
-    "none": "没有客户端类别",
+    "none": "没有客户端类",
     "noRelayMatch": "无中继匹配",
     "circuit": "电路 {id}",
     "remote": "远端 {id}",
@@ -344,7 +344,7 @@
     "remoteId": "中继 remote-id",
     "new": "新建",
     "save": "保存类别",
-    "deleteFailed": "删除客户端类别失败",
+    "deleteFailed": "删除客户端类失败",
     "nameInvalid": "类名只能包含字母、数字以及 . _ - +",
     "nameTaken": "已存在同名的客户端类",
     "saveFailed": "保存客户端类失败"
@@ -366,7 +366,7 @@
       "client-class": "客户端类",
       "ip-forwarding": "IP 转发",
       "bootfile-size": "引导文件大小（512 字节块）",
-      "ipv6-only-preferred": "IPv6-only 首选（秒）",
+      "ipv6-only-preferred": "首选仅 IPv6（秒）",
       "pop-server": "POP 服务器",
       "smtp-server": "SMTP 服务器",
       "server-identifier": "服务器标识符",
@@ -404,7 +404,7 @@
       "generated-prefix": "生成前缀",
       "qualifying-suffix": "限定后缀",
       "hostname-char-replacement": "主机名替换字符",
-      "hostname-char-set": "主机名字符集"
+      "hostname-char-set": "主机名无效字符（正则表达式）"
     }
   }
 }

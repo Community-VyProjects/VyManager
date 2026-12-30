@@ -186,7 +186,6 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
     }
   }, [commands, searchParams]);
 
-  const currentCommandDef = commands.find((c) => c.name === selectedCommand);
   const tableView = activeCommand ? getTableView(activeCommand) : null;
 
   // Status label
@@ -282,7 +281,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                       <SelectContent>
                         {commands.map((cmd) => (
                           <SelectItem key={cmd.name} value={cmd.name}>
-                            {cmd.description}
+                            {t(`commands.${cmd.name}`)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -305,15 +304,6 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
                         placeholder={LOG_LINES_DEFAULT}
                       />
                     )}
-
-                    {/* Command description */}
-                    {currentCommandDef &&
-                      !isRunning &&
-                      selectedCommand !== "monitor_traffic" && (
-                        <p className="text-xs text-muted-foreground hidden sm:block">
-                          {currentCommandDef.description}
-                        </p>
-                      )}
                   </div>
 
                   {/* Start / Stop */}

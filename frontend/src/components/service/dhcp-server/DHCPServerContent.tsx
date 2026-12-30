@@ -339,6 +339,7 @@ export function DHCPServerContent() {
   const totalSubnets = config?.total_subnets || 0;
   const totalStatic = config?.total_static_mappings || 0;
   const totalNetworks = config?.shared_networks.length || 0;
+  const clientClassNames = (config?.client_classes ?? []).map((item) => item.name);
   const totalActiveLeases = leases.filter((l) => l.state === "active").length;
 
   if (!config && !error) {
@@ -1375,6 +1376,7 @@ export function DHCPServerContent() {
               capabilities={capabilities}
               existingNetwork={addingSubnetToNetwork || undefined}
               existing={editingSubnet}
+              clientClasses={clientClassNames}
             />
 
             <DHCPServerSettingsModal
@@ -1477,6 +1479,7 @@ export function DHCPServerContent() {
                 network={currentNetwork}
                 capabilities={capabilities}
                 existing={editingRange}
+                clientClasses={clientClassNames}
                 onSuccess={reloadConfig}
               />
             )}

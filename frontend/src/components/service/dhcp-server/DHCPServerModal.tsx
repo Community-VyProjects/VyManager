@@ -57,6 +57,8 @@ interface DHCPServerModalProps {
   capabilities: DHCPCapabilitiesResponse;
   existingNetwork?: string;
   existing?: { network: string; subnet: DHCPSubnet } | null;
+  /** Names of the configured client classes, for the subnet's client-class pick. */
+  clientClasses: string[];
 }
 
 export function DHCPServerModal({
@@ -66,6 +68,7 @@ export function DHCPServerModal({
   capabilities,
   existingNetwork,
   existing,
+  clientClasses,
 }: DHCPServerModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -876,6 +879,7 @@ export function DHCPServerModal({
                     setCatalogDraft((current) => ({ ...current, [token]: value }))
                   }
                   idPrefix="server-dhcp"
+                  picks={{ "client-class": clientClasses }}
                   disabled={loading}
                 />
               </div>

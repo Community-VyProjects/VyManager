@@ -404,7 +404,7 @@
       "generated-prefix": "Generated prefix",
       "qualifying-suffix": "Qualifying suffix",
       "hostname-char-replacement": "Hostname character replacement",
-      "hostname-char-set": "Hostname character set"
+      "hostname-char-set": "Invalid hostname characters (regex)"
     }
   }
 }

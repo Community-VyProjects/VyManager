@@ -5,14 +5,16 @@ version never had raises on set and on delete. Leaves that already have a
 dedicated subnet or shared-network method stay out of that scope so the
 existing form does not grow a second control for the same node.
 
-The catalog carries no display text. The screen names a leaf by its token and
-a group by its key, from the ``dhcpServer`` message catalog (``catalog.labels``
-and ``catalog.groups``), so every locale has them.
+The catalog carries no display text. The screen names a leaf by its token
+(``catalog.labels`` in the ``dhcpServer`` message catalog) and a group by its
+key (the ``groupLabels`` table of ``DhcpCatalogFields.tsx``), so every locale
+has them.
 """
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vyos_builders.value_checks import choice, supported
+from vyos_mappers.system.time_zones import TIME_ZONES
 
 VersionKey = str
 Scope = str
@@ -157,14 +159,12 @@ LEAVES: Tuple[CatalogLeaf, ...] = (
                 "range": ("client-class",),
             }
         },
-        group="subnet",
         sample=("LAN",),
     ),
     _leaf(
         "ip-forwarding",
         "flag",
         _both_subnet_direct("ip-forwarding"),
-        group="subnet",
     ),
     _leaf(
         "bootfile-size",
@@ -230,6 +230,8 @@ LEAVES: Tuple[CatalogLeaf, ...] = (
         "time-zone",
         "text",
         _opt("time-zone"),
+        # Lab ``allowed:`` is ``timedatectl list-timezones``, the list ``system time-zone`` takes.
+        choices=TIME_ZONES,
         sample=("UTC",),
     ),
     _leaf(

@@ -8,14 +8,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import type { DhcpCatalogGroup, DhcpCatalogLeaf, DhcpCatalogValue, DhcpRoute } from "@/lib/api/dhcp-server";
+import type { DhcpCatalogGroup, DhcpCatalogLeaf, DhcpCatalogToken, DhcpCatalogValue, DhcpRoute } from "@/lib/api/dhcp-server";
 import { editMultiRow, keptListValues } from "./dhcp-catalog";
+
+const NO_PICKS: Partial<Record<DhcpCatalogToken, string[]>> = {};
 
 interface DhcpCatalogFieldsProps {
   leaves: DhcpCatalogLeaf[];
   values: Record<string, DhcpCatalogValue>;
   onChange: (token: string, value: DhcpCatalogValue) => void;
   idPrefix?: string;
+  /** Configured objects a leaf picks from, by token (a client class by its name). */
+  picks?: Partial<Record<DhcpCatalogToken, string[]>>;
   /** Locks every field while the dialog saves. */
   disabled?: boolean;
 }
@@ -38,6 +42,7 @@ export function DhcpCatalogFields({
   values,
   onChange,
   idPrefix = "dhcp-opt",
+  picks = NO_PICKS,
   disabled = false,
 }: DhcpCatalogFieldsProps) {
   const t = useTranslations("dhcpServer");
@@ -56,6 +61,7 @@ export function DhcpCatalogFields({
         const showGroup = index === 0 || leaf.group !== leaves[index - 1].group;
         const id = `${idPrefix}-${leaf.token}`;
         const label = t(`catalog.labels.${leaf.token}`);
+        const names = picks[leaf.token] ?? (leaf.choices.length > 0 ? leaf.choices : null);
         return (
           <div key={leaf.token} className="space-y-2">
             {showGroup && (
@@ -87,30 +93,28 @@ export function DhcpCatalogFields({
                 onChange={(next) => onChange(leaf.token, next)}
                 disabled={disabled}
               />
-            ) : leaf.choices.length > 0 ? (
+            ) : names ? (
               <div>
                 <Label htmlFor={id}>{label}</Label>
                 <NamedListSelect
                   id={id}
                   value={textValue(values[leaf.token])}
-                  names={leaf.choices}
+                  names={names}
                   onValueChange={(value) => onChange(leaf.token, value)}
                   disabled={disabled}
                   noneLabel={tc("notSet")}
                 />
               </div>
             ) : leaf.range ? (
-              <div>
-                <NumberField
-                  id={id}
-                  className=""
-                  label={label}
-                  value={textValue(values[leaf.token])}
-                  onChange={(value) => onChange(leaf.token, value)}
-                  range={leaf.range}
-                  disabled={disabled}
-                />
-              </div>
+              <NumberField
+                id={id}
+                className=""
+                label={label}
+                value={textValue(values[leaf.token])}
+                onChange={(value) => onChange(leaf.token, value)}
+                range={leaf.range}
+                disabled={disabled}
+              />
             ) : (
               <div>
                 <Label htmlFor={id}>{label}</Label>
@@ -174,7 +178,7 @@ function MultiField({
         ))}
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, ""])} disabled={disabled}>
           <Plus className="h-4 w-4 mr-2" />
-          {t("catalog.addItem", { label: label })}
+          {t("catalog.addItem", { label })}
         </Button>
       </div>
     </div>
