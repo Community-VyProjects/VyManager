@@ -23,6 +23,7 @@ import { isDescriptionProblem } from "@/lib/validators/description";
 import type { NumberRange } from "@/lib/validators/number-range";
 import type { PkiNames } from "@/lib/pick-lists";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 /** What every tab and step receives. */
 export interface OpenvpnFieldsProps {
@@ -64,6 +65,23 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    localPortRange: t("fields.localPort"),
+    remotePortRange: t("fields.remotePort"),
+    keepAliveIntervalRange: t("fields.keepAliveInterval"),
+    keepAliveFailureCountRange: t("fields.keepAliveFailureCount"),
+    maxConnectionsRange: t("server.maxConnections"),
+    arpCacheTimeoutRange: te("fields.arpCacheTimeout"),
+    baseReachableTimeRange: te("fields.baseReachableTime"),
+    dupAddrDetectTransmitsRange: te("fields.dadTransmits"),
+  };
+  /** Fields of the TOTP section, whose own labels do not name it. */
+  const totpLabels = {
+    mfaDigitsRange: t("server.mfaDigits"),
+    mfaDriftRange: t("server.mfaDrift"),
+    mfaSlopRange: t("server.mfaSlop"),
+    mfaStepRange: t("server.mfaStep"),
+  };
   const modeLabel = useOpenvpnModeLabel();
   const list = useProblemLists();
   return (problem) => {
@@ -79,6 +97,11 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
     if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${problem.key}`, { ...problem.values, ...list(problem.lists) });
     }
+    if (isFieldRange(totpLabels, problem.key)) {
+      const error = tc("rangeError", { field: totpLabels[problem.key], ...problem.values });
+      return tc("rowError", { name: t("server.mfaTotp"), error });
+    }
+    if (isFieldRange(rangeLabels, problem.key)) return tc("rangeError", { field: rangeLabels[problem.key], ...problem.values });
     return t(`errors.${problem.key}`, problem.values);
   };
 }

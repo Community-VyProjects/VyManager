@@ -12,3 +12,12 @@ export function sourceCode(path: string): string {
     .replace(/\{?\/\*[\s\S]*?\*\/\}?/g, "")
     .replace(/^\s*\/\/.*$/gm, "");
 }
+
+/**
+ * The problem keys a screen shows with `common.rangeError`: the keys of its `rangeLabels` table and of
+ * the tables beside it for one section (`totpLabels`). They have a label instead of a message.
+ */
+export function rangeLabelKeys(source: string): Set<string> {
+  const tables = [...source.matchAll(/const \w+Labels = \{\n([\s\S]*?)\n {2}\};/g)].map(([, rows]) => rows);
+  return new Set(tables.flatMap((rows) => [...rows.matchAll(/^ {4}(\w+): /gm)].map(([, key]) => key)));
+}

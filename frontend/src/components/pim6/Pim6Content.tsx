@@ -28,14 +28,13 @@ import {
   type Pim6RangeKey,
   type Pim6RpAddress,
 } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange } from "@/lib/api/pim-save-ops";
+import { pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6GlobalDraft,
   pim6GlobalProblem,
   pim6RpTimerProblem,
   type Pim6GlobalDraft,
   type Pim6InterfaceDraft,
-  type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
@@ -46,6 +45,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import { Loads } from "@/lib/overlapping-reads";
+import { usePim6ProblemText } from "./usePim6ProblemText";
 
 type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
 
@@ -72,6 +72,7 @@ const PICKS = ["prefixLists"] as const;
 export function Pim6Content() {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
+  const problemText = usePim6ProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.PIM6);
 
@@ -155,7 +156,6 @@ export function Pim6Content() {
     return fetchData(true);
   };
 
-  const problemText = (problem: Pim6Problem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   // -------------------------------------------------------------------------
   // General tab edit handlers

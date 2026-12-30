@@ -73,7 +73,9 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
         case "retransmissionAttemptsRange":
           setError(tc("rangeError", { field: tp("page.settings.attempts"), ...params }));
           break;
-        case "retransmissionBaseRange": setError(t("settings.baseRange", params)); break;
+        case "retransmissionBaseRange":
+          setError(tc("decimalRangeError", { field: tp("page.settings.base"), ...params }));
+          break;
         case "retransmissionTimeoutRange":
           setError(tc("rangeError", { field: tp("page.settings.timeout"), ...params }));
           break;

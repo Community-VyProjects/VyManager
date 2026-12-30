@@ -15,15 +15,18 @@ export function useProblemText(): (problem: DHCPv6Problem) => string {
   const t = useTranslations("dhcpv6Server");
   const tc = useTranslations("common");
   return (problem) => {
+    const label = problem.label ? t(`labels.${problem.label}`) : "";
     const message = isDescriptionProblem(problem.key)
       ? tc(problem.key, problem.values)
+      : problem.key === "range"
+      ? tc("rangeError", { field: label, ...problem.values })
       : t(`problems.${problem.key}`, {
           name: "",
           value: "",
           min: 0,
           max: 0,
           ...problem.values,
-          label: problem.label ? t(`labels.${problem.label}`) : "",
+          label,
         });
     return problem.where ? t("problems.located", { where: problem.where, message }) : message;
   };

@@ -49,6 +49,7 @@ import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel"
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isFieldRange } from "@/lib/save-issue";
 
 type VxlanTab = "basic" | "advanced" | "ip" | "vlan-vni";
 
@@ -130,6 +131,16 @@ export function VxlanModal({
   const t = useTranslations("vxlan");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    vniRange: "VNI",
+    portRange: t("modal.basic.udpPort"),
+    mtuRange: "MTU",
+    tosRange: t("modal.advanced.typeOfService"),
+    ttlRange: "TTL",
+    arpCacheTimeoutRange: t("modal.ip.arpCacheTimeout"),
+    baseReachableTimeRange: t("modal.ip.baseReachableTime"),
+    dadTransmitsRange: t("modal.ip.dadTransmits"),
+  };
   const list = useProblemLists();
   const isEdit = modalIsEdit(existing);
   const original = existing ?? null;
@@ -182,6 +193,7 @@ export function VxlanModal({
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

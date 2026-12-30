@@ -103,12 +103,6 @@
     "groupPlaceholder": "e.g. 224.0.0.0/4"
   },
   "validation": {
-    "packetsRange": "Packets must be a whole number from {min} to {max}",
-    "watermarkRange": "Watermark warning must be a whole number from {min} to {max}",
-    "drPriorityRange": "DR priority must be a whole number from {min} to {max}",
-    "helloRange": "Hello interval must be a whole number from {min} to {max}",
-    "queryIntervalRange": "IGMP query interval must be a whole number from {min} to {max}",
-    "queryMaxResponseRange": "IGMP query max response time must be a whole number from {min} to {max}",
     "igmpVersionRange": "IGMP version must be {min} or {max}",
     "sourceAddressInvalid": "Source address must be a valid IPv4 address",
     "selectInterface": "Select an interface",
@@ -126,10 +120,6 @@
     "interfaceRequired": "Add a PIM interface first: PIM needs at least one interface",
     "lastInterface": "This is the last PIM interface. Remove the other PIM settings first, or delete PIM",
     "rpRequired": "Add an RP address first: the keep-alive timer needs one",
-    "joinPruneRange": "Join/prune interval must be a whole number from {min} to {max}",
-    "keepAliveRange": "Keep alive timer must be a whole number from {min} to {max}",
-    "registerSuppressRange": "Register suppress time must be a whole number from {min} to {max}",
-    "rpKeepAliveRange": "RP keep alive timer must be a whole number from {min} to {max}",
     "joinGroupReserved": "Groups within 224.0.0.0/24 are reserved and cannot be joined",
     "groupLast": "An RP address needs at least one group. To remove its last group, delete the RP address"
   }

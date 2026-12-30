@@ -23,5 +23,8 @@ export function bgpProblemText(t: BgpT, tc: CommonT, problem: BgpProblem): strin
   const values: Record<string, string | number> = { ...problem.values };
   if (problem.fieldKey) values.field = bgpLabel(t, tc, problem.fieldKey);
   for (const [name, list] of Object.entries(problem.lists ?? {})) values[name] = list.join(t("listSeparator"));
-  return problem.key === "rangeError" ? tc("rangeError", values) : t(problem.key, values);
+  if (problem.key !== "rangeError") return t(problem.key, values);
+  // A field of one address family is named with that family.
+  const error = tc("rangeError", values);
+  return values.afi === undefined ? error : tc("rowError", { name: values.afi, error });
 }

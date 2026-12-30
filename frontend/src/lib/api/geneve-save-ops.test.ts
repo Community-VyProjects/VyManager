@@ -29,6 +29,7 @@ import {
 } from "./geneve";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -661,6 +662,7 @@ describe("geneveProblem", () => {
         f.redirect = "eth1";
       }],
     ];
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/GeneveModal.tsx", import.meta.url), "utf8"));
     const seen = new Set<GeneveProblemKey>();
     for (const [expected, original, change, ctx] of cases) {
       const f = original ? geneveForm(original) : newForm();
@@ -678,6 +680,7 @@ describe("geneveProblem", () => {
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
+        else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }

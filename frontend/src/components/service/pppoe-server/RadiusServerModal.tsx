@@ -22,6 +22,7 @@ import { pppoeServerService, PPPoECapabilities, PPPoERadiusServer } from "@/lib/
 import { radiusServerProblem, type PPPoERadiusServerDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusServerModalProps {
   open: boolean;
@@ -37,6 +38,12 @@ interface RadiusServerModalProps {
 export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    portRange: t("radiusServer.authPort"),
+    acctPortRange: t("radiusServer.acctPort"),
+    priorityRange: t("priority"),
+    failTimeRange: t("radiusServer.failTime"),
+  };
   const isEdit = !!existingServer;
   // The key is required, so it loads blank: blank keeps the stored one.
   const [draft, setDraft] = useState<PPPoERadiusServerDraft>(() => ({
@@ -64,7 +71,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusServer.sharedKey") })
-        : t(`radiusServer.${issue.problem}`, issue.params));
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params }) : t(`radiusServer.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);

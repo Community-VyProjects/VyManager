@@ -50,7 +50,7 @@ export function NdpProxyGlobalModal({
   const handleSubmit = async () => {
     const problem = routeRefreshProblem(routeRefresh, capabilities.ranges.route_refresh);
     if (problem) {
-      setError(t(`global.${problem.key}`, problem.values));
+      setError(tc("rangeError", { field: t("global.routeRefresh"), ...problem.values }));
       return;
     }
     setSubmitting(true);

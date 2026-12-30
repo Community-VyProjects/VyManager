@@ -80,7 +80,7 @@ export function VirtualServerModal({
       };
       return problem.address
         ? t("realServerOutOfRange", { ...values, address: problem.address })
-        : t("outOfRange", values);
+        : tc("rangeError", values);
     }
     return t(`vsModal.${problem.key}`, { address: problem.address ?? "" });
   };

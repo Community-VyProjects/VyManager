@@ -55,10 +55,12 @@ import {
   type InstanceDraft,
   type SiteDraft,
 } from "@/components/sites/sites-form";
+import { useSitesIssueText } from "@/components/sites/useSitesIssueText";
 
 export default function OnboardingPage() {
   const t = useTranslations("onboarding");
   const tc = useTranslations("common");
+  const issueText = useSitesIssueText();
   const ts = useTranslations("sites");
   const router = useRouter();
   const [step, setStep] = useState(1);
@@ -165,7 +167,7 @@ export default function OnboardingPage() {
     // Validation only - don't create anything yet
     const siteIssue = validateSiteDraft(siteData);
     if (siteIssue) {
-      setError(ts(`validation.${siteIssue.problem}`, siteIssue.params));
+      setError(issueText(siteIssue));
       return;
     }
 
@@ -181,7 +183,7 @@ export default function OnboardingPage() {
     // The site does not exist yet, so the checks are the ones that do not read it.
     const issue = validateNewInstance(instanceData) ?? httpConfirmProblem(instanceData, httpConfirmed);
     if (issue) {
-      setError(ts(`validation.${issue.problem}`, issue.params));
+      setError(issueText(issue));
       return;
     }
 

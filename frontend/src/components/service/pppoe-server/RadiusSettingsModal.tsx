@@ -24,6 +24,7 @@ import { pppoeServerService, PPPoECapabilities, PPPoERadiusSettings } from "@/li
 import { radiusSettingsProblem, type PPPoERadiusSettingsDraft } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -37,6 +38,14 @@ interface RadiusSettingsModalProps {
 export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSettings, capabilities }: RadiusSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    timeoutRange: t("timeout"),
+    maxTryRange: t("radiusSettings.maxTry"),
+    interimIntervalRange: t("radiusSettings.interimInterval"),
+    interimJitterRange: t("radiusSettings.interimJitter"),
+    acctTimeoutRange: t("radiusSettings.acctTimeout"),
+    daePortRange: t("radiusSettings.daePort"),
+  };
   // The optional DAE key loads as the mask: the mask keeps it, blank deletes it.
   const [draft, setDraft] = useState<PPPoERadiusSettingsDraft>(() => ({
     source_address: currentSettings.source_address || "",
@@ -71,7 +80,9 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusSettings.daeKey") })
-        : t(`radiusSettings.${issue.problem}`, issue.params));
+        : issue.problem === "multiplierRange" ? tc("decimalRangeError", { field: t("radiusSettings.multiplier"), ...issue.params })
+          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`radiusSettings.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);

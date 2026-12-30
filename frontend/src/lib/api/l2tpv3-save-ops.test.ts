@@ -29,6 +29,7 @@ import {
 } from "./l2tpv3";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -767,6 +768,7 @@ describe("l2tpv3Problem", () => {
       ["dadTransmitsRange", null, (f) => (f.ipv6_dup_addr_detect_transmits = "x")],
       ["mirrorSelf", null, (f) => (f.mirror_ingress = "l2tpeth0")],
     ];
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/L2TPv3Modal.tsx", import.meta.url), "utf8"));
     const seen = new Set<L2TPv3ProblemKey>();
     for (const [expected, original, change, ctx] of cases) {
       const f = original ? l2tpv3Form(original) : newForm();
@@ -784,6 +786,7 @@ describe("l2tpv3Problem", () => {
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
+        else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
       // No message is left for a problem the check no longer returns.

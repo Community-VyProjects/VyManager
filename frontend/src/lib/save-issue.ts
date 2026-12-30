@@ -46,6 +46,14 @@ export function firstRangeIssue<F extends string>(
   return null;
 }
 
+/**
+ * Whether `labels`, a form's range problem keys with the label of the field each is about, has this
+ * problem: its text is `common.rangeError` with that label. Every other problem has its own message.
+ */
+export function isFieldRange<Labels extends object>(labels: Labels, problem: PropertyKey): problem is keyof Labels {
+  return Object.hasOwn(labels, problem);
+}
+
 /** The first number the edit changed to a value outside its served range. */
 export function changedNumberIssue<F extends string>(
   before: Record<NoInfer<F>, string>, after: Record<NoInfer<F>, string>, ranges: Partial<Record<F, NumberRange>>,

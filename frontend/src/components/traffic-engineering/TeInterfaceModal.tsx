@@ -31,7 +31,7 @@ import {
   type TeInterfaceFields,
   type TeInterfaceNumberKey,
 } from "@/lib/api/traffic-engineering-save-ops";
-import { useTeProblemText } from "./useTeProblemText";
+import { TE_NUMBER_LABELS, useTeProblemText } from "./useTeProblemText";
 
 interface TeInterfaceModalProps {
   open: boolean;
@@ -44,12 +44,6 @@ interface TeInterfaceModalProps {
   adminGroups: AdminGroup[];
   capabilities: TrafficEngineeringCapabilities | null;
 }
-
-const NUMBER_LABELS = {
-  max_bandwidth: "interfaces.maxBw",
-  max_reservable_bandwidth: "interfaces.maxReservBw",
-  metric: "interfaces.metric",
-} as const satisfies Record<TeInterfaceNumberKey, string>;
 
 export function TeInterfaceModal({
   open,
@@ -118,7 +112,7 @@ export function TeInterfaceModal({
       key={key}
       id={`te-${key}`}
       className="space-y-1.5"
-      label={t(NUMBER_LABELS[key])}
+      label={t(TE_NUMBER_LABELS[key])}
       value={fields[key]}
       onChange={(value) => setFields((prev) => ({ ...prev, [key]: value }))}
       range={teRange(capabilities, key)}

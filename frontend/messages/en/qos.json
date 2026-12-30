@@ -147,7 +147,6 @@
     "precedenceRequired": "A precedence with settings needs a value",
     "precedenceInvalid": "Precedence {id} must be a whole number from {min} to {max}",
     "precedenceDuplicate": "Precedence {id} is used twice",
-    "leafRange": "{where}: {field} must be a whole number from {min} to {max}",
     "leafNameOrNumber": "{where}: {field} must be a listed name or a whole number from {min} to {max}",
     "thresholdOrder": "{where}: the minimum threshold must be lower than the maximum threshold ({max})",
     "queueLimitBelowMax": "{where}: the queue limit must be at least the maximum threshold ({max})",

@@ -105,7 +105,6 @@
       "trapSourceInvalid": "陷阱源 {value} 必须是 IPv4 或 IPv6 地址",
       "engineIdInvalid": "引擎 ID {value} 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",
-      "mibInterfaceMaxRange": "IF-MIB 最大接口数必须在 {min} 到 {max} 之间",
       "rekeyAuthRequired": "请为用户 {name} 输入新的认证密钥",
       "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字节",
       "rekeyAuthKeyInvalid": "用户 {name} 的已加密认证密钥必须是小写十六进制数字",
@@ -124,8 +123,7 @@
     "errors": {
       "addressRequired": "IP 地址不能为空",
       "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
-      "addressExists": "监听地址“{address}”已存在",
-      "portRange": "端口必须在 {min} 到 {max} 之间"
+      "addressExists": "监听地址“{address}”已存在"
     }
   },
   "community": {
@@ -161,8 +159,7 @@
       "addressRequired": "目标 IP 地址不能为空",
       "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "陷阱目标“{address}”已存在",
-      "communityRequired": "团体字符串不能为空",
-      "portRange": "端口必须在 {min} 到 {max} 之间"
+      "communityRequired": "团体字符串不能为空"
     }
   },
   "extension": {
@@ -238,7 +235,6 @@
       "addressRequired": "目标 IP 地址不能为空",
       "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "SNMPv3 陷阱目标“{address}”已存在",
-      "portRange": "端口必须在 {min} 到 {max} 之间",
       "authRequired": "认证密钥不能为空",
       "authTooShort": "认证密码至少需要 {min} 个字节",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",

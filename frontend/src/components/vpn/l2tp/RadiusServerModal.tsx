@@ -22,6 +22,7 @@ import { l2tpService, L2TPCapabilities, L2TPRadiusServer } from "@/lib/api/l2tp"
 import { radiusServerProblem, type L2TPRadiusServerDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusServerModalProps {
   open: boolean;
@@ -37,6 +38,12 @@ interface RadiusServerModalProps {
 export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities, existingServer, configuredServers }: RadiusServerModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    portRange: t("radiusServer.authPort"),
+    acctPortRange: t("radiusServer.acctPort"),
+    priorityRange: t("priority"),
+    failTimeRange: t("radiusServer.failTime"),
+  };
   const isEdit = !!existingServer;
   // The key is required, so it loads blank: blank keeps the stored one.
   const [draft, setDraft] = useState<L2TPRadiusServerDraft>(() => ({
@@ -63,7 +70,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
     const issue = radiusServerProblem(existingServer, draft, capabilities.ranges, configuredServers);
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") }) : t(`radiusServer.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") }) : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params }) : t(`radiusServer.${problem}`, params));
       return;
     }
     setLoading(true);

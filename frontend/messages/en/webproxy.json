@@ -204,7 +204,7 @@
     "comma": "{field} {value} cannot contain a comma",
     "namePattern": "{field} {value} must start with a non-digit, then a letter or underscore, then a letter or digit, then letters, digits, _, - or .",
     "exists": "{field} {value} already exists",
-    "listRange": "{field}: {value} must be between {min} and {max}",
+    "listRange": "{field}: {value} must be a whole number from {min} to {max}",
     "portDefault": "{field}: port {value} is already allowed by default",
     "timeFormat": "{field} for {day} must be HH:MM-HH:MM, such as 08:00-17:00 (got {value})",
     "domainSuffix": "{field} {value} must be a dot followed by a domain name, such as .example.com",

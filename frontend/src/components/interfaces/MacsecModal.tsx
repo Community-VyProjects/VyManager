@@ -65,6 +65,7 @@ import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 type MacsecTab = "basic" | "security" | "addresses" | "advanced";
 
@@ -148,6 +149,15 @@ export function MacsecModal({
   const t = useTranslations("macsec");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    mtuRange: "MTU",
+    replayWindowRange: t("modal.security.replayWindow"),
+    mkaPriorityRange: t("modal.security.mkaPriority"),
+    defaultRouteDistanceRange: t("modal.addresses.defaultRouteDistance"),
+    arpCacheTimeoutRange: t("modal.advanced.arpCacheTimeout"),
+    baseReachableTimeRange: t("modal.advanced.baseReachableTime"),
+    dadTransmitsRange: t("modal.advanced.dadTransmits"),
+  };
   const list = useProblemLists();
   const ranges = capabilities?.ranges;
   const isEdit = !!existing;
@@ -214,6 +224,7 @@ export function MacsecModal({
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

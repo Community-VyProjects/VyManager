@@ -204,7 +204,7 @@
     "comma": "{field} {value} 不能包含逗号",
     "namePattern": "{field} {value} 须以非数字开头，第二个字符为字母或下划线，第三个为字母或数字，其后只能是字母、数字、_、- 或 .",
     "exists": "{field} {value} 已存在",
-    "listRange": "{field}：{value} 必须在 {min} 到 {max} 之间",
+    "listRange": "{field}：{value} 必须是 {min} 到 {max} 之间的整数",
     "portDefault": "{field}：端口 {value} 默认已允许",
     "timeFormat": "{day} 的{field}必须为 HH:MM-HH:MM 格式，例如 08:00-17:00（当前为 {value}）",
     "domainSuffix": "{field} {value} 必须是点号加域名，例如 .example.com",

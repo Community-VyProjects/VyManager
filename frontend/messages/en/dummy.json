@@ -34,7 +34,6 @@
     "networkNamespace": "Network Namespace",
     "createInterface": "Create Interface",
     "errors": {
-      "mtuRange": "MTU must be between {min} and {max}",
       "namePattern": "Name must be dum0, dum1, etc.",
       "nameExists": "Interface {name} already exists",
       "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",

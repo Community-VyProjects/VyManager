@@ -273,7 +273,7 @@ function trioPart(setPrefix: string, target: string | undefined, was: Record<(ty
 }
 
 export type BgpAfDistanceProblemKey =
-  | "content.af.distanceRange"
+  | "rangeError"
   | "content.af.distanceIncomplete"
   | BgpDistancePrefixProblemKey
   | "content.af.distancePrefixNeedsTrio";
@@ -287,11 +287,11 @@ export function bgpAfDistanceProblem(
   afi: string,
   form: BgpAfDistanceForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<BgpAfDistanceProblemKey> | null {
+): BgpSaveProblem<BgpAfDistanceProblemKey, "content.af.distanceTitle"> | null {
   const distanceRange = bgpRange(ranges, "distance");
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
   if (trio.some((value) => !inRange(value, distanceRange))) {
-    return { key: "content.af.distanceRange", values: { ...distanceRange } };
+    return { key: "rangeError", values: { ...distanceRange }, fieldKey: "content.af.distanceTitle" };
   }
   const setCount = trio.filter(Boolean).length;
   if (setCount > 0 && setCount < trio.length) return { key: "content.af.distanceIncomplete" };
@@ -821,7 +821,7 @@ export const AF_RANGE_LABEL_KEYS = {
 } as const satisfies Record<NeighborAfRangeField, string>;
 
 export type BgpPeerAfProblemKey =
-  | "form.afRangeInvalid"
+  | "rangeError"
   | "form.conditionalAdvertiseNeedsAdvertiseMap"
   | "form.conditionalAdvertiseNeedsOneCondition"
   | "form.addpathPerAsNeedsDeterministicMed"
@@ -854,7 +854,7 @@ export function bgpPeerAfProblem(
     for (const field of Object.keys(afRanges) as NeighborAfRangeField[]) {
       const range = afRanges[field];
       if (!inRange(wholeText(ranges[field]), range)) {
-        return { key: "form.afRangeInvalid", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
+        return { key: "rangeError", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
       }
     }
     const advertise = text(af.conditionally_advertise_advertise_map);
@@ -1647,12 +1647,12 @@ export function bgpMaximumPathsForm(af: Pick<BgpAddressFamily, "maximum_paths_eb
 export function bgpMaximumPathsProblem(
   form: BgpMaximumPathsForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"content.af.maximumPathsRange"> | null {
-  // One message for both leaves: it names neither field.
+): BgpSaveProblem<"rangeError", "content.af.maximumPaths"> | null {
+  // One message for both leaves: it names their section.
   const range = bgpRange(ranges, "maximum_paths");
   return inRange(wholeText(form.ebgp), range) && inRange(wholeText(form.ibgp), range)
     ? null
-    : { key: "content.af.maximumPathsRange", values: { ...range } };
+    : { key: "rangeError", values: { ...range }, fieldKey: "content.af.maximumPaths" };
 }
 
 export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Ops {

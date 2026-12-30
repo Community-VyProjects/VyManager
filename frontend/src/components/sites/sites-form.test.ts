@@ -481,9 +481,9 @@ describe("commit-confirm on 1.4", () => {
     assert.equal(modal.match(/range=\{INSTANCE_RANGES\.port\}/g)?.length, 2);
     assert.match(modal, /range=\{INSTANCE_RANGES\.commitConfirmMinutes\}/);
     assert.match(modal, /range=\{INSTANCE_RANGES\.timeout\}/);
-    assert.match(modal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+    assert.match(modal, /issueText\(issue\)/);
     const siteModal = readFileSync("src/components/sites/SiteModal.tsx", "utf8");
-    assert.match(siteModal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+    assert.match(siteModal, /issueText\(issue\)/);
   });
 
   it("shows the port of the first-run instance step as text with those bounds, and its error in the shared line", () => {
@@ -1009,7 +1009,7 @@ describe("the plain-HTTP warning", () => {
     assert.match(modal, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, draft\)\)/);
     assert.match(modal, /\{httpWarningShown\(draft\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(draft, existing\)\}/);
     const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
-    assert.match(onboarding, /const issue = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(issue\) \{\n\s*setError\(ts\(`validation\.\$\{issue\.problem\}`, issue\.params\)\);\n\s*return;/);
+    assert.match(onboarding, /const issue = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(issue\) \{\n\s*setError\(issueText\(issue\)\);\n\s*return;/);
     assert.match(onboarding, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, instanceData\);/);
     assert.match(onboarding, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, instanceData\)\)/);
     assert.match(onboarding, /\{httpWarningShown\(instanceData\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(instanceData\)\}/);

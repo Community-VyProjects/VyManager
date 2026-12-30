@@ -62,9 +62,7 @@
     "bviMultiple": "Only one bridge member can be the BVI.",
     "greMemberNotTeb": "GRE member {name} must use tunnel type teb.",
     "vifIdRequired": "Every VIF needs a VLAN ID.",
-    "vifIdRange": "VIF {vlan}: the VLAN ID must be a whole number from {min} to {max}.",
     "vifIdDuplicate": "VLAN ID {vlan} is used by more than one VIF.",
-    "vifMtuRange": "VIF {vlan}: MTU must be a whole number from {min} to {max}.",
     "vifAddressInvalid": "VIF {vlan}: {value} is not an IP address with a prefix length or an allowed keyword.",
     "vifInFeature": "VIF {vlan} ({held}) is used by a VPP feature (NAT, ACL, IPFIX or sFlow) and cannot be removed.",
     "vifInPppoe": "VIF {vlan} ({held}) is used by the PPPoE server and cannot be removed."

@@ -46,6 +46,20 @@ const OWN_DEFAULTS: Record<string, string> = {
   "pppoeServerSettings.advanced.defaultUnset": "names no value",
 };
 
+// A number outside its range has one wording: common.rangeError with the label of
+// the field, inside common.rowError for a field of one row or section. This is a
+// sentence that only names a field and its bounds, however it is put.
+const RANGE_SENTENCE =
+  /^[^{}]*\bmust be (?:an? )?(?:(?:whole )?number |integer )?(?:from |between )?\{\w+\} ?(?:to|and|-|–) ?\{\w+\}(?: (?!or\b)[^{},]+)?\.?$/i;
+// The older ways to say it, in a sentence that also names a row or a value.
+const RANGE_VARIANT = /between \{min\}|must be (?:from )?\{min\} ?(?:to|-|–) ?\{max\}|must be (?:an integer|a number) (?:from|between) \{min\} \w+ \{max\}\.?$/i;
+const OWN_RANGES: Record<string, string> = {
+  "common.decimalRangeError": "the shared wording for a field that takes decimals",
+  "l2tp.ppp.peerSecretInvalid": "a length in characters",
+  "pppoeServerSettings.pppOptions.peerSecretInvalid": "a length in characters",
+  "wireless.validation.passphraseLength": "a length in characters",
+};
+
 function flatten(value: unknown, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -434,6 +448,33 @@ describe("message catalogs", () => {
     }
     for (const fine of ["{min}–{max} (default {value})", "Default route", "Set the default action of the {chain} chain to {action}?"]) {
       assert.doesNotMatch(fine, DEFAULT_VALUE);
+    }
+  });
+
+  it("words a number outside its range one way", () => {
+    const worded: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (RANGE_SENTENCE.test(value) || RANGE_VARIANT.test(value)) worded.push(file.replace(/json$/, "") + path);
+      }
+    }
+    assert.deepEqual(worded.sort(), Object.keys(OWN_RANGES).sort());
+    for (const copy of [
+      "MTU must be between {min} and {max}", "Port must be a whole number from {min} to {max}.", "TTL must be {min}-{max}",
+      "Hello interval must be between {min} and {max} ms", "Distance must be an integer between {min} and {max}",
+      "Metric must be a number from {low} to {high}",
+    ]) {
+      assert.match(copy, RANGE_SENTENCE, copy);
+    }
+    for (const copy of ["Peer {name}: port must be between {min} and {max}", "The mask of {prefix} must be {min} to {max}"]) {
+      assert.match(copy, RANGE_VARIANT, copy);
+    }
+    for (const fine of [
+      "Peer {name}: port must be a whole number from {min} to {max}", "Table must be main or a number from {min} to {max}",
+      "IGMP version must be {min} or {max}", "Mark must be a number or range from {min} to {max}",
+    ]) {
+      assert.doesNotMatch(fine, RANGE_SENTENCE, fine);
+      assert.doesNotMatch(fine, RANGE_VARIANT, fine);
     }
   });
 

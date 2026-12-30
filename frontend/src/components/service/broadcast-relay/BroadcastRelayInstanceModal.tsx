@@ -27,6 +27,7 @@ import {
 } from "@/lib/api/broadcast-relay-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface Props {
   open: boolean;
@@ -50,6 +51,10 @@ export function BroadcastRelayInstanceModal({
 }: Props) {
   const t = useTranslations("broadcastRelay");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    idRange: t("modal.instanceId"),
+    portRange: t("modal.udpPort"),
+  };
   const isEditMode = !!instance;
 
   const [draft, setDraft] = useState<BroadcastRelayDraft>(() => draftFromInstance(instance));
@@ -69,7 +74,7 @@ export function BroadcastRelayInstanceModal({
   const handleSubmit = async () => {
     const problem = broadcastRelayProblem(draft, ranges, isEditMode ? [] : existingIds);
     if (problem) {
-      setError(isDescriptionProblem(problem.key) ? tc(problem.key, problem.values) : t(`modal.${problem.key}`, problem.values));
+      setError(isDescriptionProblem(problem.key) ? tc(problem.key, problem.values) : isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values }) : t(`modal.${problem.key}`, problem.values));
       return;
     }
 

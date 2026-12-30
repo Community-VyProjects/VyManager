@@ -13,15 +13,11 @@
   "moveToSite": "移动到站点",
   "validation": {
     "apiKeyRequired": "API 密钥为必填项",
-    "commitConfirmMinutesRange": "确认时限必须在 {min} 到 {max} 分钟之间",
     "hostRequired": "主机为必填项",
     "httpConfirmRequired": "保存前请在“连接”选项卡中确认 HTTP 警告",
     "instanceNameRequired": "实例名称为必填项",
-    "portRange": "端口必须在 {min} 到 {max} 之间",
     "siteNameRequired": "站点名称为必填项",
-    "siteRequired": "必须选择站点",
-    "sshPortRange": "SSH 端口必须在 {min} 到 {max} 之间",
-    "timeoutRange": "超时必须在 {min} 到 {max} 秒之间"
+    "siteRequired": "必须选择站点"
   },
   "confirm": {
     "deleteInstanceFailed": "删除实例失败",
@@ -66,7 +62,7 @@
     "commitConfirmEnable": "启用 Commit-Confirm",
     "commitConfirmHint": "每项更改都必须及时确认，否则路由器会回滚（VyOS 默认重启到已保存的配置）",
     "commitConfirmUnsupported": "此版本不支持",
-    "confirmWindow": "确认时限",
+    "confirmWindow": "确认时限（分钟）",
     "createButton": "创建实例",
     "createDescription": "添加新的 VyOS 实例",
     "createDescriptionToSite": "向 {site} 添加新的 VyOS 实例",
@@ -76,7 +72,6 @@
     "editTitle": "编辑实例",
     "hostPlaceholder": "192.168.1.1、2001:db8::1 或 vyos.example.com",
     "isActive": "启用此实例",
-    "minutes": "分钟",
     "nameLabel": "实例名称",
     "namePlaceholder": "例如：vyos-router-01",
     "newApiKey": "新 API 密钥",

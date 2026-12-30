@@ -114,10 +114,10 @@ export function StaticRouteModal({
   const problemMessage = (problem: StaticRouteProblem): string => {
     switch (problem.key) {
       case "range":
-        if (problem.field === "tag") return t("validation.rangeTag", { min: problem.min, max: problem.max });
+        if (problem.field === "tag") return tc("rangeError", { field: t("modal.tag"), min: problem.min, max: problem.max });
         return problem.name
           ? tr("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
-          : tr("validation.distanceRange", { min: problem.min, max: problem.max });
+          : tc("rangeError", { field: t("modal.distanceMetric"), min: problem.min, max: problem.max });
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":

@@ -6,14 +6,12 @@
     "macAddressRequired": "MAC 地址为必填项",
     "invalidMacAddress": "MAC 地址格式无效（格式为 XX:XX:XX:XX:XX:XX）",
     "tableIdRequired": "路由表 ID 为必填项",
-    "tableIdRange": "路由表 ID 必须是 {min} 到 {max} 之间的数字",
     "arpEntryExists": "此接口上已存在 {name} 的 ARP 条目",
     "tableExists": "路由表 {name} 已存在",
     "nextHopAddressRequired": "每个下一跳都需要地址",
     "nextHopDuplicate": "下一跳 {name} 重复",
     "interfaceDuplicate": "接口 {name} 重复",
-    "distanceRange": "距离必须介于 {min} 和 {max} 之间",
-    "distanceRangeNamed": "{name} 的距离必须介于 {min} 和 {max} 之间"
+    "distanceRangeNamed": "{name} 的距离必须是 {min} 到 {max} 之间的整数"
   },
   "shared": {
     "interface": "接口",
@@ -92,7 +90,7 @@
     "createTitle": "创建路由表",
     "editDescription": "更新此路由表的描述",
     "createDescription": "创建用于策略路由的自定义路由表",
-    "tableId": "路由表 ID（{min}-{max}）",
+    "tableId": "路由表 ID",
     "descriptionPlaceholder": "例如 VPN 流量",
     "ipv4Routes": "IPv4 路由：",
     "ipv6Routes": "IPv6 路由：",

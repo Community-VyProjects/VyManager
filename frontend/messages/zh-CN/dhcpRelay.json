@@ -43,8 +43,6 @@
       "serverRequired": "至少需要一个 DHCP 服务器地址",
       "listenUpstreamPair": "监听接口和上游接口必须同时设置",
       "broadcastExclusive": "广播接口不能与监听接口或上游接口同时使用",
-      "hopCountRange": "跳数必须是 {min} 到 {max} 之间的整数",
-      "maxSizeRange": "最大数据包大小必须是 {min} 到 {max} 之间的整数",
       "updateFailed": "保存 DHCP 中继配置失败"
     },
     "editTitle": "编辑 DHCP 中继配置",

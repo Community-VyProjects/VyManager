@@ -72,7 +72,7 @@ export function SyncGroupModal({
 
   const problemText = (problem: HAProblem<VrrpSyncGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
-      return t("outOfRange", {
+      return tc("rangeError", {
         field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,

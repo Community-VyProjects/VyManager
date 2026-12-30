@@ -74,7 +74,9 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
     if (issue) {
       setError(isSecretMaskProblem(issue.key)
         ? tc(issue.key, { field: tc("password") })
-        : t(`registryProblems.${issue.key}`, issue.values));
+        : issue.key === "mirrorPortRange"
+          ? tc("rangeError", { field: tc("port"), ...issue.values })
+          : t(`registryProblems.${issue.key}`, issue.values));
       return;
     }
     setSaving(true);

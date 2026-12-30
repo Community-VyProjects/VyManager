@@ -63,8 +63,6 @@
   "problems": {
     "listenRequired": "请至少添加一个监听地址；没有监听地址 DNS 转发无法运行。",
     "allowFromRequired": "请至少添加一个允许的网络；没有允许来源 DNS 转发无法运行。",
-    "range": "{label} 必须是 {min} 到 {max} 之间的整数",
-    "rowRange": "{name}：{label} 必须是 {min} 到 {max} 之间的整数",
     "required": "{label} 为必填项",
     "rowRequired": "{name}：{label} 为必填项",
     "comma": "{label} 不能包含逗号",

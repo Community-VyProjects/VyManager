@@ -61,6 +61,7 @@ import { HttpWarning } from "./HttpWarning";
 import { PrepareRouterBlock } from "./PrepareRouterBlock";
 import { RouterAccessPanel } from "./RouterAccessPanel";
 import { sshUserKind, type SshRow } from "./router-access";
+import { useSitesIssueText } from "./useSitesIssueText";
 
 interface InstanceModalProps {
   open: boolean;
@@ -85,6 +86,7 @@ export function InstanceModal({
 }: InstanceModalProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
+  const issueText = useSitesIssueText();
   const { data: session, isPending: sessionPending } = useSession();
   const activeInstanceId = useSessionStore((state) => state.activeSession?.instance_id);
   const isEdit = modalIsEdit(existing);
@@ -153,7 +155,7 @@ export function InstanceModal({
       (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
       httpConfirmProblem(draft, httpConfirmed, existing);
     if (issue) {
-      setError(t(`validation.${issue.problem}`, issue.params));
+      setError(issueText(issue));
       return;
     }
 
@@ -328,7 +330,6 @@ export function InstanceModal({
                           labelClassName="whitespace-nowrap text-sm"
                           inputClassName="w-20"
                         />
-                        <span className="text-sm text-muted-foreground">{t("instanceModal.minutes")}</span>
                       </div>
                     )}
                   </div>

@@ -28,6 +28,7 @@ import {
 } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 /** The lab takes four colon-separated decimal digit groups for both interface ids. */
 const INTERFACE_ID_EXAMPLE = "1:2:3:4";
@@ -55,6 +56,11 @@ export function mppeModeLabels(
 export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions, capabilities }: PPPOptionsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    minMtuRange: t("ppp.minMtu"),
+    mruRange: t("ppp.mru"),
+    interfaceCacheRange: t("ppp.interfaceCache"),
+  };
   // The optional peer-id secret loads as the mask: the mask keeps it, blank deletes it.
   const [draft, setDraft] = useState<L2TPPppOptionsDraft>(() => ({
     ipv4: currentOptions.ipv4 || "",
@@ -94,7 +100,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
     });
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") }) : t(`ppp.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") }) : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params }) : t(`ppp.${problem}`, params));
       return;
     }
     setLoading(true);

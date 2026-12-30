@@ -22,6 +22,7 @@ import { l2tpService, L2TPCapabilities, L2TPLocalUser } from "@/lib/api/l2tp";
 import { localUserProblem, type L2TPLocalUserDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface LocalUserModalProps {
   open: boolean;
@@ -37,6 +38,10 @@ interface LocalUserModalProps {
 export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, existingUser, configuredUsers }: LocalUserModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    rateDownloadRange: t("user.rateDownload"),
+    rateUploadRange: t("user.rateUpload"),
+  };
   const isEdit = !!existingUser;
   // The password is required, so it loads blank: blank keeps the stored one.
   const [draft, setDraft] = useState<L2TPLocalUserDraft>(() => ({
@@ -61,7 +66,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, ex
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: tc("password") })
-        : t(`user.${issue.problem}`, issue.params));
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params }) : t(`user.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);

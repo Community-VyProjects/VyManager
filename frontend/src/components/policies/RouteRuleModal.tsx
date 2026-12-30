@@ -51,6 +51,7 @@ import {
   splitLimitRate,
   type GroupKind,
 } from "./route-rule-form";
+import { isFieldRange } from "@/lib/save-issue";
 
 const PICKS = ["firewallGroups"] as const;
 
@@ -120,6 +121,20 @@ export function RouteRuleModal({
   const t = useTranslations("routeRuleModal");
   const tp = useTranslations("routePolicy");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    icmpCodeRange: t("icmp.code"),
+    icmpTypeRange: t("icmp.type"),
+    ttlRange: t("compare.ttlTitle"),
+    hopLimitRange: t("compare.hopLimitTitle"),
+    limitBurstRange: t("limit.burst"),
+  };
+  /** Fields of the Set Actions tab, whose labels the match tabs have too. */
+  const setLabels = {
+    setConnectionMarkRange: t("state.connectionMark"),
+    setMarkRange: t("state.mark"),
+    setDscpRange: t("packet.dscp"),
+    setTcpMssRange: t("protocol.tcpMss"),
+  };
   const isEdit = modalIsEdit(existing);
 
   const [form, setForm] = useState<RouteRuleForm>(() =>
@@ -162,6 +177,9 @@ export function RouteRuleModal({
       setError(
         isDescriptionProblem(key)
           ? tc(key, params)
+          : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
+          : isFieldRange(setLabels, key)
+            ? tc("rowError", { name: t("tabs.set"), error: tc("rangeError", { field: setLabels[key], ...params }) })
           : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params),
       );
       return;

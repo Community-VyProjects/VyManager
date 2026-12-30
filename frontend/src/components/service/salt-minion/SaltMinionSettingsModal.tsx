@@ -79,7 +79,7 @@ export function SaltMinionSettingsModal({
     };
     const problem = saltMinionProblem(submitted, intervalRange);
     if (problem) {
-      setError(t(`problem.${problem.key}`, problem.values));
+      setError(problem.key === "intervalRange" ? tc("rangeError", { field: t("settings.interval"), ...problem.values }) : t(`problem.${problem.key}`, problem.values));
       return;
     }
     setSubmitting(true);

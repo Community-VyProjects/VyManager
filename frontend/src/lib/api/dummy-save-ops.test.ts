@@ -445,6 +445,7 @@ describe("dummyProblem", () => {
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (k === "mtuRange") assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }

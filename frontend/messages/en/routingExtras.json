@@ -6,14 +6,12 @@
     "macAddressRequired": "MAC address is required",
     "invalidMacAddress": "Invalid MAC address format (use XX:XX:XX:XX:XX:XX)",
     "tableIdRequired": "Table ID is required",
-    "tableIdRange": "Table ID must be a number between {min} and {max}",
     "arpEntryExists": "An ARP entry for {name} already exists on this interface",
     "tableExists": "Table {name} already exists",
     "nextHopAddressRequired": "Every next-hop needs an address",
     "nextHopDuplicate": "Next-hop {name} is listed twice",
     "interfaceDuplicate": "Interface {name} is listed twice",
-    "distanceRange": "Distance must be between {min} and {max}",
-    "distanceRangeNamed": "Distance of {name} must be between {min} and {max}"
+    "distanceRangeNamed": "Distance of {name} must be a whole number from {min} to {max}"
   },
   "shared": {
     "interface": "Interface",
@@ -92,7 +90,7 @@
     "createTitle": "Create Routing Table",
     "editDescription": "Update the description for this routing table",
     "createDescription": "Create a custom routing table for policy-based routing",
-    "tableId": "Table ID ({min}-{max})",
+    "tableId": "Table ID",
     "descriptionPlaceholder": "e.g., VPN traffic",
     "ipv4Routes": "IPv4 Routes:",
     "ipv6Routes": "IPv6 Routes:",

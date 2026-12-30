@@ -37,6 +37,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { withDraftValue } from "@/lib/multi-value-drafts";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
@@ -50,6 +51,11 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
   const { features, ranges, defaults } = capabilities;
   const t = useTranslations("conntrackSync");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    eventQueueRange: t("modal.eventQueue"),
+    syncQueueRange: t("modal.syncQueue"),
+    purgeTimeoutRange: t("modal.purgeTimeout"),
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,7 +102,7 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
     };
     const problem = conntrackSyncProblem(submitted, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, problem.values));
+      setError(isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values }) : t(`validation.${problem.key}`, problem.values));
       return;
     }
     setError(null);

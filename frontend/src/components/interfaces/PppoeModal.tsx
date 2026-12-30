@@ -45,6 +45,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 type PppoeTab = "basic" | "ppp" | "routing" | "ip" | "ipv6" | "dhcpv6" | "mirror";
 
@@ -115,6 +116,13 @@ export function PppoeModal({
   const t = useTranslations("pppoe");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    mtuRange: "MTU",
+    mruRange: "MRU",
+    holdoffRange: t("ppp.holdoff"),
+    idleTimeoutRange: t("ppp.idleTimeout"),
+    defaultRouteDistanceRange: t("routing.defaultRouteDistance"),
+  };
   const list = useProblemLists();
   const ranges = capabilities?.ranges;
   const isEdit = !!existing;
@@ -161,6 +169,7 @@ export function PppoeModal({
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

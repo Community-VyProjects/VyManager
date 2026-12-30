@@ -26,6 +26,7 @@ import { caughtMessage } from "../api-error";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -1019,6 +1020,7 @@ describe("tunnelProblem", () => {
     const modal = readFileSync(new URL("../../components/interfaces/TunnelModal.tsx", import.meta.url), "utf8");
     const read = (locale: string, name: string) =>
       JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/TunnelModal.tsx", import.meta.url), "utf8"));
     for (const k of keyed) {
       // Every key has its tab.
       assert.match(modal, new RegExp(`\\n  ${k}: "`), k);
@@ -1031,6 +1033,7 @@ describe("tunnelProblem", () => {
         else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
+        else if (ranged.has(k) || k.startsWith("erspanIndex") || k === "erspanHwIdRange") assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
       for (const [k, placeholders] of [

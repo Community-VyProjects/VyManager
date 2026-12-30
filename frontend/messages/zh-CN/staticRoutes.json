@@ -75,7 +75,6 @@
     "sourceInvalid": "下一跳 {name} 的多跳源地址无效",
     "interfaceRequired": "每个接口路由都需要接口",
     "blackholeAndReject": "路由不能同时为黑洞和拒绝",
-    "rangeTag": "标记必须介于 {min} 和 {max} 之间",
     "sourceRequired": "下一跳 {name} 的每个多跳源都需要地址",
     "sourceDuplicate": "下一跳 {name} 的多跳源重复"
   },

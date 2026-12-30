@@ -73,7 +73,7 @@ export function SNMPv3TrapTargetModal({
   const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
   const problemText = problem && (isSnmpMaskProblem(problem)
     ? maskText(problem)
-    : t(`v3Trap.errors.${problem.key}`, problem.values));
+    : problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values }) : t(`v3Trap.errors.${problem.key}`, problem.values));
   const normalized = normalizeV3TrapTargetDraft(draft);
   const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
   // A changed auth type invalidates a stored encrypted key: it cannot be kept.

@@ -25,7 +25,6 @@
     "invalidTime": "请按 HH:MM 输入时间（00:00 至 23:59）",
     "invalidDate": "请输入有效日期",
     "enterMinutes": "请输入分钟数",
-    "invalidMinutes": "请输入 {min} 至 {max} 之间的整数分钟数",
     "timeLabel": "时间（HH:MM）",
     "dateLabel": "日期（可选）",
     "minutesLabel": "分钟",

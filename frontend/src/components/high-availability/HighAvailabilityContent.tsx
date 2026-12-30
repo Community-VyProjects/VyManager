@@ -145,7 +145,7 @@ function GlobalSettingsPanel({
     setError(null);
     const problem = haGlobalsProblem(draft, capabilities.ranges);
     if (problem) {
-      setError(t("outOfRange", {
+      setError(tc("rangeError", {
         field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,

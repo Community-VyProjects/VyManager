@@ -90,7 +90,7 @@ export function CreateMrouteModal({
       case "range":
         return problem.name
           ? t("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
-          : t("validation.distanceRange", { min: problem.min, max: problem.max });
+          : tc("rangeError", { field: t("shared.distance"), min: problem.min, max: problem.max });
       case "nextHopDuplicate":
       case "interfaceDuplicate":
         return t(`validation.${problem.key}`, { name: problem.name });

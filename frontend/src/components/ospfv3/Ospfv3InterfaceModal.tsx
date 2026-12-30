@@ -25,12 +25,13 @@ import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Interface, Ospfv3Capabilities } from "@/lib/api/ospfv3";
-import { ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
+import { ospfv3InterfaceProblem, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
 import { text, textOrNull } from "@/lib/save-ops";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
 interface Ospfv3InterfaceModalProps {
   open: boolean;
@@ -61,6 +62,7 @@ export function Ospfv3InterfaceModal({
 }: Ospfv3InterfaceModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const isEditMode = !!existingInterface;
   const networkTypes = capabilities?.features?.interfaces?.network_types || [];
 
@@ -112,7 +114,7 @@ export function Ospfv3InterfaceModal({
     const config = buildConfig();
     const problem = ospfv3InterfaceProblem(config, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ospfv3ProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     setLoading(true);

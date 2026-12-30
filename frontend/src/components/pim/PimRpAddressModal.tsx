@@ -17,9 +17,10 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { PimRpAddress } from "@/lib/api/pim";
-import { pimProblemArgs, pimRpGroupsWithDraft, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
+import { pimRpGroupsWithDraft, pimRpProblem } from "@/lib/api/pim-save-ops";
 import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
+import { usePimProblemText } from "./usePimProblemText";
 
 interface PimRpAddressModalProps {
   open: boolean;
@@ -43,6 +44,7 @@ export function PimRpAddressModal({
 }: PimRpAddressModalProps) {
   const t = useTranslations("pim");
   const tc = useTranslations("common");
+  const problemText = usePimProblemText();
   const isEditMode = !!existingRp;
 
   const [address, setAddress] = useState(existingRp?.address ?? "");
@@ -52,7 +54,6 @@ export function PimRpAddressModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

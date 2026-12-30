@@ -36,12 +36,10 @@ import {
   pimGlobalDraft,
   pimGlobalProblem,
   pimInterfaceDeleteProblem,
-  pimProblemArgs,
   pimRange,
   pimRpTimerProblem,
   type PimGlobalDraft,
   type PimInterfaceDraft,
-  type PimProblem,
 } from "@/lib/api/pim-save-ops";
 import { PimInterfaceModal } from "./PimInterfaceModal";
 import { PimRpAddressModal } from "./PimRpAddressModal";
@@ -52,6 +50,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import { Loads } from "@/lib/overlapping-reads";
+import { usePimProblemText } from "./usePimProblemText";
 
 type PimDeleteKind = "interface" | "rpAddress" | "pim";
 
@@ -78,6 +77,7 @@ const PICKS = ["prefixLists", "bfdProfiles"] as const;
 export function PimContent() {
   const t = useTranslations("pim");
   const tc = useTranslations("common");
+  const problemText = usePimProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.PIM);
 
@@ -161,7 +161,6 @@ export function PimContent() {
     return fetchData(true);
   };
 
-  const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   // -------------------------------------------------------------------------
   // General tab edit handlers

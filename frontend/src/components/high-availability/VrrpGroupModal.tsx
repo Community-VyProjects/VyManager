@@ -105,7 +105,7 @@ export function VrrpGroupModal({
 
   const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
     if (problem.key === "outOfRange") {
-      return t("outOfRange", {
+      return tc("rangeError", {
         field: haFieldLabel(t, tc, problem.field!),
         min: problem.min!,
         max: problem.max!,

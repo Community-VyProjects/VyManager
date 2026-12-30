@@ -75,7 +75,6 @@
     "sourceInvalid": "Multi-hop source of next-hop {name} is not a valid address",
     "interfaceRequired": "Every interface route needs an interface",
     "blackholeAndReject": "A route cannot be both blackhole and reject",
-    "rangeTag": "Tag must be between {min} and {max}",
     "sourceRequired": "Every multi-hop source of next-hop {name} needs an address",
     "sourceDuplicate": "Next-hop {name} lists a multi-hop source twice"
   },

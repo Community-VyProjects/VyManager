@@ -28,7 +28,6 @@
   },
   "general": {
     "directoryRequired": "A directory is required for the TFTP server to start",
-    "portRange": "Port must be between {min} and {max}",
     "title": "TFTP Server Settings",
     "setupTitle": "Set Up TFTP Server",
     "description": "Configure the served directory, listening port, and upload behaviour",

@@ -35,8 +35,7 @@
   "scriptBackup": "Backup",
   "scriptFault": "Fault",
   "scriptStop": "Stop",
-  "outOfRange": "{field} must be between {min} and {max}",
-  "realServerOutOfRange": "Real server {address}: {field} must be between {min} and {max}",
+  "realServerOutOfRange": "Real server {address}: {field} must be a whole number from {min} to {max}",
   "healthCheckPingAndScript": "Set either a ping target or a script, not both",
   "haConfirm": {
     "disableTitle": "Disable High Availability",

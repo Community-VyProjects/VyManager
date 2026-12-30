@@ -23,6 +23,7 @@ import { ipoeServerService, IPoECapabilities, IPoERadiusSettings } from "@/lib/a
 import { radiusSettingsProblem, type IPoERadiusSettingsDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -36,6 +37,14 @@ interface RadiusSettingsModalProps {
 export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilities, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    timeoutRange: t("radiusSettingsModal.timeout"),
+    maxTryRange: t("radiusSettingsModal.maxTry"),
+    interimIntervalRange: t("radiusSettingsModal.interimInterval"),
+    interimJitterRange: t("radiusSettingsModal.interimJitter"),
+    acctTimeoutRange: t("radiusSettingsModal.acctTimeout"),
+    daePortRange: t("radiusSettingsModal.daePort"),
+  };
 
   const [sourceAddress, setSourceAddress] = useState(currentSettings.source_address || "");
   const [radiusTimeout, setRadiusTimeout] = useState(currentSettings.timeout || "");
@@ -85,7 +94,9 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilitie
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusSettingsModal.daeKey") })
-        : t(`radiusSettingsModal.${issue.problem}`, issue.params));
+        : issue.problem === "multiplierRange" ? tc("decimalRangeError", { field: t("radiusSettingsModal.multiplier"), ...issue.params })
+          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`radiusSettingsModal.${issue.problem}`, issue.params));
       return;
     }
 

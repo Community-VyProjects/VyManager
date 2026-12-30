@@ -43,6 +43,7 @@ import {
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface Props {
   open: boolean;
@@ -58,6 +59,11 @@ interface Props {
 export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames, capabilities, onSuccess }: Props) {
   const t = useTranslations("dnsDynamic");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    ttlRange: t("entry.ttl"),
+    expiryTimeRange: t("entry.expiryTime"),
+    waitTimeRange: t("entry.waitTime"),
+  };
   const isEdit = entry !== null;
   const { ranges, values } = capabilities;
   const [draft, setDraft] = useState<DNSDynamicEntryDraft>(() => dnsDynamicEntryDraft(entry));
@@ -86,7 +92,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
       ? tc(issue.key, { field: tc("password") })
       : isDescriptionProblem(issue.key)
         ? tc(issue.key, issue.values)
-        : t(`entry.errors.${issue.key}`, issue.values);
+        : isFieldRange(rangeLabels, issue.key) ? tc("rangeError", { field: rangeLabels[issue.key], ...issue.values }) : t(`entry.errors.${issue.key}`, issue.values);
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };

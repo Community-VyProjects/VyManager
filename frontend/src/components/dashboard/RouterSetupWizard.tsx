@@ -71,6 +71,11 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
   const t = useTranslations("routerSetup");
   const tc = useTranslations("common");
   const tp = useTranslations("pppoe");
+  const rangeLabels = {
+    vlan: "VLAN",
+    prefixLength: t("prefixLength"),
+    lanPrefix: t("lanPrefixLength"),
+  };
   const navTitle = useNavTitle();
   const locale = useLocale();
   const ts = useTranslations("sites");
@@ -113,6 +118,9 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
     if (problem.key === "account") {
       const { key, values } = problem.problem;
       return isSecretMaskProblem(key) ? tc(key, { field: tc("password") }) : tp(`modal.errors.${key}`, values);
+    }
+    if (problem.key === "vlan" || problem.key === "prefixLength" || problem.key === "lanPrefix") {
+      return tc("rangeError", { field: rangeLabels[problem.key], ...problem.values });
     }
     return t(`problems.${problem.key}`, "values" in problem ? problem.values : undefined);
   };

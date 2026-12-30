@@ -76,9 +76,8 @@
     "gatewayAddressInvalid": "Gateway address {value} is not a valid IPv4 address",
     "nameServerInvalid": "Name server {value} is not a valid IP address",
     "winsServerInvalid": "WINS server {value} is not a valid IPv4 address",
-    "mtuRange": "MTU must be between {min} and {max}",
-    "maxSessionsRange": "Max sessions must be a number or a start-end range between {min} and {max}",
-    "threadCountInvalid": "Thread count must be one of {keywords} or a whole number between {min} and {max}",
+    "maxSessionsRange": "Max sessions must be a number or a start-end range from {min} to {max}",
+    "threadCountInvalid": "Thread count must be one of {keywords} or a whole number from {min} to {max}",
     "tooManyIpv4NameServers": "At most {max} IPv4 name servers can be configured",
     "tooManyIpv6NameServers": "At most {max} IPv6 name servers can be configured",
     "tooManyWinsServers": "At most {max} WINS servers can be configured"
@@ -103,9 +102,7 @@
     "outsideAddressRequired": "IPsec settings need an outside address; set it in General Settings first",
     "pskRequired": "A pre-shared secret is required",
     "caRequired": "Choose at least one CA certificate",
-    "certificateRequired": "Choose a certificate",
-    "ikeLifetimeRange": "IKE lifetime must be between {min} and {max}",
-    "lifetimeRange": "ESP lifetime must be between {min} and {max}"
+    "certificateRequired": "Choose a certificate"
   },
   "ppp": {
     "updateFailed": "Failed to update PPP options",
@@ -131,9 +128,6 @@
     "peerInterfaceId": "Peer Interface ID",
     "peerInterfaceIdSecret": "Peer Interface ID Secret",
     "acceptPeerInterfaceId": "Accept Peer Interface ID",
-    "minMtuRange": "Min MTU must be between {min} and {max}",
-    "mruRange": "MRU must be between {min} and {max}",
-    "interfaceCacheRange": "Interface cache must be between {min} and {max}",
     "lcpEchoFailureMin": "LCP echo failure must be a whole number of at least {min}",
     "lcpEchoIntervalMin": "LCP echo interval must be a whole number of at least {min}",
     "lcpEchoTimeoutMin": "LCP echo timeout must be a whole number of at least {min}",
@@ -169,8 +163,7 @@
     "onPreUp": "On Pre-Up",
     "onUp": "On Up",
     "hostNameInvalid": "Host name {value} must start and end with a letter or digit and contain only letters, digits, - and .",
-    "connectionLimitFormat": "Connection limit {value} must be a number followed by /min or /sec",
-    "fwmarkRange": "Firewall mark must be between {min} and {max}"
+    "connectionLimitFormat": "Connection limit {value} must be a number followed by /min or /sec"
   },
   "auth": {
     "updateFailed": "Failed to update authentication settings",
@@ -210,15 +203,8 @@
     "sourceAddressInvalid": "Source address {value} is not a valid IPv4 address",
     "nasIpAddressInvalid": "NAS IP address {value} is not a valid IPv4 address",
     "daeServerInvalid": "DAE server {value} is not a valid IPv4 address",
-    "timeoutRange": "Timeout must be between {min} and {max}",
-    "maxTryRange": "Max try must be between {min} and {max}",
-    "interimIntervalRange": "Interim interval must be between {min} and {max}",
-    "interimJitterRange": "Interim jitter must be between {min} and {max}",
-    "acctTimeoutRange": "Accounting timeout must be between {min} and {max}",
-    "daePortRange": "DAE port must be between {min} and {max}",
     "daeNeedsServer": "Set a DAE server before its port or key",
-    "daeKeyRequired": "A DAE server needs a key",
-    "multiplierRange": "Multiplier must be between {min} and {max}"
+    "daeKeyRequired": "A DAE server needs a key"
   },
   "radiusServer": {
     "saveFailed": "Failed to save RADIUS server",
@@ -237,11 +223,7 @@
     "addressExists": "Server {address} already exists",
     "addressInvalid": "Server address {address} is not a valid IPv4 address",
     "keyRequired": "A shared key is required",
-    "keyInvalid": "The shared key must be 1 to {max} ASCII characters",
-    "portRange": "Auth port must be between {min} and {max}",
-    "acctPortRange": "Accounting port must be between {min} and {max}",
-    "priorityRange": "Priority must be between {min} and {max}",
-    "failTimeRange": "Fail time must be between {min} and {max}"
+    "keyInvalid": "The shared key must be 1 to {max} ASCII characters"
   },
   "user": {
     "saveFailed": "Failed to save user",
@@ -256,8 +238,6 @@
     "userExists": "User {username} already exists",
     "passwordRequired": "Password is required for new users",
     "staticIpInvalid": "Static IP {value} is not a valid IPv4 address",
-    "rateDownloadRange": "Download rate must be between {min} and {max}",
-    "rateUploadRange": "Upload rate must be between {min} and {max}",
     "rateLimitBothDirections": "Set both the download and the upload rate, or neither"
   },
   "ipPool": {
@@ -288,11 +268,11 @@
     "prefixRequired": "Every prefix row needs a prefix",
     "prefixInvalid": "Prefix {prefix} is not a valid IPv6 prefix",
     "duplicatePrefix": "Prefix {prefix} is listed twice",
-    "maskRange": "The mask of {prefix} must be between {min} and {max}",
+    "maskRange": "The mask of {prefix} must be a whole number from {min} to {max}",
     "delegateWithoutPrefix": "Delegate prefixes need at least one prefix",
     "delegatePrefixRequired": "Every delegate row needs a prefix",
     "delegatePrefixInvalid": "Delegate prefix {prefix} is not a valid IPv6 prefix",
-    "delegationPrefixRange": "The delegation length of {prefix} must be between {min} and {max}",
+    "delegationPrefixRange": "The delegation length of {prefix} must be a whole number from {min} to {max}",
     "duplicateDelegate": "Delegate {prefix} is listed twice"
   }
 }

@@ -22,7 +22,7 @@ import {
   type NhrpShortcutTargetDraft,
 } from "@/lib/api/nhrp-save-ops";
 import { NhrpTextField } from "./NhrpFormFields";
-import { nhrpProblemArgs } from "./nhrp-form";
+import { useNhrpProblemText } from "./useNhrpProblemText";
 
 interface NhrpShortcutTargetModalProps {
   open: boolean;
@@ -45,6 +45,7 @@ export function NhrpShortcutTargetModal({
 }: NhrpShortcutTargetModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
+  const problemText = useNhrpProblemText();
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<NhrpShortcutTargetDraft>(() => nhrpShortcutTargetDraft(existing));
@@ -65,7 +66,7 @@ export function NhrpShortcutTargetModal({
     event.preventDefault();
     const problem = nhrpShortcutTargetProblem(tunnel, existing, draft);
     if (problem) {
-      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(problemText(problem));
       return;
     }
     setSubmitting(true);

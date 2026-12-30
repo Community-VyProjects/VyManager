@@ -23,6 +23,7 @@ import { l2tpService, L2TPCapabilities, L2TPRadiusSettings } from "@/lib/api/l2t
 import { radiusSettingsProblem, type L2TPRadiusSettingsDraft } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -36,6 +37,14 @@ interface RadiusSettingsModalProps {
 export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilities, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    timeoutRange: t("timeout"),
+    maxTryRange: t("radiusSettings.maxTry"),
+    interimIntervalRange: t("radiusSettings.interimInterval"),
+    interimJitterRange: t("radiusSettings.interimJitter"),
+    acctTimeoutRange: t("radiusSettings.acctTimeout"),
+    daePortRange: t("radiusSettings.daePort"),
+  };
   // The DAE key loads as the mask: the mask keeps it, new text sets it.
   const [draft, setDraft] = useState<L2TPRadiusSettingsDraft>(() => ({
     source_address: currentSettings.source_address || "",
@@ -68,7 +77,9 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, capabilitie
     const issue = radiusSettingsProblem(currentSettings, draft, capabilities.ranges);
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusSettings.daeKey") }) : t(`radiusSettings.${problem}`, params));
+      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusSettings.daeKey") }) : problem === "multiplierRange" ? tc("decimalRangeError", { field: t("radiusSettings.multiplier"), ...params })
+          : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params })
+          : t(`radiusSettings.${problem}`, params));
       return;
     }
     setLoading(true);

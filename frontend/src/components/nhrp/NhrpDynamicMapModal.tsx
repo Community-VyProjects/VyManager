@@ -21,7 +21,7 @@ import {
   type NhrpDynamicMapDraft,
 } from "@/lib/api/nhrp-save-ops";
 import { NhrpTextField } from "./NhrpFormFields";
-import { nhrpProblemArgs } from "./nhrp-form";
+import { useNhrpProblemText } from "./useNhrpProblemText";
 
 interface NhrpDynamicMapModalProps {
   open: boolean;
@@ -44,6 +44,7 @@ export function NhrpDynamicMapModal({
 }: NhrpDynamicMapModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
+  const problemText = useNhrpProblemText();
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<NhrpDynamicMapDraft>(() => nhrpDynamicMapDraft(existing));
@@ -64,7 +65,7 @@ export function NhrpDynamicMapModal({
     event.preventDefault();
     const problem = nhrpDynamicMapProblem(tunnel, existing, draft);
     if (problem) {
-      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(problemText(problem));
       return;
     }
     setSubmitting(true);

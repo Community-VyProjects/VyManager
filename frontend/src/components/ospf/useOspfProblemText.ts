@@ -1,5 +1,6 @@
 import { useTranslations } from "next-intl";
 import type { OspfProblem, OspfProblemKey } from "@/lib/api/ospf-save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 /** The label of each field whose range error is the shared `common.rangeError`. */
 const RANGE_FIELD = {
@@ -35,14 +36,14 @@ const RANGE_FIELD = {
   helloMultiplierRange: "interfaceModal.helloMultiplier",
   retransmitIntervalRange: "interfaceModal.retransmitInterval",
   transmitDelayRange: "interfaceModal.transmitDelay",
+  costRange: "fields.cost",
+  priorityRange: "fields.priority",
+  ldpSyncHolddownRange: "interfaceModal.ldpSyncHolddown",
+  retransmitWindowRange: "interfaceModal.retransmitWindow",
 } as const satisfies Partial<Record<OspfProblemKey, string>>;
 
 /** Every other problem has a message of its own. */
 const MESSAGE = {
-  costRange: "interfaceModal.costRange",
-  priorityRange: "interfaceModal.priorityRange",
-  ldpSyncHolddownRange: "interfaceModal.ldpSyncHolddownRange",
-  retransmitWindowRange: "interfaceModal.retransmitWindowRange",
   helloMultiplierDeadInterval: "interfaceModal.helloMultiplierDeadInterval",
   areaIdRequired: "areaModal.areaIdRequired",
   areaIdInvalid: "areaModal.areaIdInvalid",
@@ -73,8 +74,6 @@ const BLOCK_LABELS = {
   local: ["advanced.localBlockLow", "advanced.localBlockHigh"],
 } as const;
 
-const isFieldRange = (key: OspfProblemKey): key is keyof typeof RANGE_FIELD => key in RANGE_FIELD;
-
 /** The text of a failed OSPF save check; a problem of a list row is named by its row. */
 export function useOspfProblemText(): (problem: OspfProblem) => string {
   const t = useTranslations("ospf");
@@ -82,7 +81,7 @@ export function useOspfProblemText(): (problem: OspfProblem) => string {
   return ({ key, min, max, name, block }) => {
     const bounds = { min: String(min ?? ""), max: String(max ?? "") };
     const [low, high] = block ? BLOCK_LABELS[block].map((label) => t(label)) : ["", ""];
-    const error = isFieldRange(key)
+    const error = isFieldRange(RANGE_FIELD, key)
       ? tc("rangeError", { field: t(RANGE_FIELD[key]), ...bounds })
       : t(MESSAGE[key], { ...bounds, low, high });
     return name ? tc("rowError", { name, error }) : error;
