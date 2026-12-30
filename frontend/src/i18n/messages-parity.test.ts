@@ -99,7 +99,8 @@ const OWN_RANGES: Record<string, string> = {
   "dhcpServer.validation.stopIpOctets": "the parts of an address, not a field",
 };
 
-const TRANSLATED = /\bt[a-zA-Z]*(?:\.\w+)?\(/;
+/** A call of a translator, or a name that holds a translated label (`label`, `MATCH_LABELS[key]`). */
+const TRANSLATED = /\bt[a-zA-Z]*(?:\.\w+)?\(|\b\w*labels?\b/i;
 
 /** Places in a screen that type a colon, brackets or a star beside a text, which keeps the English glyphs in every language. */
 function typedDecorations(source: string): string[] {
@@ -112,9 +113,11 @@ function typedDecorations(source: string): string[] {
       const red = ts.isJsxElement(node) && /text-destructive/.test(node.openingElement.getText(file));
       drawn.forEach((child, index) => {
         if (!ts.isJsxText(child)) return;
-        if (index > 0 ? /^\s*[:：]/.test(child.text) : /^\s*[:：]\s/.test(child.text)) add(drawn[index - 1], ":");
+        // `:{port}` alone in an element is an address, not a label.
+        if (/^\s*[:：]\s/.test(child.text) || (/^\s*[:：]/.test(child.text) && (index > 0 || drawn.length === 1))) add(drawn[index - 1], ":");
         if (/[(（]\s*$/.test(child.text) && drawn[index + 1] && TRANSLATED.test(drawn[index + 1].getText(file))) add(drawn[index + 1], "()");
         if (!red && /^\s*\*\s*$/.test(child.text)) add(drawn[index - 1], "*");
+        if (/[(（](?:optional|可选)[)）]/i.test(child.text)) add(drawn[index - 1], "(optional)");
       });
     }
     if (ts.isTemplateExpression(node)) {
@@ -122,15 +125,17 @@ function typedDecorations(source: string): string[] {
       for (const span of node.templateSpans) {
         if (TRANSLATED.test(span.expression.getText(file))) {
           if (/^\s*[:：]/.test(span.literal.text)) add(span.expression, ":");
+          if (/^\s*\*\s*$/.test(span.literal.text)) add(span.expression, "*");
           if (/[(（]$/.test(before)) add(span.expression, "()");
         }
         before = span.literal.text;
       }
     }
     if (ts.isStringLiteral(node)) {
-      const joined = ts.isJsxExpression(node.parent) || (ts.isBinaryExpression(node.parent) && node.parent.right === node);
+      const joined = ts.isJsxExpression(node.parent) || ts.isConditionalExpression(node.parent) || (ts.isBinaryExpression(node.parent) && node.parent.right === node);
+      const shownWhen = ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
       if (joined && /^\s*[:：]\s+$/.test(node.text)) add(node.parent, ":");
-      if (joined && /^\s+\*$/.test(node.text)) add(node.parent, "*");
+      if (joined && (shownWhen ? /^\s*\*$/ : /^\s+\*$/).test(node.text)) add(node.parent, "*");
     }
     ts.forEachChild(node, visit);
   };
@@ -577,6 +582,8 @@ describe("message catalogs", () => {
       '<p>{t("a")}: <b>x</b></p>', "<p>{label}: {name}</p>", "<p>{LABELS[key] ?? key}:</p>", "<p>{t(`types.${x}`)}：</p>", '<p>{t.rich("a", { b })}:</p>',
       '<p><span>{t("a")}</span>:</p>', '<p>{t("a")}{": "}{x}</p>', '<p>{t("a") + ": "}</p>', "<p>{label}<i>: {x}</i></p>", '<p title={`${t("a")}: ${x}`} />',
       '<p>({t("a")})</p>', '<p>{x} ({t("a")})</p>', '<p>{x && ` (${t("a")})`}</p>', '<p>{t("a")}{x && " *"}</p>', "<p>{label} *</p>",
+      "<p>{`${label}: ${x}`}</p>", "<p>{`${LABELS[k]}: ${x}`}</p>", "<p>{label}<b>:</b> {x}</p>", '<p>{r ? " *" : ""}</p>', '<p>{r && "*"}</p>', '<p title={`${t("a")} *`} />',
+      "<p>{x} ({label})</p>", '<p>{t("a")} (optional)</p>',
     ]) {
       assert.equal(typedDecorations(copy).length, 1, copy);
     }
