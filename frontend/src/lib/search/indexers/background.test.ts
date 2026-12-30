@@ -24,8 +24,9 @@ describe("the search index", { timeout: 20_000 }, () => {
     };
     const { apiClient } = await import("@/lib/api/client");
     const { buildDynamicSearchIndex } = await import("./index");
+    const { englishSearchI18n } = await import("../i18n");
 
-    await buildDynamicSearchIndex();
+    await buildDynamicSearchIndex(englishSearchI18n, () => true);
 
     const config = asked.filter((url) => url.includes("/vyos/"));
     assert.ok(config.length >= 15, `the index read ${config.length} endpoints`);

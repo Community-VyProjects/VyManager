@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { pkiService } from "@/lib/api/pki";
 import { ShieldCheck } from "lucide-react";
 import { buildHref, buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -52,8 +53,8 @@ function indexPki(config: Awaited<ReturnType<typeof pkiService.getConfig>>, i18n
 
 export const pkiIndexer: SearchIndexer = {
   id: "pki",
-  index: async (i18n) =>
-    safeIndex("pki", async () => {
+  index: async (i18n, canRead) =>
+    safeIndex("pki", canRead(FeatureGroup.PKI), async () => {
       const config = await apiClient.whenFree(() => pkiService.getConfig());
       return buildLocalized(i18n, (l) => indexPki(config, l));
     }),

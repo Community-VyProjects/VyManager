@@ -28,6 +28,7 @@ export interface CreateSearchResultInput {
   keywords?: string[];
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
+  openedBy?: SearchResult["openedBy"];
 }
 
 /** Build a normalized search result with merged keywords for matching */
@@ -60,6 +61,7 @@ export function createSearchResult(input: CreateSearchResultInput): SearchResult
     href: input.href,
     data: input.data,
     icon: input.icon,
+    openedBy: input.openedBy,
   };
 }
 
@@ -89,10 +91,13 @@ export function buildLocalized(
   });
 }
 
+/** The entries of one source, or none if it may not be read or fails. */
 export const safeIndex = async (
   label: string,
+  allowed: boolean,
   fn: () => Promise<SearchResult[]>
 ): Promise<SearchResult[]> => {
+  if (!allowed) return [];
   try {
     return await fn();
   } catch (error) {

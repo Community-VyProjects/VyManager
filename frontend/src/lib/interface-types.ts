@@ -1,4 +1,5 @@
 import { FeatureGroup } from "@/lib/api/user-management";
+import { readableTabs } from "@/lib/page-features";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 
 /**
@@ -36,8 +37,6 @@ export const INTERFACE_TYPE_FEATURES = {
 
 export type InterfaceType = keyof typeof INTERFACE_TYPE_FEATURES;
 
-const INTERFACE_TYPES = Object.keys(INTERFACE_TYPE_FEATURES) as InterfaceType[];
-
 /** The type the page opens on when the link names none, for a user it is offered to: as it always was. */
 const FIRST_TYPE: InterfaceType = "ethernet";
 
@@ -51,8 +50,7 @@ export function offeredInterfaceTypes(
   vppSupported: boolean,
   refused: ReadonlySet<InterfaceType>,
 ): InterfaceType[] {
-  return INTERFACE_TYPES.filter((type) => {
-    if (!INTERFACE_TYPE_FEATURES[type].some(canRead)) return false;
+  return readableTabs(INTERFACE_TYPE_FEATURES, canRead).filter((type) => {
     if (type === "vpp") return vppSupported;
     if (type === "vlan") return !(refused.has("ethernet") && refused.has("bonding"));
     return !refused.has(type);

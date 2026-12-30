@@ -507,8 +507,8 @@ describe("firewall groups client", () => {
     console.warn = () => {};
     try {
       const zh = createSearchI18n("zh-CN", { searchIndex: zhSearchIndex, navigation: zhNavigation });
-      const en = await firewallIndexer.index(englishSearchI18n);
-      const cn = await firewallIndexer.index(zh);
+      const en = await firewallIndexer.index(englishSearchI18n, () => true);
+      const cn = await firewallIndexer.index(zh, () => true);
       assert.deepEqual(en.map((result) => result.id), GROUP_TYPES.map(({ type }) => `fw-group-${type}-G1`));
       assert.equal(en[0].description, "Address Group with 0 members");
       assert.deepEqual(en.slice(-2).map((result) => result.description), ["Dynamic Address Group", "Dynamic IPv6 Address Group"]);

@@ -6,10 +6,10 @@ import type { SearchIndexer } from "../types";
 
 export const configRegistryIndexer: SearchIndexer = {
   id: "config-registry",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const chunks = await Promise.all(
       configSources.map((source) =>
-        safeIndex(source.id, async () => {
+        safeIndex(source.id, canRead(source.permission), async () => {
           const data = await apiClient.whenFree(() => source.fetch());
           return buildLocalized(i18n, (l) =>
             walkConfig(
