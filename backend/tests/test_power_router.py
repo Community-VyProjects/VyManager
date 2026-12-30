@@ -94,6 +94,8 @@ def client(monkeypatch, device, db):
             return device["version"]
 
         def get_full_config(self, refresh=False):
+            if isinstance(device["timezone"], Exception):
+                raise device["timezone"]
             return {"system": {"time-zone": device["timezone"]}}
 
     @asynccontextmanager
@@ -281,6 +283,9 @@ def test_a_passed_date_is_400_before_the_device(client, clock, device, db, route
         ("UTC", "15/07/2030"),
         ("UTC", "2030-02-31"),
         ("UTC", "2030-07-15 date"),
+        ("UTC", "2030-07-15\n"),
+        ("UTC", "2030-7-15"),
+        ("UTC", "\u0662030-07-15"),
         ("UTC", "12030-07-15"),
         ("Asia/Tokyo", "0001-01-01"),
         ("America/Chicago", "9999-12-31"),
@@ -293,6 +298,57 @@ def test_a_malformed_date_is_400_before_the_device(client, device, db, route, ti
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "Date must be a calendar date (YYYY-MM-DD)"
     assert device["calls"] == []
+    assert db["executed"] == []
+
+
+# Chicago's clock reads 01:00 to 01:59 twice on 2030-11-03: from 06:00 and from 07:00 UTC.
+@pytest.mark.parametrize(
+    "now,time,fires_at",
+    [
+        (datetime(2030, 11, 3, 6, 30), "01:45", datetime(2030, 11, 3, 6, 45)),
+        (datetime(2030, 11, 3, 6, 50), "01:45", datetime(2030, 11, 3, 7, 45)),
+        (datetime(2030, 11, 3, 7, 30), "01:45", datetime(2030, 11, 3, 7, 45)),
+        (datetime(2030, 11, 3, 7, 50), "01:45", None),
+    ],
+)
+def test_a_time_the_clock_reads_twice_means_the_next_one(client, device, monkeypatch, now, time, fires_at):
+    monkeypatch.setattr(f"{ROUTER}._utcnow", lambda: now)
+    device.update(timezone="America/Chicago")
+    resp = client.http.post(ROUTES[0], json={"action": "at", "value": time, "date": "2030-11-03"})
+    if fires_at is None:
+        assert resp.status_code == 400
+        assert device["calls"] == []
+        return
+    assert resp.status_code == 200, resp.text
+    # the device counts from its own clock: UTC-5 before 07:00 UTC, UTC-6 after
+    offset = timedelta(hours=-5 if now < datetime(2030, 11, 3, 7) else -6)
+    assert device["calls"][0][1] == ["at", (fires_at + offset).strftime("%H:%M"), "date", "03/11/2030"]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_date_needs_the_routers_timezone(client, device, db, route):
+    device.update(timezone=RuntimeError("no answer"))
+    resp = client.http.post(route, json={"action": "at", "value": "03:00", "date": "2030-07-15"})
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Could not read the router's timezone"
+    assert device["calls"] == []
+    assert db["executed"] == []
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_time_alone_is_sent_without_the_routers_timezone(client, device, route):
+    device.update(timezone=RuntimeError("no answer"))
+    resp = client.http.post(route, json={"action": "at", "value": "03:00"})
+    assert resp.status_code == 200, resp.text
+    assert device["calls"] == [(route.rsplit("/", 1)[1], ["at", "03:00"])]
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_device_traceback_is_not_shown(client, device, db, route):
+    device.update(result="Traceback (most recent call last):\n  File \"powerctrl.py\"\nPermissionError: x\n")
+    resp = client.http.post(route, json={"action": "at", "value": "03:00", "date": "2030-07-15"})
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == "VyOS command failed"
     assert db["executed"] == []
 
 

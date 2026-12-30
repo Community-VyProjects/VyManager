@@ -15,26 +15,51 @@ export type ScheduleCheck =
   | { request: PowerActionRequest; problem?: undefined }
   | { request?: undefined; problem: ScheduleProblem };
 
+export interface ScheduleFields {
+  action: "now" | "at" | "in";
+  time: string;
+  date: string;
+  minutes: string;
+}
+
 /** Request for a reboot/poweroff modal, or the message key that blocks it. */
-export function scheduleRequest(
-  action: "now" | "at" | "in",
-  timeValue: string,
-  dateValue: string,
-  minutesValue: string,
-): ScheduleCheck {
+export function scheduleRequest({ action, time, date, minutes }: ScheduleFields): ScheduleCheck {
   if (action === "at") {
-    const value = timeValue.trim();
+    const value = time.trim();
     if (!value) return { problem: "enterTime" };
     if (!AT_TIME.test(value)) return { problem: "invalidTime" };
-    if (!dateValue) return { request: { action, value } };
-    if (!AT_DATE.test(dateValue)) return { problem: "invalidDate" };
-    return { request: { action, value, date: dateValue } };
+    if (!date) return { request: { action, value } };
+    if (!AT_DATE.test(date)) return { problem: "invalidDate" };
+    return { request: { action, value, date } };
   }
   if (action === "in") {
-    const minutes = wholeText(minutesValue);
-    if (!minutes) return { problem: "enterMinutes" };
-    if (!inRange(minutes, SCHEDULE_MINUTES_RANGE)) return { problem: "invalidMinutes" };
-    return { request: { action, value: minutes } };
+    const value = wholeText(minutes);
+    if (!value) return { problem: "enterMinutes" };
+    if (!inRange(value, SCHEDULE_MINUTES_RANGE)) return { problem: "invalidMinutes" };
+    return { request: { action, value } };
   }
   return { request: { action } };
+}
+
+export type CountdownKey = "countdownDays" | "countdownHours" | "countdownMinutes" | "countdownSeconds";
+
+/** The banner's message key and numbers for the time left, or null once it has run out. */
+export function countdownParts(leftMs: number) {
+  if (leftMs <= 0) return null;
+  const total = Math.floor(leftMs / 1000);
+  const values = {
+    days: Math.floor(total / 86400),
+    hours: Math.floor((total % 86400) / 3600),
+    minutes: Math.floor((total % 3600) / 60),
+    seconds: total % 60,
+  };
+  const key: CountdownKey =
+    values.days > 0
+      ? "countdownDays"
+      : values.hours > 0
+        ? "countdownHours"
+        : values.minutes > 0
+          ? "countdownMinutes"
+          : "countdownSeconds";
+  return { key, values };
 }

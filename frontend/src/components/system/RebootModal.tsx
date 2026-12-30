@@ -36,7 +36,12 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
     setLoading(true);
 
     try {
-      const check = scheduleRequest(action, timeValue, dateValue, minutesValue);
+      const check = scheduleRequest({
+        action,
+        time: timeValue,
+        date: dateValue,
+        minutes: minutesValue,
+      });
       if (check.problem) {
         setError(t(`modal.${check.problem}`, SCHEDULE_MINUTES_RANGE));
         setLoading(false);

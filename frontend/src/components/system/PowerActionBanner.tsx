@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { AlertTriangle, Power, PowerOff, X } from "lucide-react";
 import { powerService, PowerStatusResponse } from "@/lib/api/power";
+import { countdownParts } from "@/lib/api/power-schedule";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -62,30 +63,11 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
     if (!scheduledFor) return;
 
     const updateCountdown = () => {
-      const setText = (text: string) => setCountdown({ for: scheduledFor, text });
-      const scheduledTime = new Date(scheduledFor);
-      const now = new Date();
-      const diff = scheduledTime.getTime() - now.getTime();
-
-      if (diff <= 0) {
-        setText(t("executingNow"));
-        return;
-      }
-
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-      if (days > 0) {
-        setText(t("countdownDays", { days, hours, minutes, seconds }));
-      } else if (hours > 0) {
-        setText(t("countdownHours", { hours, minutes, seconds }));
-      } else if (minutes > 0) {
-        setText(t("countdownMinutes", { minutes, seconds }));
-      } else {
-        setText(t("countdownSeconds", { seconds }));
-      }
+      const left = countdownParts(new Date(scheduledFor).getTime() - Date.now());
+      const text = left
+        ? t("inCountdown", { countdown: t(left.key, left.values) })
+        : `${t("executingNow")} • `;
+      setCountdown({ for: scheduledFor, text });
     };
 
     updateCountdown();
@@ -152,6 +134,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
             <Button
               variant="ghost"
               size="sm"
+              aria-label={tc("close")}
               onClick={() => setDismissedNotice(noticeKey)}
             >
               <X className="h-4 w-4" />
@@ -192,8 +175,7 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
                 {isReboot ? t("rebootScheduled") : t("poweroffScheduled")}
               </p>
               <p className={`text-xs ${subtextColor}`}>
-                {countdown && countdown.for === status?.scheduled_time &&
-                  t("inCountdown", { countdown: countdown.text })}
+                {countdown && countdown.for === status?.scheduled_time && countdown.text}
                 {t("scheduledBy", { name: status?.scheduled_by_name || t("unknown") })}
                 {status?.scheduled_time &&
                   ` • ${new Date(status.scheduled_time).toLocaleString()}`}

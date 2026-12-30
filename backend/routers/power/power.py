@@ -67,6 +67,7 @@ CANCELLED_NOTICE_WINDOW = timedelta(seconds=30)
 # powerctrl.py parses 'at' with strptime("%H:%M") and hands 'in' to shutdown
 # as a minute count; anything else comes back as a 200 with an error line.
 _AT_TIME = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]?\d", re.ASCII)
+_AT_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 # At most 7 significant digits (under 10 million minutes) once leading zeros
 # are stripped, so int() and the timedelta below cannot fail. The modal uses
 # the same bound.
@@ -75,8 +76,10 @@ _AT_DETAIL = "Time (HH:MM) required for 'at' action"
 _DATE_DETAIL = "Date must be a calendar date (YYYY-MM-DD)"
 _DATE_ACTION_DETAIL = "A date can only be given for the 'at' action"
 _PASSED_DETAIL = "That date and time has already passed on the router"
+_NO_TIMEZONE_DETAIL = "Could not read the router's timezone"
 _IN_DETAIL = "Minutes (a whole number from 1 to 9999999) required for 'in' action"
 # powerctrl.py answers a rejected request with HTTP 200 and one of these lines.
+_TRACEBACK_MARKER = "Traceback (most recent call last)"
 _REJECTED_MARKERS = ("Invalid", "Error", "Failed", "Could not", "Incorrect")
 
 
@@ -277,13 +280,11 @@ async def get_vyos_timezone(service) -> Optional[str]:
     Get the timezone configured on the VyOS device.
 
     Returns:
-        Timezone string (e.g., "America/Chicago") or None if not found
+        Timezone string (e.g., "America/Chicago") or None when none is set.
+        Raises when the config cannot be read.
     """
-    try:
-        full_config = await run_in_threadpool(service.get_full_config)
-        return full_config.get("system", {}).get("time-zone")
-    except Exception:
-        return None
+    full_config = await run_in_threadpool(service.get_full_config)
+    return full_config.get("system", {}).get("time-zone")
 
 
 def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
@@ -293,18 +294,22 @@ def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
     offset, so a date after a daylight-saving change would fire an hour off;
     the time sent carries that difference. A time already passed is refused
     here: the device answers it with a traceback, or acts at once when it
-    passed less than a minute ago.
+    passed less than a minute ago. A time the clock reads twice, when
+    daylight-saving time ends, means the first of the two still ahead.
     """
+    if not _AT_DATE.fullmatch(day):
+        raise HTTPException(status_code=400, detail=_DATE_DETAIL)
     now = _utcnow()
     try:
         wanted = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
-        fires_at = wanted.replace(tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
-        start = fires_at + _current_offset(zone)
+        for fold in (0, 1):
+            local = wanted.replace(tzinfo=zone, fold=fold)
+            fires_at = local.astimezone(timezone.utc).replace(tzinfo=None)
+            if fires_at > now:
+                return fires_at + _current_offset(zone)
     except (ValueError, OverflowError):
         raise HTTPException(status_code=400, detail=_DATE_DETAIL)
-    if fires_at <= now:
-        raise HTTPException(status_code=400, detail=_PASSED_DETAIL)
-    return start
+    raise HTTPException(status_code=400, detail=_PASSED_DETAIL)
 
 
 def _action_path(
@@ -331,10 +336,13 @@ def _action_path(
 
 
 def _check_reply(response) -> None:
-    """500 when the device call failed, 400 when powerctrl rejected the request."""
-    if response.status != 200 or response.error:
+    """500 when the device call failed or powerctrl crashed, 400 when it rejected the request."""
+    crashed = isinstance(response.result, str) and _TRACEBACK_MARKER in response.result
+    if response.status != 200 or response.error or crashed:
         logger.warning(
-            "Power action failed (status %s): %s", response.status, response.error
+            "Power action failed (status %s): %s",
+            response.status,
+            response.result if crashed else response.error,
         )
         raise HTTPException(status_code=500, detail="VyOS command failed")
     if isinstance(response.result, str) and any(
@@ -411,7 +419,16 @@ async def _run_power_action(
     instance_id = request.state.instance["id"]
 
     # 'at' takes and replies with the device-local time, so the timezone converts it.
-    vyos_timezone = await get_vyos_timezone(service) if body.action == "at" else None
+    # Without it a date could fire at another hour, so that is refused; a time
+    # alone is read by the device itself and only its stored copy may be off.
+    vyos_timezone = None
+    if body.action == "at":
+        try:
+            vyos_timezone = await get_vyos_timezone(service)
+        except Exception as exc:
+            logger.warning("Could not read the timezone for a scheduled %s: %r", kind, exc)
+            if body.date is not None:
+                raise HTTPException(status_code=502, detail=_NO_TIMEZONE_DETAIL)
     path, scheduled_time = _action_path(
         _power_mapper(service), body, _device_zone(vyos_timezone)
     )
