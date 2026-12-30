@@ -8,7 +8,7 @@ import {
   systemUpdatesService,
 } from "@/lib/api/system-updates";
 import { answeredMessage } from "@/lib/api-error";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** The last answer about one site; a failed re-check keeps the summary of that site. */
 export interface SiteAnswer {

@@ -57,19 +57,24 @@ function ConsoleScreen({ hasWrite }: { hasWrite: boolean }) {
   }, []);
 
   useEffect(() => {
+    let stale = false;
     const load = async () => {
       try {
         setLoading(true);
         setLoadError(null);
         const data = await consoleService.getStatus();
+        if (stale) return;
         setSshStatus(data);
       } catch (err: unknown) {
-        setLoadError(answeredMessage(err, t("loadFailed")));
+        if (!stale) setLoadError(answeredMessage(err, t("loadFailed")));
       } finally {
-        setLoading(false);
+        if (!stale) setLoading(false);
       }
     };
     load();
+    return () => {
+      stale = true;
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
   }, [attempt]);
 

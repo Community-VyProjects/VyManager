@@ -78,6 +78,7 @@ import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
@@ -208,44 +209,50 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const [listLoads] = useState(() => new Loads());
   /** Firewall groups for the rule dialog. */
   const loadLists = useCallback(async () => {
+    const overtaken = listLoads.begin();
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    if (overtaken()) return;
     setGroupsConfig(lists.firewallGroups);
     setListsError(errors.join("\n") || null);
-  }, [pickListText]);
+  }, [pickListText, listLoads]);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capabilitiesData] = await Promise.all([
         bridgeFirewallService.getConfig(refresh),
         bridgeFirewallService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capabilitiesData);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
     await loadLists();
-  }, [t, loadLists]);
+  }, [t, loadLists, loads]);
 
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save; the page stays on screen with the Refresh icon spinning. */
   const reload = async () => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
-    try {
-      await loadData(true);
-      setReorderedRules(null);
-      setReorderError(null);
-    } finally {
-      setRefreshing(false);
-    }
+    await loadData(true);
+    if (overtaken()) return;
+    setReorderedRules(null);
+    setReorderError(null);
+    setRefreshing(false);
   };
 
   const flash = (message: string) => {

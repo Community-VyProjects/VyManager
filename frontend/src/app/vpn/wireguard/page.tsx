@@ -59,7 +59,7 @@ import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/
 import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
@@ -141,7 +141,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
   // Copy state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [configLoads] = useState(() => new Loads());
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
+    const overtaken = configLoads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -149,6 +151,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
         wireguardService.getConfig(refresh),
         wireguardService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
 
@@ -157,11 +160,11 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
         setSelectedInterface((prev) => prev ?? configData.interfaces[0].name);
       }
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, configLoads]);
 
   useEffect(() => {
     fetchConfig();

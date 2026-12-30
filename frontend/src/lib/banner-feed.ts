@@ -1,6 +1,6 @@
 import type { CommitConfirmStatus, ConfigDiff } from "@/lib/api/config";
 import type { PowerStatusResponse } from "@/lib/api/power";
-import { Answers } from "@/lib/refused-reads";
+import { Answers } from "@/lib/overlapping-reads";
 
 export interface BannerState {
   configDiff: ConfigDiff | null;
@@ -64,16 +64,17 @@ export class BannerFeed {
     }
   }
 
-  private push(parts: Partial<BannerState>): void {
+  /** What is known without a read: pushed by the stream, or the outcome of the user's own action. */
+  push(parts: Partial<BannerState>): void {
     for (const part of Object.keys(parts) as (keyof BannerState)[]) this.answers[part].supersede();
     this.show(parts);
   }
 
   private async read<Part extends keyof BannerState>(part: Part): Promise<void> {
-    const counts = this.answers[part].begin();
+    const read = this.answers[part].begin();
     try {
       const answer = await this.reads[part]();
-      if (counts()) this.show({ [part]: answer } as Pick<BannerState, Part>);
+      if (read.answered()) this.show({ [part]: answer } as Pick<BannerState, Part>);
     } catch {
       // The next event of the stream catches up.
     }

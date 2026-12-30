@@ -17,6 +17,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function ConfigSyncContent() {
@@ -33,25 +34,30 @@ export function ConfigSyncContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   // Every state update comes after the request, so the mount effect sets no state synchronously.
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [data, caps] = await Promise.all([
           configSyncService.getConfig(refresh),
           configSyncService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(data);
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

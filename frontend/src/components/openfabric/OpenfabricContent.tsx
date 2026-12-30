@@ -57,6 +57,7 @@ import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** What the page confirm was opened for, by name, so a refresh that drops it closes the confirm. */
 type ConfirmSubject =
@@ -102,24 +103,29 @@ export function OpenfabricContent() {
   // Load data
   // -------------------------------------------------------------------------
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           openfabricService.getConfig(refreshData),
           openfabricService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

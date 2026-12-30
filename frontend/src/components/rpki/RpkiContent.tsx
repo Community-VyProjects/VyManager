@@ -53,7 +53,7 @@ import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
 import { useRpkiProblemText } from "./useRpkiProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 
 const TIMER_LABELS: Record<RpkiTimerKey, "settings.expireInterval" | "settings.pollingPeriod" | "settings.retryInterval"> = {
   expire_interval: "settings.expireInterval",
@@ -127,15 +127,27 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   // Data Loading
   // ============================================================================
 
+  const [configLoads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData] = await Promise.all([
-      rpkiService.getConfig(refresh),
-      rpkiService.getCapabilities(),
-    ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setError(null);
-  }, []);
+    const overtaken = configLoads.begin();
+    try {
+      const [configData, capData] = await Promise.all([
+        rpkiService.getConfig(refresh),
+        rpkiService.getCapabilities(),
+      ]);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(caughtMessage(err, t("errors.loadConfig")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [t, configLoads]);
 
   const [keyLoads] = useState(() => new Loads());
   // Only the cache dialog reads the key names, and only a writer opens it.
@@ -149,16 +161,9 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     setListErrors(errors);
   }, [hasWritePermission, pickListText, keyLoads]);
 
-  /** Full-page load: the spinner shows until the first read settles. */
-  const load = useCallback((refresh: boolean) => {
-    return fetchData(refresh)
-      .catch((err) => setError(caughtMessage(err, t("errors.loadConfig"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
-
   useEffect(() => {
-    if (!scoped) void load(false);
-  }, [load, scoped]);
+    if (!scoped) void fetchData(false);
+  }, [fetchData, scoped]);
 
   // A host's new config is a save or its own Refresh: the key names load again with it.
   useEffect(() => {
@@ -167,19 +172,18 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
 
   const retry = () => {
     setLoading(true);
-    void load(true);
+    void fetchData(true);
     void loadSshKeys();
   };
 
   const reload = async () => {
     setRefreshing(true);
-    try {
-      await (scope ? scope.reload() : Promise.all([fetchData(true), loadSshKeys()]));
-    } catch (err) {
-      setError(caughtMessage(err, t("errors.loadConfig")));
-    } finally {
+    if (scope) {
+      await scope.reload();
       setRefreshing(false);
+      return;
     }
+    await Promise.all([fetchData(true), loadSshKeys()]);
   };
 
   // ============================================================================

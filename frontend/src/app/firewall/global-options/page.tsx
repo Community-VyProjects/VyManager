@@ -51,6 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 const TIMEOUT_LABEL_KEYS = {
@@ -99,7 +100,9 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   const pickListText = usePickListText();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
       setError(null);
       setLoading(true);
@@ -107,21 +110,23 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
         firewallGlobalOptionsService.getConfig(true),
         firewallGlobalOptionsService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setCapabilities(caps);
       const loaded = draftFromConfig(config);
       setOriginal(loaded);
       setDraft(structuredClone(loaded));
       if (firewallFeatureSupported(caps, "state_policy_offload")) {
         const { lists, errors } = await readPickLists(["flowtables"], pickListText);
+        if (overtaken()) return;
         setFlowtableNames(lists.flowtables);
         setFlowtablesError(errors.join("\n") || null);
       }
     } catch (err) {
-      setError(caughtMessage(err, t("loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t, pickListText]);
+  }, [t, pickListText, loads]);
 
   useEffect(() => {
     void loadData();

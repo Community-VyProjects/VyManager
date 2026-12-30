@@ -21,6 +21,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { HTTPSModal } from "./HTTPSModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function HTTPSContent() {
@@ -42,7 +43,9 @@ export function HTTPSContent() {
     setModalOpen(true);
   };
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -53,15 +56,16 @@ export function HTTPSContent() {
           (err: unknown) => ({ caps: null, failure: answeredMessage(err, t("content.loadFailed")) }),
         ),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(read.caps);
       setError(read.failure);
     } catch (err) {
-      setError(caughtMessage(err, t("content.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();

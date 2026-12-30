@@ -28,6 +28,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { SaltMinionSettingsModal } from "./SaltMinionSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function SaltMinionContent() {
@@ -48,24 +49,29 @@ export function SaltMinionContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [cfg, caps] = await Promise.all([
           saltMinionService.getConfig(refreshData),
           saltMinionService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(cfg);
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

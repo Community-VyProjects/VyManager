@@ -42,6 +42,7 @@ import { errorLines } from "@/lib/pick-lists";
 import { usePickLists } from "@/hooks/usePickLists";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { MplsInterfaceModal } from "./MplsInterfaceModal";
@@ -100,21 +101,26 @@ export function MplsContent() {
   // Inline section saves running (parameters, LDP general, filters).
   const [sectionSaves, setSectionSaves] = useState(0);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [caps, cfg] = await Promise.all([mplsService.getCapabilities(), mplsService.getConfig(refresh)]);
+        if (overtaken()) return;
         setCapabilities(caps);
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("errors.loadConfig")));
+        if (!overtaken()) setError(caughtMessage(err, t("errors.loadConfig")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

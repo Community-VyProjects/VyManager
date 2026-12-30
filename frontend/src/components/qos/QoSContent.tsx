@@ -33,6 +33,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { QoSPolicyModal } from "./QoSPolicyModal";
 import { QoSInterfaceModal } from "./QoSInterfaceModal";
 import { QoSTrafficMatchGroupModal } from "./QoSTrafficMatchGroupModal";
@@ -79,25 +80,30 @@ export function QoSContent() {
   const [confirmBound, setConfirmBound] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [caps, cfg] = await Promise.all([
           capabilitiesRef.current ?? qosService.getCapabilities(),
           qosService.getConfig(refresh),
         ]);
+        if (overtaken()) return;
         capabilitiesRef.current = caps;
         setCapabilities(caps);
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("errors.load")));
+        if (!overtaken()) setError(caughtMessage(err, t("errors.load")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

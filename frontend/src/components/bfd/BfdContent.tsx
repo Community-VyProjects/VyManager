@@ -46,7 +46,7 @@ import {
   type BfdPeerFields,
   type BfdProfileFields,
 } from "@/lib/api/bfd-save-ops";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
@@ -88,22 +88,27 @@ export function BfdContent() {
   // Data loading
   // ==========================================================================
 
+  const [configLoads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData] = await Promise.all([
-      bfdService.getConfig(refresh),
-      bfdService.getCapabilities(),
-    ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setError(null);
-  }, []);
-
-  /** Full-page load: the spinner shows until the first read settles. */
-  const load = useCallback((refresh: boolean) => {
-    return fetchData(refresh)
-      .catch((err) => setError(caughtMessage(err, t("content.loadConfigFailed"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    const overtaken = configLoads.begin();
+    try {
+      const [configData, capData] = await Promise.all([
+        bfdService.getConfig(refresh),
+        bfdService.getCapabilities(),
+      ]);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadConfigFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [t, configLoads]);
 
   const [liveLoads] = useState(() => new Loads());
   /** Reads the live sessions; the caller sets `liveLoading` first (the mount state already has it set). */
@@ -127,25 +132,19 @@ export function BfdContent() {
   };
 
   useEffect(() => {
-    void load(false);
+    void fetchData(false);
     void fetchLiveSessions();
-  }, [load, fetchLiveSessions]);
+  }, [fetchData, fetchLiveSessions]);
 
   const retry = () => {
     setLoading(true);
-    void load(true);
+    void fetchData(true);
     loadLiveSessions();
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError(caughtMessage(err, t("content.loadConfigFailed")));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   // ==========================================================================

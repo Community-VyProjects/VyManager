@@ -48,6 +48,7 @@ import { storedSecretMode } from "@/lib/api/snmp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { SNMPGeneralSettingsModal } from "./SNMPGeneralSettingsModal";
 import { SNMPListenAddressModal } from "./SNMPListenAddressModal";
 import { SNMPCommunityModal } from "./SNMPCommunityModal";
@@ -106,21 +107,26 @@ export function SNMPContent() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [caps, cfg] = await Promise.all([snmpService.getCapabilities(), snmpService.getConfig(refresh)]);
+        if (overtaken()) return;
         setCapabilities(caps);
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

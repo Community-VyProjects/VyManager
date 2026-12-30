@@ -38,7 +38,7 @@ import { APP_CATALOG } from "@/lib/apps-catalog";
 import { isProtectedStackContainer } from "@/lib/appliance";
 import { caughtMessage, isDisconnectError, stackRestartOrder, waitForBackend, waitForUi } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ContainerModal } from "./ContainerModal";
 import { ContainerFilesModal } from "./ContainerFilesModal";

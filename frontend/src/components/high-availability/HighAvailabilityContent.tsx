@@ -73,6 +73,7 @@ import {
 } from "@/lib/api/high-availability-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { haFieldLabel } from "./ha-field-labels";
 import { GarpFields } from "./HaSectionFields";
 import { VrrpGroupModal } from "./VrrpGroupModal";
@@ -341,33 +342,38 @@ export function HighAvailabilityContent() {
   const [vsModal, setVsModal] = useState(false);
   const [editingVS, setEditingVS] = useState<VirtualServer | null>(null);
 
+  const [loads] = useState(() => new Loads());
   // ---- Load data ----
   // State is set only after the requests return, so the mount effect sets none synchronously.
   const load = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [cfg, caps] = await Promise.all([
         haService.getConfig(refresh),
         haService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(cfg);
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("failedToLoad")));
+      if (!overtaken()) setError(caughtMessage(err, t("failedToLoad")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void load(false);
   }, [load]);
 
   /** Re-read the device config after a change without swapping the page for the spinner. */
-  const reload = useCallback(async () => {
+  const reload = useCallback(() => {
     setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
+    return load(true);
   }, [load]);
 
   const retry = () => {

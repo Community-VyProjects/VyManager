@@ -51,7 +51,7 @@ import {
 import { MODE_CLIENT, MODE_SERVER, MODE_SITE_TO_SITE, openvpnValues } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { OpenvpnDetailsDrawer } from "@/components/openvpn/OpenvpnDetailsDrawer";
 import { OpenvpnWizard } from "@/components/openvpn/OpenvpnWizard";
 import { OpenvpnModal } from "@/components/openvpn/OpenvpnModal";

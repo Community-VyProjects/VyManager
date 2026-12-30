@@ -2,21 +2,39 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { Answers } from "./refused-reads";
+import ts from "typescript";
+import { Answers, InOrder, Loads } from "./overlapping-reads";
 import { sourceCode } from "./test-source";
 
 const SRC = join(import.meta.dirname, "..");
 
+describe("Loads", () => {
+  it("lets only the read begun last set the screen", () => {
+    const loads = new Loads();
+    const first = loads.begin();
+    assert.equal(first(), false);
+    const second = loads.begin();
+    assert.deepEqual([first(), second()], [true, false]);
+    assert.equal(new Loads().begin()(), false); // another screen's reads are its own
+  });
+});
+
 describe("Answers", () => {
   it("drops an answer only when a newer one is shown", () => {
     const answers = new Answers();
-    const first = answers.begin();
-    const second = answers.begin();
-    const third = answers.begin();
-    assert.equal(first(), true); // the newer ones have not answered
-    assert.equal(third(), true);
-    assert.equal(second(), false);
-    assert.equal(answers.begin()(), true);
+    const [first, second, third] = [answers.begin(), answers.begin(), answers.begin()];
+    assert.equal(first.answered(), true); // the newer ones have not answered
+    assert.equal(third.answered(), true);
+    assert.equal(second.overtaken(), true);
+    assert.equal(second.answered(), false);
+    assert.equal(answers.begin().answered(), true);
+  });
+
+  it("keeps an older answer when the newer read failed", () => {
+    const answers = new Answers();
+    const [first, second] = [answers.begin(), answers.begin()];
+    assert.equal(second.overtaken(), false); // asked by its failure, which shows nothing
+    assert.equal(first.answered(), true);
   });
 
   it("drops every read begun before a state that came without one", () => {
@@ -24,78 +42,189 @@ describe("Answers", () => {
     const before = answers.begin();
     answers.supersede();
     const after = answers.begin();
-    assert.deepEqual([before(), after()], [false, true]);
+    assert.deepEqual([before.answered(), after.answered()], [false, true]);
   });
 });
 
-/**
- * The reads that can be started again while they run, by a signal, a timer, a selection, a host's new
- * config or a second control. Every other page's load waits for itself: its Refresh and its writes are
- * off until it answered.
- */
-const OVERLAPPING: Record<string, string[]> = {
-  "app/firewall/policies/page.tsx": ["counterLoads", "groupLoads"],
-  "app/network/interfaces/page.tsx": ["loads"],
-  "app/page.tsx": ["layoutLoads"],
-  "app/pki/page.tsx": ["loads"],
-  "app/service/pppoe-server/page.tsx": ["sessionLoads"],
-  "app/system/settings/page.tsx": ["loads"],
-  "app/vpn/ipsec/page.tsx": ["statusLoads"],
-  "app/vpn/openvpn/page.tsx": ["loads"],
-  "app/vpn/wireguard/page.tsx": ["statusLoads"],
-  "components/auth/TwoFactorPolicyCard.tsx": ["loads"],
-  "components/bfd/BfdContent.tsx": ["liveLoads"],
-  "components/bgp/BgpContent.tsx": ["loads"],
-  "components/config/CommitHistoryPanel.tsx": ["loads"],
-  "components/config/PendingChangesBanner.tsx": ["answers", "diffLoads"],
-  "components/container/ContainersTab.tsx": ["imageLoads"],
-  "components/firewall/use-firewall-separators.ts": ["answers"],
-  "components/isis/IsisContent.tsx": ["loads"],
-  "components/network/TransceiverDiagnosticsDialog.tsx": ["loads"],
-  "components/ospf/OspfContent.tsx": ["loads"],
-  "components/ospfv3/Ospfv3Content.tsx": ["loads"],
-  "components/rpki/RpkiContent.tsx": ["keyLoads"],
-  "components/service/dhcp-server/DHCPServerContent.tsx": ["leaseLoads"],
-  "components/service/dns-dynamic/DNSDynamicContent.tsx": ["statusLoads"],
-  "contexts/SearchContext.tsx": ["builds"],
-  "hooks/useSiteUpdates.ts": ["loads"],
-  "lib/banner-feed.ts": ["configDiff", "commitConfirm", "powerStatus"],
-  "store/org-store.ts": ["answers"],
-  "store/permissions-store.ts": ["asks"],
-  "store/session-store.ts": ["answers"],
+describe("InOrder", () => {
+  it("sends one write at a time, in the order asked for, also after one that failed", async () => {
+    const queue = new InOrder();
+    const sent: string[] = [];
+    const answer: Record<string, (ok: boolean) => void> = {};
+    const write = (name: string) => queue.run(() => {
+      sent.push(name);
+      return new Promise<string>((resolve, reject) => {
+        answer[name] = (ok) => (ok ? resolve(name) : reject(new Error(name)));
+      });
+    });
+    const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const [first, second, third] = [write("first"), write("second"), write("third")];
+    await settled();
+    assert.deepEqual(sent, ["first"]);
+    answer.first(true);
+    assert.equal(await first, "first");
+    await settled();
+    assert.deepEqual(sent, ["first", "second"]);
+    answer.second(false);
+    await assert.rejects(second, /second/);
+    await settled();
+    answer.third(true);
+    assert.equal(await third, "third");
+  });
+});
+
+/** A read of the backend, by the name it is called with. */
+const READ = /(?:[sS]ervice(?:\([^)]*\))?\.(?:get|list|read|load|check|fetch|status|diff|history|device)\w*|\breadPickLists|\bdataFetcher!?)$/;
+/** What says that the answer still counts: a helper of this module, or an effect's own cleanup flag. */
+const OLD = /^(?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\)|stale|cancelled|!active)$/;
+const COUNTS = /^(?:!overtaken\(\)|!read\.overtaken\(\)|read\.answered\(\)|!stale|!cancelled|active)(?: && |$)/;
+
+type Fn = ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration;
+const isFn = (node: ts.Node): node is Fn =>
+  ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node);
+const isAsync = (node: Fn) => node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
+const parse = (text: string) => ts.createSourceFile("screen.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+/** Whether the node itself, or what it holds outside a function of its own, passes the test. */
+function holds(node: ts.Node, test: (node: ts.Node) => boolean): boolean {
+  if (test(node)) return true;
+  return ts.forEachChild(node, (child) => (isFn(child) ? undefined : holds(child, test) || undefined)) ?? false;
+}
+const waits = (node: ts.Node) => holds(node, ts.isAwaitExpression);
+const reads = (node: ts.Node) => holds(node, (inner) => ts.isCallExpression(inner) && READ.test(inner.expression.getText().replace(/\s+/g, "")));
+/** It asks already, or is handed the question by the load it is part of. */
+const asks = (node: Fn) =>
+  node.parameters.some((parameter) => parameter.name.getText() === "overtaken") ||
+  holds(node.body!, (inner) => ts.isVariableDeclaration(inner) && /\.begin\(\)$/.test(inner.initializer?.getText() ?? ""));
+const sets = (node: ts.Node) => holds(node, (inner) => ts.isCallExpression(inner) && /^set(?:[A-Z]\w*)?$/.test(inner.expression.getText()));
+
+/** The statements that set state after a wait without asking whether the answer still counts. */
+function unasked(body: ts.Block, answered = false): string[] {
+  const found: string[] = [];
+  const block = (statement: ts.Statement): readonly ts.Statement[] => (ts.isBlock(statement) ? statement.statements : [statement]);
+  // `sure`: nothing was waited for since the start, or since the question. Returns it for what follows.
+  const walk = (statements: readonly ts.Statement[], start: boolean): boolean => {
+    let sure = start;
+    for (const statement of statements) {
+      if (ts.isTryStatement(statement)) {
+        const before = sure;
+        const tried = walk(statement.tryBlock.statements, before);
+        const caught = statement.catchClause ? walk(statement.catchClause.block.statements, before && !waits(statement.tryBlock)) : tried;
+        sure = tried && caught;
+        if (statement.finallyBlock) sure = walk(statement.finallyBlock.statements, before && !waits(statement)) && sure;
+      } else if (ts.isIfStatement(statement) && !waits(statement.expression)) {
+        const condition = statement.expression.getText();
+        const then = block(statement.thenStatement);
+        if (OLD.test(condition) && then.some(ts.isReturnStatement)) {
+          sure = true;
+          continue;
+        }
+        const inThen = walk(then, sure || COUNTS.test(condition));
+        const inElse = statement.elseStatement ? walk(block(statement.elseStatement), sure) : sure;
+        sure = (then.some(ts.isReturnStatement) || (sure && inThen)) && inElse;
+      } else {
+        const waiting = waits(statement);
+        if (sets(statement) && (!sure || waiting)) found.push(statement.getText().split("\n")[0]);
+        if (waiting) sure = false;
+      }
+    }
+    return sure;
+  };
+  walk(body.statements, !answered);
+  return found;
+}
+
+/** The variable, member or function the node stands in. */
+function nameOf(node: ts.Node): string {
+  let named = node;
+  while (named.parent && !((ts.isVariableDeclaration(named) || ts.isPropertyAssignment(named) || ts.isFunctionDeclaration(named)) && named.name)) named = named.parent;
+  return (named as { name?: ts.Node }).name?.getText() ?? "";
+}
+
+/** Each async function that sets state and reads the backend, or asks already, by the name it is kept under. */
+function readers(text: string): { name: string; unasked: string[] }[] {
+  const found: { name: string; unasked: string[] }[] = [];
+  const visit = (node: ts.Node) => {
+    if (isFn(node) && isAsync(node) && node.body && ts.isBlock(node.body) && (reads(node.body) || asks(node)) && sets(node.body)) {
+      found.push({ name: nameOf(node), unasked: unasked(node.body) });
+    }
+    // The same for a read taken with `then`: its callbacks run once it answered.
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && /^(?:then|catch|finally)$/.test(node.expression.name.text) && reads(node.expression)) {
+      for (const callback of node.arguments) {
+        const sent = /^set[A-Z]\w*$/.test(callback.getText()) || (isFn(callback) && callback.body !== undefined && !ts.isBlock(callback.body) && sets(callback.body));
+        if (sent) found.push({ name: nameOf(node), unasked: [callback.getText()] });
+        else if (isFn(callback) && callback.body && ts.isBlock(callback.body) && sets(callback.body)) found.push({ name: nameOf(node), unasked: unasked(callback.body, true) });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parse(text));
+  return found;
+}
+
+/** Reads that cannot run twice at once, or whose answer is of what the user did, each with its reason. */
+const ONCE: Record<string, string> = {
+  "app/login/page.tsx checkOnboarding": "run once, when the page opens",
+  "app/login/page.tsx finishLogin": "the end of one sign-in, whose form waits for it",
+  "app/onboarding/page.tsx checkOnboardingAccess": "run once, when the page opens",
+  "app/sites/page.tsx openDeleteSite": "opens a question: every control that could ask another waits (`counting`)",
+  "components/bug-report/BugReportModal.tsx handleConnect": "one button, which waits for it with the dialog kept open (`busy`)",
+  "components/container/ContainerFilesModal.tsx openFile": "no other file can be opened, nor this one left, until it is read (`loading`)",
+  "components/dashboard/PppoeStatsCard.tsx fetchStats": "one button, which waits for it; the outcome is kept with the payload it began beside",
+  "components/dashboard/InterfaceStatisticsCard.tsx InterfaceStatisticsCard": "run once, when the card is mounted",
+  "components/dashboard/NetworkSpeedCard.tsx NetworkSpeedCard": "run once, when the card is mounted",
+  "components/monitoring/SSHKeySetup.tsx refreshStatus": "read after a change: every button waits for that change (`busy`)",
+  "components/service/dhcp-server/DHCPServerModal.tsx handleSubmit": "a save: its button waits for it",
+  "components/sites/OwnCertificateOffer.tsx read": "one button, which waits for it (`reading`), or the question it opened",
 };
 
-describe("reads that can overlap", () => {
+describe("a read that sets state", () => {
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts"))
+    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts") && !path.startsWith(join("lib", "api")))
     .sort()
     .map((path) => [path, sourceCode(path)] as const);
+  const all = files.flatMap(([path, text]) => readers(text).map((reader) => ({ ...reader, key: `${path} ${reader.name}` })));
 
-  it("ask Loads or Answers which of them counts, on every screen that has them", () => {
-    const found = Object.fromEntries(
-      files
-        .map(([path, text]) => [path, [...text.matchAll(/(\w+)(?: = useState\(\(\) =>|\] = useState\(\(\) =>|:| =) new (?:Loads|Answers)\(\)/g)].map(([, name]) => name).sort()] as const)
-        .filter(([, names]) => names.length > 0),
-    );
-    assert.deepEqual(found, Object.fromEntries(Object.entries(OVERLAPPING).map(([path, names]) => [path, [...names].sort()])));
+  it("asks whether its answer still counts before it sets anything, in every screen, dialog, hook and store", () => {
+    assert.ok(all.length > 100, String(all.length));
+    const missing = all.filter(({ key, unasked: found }) => found.length > 0 && !(key in ONCE));
+    assert.deepEqual(missing.map(({ key, unasked: found }) => `${key}: ${found.join(" | ")}`), []);
   });
 
-  it("begin each such read, and ask before anything is set", () => {
+  it("is listed as running once only where it does not ask", () => {
+    const unguarded = new Set(all.filter(({ unasked: found }) => found.length > 0).map(({ key }) => key));
+    assert.deepEqual(Object.keys(ONCE).filter((key) => !unguarded.has(key)), []);
+  });
+
+  it("is found by the check when one question is taken out", () => {
+    // Each guard line of each reader, removed one at a time.
+    let removed = 0;
+    const missed: string[] = [];
     for (const [path, text] of files) {
-      const begun = [...text.matchAll(/const (overtaken|counts) = [\w.[\]]+\.begin\(\);/g)];
-      if (path in OVERLAPPING) assert.ok(begun.length > 0, path);
-      for (const [, asks] of begun) assert.match(text, new RegExp(`if \\(!?${asks}\\(\\)|&& !?${asks}\\(\\)`), path);
+      const clean = readers(text);
+      if (clean.every(({ unasked: found }) => found.length > 0)) continue;
+      const count = clean.reduce((sum, { unasked: found }) => sum + found.length, 0);
+      for (const guard of text.matchAll(/if \((?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\))\) return;|if \((?:!overtaken\(\)|read\.answered\(\))\) (?=set)/g)) {
+        const without = text.slice(0, guard.index) + text.slice(guard.index + guard[0].length);
+        const mutated = readers(without).reduce((sum, { unasked: found }) => sum + found.length, 0);
+        if (mutated > count) removed += 1;
+        else missed.push(path);
+      }
     }
+    assert.ok(removed > 250, String(removed));
+    // The retry that ends before it asks again: the store's own test covers it.
+    assert.deepEqual(missed, [join("store", "permissions-store.ts")]);
   });
 
-  it("keep no counter of their own", () => {
-    // `const mine = ++x.current`, or a counter raised by one and then read into a name.
-    const own = files.filter(([, text]) => /= \+\+\w+(?:\.current)?;|(\w+(?:\.current)?) \+= 1;\s*const \w+ = \1;/.test(text)).map(([path]) => path);
+  it("keeps no counter of its own", () => {
+    const own = files
+      .filter(([path, text]) => path !== join("lib", "overlapping-reads.ts") && /= \+\+\w+(?:\.current)?;|= \(\w+(?:\.current)? \+= 1\);|(\w+(?:\.current)?) \+= 1;\s*const \w+ = \1;/.test(text))
+      .map(([path]) => path);
     assert.deepEqual(own, []);
   });
 
-  it("leave the unsaved changes to the banner stream, the one place that orders their reads", () => {
-    const readers = files.filter(([path, text]) => /configService\.getDiff\(/.test(text) && path !== "lib/api/config.ts").map(([path]) => path);
-    assert.deepEqual(readers, ["hooks/useBannerEvents.ts"]);
+  it("leaves the unsaved changes to the banner stream, the one place that orders their reads", () => {
+    const callers = files.filter(([, text]) => /configService\.getDiff\(/.test(text)).map(([path]) => path);
+    assert.deepEqual(callers, [join("hooks", "useBannerEvents.ts")]);
   });
 });

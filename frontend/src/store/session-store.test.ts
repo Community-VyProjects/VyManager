@@ -74,6 +74,39 @@ describe("session answers that overlap", () => {
     });
   }
 
+  it("keeps an older read's session when a newer read failed", async () => {
+    const session = held<ActiveSession | null>();
+    sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false, appliance: true }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
+    sessionService.getCurrentSession = session.call;
+    const { loadSession } = useSessionStore.getState();
+    const older = loadSession();
+    sessionService.getCurrentSession = async () => null;
+    sessionService.connectLocal = async () => { throw { message: "unreachable", status: 503 }; };
+    await loadSession();
+    assert.equal(useSessionStore.getState().errorKey, "session.connectRouterFailed");
+    session.open[0](on("one"));
+    await older;
+    const { errorKey, isLoading } = useSessionStore.getState();
+    assert.deepEqual([shown(), errorKey, isLoading], ["one", null, false]);
+  });
+
+  it("says nothing of a failed session read when a newer one answered, but fails a connect that failed", async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    sessionService.connect = async () => ({ success: true });
+    sessionService.getCurrentSession = () => new Promise((_, reject) => { fail = reject; });
+    const { connectToInstance } = useSessionStore.getState();
+    const first = connectToInstance("one");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    sessionService.getCurrentSession = async () => on("two");
+    await connectToInstance("two");
+    fail({ status: 503 });
+    await first;
+    assert.deepEqual([shown(), useSessionStore.getState().errorKey], ["two", null]);
+    sessionService.connect = async () => { throw { status: 503 }; };
+    await assert.rejects(connectToInstance("three"));
+    assert.equal(useSessionStore.getState().errorKey, "session.connectInstanceFailed");
+  });
+
   it("keeps the router connected to last when the first connect's session answers last", async () => {
     const session = held<ActiveSession | null>();
     sessionService.connect = async () => ({ success: true });

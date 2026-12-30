@@ -400,7 +400,7 @@ describe("page confirm dialog", () => {
     // Conntrack sync swaps to the spinner on every reload, so its confirm never outlives the subject.
     assert.match(
       read("src/components/service/conntrack-sync/ConntrackSyncContent.tsx"),
-      /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/,
+      /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*const overtaken = loads\.begin\(\);\n\s*try \{\n\s*setLoading\(true\);/,
     );
   });
 

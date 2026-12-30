@@ -40,6 +40,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { BroadcastRelayInstanceModal } from "./BroadcastRelayInstanceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** A page-level change that commits at once, so it is confirmed first. */
@@ -68,24 +69,29 @@ export function BroadcastRelayContent() {
   const [confirmSubject, setConfirmSubject] = useState<PageAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capabilities] = await Promise.all([
           broadcastRelayService.getConfig(refresh),
           broadcastRelayService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setRanges(capabilities.ranges);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

@@ -15,7 +15,7 @@ import { Loader2, Shield } from "lucide-react";
 import { sessionService, type TwoFactorPolicy } from "@/lib/api/session";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { useOrgStore } from "@/store/org-store";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 
 export function TwoFactorPolicyCard() {
   const t = useTranslations("twoFactor");
@@ -66,14 +66,17 @@ export function TwoFactorPolicyCard() {
   const required = policy.org_require_two_factor;
 
   const toggle = async () => {
-    const overtaken = loads.begin();
+    // The answer is about the organization it was sent for; one switched to meanwhile has its own read.
+    const stillActive = () => useOrgStore.getState().activeOrgId === activeOrgId;
     setBusy(true);
     setError("");
     try {
       const saved = await sessionService.setTwoFactorPolicy(!required);
-      if (!overtaken()) setRead({ orgId: activeOrgId, policy: saved, error: "" });
+      if (!stillActive()) return;
+      loads.begin(); // a read still on its way may have been answered before the change
+      setRead({ orgId: activeOrgId, policy: saved, error: "" });
     } catch (err) {
-      if (!overtaken()) setError(caughtMessage(err, t("policy.updateFailed")));
+      if (stillActive()) setError(caughtMessage(err, t("policy.updateFailed")));
     } finally {
       setBusy(false);
     }

@@ -31,7 +31,6 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
 
   // Fetch additional data when dialog opens
   useEffect(() => {
-    // The dialog may close, or show another entry, before an answer comes.
     let stale = false;
     if (isOpen && config?.dataFetcher) {
       const fetchData = async () => {
@@ -50,7 +49,6 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
       fetchData();
     } else {
       setFetchedData(null);
-      setIsLoading(false);
     }
     return () => {
       stale = true;

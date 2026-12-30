@@ -36,6 +36,7 @@ import { tftpCanDeleteListen } from "@/lib/api/tftp-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { TFTPServerGeneralModal } from "./TFTPServerGeneralModal";
 import { TFTPServerListenAddressModal } from "./TFTPServerListenAddressModal";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -67,24 +68,29 @@ export function TFTPServerContent() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [cfg, caps] = await Promise.all([
           tftpServerService.getConfig(refreshData),
           tftpServerService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(cfg);
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

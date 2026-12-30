@@ -30,7 +30,7 @@ import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
-import { Answers, Loads } from "@/lib/refused-reads";
+import { Answers, Loads } from "@/lib/overlapping-reads";
 import {
   authorLabel,
   commitArmsTimer,
@@ -125,10 +125,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   // ``withDiff``: also fetch the comparison again when the list changed while the review is open
   // (false for a caller that fetches it itself next).
   const fetchList = useCallback(async (withDiff: boolean) => {
-    const counts = answers.begin();
+    const read = answers.begin();
     try {
       const fetched = await apiClient.background(() => pendingService.list());
-      if (!counts()) {
+      if (!read.answered()) {
         return; // a later fetch already answered
       }
       if (!sameChanges(shown.current, fetched)) {

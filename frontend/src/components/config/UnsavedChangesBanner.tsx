@@ -33,12 +33,13 @@ interface UnsavedChangesBannerProps {
   /** From the banner stream alone: every save, confirm and commit signals it to read the diff again. */
   configDiff: ConfigDiff | null;
   commitConfirm: CommitConfirmStatus | null;
+  /** The timer was confirmed here: this is its state until the stream says more. */
+  onConfirmed: (status: CommitConfirmStatus) => void;
 }
 
-export function UnsavedChangesBanner({ configDiff: diff, commitConfirm }: UnsavedChangesBannerProps) {
+export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onConfirmed }: UnsavedChangesBannerProps) {
   const t = useTranslations("configChanges");
   const tc = useTranslations("common");
-  const [cc, setCc] = useState<CommitConfirmStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
@@ -53,11 +54,6 @@ export function UnsavedChangesBanner({ configDiff: diff, commitConfirm }: Unsave
   // the countdown and the diff still show for every row on the router.
   const { canWrite } = usePermissions();
   const canChange = canWrite(FeatureGroup.CONFIGURATION);
-
-  // The stream's answer becomes the one shown; a confirm that worked ends it here before the stream says so.
-  useEffect(() => {
-    if (commitConfirm !== null) setCc(commitConfirm);
-  }, [commitConfirm]);
 
   // Whether this user may confirm the pending one. A reply of the status route says; the stream's
   // pushes do not, so what was learned about a timer is kept for it, and asked once when nothing says.
@@ -112,7 +108,7 @@ export function UnsavedChangesBanner({ configDiff: diff, commitConfirm }: Unsave
       await configService.confirmCommit();
       toast.success(t("banner.confirmedTitle"), t("banner.confirmedMessage"));
       // Keep this row's settings: the unsaved-changes banner warns before the next arm.
-      setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
+      onConfirmed({ active: false, enabled: cc?.enabled, action: cc?.action });
     } catch (err) {
       if (isRefused(err)) {
         // Refused: the status says whether that was for not being theirs to confirm. Then say so in

@@ -12,7 +12,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api/pending";
 import { onStreamEvent } from "@/lib/commit-signal";
 import { cn } from "@/lib/utils";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   MOST_SHOWN, confirmationOf, detailOf, historyEvents, operationCount, outcomeOf, reloadIn, scopeOf, unreadableOf,
   type Tone,

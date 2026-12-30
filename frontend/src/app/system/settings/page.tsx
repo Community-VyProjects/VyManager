@@ -20,7 +20,7 @@ import {
 } from "@/lib/api/system-settings";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { GeneralSettingsCard } from "@/components/system/settings/GeneralSettingsCard";
 import { UserManagementPanel } from "@/components/system/settings/UserManagementPanel";
 import { SyslogPanel } from "@/components/system/settings/SyslogPanel";
@@ -72,7 +72,9 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
           if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
         },
       )
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!overtaken()) setLoading(false);
+      });
     newestLoad.current = own;
     let awaited = own;
     await awaited;

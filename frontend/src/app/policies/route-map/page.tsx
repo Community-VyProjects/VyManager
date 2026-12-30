@@ -38,6 +38,7 @@ import { usePickListText } from "@/hooks/usePickLists";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/overlapping-reads";
 import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
@@ -125,10 +126,11 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   );
 
   /** Lists the rule pickers name. */
-  const loadPickerLists = useCallback(async (caps: RouteMapCapabilities) => {
+  const loadPickerLists = useCallback(async (caps: RouteMapCapabilities, overtaken: () => boolean) => {
     const sourcePeers = caps.features.match_source_peer.supported === true;
     // `match source-peer` exists only on some devices.
     const { lists: names, errors } = await readPickLists(sourcePeers ? PICKS_WITH_PEERS : PICKS, pickListText);
+    if (overtaken()) return;
     setLists({
       asPathLists: names.asPathLists,
       communityLists: names.communityLists,
@@ -143,41 +145,51 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
     setPickerErrors(errors);
   }, [pickListText]);
 
+  const [loads] = useState(() => new Loads());
   const applyConfig = useCallback(
-    async (refresh: boolean) => {
+    async (refresh: boolean, overtaken: () => boolean) => {
       const [config, caps] = await Promise.all([routeMapService.getConfig(refresh), routeMapService.getCapabilities()]);
+      if (overtaken()) return;
       setRouteMaps(config.route_maps);
       setCapabilities(caps);
       setReorder(null);
       setReorderError(null);
-      await loadPickerLists(caps);
+      await loadPickerLists(caps, overtaken);
     },
     [loadPickerLists],
   );
 
   const loadData = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
-      await applyConfig(false);
-      setLoadError(null);
+      await applyConfig(false, overtaken);
+      if (!overtaken()) setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setLoadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, t, loads]);
 
   /** Re-read from the device without swapping the page (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
+    const overtaken = loads.begin();
     try {
-      await applyConfig(true);
-      setReloadError(null);
+      await applyConfig(true, overtaken);
+      if (!overtaken()) setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setReloadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setRefreshing(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, t, loads]);
 
   useEffect(() => {
     void loadData();

@@ -6,7 +6,8 @@ import ts from "typescript";
 import type { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "./api-error";
 import { INTERFACE_TYPE_FEATURES, canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "./interface-types";
-import { Loads, RefusedReads, isRefused } from "./refused-reads";
+import { Loads } from "./overlapping-reads";
+import { RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
 

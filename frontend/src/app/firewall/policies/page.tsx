@@ -83,7 +83,8 @@ import {
   withSeparators,
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
-import { isRefused, Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
+import { isRefused } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -235,16 +236,20 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   // Loading
   // ------------------------------------------------------------------------
 
+  const [familyLoads] = useState<Record<FirewallFamily, Loads>>(() => ({ ipv4: new Loads(), ipv6: new Loads() }));
   const loadFamily = useCallback(async (which: FirewallFamily, refresh: boolean) => {
+    const overtaken = familyLoads[which].begin();
     const service = firewallService(which);
     try {
       const [config, capabilities] = await Promise.all([service.getConfig(refresh), service.getCapabilities()]);
+      if (overtaken()) return;
       setData((current) => ({ ...current, [which]: { config, capabilities } }));
       setLoadErrors((current) => ({ ...current, [which]: undefined }));
     } catch (err) {
+      if (overtaken()) return;
       setLoadErrors((current) => ({ ...current, [which]: caughtMessage(err, t("page.loadFailed")) }));
     }
-  }, [t]);
+  }, [t, familyLoads]);
 
   const [counterLoads] = useState(() => new Loads());
   const loadCounters = useCallback(async () => {
@@ -280,16 +285,16 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     setReorderError(null);
   };
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save; the page stays on screen while the Refresh icon spins. */
   const reload = async (which: FirewallFamily) => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
     setNotice(null);
-    try {
-      await Promise.all([loadFamily(which, true), loadGroups(), loadSeparators(), countersVisible && loadCounters()]);
-      clearReorder();
-    } finally {
-      setRefreshing(false);
-    }
+    await Promise.all([loadFamily(which, true), loadGroups(), loadSeparators(), countersVisible && loadCounters()]);
+    if (overtaken()) return;
+    clearReorder();
+    setRefreshing(false);
   };
 
   // ------------------------------------------------------------------------

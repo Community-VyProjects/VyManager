@@ -63,7 +63,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -189,12 +189,15 @@ export function DHCPServerContent() {
     }
   }, [t, leaseLoads]);
 
+  const [configLoads] = useState(() => new Loads());
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
+    const overtaken = configLoads.begin();
     try {
       const [configData, capsData] = await Promise.all([
         dhcpServerService.getConfig(refresh),
         dhcpServerService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
       setError(null);
@@ -205,11 +208,11 @@ export function DHCPServerContent() {
         setSelectedNetwork((prev) => (prev !== null && names.includes(prev) ? prev : names[0]));
       }
     } catch (err) {
-      setError(caughtMessage(err, t("page.errors.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.errors.loadFailed")));
     } finally {
-      setRefreshing(false);
+      if (!overtaken()) setRefreshing(false);
     }
-  }, [t]);
+  }, [t, configLoads]);
 
   useEffect(() => {
     fetchConfig();

@@ -167,12 +167,18 @@ export function DHCPServerModal({
   // A new subnet picks its shared network from the configured ones; state is set only once the read answers.
   useEffect(() => {
     if (!open || existing) return;
+    let stale = false;
     dhcpServerService
       .getConfig()
-      .then((config) => setExistingNetworks(config.shared_networks.map((n) => n.name)))
+      .then((config) => {
+        if (!stale) setExistingNetworks(config.shared_networks.map((n) => n.name));
+      })
       .catch((err) => {
-        setError(caughtMessage(err, t("page.errors.loadFailed")));
+        if (!stale) setError(caughtMessage(err, t("page.errors.loadFailed")));
       });
+    return () => {
+      stale = true;
+    };
   }, [open, existing, t]);
 
   const handleClose = () => {

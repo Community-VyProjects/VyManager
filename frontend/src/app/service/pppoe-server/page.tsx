@@ -106,7 +106,7 @@ import {
   type SessionWithRates,
 } from "@/lib/pppoe/sessionLabels";
 import { sessionFilterProblem, sessionInNumberFilters, type SessionNumberFilters } from "@/lib/pppoe/sessionFilters";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -347,25 +347,30 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
+  const [configLoads] = useState(() => new Loads());
   /** Read config and capabilities; state is set only after the await. */
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = configLoads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           pppoeServerService.getConfig(refresh),
           pppoeServerService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("errors.loadConfig")));
+        if (!overtaken()) setError(caughtMessage(err, t("errors.loadConfig")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, configLoads],
   );
 
   /** Re-reads the device after a save or on Refresh; the page stays on screen meanwhile. */
@@ -417,16 +422,22 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const sessionStreamError = channelErrors["pppoe-sessions"] ?? null;
   const sessionStreamErrorId = channelErrorSeq["pppoe-sessions"] ?? 0;
 
+  const [labelLoads] = useState(() => new Loads());
   const loadSessionLabels = useCallback(async () => {
+    const overtaken = labelLoads.begin();
     try {
       const labels = await pppoeServerService.getSessionLabelDefinitions();
-      setSessionLabels(labels ?? []);
-      setLabelsLoad({ state: "loaded", error: null });
+      if (!overtaken()) {
+        setSessionLabels(labels ?? []);
+        setLabelsLoad({ state: "loaded", error: null });
+      }
     } catch (err) {
-      setSessionLabels([]);
-      setLabelsLoad({ state: "failed", error: caughtMessage(err, t("errors.loadLabels")) });
+      if (!overtaken()) {
+        setSessionLabels([]);
+        setLabelsLoad({ state: "failed", error: caughtMessage(err, t("errors.loadLabels")) });
+      }
     }
-  }, [t]);
+  }, [t, labelLoads]);
 
   const retryLabels = () => {
     setLabelsLoad({ state: "loading", error: null });

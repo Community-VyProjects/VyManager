@@ -10,7 +10,7 @@ import { ActiveSession, sessionService } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import { ApiError } from "@/lib/types/api";
 import { isApplianceMode } from "@/lib/appliance";
-import { Answers } from "@/lib/refused-reads";
+import { Answers, type AnswerRead } from "@/lib/overlapping-reads";
 
 interface SessionState {
   // Current active session (null if not connected)
@@ -69,7 +69,7 @@ export const useSessionStore = create<SessionState>((set) => ({
    * (404 means not appliance).
    */
   loadSession: async () => {
-    const counts = answers.begin();
+    const read = answers.begin();
     set({ isLoading: true, error: null, errorKey: null });
     try {
       const [statusResult, sessionResult] = await Promise.allSettled([
@@ -92,7 +92,7 @@ export const useSessionStore = create<SessionState>((set) => ({
           if (apiStatus(error) === 404 && !appliance) {
             appliance = false;
           } else {
-            if (!counts()) return;
+            if (read.overtaken()) return;
             set({
               activeSession: null,
               isLoading: false,
@@ -104,10 +104,10 @@ export const useSessionStore = create<SessionState>((set) => ({
         }
       }
 
-      if (!counts()) return;
+      if (!read.answered()) return;
       set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
     } catch (error) {
-      if (!counts()) return;
+      if (read.overtaken()) return;
       set({
         ...sessionError(error, "session.loadFailed"),
         isLoading: false,
@@ -120,14 +120,17 @@ export const useSessionStore = create<SessionState>((set) => ({
    */
   connectToInstance: async (instanceId: string) => {
     set({ isLoading: true, error: null, errorKey: null });
+    let read: AnswerRead | null = null;
     try {
       await sessionService.connect(instanceId);
       answers.supersede();
-      const counts = answers.begin();
+      read = answers.begin();
       const session = await sessionService.getCurrentSession();
-      if (!counts()) return;
+      if (!read.answered()) return;
       set({ activeSession: session, isLoading: false });
     } catch (error) {
+      // Connected, and a session read since has said to what.
+      if (read?.overtaken()) return;
       set({
         ...sessionError(error, "session.connectInstanceFailed"),
         isLoading: false,
@@ -138,14 +141,17 @@ export const useSessionStore = create<SessionState>((set) => ({
 
   connectLocal: async () => {
     set({ isLoading: true, error: null, errorKey: null });
+    let read: AnswerRead | null = null;
     try {
       await sessionService.connectLocal();
       answers.supersede();
-      const counts = answers.begin();
+      read = answers.begin();
       const session = await sessionService.getCurrentSession();
-      if (!counts()) return;
+      if (!read.answered()) return;
       set({ activeSession: session, isLoading: false, appliance: true });
     } catch (error) {
+      // Connected, and a session read since has said to what.
+      if (read?.overtaken()) return;
       set({
         ...sessionError(error, "session.connectRouterFailed"),
         isLoading: false,

@@ -39,7 +39,7 @@ describe("the policy list screens' catches", () => {
   it("show every caught failure through caughtMessage", () => {
     const catches = lines(/\bcatch \(err\) \{/g);
     assert.equal(catches.length, 6);
-    assert.equal(lines(/\bcatch \(err\) \{\n\s*set\w+\(caughtMessage\(err, /g).length, catches.length);
+    assert.equal(lines(/\bcatch \(err\) \{\n\s*(?:if \(!overtaken\(\)\) )?set\w+\(caughtMessage\(err, /g).length, catches.length);
     assert.deepEqual(lines(/\bcatch\s*\{|\.catch\(/g), []);
   });
 

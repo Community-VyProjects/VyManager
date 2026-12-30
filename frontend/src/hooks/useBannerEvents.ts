@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BannerFeed, NO_BANNERS, type BannerEvent, type BannerState } from "@/lib/banner-feed";
-import { configService } from "@/lib/api/config";
+import { configService, type CommitConfirmStatus } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
 import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
 import { hearEvent } from "@/lib/commit-signal";
@@ -17,6 +17,8 @@ export type BannerSSEStatus = "disconnected" | "connecting" | "connected" | "err
 export interface BannerSSEState {
   status: BannerSSEStatus;
   data: BannerState;
+  /** The timer's state after the user's own confirm: reads begun before it are older. */
+  setCommitConfirm: (status: CommitConfirmStatus) => void;
 }
 
 // ============================================================================
@@ -28,22 +30,19 @@ const RECONNECT_DELAY_MS = 3000;
 export function useBannerEvents(): BannerSSEState {
   const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
   const [data, setData] = useState<BannerState>(NO_BANNERS);
+  const [feed] = useState(() => new BannerFeed(
+    {
+      configDiff: () => apiClient.background(() => configService.getDiff()),
+      commitConfirm: () => apiClient.background(() => configService.getCommitConfirmStatus()),
+      powerStatus: () => apiClient.background(() => powerService.getStatus()),
+    },
+    (parts) => setData((prev) => ({ ...prev, ...parts })),
+  ));
   const esRef = useRef<EventSource | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let disposed = false;
-    const feed = new BannerFeed(
-      {
-        configDiff: () => apiClient.background(() => configService.getDiff()),
-        commitConfirm: () => apiClient.background(() => configService.getCommitConfirmStatus()),
-        powerStatus: () => apiClient.background(() => powerService.getStatus()),
-      },
-      (parts) => {
-        if (!disposed) setData((prev) => ({ ...prev, ...parts }));
-      },
-    );
-
     const connect = () => {
       if (disposed) return;
 
@@ -106,7 +105,9 @@ export function useBannerEvents(): BannerSSEState {
       }
       setStatus("disconnected");
     };
-  }, []);
+  }, [feed]);
 
-  return { status, data };
+  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
+
+  return { status, data, setCommitConfirm };
 }

@@ -12,7 +12,7 @@ import { ethernetService } from "@/lib/api/ethernet";
 import type { TransceiverStatus } from "@/lib/api/types/ethernet";
 import { opticSeverity } from "@/lib/optic-status";
 import { answeredMessage } from "@/lib/api-error";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 
 const measurementKeys = ["temperature", "voltage", "laser_bias", "tx_power", "rx_power"] as const;
 type MeasurementKey = (typeof measurementKeys)[number];
@@ -59,8 +59,8 @@ export function TransceiverDiagnosticsDialog({
   useEffect(() => {
     setStatus(null);
     setError(null);
+    setLoading(open && interfaceName !== null);
     if (!open || !interfaceName) return;
-    setLoading(true);
     void read(interfaceName);
     return () => {
       loads.begin(); // an answer still on its way is for an interface no longer shown

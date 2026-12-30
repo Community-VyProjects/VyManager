@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
@@ -10,7 +10,8 @@ import {
   type RuleRenumber,
   type SeparatorFamily,
 } from "@/lib/api/firewall-separators";
-import { Answers, isRefused } from "@/lib/refused-reads";
+import { Answers, InOrder } from "@/lib/overlapping-reads";
+import { isRefused } from "@/lib/refused-reads";
 
 /** Separators of the instance, with the writes the policies and zones pages share. */
 export function useFirewallSeparators(onError: (message: string) => void) {
@@ -18,34 +19,42 @@ export function useFirewallSeparators(onError: (message: string) => void) {
   const tc = useTranslations("common");
   const [separators, setShown] = useState<FirewallSeparator[]>([]);
   const [answers] = useState(() => new Answers());
+  // The list the backend last answered with: what a refused move goes back to.
+  const stored = useRef<FirewallSeparator[]>([]);
+  const [writes] = useState(() => new InOrder());
 
-  /** The list a write answered with: a read begun before it is older. */
+  const show = useCallback((list: FirewallSeparator[]) => {
+    stored.current = list;
+    setShown(list);
+  }, []);
+
+  /** The list a write answered with: a read begun before that is older. */
   const setSeparators = useCallback((list: FirewallSeparator[]) => {
     answers.supersede();
-    setShown(list);
-  }, [answers]);
+    show(list);
+  }, [answers, show]);
+
+  const write = async (send: () => Promise<FirewallSeparator[]>) => setSeparators(await writes.run(send));
 
   const load = useCallback(async () => {
-    const counts = answers.begin();
+    const read = answers.begin();
     try {
       const list = await firewallSeparatorsService.list();
-      if (counts()) setShown(list);
+      if (read.answered()) show(list);
     } catch (err) {
-      if (!isRefused(err) && counts()) onError(caughtMessage(err, t("separators.loadFailed")));
+      if (!isRefused(err) && !read.overtaken()) onError(caughtMessage(err, t("separators.loadFailed")));
     }
-  }, [onError, t, answers]);
+  }, [onError, t, answers, show]);
 
-  /** Shows the new place at once; a refused move puts the bar back. */
+  /** Shows the new place at once; a refused move goes back to what is stored. */
   const move = async (id: string, position: number) => {
     const separator = separators.find((entry) => entry.id === id);
     if (!separator || separator.position === position) return;
-    const place = (at: number) =>
-      setShown((current) => current.map((entry) => (entry.id === id ? { ...entry, position: at } : entry)));
-    place(position);
+    setShown((current) => current.map((entry) => (entry.id === id ? { ...entry, position } : entry)));
     try {
-      setSeparators(await firewallSeparatorsService.save({ ...separator, position }));
+      await write(() => firewallSeparatorsService.save({ ...separator, position }));
     } catch (err) {
-      place(separator.position);
+      setShown(stored.current);
       onError(caughtMessage(err, t("separators.moveFailed")));
     }
   };
@@ -53,7 +62,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
   /** Keeps each bar above its rule after a renumber; a failure is returned, since the rules are already saved. */
   const renumber = async (family: SeparatorFamily, chain: string, moves: RuleRenumber[]): Promise<string | null> => {
     try {
-      setSeparators(await firewallSeparatorsService.applyRenumber(family, chain, moves));
+      await write(() => firewallSeparatorsService.applyRenumber(family, chain, moves));
       return null;
     } catch (err) {
       return t("separators.renumberFailed", { error: caughtMessage(err, tc("operationFailed")) });
@@ -67,7 +76,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
     failedMessage: t("separators.deleteFailed"),
     destructive: true,
     run: answeredRun(
-      async () => setSeparators(await firewallSeparatorsService.delete(separator.id)),
+      () => write(() => firewallSeparatorsService.delete(separator.id)),
       t("separators.deleteFailed"),
     ),
   });

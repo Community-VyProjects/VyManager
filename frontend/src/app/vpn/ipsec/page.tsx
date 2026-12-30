@@ -64,7 +64,7 @@ import {
 } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   IKEGroupModal,
   ESPGroupModal,
@@ -156,25 +156,30 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
+  const [configLoads] = useState(() => new Loads());
   /** Read config and capabilities; state is set only after the await. */
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = configLoads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           ipsecService.getConfig(refresh),
           ipsecService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("page.loadConfigFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("page.loadConfigFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, configLoads],
   );
 
   /** Re-reads the device after a save or on Refresh; the page stays on screen meanwhile. */

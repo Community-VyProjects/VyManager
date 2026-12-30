@@ -11,7 +11,7 @@
 import { create } from "zustand";
 import { sessionService, OrganizationMembership } from "@/lib/api/session";
 import { setActiveOrgId } from "@/lib/api/org-context";
-import { Answers } from "@/lib/refused-reads";
+import { Answers } from "@/lib/overlapping-reads";
 
 const STORAGE_KEY = "vymgr.activeOrgId";
 
@@ -54,10 +54,10 @@ export const useOrgStore = create<OrgState>((set, get) => ({
   loaded: false,
 
   loadOrganizations: async () => {
-    const counts = answers.begin();
+    const read = answers.begin();
     try {
       const res = await sessionService.listOrganizations();
-      if (!counts()) return;
+      if (!read.answered()) return;
       const persisted = loadPersisted();
       const valid = res.organizations.some((o) => o.id === persisted);
       // Prefer the persisted choice; otherwise the first org (stable, sorted
@@ -73,7 +73,7 @@ export const useOrgStore = create<OrgState>((set, get) => ({
         loaded: true,
       });
     } catch {
-      set({ loaded: true });
+      if (!read.overtaken()) set({ loaded: true });
     }
   },
 

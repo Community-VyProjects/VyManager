@@ -49,6 +49,7 @@ import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** What a page confirm was opened for: a rule delete, a pool delete, or a rule enable/disable. */
@@ -75,21 +76,24 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const fetchConfig = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [data, caps] = await Promise.all([
         nat64Service.getConfig(refresh),
         nat64Service.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {

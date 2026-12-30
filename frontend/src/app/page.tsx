@@ -27,7 +27,7 @@ import {
   ROW_UNIT,
 } from "@/lib/dashboard-layout";
 import { versionService, VersionCheckResponse } from "@/lib/api/version";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { InterfaceStatisticsCard } from "@/components/dashboard/InterfaceStatisticsCard";
 import { SystemInfoCard } from "@/components/dashboard/SystemInfoCard";
 import { WireGuardPeersCard } from "@/components/dashboard/WireGuardPeersCard";
@@ -158,6 +158,7 @@ export default function Home() {
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
 
   useEffect(() => {
+    let stale = false;
     const checkAndRedirect = async () => {
       if (isPending) {
         return;
@@ -170,7 +171,10 @@ export default function Home() {
         return;
       }
 
+      if (stale) return;
+
       await loadSession();
+      if (stale) return;
 
       const currentSession = useSessionStore.getState().activeSession;
       const appliance = useSessionStore.getState().appliance;
@@ -185,6 +189,7 @@ export default function Home() {
         // (send the user to the site manager to pick one).
         try {
           const sites = await sessionService.listSites();
+          if (stale) return;
           let instanceCount = 0;
           if (sites.length > 0) {
             const instanceLists = await Promise.all(
@@ -192,6 +197,7 @@ export default function Home() {
             );
             instanceCount = instanceLists.reduce((sum, list) => sum + list.length, 0);
           }
+          if (stale) return;
           if (instanceCount === 0) {
             setNoInstances(true);
           } else if (shouldRedirectToSites(appliance, false)) {
@@ -199,6 +205,7 @@ export default function Home() {
             router.push("/sites");
           }
         } catch {
+          if (stale) return;
           // Cannot determine - fall back to the site manager as before
           setNoInstances(false);
           if (shouldRedirectToSites(appliance, false)) {
@@ -210,12 +217,17 @@ export default function Home() {
       }
 
       // Check for version updates
-      versionService.checkVersion().then(setVersionInfo).catch(() => {});
+      versionService.checkVersion().then((info) => {
+        if (!stale) setVersionInfo(info);
+      }).catch(() => {});
 
       setIsChecking(false);
     };
 
     checkAndRedirect();
+    return () => {
+      stale = true;
+    };
   }, [router, userId, isPending, loadSession]);
 
   if (isPending || isChecking) {

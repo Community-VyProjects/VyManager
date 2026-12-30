@@ -23,6 +23,7 @@ import {
   type EveValues,
   type SuricataConfig,
 } from "@/lib/api/suricata-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
 import { SuricataEditor } from "./SuricataEditor";
 import { useIssueText } from "./SuricataFields";
 import { SuricataSetup } from "./SuricataSetup";
@@ -48,32 +49,37 @@ export function SuricataContent() {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmRefresh, setConfirmRefresh] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   /** Reads capabilities, config and interfaces; throws when Suricata itself cannot be read. */
-  const fetchAll = useCallback(async (refresh: boolean) => {
-    const [caps, cfg, picks] = await Promise.all([
-      suricataService.getCapabilities(),
-      suricataService.getConfig(refresh),
-      readPickLists(["interfaces"], pickListText),
-    ]);
-    setCapabilities(caps);
-    setOriginal(cfg);
-    setDraft(cloneConfig(cfg));
-    setInterfaces(picks.lists.interfaces);
-    setInterfacesError(picks.errors.join("\n") || null);
-    setError(null);
+  const fetchAll = useCallback(async (refresh: boolean, overtaken: () => boolean) => {
+    try {
+      const [caps, cfg, picks] = await Promise.all([
+        suricataService.getCapabilities(),
+        suricataService.getConfig(refresh),
+        readPickLists(["interfaces"], pickListText),
+      ]);
+      if (overtaken()) return;
+      setCapabilities(caps);
+      setOriginal(cfg);
+      setDraft(cloneConfig(cfg));
+      setInterfaces(picks.lists.interfaces);
+      setInterfacesError(picks.errors.join("\n") || null);
+      setError(null);
+    } finally {
+      if (!overtaken()) setLoading(false);
+    }
   }, [pickListText]);
 
   const load = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     setLoading(true);
     setError(null);
     try {
-      await fetchAll(refresh);
+      await fetchAll(refresh, overtaken);
     } catch (err) {
-      setError(answeredMessage(err, t("loadFailed")));
-    } finally {
-      setLoading(false);
+      if (!overtaken()) setError(answeredMessage(err, t("loadFailed")));
     }
-  }, [fetchAll, t]);
+  }, [fetchAll, t, loads]);
 
   useEffect(() => {
     void load(false);
@@ -247,7 +253,7 @@ export function SuricataContent() {
           description: t("discardUnsavedDescription"),
           confirmLabel: tc("refresh"),
           failedMessage: t("loadFailed"),
-          run: answeredRun(() => fetchAll(true), t("loadFailed")),
+          run: answeredRun(() => fetchAll(true, loads.begin()), t("loadFailed")),
         }}
       />
     </div>

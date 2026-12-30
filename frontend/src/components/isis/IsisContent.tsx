@@ -76,7 +76,7 @@ import { useIsisSection } from "./useIsisSection";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { useTranslations } from "next-intl";
 
 // ============================================================================

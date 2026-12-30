@@ -9,7 +9,7 @@ import { create } from "zustand";
 import { userManagementService } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { NO_PERMISSIONS, permissionsAfterFailure, type PermissionsState } from "@/hooks/permissions-state";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { useSessionStore } from "./session-store";
 
 interface PermissionsStore {
