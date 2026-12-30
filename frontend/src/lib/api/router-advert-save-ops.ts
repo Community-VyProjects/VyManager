@@ -204,17 +204,17 @@ export function normalizeNat64Draft(draft: Nat64Draft): NAT64Prefix {
 export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInterface {
   return {
     name: text(draft.name),
-    auto_ignore: textList(draft.autoIgnore),
+    auto_ignore: textList(draft.autoIgnore, keyOf("autoIgnore")),
     captive_portal: textOrNull(draft.captivePortal),
     default_lifetime: wholeOrNull(draft.defaultLifetime),
     default_preference: textOrNull(draft.defaultPreference),
-    dnssl: textList(draft.dnssl),
+    dnssl: textList(draft.dnssl, keyOf("dnssl")),
     hop_limit: parseWhole(draft.hopLimit),
     interval_max: parseWhole(draft.intervalMax),
     interval_min: parseWhole(draft.intervalMin),
     link_mtu: parseWhole(draft.linkMtu),
     managed_flag: draft.managedFlag,
-    name_server: textList(draft.nameServer),
+    name_server: textList(draft.nameServer, keyOf("nameServer")),
     name_server_lifetime: parseWhole(draft.nameServerLifetime),
     nat64_prefixes: draft.nat64Prefixes.map(normalizeNat64Draft),
     no_send_advert: draft.noSendAdvert,
@@ -224,7 +224,7 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInte
     reachable_time: parseWhole(draft.reachableTime),
     retrans_timer: parseWhole(draft.retransTimer),
     routes: draft.routes.map(normalizeRouteDraft),
-    source_address: textList(draft.sourceAddress),
+    source_address: textList(draft.sourceAddress, keyOf("sourceAddress")),
   };
 }
 

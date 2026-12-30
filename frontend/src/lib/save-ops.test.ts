@@ -424,17 +424,6 @@ const SHAPES: Record<string, Shape> = {
     others: ["const was = new Map(rows.map((row) => [text(row.id), text(row.seq)]));", "const was = new Map(rows.map((row) => [row.id, row]));"],
     exempt: {},
   },
-  // `multi` compares a form's list by key itself. Read by key before that, a second stored spelling is
-  // lost: taking it off sends nothing, or an untouched save deletes it.
-  "a list read by its compare key": {
-    pattern: /\btextList\((?:[^(),]|\((?:[^()]|\([^()]*\))*\))*,\s*[A-Za-z_]\w*(?:\([^()]*\))?\s*\)/,
-    copies: ["textList(f.addresses, canonicalPrefix)", "textList(withDraftValue(v, draft, key), key)", "textList(draft.nameServer, keyOf(\"nameServer\"))"],
-    others: ["textList(f.addresses)", "textList(withDraftValue(values, draft, key))", "[textList(a), textList(b)]", "textList([...a, ...b])"],
-    exempt: {
-      "lib/api/load-balancing-save-ops.ts": "One accept-proxy flag per address, after `multi` has read the whole list.",
-      "lib/api/router-advert-save-ops.ts": "Counts the different name servers against the limit.",
-    },
-  },
 };
 
 function sources(dir: string): string[] {

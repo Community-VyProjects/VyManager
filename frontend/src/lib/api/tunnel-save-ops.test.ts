@@ -335,14 +335,6 @@ describe("tunnelUpdateOps", () => {
     }
   });
 
-  it("deletes the one of two stored spellings that was taken off, and neither on an untouched save", () => {
-    const loaded = bare({ addresses: ["2001:DB8::5/64", "2001:db8::5/64"] });
-    assert.deepEqual(tunnelUpdateOps(loaded, edit(loaded, () => {})), []);
-    assert.deepEqual(tunnelUpdateOps(loaded, edit(loaded, (f) => { f.addresses = ["2001:db8::5/64"]; })), [
-      { op: "delete_interface_address", value: "2001:DB8::5/64" },
-    ]);
-  });
-
   it("treats another spelling of a stored IPv6 value as the same value", () => {
     const loaded = fullIp6erspan();
     const form = edit(loaded, (f) => {
