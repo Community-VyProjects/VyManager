@@ -42,7 +42,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}
       description={t("interfaceModal.description")}

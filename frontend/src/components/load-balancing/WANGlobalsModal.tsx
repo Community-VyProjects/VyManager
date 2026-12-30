@@ -26,7 +26,7 @@ export function WANGlobalsModal({ wan, capabilities, ...dialog }: Props) {
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={t("globals.title")}
       description={t("globals.description")}

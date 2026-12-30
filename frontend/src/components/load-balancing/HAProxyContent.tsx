@@ -376,8 +376,10 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {backend.mode && (
+                          {backend.mode ? (
                             <Badge variant="outline" className="text-xs uppercase">{backend.mode}</Badge>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">{tc("default")}</span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -523,8 +525,10 @@ export function HAProxyContent() {
                           )}
                         </TableCell>
                         <TableCell>
-                          {svc.mode && (
+                          {svc.mode ? (
                             <Badge variant="outline" className="text-xs uppercase">{svc.mode}</Badge>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">{tc("default")}</span>
                           )}
                         </TableCell>
                         <TableCell>

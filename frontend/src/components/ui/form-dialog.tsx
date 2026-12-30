@@ -70,8 +70,8 @@ interface FormDialogProps {
   /** A pick list that failed to load. */
   loadError?: string | null;
   onSubmit: () => Promise<void>;
-  /** The width, `max-w-lg` unless given. */
-  className?: string;
+  /** The width; `sm:max-w-lg` unless given. Without `sm:` it would not replace the base width. */
+  className?: `sm:max-w-${string}`;
   children: ReactNode;
 }
 
@@ -109,7 +109,7 @@ export function FormDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className={cn("max-w-lg max-h-[85vh] overflow-y-auto", className)}>
+      <DialogContent className={cn("max-h-[85vh] overflow-y-auto", className)}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {Icon && <Icon className="h-5 w-5" />}

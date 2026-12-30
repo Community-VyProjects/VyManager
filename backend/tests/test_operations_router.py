@@ -345,6 +345,7 @@ SPLITS_ONE_VALUE = {
     ("value_checks.py", "address_or_prefix"): "address and length",
     ("value_checks.py", "address_or_range"): "both ends of one range",
     ("value_checks.py", "interface_names"): "one leaf holds the interface list",
+    ("value_checks.py", "listen_address"): "an address and its zone index",
     ("value_checks.py", "match_address"): "an IPv6 prefix: address and length",
     ("value_checks.py", "number_or_span"): "both ends of one range",
     ("value_checks.py", "port_list"): "one leaf holds the port list",

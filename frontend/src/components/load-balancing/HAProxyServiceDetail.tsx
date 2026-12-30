@@ -84,7 +84,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
   if (!service) {
     return (
       <div className="p-6 space-y-4">
-        <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy")}>
+        <Button variant="ghost" size="sm" onClick={() => router.push("/load-balancing/haproxy?tab=services")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
         {error ? (
@@ -104,7 +104,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
       {/* Header */}
       <div>
         <Button variant="ghost" size="sm" className="mb-3 -ml-2 text-muted-foreground"
-          onClick={() => router.push("/load-balancing/haproxy")}>
+          onClick={() => router.push("/load-balancing/haproxy?tab=services")}>
           <ArrowLeft className="h-4 w-4 mr-1.5" /> HAProxy
         </Button>
         <div className="flex items-start justify-between">

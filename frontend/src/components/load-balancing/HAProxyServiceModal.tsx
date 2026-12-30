@@ -83,7 +83,7 @@ export function HAProxyServiceModal({ service, proxy, localAddresses, capabiliti
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("serviceModal.editTitle") : t("content.addService")}
       description={t("serviceModal.description")}

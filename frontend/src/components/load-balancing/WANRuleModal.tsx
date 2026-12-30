@@ -65,7 +65,7 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("ruleModal.editTitle") : t("ruleModal.addTitle")}
       description={t("ruleModal.description")}

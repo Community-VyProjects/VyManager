@@ -80,7 +80,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={rule ? t("ruleModal.editTitle", { id: rule.rule_id }) : t("addRule")}
       description={t("ruleModal.description")}

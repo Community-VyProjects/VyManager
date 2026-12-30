@@ -49,7 +49,7 @@ export function HAProxyQuickSetupModal({ proxy, localAddresses, capabilities, ..
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={t("quickSetupModal.title")}
       description={t("quickSetupModal.description")}

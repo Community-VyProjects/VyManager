@@ -61,7 +61,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
 
   return (
     <FormDialog
-      className="max-w-2xl"
+      className="sm:max-w-2xl"
       onOpenChange={dialog.onOpenChange}
       title={isEdit ? t("backendModal.editTitle") : t("content.addBackend")}
       description={t("backendModal.description")}
