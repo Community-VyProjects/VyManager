@@ -548,21 +548,22 @@ PLAIN_LOCKS = {"write_lock", "_write_lock_of", "router_write_lock"}
 RECONCILERS = {"reconcile_baseline", "shown_baseline"}
 
 
-def _names(node, wanted):
-    """Whether ``node`` is one of the ``wanted`` functions, by name or as an attribute."""
-    return isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "attr", getattr(node, "id", None)) in wanted
+def _references(tree, wanted):
+    """The nodes that name one of the ``wanted`` functions, on its own or as an attribute."""
+    return [
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "attr", getattr(node, "id", None)) in wanted
+    ]
 
 
 def _users_of_a_plain_lock(tree):
     """The functions that name a plain lock, called or handed on; ``<module>`` for one named outside a function."""
     users, inside = set(), set()
     for function in ast.walk(tree):
-        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for node in ast.walk(function):
-                inside.add(id(node))
-                if _names(node, PLAIN_LOCKS):
-                    users.add(function.name)
-    if any(_names(node, PLAIN_LOCKS) and id(node) not in inside for node in ast.walk(tree)):
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) and (found := _references(function, PLAIN_LOCKS)):
+            users.add(function.name)
+            inside |= {id(node) for node in found}
+    if any(id(node) not in inside for node in _references(tree, PLAIN_LOCKS)):
         users.add("<module>")
     return users
 
@@ -577,7 +578,7 @@ def _unmarked_reconciles(tree):
             }
             if {"read", "version"} <= given:
                 marked |= {id(part) for part in (node.func, *node.args)}
-    return sorted(node.lineno for node in ast.walk(tree) if _names(node, RECONCILERS) and id(node) not in marked)
+    return sorted(node.lineno for node in _references(tree, RECONCILERS) if id(node) not in marked)
 
 
 def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_router():
