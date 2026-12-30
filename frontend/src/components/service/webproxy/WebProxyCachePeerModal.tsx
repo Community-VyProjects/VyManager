@@ -64,12 +64,12 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
   };
 
   const handleSubmit = async () => {
-    const problem = cachePeerProblem(draft, caps.ranges, existingNames, isEdit);
-    if (problem) {
+    const issue = cachePeerProblem(draft, caps.ranges, existingNames, isEdit);
+    if (issue) {
       setError(
-        problem.key === "range"
-          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        issue.problem === "range"
+          ? tc("rangeError", { ...issue.params, field: fieldLabels[issue.field] })
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

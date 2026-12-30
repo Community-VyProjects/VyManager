@@ -37,7 +37,7 @@ afterEach(() => {
 
 describe("deviceProblem", () => {
   const add = (patch: Partial<ConsoleDeviceDraft>) =>
-    deviceProblem(draft({ speed: "9600", ...patch }, null), [STORED, OTHER], true, RANGE)?.key ?? null;
+    deviceProblem(draft({ speed: "9600", ...patch }, null), [STORED, OTHER], true, RANGE)?.problem ?? null;
   const edit = (patch: Partial<ConsoleDeviceDraft>) => deviceProblem(draft(patch), [OTHER], false, RANGE);
 
   it("checks the name only on create, against the lab tag regex", () => {
@@ -51,32 +51,32 @@ describe("deviceProblem", () => {
   });
 
   it("checks the alias against the lab validator and the other devices, after trim", () => {
-    assert.deepEqual(edit({ alias: "a".repeat(129) }), { key: "aliasTooLong", values: { max: 128 } });
+    assert.deepEqual(edit({ alias: "a".repeat(129) }), { problem: "aliasTooLong", params: { max: 128 } });
     assert.equal(edit({ alias: "a".repeat(128) }), null);
-    assert.equal(edit({ alias: "two words" })?.key, "aliasInvalid");
-    assert.equal(edit({ alias: " ups " })?.key, "aliasInUse");
+    assert.equal(edit({ alias: "two words" })?.problem, "aliasInvalid");
+    assert.equal(edit({ alias: " ups " })?.problem, "aliasInUse");
     assert.equal(edit({ alias: " T-a " }), null);
   });
 
   it("checks the description as the lab does: UTF-8 bytes, one line, no quote", () => {
-    assert.deepEqual(edit({ description: "x".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(edit({ description: "x".repeat(256) }), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(edit({ description: "x".repeat(255) }), null);
     assert.equal(edit({ description: "测".repeat(85) }), null);
-    assert.deepEqual(edit({ description: "测".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
-    assert.deepEqual(edit({ description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
-    assert.deepEqual(edit({ description: "a\nb" }), { key: "descriptionMultiline", values: {} });
+    assert.deepEqual(edit({ description: "测".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(edit({ description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(edit({ description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
   });
 
   it("requires a speed, which verify demands", () => {
-    assert.equal(edit({ speed: "" })?.key, "speedRequired");
+    assert.equal(edit({ speed: "" })?.problem, "speedRequired");
   });
 
   it("checks the SSH port against the served range and the other devices", () => {
     for (const port of ["0", "65536", "1.5", "-1", "1e3", "abc"]) {
-      assert.deepEqual(edit({ sshPort: port }), { key: "sshPortRange", values: RANGE }, port);
+      assert.deepEqual(edit({ sshPort: port }), { problem: "sshPortRange", params: RANGE }, port);
     }
-    assert.equal(edit({ sshPort: " 2301 " })?.key, "sshPortInUse");
-    assert.equal(edit({ sshPort: "02301" })?.key, "sshPortInUse");
+    assert.equal(edit({ sshPort: " 2301 " })?.problem, "sshPortInUse");
+    assert.equal(edit({ sshPort: "02301" })?.problem, "sshPortInUse");
     assert.equal(edit({ sshPort: "" }), null);
     assert.equal(edit({ sshPort: "65535" }), null);
   });
@@ -84,9 +84,9 @@ describe("deviceProblem", () => {
   it("checks the SSH port as the number the save sends, whatever its padding", () => {
     assert.equal(edit({ sshPort: "00000002300" }), null);
     assert.equal(edit({ sshPort: "065535" }), null);
-    assert.deepEqual(edit({ sshPort: "065536" }), { key: "sshPortRange", values: RANGE });
-    assert.deepEqual(edit({ sshPort: "000" }), { key: "sshPortRange", values: RANGE });
-    assert.equal(edit({ sshPort: "00000002301" })?.key, "sshPortInUse");
+    assert.deepEqual(edit({ sshPort: "065536" }), { problem: "sshPortRange", params: RANGE });
+    assert.deepEqual(edit({ sshPort: "000" }), { problem: "sshPortRange", params: RANGE });
+    assert.equal(edit({ sshPort: "00000002301" })?.problem, "sshPortInUse");
   });
 });
 

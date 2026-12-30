@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createTranslator } from "next-intl";
-import type { HAProblem } from "@/lib/api/high-availability-save-ops";
+import type { HAField } from "@/lib/api/high-availability-save-ops";
 import { haRangeText } from "./ha-field-labels";
 import { messageCatalog } from "@/lib/test-messages";
 
-const text = (problem: Omit<HAProblem<string>, "key">) => {
+const text = ({ field, ...params }: { field: HAField; min: number; max: number; name?: string; address?: string }) => {
   const messages = { highAvailability: messageCatalog("en", "highAvailability"), common: messageCatalog("en", "common") };
   const t = createTranslator({ locale: "en", messages, namespace: "highAvailability" });
   const tc = createTranslator({ locale: "en", messages, namespace: "common" });
   const [t2, tc2] = [t, tc] as unknown as Parameters<typeof haRangeText>;
-  return haRangeText(t2, tc2, { key: "outOfRange", ...problem });
+  return haRangeText(t2, tc2, { problem: "outOfRange", params, field });
 };
 
 describe("haRangeText", () => {

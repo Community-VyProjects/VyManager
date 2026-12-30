@@ -109,7 +109,7 @@ function edit(subType: VppSubType, row: VppAnyConfig, over: Partial<VppForm> = {
 const o = (op: string, value?: string): VppBatchOperation => (value === undefined ? { op } : { op, value });
 
 function problemKey(subType: VppSubType, original: VppAnyConfig | null, form: VppForm, c = ctx()): VppProblemKey | null {
-  return vppProblem(subType, original, form, c)?.key ?? null;
+  return vppProblem(subType, original, form, c)?.problem ?? null;
 }
 
 // ============================================================================
@@ -579,9 +579,9 @@ describe("vppProblem", () => {
   it("name: required, pattern (vppbr0 reserved), unique across every sub-type", () => {
     assert.equal(problemKey("loopback", null, createForm("loopback", " ")), "nameRequired");
     assert.equal(problemKey("loopback", null, createForm("loopback", "lo0")), "namePattern");
-    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr0"), ctx()), { key: "namePattern", values: { example: "vppbr1" } });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr0"), ctx()), { problem: "namePattern", params: { example: "vppbr1" } });
     const c = ctx({ rows: rows({ gre: [gre({ name: "vpplo3" as string })] }) });
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo3"), c), { key: "nameExists", values: { name: "vpplo3" } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo3"), c), { problem: "nameExists", params: { name: "vpplo3" } });
   });
 
   it("an edit does not re-check its locked name", () => {
@@ -590,13 +590,13 @@ describe("vppProblem", () => {
   });
 
   it("ranges carry their bounds", () => {
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { mtu: "67" }), ctx()), { key: "mtuRange", values: { ...RANGES.mtu } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { mtu: "67" }), ctx()), { problem: "mtuRange", params: { ...RANGES.mtu } });
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "16001" })), "mtuRange");
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "1.5e3" })), "mtuRange");
-    assert.deepEqual(vppProblem("gre", null, { ...okGre(), key: "4294967296" }, ctx()), { key: "keyRange", values: { ...RANGES.gre_key } });
+    assert.deepEqual(vppProblem("gre", null, { ...okGre(), key: "4294967296" }, ctx()), { problem: "keyRange", params: { ...RANGES.gre_key } });
     assert.equal(problemKey("gre", null, { ...okGre(), key: "4294967295" }), null);
     const vx = createForm("vxlan", "vppvxlan1", { remote: "192.0.2.2", source_address: "192.0.2.1", vni: "16777215" });
-    assert.deepEqual(vppProblem("vxlan", null, vx, ctx()), { key: "vniRange", values: { ...RANGES.vni } });
+    assert.deepEqual(vppProblem("vxlan", null, vx, ctx()), { problem: "vniRange", params: { ...RANGES.vni } });
   });
 
   it("bond, GRE, IPIP and VXLAN MTU starts at 1280 (verify_mtu_ipv6); loopback and vif MTU at 68", () => {
@@ -608,7 +608,7 @@ describe("vppProblem", () => {
     ];
     for (const [t, form] of forms) {
       assert.deepEqual(vppMtuRange(t, RANGES), RANGES.ipv6_mtu, t);
-      assert.deepEqual(vppProblem(t, null, { ...form, mtu: "1279" }, ctx()), { key: "mtuRange", values: { min: 1280, max: 16000 } }, t);
+      assert.deepEqual(vppProblem(t, null, { ...form, mtu: "1279" }, ctx()), { problem: "mtuRange", params: { min: 1280, max: 16000 } }, t);
       assert.equal(problemKey(t, null, { ...form, mtu: "1280" }), null, t);
       assert.equal(problemKey(t, null, { ...form, mtu: "16001" }), "mtuRange", t);
     }
@@ -624,10 +624,10 @@ describe("vppProblem", () => {
   it("follows the served ranges", () => {
     const served = ctx({ ranges: { ...RANGES, mtu: { min: 1500, max: 1600 }, vlan_id: { min: 5, max: 6 } } });
     const low = createForm("loopback", "vpplo1", { mtu: "1400" });
-    assert.deepEqual(vppProblem("loopback", null, low, served), { key: "mtuRange", values: { min: 1500, max: 1600 } });
+    assert.deepEqual(vppProblem("loopback", null, low, served), { problem: "mtuRange", params: { min: 1500, max: 1600 } });
     assert.equal(vppProblem("loopback", null, low, ctx()), null);
     const vif = createForm("loopback", "vpplo1", { vifs: [emptyVifForm("7")] });
-    assert.deepEqual(vppProblem("loopback", null, vif, served), { key: "vifIdRange", values: { vlan: "7", min: 5, max: 6 } });
+    assert.deepEqual(vppProblem("loopback", null, vif, served), { problem: "vifIdRange", params: { vlan: "7", min: 5, max: 6 } });
   });
 
   it("refuses a save without the served ranges: capabilities not loaded, or a device with no VPP", () => {
@@ -642,7 +642,7 @@ describe("vppProblem", () => {
     assert.equal(vppRanges(null), null);
     assert.equal(vppRanges({ ...base, supported: false, ranges: {} }), null);
     assert.deepEqual(vppRanges({ ...base, supported: true, ranges: RANGES }), RANGES);
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1"), ctx({ ranges: null })), { key: "capabilitiesMissing" });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1"), ctx({ ranges: null })), { problem: "capabilitiesMissing", params: {} });
   });
 
   it("the check and the emit agree on a padded number", () => {
@@ -675,7 +675,7 @@ describe("vppProblem", () => {
   it("a new vif whose id pads a loaded one is the same vif; two rows that differ by padding are duplicates", () => {
     const row = loopback({ vif: [{ vlan_id: "0100", description: null, disabled: false, addresses: [], mtu: null }] });
     const both = edit("loopback", row, { vifs: [...vppForm("loopback", row).vifs, emptyVifForm("100")] });
-    assert.deepEqual(vppProblem("loopback", row, both, ctx()), { key: "vifIdDuplicate", values: { vlan: "100" } });
+    assert.deepEqual(vppProblem("loopback", row, both, ctx()), { problem: "vifIdDuplicate", params: { vlan: "100" } });
   });
 
   it("bad numeric text on edit is a problem, never a delete", () => {
@@ -685,24 +685,18 @@ describe("vppProblem", () => {
 
   it("description length is counted in UTF-8 bytes", () => {
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX_BYTES) })), null);
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX_BYTES + 1) }), ctx()), {
-      key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES },
-    });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX_BYTES + 1) }), ctx()), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } });
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(85) })), null);
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(86) })), "descriptionTooLong");
     const vif = (description: string) => ({ ...emptyVifForm("1"), description });
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif("中".repeat(85))] })), null);
     const vifCheck = (description: string) => vppProblem("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif(description)] }), ctx());
-    assert.deepEqual(vifCheck("中".repeat(86)), { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES, vlan: "1" } });
-    assert.deepEqual(vifCheck("it's"), { key: "descriptionQuote", values: { character: "'", vlan: "1" } });
-    assert.deepEqual(vifCheck("a\nb"), { key: "descriptionMultiline", values: { vlan: "1" } });
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "it's" }), ctx()), {
-      key: "descriptionQuote", values: { character: "'" },
-    });
-    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "a\nb" }), ctx()), {
-      key: "descriptionMultiline", values: {},
-    });
+    assert.deepEqual(vifCheck("中".repeat(86)), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES, vlan: "1" } });
+    assert.deepEqual(vifCheck("it's"), { problem: "descriptionQuote", params: { character: "'", vlan: "1" } });
+    assert.deepEqual(vifCheck("a\nb"), { problem: "descriptionMultiline", params: { vlan: "1" } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "it's" }), ctx()), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "a\nb" }), ctx()), { problem: "descriptionMultiline", params: {} });
   });
 
   it("mac: format, and a bond mac must be unicast", () => {
@@ -735,9 +729,7 @@ describe("vppProblem", () => {
     const good = ["10.0.0.1/24", "192.0.2.254/24", "10.0.0.0/31", "10.0.0.1/31", "192.0.2.0/32", "192.0.2.255/32", "2001:db8::1/128", "2001:db8::/64"];
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { addresses: good })), null);
     for (const bad of ["10.0.0.1", "dhcp", "10.0.0.1/33", "2001:db8::1/129", "010.0.0.1/8", "10.0.0.1/08", "192.0.2.0/24", "192.0.2.255/24", "10.0.0.0/30", "10.0.0.3/30", "224.0.0.1/24", "0.0.0.1/8", "::1/128", "ff02::1/64", "::ffff:1.2.3.4/128"]) {
-      assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { addresses: [bad] }), ctx()), {
-        key: "addressInvalid", values: { value: bad },
-      }, bad);
+      assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { addresses: [bad] }), ctx()), { problem: "addressInvalid", params: { value: bad } }, bad);
     }
     assert.equal(isInterfaceAddress("192.0.2.0/24"), false);
     assert.equal(isInterfaceAddress("192.0.2.255/24"), false);
@@ -747,12 +739,8 @@ describe("vppProblem", () => {
   it("members: in use by another bond, bridge or xconnect, or not allowed", () => {
     const other = bond({ name: "vppbond5", members: ["eth1"] });
     const c = ctx({ rows: rows({ bonding: [other] }) });
-    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth2", "eth1"] }), c), {
-      key: "memberInUse", values: { name: "eth1", owner: "vppbond5" },
-    });
-    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth9"] }), c), {
-      key: "memberInvalid", values: { name: "eth9" },
-    });
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth2", "eth1"] }), c), { problem: "memberInUse", params: { name: "eth1", owner: "vppbond5" } });
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth9"] }), c), { problem: "memberInvalid", params: { name: "eth9" } });
     // A member stored on the edited bond stays even when the pick list lacks it.
     const own = bond({ members: ["eth9"] });
     assert.equal(problemKey("bonding", own, vppForm("bonding", own), ctx({ rows: rows({ bonding: [own] }) })), null);
@@ -760,15 +748,9 @@ describe("vppProblem", () => {
 
   it("a member a VPP feature holds is refused on bond, bridge and xconnect", () => {
     const c = ctx({ featureInterfaces: ["eth3", "vppgre0"], rows: rows({ gre: [gre({ tunnel_type: "teb" })] }) });
-    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth3"] }), c), {
-      key: "memberInFeature", values: { name: "eth3" },
-    });
-    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "vppgre0", bvi: false }] }), c), {
-      key: "memberInFeature", values: { name: "vppgre0" },
-    });
-    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth4", "eth3"] }), c), {
-      key: "memberInFeature", values: { name: "eth3" },
-    });
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth3"] }), c), { problem: "memberInFeature", params: { name: "eth3" } });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "vppgre0", bvi: false }] }), c), { problem: "memberInFeature", params: { name: "vppgre0" } });
+    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth4", "eth3"] }), c), { problem: "memberInFeature", params: { name: "eth3" } });
     // A stored member is not re-checked.
     const own = bond({ members: ["eth3"] });
     assert.equal(problemKey("bonding", own, vppForm("bonding", own), { ...c, rows: rows({ bonding: [own] }) }), null);
@@ -779,13 +761,13 @@ describe("vppProblem", () => {
     const b = bond({ vif: [vif("10"), vif("20"), vif("30")] });
     const c = ctx({ rows: rows({ bonding: [b] }), featureInterfaces: ["vppbond0.10"], pppoeServerInterfaces: ["vppbond0.20"] });
     const keep = (ids: string[]) => edit("bonding", b, { vifs: vppForm("bonding", b).vifs.filter((v) => ids.includes(v.vlan_id)) });
-    assert.deepEqual(vppProblem("bonding", b, keep(["20", "30"]), c), { key: "vifInFeature", values: { vlan: "10", held: "vppbond0.10" } });
-    assert.deepEqual(vppProblem("bonding", b, keep(["10", "30"]), c), { key: "vifInPppoe", values: { vlan: "20", held: "vppbond0.20" } });
+    assert.deepEqual(vppProblem("bonding", b, keep(["20", "30"]), c), { problem: "vifInFeature", params: { vlan: "10", held: "vppbond0.10" } });
+    assert.deepEqual(vppProblem("bonding", b, keep(["10", "30"]), c), { problem: "vifInPppoe", params: { vlan: "20", held: "vppbond0.20" } });
     assert.equal(problemKey("bonding", b, keep(["10", "20"]), c), null);
     assert.equal(problemKey("bonding", b, vppForm("bonding", b), c), null);
     const l = loopback({ vif: [vif("5"), vif("6")] });
     const cl = ctx({ rows: rows({ loopback: [l] }), featureInterfaces: ["vpplo0.5"], pppoeServerInterfaces: ["vpplo0.6"] });
-    assert.deepEqual(vppProblem("loopback", l, edit("loopback", l, { vifs: [] }), cl), { key: "vifInFeature", values: { vlan: "5", held: "vpplo0.5" } });
+    assert.deepEqual(vppProblem("loopback", l, edit("loopback", l, { vifs: [] }), cl), { problem: "vifInFeature", params: { vlan: "5", held: "vpplo0.5" } });
     // The PPPoE check is bond only.
     assert.equal(problemKey("loopback", l, edit("loopback", l, { vifs: vppForm("loopback", l).vifs.filter((v) => v.vlan_id === "5") }), cl), null);
     // A create has nothing to remove.
@@ -796,9 +778,7 @@ describe("vppProblem", () => {
     const vif = (vlan_id: string) => ({ vlan_id, description: null, disabled: false, addresses: [], mtu: null });
     const b = bond({ vif: [vif("010"), vif("20")] });
     const c = ctx({ featureInterfaces: ["vppbond0.010"] });
-    assert.deepEqual(vppProblem("bonding", b, edit("bonding", b, { vifs: [emptyVifForm("20")] }), c), {
-      key: "vifInFeature", values: { vlan: "010", held: "vppbond0.010" },
-    });
+    assert.deepEqual(vppProblem("bonding", b, edit("bonding", b, { vifs: [emptyVifForm("20")] }), c), { problem: "vifInFeature", params: { vlan: "010", held: "vppbond0.010" } });
     // Typed plain, the padded vif is kept.
     assert.equal(problemKey("bonding", b, edit("bonding", b, { vifs: [emptyVifForm("10"), emptyVifForm("20")] }), c), null);
   });
@@ -806,9 +786,7 @@ describe("vppProblem", () => {
   it("a GRE that a bridge holds keeps tunnel type teb", () => {
     const held = gre({ tunnel_type: "teb" });
     const c = ctx({ rows: rows({ gre: [held], bridge: [bridge({ name: "vppbr3", members: [{ interface: "vppgre0", bvi: false }] })] }) });
-    assert.deepEqual(vppProblem("gre", held, edit("gre", held, { tunnel_type: "l3" }), c), {
-      key: "greInBridgeNotTeb", values: { bridge: "vppbr3" },
-    });
+    assert.deepEqual(vppProblem("gre", held, edit("gre", held, { tunnel_type: "l3" }), c), { problem: "greInBridgeNotTeb", params: { bridge: "vppbr3" } });
     assert.equal(problemKey("gre", held, edit("gre", held, { description: "x" }), c), null);
     const free = gre({ name: "vppgre1", tunnel_type: "teb" });
     assert.equal(problemKey("gre", free, edit("gre", free, { tunnel_type: "l3" }), { ...c, rows: rows({ ...c.rows, gre: [held, free] }) }), null);
@@ -824,19 +802,11 @@ describe("vppProblem", () => {
       }),
     });
     // A bond member cannot join a bridge or an xconnect.
-    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth1", bvi: false }] }), c), {
-      key: "memberInUse", values: { name: "eth1", owner: "vppbond0" },
-    });
-    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth1", "eth4"] }), c), {
-      key: "memberInUse", values: { name: "eth1", owner: "vppbond0" },
-    });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth1", bvi: false }] }), c), { problem: "memberInUse", params: { name: "eth1", owner: "vppbond0" } });
+    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth1", "eth4"] }), c), { problem: "memberInUse", params: { name: "eth1", owner: "vppbond0" } });
     // A bridge member cannot join a bond; an xconnect member cannot join a bridge.
-    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth4"] }), c), {
-      key: "memberInUse", values: { name: "eth4", owner: "vppbr7" },
-    });
-    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth3", bvi: false }] }), c), {
-      key: "memberInUse", values: { name: "eth3", owner: "vppxcon0" },
-    });
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth4"] }), c), { problem: "memberInUse", params: { name: "eth4", owner: "vppbr7" } });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth3", bvi: false }] }), c), { problem: "memberInUse", params: { name: "eth3", owner: "vppxcon0" } });
     // The edited interface's own members are not a conflict.
     const own = c.rows.xconnect[0];
     assert.equal(problemKey("xconnect", own, edit("xconnect", own, { members: ["eth3", "eth2"] }), c), null);
@@ -844,9 +814,7 @@ describe("vppProblem", () => {
 
   it("xconnect: exactly two members, never a bond, bridge or loopback, one xconnect per interface", () => {
     const c = ctx({ rows: rows({ bonding: [bond()], loopback: [loopback()], gre: [gre()], xconnect: [xconnect()] }) });
-    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth3"] }), c), {
-      key: "xconnectMemberCount", values: { count: XCONNECT_MEMBER_COUNT },
-    });
+    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth3"] }), c), { problem: "xconnectMemberCount", params: { count: XCONNECT_MEMBER_COUNT } });
     assert.equal(problemKey("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth3", "eth4", "vppgre0"] }), c), "xconnectMemberCount");
     assert.equal(problemKey("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth3", "vppbond0"] }), c), "memberInvalid");
     assert.equal(problemKey("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth3", "vpplo0"] }), c), "memberInvalid");
@@ -863,9 +831,9 @@ describe("vppProblem", () => {
       }),
     });
     const f = (bridge_members: { interface: string; bvi: boolean }[]) => createForm("bridge", "vppbr2", { bridge_members });
-    assert.deepEqual(vppProblem("bridge", null, f([{ interface: "eth1", bvi: true }]), c), { key: "bviNotLoopback", values: { name: "eth1" } });
+    assert.deepEqual(vppProblem("bridge", null, f([{ interface: "eth1", bvi: true }]), c), { problem: "bviNotLoopback", params: { name: "eth1" } });
     assert.equal(problemKey("bridge", null, f([{ interface: "vpplo0", bvi: true }, { interface: "vpplo1", bvi: true }]), c), "bviMultiple");
-    assert.deepEqual(vppProblem("bridge", null, f([{ interface: "vppgre0", bvi: false }]), c), { key: "greMemberNotTeb", values: { name: "vppgre0" } });
+    assert.deepEqual(vppProblem("bridge", null, f([{ interface: "vppgre0", bvi: false }]), c), { problem: "greMemberNotTeb", params: { name: "vppgre0" } });
     assert.equal(problemKey("bridge", null, f([{ interface: "vppgre1", bvi: false }]), c), null);
     assert.equal(problemKey("bridge", null, f([{ interface: "eth4", bvi: false }]), c), "memberInUse");
     assert.equal(problemKey("bridge", null, f([{ interface: "vppipip0", bvi: false }]), c), "memberInvalid");
@@ -875,28 +843,16 @@ describe("vppProblem", () => {
     const f = (vifs: VppForm["vifs"]) => createForm("loopback", "vpplo1", { vifs });
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm(""), description: "x" }])), "vifIdRequired");
     assert.equal(problemKey("loopback", null, f([emptyVifForm("0"), emptyVifForm("4094")])), null);
-    assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("4095")]), ctx()), {
-      key: "vifIdRange", values: { vlan: "4095", ...RANGES.vlan_id },
-    });
+    assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("4095")]), ctx()), { problem: "vifIdRange", params: { vlan: "4095", ...RANGES.vlan_id } });
     assert.equal(problemKey("loopback", null, f([emptyVifForm("x")])), "vifIdRange");
-    assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("10"), emptyVifForm("010")]), ctx()), {
-      key: "vifIdDuplicate", values: { vlan: "10" },
-    });
-    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), description: "x".repeat(256) }]), ctx()), {
-      key: "descriptionTooLong", values: { max: 255, vlan: "1" },
-    });
-    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), mtu: "20000" }]), ctx()), {
-      key: "vifMtuRange", values: { vlan: "1", ...RANGES.mtu },
-    });
+    assert.deepEqual(vppProblem("loopback", null, f([emptyVifForm("10"), emptyVifForm("010")]), ctx()), { problem: "vifIdDuplicate", params: { vlan: "10" } });
+    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), description: "x".repeat(256) }]), ctx()), { problem: "descriptionTooLong", params: { max: 255, vlan: "1" } });
+    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), mtu: "20000" }]), ctx()), { problem: "vifMtuRange", params: { vlan: "1", ...RANGES.mtu } });
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp", "dhcpv6", "10.0.0.1/24", "10.0.0.0/31", "2001:db8::/64"] }])), null);
     for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "239.1.1.1/32", "::/0"]) {
-      assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: [bad] }]), ctx()), {
-        key: "vifAddressInvalid", values: { vlan: "1", value: bad },
-      }, bad);
+      assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: [bad] }]), ctx()), { problem: "vifAddressInvalid", params: { vlan: "1", value: bad } }, bad);
     }
-    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["bootp"] }]), ctx()), {
-      key: "vifAddressInvalid", values: { vlan: "1", value: "bootp" },
-    });
+    assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["bootp"] }]), ctx()), { problem: "vifAddressInvalid", params: { vlan: "1", value: "bootp" } });
     // Keywords come from capabilities only.
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp"] }]), ctx({ vifAddressKeywords: [] })), "vifAddressInvalid");
   });

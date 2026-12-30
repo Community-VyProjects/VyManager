@@ -110,18 +110,18 @@ export function DummyModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: DummyProblem) => {
-    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (p.key === "mtuRange") return tc("rangeError", { field: "MTU", ...p.values });
-    return t(`modal.errors.${p.key}`, p.values);
+    if (isDescriptionProblem(p.problem) || isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.problem === "mtuRange") return tc("rangeError", { field: "MTU", ...p.params });
+    return t(`modal.errors.${p.problem}`, p.params);
   };
 
   const handleSubmit = async () => {
     const saved = withDrafts(form, drafts);
     const issue = dummyProblem(original, saved, capabilities, { others, bridgeMember });
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      setTab(PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

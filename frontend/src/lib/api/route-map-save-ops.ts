@@ -9,7 +9,7 @@ import type {
 } from "./route-map";
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -852,11 +852,9 @@ export function routeMapRuleProblem(
     (f.set_extcommunity_rt.length > 0 || f.set_extcommunity_soo.length > 0 || f.set_extcommunity_bandwidth)
       ? problem("extcommunityNoneConflict")
       : null,
-    f.set_extcommunity_bandwidth &&
-    !bandwidthKeywords.includes(f.set_extcommunity_bandwidth) &&
-    !inRange(f.set_extcommunity_bandwidth, bandwidthRange)
-      ? problem("extcommunityBandwidthInvalid", { ...bandwidthRange, value: f.set_extcommunity_bandwidth })
-      : null,
+    bandwidthKeywords.includes(f.set_extcommunity_bandwidth)
+      ? null
+      : rangeIssue("extcommunityBandwidthInvalid", f.set_extcommunity_bandwidth, bandwidthRange, { rule, value: f.set_extcommunity_bandwidth }),
     f.set_extcommunity_bandwidth_non_transitive && !f.set_extcommunity_bandwidth
       ? problem("bandwidthNonTransitiveNeedsBandwidth")
       : null,
@@ -885,7 +883,7 @@ export function routeMapRuleProblem(
     checkRange("set_tag", "tag", "setTagRange"),
   ];
 
-  return [...flow, ...match, ...asPath, ...communities, ...sets].find((p) => p !== null) ?? null;
+  return first(...flow, ...match, ...asPath, ...communities, ...sets);
 }
 
 /**

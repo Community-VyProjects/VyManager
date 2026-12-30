@@ -216,25 +216,25 @@ export function MacsecModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: MacsecProblem) => {
-    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (isSecretMaskProblem(p.key)) {
-      const line = tc(p.key, { field: t(`modal.security.${p.field ?? "cak"}`) });
-      return p.values?.name ? tc("rowError", { name: p.values.name, error: line }) : line;
+    if (isDescriptionProblem(p.problem) || isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.problem)) {
+      const line = tc(p.problem, { field: t(`modal.security.${p.field ?? "cak"}`) });
+      return p.params.name ? tc("rowError", { name: p.params.name, error: line }) : line;
     }
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.problem === "ipAdjustMssInvalid" || p.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.problem}`, { ...p.params, ...list(p.lists) });
     }
-    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
-    return t(`modal.errors.${p.key}`, p.values);
+    if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return t(`modal.errors.${p.problem}`, p.params);
   };
 
   const handleSubmit = async () => {
     const saved = withDrafts(draft, drafts);
     const issue = macsecSaveProblem(original, saved, capabilities, existingInterfaces);
     if (issue) {
-      if (issue.key !== "capabilitiesMissing") setTab(PROBLEM_TAB[issue.key]);
+      if (issue.problem !== "capabilitiesMissing") setTab(PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

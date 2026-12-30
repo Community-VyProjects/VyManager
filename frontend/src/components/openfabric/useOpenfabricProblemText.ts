@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { OpenfabricFormProblemKey, OpenfabricProblem } from "@/lib/api/openfabric-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -22,11 +21,10 @@ export function useOpenfabricProblemText(): (problem: OpenfabricProblem<Openfabr
     psnpIntervalRange: t("interfaceModal.psnpInterval"),
     metricRange: t("shared.metric"),
   };
-  return (problem) => {
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
-    const params = pimProblemArgs(problem);
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+  return ({ problem, params }) => {
+    if (isSecretMaskProblem(problem)) return tc(problem, { field: tc("password") });
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, params);
   };
 }

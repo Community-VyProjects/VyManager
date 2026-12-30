@@ -15,7 +15,6 @@ import {
   babelInterfaceProblem,
   babelParametersOps,
   babelParametersProblem,
-  babelProblemArgs,
   babelRedistributeOps,
   babelRedistributeProblem,
   type BabelInterfaceDraft,
@@ -183,11 +182,8 @@ describe("interfaces", () => {
   });
 
   it("requires an interface not yet configured on Add", () => {
-    assert.deepEqual(babelInterfaceProblem(null, { name: "", enable_timestamps: false }, CAPS), { key: "selectInterface" });
-    assert.deepEqual(babelInterfaceProblem(null, { name: "eth0", enable_timestamps: false }, CAPS, ["eth0"]), {
-      key: "interfaceExists",
-      value: "eth0",
-    });
+    assert.deepEqual(babelInterfaceProblem(null, { name: "", enable_timestamps: false }, CAPS), { problem: "selectInterface", params: {} });
+    assert.deepEqual(babelInterfaceProblem(null, { name: "eth0", enable_timestamps: false }, CAPS, ["eth0"]), { problem: "interfaceExists", params: { value: "eth0" } });
     assert.equal(babelInterfaceProblem(FULL_IFACE, ifaceForm(), CAPS, ["eth0"]), null);
   });
 
@@ -203,22 +199,18 @@ describe("interfaces", () => {
       ["channel", "255", "channelRange", 1, 254],
     ];
     for (const [field, value, key, min, max] of cases) {
-      assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ [field]: value }), CAPS), { key, min, max }, field);
+      assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ [field]: value }), CAPS), { problem: key, params: { min, max } }, field);
     }
     for (const bad of ["1e3", "40.5", "-30", "64e", "0x40", "٣٠", "３０"]) {
-      assert.deepEqual(babelInterfaceProblem(FULL_IFACE, ifaceForm({ hello_interval: bad }), CAPS)?.key, "helloIntervalRange", bad);
+      assert.deepEqual(babelInterfaceProblem(FULL_IFACE, ifaceForm({ hello_interval: bad }), CAPS)?.problem, "helloIntervalRange", bad);
     }
     assert.equal(babelInterfaceProblem(null, ifaceForm({ channel: "non-interfering" }), CAPS), null);
     assert.equal(babelInterfaceProblem(null, ifaceForm({ max_rtt_penalty: "0" }), CAPS), null);
-    assert.deepEqual(babelProblemArgs({ key: "rxcostRange", min: 1, max: 65534 }), { min: "1", max: "65534", value: "" });
   });
 
   it("checks type and split-horizon against the served values", () => {
-    assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ type: "mesh" }), CAPS), { key: "typeInvalid", value: "mesh" });
-    assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ split_horizon: "poison" }), CAPS), {
-      key: "splitHorizonInvalid",
-      value: "poison",
-    });
+    assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ type: "mesh" }), CAPS), { problem: "typeInvalid", params: { value: "mesh" } });
+    assert.deepEqual(babelInterfaceProblem(null, ifaceForm({ split_horizon: "poison" }), CAPS), { problem: "splitHorizonInvalid", params: { value: "poison" } });
   });
 
   it("never blocks on a stored value, and leaves bounds to the mapper without capabilities", () => {
@@ -249,15 +241,9 @@ describe("parameters", () => {
   });
 
   it("checks the served ranges", () => {
-    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, diversity_factor: "0" }, CAPS), {
-      key: "diversityFactorRange", min: 1, max: 256,
-    });
-    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, resend_delay: "2e3" }, CAPS), {
-      key: "resendDelayRange", min: 20, max: 655340,
-    });
-    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, smoothing_half_life: "65535" }, CAPS), {
-      key: "smoothingHalfLifeRange", min: 0, max: 65534,
-    });
+    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, diversity_factor: "0" }, CAPS), { problem: "diversityFactorRange", params: { min: 1, max: 256 } });
+    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, resend_delay: "2e3" }, CAPS), { problem: "resendDelayRange", params: { min: 20, max: 655340 } });
+    assert.deepEqual(babelParametersProblem(EMPTY_PARAMS, { diversity: false, smoothing_half_life: "65535" }, CAPS), { problem: "smoothingHalfLifeRange", params: { min: 0, max: 65534 } });
     assert.equal(babelParametersProblem(EMPTY_PARAMS, { diversity: true, smoothing_half_life: "0" }, CAPS), null);
   });
 });
@@ -273,9 +259,7 @@ describe("redistribute", () => {
   });
 
   it("refuses a source the device does not offer", () => {
-    assert.deepEqual(babelRedistributeProblem({ ipv4: [], ipv6: [] }, { ipv4: ["ripng"], ipv6: [] }, CAPS), {
-      key: "protocolInvalid", value: "ripng",
-    });
+    assert.deepEqual(babelRedistributeProblem({ ipv4: [], ipv6: [] }, { ipv4: ["ripng"], ipv6: [] }, CAPS), { problem: "protocolInvalid", params: { value: "ripng" } });
     assert.equal(babelRedistributeProblem({ ipv4: ["nhrp"], ipv6: [] }, { ipv4: ["nhrp", "bgp"], ipv6: [] }, CAPS), null);
   });
 });
@@ -298,16 +282,10 @@ describe("distribute lists", () => {
 
   it("checks list names as the mapper does", () => {
     const none = { ipv4: {}, ipv6: {} };
-    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { access_list_in: "ACL" }, ipv6: {} }, CAPS), {
-      key: "accessListInvalid", value: "ACL", min: 0, max: 4294967295,
-    });
-    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { access_list_in: "4294967296" }, ipv6: {} }, CAPS)?.key, "accessListInvalid");
-    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: {}, ipv6: { access_list_out: "A B" } }, CAPS), {
-      key: "accessList6Invalid", value: "A B",
-    });
-    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { prefix_list_in: "P.1" }, ipv6: {} }, CAPS), {
-      key: "prefixListInvalid", value: "P.1",
-    });
+    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { access_list_in: "ACL" }, ipv6: {} }, CAPS), { problem: "accessListInvalid", params: { value: "ACL", min: 0, max: 4294967295 } });
+    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { access_list_in: "4294967296" }, ipv6: {} }, CAPS)?.problem, "accessListInvalid");
+    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: {}, ipv6: { access_list_out: "A B" } }, CAPS), { problem: "accessList6Invalid", params: { value: "A B" } });
+    assert.deepEqual(babelDistributeListGlobalsProblem(none, { ipv4: { prefix_list_in: "P.1" }, ipv6: {} }, CAPS), { problem: "prefixListInvalid", params: { value: "P.1" } });
     assert.equal(babelDistributeListGlobalsProblem(none, { ipv4: FULL_FILTER, ipv6: FULL_FILTER6 }, CAPS), null);
   });
 
@@ -335,11 +313,9 @@ describe("distribute lists", () => {
     // the stored `007` passes untouched and the typed `7` does not.
     const narrow = { ...CAPS, ranges: { ...CAPS.ranges, access_list: { min: 100, max: 199 } } };
     assert.equal(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "007" }, narrow), null);
-    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "7" }, narrow), {
-      key: "accessListInvalid", value: "7", min: 100, max: 199,
-    });
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "7" }, narrow), { problem: "accessListInvalid", params: { value: "7", min: 100, max: 199 } });
     assert.deepEqual(
-      babelDistributeListGlobalsProblem({ ipv4: { access_list_in: "007" }, ipv6: {} }, { ipv4: { access_list_in: "7" }, ipv6: {} }, narrow)?.key,
+      babelDistributeListGlobalsProblem({ ipv4: { access_list_in: "007" }, ipv6: {} }, { ipv4: { access_list_in: "7" }, ipv6: {} }, narrow)?.problem,
       "accessListInvalid",
     );
     assert.equal(
@@ -391,13 +367,10 @@ describe("distribute lists", () => {
 
   it("requires an interface, a free one per family on Add, and at least one list", () => {
     assert.equal(babelDistributeListInterfaceEmpty({ access_list_in: " " }), true);
-    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "" }, CAPS), { key: "selectInterface" });
-    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth0", access_list_in: "1" }, CAPS, ["eth0"]), {
-      key: "interfaceExists",
-      value: "eth0",
-    });
-    assert.deepEqual(babelDistributeListInterfaceProblem("ipv6", null, { interface: "eth1" }, CAPS), { key: "selectList" });
-    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth1", access_list_in: "A6" }, CAPS)?.key, "accessListInvalid");
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "" }, CAPS), { problem: "selectInterface", params: {} });
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth0", access_list_in: "1" }, CAPS, ["eth0"]), { problem: "interfaceExists", params: { value: "eth0" } });
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv6", null, { interface: "eth1" }, CAPS), { problem: "selectList", params: {} });
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth1", access_list_in: "A6" }, CAPS)?.problem, "accessListInvalid");
     assert.equal(babelDistributeListInterfaceProblem("ipv6", null, { interface: "eth1", access_list_in: "A6" }, CAPS), null);
   });
 });

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
 import { messageCatalog, messageText } from "@/lib/test-messages";
+import { sourceCode } from "@/lib/test-source";
 
 // The administration panels (users, authentication, API tokens, organizations) show a failure with
 // the backend's own text or their translated fallback, through the shared error line, and keep
@@ -679,11 +680,11 @@ describe("the administration panels' reloads", () => {
   });
 
   it("keep a group listed and selected when its last grant is deleted", () => {
-    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    const mapping = sourceCode("components/authentication/RoleMappingManager.tsx");
     assert.match(mapping, /const grantsDeleted = \(group: string\) => \{\n\s*keepGroup\(group\);\n\s*reloadMappings\(\);\n\s*\};/);
     // Both grant confirms end there, and a bulk delete that failed partway keeps the group too.
     assert.equal(mapping.match(/onSuccess: \(\) => grantsDeleted\(subject\.group\),/g)?.length, 2);
-    assert.match(mapping, /\(left\) => \{\n[^\n]*\n\s*keepGroup\(subject\.group\);\n\s*openConfirm\(\{ kind: "grants", group: subject\.group, ids: left \}\);/);
+    assert.match(mapping, /\(left\) => \{\s*keepGroup\(subject\.group\);\n\s*openConfirm\(\{ kind: "grants", group: subject\.group, ids: left \}\);/);
     // Only "Delete group" takes a group off the list; no success path just reloads.
     assert.equal(mapping.match(/dropGroup\(/g)?.length, 2);
     assert.doesNotMatch(mapping, /onSuccess: reloadMappings,/);
@@ -837,10 +838,10 @@ describe("the System Administrator screens", () => {
     assert.equal(users.match(/refetchSession\(/g)?.length, 1);
     assert.equal(users.match(/onCallerChanged=\{callerChanged\}/g)?.length, 2);
     // One helper decides that a change touches the caller, for the dialog and for the access view.
-    const modal = read("src/components/user-management/UserModal.tsx");
+    const modal = sourceCode("components/user-management/UserModal.tsx");
     assert.match(
       modal,
-      /\} finally \{\n\s*setSaving\(false\);\n\s*onBusyChange\(false\);\n\s*\}\n[^\n]*\n\s*if \(existing && changeTouchesCaller\(existing\.id, callerId, buildUserUpdate\(existing, draft\)\)\) onCallerChanged\(\);\n\s*onSaved\(\);/,
+      /\} finally \{\n\s*setSaving\(false\);\n\s*onBusyChange\(false\);\n\s*\}\s*if \(existing && changeTouchesCaller\(existing\.id, callerId, buildUserUpdate\(existing, draft\)\)\) onCallerChanged\(\);\n\s*onSaved\(\);/,
     );
     const access = read("src/components/user-management/ManageUserAccessView.tsx");
     assert.match(access, /if \(changeTouchesCaller\(user\.id, callerId, \{ site_role: next \}\)\) onCallerChanged\(\);/);

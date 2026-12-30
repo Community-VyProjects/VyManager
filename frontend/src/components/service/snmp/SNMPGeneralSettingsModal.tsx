@@ -76,13 +76,13 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   // The check and the save read the SMUX peers with the add-box text joined.
   const submitted: SNMPGeneralDraft = { ...draft, smuxPeers: withDraftValue(draft.smuxPeers, smuxPeerDraft) };
   const normalized = normalizeGeneralDraft(submitted);
-  const problem = snmpGeneralProblem(config, submitted, capabilities);
-  const problemText = problem && (isSnmpMaskProblem(problem)
-    ? maskText(problem)
-    : isDescriptionProblem(problem.key)
-      ? tc(problem.key, problem.values)
-      : problem.key === "mibInterfaceMaxRange" ? tc("rangeError", { field: t("content.maxIfMibInterfaces"), ...problem.values })
-      : t(`general.errors.${problem.key}`, problem.values));
+  const issue = snmpGeneralProblem(config, submitted, capabilities);
+  const problemText = issue && (isSnmpMaskProblem(issue)
+    ? maskText(issue)
+    : isDescriptionProblem(issue.problem)
+      ? tc(issue.problem, issue.params)
+      : issue.problem === "mibInterfaceMaxRange" ? tc("rangeError", { field: t("content.maxIfMibInterfaces"), ...issue.params })
+      : t(`general.errors.${issue.problem}`, issue.params));
   const hasChanges = snmpGeneralSaveOps(config, normalized).length > 0;
   const rekeyed = snmpEngineIdRekeyed(config, normalized.engineid);
 
@@ -92,7 +92,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -275,7 +275,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {tc("save")}
           </Button>

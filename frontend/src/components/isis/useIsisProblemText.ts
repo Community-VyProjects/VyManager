@@ -44,20 +44,14 @@ const LABEL_KEYS = {
 export function useIsisProblemText(): (problem: IsisProblem) => string {
   const t = useTranslations("isis");
   const tc = useTranslations("common");
-  return (problem) => {
-    if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    const label = problem.label ? t(LABEL_KEYS[problem.label]) : "";
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: label });
-    if (problem.key === "range" || problem.key === "rowRange") {
-      const error = tc("rangeError", { field: label, min: problem.min ?? 0, max: problem.max ?? 0 });
-      return problem.name ? tc("rowError", { name: problem.name, error }) : error;
+  return (issue) => {
+    if (issue.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    const label = issue.label ? t(LABEL_KEYS[issue.label]) : "";
+    if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: label });
+    if (issue.problem === "range" || issue.problem === "rowRange") {
+      const error = tc("rangeError", { field: label, ...issue.params });
+      return issue.params.name ? tc("rowError", { name: issue.params.name, error }) : error;
     }
-    return t(`errors.${problem.key}`, {
-      label,
-      name: problem.name ?? "",
-      level: problem.level ?? "",
-      min: problem.min ?? 0,
-      max: problem.max ?? 0,
-    });
+    return t(`errors.${issue.problem}`, { label, ...issue.params });
   };
 }

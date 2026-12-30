@@ -79,10 +79,10 @@ export function EditZoneModal({
 
   const handleSave = async () => {
     setError(null);
-    const check = zoneProblem(zone, draft, zones);
-    if (check) {
-      const { problem: key, name, params } = check;
-      setError(isDescriptionProblem(key) ? tc(key, params) : t(`zoneForm.${key}`, { name: name ?? zone.name }));
+    const issue = zoneProblem(zone, draft, zones);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(isDescriptionProblem(problem) ? tc(problem, params) : t(`zoneForm.${problem}`, params));
       return;
     }
     setLoading(true);

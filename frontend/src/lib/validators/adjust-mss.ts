@@ -1,3 +1,4 @@
+import { saveIssue } from "@/lib/save-issue";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 
 /** The `ip adjust-mss` / `ipv6 adjust-mss` keyword beside a number (every interface type). */
@@ -20,5 +21,5 @@ export function adjustMssProblem<K extends string>(
   keywords: readonly string[],
 ) {
   if (adjustMssValid(value, range, keywords)) return null;
-  return { key, values: { min: range.min, max: range.max }, lists: { keywords } };
+  return { ...saveIssue(key, { min: range.min, max: range.max }), lists: { keywords } };
 }

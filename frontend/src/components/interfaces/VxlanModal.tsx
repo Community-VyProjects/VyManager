@@ -185,26 +185,26 @@ export function VxlanModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: VxlanProblem) => {
-    if (isDescriptionProblem(p.key)) {
-      const line = tc(p.key, p.values);
-      const vlan = p.values?.vlan;
+    if (isDescriptionProblem(p.problem)) {
+      const line = tc(p.problem, p.params);
+      const vlan = p.params.vlan;
       return vlan === undefined ? line : tc("rowError", { name: t("modal.vlanVni.mapping", { id: vlan }), error: line });
     }
-    if (isMirrorProblem(p.key)) return tc(p.key, p.values);
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    if (isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.problem === "ipAdjustMssInvalid" || p.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.problem}`, { ...p.params, ...list(p.lists) });
     }
-    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
-    return t(`modal.errors.${p.key}`, p.values);
+    if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return t(`modal.errors.${p.problem}`, p.params);
   };
 
   const handleSubmit = async () => {
     const saved = withDrafts(form, drafts);
     const issue = vxlanProblem(original, saved, capabilities, { others, bridgeMember });
     if (issue) {
-      setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.key]);
+      setTab(isDescriptionProblem(issue.problem) && issue.params.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

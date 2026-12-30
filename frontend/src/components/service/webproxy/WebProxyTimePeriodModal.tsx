@@ -92,16 +92,16 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
       description: description.trim() || null,
       days: withTypedTimes(days, typedTimes),
     };
-    const problem = timePeriodProblem(period, existingNames, isEdit);
-    if (problem) {
-      const { day, ...values } = problem.values;
+    const issue = timePeriodProblem(period, existingNames, isEdit);
+    if (issue) {
+      const { day, ...values } = issue.params;
       setError(
-        isDescriptionProblem(problem.key)
-          ? tc(problem.key, values)
-          : t(`errors.${problem.key}`, {
+        isDescriptionProblem(issue.problem)
+          ? tc(issue.problem, values)
+          : t(`errors.${issue.problem}`, {
               ...values,
               day: day === undefined ? "" : dayLabel(String(day)),
-              field: { name: tc("name"), description: tc("description"), time: t("period.time") }[problem.field],
+              field: { name: tc("name"), description: tc("description"), time: t("period.time") }[issue.field],
             }),
       );
       return;

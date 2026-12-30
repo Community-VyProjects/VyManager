@@ -385,8 +385,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
       failedMessage: failed,
       run: async () => {
         const current = chainByName(subject.chain) ?? null;
-        const problem = bridgeChainProblem(subject.chain, current, draft);
-        if (problem) throw new Error(problemText(problem.key, problem.values));
+        const issue = bridgeChainProblem(subject.chain, current, draft);
+        if (issue) throw new Error(problemText(issue.problem, issue.params));
         await answeredRun(() => bridgeFirewallService.updateChain(subject.chain, current, draft), failed)();
       },
       onSuccess: done(applied),

@@ -46,7 +46,7 @@ interface Pim6InterfaceModalProps {
 }
 
 // Problems whose field sits on the MLD tab; every other problem is on the PIMv6 tab.
-const MLD_PROBLEMS: ReadonlySet<Pim6Problem["key"]> = new Set<Pim6Problem["key"]>([
+const MLD_PROBLEMS: ReadonlySet<Pim6Problem["problem"]> = new Set<Pim6Problem["problem"]>([
   "mldIntervalRange",
   "lastMemberQueryCountRange",
   "mldVersionRange",
@@ -57,8 +57,8 @@ const MLD_PROBLEMS: ReadonlySet<Pim6Problem["key"]> = new Set<Pim6Problem["key"]
 ]);
 
 /** The modal tab that holds the field a problem is about. */
-export function pim6ProblemTab(problem: Pim6Problem): "pim6" | "mld" {
-  return MLD_PROBLEMS.has(problem.key) ? "mld" : "pim6";
+export function pim6ProblemTab(issue: Pim6Problem): "pim6" | "mld" {
+  return MLD_PROBLEMS.has(issue.problem) ? "mld" : "pim6";
 }
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */

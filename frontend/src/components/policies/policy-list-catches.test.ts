@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { messageCatalog } from "@/lib/test-messages";
+import { withoutComments } from "@/lib/test-source";
 
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure; the policy list screens use caughtMessage instead.
@@ -96,7 +97,7 @@ describe("the policy list dialogs' taken checks", () => {
 });
 
 describe("the policy list screen's reorder", () => {
-  const page = readFileSync(`${DIR}/PolicyListContent.tsx`, "utf8");
+  const page = withoutComments(readFileSync(`${DIR}/PolicyListContent.tsx`, "utf8"));
   const row = readFileSync(`${DIR}/PolicyListRuleRow.tsx`, "utf8");
 
   it("moves a rule from the keyboard", () => {
@@ -135,7 +136,7 @@ describe("the policy list screen's reorder", () => {
   it("drops the pending order when a rule is dragged back, and counts the rules that move", () => {
     assert.match(
       page,
-      /const next = arrayMove\(currentRules, oldIndex, newIndex\);\n\s*\/\/[^\n]*\n\s*if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);\n\s*else setReorderedRules\(next\);/,
+      /const next = arrayMove\(currentRules, oldIndex, newIndex\);\s*if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);\n\s*else setReorderedRules\(next\);/,
     );
     assert.equal(page.match(/setReorderedRules\(/g)?.length, 3);
     assert.match(page, /const resetReorder = \(\) => \{\n\s*setReorderedRules\(\[\]\);/);

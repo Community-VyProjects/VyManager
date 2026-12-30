@@ -27,20 +27,29 @@ export interface CommandPart {
   cut: { start: string; middle: string; end: string; length: number } | null;
 }
 
+/** Whether a word is written bare. The mask of a hidden value is no value and stays bare. */
+function isPlain(word: string): boolean {
+  return word === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(word);
+}
+
+/** The inside of a quoted word: a single quote is written the shell's way (`'\''`), a backslash stays one backslash. */
+function insideQuotes(value: string): string {
+  return value.replace(/'/g, "'\\''");
+}
+
+/** A word as a command writes it: in single quotes when it is made of anything but plain characters. */
+function writtenWord(word: string): string {
+  return isPlain(word) ? word : `'${insideQuotes(word)}'`;
+}
+
 /**
- * The operation as the words of the CLI command it stands for, the op first.
- * A part made of anything but plain characters is put in single quotes as it
- * is (a backslash stays one backslash); a single quote inside is written the
- * shell's way (`'\''`). The mask of a hidden value is no value and stays bare.
+ * The operation as the words of the CLI command it stands for (see writtenWord), the op first.
  * A long part (a certificate, a key) also comes in pieces, cut between whole
  * characters of the value, never inside one or inside a written quote.
  */
 export function operationParts(operation: PendingOperation): CommandPart[] {
   return [operation.op, ...operation.path].map((part, index) => {
-    const plain = index === 0 || part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part);
-    const quote = plain ? "" : "'";
-    const written = (value: string) => (plain ? value : value.replace(/'/g, "'\\''"));
-    const text = `${quote}${written(part)}${quote}`;
+    const text = index === 0 ? part : writtenWord(part);
     // The op is a word of ours; a value of up to LONG_PART code units has no more characters than that.
     if (index === 0 || part.length <= LONG_PART) {
       return { text, cut: null };
@@ -49,6 +58,8 @@ export function operationParts(operation: PendingOperation): CommandPart[] {
     if (characters.length <= LONG_PART) {
       return { text, cut: null };
     }
+    const quote = isPlain(part) ? "" : "'";
+    const written = quote ? insideQuotes : (value: string) => value;
     return {
       text,
       cut: {
@@ -73,12 +84,12 @@ export function shortText(words: string[]): string {
 
 /** A config path as it is written in a command: each name quoted where a command would quote it. */
 export function pathText(path: string[]): string {
-  return wordParts(path).map((part) => part.text).join(" ");
+  return path.map(writtenWord).join(" ");
 }
 
-/** The operation as the CLI command it stands for (see operationParts), nothing left out. */
+/** The operation as the CLI command it stands for, nothing left out. */
 export function operationText(operation: PendingOperation): string {
-  return operationParts(operation).map((part) => part.text).join(" ");
+  return [operation.op, ...operation.path.map(writtenWord)].join(" ");
 }
 
 /**

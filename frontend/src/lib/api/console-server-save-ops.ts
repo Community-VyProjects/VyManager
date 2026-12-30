@@ -1,6 +1,7 @@
 import type { BatchOperation, ConsoleDevice } from "./console-server";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, text, textOrNull } from "../save-ops";
 
 /** The `device` tag regex of service console-server (both labs). */
@@ -65,21 +66,18 @@ export function deviceValuesFrom(device: ConsoleDevice): ConsoleDeviceValues {
   return normalizeDeviceDraft(deviceDraftFrom(device));
 }
 
-export type ConsoleDeviceProblem =
-  | {
-      key:
-        | "nameRequired"
-        | "deviceNameInvalid"
-        | "deviceExists"
-        | "aliasInvalid"
-        | "aliasInUse"
-        | "speedRequired"
-        | "sshPortInUse";
-      values: Record<string, never>;
-    }
-  | { key: "aliasTooLong"; values: { max: number } }
-  | { key: DescriptionProblemKey; values: Record<string, string | number> }
-  | { key: "sshPortRange"; values: NumberRange };
+export type ConsoleDeviceProblem = SaveIssue<
+  | "nameRequired"
+  | "deviceNameInvalid"
+  | "deviceExists"
+  | "aliasInvalid"
+  | "aliasInUse"
+  | "speedRequired"
+  | "sshPortInUse"
+  | "aliasTooLong"
+  | DescriptionProblemKey
+  | "sshPortRange"
+>;
 
 /**
  * Checks a device before its save. `others` are the configured devices other than the one edited;
@@ -94,24 +92,25 @@ export function deviceProblem(
 ): ConsoleDeviceProblem | null {
   const device = normalizeDeviceDraft(draft);
   if (creating) {
-    if (!device.name) return { key: "nameRequired", values: {} };
-    if (!DEVICE_NAME.test(device.name)) return { key: "deviceNameInvalid", values: {} };
-    if (others.some((item) => item.name === device.name)) return { key: "deviceExists", values: {} };
+    if (!device.name) return saveIssue("nameRequired");
+    if (!DEVICE_NAME.test(device.name)) return saveIssue("deviceNameInvalid");
+    if (others.some((item) => item.name === device.name)) return saveIssue("deviceExists");
   }
   if (device.alias !== null) {
-    if (device.alias.length > ALIAS_MAX) return { key: "aliasTooLong", values: { max: ALIAS_MAX } };
-    if (!ALIAS.test(device.alias)) return { key: "aliasInvalid", values: {} };
+    if (device.alias.length > ALIAS_MAX) return saveIssue("aliasTooLong", { max: ALIAS_MAX });
+    if (!ALIAS.test(device.alias)) return saveIssue("aliasInvalid");
     if (others.some((item) => deviceValuesFrom(item).alias === device.alias)) {
-      return { key: "aliasInUse", values: {} };
+      return saveIssue("aliasInUse");
     }
   }
   const described = device.description === null ? null : descriptionIssue(device.description);
-  if (described) return { key: described.problem, values: described.params };
-  if (device.speed === null) return { key: "speedRequired", values: {} };
+  if (described) return described;
+  if (device.speed === null) return saveIssue("speedRequired");
   if (device.sshPort !== null) {
-    if (!inRange(device.sshPort, portRange)) return { key: "sshPortRange", values: portRange };
+    const sshPort = rangeIssue("sshPortRange", device.sshPort, portRange);
+    if (sshPort) return sshPort;
     if (others.some((item) => deviceValuesFrom(item).sshPort === device.sshPort)) {
-      return { key: "sshPortInUse", values: {} };
+      return saveIssue("sshPortInUse");
     }
   }
   return null;

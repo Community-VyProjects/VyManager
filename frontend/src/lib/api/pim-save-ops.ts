@@ -11,6 +11,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { withDraftValue } from "../multi-value-drafts";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = PimBatchOperation;
@@ -51,16 +52,7 @@ export type PimProblemKey =
   | "rpRequired";
 
 /** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
-export interface PimProblem {
-  key: PimProblemKey;
-  min?: number;
-  max?: number;
-}
-
-/** Values for the text of a problem; a range key always has min and max. */
-export function pimProblemArgs(problem: { min?: number; max?: number }): { min: string; max: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
-}
+export type PimProblem = SaveIssue<PimProblemKey>;
 
 /** Served builder RANGES, keyed by the feature's range keys (PIM, PIMv6, NHRP, OpenFabric and OSPFv3 share these helpers). */
 export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, NumberRange>> } | null | undefined;
@@ -81,15 +73,10 @@ export function pimRange<K extends string = PimRangeKey>(
  */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
-): { key: P; min?: number; max?: number } | null {
+): SaveIssue<P> | null {
   const range = pimRange<K>(caps, key);
   if (inRange(wholeText(value), range ?? ANY_WHOLE)) return null;
-  return { key: problem, min: range?.min, max: range?.max };
-}
-
-/** The first problem that is set, in check order. */
-export function first<A extends (object | null)[]>(...problems: A): NonNullable<A[number]> | null {
-  return (problems.find((p) => p !== null) ?? null) as NonNullable<A[number]> | null;
+  return saveIssue(problem, { min: range?.min ?? "", max: range?.max ?? "" });
 }
 
 /** 224.0.0.0/24 is reserved: both labs reject an `igmp join` group inside it. */
@@ -154,7 +141,7 @@ function globalDraftSet(draft: PimGlobalDraft): boolean {
  * the commit ("PIM require defined interfaces!"), so a global setting needs one.
  */
 export function pimGlobalProblem(draft: PimGlobalDraft, caps: Caps, config?: PimConfig | null): PimProblem | null {
-  if (config && config.interfaces.length === 0 && globalDraftSet(draft)) return { key: "interfaceRequired" };
+  if (config && config.interfaces.length === 0 && globalDraftSet(draft)) return saveIssue("interfaceRequired");
   return first(
     rangeProblem(caps, "timer", "joinPruneRange", draft.join_prune_interval),
     rangeProblem(caps, "timer", "keepAliveRange", draft.keep_alive_timer),
@@ -205,8 +192,8 @@ export function pimGlobalOps(original: PimConfig, updated: PimGlobalDraft): Op[]
 /** `rp keep-alive-timer` with no `rp address` fails the commit, so the timer needs an RP address. */
 export function pimRpTimerProblem(value: Scalar, caps: Caps, config?: PimConfig | null): PimProblem | null {
   if (config && textOrNull(value) !== null) {
-    if (config.interfaces.length === 0) return { key: "interfaceRequired" };
-    if ((config.rp?.addresses.length ?? 0) === 0) return { key: "rpRequired" };
+    if (config.interfaces.length === 0) return saveIssue("interfaceRequired");
+    if ((config.rp?.addresses.length ?? 0) === 0) return saveIssue("rpRequired");
   }
   return rangeProblem(caps, "timer", "rpKeepAliveRange", value);
 }
@@ -253,15 +240,15 @@ function joinProblem(joins: PimIgmpJoin[]): PimProblem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = text(join.group);
-    if (!isIPv4Address(group)) return { key: "joinGroupInvalid" };
-    if (isReservedJoinGroup(group)) return { key: "joinGroupReserved" };
-    if (groups.has(group)) return { key: "joinExists" };
+    if (!isIPv4Address(group)) return saveIssue("joinGroupInvalid");
+    if (isReservedJoinGroup(group)) return saveIssue("joinGroupReserved");
+    if (groups.has(group)) return saveIssue("joinExists");
     groups.add(group);
     const sources = new Set<string>();
     for (const raw of join.source_addresses) {
       const source = text(raw);
-      if (!isIPv4Address(source)) return { key: "joinSourceInvalid" };
-      if (sources.has(source)) return { key: "joinSourceExists" };
+      if (!isIPv4Address(source)) return saveIssue("joinSourceInvalid");
+      if (sources.has(source)) return saveIssue("joinSourceExists");
       sources.add(source);
     }
   }
@@ -275,10 +262,10 @@ export function pimInterfaceProblem(
   configured: string[] = [],
 ): PimProblem | null {
   const name = text(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists" };
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists");
   const source = textOrNull(updated.source_address);
-  if (source !== null && !isIPv4Address(source)) return { key: "sourceAddressInvalid" };
+  if (source !== null && !isIPv4Address(source)) return saveIssue("sourceAddressInvalid");
   const igmp = updated.igmp;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -397,19 +384,19 @@ export function pimRpProblem(
   interfaces: string[] | null = null,
 ): PimProblem | null {
   // `protocols pim` with no interface fails the commit; an RP needs one first.
-  if (interfaces !== null && interfaces.length === 0) return { key: "interfaceRequired" };
+  if (interfaces !== null && interfaces.length === 0) return saveIssue("interfaceRequired");
   const address = text(updated.address);
-  if (!isIPv4Address(address)) return { key: "rpAddressInvalid" };
-  if (original === null && others.some((rp) => text(rp.address) === address)) return { key: "rpAddressExists" };
+  if (!isIPv4Address(address)) return saveIssue("rpAddressInvalid");
+  if (original === null && others.some((rp) => text(rp.address) === address)) return saveIssue("rpAddressExists");
   const groups = texts(updated.groups);
   // An RP needs a group. An edit may not remove the last one: the user deletes the RP instead.
-  if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
+  if (groups.length === 0) return original === null ? saveIssue("groupRequired") : saveIssue("groupLast");
   const used = new Set(others.filter((rp) => text(rp.address) !== address).flatMap((rp) => rp.groups.map(text)));
   const seen = new Set<string>();
   for (const group of groups) {
-    if (!isIpv4MulticastPrefix(group)) return { key: "groupInvalid" };
-    if (seen.has(group)) return { key: "groupExists" };
-    if (used.has(group)) return { key: "groupUsed" };
+    if (!isIpv4MulticastPrefix(group)) return saveIssue("groupInvalid");
+    if (seen.has(group)) return saveIssue("groupExists");
+    if (used.has(group)) return saveIssue("groupUsed");
     seen.add(group);
   }
   return null;
@@ -456,7 +443,7 @@ export function pimHasOtherConfig(config: PimConfig): boolean {
  */
 export function pimInterfaceDeleteProblem(config: PimConfig, name: string): PimProblem | null {
   const others = config.interfaces.filter((i) => i.name !== text(name));
-  return others.length === 0 && pimHasOtherConfig(config) ? { key: "lastInterface" } : null;
+  return others.length === 0 && pimHasOtherConfig(config) ? saveIssue("lastInterface") : null;
 }
 
 export function pimInterfaceDeleteOps(config: PimConfig, name: string): Op[] {

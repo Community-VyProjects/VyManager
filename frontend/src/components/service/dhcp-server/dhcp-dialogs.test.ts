@@ -49,7 +49,7 @@ describe("DHCP server dialogs", () => {
   });
 
   it("sidebar network list can shrink and scroll", () => {
-    assert.match(read("DHCPServerContent.tsx"), /\{\/\* Network List \*\/\}\n\s*<ScrollArea className="flex-1 min-h-0">/);
+    assert.match(read("DHCPServerContent.tsx"), /<ScrollArea className="flex-1 min-h-0">\s*<div className="p-2">\s*\{config\?\.shared_networks\.length === 0 \?/);
   });
 
   it("a failed lease load shows the error instead of an empty list", () => {
@@ -141,7 +141,7 @@ describe("DHCP server dialogs", () => {
     for (const file of screens) assert.doesNotMatch(read(file), /type="number"/, file);
     const server = read("DHCPServerModal.tsx");
     assert.doesNotMatch(server, /parseInt|Number\(/);
-    assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.values \}\)/);
+    assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.params \}\)/);
     assert.match(server, /range=\{capabilities\.ranges\.lease\}/);
     assert.match(server, /range=\{capabilities\.ranges\.client_prefix_length\}/);
     assert.match(read("DHCPDdnsModal.tsx"), /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);

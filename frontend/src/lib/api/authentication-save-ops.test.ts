@@ -10,7 +10,7 @@ describe("a password of only spaces", () => {
 
   it("is none for the check, as the batch route refuses it", () => {
     for (const from of [none, stored]) {
-      assert.equal(authenticationProblem({ username: "u", password: "  " }, from, limits)?.key, "authenticationIncomplete");
+      assert.equal(authenticationProblem({ username: "u", password: "  " }, from, limits)?.problem, "authenticationIncomplete");
       assert.equal(authenticationProblem({ username: "", password: "  " }, from, limits), null);
     }
   });

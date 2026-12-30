@@ -257,7 +257,7 @@ describe("geneveUpdateOps", () => {
       f.remote = "";
       f.vni = "";
     });
-    assert.equal(geneveProblem(loaded, cleared, CAPS14)?.key, "remoteRequired");
+    assert.equal(geneveProblem(loaded, cleared, CAPS14)?.problem, "remoteRequired");
     assert.deepEqual(geneveUpdateOps(loaded, cleared, CAPS14), []);
   });
 
@@ -400,16 +400,13 @@ describe("geneveProblem", () => {
     form: GeneveForm,
     ctx: GeneveSaveContext = {},
     c: GeneveCapabilities | null = CAPS15,
-  ): GeneveProblemKey | null => geneveProblem(original, form, c, ctx)?.key ?? null;
+  ): GeneveProblemKey | null => geneveProblem(original, form, c, ctx)?.problem ?? null;
 
   it("checks the name on create only", () => {
     assert.equal(key(null, newForm((f) => (f.name = " "))), "nameRequired");
     assert.equal(key(null, newForm((f) => (f.name = "geneve0"))), "namePattern");
     assert.equal(key(null, newForm((f) => (f.name = "gnv"))), "namePattern");
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.name = " gnv0 ")), CAPS15, { others: [bare()] }), {
-      key: "nameExists",
-      values: { name: "gnv0" },
-    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.name = " gnv0 ")), CAPS15, { others: [bare()] }), { problem: "nameExists", params: { name: "gnv0" } });
     assert.equal(key(null, newForm((f) => (f.name = " gnv1 ")), { others: [bare()] }), null);
     assert.equal(key(bare(), geneveForm(bare()), { others: [] }), null);
   });
@@ -438,7 +435,7 @@ describe("geneveProblem", () => {
       for (const value of bad) {
         assert.deepEqual(
           geneveProblem(null, newForm((f) => Object.assign(f, { [field]: value })), CAPS15),
-          { key: k, values: { min: range.min, max: range.max } },
+          { problem: k, params: { min: range.min, max: range.max } },
           `${field}=${value}`,
         );
       }
@@ -453,7 +450,7 @@ describe("geneveProblem", () => {
       for (const value of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           geneveProblem(null, newForm((f) => (f[field] = value)), CAPS15),
-          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: k, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${value}`,
         );
       }
@@ -470,22 +467,13 @@ describe("geneveProblem", () => {
   });
 
   it("limits the description to DESCRIPTION_MAX_BYTES UTF-8 bytes after trim", () => {
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), {
-      key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX_BYTES },
-    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } });
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX_BYTES)} `))), null);
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "it's")), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), { problem: "descriptionMultiline", params: {} });
   });
 
   it("checks added addresses like the lab", () => {
@@ -508,10 +496,7 @@ describe("geneveProblem", () => {
     assert.equal(at("2001:db8:5::/64", CAPS15), null);
     assert.equal(at("2001:db8:5::/127", CAPS15), "addressInvalid");
     assert.equal(at("2001:db8:5::1/127", CAPS15), null);
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), {
-      key: "addressInvalid",
-      values: { value: "2001:db8:5::/64" },
-    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), { problem: "addressInvalid", params: { value: "2001:db8:5::/64" } });
     // A network address the device already stored does not block an edit.
     const loaded = bare({ addresses: ["2001:db8:5::/64"] });
     const form = edit(loaded, (f) => (f.description = "edited"));
@@ -547,10 +532,7 @@ describe("geneveProblem", () => {
 
   it("keeps an MTU below 1280 only with IPv6 off", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    assert.deepEqual(geneveProblem(null, newForm((f) => (f.mtu = low)), CAPS15), {
-      key: "mtuNeedsIpv6Off",
-      values: { min: IPV6_MIN_MTU },
-    });
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.mtu = low)), CAPS15), { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU } });
     const off = (change: (f: GeneveForm) => void = () => {}) =>
       newForm((f) => {
         f.mtu = low;
@@ -591,7 +573,7 @@ describe("geneveProblem", () => {
     for (const bad of [
       "fffff", "abcde", "0fffff", "089", "0x100000", "1048575", "1048576", "inherit", "fffff0", "0xg", "-1", "0X12",
     ]) {
-      assert.deepEqual(geneveProblem(null, v6(bad), CAPS15), { key: "flowlabelInvalid", values: { max: "0xfffff" } }, bad);
+      assert.deepEqual(geneveProblem(null, v6(bad), CAPS15), { problem: "flowlabelInvalid", params: { max: "0xfffff" } }, bad);
     }
     assert.equal(key(null, newForm((f) => (f.parameters_ipv6_flowlabel = "0x1234"))), "flowlabelNeedsIpv6Remote");
     // Moving the remote from IPv6 to IPv4 while a flow label is set fails too.
@@ -688,7 +670,7 @@ describe("geneveProblem", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(geneveProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(geneveProblem(null, newForm(), null), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), geneveForm(bare()), {}, null), "capabilitiesMissing");
   });
 
@@ -696,13 +678,13 @@ describe("geneveProblem", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
     const at = (value: string) => geneveProblem(null, newForm((f) => (f.mtu = value)), served);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
     const mss = (value: string) => geneveProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
     for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
     for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
       assert.deepEqual(
         mss(value),
-        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
         value,
       );
     }

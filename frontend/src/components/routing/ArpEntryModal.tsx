@@ -77,16 +77,16 @@ export function ArpEntryModal({
   const lockedInterface = lockedIdentity(existing, (e) => e.interface, draft.interface);
   const lockedIp = lockedIdentity(existing, (e) => e.entry.ip_address, draft.address);
 
-  const problemMessage = (problem: ArpProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: ArpProblem): string => {
+    switch (issue.problem) {
       case "arpEntryExists":
-        return t("validation.arpEntryExists", { name: problem.name });
+        return t("validation.arpEntryExists", issue.params);
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":
-        return tc(problem.key, problem.params);
+        return tc(issue.problem, issue.params);
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 

@@ -12,6 +12,7 @@ import type {
 } from "./qos";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeText } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -731,13 +732,11 @@ export type QoSProblemKey =
   | "interfaceRequired"
   | "bindingPolicyRequired";
 
-export interface QoSProblem {
-  key: QoSProblemKey;
+export interface QoSProblem extends SaveIssue<QoSProblemKey> {
   /** The rows the problem is in, outermost first (rendered as a prefix). */
   where: QoSWhere[];
   /** The leaf the problem is about (rendered with its label). */
   field?: string;
-  values: Record<string, string | number>;
 }
 
 function problem(
@@ -746,7 +745,7 @@ function problem(
   values: Record<string, string | number> = {},
   field?: string,
 ): QoSProblem {
-  return field === undefined ? { key, where, values } : { key, where, field, values };
+  return { ...saveIssue(key, values), where, ...(field === undefined ? {} : { field }) };
 }
 
 /** Changed (or new) leaf values outside their range or name list, or a description the lab refuses. */
@@ -766,13 +765,9 @@ function leafProblem(
     }
     if (range === null) continue;
     const names = qosNameList(leaf, caps);
-    if (names) {
-      if (!names.includes(value) && !inRange(value, range)) {
-        return problem("leafNameOrNumber", where, { min: range.min, max: range.max }, leaf);
-      }
-    } else if (!inRange(value, range)) {
-      return problem("leafRange", where, { min: range.min, max: range.max }, leaf);
-    }
+    if (names?.includes(value)) continue;
+    const outside = rangeIssue(names ? "leafNameOrNumber" : "leafRange", value, range);
+    if (outside) return { ...outside, where, field: leaf };
   }
   return null;
 }
@@ -882,7 +877,8 @@ export function qosPolicyProblem(
     const seen = new Set<string>();
     for (const p of after.precedences) {
       if (!p.id) return problem("precedenceRequired", []);
-      if (!inRange(p.id, range)) return problem("precedenceInvalid", [], { id: p.id, min: range.min, max: range.max });
+      const outside = rangeIssue("precedenceInvalid", p.id, range, { id: p.id });
+      if (outside) return { ...outside, where: [] };
       if (seen.has(p.id)) return problem("precedenceDuplicate", [], { id: p.id });
       seen.add(p.id);
     }

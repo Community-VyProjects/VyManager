@@ -114,11 +114,11 @@ export function RouterAdvertInterfaceModal({
   };
   const editList = listEditor(() => setError(null));
   const separator = t("shared.separator");
-  const problemText = (problem: RouterAdvertProblem) => {
-    const params = problemValues(problem, separator);
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+  const problemText = (issue: RouterAdvertProblem) => {
+    const params = problemValues(issue, separator);
+    return isFieldRange(rangeLabels, issue.problem)
+      ? tc("rangeError", { field: rangeLabels[issue.problem], ...params })
+      : t(`validation.${issue.problem}`, params);
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -204,10 +204,10 @@ export function RouterAdvertInterfaceModal({
       return;
     }
     const merged = withDrafts(draft, drafts);
-    const problem = interfaceProblem(merged, capabilities);
-    if (problem) {
-      setTab(problemTab(problem.key));
-      setError(problemText(problem));
+    const issue = interfaceProblem(merged, capabilities);
+    if (issue) {
+      setTab(problemTab(issue.problem));
+      setError(problemText(issue));
       return;
     }
     setLoading(true);

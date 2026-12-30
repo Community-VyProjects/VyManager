@@ -175,7 +175,7 @@ function edit(original: BondingInterface | null, change: (f: BondingForm) => voi
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: BondingProblem | null) => p?.key ?? null;
+const key = (p: BondingProblem | null) => p?.problem ?? null;
 
 /** The page: bond0 (and bond7, a bond with eth5) are configured; eth3 has an address, eth4 a VRF. */
 const CONTEXT: BondingContext = {
@@ -392,7 +392,7 @@ describe("bondingProblem", () => {
 
   it("passes a plain create and needs the capabilities", () => {
     assert.equal(create(() => {}), null);
-    assert.deepEqual(create(() => {}, null), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(create(() => {}, null), { problem: "capabilitiesMissing", params: {}, area: "basic" });
   });
 
   it("wants a new name of bond and digits that is not configured", () => {
@@ -401,43 +401,27 @@ describe("bondingProblem", () => {
       assert.equal(key(create((f) => { f.name = name; })), "namePattern", name);
     }
     assert.equal(create((f) => { f.name = " bond12 "; }), null);
-    assert.deepEqual(create((f) => { f.name = "bond7"; }), {
-      source: "bonding",
-      key: "alreadyConfigured",
-      area: "basic",
-      values: { name: "bond7" },
-    });
+    assert.deepEqual(create((f) => { f.name = "bond7"; }), { problem: "alreadyConfigured", params: { name: "bond7" }, source: "bonding", area: "basic" });
     // The name rules run on create only.
     assert.equal(change(bond({ name: "bond7" }), (f) => { f.description = "x"; }), null);
   });
 
   it("reads the own ranges from the served capabilities, and number text as a problem", () => {
-    assert.deepEqual(create((f) => { f.min_links = "17"; }), {
-      source: "bonding",
-      key: "range",
-      area: "bond",
-      field: "minLinks",
-      values: { min: 0, max: 16 },
-    });
+    assert.deepEqual(create((f) => { f.min_links = "17"; }), { problem: "range", params: { min: 0, max: 16 }, source: "bonding", area: "bond", field: "minLinks" });
     assert.equal(key(create((f) => { f.min_links = "1e1"; })), "range");
     for (const ok of ["0", "50", "1000"]) assert.equal(create((f) => { f.mii_mon_interval = ok; }), null, ok);
     for (const bad of ["49", "1001", "1.5"]) {
-      assert.deepEqual(create((f) => { f.mii_mon_interval = bad; }), {
-        source: "bonding",
-        key: "miiMonIntervalRange",
-        area: "bond",
-        values: { off: 0, min: 50, max: 1000 },
-      });
+      assert.deepEqual(create((f) => { f.mii_mon_interval = bad; }), { problem: "miiMonIntervalRange", params: { off: 0, min: 50, max: 1000 }, source: "bonding", area: "bond" });
     }
     const narrow = { ...CAPS15, ranges: { ...CAPS15.ranges, min_links: { min: 1, max: 2 } } };
-    assert.deepEqual(create((f) => { f.min_links = "3"; }, narrow)?.values, { min: 1, max: 2 });
+    assert.deepEqual(create((f) => { f.min_links = "3"; }, narrow)?.params, { min: 1, max: 2 });
   });
 
   it("takes a unicast system MAC only in mode 802.3ad, the unset default", () => {
     assert.equal(create((f) => { f.system_mac = "00:53:00:00:00:09"; }), null);
     assert.equal(key(create((f) => { f.system_mac = "00:53:00:00:09"; })), "systemMacInvalid");
     assert.equal(key(create((f) => { f.system_mac = "01:00:5e:00:00:01"; })), "systemMacMulticast");
-    assert.deepEqual(create((f) => { f.system_mac = "00:53:00:00:00:09"; f.mode = "round-robin"; })?.values, { mode: "round-robin" });
+    assert.deepEqual(create((f) => { f.system_mac = "00:53:00:00:00:09"; f.mode = "round-robin"; })?.params, { mode: "round-robin" });
     const loaded = bond({ mode: "802.3ad", system_mac: "00:53:00:00:00:09" });
     assert.equal(key(change(loaded, (f) => { f.mode = "xor-hash"; })), "systemMacMode");
     const otherDefault = { ...CAPS15, defaults: { ...CAPS15.defaults, mode: "active-backup" } };
@@ -445,7 +429,7 @@ describe("bondingProblem", () => {
   });
 
   it("refuses a new member that holds an address or a VRF, and leaves loaded members alone", () => {
-    assert.deepEqual(create((f) => { f.members = ["eth1", "eth3"]; })?.values, { name: "eth3" });
+    assert.deepEqual(create((f) => { f.members = ["eth1", "eth3"]; })?.params, { name: "eth3" });
     assert.equal(key(create((f) => { f.members = ["eth3"]; })), "memberHasAddress");
     assert.equal(key(create((f) => { f.members = ["eth4"]; })), "memberHasVrf");
     // eth3 got its address after it joined: an unrelated edit still saves.
@@ -454,7 +438,7 @@ describe("bondingProblem", () => {
   });
 
   it("takes a primary member only in its modes and only from the members", () => {
-    assert.deepEqual(create((f) => { f.members = ["eth1"]; f.primary = "eth1"; })?.values, { mode: "802.3ad" });
+    assert.deepEqual(create((f) => { f.members = ["eth1"]; f.primary = "eth1"; })?.params, { mode: "802.3ad" });
     assert.equal(key(create((f) => { f.mode = "active-backup"; f.members = ["eth1"]; f.primary = "eth2"; })), "primaryNotMember");
     for (const mode of ["active-backup", "transmit-load-balance", "adaptive-load-balance"]) {
       assert.equal(create((f) => { f.mode = mode; f.members = ["eth1"]; f.primary = "eth1"; }), null, mode);
@@ -473,43 +457,39 @@ describe("bondingProblem", () => {
     }
     assert.equal(create((f) => { f.mode = "active-backup"; f.arp_monitor.interval = "100"; }), null);
     const loaded = bond({ mode: "active-backup", arp_monitor: { interval: "100", targets: [] } });
-    assert.deepEqual(change(loaded, (f) => { f.mode = ""; })?.values, { mode: "802.3ad" });
+    assert.deepEqual(change(loaded, (f) => { f.mode = ""; })?.params, { mode: "802.3ad" });
     assert.equal(key(create((f) => { f.arp_monitor.interval = "-1"; })), "range");
   });
 
   it("takes at most the served number of IPv4 ARP monitor targets", () => {
-    assert.deepEqual(create((f) => { f.arp_monitor.targets = ["192.0.2.300"]; })?.values, { value: "192.0.2.300" });
+    assert.deepEqual(create((f) => { f.arp_monitor.targets = ["192.0.2.300"]; })?.params, { value: "192.0.2.300" });
     assert.equal(key(create((f) => { f.arp_monitor.targets = ["2001:db8::1"]; })), "arpTargetInvalid");
     const targets = (n: number) => Array.from({ length: n }, (_, i) => `192.0.2.${i + 1}`);
     assert.equal(create((f) => { f.arp_monitor.targets = targets(16); }), null);
-    assert.deepEqual(create((f) => { f.arp_monitor.targets = targets(17); })?.values, { max: 16 });
+    assert.deepEqual(create((f) => { f.arp_monitor.targets = targets(17); })?.params, { max: 16 });
   });
 
   it("checks the EVPN segment values", () => {
     assert.equal(create((f) => { f.evpn.es_id = "65535"; }), null);
     assert.equal(create((f) => { f.evpn.es_id = "00:11:22:33:44:55:aa:bb:cc:dd"; }), null);
     for (const bad of ["70000", "0", "00:11:22:33:44:55"]) {
-      assert.deepEqual(create((f) => { f.evpn.es_id = bad; })?.values, { min: 1, max: 65535 }, bad);
+      assert.deepEqual(create((f) => { f.evpn.es_id = bad; })?.params, { min: 1, max: 65535 }, bad);
     }
     assert.equal(key(create((f) => { f.evpn.es_df_pref = "0"; })), "range");
     assert.equal(key(create((f) => { f.evpn.es_sys_mac = "00:53"; })), "esSysMacInvalid");
   });
 
   it("needs IPv6 off below the IPv6 minimum MTU (the shared ethernet problem)", () => {
-    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
+    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { problem: "mtuNeedsIpv6Off", params: { min: 1280 }, area: "basic" });
     assert.equal(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
     assert.equal(key(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; f.addresses = ["dhcpv6"]; })), "mtuNeedsIpv6Off");
     assert.equal(key(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; f.ipv6.address_interface_identifier = "::1"; })), "mtuNeedsIpv6Off");
-    assert.deepEqual(create((f) => { f.mtu = "67"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 16000 } });
+    assert.deepEqual(create((f) => { f.mtu = "67"; }), { problem: "range", params: { min: 68, max: 16000 }, area: "basic", field: "mtu" });
   });
 
   it("keeps a changed MTU at or above each stored VLAN's", () => {
     const loaded = bond({ mtu: "9000", vif: [vif({ mtu: "2000" })], vif_s: [vifS()] });
-    assert.deepEqual(change(loaded, (f) => { f.mtu = "1900"; }), {
-      key: "mtuBelowVlan",
-      area: "basic",
-      values: { vlan: "bond0.10", mtu: "2000" },
-    });
+    assert.deepEqual(change(loaded, (f) => { f.mtu = "1900"; }), { problem: "mtuBelowVlan", params: { vlan: "bond0.10", mtu: "2000" }, area: "basic" });
     assert.equal(change(loaded, (f) => { f.description = "x"; }), null);
   });
 

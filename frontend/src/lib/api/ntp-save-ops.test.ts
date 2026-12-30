@@ -294,14 +294,14 @@ describe("settings problems", () => {
     for (const value of ["64e", "1.5", "0", "16", "-1", "+5"]) {
       assert.deepEqual(
         ntpSettingsProblem(STORED, settings({ localStratum: value }), V15),
-        { key: "range", field: "localStratum", values: { min: 1, max: 15 } },
+        { problem: "range", params: { min: 1, max: 15 }, field: "localStratum" },
         value,
       );
     }
     for (const value of ["64e", "0", "65536", "3.2"]) {
       assert.deepEqual(
         ntpSettingsProblem(STORED, settings({ ptpPort: value }), V15),
-        { key: "range", field: "ptpPort", values: { min: 1, max: 65535 } },
+        { problem: "range", params: { min: 1, max: 65535 }, field: "ptpPort" },
         value,
       );
     }
@@ -314,10 +314,7 @@ describe("settings problems", () => {
   });
 
   it("blocks turning PTP off while a server uses it", () => {
-    assert.deepEqual(ntpSettingsProblem(STORED, settings({ ptp: false }), V15), {
-      key: "ptpInUse",
-      servers: ["pool.ntp.org"],
-    });
+    assert.deepEqual(ntpSettingsProblem(STORED, settings({ ptp: false }), V15), { problem: "ptpInUse", params: {}, servers: ["pool.ntp.org"] });
   });
 
   it("rejects addresses the lab validators reject, and duplicates", () => {
@@ -333,7 +330,7 @@ describe("settings problems", () => {
       [{ listenAddresses: ["2001:db8::1", " 2001:DB8:0::1 "] }, "addressDuplicate", "2001:DB8:0::1"],
     ];
     for (const [patch, key, address] of cases) {
-      assert.deepEqual(ntpSettingsProblem(STORED, settings(patch), V15), { key, values: { address } }, key);
+      assert.deepEqual(ntpSettingsProblem(STORED, settings(patch), V15), { problem: key, params: { address } }, key);
     }
     assert.equal(
       ntpSettingsProblem(STORED, settings({ listenAddresses: ["fe80::1"], allowClients: [" 10.0.0.0/8 "] }), V15),
@@ -346,14 +343,8 @@ describe("settings problems", () => {
       ntpSettingsProblem(STORED, settings({ listenAddresses: ["192.0.2.1", "fe80::1%eth2"] }), V15),
       null,
     );
-    assert.deepEqual(ntpSettingsProblem(STORED, settings({ listenAddresses: ["192.0.2.1", "192.0.2.2"] }), V15), {
-      key: "listenAddressFamily",
-      values: { first: "192.0.2.1", second: "192.0.2.2" },
-    });
-    assert.deepEqual(ntpSettingsProblem(STORED, settings({ listenAddresses: ["::1", "fe80::1%lo"] }), V14), {
-      key: "listenAddressFamily",
-      values: { first: "::1", second: "fe80::1%lo" },
-    });
+    assert.deepEqual(ntpSettingsProblem(STORED, settings({ listenAddresses: ["192.0.2.1", "192.0.2.2"] }), V15), { problem: "listenAddressFamily", params: { first: "192.0.2.1", second: "192.0.2.2" } });
+    assert.deepEqual(ntpSettingsProblem(STORED, settings({ listenAddresses: ["::1", "fe80::1%lo"] }), V14), { problem: "listenAddressFamily", params: { first: "::1", second: "fe80::1%lo" } });
   });
 
   it("reads every field through one normalizer", () => {
@@ -424,11 +415,11 @@ describe("server ops", () => {
 describe("server problems", () => {
   it("checks the trimmed name on a create", () => {
     const cases: [string, unknown][] = [
-      ["  ", { key: "nameRequired" }],
-      ["bad name", { key: "nameInvalid", values: { name: "bad name" } }],
-      ["-lead.example", { key: "nameInvalid", values: { name: "-lead.example" } }],
-      [" pool.ntp.org ", { key: "nameExists", values: { name: "pool.ntp.org" } }],
-      ["2001:DB8:0::123", { key: "nameExists", values: { name: "2001:DB8:0::123" } }],
+      ["  ", { problem: "nameRequired", params: {} }],
+      ["bad name", { problem: "nameInvalid", params: { name: "bad name" } }],
+      ["-lead.example", { problem: "nameInvalid", params: { name: "-lead.example" } }],
+      [" pool.ntp.org ", { problem: "nameExists", params: { name: "pool.ntp.org" } }],
+      ["2001:DB8:0::123", { problem: "nameExists", params: { name: "2001:DB8:0::123" } }],
     ];
     for (const [name, expected] of cases) {
       assert.deepEqual(ntpServerProblem(null, server({ name }, null), STORED, V15.features), expected, name);
@@ -439,9 +430,7 @@ describe("server problems", () => {
 
   it("blocks server PTP while the service has no PTP", () => {
     const noPtp = { ...STORED, ptp: false, servers: [] };
-    assert.deepEqual(ntpServerProblem(null, server({ name: "192.0.2.50", ptp: true }, null), noPtp, V15.features), {
-      key: "ptpDisabled",
-    });
+    assert.deepEqual(ntpServerProblem(null, server({ name: "192.0.2.50", ptp: true }, null), noPtp, V15.features), { problem: "ptpDisabled", params: {} });
     assert.equal(ntpServerProblem(null, server({ name: "192.0.2.50", ptp: true }, null), noPtp, V14.features), null);
     assert.equal(ntpServerProblem(null, server({ name: "192.0.2.50", ptp: true }, null), STORED, V15.features), null);
   });

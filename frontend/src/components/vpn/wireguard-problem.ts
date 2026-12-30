@@ -24,25 +24,25 @@ export function useWireGuardProblemText(): (problem: WireGuardProblem) => string
     dadTransmitsRange: t("interfaceModal.dadTransmits"),
   };
   const list = useProblemLists();
-  return (problem) => {
-    if (problem.key === "interfaceNameRequired") return tc("interfaceNameRequired");
-    if (isSecretMaskProblem(problem.key)) {
-      const name = problem.values?.name;
+  return (issue) => {
+    if (issue.problem === "interfaceNameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(issue.problem)) {
+      const name = issue.params.name;
       return name === undefined
-        ? tc(problem.key, { field: t("shared.privateKey") })
-        : tc("rowError", { name, error: tc(problem.key, { field: t("peerModal.presharedKey") }) });
+        ? tc(issue.problem, { field: t("shared.privateKey") })
+        : tc("rowError", { name, error: tc(issue.problem, { field: t("peerModal.presharedKey") }) });
     }
-    if (isDescriptionProblem(problem.key)) {
-      const line = tc(problem.key, problem.values);
-      const name = problem.values?.name;
+    if (isDescriptionProblem(issue.problem)) {
+      const line = tc(issue.problem, issue.params);
+      const name = issue.params.name;
       return name === undefined ? line : tc("rowError", { name, error: line });
     }
-    if (isMirrorProblem(problem.key)) return tc(problem.key, problem.values);
-    if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${problem.key}`, { ...problem.values, ...list(problem.lists) });
+    if (isMirrorProblem(issue.problem)) return tc(issue.problem, issue.params);
+    if (issue.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (issue.problem === "ipAdjustMssInvalid" || issue.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${issue.problem}`, { ...issue.params, ...list(issue.lists) });
     }
-    if (isFieldRange(rangeLabels, problem.key)) return tc("rangeError", { field: rangeLabels[problem.key], ...problem.values });
-    return t(`validation.${problem.key}`, problem.values);
+    if (isFieldRange(rangeLabels, issue.problem)) return tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params });
+    return t(`validation.${issue.problem}`, issue.params);
   };
 }

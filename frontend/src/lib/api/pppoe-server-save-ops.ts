@@ -18,7 +18,7 @@ import type {
   PPPoERanges,
 } from "./pppoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
@@ -173,9 +173,8 @@ export function generalProblem(
       ranges.max_concurrent_sessions);
   if (ranged) return ranged;
   const threads = text(draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, ranges.thread_count)) {
-    return saveIssue("threadCountInvalid", { ...ranges.thread_count });
-  }
+  const threadCount = threadCountKeywords.includes(threads) ? null : rangeIssue("threadCountInvalid", threads, ranges.thread_count);
+  if (threadCount) return threadCount;
   const servers = textList(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
     return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });

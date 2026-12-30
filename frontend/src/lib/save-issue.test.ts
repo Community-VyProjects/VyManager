@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { changedNumberIssue, firstIssue, firstRangeIssue, isFieldRange, rangeIssue, saveIssue } from "./save-issue.ts";
+import { changedNumberIssue, first, firstIssue, firstRangeIssue, isFieldRange, rangeIssue, saveIssue } from "./save-issue.ts";
 
 const PORT = { min: 1, max: 65535 };
 
@@ -42,6 +42,7 @@ describe("rangeIssue", () => {
 
   it("does not check a leaf the device serves no bounds for", () => {
     assert.equal(rangeIssue("portRange", "abc", undefined), null);
+    assert.equal(rangeIssue("portRange", "abc", null), null);
   });
 });
 
@@ -72,6 +73,14 @@ describe("changedNumberIssue", () => {
     assert.equal(changedNumberIssue({ port: "99999" }, { port: "99999" }, ranges), null);
     assert.equal(changedNumberIssue({ port: "99999" }, { port: "" }, ranges), null);
     assert.equal(changedNumberIssue({ port: "80" }, { port: "0" }, ranges)?.field, "port");
+  });
+});
+
+describe("first", () => {
+  it("is the first result that is set, in order", () => {
+    const late = saveIssue("b");
+    assert.equal(first(null, late, saveIssue("c")), late);
+    assert.equal(first(null, null), null);
   });
 });
 

@@ -8,7 +8,7 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Callable, Dict, Any, List, Tuple, cast
+from typing import Optional, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import caller_is_administrator, require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -37,12 +37,26 @@ router = APIRouter(prefix="/vyos/config", tags=["config"])
 # Pydantic Models
 # ========================================================================
 
+class ConfigNode(BaseModel):
+    """A node that is only in one of the two configs, with all that is in it."""
+    # The names down to it, each one whole: an address or a host name holds dots.
+    path: List[str]
+    value: Any
+
+
+class ConfigModification(BaseModel):
+    """A node that is in both configs with another value: a leaf, or a block that a backup file holds twice (a list)."""
+    path: List[str]
+    old: Any
+    new: Any
+
+
 class ConfigDiffResponse(BaseModel):
     """Response containing configuration differences."""
     has_changes: bool
-    added: Dict[str, Any] = {}
-    removed: Dict[str, Any] = {}
-    modified: Dict[str, Any] = {}
+    added: List[ConfigNode] = []
+    removed: List[ConfigNode] = []
+    modified: List[ConfigModification] = []
     summary: Dict[str, int] = {}
     # Some of them are left alone, and unsaved, by a discard.
     discard_keeps: bool = False
@@ -146,40 +160,30 @@ def _keeping(
 def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) -> Dict[str, Any]:
     """What differs between two config trees as clients are shown it, the secrets hidden.
 
-    For the unsaved changes and for the diff against an archived backup.
-    Each change is keyed by its path joined with dots. The key cannot be
-    split back into the path (a name may hold dots), so the backend builds
-    no command from it; Discard compares the two trees itself. The diff dialogs
-    still split it for the commands they print (#1754).
+    For the unsaved changes and for the diff against an archived backup: the
+    shape of ``ConfigDiffResponse``. Two names that are secrets read the same
+    once they are hidden, so two changes can have the same path.
     """
     train = kinds.train_for(version)
     added, removed, modified = _diff_by_path(current, saved)
 
-    def shown(changes: Dict[ConfigPath, Any], node: Callable[[List[str], Any], Any]) -> Dict[str, Any]:
-        out: Dict[str, Any] = {}
-        # Two names that are secrets read the same once they are hidden: the
-        # later ones are numbered. The last number given per name is kept, so
-        # a tree with many of them (an archived backup is not our own data)
-        # is not searched from 2 again for each.
-        numbered: Dict[str, int] = {}
-        for path, value in changes.items():
-            name = key = ".".join(masking.masked(list(path), train))
-            number = numbered.get(name, 1)
-            while key in out:
-                number += 1
-                key = f"{name}({number})"
-            numbered[name] = number
-            out[key] = node(list(path), value)
-        return out
-
-    def hidden(path: List[str], value: Any) -> Any:
-        return masking.masked_node(path, value, train)
+    def nodes(changes: Dict[ConfigPath, Any]) -> List[Dict[str, Any]]:
+        return [
+            {"path": masking.masked(list(path), train), "value": masking.masked_node(list(path), value, train)}
+            for path, value in changes.items()
+        ]
 
     return {
         "has_changes": bool(added or removed or modified),
-        "added": shown(added, hidden),
-        "removed": shown(removed, hidden),
-        "modified": shown(modified, lambda path, change: {side: hidden(path, value) for side, value in change.items()}),
+        "added": nodes(added),
+        "removed": nodes(removed),
+        "modified": [
+            {
+                "path": masking.masked(list(path), train),
+                **{side: masking.masked_node(list(path), value, train) for side, value in change.items()},
+            }
+            for path, change in modified.items()
+        ],
         "summary": {"added": len(added), "removed": len(removed), "modified": len(modified)},
     }
 
@@ -338,11 +342,7 @@ async def discard_config(request: Request):
 
 @router.post("/refresh", response_model=SaveConfigResponse)
 async def refresh_config(request: Request):
-    """
-    Force refresh the configuration cache.
-
-    This is called after any configuration change to ensure the cache is current.
-    """
+    """Read the router's configuration again, in place of the cached one."""
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)

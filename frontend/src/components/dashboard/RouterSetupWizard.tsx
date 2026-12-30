@@ -115,16 +115,15 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
     };
   }, [open, step, portPair]);
 
-  const problemText = (problem: SetupProblem): string => {
-    if (problem.key === "account") {
-      const { key, values } = problem.problem;
-      return isSecretMaskProblem(key) ? tc(key, { field: tc("password") }) : tp(`modal.errors.${key}`, values);
+  const problemText = (issue: SetupProblem): string => {
+    if ("account" in issue) {
+      const { problem, params } = issue.account;
+      return isSecretMaskProblem(problem) ? tc(problem, { field: tc("password") }) : tp(`modal.errors.${problem}`, params);
     }
-    const { key } = problem;
-    const values = "values" in problem ? problem.values : undefined;
-    return isFieldRange(rangeLabels, key)
-      ? tc("rangeError", { field: rangeLabels[key], ...values })
-      : t(`problems.${key}`, values);
+    const { problem, params } = issue;
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`problems.${problem}`, params);
   };
 
   /** Run a call with the buttons held; its error stays on screen. */

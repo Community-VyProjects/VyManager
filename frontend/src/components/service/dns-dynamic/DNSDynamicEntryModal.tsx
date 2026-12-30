@@ -89,12 +89,12 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
     capabilities,
   );
   const problemText = (issue: NonNullable<typeof problem>) =>
-    isSecretMaskProblem(issue.key)
-      ? tc(issue.key, { field: tc("password") })
-      : isDescriptionProblem(issue.key)
-        ? tc(issue.key, issue.values)
-        : isFieldRange(rangeLabels, issue.key) ? tc("rangeError", { field: rangeLabels[issue.key], ...issue.values })
-        : t(`entry.errors.${issue.key}`, issue.values);
+    isSecretMaskProblem(issue.problem)
+      ? tc(issue.problem, { field: tc("password") })
+      : isDescriptionProblem(issue.problem)
+        ? tc(issue.problem, issue.params)
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`entry.errors.${issue.problem}`, issue.params);
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };

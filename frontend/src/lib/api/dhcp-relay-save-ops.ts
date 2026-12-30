@@ -6,8 +6,9 @@ import type {
   DHCPRelaySettings,
 } from "./dhcp-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole } from "../validators/number-range";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
@@ -67,14 +68,15 @@ export function normalizeDhcpRelayDraft(draft: DHCPRelayDraft): DHCPRelaySetting
 // Save check
 // ---------------------------------------------------------------------------
 
-export type DHCPRelayProblem =
-  | { key: "serverInvalid"; values: { addr: string } }
-  | { key: "serverDuplicate"; values: { addr: string } }
-  | { key: "hopCountRange"; values: NumberRange }
-  | { key: "maxSizeRange"; values: NumberRange }
-  | { key: "serverRequired"; values: Record<string, never> }
-  | { key: "listenUpstreamPair"; values: Record<string, never> }
-  | { key: "broadcastExclusive"; values: Record<string, never> };
+export type DHCPRelayProblem = SaveIssue<
+  | "serverInvalid"
+  | "serverDuplicate"
+  | "hopCountRange"
+  | "maxSizeRange"
+  | "serverRequired"
+  | "listenUpstreamPair"
+  | "broadcastExclusive"
+>;
 
 /**
  * The first reason the lab would reject this save, or null. An unchanged save
@@ -95,25 +97,22 @@ export function dhcpRelayProblem(
   const seen = new Set<string>();
   for (const addr of updated.servers) {
     if (unchecked !== "" && addr === unchecked) continue;
-    if (!isIPv4Address(addr)) return { key: "serverInvalid", values: { addr } };
-    if (seen.has(addr)) return { key: "serverDuplicate", values: { addr } };
+    if (!isIPv4Address(addr)) return saveIssue("serverInvalid", { addr });
+    if (seen.has(addr)) return saveIssue("serverDuplicate", { addr });
     seen.add(addr);
   }
   const { hop_count, max_size } = capabilities.ranges;
-  if (!inRange(draft.hopCount, hop_count)) {
-    return { key: "hopCountRange", values: hop_count };
-  }
-  if (!inRange(draft.maxSize, max_size)) {
-    return { key: "maxSizeRange", values: max_size };
-  }
+  const outside = rangeIssue("hopCountRange", draft.hopCount, hop_count)
+    ?? rangeIssue("maxSizeRange", draft.maxSize, max_size);
+  if (outside) return outside;
 
   if (updated.disabled) return null;
-  if (updated.servers.length === 0) return { key: "serverRequired", values: {} };
+  if (updated.servers.length === 0) return saveIssue("serverRequired");
   const listen = updated.listen_interfaces.length > 0;
   const upstream = updated.upstream_interfaces.length > 0;
-  if (listen !== upstream) return { key: "listenUpstreamPair", values: {} };
+  if (listen !== upstream) return saveIssue("listenUpstreamPair");
   if (updated.interfaces.length > 0 && (listen || upstream)) {
-    return { key: "broadcastExclusive", values: {} };
+    return saveIssue("broadcastExclusive");
   }
   return null;
 }

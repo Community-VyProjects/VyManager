@@ -32,6 +32,7 @@ import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   isSecretMask,
@@ -176,36 +177,27 @@ function prefixesByFamily(net: ContainerNetworkConfig): Map<number, { value: str
   return out;
 }
 
-type AttachmentAddressIssue =
-  | { key: "networkAddressNoPrefix"; values: { address: string; network: string } }
-  | { key: "networkAddressOutsidePrefix"; values: { address: string; prefix: string } }
-  | { key: "networkAddressReserved"; values: { address: string } };
+type AttachmentAddressIssue = SaveIssue<
+  | "networkAddressNoPrefix"
+  | "networkAddressOutsidePrefix"
+  | "networkAddressReserved"
+>;
 
 /** Where an attachment address breaks the network's prefixes (both labs). */
 function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetworkConfig): AttachmentAddressIssue | null {
   const own = prefixesByFamily(net).get(ip.family);
-  if (!own) return { key: "networkAddressNoPrefix", values: { address, network: text(net.name) } };
+  if (!own) return saveIssue("networkAddressNoPrefix", { address, network: text(net.name) });
   if (!prefixContains(own.prefix, ip)) {
-    return { key: "networkAddressOutsidePrefix", values: { address, prefix: own.value } };
+    return saveIssue("networkAddressOutsidePrefix", { address, prefix: own.value });
   }
-  if (isFirstHost(own.prefix, ip)) return { key: "networkAddressReserved", values: { address } };
+  if (isFirstHost(own.prefix, ip)) return saveIssue("networkAddressReserved", { address });
   return null;
 }
 
 /** A save check result: a message key and the values it names. */
-export interface SaveProblem<K extends string> {
-  key: K;
-  values?: Record<string, string | number>;
+export interface SaveProblem<K extends string> extends SaveIssue<K> {
   /** The row list a per-row problem belongs to. */
   section?: ContainerSection;
-}
-
-function problem<K extends string>(
-  key: K,
-  values?: Record<string, string | number>,
-  section?: ContainerSection,
-): SaveProblem<K> {
-  return { key, values, section };
 }
 
 // ============================================================================
@@ -687,9 +679,9 @@ export interface ContainerProblemContext {
 /** Name check shared by the container modal and the app wizard. */
 export function containerNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
-  if (!n) return problem("nameRequired");
-  if (!CONTAINER_NAME_RE.test(n)) return problem("nameInvalid");
-  if (existingNames.includes(n)) return problem("nameExists", { name: n });
+  if (!n) return saveIssue("nameRequired");
+  if (!CONTAINER_NAME_RE.test(n)) return saveIssue("nameInvalid");
+  if (existingNames.includes(n)) return saveIssue("nameExists", { name: n });
   return null;
 }
 
@@ -703,11 +695,11 @@ function rowProblem<R extends { name: string }>(
   for (const [index, row] of rows.entries()) {
     const name = text(row.name);
     if (!name) {
-      if (hasData(row)) return problem("rowNameRequired", { row: index + 1 }, section);
+      if (hasData(row)) return { ...saveIssue("rowNameRequired", { row: index + 1 }), section };
       continue;
     }
-    if (seen.has(name)) return problem("rowDuplicate", { name }, section);
-    if (name.includes(",")) return problem("rowNameComma", { name }, section);
+    if (seen.has(name)) return { ...saveIssue("rowDuplicate", { name }), section };
+    if (name.includes(",")) return { ...saveIssue("rowNameComma", { name }), section };
     seen.add(name);
   }
   return null;
@@ -728,27 +720,26 @@ export function containerProblem(
   }
   const c = normalizeContainer(draft);
 
-  if (!c.image) return problem("imageRequired");
-  if (!isAsciiText(c.image, IMAGE_MAX)) return problem("imageInvalid", { max: IMAGE_MAX });
+  if (!c.image) return saveIssue("imageRequired");
+  if (!isAsciiText(c.image, IMAGE_MAX)) return saveIssue("imageInvalid", { max: IMAGE_MAX });
   const described = descriptionIssue(c.description);
-  if (described) return problem(described.problem, described.params);
-  if (c.command && !COMMAND_RE.test(c.command)) return problem("commandInvalid");
-  if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return problem("entrypointInvalid");
-  if (c.arguments && !COMMAND_RE.test(c.arguments)) return problem("argumentsInvalid");
-  if (c.cpuQuota && !CPU_QUOTA_RE.test(c.cpuQuota)) return problem("cpuQuotaInvalid");
-  if (c.memory && !inRange(c.memory, ranges.memory)) return problem("memoryRange", { ...ranges.memory });
-  if (c.sharedMemory && !inRange(c.sharedMemory, ranges.shared_memory)) {
-    return problem("sharedMemoryRange", { ...ranges.shared_memory });
-  }
-  if (c.uid && !inRange(c.uid, ranges.uid)) return problem("uidRange", { ...ranges.uid });
-  if (c.gid && !inRange(c.gid, ranges.gid)) return problem("gidRange", { ...ranges.gid });
-  if (c.gid && !c.uid) return problem("gidNeedsUid");
-  if (c.hostName && !isHostName(c.hostName)) return problem("hostNameInvalid");
-  const stopRange = ranges.stop_timeout;
-  if (features.stop_timeout && stopRange && !inRange(c.stopTimeout, stopRange)) return problem("stopTimeoutRange", { ...stopRange });
+  if (described) return described;
+  if (c.command && !COMMAND_RE.test(c.command)) return saveIssue("commandInvalid");
+  if (c.entrypoint && !COMMAND_RE.test(c.entrypoint)) return saveIssue("entrypointInvalid");
+  if (c.arguments && !COMMAND_RE.test(c.arguments)) return saveIssue("argumentsInvalid");
+  if (c.cpuQuota && !CPU_QUOTA_RE.test(c.cpuQuota)) return saveIssue("cpuQuotaInvalid");
+  const outside = rangeIssue("memoryRange", c.memory, ranges.memory)
+    ?? rangeIssue("sharedMemoryRange", c.sharedMemory, ranges.shared_memory)
+    ?? rangeIssue("uidRange", c.uid, ranges.uid)
+    ?? rangeIssue("gidRange", c.gid, ranges.gid);
+  if (outside) return outside;
+  if (c.gid && !c.uid) return saveIssue("gidNeedsUid");
+  if (c.hostName && !isHostName(c.hostName)) return saveIssue("hostNameInvalid");
+  const stopTimeout = features.stop_timeout ? rangeIssue("stopTimeoutRange", c.stopTimeout, ranges.stop_timeout) : null;
+  if (stopTimeout) return stopTimeout;
 
-  if (!c.network && !c.allowHostNetworks) return problem("networkRequired");
-  if (c.network && c.allowHostNetworks) return problem("networkAndHost");
+  if (!c.network && !c.allowHostNetworks) return saveIssue("networkRequired");
+  if (c.network && c.allowHostNetworks) return saveIssue("networkAndHost");
   if (c.network) {
     const attached = c.network.name;
     const net = context.networks.find((item) => item.name === attached);
@@ -757,44 +748,45 @@ export function containerProblem(
     const families = new Set<number>();
     for (const address of c.network.addresses) {
       const ip = parseIp(address);
-      if (!ip) return problem("networkAddressInvalid", { address });
-      if (families.has(ip.family)) return problem("networkAddressFamily");
+      if (!ip) return saveIssue("networkAddressInvalid", { address });
+      if (families.has(ip.family)) return saveIssue("networkAddressFamily");
       families.add(ip.family);
       const issue = net ? attachmentAddressIssue(address, ip, net) : null;
-      if (issue) return problem(issue.key, issue.values);
+      if (issue) return issue;
       if (context.rules.unique_attachment_addresses) {
         const user = others.find((other) => other.networks.some((a) => textList(a.addresses).includes(address)));
-        if (user) return problem("networkAddressInUse", { address, name: user.name });
+        if (user) return saveIssue("networkAddressInUse", { address, name: user.name });
       }
     }
     const mac = c.network.mac;
     if (features.network_mac && mac && !macKeywords.includes(mac)) {
-      if (!isMacAddress(mac)) return problem("macInvalid");
+      if (!isMacAddress(mac)) return saveIssue("macInvalid");
       if (context.rules.unique_attachment_addresses) {
         const user = others.find((other) => other.networks.some((a) => text(a.mac) === mac));
-        if (user) return problem("macInUse", { mac, name: user.name });
+        if (user) return saveIssue("macInUse", { mac, name: user.name });
       }
     }
   }
   for (const address of c.nameServers) {
-    if (!parseIp(address)) return problem("nameServerInvalid", { address });
+    if (!parseIp(address)) return saveIssue("nameServerInvalid", { address });
   }
   if (context.rules.name_server_needs_no_name_server && c.nameServers.length > 0 && c.network) {
     const attached = c.network.name;
     const net = context.networks.find((item) => item.name === attached);
-    if (net && !net.no_name_server) return problem("nameServerNeedsNoNameServer", { network: attached });
+    if (net && !net.no_name_server) return saveIssue("nameServerNeedsNoNameServer", { network: attached });
   }
 
   const { health_check_interval: interval, health_check_retry: retry, health_check_timeout: timeout } = ranges;
   if (features.health_check && interval && context.intervalInSeconds && !c.health?.interval) {
-    return problem("healthIntervalRange", { ...interval });
+    return saveIssue("healthIntervalRange", { ...interval });
   }
   if (features.health_check && c.health) {
     const h = c.health;
     const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
-    if (interval && !keyword && !inRange(h.interval, interval)) return problem("healthIntervalRange", { ...interval });
-    if (retry && !inRange(h.retry, retry)) return problem("healthRetryRange", { ...retry });
-    if (timeout && !inRange(h.timeout, timeout)) return problem("healthTimeoutRange", { ...timeout });
+    const outside = (keyword ? null : rangeIssue("healthIntervalRange", h.interval, interval))
+      ?? rangeIssue("healthRetryRange", h.retry, retry)
+      ?? rangeIssue("healthTimeoutRange", h.timeout, timeout);
+    if (outside) return outside;
   }
 
   return (
@@ -815,43 +807,43 @@ export function containerProblem(
 
 function entryProblem(c: NormalizedContainer, features: ContainerFeatures, ranges: ContainerRanges): ContainerProblem | null {
   for (const [name, d] of c.devices) {
-    if (!d.source) return problem("deviceSourceRequired", { name });
-    if (!d.destination) return problem("deviceDestinationRequired", { name });
+    if (!d.source) return saveIssue("deviceSourceRequired", { name });
+    if (!d.destination) return saveIssue("deviceDestinationRequired", { name });
   }
   for (const name of c.environments.keys()) {
-    if (!isPlainName(name)) return problem("environmentNameInvalid", { name });
+    if (!isPlainName(name)) return saveIssue("environmentNameInvalid", { name });
   }
   for (const [name, value] of c.labels) {
-    if (!LABEL_NAME_RE.test(name)) return problem("labelNameInvalid", { name });
-    if (!value) return problem("labelValueRequired", { name });
+    if (!LABEL_NAME_RE.test(name)) return saveIssue("labelNameInvalid", { name });
+    if (!value) return saveIssue("labelValueRequired", { name });
     if (!isAsciiText(value, LABEL_VALUE_MAX)) {
-      return problem("labelValueInvalid", { name, max: LABEL_VALUE_MAX });
+      return saveIssue("labelValueInvalid", { name, max: LABEL_VALUE_MAX });
     }
   }
   for (const [name, p] of c.ports) {
-    if (!p.source) return problem("portSourceRequired", { name });
-    if (!isPortRangeValue(p.source)) return problem("portSourceInvalid", { name, ...PORT_RANGE });
-    if (!p.destination) return problem("portDestinationRequired", { name });
-    if (!isPortRangeValue(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
+    if (!p.source) return saveIssue("portSourceRequired", { name });
+    if (!isPortRangeValue(p.source)) return saveIssue("portSourceInvalid", { name, ...PORT_RANGE });
+    if (!p.destination) return saveIssue("portDestinationRequired", { name });
+    if (!isPortRangeValue(p.destination)) return saveIssue("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
-      if (!isIPAddressOrLinkLocal(address)) return problem("listenAddressInvalid", { name, address });
+      if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { name, address });
     }
   }
   if (c.allowHostNetworks) {
     for (const name of c.sysctl.keys()) {
-      if (name.startsWith("net.")) return problem("sysctlHostNetworks", { name });
+      if (name.startsWith("net.")) return saveIssue("sysctlHostNetworks", { name });
     }
   }
   if (features.tmpfs) {
     for (const [name, t] of c.tmpfs) {
-      if (!t.destination) return problem("tmpfsDestinationRequired", { name });
+      if (!t.destination) return saveIssue("tmpfsDestinationRequired", { name });
       const size = ranges.tmpfs_size;
-      if (size && (!t.size || !inRange(t.size, size))) return problem("tmpfsSizeRange", { name, ...size });
+      if (size && (!t.size || !inRange(t.size, size))) return saveIssue("tmpfsSizeRange", { name, ...size });
     }
   }
   for (const [name, v] of c.volumes) {
-    if (!v.source) return problem("volumeSourceRequired", { name });
-    if (!v.destination) return problem("volumeDestinationRequired", { name });
+    if (!v.source) return saveIssue("volumeSourceRequired", { name });
+    if (!v.destination) return saveIssue("volumeDestinationRequired", { name });
   }
   return null;
 }
@@ -980,9 +972,9 @@ export interface NetworkProblemContext {
 /** Name check shared by the network modal and the app wizard. */
 export function networkNameProblem(name: string, existingNames: string[]): SaveProblem<"nameRequired" | "nameInvalid" | "nameExists"> | null {
   const n = text(name);
-  if (!n) return problem("nameRequired");
-  if (!NETWORK_NAME_RE.test(n)) return problem("nameInvalid");
-  if (existingNames.includes(n)) return problem("nameExists", { name: n });
+  if (!n) return saveIssue("nameRequired");
+  if (!NETWORK_NAME_RE.test(n)) return saveIssue("nameInvalid");
+  if (existingNames.includes(n)) return saveIssue("nameExists", { name: n });
   return null;
 }
 
@@ -998,40 +990,40 @@ export function networkProblem(
   }
   const net = normalizeNetwork(draft);
   const described = descriptionIssue(net.description);
-  if (described) return problem(described.problem, described.params);
-  if (net.prefixes.length === 0) return problem("prefixRequired");
+  if (described) return described;
+  if (net.prefixes.length === 0) return saveIssue("prefixRequired");
   const prefixes = new Map<number, IpPrefix>();
   for (const value of net.prefixes) {
     const prefix = parsePrefix(value);
-    if (!prefix) return problem("prefixInvalid", { prefix: value });
-    if (prefixes.has(prefix.family)) return problem("prefixFamily");
+    if (!prefix) return saveIssue("prefixInvalid", { prefix: value });
+    if (prefixes.has(prefix.family)) return saveIssue("prefixFamily");
     prefixes.set(prefix.family, prefix);
   }
   if (features.network_gateway) {
     const families = new Set<number>();
     for (const gateway of net.gateways) {
       const ip = parseIp(gateway);
-      if (!ip) return problem("gatewayInvalid", { gateway });
-      if (families.has(ip.family)) return problem("gatewayFamily");
+      if (!ip) return saveIssue("gatewayInvalid", { gateway });
+      if (families.has(ip.family)) return saveIssue("gatewayFamily");
       families.add(ip.family);
       const prefix = prefixes.get(ip.family);
-      if (!prefix || !prefixContains(prefix, ip)) return problem("gatewayNotInPrefix", { gateway });
+      if (!prefix || !prefixContains(prefix, ip)) return saveIssue("gatewayNotInPrefix", { gateway });
     }
   }
-  const mtu = context.ranges.network_mtu;
-  if (features.network_mtu && mtu && !inRange(net.mtu, mtu)) return problem("mtuRange", { ...mtu });
+  const mtu = features.network_mtu ? rangeIssue("mtuRange", net.mtu, context.ranges.network_mtu) : null;
+  if (mtu) return mtu;
   if (features.network_type && net.type === "macvlan") {
-    if (!net.macvlanMode) return problem("macvlanModeRequired");
-    if (!net.macvlanParent) return problem("macvlanParentRequired");
-    if (!MACVLAN_PARENT_RE.test(net.macvlanParent)) return problem("macvlanParentInvalid");
-    if (net.vrf) return problem("macvlanVrf");
+    if (!net.macvlanMode) return saveIssue("macvlanModeRequired");
+    if (!net.macvlanParent) return saveIssue("macvlanParentRequired");
+    if (!MACVLAN_PARENT_RE.test(net.macvlanParent)) return saveIssue("macvlanParentInvalid");
+    if (net.vrf) return saveIssue("macvlanVrf");
   }
   if (original) {
     const name = text(original.name);
     const attached = context.containers.filter((c) => c.networks.some((a) => text(a.name) === name));
     if (context.rules.name_server_needs_no_name_server && original.no_name_server && !net.noNameServer) {
       const user = attached.find((c) => textList(c.name_servers).length > 0);
-      if (user) return problem("noNameServerInUse", { name: user.name });
+      if (user) return saveIssue("noNameServerInUse", { name: user.name });
     }
     // The verify re-checks every attached address against the new prefixes.
     const edited = { ...draft, name, prefixes: net.prefixes };
@@ -1040,7 +1032,7 @@ export function networkProblem(
         for (const address of textList(a.addresses)) {
           const ip = parseIp(address);
           if (ip && attachmentAddressIssue(address, ip, edited)) {
-            return problem("prefixInUse", { name: c.name, address });
+            return saveIssue("prefixInUse", { name: c.name, address });
           }
         }
       }
@@ -1159,32 +1151,33 @@ export function registryProblem(
 ): RegistryProblem | null {
   if (!original) {
     const name = text(draft.name);
-    if (!name) return problem("nameRequired");
-    if (!REGISTRY_NAME_RE.test(name)) return problem("nameInvalid");
-    if (context.existingNames.includes(name)) return problem("nameExists", { name });
+    if (!name) return saveIssue("nameRequired");
+    if (!REGISTRY_NAME_RE.test(name)) return saveIssue("nameInvalid");
+    if (context.existingNames.includes(name)) return saveIssue("nameExists", { name });
   }
   const reg = normalizeRegistry(draft);
   if (reg.auth) {
     const { username, password } = reg.auth;
     const mask = secretMaskProblem(original?.authentication?.password, password);
-    if (mask) return problem(mask);
-    if (!username || !password) return problem("authBoth");
+    if (mask) return saveIssue(mask);
+    if (!username || !password) return saveIssue("authBoth");
     if (!isAsciiText(username, REGISTRY_USERNAME_MAX)) {
-      return problem("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
+      return saveIssue("usernameInvalid", { max: REGISTRY_USERNAME_MAX });
     }
     const max = context.values.registry_password_max_length;
     if (!isSecretMask(password) && !isAsciiText(password, max)) {
-      return problem("passwordInvalid", { max });
+      return saveIssue("passwordInvalid", { max });
     }
   }
   if (context.features.registry_mirror && reg.mirror) {
     const m = reg.mirror;
-    if (m.address && m.hostName) return problem("mirrorExclusive");
-    if (m.address && !isIPAddressOrLinkLocal(m.address)) return problem("mirrorAddressInvalid");
-    if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
-    if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
+    if (m.address && m.hostName) return saveIssue("mirrorExclusive");
+    if (m.address && !isIPAddressOrLinkLocal(m.address)) return saveIssue("mirrorAddressInvalid");
+    if (m.hostName && !isFqdn(m.hostName)) return saveIssue("mirrorHostNameInvalid");
+    if (m.path && !m.path.startsWith("/")) return saveIssue("mirrorPathInvalid");
     const port = context.ranges.registry_mirror_port;
-    if (port && !inRange(m.port, port)) return problem("mirrorPortRange", { ...port });
+    const mirrorPort = rangeIssue("mirrorPortRange", m.port, port);
+    if (mirrorPort) return mirrorPort;
   }
   return null;
 }

@@ -8,9 +8,9 @@ import type {
   SourceNATRule,
   StaticNATRule,
 } from "./nat";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isFamilyAddressOrPrefix, isFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
@@ -330,9 +330,8 @@ export function natRuleProblem(
     if (!stored.has(row.name) && !isIPv4Address(row.name)) return saveIssue("backendInvalid", { value: row.name });
     // Every backend needs a weight: the commit fails on a backend without one.
     if (!row.weight) return saveIssue("weightRequired", { name: row.name, ...ranges.backend_weight });
-    if (row.weight !== stored.get(row.name) && !inRange(row.weight, ranges.backend_weight)) {
-      return saveIssue("weightRange", { name: row.name, ...ranges.backend_weight });
-    }
+    const weight = row.weight === stored.get(row.name) ? null : rangeIssue("weightRange", row.weight, ranges.backend_weight, { name: row.name });
+    if (weight) return weight;
   }
   const protocol = invertibleText(fields.protocol);
   const portHash = hashValues(fields.hashes).find((hash) => PORT_HASHES.includes(hash));

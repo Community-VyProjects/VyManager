@@ -146,7 +146,7 @@ function edit(loaded: WwanInterface | null, change: (f: WwanForm) => void): Wwan
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: WwanProblem | null) => p?.key ?? null;
+const key = (p: WwanProblem | null) => p?.problem ?? null;
 
 /** The problem of a create after `change`. */
 function create(change: (f: WwanForm) => void, others = NO_OTHERS, c: WwanCapabilities | null = CAPS15) {
@@ -344,7 +344,7 @@ describe("the WWAN username and password", () => {
     assert.equal(create((f) => { f.username = "user"; f.password = "secret"; }), null);
     const problem = create((f) => { f.username = "user"; });
     assert.ok(problem && isOwnProblem(problem));
-    assert.deepEqual(problem, { area: "connection", source: "authentication", key: "authenticationIncomplete" });
+    assert.deepEqual(problem, { problem: "authenticationIncomplete", params: {}, area: "connection", source: "authentication" });
   });
 
   it("keeps a stored password the form left as the mask", () => {
@@ -378,11 +378,7 @@ describe("the WWAN username and password", () => {
   });
 
   it("never takes the mask as a new password, nor a value typed around a stored one", () => {
-    assert.deepEqual(create((f) => { f.username = "user"; f.password = MASKED_SECRET; }), {
-      area: "connection",
-      source: "authentication",
-      key: "secretIsMask",
-    });
+    assert.deepEqual(create((f) => { f.username = "user"; f.password = MASKED_SECRET; }), { problem: "secretIsMask", params: {}, area: "connection", source: "authentication" });
     const loaded = withLogin();
     for (const typed of [`${MASKED_SECRET}new`, `new${MASKED_SECRET}`, `a${MASKED_SECRET}b`, ` ${MASKED_SECRET}`]) {
       assert.equal(key(saved(loaded, (f) => { f.password = typed; }).problem), "secretContainsMask", typed);
@@ -396,16 +392,11 @@ describe("the WWAN username and password", () => {
   it("reads each length limit from the served capabilities and takes ASCII only", () => {
     const login = (username: string, password: string) => (f: WwanForm) => { f.username = username; f.password = password; };
     assert.equal(create(login("u".repeat(128), "secret")), null);
-    assert.deepEqual(create(login("u".repeat(129), "secret")), {
-      area: "connection",
-      source: "authentication",
-      key: "usernameTooLong",
-      values: { max: 128 },
-    });
+    assert.deepEqual(create(login("u".repeat(129), "secret")), { problem: "usernameTooLong", params: { max: 128 }, area: "connection", source: "authentication" });
     assert.equal(create(login("user", "p".repeat(512)), NO_OTHERS, CAPS15), null);
     assert.equal(key(create(login("user", "p".repeat(513)), NO_OTHERS, CAPS15)), "passwordTooLong");
     assert.equal(create(login("user", "p".repeat(128)), NO_OTHERS, CAPS14), null);
-    assert.deepEqual(create(login("user", "p".repeat(129)), NO_OTHERS, CAPS14)?.values, { max: 128 });
+    assert.deepEqual(create(login("user", "p".repeat(129)), NO_OTHERS, CAPS14)?.params, { max: 128 });
     // Each limit alone: neither is read from the other.
     const narrowUser = { ...CAPS15, limits: { ...CAPS15.limits, authentication_username: 4 } };
     assert.equal(key(create(login("users", "p".repeat(512)), NO_OTHERS, narrowUser)), "usernameTooLong");
@@ -498,7 +489,7 @@ describe("wwanProblem", () => {
   it("passes an untouched edit and a plain create, and needs the capabilities", () => {
     assert.equal(wwanProblem(wwan(), wwanForm(wwan()), CAPS14, NO_OTHERS), null);
     assert.equal(create(() => {}), null);
-    assert.deepEqual(create(() => {}, NO_OTHERS, null), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(create(() => {}, NO_OTHERS, null), { problem: "capabilitiesMissing", params: {}, area: "basic" });
     assert.equal(wwanSubCapabilities(null), null);
     assert.equal(wwanDefault(null, "mtu"), "");
     assert.equal(wwanDefault(CAPS14, "mtu"), "1430");
@@ -506,23 +497,18 @@ describe("wwanProblem", () => {
   });
 
   it("wants a new name of wwan and digits that is not configured, and locks none on edit", () => {
-    assert.deepEqual(create((f) => { f.name = " "; }), { area: "connection", source: "wwan", key: "nameRequired" });
+    assert.deepEqual(create((f) => { f.name = " "; }), { problem: "nameRequired", params: {}, area: "connection", source: "wwan" });
     for (const name of ["wwanX", "wwan", "eth0", "wwan0.1", "Wwan0"]) {
       assert.equal(key(create((f) => { f.name = name; })), "namePattern", name);
     }
     assert.equal(create((f) => { f.name = " wwan12 "; }), null);
-    assert.deepEqual(create((f) => { f.name = "wwan0"; }, ["wwan0"]), {
-      area: "connection",
-      source: "wwan",
-      key: "alreadyConfigured",
-      values: { name: "wwan0" },
-    });
+    assert.deepEqual(create((f) => { f.name = "wwan0"; }, ["wwan0"]), { problem: "alreadyConfigured", params: { name: "wwan0" }, area: "connection", source: "wwan" });
     // The name of a loaded interface is not checked: the page lists it among the configured ones.
     assert.equal(wwanProblem(wwan(), wwanForm(wwan()), CAPS15, ["wwan0"]), null);
   });
 
   it("needs an APN of one word on create and on edit", () => {
-    assert.deepEqual(create((f) => { f.apn = " "; }), { area: "connection", source: "wwan", key: "apnRequired" });
+    assert.deepEqual(create((f) => { f.apn = " "; }), { problem: "apnRequired", params: {}, area: "connection", source: "wwan" });
     assert.equal(key(saved(wwan(), (f) => { f.apn = ""; }).problem), "apnRequired");
     assert.equal(key(create((f) => { f.apn = "my apn"; })), "apnInvalid");
     assert.equal(create((f) => { f.apn = " a-b.c_d "; }), null);
@@ -558,7 +544,7 @@ describe("wwanProblem", () => {
     assert.equal(key(create((f) => { f.ipv6.address_eui64 = ["2001:db8:3::1/64"]; })), "eui64Invalid");
     // 255 UTF-8 bytes: 85 CJK characters pass, 86 do not.
     assert.equal(create((f) => { f.description = "界".repeat(85); }), null);
-    assert.deepEqual(create((f) => { f.description = "界".repeat(86); }), { key: "descriptionTooLong", area: "basic", values: { max: 255 } });
+    assert.deepEqual(create((f) => { f.description = "界".repeat(86); }), { problem: "descriptionTooLong", params: { max: 255 }, area: "basic" });
   });
 
   it("runs the shared checks of the DHCP client options", () => {
@@ -580,11 +566,7 @@ describe("wwanProblem", () => {
   it("takes an IPv6 network address only where the device does", () => {
     const network = (f: WwanForm) => { f.addresses = ["2001:db8:5::/64"]; };
     assert.equal(create(network, NO_OTHERS, CAPS15), null);
-    assert.deepEqual(create(network, NO_OTHERS, CAPS14), {
-      key: "addressInvalid",
-      area: "basic",
-      values: { value: "2001:db8:5::/64" },
-    });
+    assert.deepEqual(create(network, NO_OTHERS, CAPS14), { problem: "addressInvalid", params: { value: "2001:db8:5::/64" }, area: "basic" });
     assert.equal(wwanSubCapabilities(CAPS14)?.addressIpv6Network, false);
     assert.equal(wwanSubCapabilities(CAPS15)?.addressIpv6Network, true);
     // One the device already holds is not re-checked.
@@ -595,18 +577,18 @@ describe("wwanProblem", () => {
   it("reads the MTU range from the served capabilities and rejects number text", () => {
     assert.equal(create((f) => { f.mtu = "1500"; }), null);
     assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); }), null);
-    assert.deepEqual(create((f) => { f.mtu = "1501"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 1500 } });
+    assert.deepEqual(create((f) => { f.mtu = "1501"; }), { problem: "range", params: { min: 68, max: 1500 }, area: "basic", field: "mtu" });
     // Below the served range the range speaks first, also with IPv6 off.
     assert.equal(key(create((f) => { f.mtu = "67"; f.ipv6.address_no_default_link_local = true; })), "range");
     // Bad text is a problem, never a delete of the stored leaf.
     assert.equal(key(saved(wwan({ mtu: "1400" }), (f) => { f.mtu = "64e"; }).problem), "range");
     const narrow = { ...CAPS15, ranges: { ...CAPS15.ranges, mtu: { min: 100, max: 200 } } };
-    assert.deepEqual(create((f) => { f.mtu = "201"; }, NO_OTHERS, narrow)?.values, { min: 100, max: 200 });
+    assert.deepEqual(create((f) => { f.mtu = "201"; }, NO_OTHERS, narrow)?.params, { min: 100, max: 200 });
   });
 
   it("takes an MTU below the IPv6 minimum only with IPv6 off on the interface", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    const refused = { key: "mtuNeedsIpv6Off", area: "basic", values: { min: IPV6_MIN_MTU } };
+    const refused = { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU }, area: "basic" };
     const off = (f: WwanForm) => { f.mtu = low; f.ipv6.address_no_default_link_local = true; };
     // The six lab cases.
     assert.deepEqual(create((f) => { f.mtu = low; }), refused);
@@ -786,7 +768,7 @@ describe("the WWAN screen's sources", () => {
     assert.ok(modal.includes("<form noValidate onSubmit={handleSubmit}>"));
     assert.ok(modal.includes("if (!next && loading) return;"));
     assert.ok(modal.includes("setTab(problemTab(issue));"));
-    assert.ok(modal.includes("return t(`validation.${p.key}`, p.values);"));
+    assert.ok(modal.includes("return t(`validation.${p.problem}`, p.params);"));
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(!modal.includes('type="number"'));

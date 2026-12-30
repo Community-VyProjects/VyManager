@@ -84,12 +84,10 @@ test("a LAN that overlaps the WAN's network is replaced, and the change is told"
     addresses: [{ interface: "eth0", address: "192.168.1.50/24" }],
   });
   assert.deepEqual(suggestedLan(on, draftOf(on)), { address: "192.168.2.1/24", instead: "192.168.1.1/24" });
-  assert.deepEqual(stepProblem("lan", on, draftOf(on, { lanAddress: "192.168.1.1/24" })), {
-    key: "lanOverlap", values: { name: "eth0" },
-  });
+  assert.deepEqual(stepProblem("lan", on, draftOf(on, { lanAddress: "192.168.1.1/24" })), { problem: "lanOverlap", params: { name: "eth0" } });
   // A static WAN counts as typed; the lease it replaces does not.
   const typed = draftOf(on, { mode: "static", wanAddress: "192.168.2.9/24", lanAddress: "192.168.2.1/24" });
-  assert.equal(stepProblem("lan", on, typed)?.key, "lanOverlap");
+  assert.equal(stepProblem("lan", on, typed)?.problem, "lanOverlap");
   assert.equal(stepProblem("lan", on, { ...typed, lanAddress: "192.168.1.1/24" }), null);
 });
 
@@ -100,7 +98,7 @@ test("the LAN port's own address stays", () => {
 
 test("each WAN type is checked for its own fields only", () => {
   const on = offer();
-  const problem = (changed: Partial<SetupDraft>) => stepProblem("wan", on, draftOf(on, changed))?.key ?? null;
+  const problem = (changed: Partial<SetupDraft>) => stepProblem("wan", on, draftOf(on, changed))?.problem ?? null;
   const fixed = { mode: "static", wanAddress: "203.0.113.2/24", gateway: "203.0.113.1", nameServers: ["9.9.9.9"] } as const;
   const isp = { mode: "pppoe", username: "me@isp", password: "s3cret" } as const;
   const wan = (changed: Partial<SetupDraft>) => problem({ ...fixed, nameServers: [...fixed.nameServers], ...changed });
@@ -128,16 +126,16 @@ test("a PPPoE account is checked field by field, and for what would end its valu
   const account = (username: string, password: string) =>
     stepProblem("wan", on, draftOf(on, { mode: "pppoe", username, password }));
   const inner = (username: string, password: string) => {
-    const problem = account(username, password);
-    return problem?.key === "account" ? problem.problem : problem?.key;
+    const issue = account(username, password);
+    return issue && "account" in issue ? issue.account : issue?.problem;
   };
 
   assert.equal(account("me@isp", "x".repeat(512)), null);
-  assert.deepEqual(inner("", "x"), { key: "authenticationIncomplete" });
-  assert.deepEqual(inner("", ""), { key: "authenticationIncomplete" });
-  assert.deepEqual(inner("u".repeat(129), "x"), { key: "usernameTooLong", values: { max: 128 } });
-  assert.deepEqual(inner("me", "x".repeat(513)), { key: "passwordTooLong", values: { max: 512 } });
-  assert.deepEqual(inner("mé", "x"), { key: "usernameNotAscii" });
+  assert.deepEqual(inner("", "x"), { problem: "authenticationIncomplete", params: {} });
+  assert.deepEqual(inner("", ""), { problem: "authenticationIncomplete", params: {} });
+  assert.deepEqual(inner("u".repeat(129), "x"), { problem: "usernameTooLong", params: { max: 128 } });
+  assert.deepEqual(inner("me", "x".repeat(513)), { problem: "passwordTooLong", params: { max: 512 } });
+  assert.deepEqual(inner("mé", "x"), { problem: "usernameNotAscii", params: {} });
   for (const bad of ["it's", 'a"b', "me\\", "a\tb"]) {
     assert.equal(inner(bad, "x"), "accountCharacters", bad);
     assert.equal(inner("me", bad), "accountCharacters", bad);
@@ -148,19 +146,19 @@ test("the addresses of the WAN's VLAN go with the WAN", () => {
   const on = offer({ addresses: [{ interface: "eth0.35", address: "192.168.1.9/24" }] });
   const lan = (changed: Partial<SetupDraft>) => stepProblem("lan", on, draftOf(on, { lanAddress: "192.168.1.1/24", ...changed }));
   assert.equal(lan({ mode: "pppoe", vlan: "35" }), null);
-  assert.equal(lan({ mode: "dhcp", vlan: "35" })?.key, "lanOverlap");
-  assert.equal(lan({ mode: "pppoe", vlan: "" })?.key, "lanOverlap");
+  assert.equal(lan({ mode: "dhcp", vlan: "35" })?.problem, "lanOverlap");
+  assert.equal(lan({ mode: "pppoe", vlan: "" })?.problem, "lanOverlap");
 });
 
 test("the LAN and the router are checked", () => {
   const on = offer();
-  const lan = (lanAddress: string) => stepProblem("lan", on, draftOf(on, { lanAddress }))?.key ?? null;
+  const lan = (lanAddress: string) => stepProblem("lan", on, draftOf(on, { lanAddress }))?.problem ?? null;
   assert.equal(lan(" 192.168.5.1/24 "), null);
   assert.equal(lan("192.168.5.0/24"), "lanAddress");
   assert.equal(lan("192.168.5.1/30"), "lanPrefix");
-  assert.equal(stepProblem("lan", on, draftOf(on, { lanPort: "eth0" }))?.key, "lanPort");
-  assert.equal(stepProblem("router", on, draftOf(on, { hostName: "-x" }))?.key, "hostName");
-  assert.equal(stepProblem("router", on, draftOf(on, { timeZone: "" }))?.key, "timeZone");
+  assert.equal(stepProblem("lan", on, draftOf(on, { lanPort: "eth0" }))?.problem, "lanPort");
+  assert.equal(stepProblem("router", on, draftOf(on, { hostName: "-x" }))?.problem, "hostName");
+  assert.equal(stepProblem("router", on, draftOf(on, { timeZone: "" }))?.problem, "timeZone");
   assert.equal(stepProblem("router", on, draftOf(on)), null);
 });
 

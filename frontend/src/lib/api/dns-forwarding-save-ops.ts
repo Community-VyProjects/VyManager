@@ -8,9 +8,10 @@ import type {
   NameServerEntry,
   ZoneCache,
 } from "./dns-forwarding";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 import { withDraftValue } from "../multi-value-drafts";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { byKey, firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
@@ -117,10 +118,8 @@ export type DNSForwardingProblemKey =
   | "exists"
   | "atLeastOne";
 
-export interface DNSForwardingProblem {
-  key: DNSForwardingProblemKey;
+export interface DNSForwardingProblem extends SaveIssue<DNSForwardingProblemKey> {
   label?: DNSForwardingLabel;
-  values: Record<string, string | number>;
   /** The form tab holding the field. */
   tab?: string;
 }
@@ -131,7 +130,7 @@ function problem(
   values: Record<string, string | number> = {},
   tab?: string,
 ): DNSForwardingProblem {
-  return { key, label, values, tab };
+  return { ...saveIssue(key, values), label, tab };
 }
 
 /**
@@ -145,11 +144,8 @@ function numberProblem(
   name: string | null,
   tab?: string,
 ): DNSForwardingProblem | null {
-  if (!range || inRange(value, range)) return null;
-  const bounds = { min: range.min, max: range.max };
-  return name === null
-    ? problem("range", label, bounds, tab)
-    : problem("rowRange", label, { ...bounds, name }, tab);
+  const issue = name === null ? rangeIssue("range", value, range) : rangeIssue("rowRange", value, range, { name });
+  return issue && { ...issue, label, tab };
 }
 
 function commaProblem(value: string, label: DNSForwardingLabel, name: string | null, tab?: string): DNSForwardingProblem | null {
@@ -169,10 +165,6 @@ function duplicateProblem(
   return name === null
     ? problem("duplicate", label, { value }, tab)
     : problem("rowDuplicate", label, { value, name }, tab);
-}
-
-function first(...problems: (DNSForwardingProblem | null)[]): DNSForwardingProblem | null {
-  return problems.find((p) => p !== null) ?? null;
 }
 
 /** A new tag name: required, no comma (it is not the last op part), not already configured. */

@@ -1,6 +1,7 @@
 import type { BatchOperation, MdnsCapabilities, MdnsConfig } from "./mdns";
 import { isFqdn } from "../validators/ip-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, texts, wholeLeaf } from "../save-ops";
 
 /** A repeater that is not disabled fails the commit with fewer interfaces. */
@@ -60,12 +61,13 @@ export function isMdnsServiceName(value: string): boolean {
   return SERVICE_NAME.test(value);
 }
 
-export type MdnsProblem =
-  | { key: "interfacesMin"; values: { min: number } }
-  | { key: "cacheEntriesRange"; values: NumberRange }
-  | { key: "allowServiceInvalid"; values: { value: string } }
-  | { key: "browseDomainInvalid"; values: { value: string } }
-  | { key: "duplicate"; values: { value: string } };
+export type MdnsProblem = SaveIssue<
+  | "interfacesMin"
+  | "cacheEntriesRange"
+  | "allowServiceInvalid"
+  | "browseDomainInvalid"
+  | "duplicate"
+>;
 
 function listProblem(
   values: string[],
@@ -74,8 +76,8 @@ function listProblem(
 ): MdnsProblem | null {
   const seen = new Set<string>();
   for (const value of values) {
-    if (!valid(value)) return { key: invalidKey, values: { value } };
-    if (seen.has(value)) return { key: "duplicate", values: { value } };
+    if (!valid(value)) return saveIssue(invalidKey, { value });
+    if (seen.has(value)) return saveIssue("duplicate", { value });
     seen.add(value);
   }
   return null;
@@ -85,11 +87,10 @@ function listProblem(
 export function mdnsProblem(draft: MdnsDraft, range: NumberRange): MdnsProblem | null {
   const normalized = normalizeDraft(draft);
   if (!normalized.disable && new Set(normalized.interfaces).size < MDNS_MIN_INTERFACES) {
-    return { key: "interfacesMin", values: { min: MDNS_MIN_INTERFACES } };
+    return saveIssue("interfacesMin", { min: MDNS_MIN_INTERFACES });
   }
-  if (!inRange(normalized.cacheEntries, range)) {
-    return { key: "cacheEntriesRange", values: { min: range.min, max: range.max } };
-  }
+  const cacheEntries = rangeIssue("cacheEntriesRange", normalized.cacheEntries, range);
+  if (cacheEntries) return cacheEntries;
   return (
     listProblem(normalized.allowServices, isMdnsServiceName, "allowServiceInvalid") ??
     listProblem(normalized.browseDomains, isFqdn, "browseDomainInvalid")

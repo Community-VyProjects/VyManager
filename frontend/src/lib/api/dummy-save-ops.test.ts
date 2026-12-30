@@ -270,7 +270,7 @@ describe("dummyProblem", () => {
     form: DummyForm,
     ctx: DummySaveContext = {},
     c: DummyCapabilities | null = CAPS15,
-  ): DummyProblemKey | null => dummyProblem(original, form, c, ctx)?.key ?? null;
+  ): DummyProblemKey | null => dummyProblem(original, form, c, ctx)?.problem ?? null;
   const create = (change: (f: DummyForm) => void) =>
     edit(null, (f) => {
       f.addresses = ["10.0.0.1/32"];
@@ -281,10 +281,7 @@ describe("dummyProblem", () => {
     assert.equal(key(null, create((f) => (f.name = " "))), "nameRequired");
     assert.equal(key(null, create((f) => (f.name = "dummy0"))), "namePattern");
     assert.equal(key(null, create((f) => (f.name = "dum"))), "namePattern");
-    assert.deepEqual(dummyProblem(null, create((f) => (f.name = " dum0 ")), CAPS15, { others: [bare()] }), {
-      key: "nameExists",
-      values: { name: "dum0" },
-    });
+    assert.deepEqual(dummyProblem(null, create((f) => (f.name = " dum0 ")), CAPS15, { others: [bare()] }), { problem: "nameExists", params: { name: "dum0" } });
     assert.equal(key(null, create((f) => (f.name = " dum1 ")), { others: [bare()] }), null);
     assert.equal(key(bare(), dummyForm(bare()), { others: [] }), null);
   });
@@ -295,10 +292,7 @@ describe("dummyProblem", () => {
   });
 
   it("limits the description to DESCRIPTION_MAX_BYTES UTF-8 bytes after trim", () => {
-    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), {
-      key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX_BYTES },
-    });
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } });
     assert.equal(key(null, create((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX_BYTES)} `))), null);
     // 85 CJK characters are 255 bytes; both labs refuse 86.
     assert.equal(key(null, create((f) => (f.description = "中".repeat(85)))), null);
@@ -308,14 +302,8 @@ describe("dummyProblem", () => {
       key(loaded, edit(loaded, (f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1)))),
       "descriptionTooLong",
     );
-    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "it's")), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "a\nb")), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "it's")), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(dummyProblem(null, create((f) => (f.description = "a\nb")), CAPS15), { problem: "descriptionMultiline", params: {} });
   });
 
   it("checks addresses like the lab validator", () => {
@@ -367,10 +355,7 @@ describe("dummyProblem", () => {
 
   it("checks the MTU range with digits only", () => {
     for (const bad of ["67", "16001", "1.5e3", "1500.0", "abc"]) {
-      assert.deepEqual(dummyProblem(null, create((f) => (f.mtu = bad)), CAPS15), {
-        key: "mtuRange",
-        values: { ...RANGES.mtu },
-      }, bad);
+      assert.deepEqual(dummyProblem(null, create((f) => (f.mtu = bad)), CAPS15), { problem: "mtuRange", params: { ...RANGES.mtu } }, bad);
     }
     assert.equal(key(null, create((f) => (f.mtu = " 68 "))), null);
     assert.equal(key(null, create((f) => (f.mtu = "16000"))), null);
@@ -453,7 +438,7 @@ describe("dummyProblem", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(dummyProblem(null, create(() => {}), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(dummyProblem(null, create(() => {}), null), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), dummyForm(bare()), {}, null), "capabilitiesMissing");
   });
 
@@ -461,7 +446,7 @@ describe("dummyProblem", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 } } };
     const at = (value: string) => dummyProblem(null, create((f) => (f.mtu = value)), served);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
   });
 });
 

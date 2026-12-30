@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
+import { sourceCode } from "./test-source";
 
 // A failed request is shown one way in the whole project: the catch hands what it caught to
 // caughtMessage / answeredMessage with a translated fallback. The API client throws plain objects
@@ -311,7 +312,7 @@ describe("what a failure does on a screen", () => {
   });
 
   it("keeps an unread dashboard layout from being edited, and a failed save unsaved", () => {
-    const page = read("src/app/page.tsx");
+    const page = sourceCode("app/page.tsx");
     assert.match(page, /if \(overtaken\(\)\) return;\n\s*setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*\}\n\s*\}, \[layoutLoads\]\);/);
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     // Unsaved is any list of cards other than the one last read or saved: a failed save or read leaves it so,
@@ -326,7 +327,7 @@ describe("what a failure does on a screen", () => {
     assert.match(page, /onClick=\{\(\) => setEditOn\(!editMode\)\}\n\s*disabled=\{!layoutLoaded\}/);
     // A failed read offers to ask again, which reads the saved layout as Cancel does, one read at a time; a failed save is the line alone.
     // An outage fails the permission read too, so the same retry asks for it again.
-    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*\/\/[^\n]*\n\s*if \(permissionsError\) void retryPermissions\(\);\s*await loadDashboard\(\);\s*setLayoutReading\(false\);\s*\};/);
+    assert.match(page, /const handleCancel = async \(\) => \{\s*setLayoutReading\(true\);\s*if \(permissionsError\) void retryPermissions\(\);\s*await loadDashboard\(\);\s*setLayoutReading\(false\);\s*\};/);
     // Cancel, Save and the retry all wait for that read, and for a save.
     assert.match(page, /onClick=\{handleCancel\} disabled=\{saving \|\| layoutReading\}/);
     assert.match(page, /onClick=\{handleSave\} disabled=\{saving \|\| layoutReading\}/);

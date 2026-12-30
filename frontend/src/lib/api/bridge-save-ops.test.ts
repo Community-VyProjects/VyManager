@@ -203,7 +203,7 @@ function row(name: string, over: Partial<BridgeForm["members"][number]> = {}) {
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: BridgeProblem | null) => p?.key ?? null;
+const key = (p: BridgeProblem | null) => p?.problem ?? null;
 
 /** The page: br0 and br7 are configured; eth3 has an address, eth4 a VRF. */
 const CONTEXT: BridgeContext = {
@@ -437,7 +437,7 @@ describe("bridgeProblem", () => {
 
   it("passes a plain create and needs the capabilities", () => {
     assert.equal(create(() => {}), null);
-    assert.deepEqual(create(() => {}, null), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(create(() => {}, null), { problem: "capabilitiesMissing", params: {}, area: "basic" });
   });
 
   it("wants a new name of br and digits that is not configured", () => {
@@ -446,33 +446,17 @@ describe("bridgeProblem", () => {
       assert.equal(key(create((f) => { f.name = name; })), "namePattern", name);
     }
     assert.equal(create((f) => { f.name = " br12 "; }), null);
-    assert.deepEqual(create((f) => { f.name = "br7"; }), {
-      source: "bridge",
-      key: "alreadyConfigured",
-      area: "basic",
-      values: { name: "br7" },
-    });
+    assert.deepEqual(create((f) => { f.name = "br7"; }), { problem: "alreadyConfigured", params: { name: "br7" }, source: "bridge", area: "basic" });
     assert.equal(change(bridge({ name: "br7" }), (f) => { f.description = "x"; }), null);
   });
 
   it("reads the own ranges from the served capabilities, and number text as a problem", () => {
     for (const ok of ["0", "10", "1000000"]) assert.equal(create((f) => { f.aging = ok; }), null, ok);
     for (const bad of ["5", "1000001", "1e1"]) {
-      assert.deepEqual(create((f) => { f.aging = bad; }), {
-        source: "bridge",
-        key: "agingRange",
-        area: "bridge",
-        values: { off: 0, min: 10, max: 1000000 },
-      });
+      assert.deepEqual(create((f) => { f.aging = bad; }), { problem: "agingRange", params: { off: 0, min: 10, max: 1000000 }, source: "bridge", area: "bridge" });
     }
     assert.equal(create((f) => { f.priority = "4097"; }), null);
-    assert.deepEqual(create((f) => { f.priority = "65536"; }), {
-      source: "bridge",
-      key: "range",
-      area: "bridge",
-      field: "priority",
-      values: { min: 0, max: 65535 },
-    });
+    assert.deepEqual(create((f) => { f.priority = "65536"; }), { problem: "range", params: { min: 0, max: 65535 }, source: "bridge", area: "bridge", field: "priority" });
     assert.equal(create((f) => { f.forwarding_delay = "0"; f.max_age = "40"; }), null);
     assert.equal(create((f) => { f.forwarding_delay = "2"; f.max_age = "40"; f.stp = false; }), null);
     assert.equal(key(create((f) => { f.forwarding_delay = "201"; })), "range");
@@ -480,29 +464,19 @@ describe("bridgeProblem", () => {
     assert.equal(key(create((f) => { f.max_age = "41"; })), "range");
     assert.equal(key(create((f) => { f.hello_time = "1.5"; })), "range");
     const narrow = { ...CAPS15, ranges: { ...CAPS15.ranges, hello_time: { min: 2, max: 3 } } };
-    assert.deepEqual(create((f) => { f.hello_time = "4"; }, narrow)?.values, { min: 2, max: 3 });
+    assert.deepEqual(create((f) => { f.hello_time = "4"; }, narrow)?.params, { min: 2, max: 3 });
   });
 
   it("refuses VLAN awareness off while the bridge has VIFs", () => {
     const loaded = bridge({ enable_vlan: true, vif: [vif()] });
-    assert.deepEqual(change(loaded, (f) => { f.enable_vlan = false; }), {
-      source: "bridge",
-      key: "vlanAwareHasVifs",
-      area: "bridge",
-      values: { name: "br0" },
-    });
+    assert.deepEqual(change(loaded, (f) => { f.enable_vlan = false; }), { problem: "vlanAwareHasVifs", params: { name: "br0" }, source: "bridge", area: "bridge" });
     assert.equal(change(bridge({ enable_vlan: true }), (f) => { f.enable_vlan = false; }), null);
     assert.equal(change(loaded, (f) => { f.description = "x"; }), null);
   });
 
   it("checks each member port's values against the served ranges, naming the port", () => {
     const withRow = (r: ReturnType<typeof row>) => create((f) => { f.enable_vlan = true; f.members = [r]; });
-    assert.deepEqual(withRow(row("eth1", { priority: "0" })), {
-      source: "bridge",
-      key: "memberPriorityRange",
-      area: "members",
-      values: { name: "eth1", min: 1, max: 63 },
-    });
+    assert.deepEqual(withRow(row("eth1", { priority: "0" })), { problem: "memberPriorityRange", params: { name: "eth1", min: 1, max: 63 }, source: "bridge", area: "members" });
     assert.equal(key(withRow(row("eth1", { priority: "64" }))), "memberPriorityRange");
     assert.equal(withRow(row("eth1", { priority: "63", cost: "65535" })), null);
     assert.equal(key(withRow(row("eth1", { cost: "0" }))), "memberCostRange");
@@ -510,7 +484,7 @@ describe("bridgeProblem", () => {
     // native-vlan equal to an allowed id commits.
     assert.equal(withRow(row("eth1", { native_vlan: "10", allowed_vlan: ["10", "1-4094"] })), null);
     for (const bad of ["0", "4095", "20-10", "10-10", "0-5", "x", "10-"]) {
-      assert.deepEqual(withRow(row("eth1", { allowed_vlan: [bad] }))?.values, { name: "eth1", value: bad, min: 1, max: 4094 }, bad);
+      assert.deepEqual(withRow(row("eth1", { allowed_vlan: [bad] }))?.params, { name: "eth1", value: bad, min: 1, max: 4094 }, bad);
     }
     // A stored value (1.4 commits 10-10) does not hold an unrelated edit up.
     const loaded = bridge({ enable_vlan: true, members: [member("eth1", { allowed_vlan: ["10-10"] })] });
@@ -519,19 +493,14 @@ describe("bridgeProblem", () => {
   });
 
   it("refuses BPDU guard and root guard together on one port", () => {
-    assert.deepEqual(create((f) => { f.members = [row("eth1", { bpdu_guard: true, root_guard: true })]; }), {
-      source: "bridge",
-      key: "memberGuards",
-      area: "members",
-      values: { name: "eth1" },
-    });
+    assert.deepEqual(create((f) => { f.members = [row("eth1", { bpdu_guard: true, root_guard: true })]; }), { problem: "memberGuards", params: { name: "eth1" }, source: "bridge", area: "members" });
     assert.equal(create((f) => { f.members = [row("eth1", { bpdu_guard: true }), row("eth2", { root_guard: true })]; }), null);
     // Hidden on 1.4: never sent, never checked.
     assert.equal(create((f) => { f.members = [row("eth1", { bpdu_guard: true, root_guard: true })]; }, CAPS14), null);
   });
 
   it("refuses a new member that holds an address or a VRF, and leaves loaded members alone", () => {
-    assert.deepEqual(create((f) => { f.members = [row("eth1"), row("eth3")]; })?.values, { name: "eth3" });
+    assert.deepEqual(create((f) => { f.members = [row("eth1"), row("eth3")]; })?.params, { name: "eth3" });
     assert.equal(key(create((f) => { f.members = [row("eth3")]; })), "memberHasAddress");
     assert.equal(key(create((f) => { f.members = [row("eth4")]; })), "memberHasVrf");
     // A port the page did not load: the device decides.
@@ -541,15 +510,10 @@ describe("bridgeProblem", () => {
   });
 
   it("refuses a row without a port that holds data, and a port listed twice", () => {
-    assert.deepEqual(create((f) => { f.members = [row("eth1"), row("", { cost: "5" })]; }), {
-      source: "bridge",
-      key: "memberNameRequired",
-      area: "members",
-      values: { position: 2 },
-    });
-    assert.deepEqual(create((f) => { f.members = [row("eth1"), row(" eth1 ")]; })?.values, { name: "eth1" });
+    assert.deepEqual(create((f) => { f.members = [row("eth1"), row("", { cost: "5" })]; }), { problem: "memberNameRequired", params: { position: 2 }, source: "bridge", area: "members" });
+    assert.deepEqual(create((f) => { f.members = [row("eth1"), row(" eth1 ")]; })?.params, { name: "eth1" });
     // The position is the dialog's row, counted before an untouched blank row is dropped.
-    assert.deepEqual(create((f) => { f.members = [row(""), row("", { cost: "5" })]; })?.values, { position: 2 });
+    assert.deepEqual(create((f) => { f.members = [row(""), row("", { cost: "5" })]; })?.params, { position: 2 });
   });
 
   it("flattens every loaded interface and its VLANs by kernel name for the member check", () => {
@@ -601,14 +565,10 @@ describe("bridgeProblem", () => {
   });
 
   it("needs IPv6 off below the IPv6 minimum MTU, and keeps a changed MTU at or above each stored VIF's", () => {
-    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
+    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { problem: "mtuNeedsIpv6Off", params: { min: 1280 }, area: "basic" });
     assert.equal(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
     const loaded = bridge({ mtu: "9000", enable_vlan: true, vif: [vif({ mtu: "2000" })] });
-    assert.deepEqual(change(loaded, (f) => { f.mtu = "1900"; }), {
-      key: "mtuBelowVlan",
-      area: "basic",
-      values: { vlan: "br0.10", mtu: "2000" },
-    });
+    assert.deepEqual(change(loaded, (f) => { f.mtu = "1900"; }), { problem: "mtuBelowVlan", params: { vlan: "br0.10", mtu: "2000" }, area: "basic" });
     assert.equal(change(loaded, (f) => { f.description = "x"; }), null);
   });
 
@@ -662,14 +622,14 @@ describe("bridge vifs", () => {
   });
 
   it("takes VIF ids 2-4094 and an MTU up to the bridge's, the default 1500 when unset", () => {
-    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.vlan_id = "1"; }), sub, parentOf())?.key, "range");
+    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.vlan_id = "1"; }), sub, parentOf())?.problem, "range");
     assert.equal(vlanProblem("vif", null, vifForm((f) => { f.vlan_id = "2"; }), sub, parentOf()), null);
     assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1500"; }), sub, parentOf()), null);
-    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1501"; }), sub, parentOf())?.key, "mtuAboveParent");
+    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1501"; }), sub, parentOf())?.problem, "mtuAboveParent");
     assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1400"; }), sub, parentOf({ mtu: "1400" })), null);
-    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1401"; }), sub, parentOf({ mtu: "1400" }))?.key, "mtuAboveParent");
+    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1401"; }), sub, parentOf({ mtu: "1400" }))?.problem, "mtuAboveParent");
     // Below 1280 the vif needs IPv6 off too.
-    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1279"; }), sub, parentOf())?.key, "mtuNeedsIpv6Off");
+    assert.equal(vlanProblem("vif", null, vifForm((f) => { f.mtu = "1279"; }), sub, parentOf())?.problem, "mtuNeedsIpv6Off");
     assert.equal(sub.values.vif_s_protocol.length, 0);
   });
 

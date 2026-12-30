@@ -7,11 +7,9 @@ import type { CatalogProblem } from "./dhcp-catalog";
 export function useCatalogProblemText(): (problem: CatalogProblem) => string {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
-  return (problem) => {
-    if (problem.key === "catalog.routeIncomplete") return t(problem.key);
-    if (problem.key === "catalog.routeTwice") return t(problem.key, { value: problem.value });
-    const field = t(`catalog.labels.${problem.token}`);
-    if (problem.key === "rangeError") return tc(problem.key, { field, min: problem.min, max: problem.max });
-    return t(problem.key, { field, value: problem.value });
+  return (issue) => {
+    if (!("token" in issue)) return t(issue.problem, issue.params);
+    const params = { field: t(`catalog.labels.${issue.token}`), ...issue.params };
+    return issue.problem === "rangeError" ? tc(issue.problem, params) : t(issue.problem, params);
   };
 }

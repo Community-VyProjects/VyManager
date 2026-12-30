@@ -74,7 +74,7 @@ def test_create_only_name_validation_does_not_run_on_edit():
     assert "NAME_RE" not in rest
     assert "alreadyConfigured" not in rest
     modal = (COMP / "WwanModal.tsx").read_text()
-    assert 'tc("alreadyConfigured", { name: p.values?.name ?? "" })' in modal
+    assert 'tc("alreadyConfigured", p.params)' in modal
     assert en_message(REPO, "common.json", "alreadyConfigured") == "{name} is already configured."
 
 

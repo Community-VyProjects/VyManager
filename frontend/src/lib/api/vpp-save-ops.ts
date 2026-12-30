@@ -21,11 +21,12 @@ import type {
   VppVif,
 } from "./vpp";
 import { isInterfaceAddress } from "../validators/interface-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -545,23 +546,14 @@ export type VppProblemKey =
   | "vifInFeature"
   | "vifInPppoe";
 
-export interface VppProblem {
-  key: VppProblemKey;
-  values?: Record<string, string | number>;
-}
-
-function problem(key: VppProblemKey, values?: Record<string, string | number>): VppProblem {
-  return values ? { key, values } : { key };
-}
-
-const bounds = (range: NumberRange) => ({ min: range.min, max: range.max });
+export type VppProblem = SaveIssue<VppProblemKey>;
 
 function endpointProblem(n: VppForm): VppProblem | null {
-  if (!n.source_address) return problem("sourceRequired");
-  if (!isIPAddress(n.source_address)) return problem("sourceInvalid", { value: n.source_address });
-  if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
-  if (canonicalAddress(n.remote) === canonicalAddress(n.source_address)) return problem("remoteEqualsSource");
+  if (!n.source_address) return saveIssue("sourceRequired");
+  if (!isIPAddress(n.source_address)) return saveIssue("sourceInvalid", { value: n.source_address });
+  if (!n.remote) return saveIssue("remoteRequired");
+  if (!isIPAddress(n.remote)) return saveIssue("remoteInvalid", { value: n.remote });
+  if (canonicalAddress(n.remote) === canonicalAddress(n.source_address)) return saveIssue("remoteEqualsSource");
   return null;
 }
 
@@ -577,21 +569,21 @@ function memberProblem(
   for (const name of members) {
     if (stored.includes(name)) continue;
     const owner = vppMemberOwner(name, self, ctx.rows);
-    if (owner) return problem("memberInUse", { name, owner });
-    if (ctx.featureInterfaces.includes(name)) return problem("memberInFeature", { name });
-    if (!allowed.includes(name)) return problem("memberInvalid", { name });
+    if (owner) return saveIssue("memberInUse", { name, owner });
+    if (ctx.featureInterfaces.includes(name)) return saveIssue("memberInFeature", { name });
+    if (!allowed.includes(name)) return saveIssue("memberInvalid", { name });
   }
   return null;
 }
 
 function bridgeProblem(n: VppForm, ctx: VppSaveContext): VppProblem | null {
   const bvis = n.bridge_members.filter((m) => m.bvi);
-  for (const m of bvis) if (!m.interface.startsWith("vpplo")) return problem("bviNotLoopback", { name: m.interface });
-  if (bvis.length > 1) return problem("bviMultiple");
+  for (const m of bvis) if (!m.interface.startsWith("vpplo")) return saveIssue("bviNotLoopback", { name: m.interface });
+  if (bvis.length > 1) return saveIssue("bviMultiple");
   for (const m of n.bridge_members) {
     if (!m.interface.startsWith("vppgre")) continue;
     const gre = ctx.rows.gre.find((g) => g.name === m.interface);
-    if (gre && gre.tunnel_type !== "teb") return problem("greMemberNotTeb", { name: m.interface });
+    if (gre && gre.tunnel_type !== "teb") return saveIssue("greMemberNotTeb", { name: m.interface });
   }
   return null;
 }
@@ -599,16 +591,18 @@ function bridgeProblem(n: VppForm, ctx: VppSaveContext): VppProblem | null {
 function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext, ranges: VppRanges): VppProblem | null {
   const seen = new Set<string>();
   for (const v of vifs) {
-    if (!v.vlan_id) return problem("vifIdRequired");
-    if (!inRange(v.vlan_id, ranges.vlan_id)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(ranges.vlan_id) });
-    if (seen.has(v.vlan_id)) return problem("vifIdDuplicate", { vlan: v.vlan_id });
+    if (!v.vlan_id) return saveIssue("vifIdRequired");
+    const vifId = rangeIssue("vifIdRange", v.vlan_id, ranges.vlan_id, { vlan: v.vlan_id });
+    if (vifId) return vifId;
+    if (seen.has(v.vlan_id)) return saveIssue("vifIdDuplicate", { vlan: v.vlan_id });
     seen.add(v.vlan_id);
     const described = descriptionIssue(v.description);
-    if (described) return problem(described.problem, { ...described.params, vlan: v.vlan_id });
-    if (!inRange(v.mtu, ranges.mtu)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(ranges.mtu) });
+    if (described) return saveIssue(described.problem, { ...described.params, vlan: v.vlan_id });
+    const vifMtu = rangeIssue("vifMtuRange", v.mtu, ranges.mtu, { vlan: v.vlan_id });
+    if (vifMtu) return vifMtu;
     for (const a of v.addresses) {
       if (!isInterfaceAddress(a) && !ctx.vifAddressKeywords.includes(a)) {
-        return problem("vifAddressInvalid", { vlan: v.vlan_id, value: a });
+        return saveIssue("vifAddressInvalid", { vlan: v.vlan_id, value: a });
       }
     }
   }
@@ -623,7 +617,7 @@ export function vppProblem(
   ctx: VppSaveContext,
 ): VppProblem | null {
   const { ranges } = ctx;
-  if (!ranges) return problem("capabilitiesMissing");
+  if (!ranges) return saveIssue("capabilitiesMissing");
   const n = normalize(subType, updated);
   const loaded = original ? vppForm(subType, original) : null;
   const stored = loaded ? normalize(subType, loaded) : null;
@@ -631,41 +625,44 @@ export function vppProblem(
   const has = (field: VppField) => vppHas(subType, field);
 
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!VPP_NAME_PATTERNS[subType].test(n.name)) return problem("namePattern", { example: VPP_NAME_EXAMPLES[subType] });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!VPP_NAME_PATTERNS[subType].test(n.name)) return saveIssue("namePattern", { example: VPP_NAME_EXAMPLES[subType] });
     // Names are unique across every VPP sub-type.
-    if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
+    if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
+  if (described) return described;
   const mtuRange = vppMtuRange(subType, ranges);
-  if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
+  const mtu = rangeIssue("mtuRange", n.mtu, mtuRange);
+  if (mtu) return mtu;
   if (has("mac") && n.mac) {
-    if (!isMacAddress(n.mac)) return problem("macInvalid");
-    if (subType === "bonding" && isMulticastMac(n.mac)) return problem("macMulticast");
+    if (!isMacAddress(n.mac)) return saveIssue("macInvalid");
+    if (subType === "bonding" && isMulticastMac(n.mac)) return saveIssue("macMulticast");
   }
   if (has("remote")) {
     const endpoints = endpointProblem(n);
     if (endpoints) return endpoints;
   }
-  if (has("tunnel_type") && !n.tunnel_type) return problem("tunnelTypeRequired");
+  if (has("tunnel_type") && !n.tunnel_type) return saveIssue("tunnelTypeRequired");
   if (subType === "gre" && original && n.tunnel_type !== "teb") {
     // A bridge's GRE member must stay teb (bridge verify).
     const [bridge] = bridgesHolding(original.name, ctx.rows);
-    if (bridge) return problem("greInBridgeNotTeb", { bridge });
+    if (bridge) return saveIssue("greInBridgeNotTeb", { bridge });
   }
-  if (!inRange(n.key, ranges.gre_key)) return problem("keyRange", bounds(ranges.gre_key));
+  const key = rangeIssue("keyRange", n.key, ranges.gre_key);
+  if (key) return key;
   if (has("vni")) {
-    if (!n.vni) return problem("vniRequired");
-    if (!inRange(n.vni, ranges.vni)) return problem("vniRange", bounds(ranges.vni));
+    if (!n.vni) return saveIssue("vniRequired");
+    const vni = rangeIssue("vniRange", n.vni, ranges.vni);
+    if (vni) return vni;
   }
-  for (const value of n.addresses) if (!isInterfaceAddress(value)) return problem("addressInvalid", { value });
+  for (const value of n.addresses) if (!isInterfaceAddress(value)) return saveIssue("addressInvalid", { value });
 
   if (has("members")) {
     const members = memberProblem(subType, self, n.members, stored?.members ?? [], ctx);
     if (members) return members;
     if (subType === "xconnect" && n.members.length !== XCONNECT_MEMBER_COUNT) {
-      return problem("xconnectMemberCount", { count: XCONNECT_MEMBER_COUNT });
+      return saveIssue("xconnectMemberCount", { count: XCONNECT_MEMBER_COUNT });
     }
   }
   if (has("bridge_members")) {
@@ -683,8 +680,8 @@ export function vppProblem(
     for (const [id, vlan] of storedVifIds(loaded?.vifs ?? [])) {
       if (kept.has(id)) continue;
       const hold = vppRemovalHold(subType, self, ctx, vlan);
-      if (hold?.kind === "feature") return problem("vifInFeature", { vlan, held: hold.held });
-      if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan, held: hold.held });
+      if (hold?.kind === "feature") return saveIssue("vifInFeature", { vlan, held: hold.held });
+      if (hold?.kind === "pppoe") return saveIssue("vifInPppoe", { vlan, held: hold.held });
     }
     return vifProblem(n.vifs, ctx, ranges);
   }

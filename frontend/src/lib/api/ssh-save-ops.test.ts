@@ -95,31 +95,22 @@ describe("save check", () => {
   });
 
   it("rejects values the lab validators refuse", () => {
-    assert.deepEqual(sshProblem(edit({ ports: ["0"] }), RANGES), {
-      key: "portInvalid",
-      values: { port: "0", min: 1, max: 65535 },
-    });
-    assert.deepEqual(sshProblem(edit({ listen_addresses: ["192.0.2"] }), RANGES), {
-      key: "listenAddressInvalid",
-      values: { address: "192.0.2" },
-    });
+    assert.deepEqual(sshProblem(edit({ ports: ["0"] }), RANGES), { problem: "portInvalid", params: { port: "0", min: 1, max: 65535 } });
+    assert.deepEqual(sshProblem(edit({ listen_addresses: ["192.0.2"] }), RANGES), { problem: "listenAddressInvalid", params: { address: "192.0.2" } });
     assert.deepEqual(
       sshProblem(edit({ access_control: { ...STORED.access_control, allow_users: ["bad name"] } }), RANGES),
-      { key: "userInvalid", values: { name: "bad name" } },
+      { problem: "userInvalid", params: { name: "bad name" } },
     );
     assert.deepEqual(
       sshProblem(edit({ access_control: { ...STORED.access_control, deny_groups: ["Admins"] } }), RANGES),
-      { key: "groupInvalid", values: { name: "Admins" } },
+      { problem: "groupInvalid", params: { name: "Admins" } },
     );
     assert.deepEqual(
       sshProblem(edit({ dynamic_protection: { ...STORED.dynamic_protection, allow_from: ["192.0.2.1/24"] } }), RANGES),
-      { key: "allowFromInvalid", values: { value: "192.0.2.1/24" } },
+      { problem: "allowFromInvalid", params: { value: "192.0.2.1/24" } },
     );
-    assert.deepEqual(sshProblem(edit({ client_keepalive_interval: "70000" }), RANGES), {
-      key: "keepaliveRange",
-      values: RANGE,
-    });
-    assert.deepEqual(sshProblem(edit({ rekey: { data: null, time: "60" } }), RANGES), { key: "rekeyDataRequired" });
+    assert.deepEqual(sshProblem(edit({ client_keepalive_interval: "70000" }), RANGES), { problem: "keepaliveRange", params: RANGE });
+    assert.deepEqual(sshProblem(edit({ rekey: { data: null, time: "60" } }), RANGES), { problem: "rekeyDataRequired", params: {} });
   });
 
   it("takes a port at both bounds, padded or not, and refuses a sign, exponent, fraction or 11 digits", () => {
@@ -129,11 +120,11 @@ describe("save check", () => {
     // A blank entry is dropped, not checked.
     assert.equal(sshProblem(edit({ ports: ["22", " "] }), RANGES), null);
     for (const port of ["0", "65536", "-22", "+22", "1e3", "22.5", "12345678901", "2 2"]) {
-      assert.deepEqual(sshProblem(edit({ ports: [port] }), RANGES), { key: "portInvalid", values: { port, ...RANGE } }, port);
+      assert.deepEqual(sshProblem(edit({ ports: [port] }), RANGES), { problem: "portInvalid", params: { port, ...RANGE } }, port);
     }
     // A padded port is checked, and named, by its number.
     for (const [port, named] of [["065536", "65536"], ["000", "0"], [" 012345678901 ", "12345678901"]]) {
-      assert.deepEqual(sshProblem(edit({ ports: [port] }), RANGES), { key: "portInvalid", values: { port: named, ...RANGE } }, port);
+      assert.deepEqual(sshProblem(edit({ ports: [port] }), RANGES), { problem: "portInvalid", params: { port: named, ...RANGE } }, port);
     }
   });
 
@@ -152,7 +143,7 @@ describe("save check", () => {
         assert.equal(sshProblem(withValue(value), RANGES), null, `${key} ${value}`);
       }
       for (const value of ["0", "65536", "-180", "+180", "1e3", "18.5", "065536", "000", "12345678901"]) {
-        assert.deepEqual(sshProblem(withValue(value), RANGES), { key, values: RANGE }, `${key} ${value}`);
+        assert.deepEqual(sshProblem(withValue(value), RANGES), { problem: key, params: RANGE }, `${key} ${value}`);
       }
     }
   });
@@ -163,25 +154,13 @@ describe("save check", () => {
   });
 
   it("rejects duplicates after trimming and canonical form", () => {
-    assert.deepEqual(sshProblem(edit({ ports: ["22", " 022 "] }), RANGES), {
-      key: "duplicate",
-      values: { value: "22" },
-    });
-    assert.deepEqual(sshProblem(edit({ ports: ["02222", "2222"] }), RANGES), {
-      key: "duplicate",
-      values: { value: "2222" },
-    });
+    assert.deepEqual(sshProblem(edit({ ports: ["22", " 022 "] }), RANGES), { problem: "duplicate", params: { value: "22" } });
+    assert.deepEqual(sshProblem(edit({ ports: ["02222", "2222"] }), RANGES), { problem: "duplicate", params: { value: "2222" } });
     // A name is text: `007` and `7` are two users.
     const users = { ...STORED.access_control, allow_users: ["007", "7"] };
     assert.equal(sshProblem(edit({ access_control: users }), RANGES), null);
-    assert.deepEqual(sshProblem(edit({ listen_addresses: ["2001:db8::1", "2001:DB8:0::1"] }), RANGES), {
-      key: "duplicate",
-      values: { value: "2001:DB8:0::1" },
-    });
-    assert.deepEqual(sshProblem(edit({ listen_addresses: ["fe80::1%eth0", "FE80:0::1%eth0"] }), RANGES), {
-      key: "duplicate",
-      values: { value: "FE80:0::1%eth0" },
-    });
+    assert.deepEqual(sshProblem(edit({ listen_addresses: ["2001:db8::1", "2001:DB8:0::1"] }), RANGES), { problem: "duplicate", params: { value: "2001:DB8:0::1" } });
+    assert.deepEqual(sshProblem(edit({ listen_addresses: ["fe80::1%eth0", "FE80:0::1%eth0"] }), RANGES), { problem: "duplicate", params: { value: "FE80:0::1%eth0" } });
   });
 });
 

@@ -70,11 +70,11 @@ export function SNMPv3TrapTargetModal({
     setError(null);
   };
 
-  const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
-  const problemText = problem && (isSnmpMaskProblem(problem)
-    ? maskText(problem)
-    : problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values })
-    : t(`v3Trap.errors.${problem.key}`, problem.values));
+  const issue = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = issue && (isSnmpMaskProblem(issue)
+    ? maskText(issue)
+    : issue.problem === "portRange" ? tc("rangeError", { field: tc("port"), ...issue.params })
+    : t(`v3Trap.errors.${issue.problem}`, issue.params));
   const normalized = normalizeV3TrapTargetDraft(draft);
   const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
   // A changed auth type invalidates a stored encrypted key: it cannot be kept.
@@ -88,7 +88,7 @@ export function SNMPv3TrapTargetModal({
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -203,7 +203,7 @@ export function SNMPv3TrapTargetModal({
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
