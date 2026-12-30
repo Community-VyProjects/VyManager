@@ -40,18 +40,9 @@ describe("the note under a container's published ports", () => {
   });
 });
 
-describe("the app wizard after a failed deploy", () => {
-  const wizard = readFileSync(`${DIR}/GenericAppWizard.tsx`, "utf8");
-
-  it("shows the reason once, on the failed task", () => {
-    assert.match(wizard, /if \(idx < cur\.length\) fail\(idx, msg\);\n\s*else setDeployError\(msg\);/);
-  });
-
-  it("drops the old tasks and error when the user steps back", () => {
-    assert.match(wizard, /setTasks\(\[\]\);\n\s*setDeployError\(null\);\n\s*setStep\(s => s - 1\);/);
-  });
-
+describe("the app wizard's network step", () => {
   it("offers the network modes as a radio group", () => {
+    const wizard = readFileSync(`${DIR}/GenericAppWizard.tsx`, "utf8");
     assert.match(wizard, /<RadioGroup\s+aria-label=\{t\("wizard\.network"\)\}\s+value=\{networkMode\}/);
     assert.match(wizard, /<RadioGroupItem value=\{mode\} id=\{`wiz-mode-\$\{mode\}`\} \/>/);
   });

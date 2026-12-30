@@ -406,9 +406,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       setDeployed(true);
     } catch (err: unknown) {
       const msg = caughtMessage(err, t("wizard.unexpectedError"));
-      // The failed task's row shows the reason; the line below it only when no task is left to carry it.
       if (idx < cur.length) fail(idx, msg);
-      else setDeployError(msg);
+      setDeployError(msg);
     } finally {
       setDeploying(false);
     }
@@ -727,12 +726,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
             onClick={() => {
               if (deployed) { handleOpenChange(false); return; }
               if (step === 0) handleOpenChange(false);
-              else {
-                // A failed deploy's tasks and error belong to the settings it ran with.
-                setTasks([]);
-                setDeployError(null);
-                setStep(s => s - 1);
-              }
+              else setStep(s => s - 1);
             }}
             disabled={deploying}
           >
