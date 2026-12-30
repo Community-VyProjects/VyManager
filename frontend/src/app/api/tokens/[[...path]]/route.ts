@@ -10,10 +10,9 @@ import { proxyToBackend } from "@/lib/backend-proxy";
 type Ctx = { params: Promise<{ path?: string[] }> };
 
 async function handle(request: NextRequest, params: Ctx["params"], method: string) {
-  const { path } = await params;
-  const backendPath = path && path.length ? `/tokens/${path.join("/")}` : "/tokens";
+  const { path = [] } = await params;
   return proxyToBackend(request, {
-    path: backendPath,
+    path: ["tokens", ...path],
     method,
     logLabel: "TokensProxy",
   });

@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ path: string[] }> };
 async function handle(request: NextRequest, params: Ctx["params"], method: string) {
   const { path } = await params;
   return proxyToBackend(request, {
-    path: `/user-management/${path.join("/")}`,
+    path: ["user-management", ...path],
     method,
     logLabel: "UserManagementProxy",
   });
