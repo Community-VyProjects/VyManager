@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -213,14 +214,12 @@ export function VppModal({
   };
 
   const example = (value: string) => t("form.examplePlaceholder", { value });
-  const range = (r: NumberRange | null | undefined) => r ? tc("rangePlaceholder", r) : undefined;
 
   const textField = (
     st: VppSubType,
     field: TextField,
     label: string,
-    placeholder: string | undefined,
-    numeric = false,
+    placeholder: string,
     suggestions: string[] = [],
   ) =>
     vppHas(st, field) ? (
@@ -234,7 +233,6 @@ export function VppModal({
             setDraft((d) => ({ ...d, [field]: value }));
           }}
           placeholder={placeholder}
-          inputMode={numeric ? "numeric" : undefined}
           className={field === "mac" ? "font-mono" : undefined}
           list={suggestions.length > 0 ? `vpp-${field}-options` : undefined}
         />
@@ -246,6 +244,17 @@ export function VppModal({
           </datalist>
         )}
       </div>
+    ) : null;
+
+  const numberField = (st: VppSubType, field: TextField, label: string, range: NumberRange | null | undefined) =>
+    vppHas(st, field) ? (
+      <NumberField
+        id={`vpp-${field}`}
+        label={label}
+        value={draft[field]}
+        onChange={(value) => setDraft((d) => ({ ...d, [field]: value }))}
+        range={range}
+      />
     ) : null;
 
   const renderTypePicker = () => (
@@ -319,7 +328,7 @@ export function VppModal({
 
         {(vppHas(st, "remote") || vppHas(st, "source_address")) && (
           <div className="grid grid-cols-2 gap-4">
-            {textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)}
+            {textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), tunnelSourceAddresses)}
             {textField(st, "remote", t("form.remoteIp"), example("192.0.2.2"))}
           </div>
         )}
@@ -341,10 +350,10 @@ export function VppModal({
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          {textField(st, "key", t("form.key"), range(ranges?.gre_key), true)}
-          {textField(st, "vni", t("form.vni"), range(ranges?.vni), true)}
+          {numberField(st, "key", t("form.key"), ranges?.gre_key)}
+          {numberField(st, "vni", t("form.vni"), ranges?.vni)}
           {textField(st, "mac", t("form.macAddress"), example("02:00:00:00:00:01"))}
-          {textField(st, "mtu", t("form.mtu"), range(ranges && vppMtuRange(st, ranges)), true)}
+          {numberField(st, "mtu", t("form.mtu"), ranges && vppMtuRange(st, ranges))}
         </div>
 
         <div className="space-y-2">
@@ -439,28 +448,27 @@ export function VppModal({
         // Keyed by index: a new row's VLAN id is still being typed.
         <div key={i} className="space-y-3 rounded-lg border p-3 bg-muted/30">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor={`vpp-vif-${i}-vlan`} className="text-xs">{t("vif.vlanId")}</Label>
-              <Input
-                id={`vpp-vif-${i}-vlan`}
-                value={v.vlan_id}
-                onChange={(e) => patchVif(i, { vlan_id: e.target.value })}
-                placeholder={range(ranges?.vlan_id)}
-                inputMode="numeric"
-                disabled={vifLocked[i]}
-                className={vifLocked[i] ? "bg-muted font-mono" : "font-mono"}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={`vpp-vif-${i}-mtu`} className="text-xs">{t("form.mtu")}</Label>
-              <Input
-                id={`vpp-vif-${i}-mtu`}
-                value={v.mtu}
-                onChange={(e) => patchVif(i, { mtu: e.target.value })}
-                placeholder={range(ranges?.mtu)}
-                inputMode="numeric"
-              />
-            </div>
+            <NumberField
+              id={`vpp-vif-${i}-vlan`}
+              label={t("vif.vlanId")}
+              value={v.vlan_id}
+              onChange={(vlan_id) => patchVif(i, { vlan_id })}
+              range={ranges?.vlan_id}
+              disabled={vifLocked[i]}
+              className="space-y-1"
+              labelClassName="text-xs"
+              inputClassName={vifLocked[i] ? "bg-muted" : undefined}
+              mono
+            />
+            <NumberField
+              id={`vpp-vif-${i}-mtu`}
+              label={t("form.mtu")}
+              value={v.mtu}
+              onChange={(mtu) => patchVif(i, { mtu })}
+              range={ranges?.mtu}
+              className="space-y-1"
+              labelClassName="text-xs"
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor={`vpp-vif-${i}-description`} className="text-xs">{tc("description")}</Label>

@@ -12,10 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -187,17 +187,15 @@ export function NTPGlobalSettingsModal({
           </div>
 
           {stratumRange && (
-            <div className="space-y-1.5">
-              <Label htmlFor="ntp-local-stratum">{t("field.localStratum")}</Label>
-              <Input
-                id="ntp-local-stratum"
-                inputMode="numeric"
-                className="font-mono"
-                placeholder={tc("rangePlaceholder", { min: stratumRange.min, max: stratumRange.max })}
-                value={draft.localStratum}
-                onChange={(e) => update({ localStratum: e.target.value })}
-              />
-            </div>
+            <NumberField
+              id="ntp-local-stratum"
+              label={t("field.localStratum")}
+              value={draft.localStratum}
+              onChange={(localStratum) => update({ localStratum })}
+              range={stratumRange}
+              className="space-y-1.5"
+              mono
+            />
           )}
 
           {features.ptp.supported && (
@@ -215,18 +213,16 @@ export function NTPGlobalSettingsModal({
                   </Label>
                 </div>
                 {portRange && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ntp-ptp-port">{t("field.ptpPort")}</Label>
-                    <Input
-                      id="ntp-ptp-port"
-                      inputMode="numeric"
-                      className="font-mono"
-                      placeholder={tc("rangePlaceholder", { min: portRange.min, max: portRange.max })}
-                      value={draft.ptpPort}
-                      disabled={!draft.ptp}
-                      onChange={(e) => update({ ptpPort: e.target.value })}
-                    />
-                  </div>
+                  <NumberField
+                    id="ntp-ptp-port"
+                    label={t("field.ptpPort")}
+                    value={draft.ptpPort}
+                    onChange={(ptpPort) => update({ ptpPort })}
+                    range={portRange}
+                    disabled={!draft.ptp}
+                    className="space-y-1.5"
+                    mono
+                  />
                 )}
               </div>
             </>

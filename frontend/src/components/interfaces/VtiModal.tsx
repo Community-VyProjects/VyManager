@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -143,7 +144,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const ranges = capabilities?.ranges;
   /** The served bounds; nothing until capabilities load. */
-  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
   const defaultMtu = vtiDefault(capabilities, "mtu");
 
   const numberField = (
@@ -154,16 +154,14 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
     range: NumberRange | undefined,
     opts: { placeholder?: string } = {},
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={opts.placeholder ?? rangeText(range)}
-        inputMode="numeric"
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={opts.placeholder}
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (

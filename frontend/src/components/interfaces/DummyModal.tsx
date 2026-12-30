@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -206,16 +207,13 @@ export function DummyModal({
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="dummy-mtu">MTU</Label>
-              <Input
-                id="dummy-mtu"
-                value={form.mtu}
-                onChange={(e) => update({ mtu: e.target.value })}
-                placeholder={mtuRange && tc("rangePlaceholder", mtuRange)}
-                inputMode="numeric"
-              />
-            </div>
+            <NumberField
+              id="dummy-mtu"
+              label="MTU"
+              value={form.mtu}
+              onChange={(mtu) => update({ mtu })}
+              range={mtuRange}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="dummy-vrf">VRF</Label>

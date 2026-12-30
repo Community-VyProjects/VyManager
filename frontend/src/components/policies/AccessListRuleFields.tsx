@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
@@ -74,21 +75,19 @@ export function AccessListRuleFields({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-rule-number`}>{t("form.ruleNumber")} *</Label>
-          <Input
-            id={`${idPrefix}-rule-number`}
-            inputMode="numeric"
-            value={form.rule_number}
-            onChange={(e) => set("rule_number", e.target.value)}
-            placeholder={tc("rangePlaceholder", capabilities.ranges.rule)}
-            disabled={ruleNumberLocked}
-            className={ruleNumberLocked ? "bg-muted" : undefined}
-          />
-        </div>
+        <NumberField
+          id={`${idPrefix}-rule-number`}
+          label={t("form.ruleNumber")}
+          value={form.rule_number}
+          onChange={(value) => set("rule_number", value)}
+          range={capabilities.ranges.rule}
+          disabled={ruleNumberLocked}
+          inputClassName={ruleNumberLocked ? "bg-muted" : undefined}
+          required
+        />
 
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} *</Label>
+          <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} <span className="text-destructive">*</span></Label>
           <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={saving}>
             <SelectTrigger id={`${idPrefix}-action`}>
               <SelectValue />
@@ -116,7 +115,7 @@ export function AccessListRuleFields({
 
       <div className="space-y-3 border rounded-lg p-4">
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-source`}>{t("form.source")} *</Label>
+          <Label htmlFor={`${idPrefix}-source`}>{t("form.source")} <span className="text-destructive">*</span></Label>
           <Select
             value={form.source}
             onValueChange={(v) => set("source", v as EndpointChoice)}
@@ -137,7 +136,7 @@ export function AccessListRuleFields({
 
         {form.source === "host" && ipv4 && (
           <div className="space-y-2">
-            <Label htmlFor={`${idPrefix}-source-host`}>{t("form.hostAddress")} *</Label>
+            <Label htmlFor={`${idPrefix}-source-host`}>{t("form.hostAddress")} <span className="text-destructive">*</span></Label>
             <Input
               id={`${idPrefix}-source-host`}
               value={form.source_host}
@@ -150,7 +149,7 @@ export function AccessListRuleFields({
         {form.source === "network" && ipv4 && (
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.networkAddress")} *</Label>
+              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.networkAddress")} <span className="text-destructive">*</span></Label>
               <Input
                 id={`${idPrefix}-source-network`}
                 value={form.source_network}
@@ -159,7 +158,7 @@ export function AccessListRuleFields({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor={`${idPrefix}-source-mask`}>{t("form.inverseMask")} *</Label>
+              <Label htmlFor={`${idPrefix}-source-mask`}>{t("form.inverseMask")} <span className="text-destructive">*</span></Label>
               <Input
                 id={`${idPrefix}-source-mask`}
                 value={form.source_inverse_mask}
@@ -173,7 +172,7 @@ export function AccessListRuleFields({
         {form.source === "network" && !ipv4 && (
           <>
             <div className="space-y-2">
-              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.network")} *</Label>
+              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.network")} <span className="text-destructive">*</span></Label>
               <Input
                 id={`${idPrefix}-source-network`}
                 value={form.source_network}
@@ -223,7 +222,7 @@ export function AccessListRuleFields({
 
           {destination === "host" && (
             <div className="space-y-2">
-              <Label htmlFor={`${idPrefix}-destination-host`}>{t("form.hostAddress")} *</Label>
+              <Label htmlFor={`${idPrefix}-destination-host`}>{t("form.hostAddress")} <span className="text-destructive">*</span></Label>
               <Input
                 id={`${idPrefix}-destination-host`}
                 value={form.destination_host}
@@ -236,7 +235,7 @@ export function AccessListRuleFields({
           {destination === "network" && (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor={`${idPrefix}-destination-network`}>{t("form.networkAddress")} *</Label>
+                <Label htmlFor={`${idPrefix}-destination-network`}>{t("form.networkAddress")} <span className="text-destructive">*</span></Label>
                 <Input
                   id={`${idPrefix}-destination-network`}
                   value={form.destination_network}
@@ -245,7 +244,7 @@ export function AccessListRuleFields({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor={`${idPrefix}-destination-mask`}>{t("form.inverseMask")} *</Label>
+                <Label htmlFor={`${idPrefix}-destination-mask`}>{t("form.inverseMask")} <span className="text-destructive">*</span></Label>
                 <Input
                   id={`${idPrefix}-destination-mask`}
                   value={form.destination_inverse_mask}

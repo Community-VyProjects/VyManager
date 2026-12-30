@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Dialog,
   DialogContent,
@@ -225,16 +226,15 @@ function CollectorModal({
                 className="font-mono text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="collector-port" className="text-xs">{tc("port")}</Label>
-              <Input
-                id="collector-port"
-                inputMode="numeric"
-                value={draft.port}
-                placeholder={portRange ? tc("rangePlaceholder", { ...portRange }) : undefined}
-                onChange={(e) => setDraft({ ...draft, port: e.target.value })}
-              />
-            </div>
+            <NumberField
+              id="collector-port"
+              label={tc("port")}
+              value={draft.port}
+              onChange={(port) => setDraft({ ...draft, port })}
+              range={portRange}
+              className="space-y-1"
+              labelClassName="text-xs"
+            />
           </div>
           {(sourceAddressField || sourceInterfaceField) && (
             <div className="grid grid-cols-2 gap-3">

@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
@@ -131,22 +132,30 @@ export function CreateAccessListModal({
               </TabsList>
 
               <TabsContent value="basic" className="space-y-4 mt-4">
-                <div className="space-y-2">
-                  <Label htmlFor="access-list-name">{ipv4 ? t("create.listNumber") : t("create.listName")} *</Label>
-                  <Input
+                {ipv4 ? (
+                  <NumberField
                     id="access-list-name"
-                    inputMode={ipv4 ? "numeric" : undefined}
+                    label={t("create.listNumber")}
                     value={listForm.name}
-                    onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
-                    placeholder={
-                      ipv4
-                        ? tc("rangePlaceholder", capabilities.ranges.ipv4_list)
-                        : t("form.example", { value: NAME_EXAMPLE.ipv6 })
-                    }
+                    onChange={(name) => setListForm((prev) => ({ ...prev, name }))}
+                    range={capabilities.ranges.ipv4_list}
                     disabled={created !== null}
-                    className="font-mono"
+                    mono
+                    required
                   />
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label htmlFor="access-list-name">{t("create.listName")} <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="access-list-name"
+                      value={listForm.name}
+                      onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
+                      placeholder={t("form.example", { value: NAME_EXAMPLE.ipv6 })}
+                      disabled={created !== null}
+                      className="font-mono"
+                    />
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="access-list-description">{tc("description")}</Label>

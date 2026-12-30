@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -196,11 +197,10 @@ export function PppoeModal({
     loose: t("ip.sourceValidationOptions.loose"),
     disable: t("ip.sourceValidationOptions.disable"),
   };
-  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
-  /** The device default as the placeholder, or the range where none is known. */
-  const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange | undefined) => {
+  /** The device default when it is known; without one the field shows its range. */
+  const defaultText = (leaf: keyof PppoeCapabilities["defaults"]) => {
     const value = pppoeDefault(capabilities, leaf);
-    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
 
   const numberField = (
@@ -208,19 +208,18 @@ export function PppoeModal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    placeholder: string | undefined,
-    labelClassName?: string,
+    range: NumberRange | undefined,
+    opts: { placeholder?: string; labelClassName?: string } = {},
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id} className={labelClassName}>{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        inputMode="numeric"
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={opts.placeholder}
+      labelClassName={opts.labelClassName}
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -367,8 +366,8 @@ export function PppoeModal({
               <Separator />
 
               <div className="grid grid-cols-2 gap-4">
-                {numberField("pppoe-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), defaultText("mtu", ranges?.mtu))}
-                {numberField("pppoe-mru", "MRU", form.mru, (mru) => update({ mru }), rangeText(ranges?.mru))}
+                {numberField("pppoe-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), ranges?.mtu, { placeholder: defaultText("mtu") })}
+                {numberField("pppoe-mru", "MRU", form.mru, (mru) => update({ mru }), ranges?.mru)}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -394,9 +393,9 @@ export function PppoeModal({
 
               <div className="grid grid-cols-3 gap-4">
                 {numberField("pppoe-holdoff", t("ppp.holdoff"), form.holdoff, (holdoff) => update({ holdoff }),
-                  rangeText(ranges?.holdoff))}
+                  ranges?.holdoff)}
                 {numberField("pppoe-idle", t("ppp.idleTimeout"), form.idle_timeout,
-                  (idle_timeout) => update({ idle_timeout }), rangeText(ranges?.idle_timeout))}
+                  (idle_timeout) => update({ idle_timeout }), ranges?.idle_timeout)}
                 <div className="space-y-2">
                   <Label htmlFor="pppoe-hostuniq">{t("ppp.hostUniq")}</Label>
                   <Input
@@ -417,7 +416,7 @@ export function PppoeModal({
                 (no_default_route) => update({ no_default_route }))}
               {numberField("pppoe-drd", t("routing.defaultRouteDistance"), form.default_route_distance,
                 (default_route_distance) => update({ default_route_distance }),
-                defaultText("default_route_distance", ranges?.default_route_distance))}
+                ranges?.default_route_distance, { placeholder: defaultText("default_route_distance") })}
               {checkField("pppoe-no-peer-dns", t("routing.noPeerDns"), form.no_peer_dns,
                 (no_peer_dns) => update({ no_peer_dns }))}
             </TabsContent>
@@ -542,9 +541,9 @@ export function PppoeModal({
                 <div key={idx} className="rounded-lg border p-3 space-y-3 bg-muted/20">
                   <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
                     {numberField(`pppoe-pd-${idx}-instance`, t("dhcpv6.instance"), pd.instance,
-                      (instance) => updatePd(idx, { instance }), rangeText(ranges?.pd_id))}
+                      (instance) => updatePd(idx, { instance }), ranges?.pd_id)}
                     {numberField(`pppoe-pd-${idx}-length`, t("dhcpv6.prefixLength"), pd.length,
-                      (length) => updatePd(idx, { length }), defaultText("dhcpv6_pd_length", ranges?.pd_length))}
+                      (length) => updatePd(idx, { length }), ranges?.pd_length, { placeholder: defaultText("dhcpv6_pd_length") })}
                     <Button
                       type="button"
                       variant="ghost"
@@ -586,9 +585,9 @@ export function PppoeModal({
                           />
                         </div>
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-address`, t("dhcpv6.address"), di.address,
-                          (address) => updatePdInterface(idx, ifaceIdx, { address }), rangeText(ranges?.pd_interface_address), "text-xs")}
+                          (address) => updatePdInterface(idx, ifaceIdx, { address }), ranges?.pd_interface_address, { labelClassName: "text-xs" })}
                         {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-sla`, "SLA ID", di.sla_id,
-                          (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), rangeText(ranges?.pd_sla_id), "text-xs")}
+                          (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), ranges?.pd_sla_id, { labelClassName: "text-xs" })}
                         <Button
                           type="button"
                           variant="ghost"

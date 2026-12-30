@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -177,11 +178,10 @@ export function L2TPv3Modal({
   const defaultEncapsulation = l2tpv3Default(capabilities, "encapsulation");
   const ranges = capabilities?.ranges;
   /** The served bounds; nothing until capabilities load. */
-  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
-  /** The device default when it is known, else the range. */
-  const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumberRange | undefined) => {
+  /** The device default when it is known; without one the field shows its range. */
+  const defaultText = (leaf: "mtu" | "destination_port" | "source_port") => {
     const value = l2tpv3Default(capabilities, leaf);
-    return value ? tc("defaultPlaceholder", { value }) : rangeText(range);
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
 
   const numberField = (
@@ -192,18 +192,17 @@ export function L2TPv3Modal({
     range: NumberRange | undefined,
     opts: { required?: boolean; placeholder?: string; disabled?: boolean } = {},
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label} {opts.required ? <span className="text-destructive">*</span> : null}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={opts.placeholder ?? rangeText(range)}
-        inputMode="numeric"
-        disabled={opts.disabled}
-        className={opts.disabled ? "bg-muted" : undefined}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={opts.placeholder}
+      disabled={opts.disabled}
+      inputClassName={opts.disabled ? "bg-muted" : undefined}
+      required={opts.required}
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -326,15 +325,15 @@ export function L2TPv3Modal({
                 </div>
                 {numberField("l2tpv3-destinationPort", t("modal.general.destinationPort"), form.destination_port,
                   (destination_port) => update({ destination_port }), ranges?.destination_port,
-                  { placeholder: defaultText("destination_port", ranges?.destination_port) })}
+                  { placeholder: defaultText("destination_port") })}
                 {numberField("l2tpv3-sourcePort", t("modal.general.sourcePort"), form.source_port,
                   (source_port) => update({ source_port }), ranges?.source_port,
-                  { placeholder: defaultText("source_port", ranges?.source_port) })}
+                  { placeholder: defaultText("source_port") })}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 {numberField("l2tpv3-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), ranges?.mtu,
-                  { placeholder: defaultText("mtu", ranges?.mtu) })}
+                  { placeholder: defaultText("mtu") })}
                 <div className="space-y-2">
                   <Label htmlFor="l2tpv3-vrf">VRF</Label>
                   <VrfSelect id="l2tpv3-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} />
