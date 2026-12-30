@@ -28,7 +28,7 @@ describe("PKI dialogs", () => {
     const frame = read("../ui/form-dialog.tsx");
     assert.match(frame, /if \(!next && saving\) return;/);
     assert.match(frame, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);
-    assert.match(frame, /cn\("max-w-lg max-h-\[85vh\] overflow-y-auto", className\)/);
+    assert.match(frame, /cn\("max-h-\[85vh\] overflow-y-auto", className\)/);
     assert.match(frame, /<form noValidate onSubmit=\{handleSubmit\}/);
     assert.match(frame, /<fieldset disabled=\{saving\}/);
     assert.match(frame, /<FormErrorLine message=\{error\} \/>/);

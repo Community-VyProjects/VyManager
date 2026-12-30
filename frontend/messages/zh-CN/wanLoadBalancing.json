@@ -112,7 +112,7 @@
     "destination": "目标",
     "create": "创建规则",
     "protocolByNumber": "以数字输入协议",
-    "invert": "反转：{field}",
+    "invert": "取反：{field}",
     "outboundN": "出站接口 {n}",
     "matchAddressBy": "地址匹配方式",
     "matchPortBy": "端口匹配方式"
