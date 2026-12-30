@@ -9,6 +9,9 @@ set getter, still reports a node whose delete getter is missing, and the op
 then fails with ``AttributeError`` (a 500) instead of the ``ValueError`` the
 routers turn into a 400.
 
+A mapper whose one path method takes the node as an argument (the ipv4/ipv6
+firewall) has no path methods to name; ``ARGUMENT_CHECKED`` names its lists.
+
 The checks walk every mapper in the project, so a new one cannot skip the
 structure.
 """
@@ -29,8 +32,13 @@ from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
 from vyos_builders.ipsec.ipsec_batch_builder import IPSecBatchBuilder
 from vyos_mappers.base import BaseFeatureMapper, VersionedNodeMapper
 from vyos_mappers.dhcp_server.dhcp_server import DDNS_SCALAR_FIELDS
+from vyos_mappers.dhcpv6_server.dhcpv6_server import SUBNET
+from vyos_mappers.dhcpv6_server.dhcpv6_server_versions.v1_5 import DHCPv6ServerMapperV1_5
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
+from vyos_mappers.firewall.family import NAMED_CHAIN, FirewallFamilyMapper
+from vyos_mappers.firewall.family_versions.v1_4 import FirewallFamilyMapperV1_4
+from vyos_mappers.firewall.family_versions.v1_5 import FirewallFamilyMapperV1_5
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from vyos_mappers.firewall.groups_versions.v1_5 import FirewallGroupsMapperV1_5
 from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
@@ -41,6 +49,7 @@ from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
 from vyos_mappers.interfaces.vxlan import VxlanInterfaceMapper
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 from vyos_mappers.ipsec.ipsec_versions.v1_5 import IPSecMapperV1_5
+from vyos_mappers.qos.qos_versions.v1_5 import QoSMapperV1_5
 from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_mappers.vrf.vrf_versions.v1_5 import VrfMapperV1_5
 
@@ -141,6 +150,85 @@ def test_the_exempt_vrf_allowlist_has_no_path_methods():
     with pytest.raises(ValueError, match="^vrf service dhcp-server is not supported on this device$"):
         VrfMapper("1.4").require_feature("dhcp")
     VrfMapperV1_5("1.5").require_feature("dhcp")
+
+
+# Node lists a version subclass keeps outside ``_VERSIONED_NODES``. One path
+# method takes the node as an argument and checks it against the list of its
+# chain, scope or policy type, so there is no path method per node that a table
+# row could name or that could be missing. Each entry has the path call that
+# reads the list and the list that refuses it; the tests below hold the reason.
+Refusal = Tuple[Callable[[Any], List[str]], Any]
+NODE_LISTS = re.compile(r"\w*_(nodes|leaves|flags)")
+ARGUMENT_CHECKED: Dict[Any, Dict[str, Refusal]] = {
+    FirewallFamilyMapperV1_4: {
+        "_rule_nodes": (lambda m: m.rule_path("forward", 10, False, "log"), frozenset()),
+        "_absent_rule_nodes": (lambda m: m.rule_path("forward", 10, False, "log"), frozenset({"log"})),
+    },
+    FirewallFamilyMapperV1_5: {
+        "_rule_nodes": (lambda m: m.rule_path("forward", 10, False, "log"), frozenset()),
+        "_absent_rule_nodes": (lambda m: m.rule_path("forward", 10, False, "log"), frozenset({"log"})),
+        "chain_nodes": (lambda m: m.chain_path("forward", False, "description"), frozenset()),
+    },
+    BridgeFirewallMapperV1_5: {
+        "excluded_rule_nodes": (lambda m: m.get_rule_log("forward", 10), frozenset({"log"})),
+    },
+    DHCPv6ServerMapperV1_5: {
+        "option_leaves": (lambda m: m.option_path(SUBNET, ("N", "2001:db8::/64"), "name-server"), ()),
+    },
+    QoSMapperV1_5: {
+        "policy_leaves": (lambda m: m.get_policy_field("cake", "P", "rtt", "10"), {"cake": {}}),
+        "policy_flags": (lambda m: m.get_policy_flag("cake", "P", "no-split-gso"), {"cake": ()}),
+        "tmg_match_leaves": (lambda m: m.get_tmg_match_field("G", "M", "mark", "1"), {}),
+        "tmg_match_flags": (lambda m: m.get_tmg_match_flag("G", "M", "ip/tcp/syn"), ()),
+    },
+}
+ARGUMENT_CHECKED_CASES = [(cls, name) for cls, lists in ARGUMENT_CHECKED.items() for name in lists]
+
+
+def _with_version(cls: Any) -> Any:
+    version = "1.4" if cls is FirewallFamilyMapperV1_4 else "1.5"
+    return cls(version, "ipv4") if issubclass(cls, FirewallFamilyMapper) else cls(version)
+
+
+def test_no_version_subclass_keeps_an_unnamed_node_list():
+    shared = {*BaseFeatureMapper.__subclasses__(), *VersionedNodeMapper.__subclasses__()} - {VersionedNodeMapper}
+    found = {
+        sub: names
+        for owner in shared
+        for sub in _subclasses(owner)
+        if (names := {name for name in vars(sub) if NODE_LISTS.fullmatch(name) and name != ALLOWLIST})
+    }
+    assert found == {cls: set(lists) for cls, lists in ARGUMENT_CHECKED.items()}
+
+
+@pytest.mark.parametrize("cls, name", ARGUMENT_CHECKED_CASES)
+def test_a_node_off_an_argument_checked_list_is_a_value_error(cls, name, monkeypatch):
+    path, refusing = ARGUMENT_CHECKED[cls][name]
+    assert path(_with_version(cls))
+    assert hasattr(cls.__base__, name), "the shared class has the list too"
+    monkeypatch.setattr(cls, name, lambda self, *scope: refusing)
+    with pytest.raises(ValueError, match="on this device$"):
+        path(_with_version(cls))
+
+
+@pytest.mark.parametrize("family", ["ipv4", "ipv6"])
+def test_the_family_firewall_has_one_path_method_for_every_rule_node(family):
+    """Every node either version knows is built by ``rule_path`` where the chain has it, and refused where not."""
+    mappers = [FirewallFamilyMapperV1_4("1.4", family), FirewallFamilyMapperV1_5("1.5", family)]
+    known = {node for mapper in mappers for node in mapper._rule_nodes()}
+    for mapper in mappers:
+        added = [name for name in vars(type(mapper)) if not hasattr(FirewallFamilyMapper, name)]
+        assert added == [], "a method per node belongs in _VERSIONED_NODES"
+        for chain in (*mapper.base_chains(), NAMED_CHAIN):
+            is_custom = chain == NAMED_CHAIN
+            served = mapper.rule_nodes(chain)
+            assert served < known, chain
+            for node in known:
+                if node in served:
+                    assert mapper.rule_path(chain, 10, is_custom, node)[-len(node.split()):] == node.split()
+                    continue
+                with pytest.raises(ValueError, match=f"rule {node} is not supported on this device$"):
+                    mapper.rule_path(chain, 10, is_custom, node)
 
 
 # ----------------------------------------------------------------------------

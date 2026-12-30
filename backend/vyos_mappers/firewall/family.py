@@ -6,6 +6,8 @@ One implementation parameterized by family (ipv4 or ipv6). ``rule_path`` and
 so a node the chain, family or version lacks raises ValueError instead of
 reaching the device. The tables here hold what both labs have; the nodes,
 chains and values only one version has are added in ``family_versions/``.
+There is no ``_VERSIONED_NODES`` table: it names path methods per node, and here
+one method takes the node as an argument.
 """
 
 import re
