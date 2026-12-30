@@ -126,11 +126,12 @@ def test_a_url_whose_password_cannot_be_placed_is_hidden_whole():
     assert shown(f"no {location} here", archive) == f"no {MASK} here"
 
 
-def test_another_secret_in_what_is_shown_of_a_url_hides_it_whole():
+@pytest.mark.parametrize("folded", ["othersecret", "other\nsecret"])
+def test_another_secret_in_what_is_shown_of_a_url_hides_it_whole(folded):
     location = "https://u:s3cret@backup.lab/othersecret"
     archive = ("set", "system", "config-management", "commit-archive", "location", location)
     community = ("set", "service", "snmp", "community", "othersecret")
-    assert shown(f"no {location} here", archive, community) == f"no {MASK} here"
+    assert shown(f"no {location.replace('othersecret', folded)} here", archive, community) == f"no {MASK} here"
 
 
 @pytest.mark.parametrize("order", [1, -1])

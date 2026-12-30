@@ -239,7 +239,8 @@ def without_secrets(
         start, end, shown = pending.pop(0)
         while pending and pending[0][0] < end:  # one in another, or two that overlap
             other_start, other_end, _shown = pending.pop(0)
-            if other_end > end or text[other_start:other_end] in shown:
+            inner = "".join(text[other_start:other_end].split())
+            if other_end > end or inner in "".join(shown.split()):
                 end, shown = max(end, other_end), MASK
         out, done = out + text[done:start] + shown, end
     return out + text[done:]
