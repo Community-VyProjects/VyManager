@@ -1922,6 +1922,28 @@ def test_the_history_shows_commits_that_did_not_go_through_staging(api, monkeypa
     assert (restore["scope"], restore["status"], restore["changes"]) == ("restore", "applied", [])
 
 
+def test_a_commit_with_no_recorded_user_is_not_put_in_another_organization(api, monkeypatch):
+    stage(api.svc, HOST_NAME)
+    when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    async def recent(device_key, limit):
+        return [pending.config_commits.Entry(
+            id="e1", device_key=ROUTER, instance_id="inst-stage", actor_id=None, actor_name=None, actor_org_id=None,
+            scope="direct", status="applied", created_at=when, confirm_until=when, confirmed_at=when,
+            changes=[{
+                "id": "c1", "feature": None, "train": "rolling", "author_id": None, "author_name": None,
+                "author_org_id": None, "operations": [],
+            }],
+        )]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    commit = history(api).json()["commits"][0]
+
+    nobody = {"name": None, "mine": False, "other_organization": False}
+    assert commit["actor"] == commit["changes"][0]["author"] == commit["confirmation"]["by"] == nobody
+
+
 def test_the_history_needs_read_on_the_configuration(api, monkeypatch):
     async def recent(device_key, limit):
         raise AssertionError("not asked")

@@ -148,14 +148,28 @@ def test_with_no_organization_on_either_side_nobody_is_named_but_oneself(client,
 
     assert [change["author"] for change in listed(client)] == [
         {"name": "Alice", "mine": True, "other_organization": False},
-        {"name": None, "mine": False, "other_organization": True},
+        {"name": None, "mine": False, "other_organization": False},
     ]
+
+
+@pytest.mark.parametrize("theirs, viewers", [(None, "org-1"), ("org-1", None)])
+def test_an_organization_known_on_one_side_only_is_not_called_another_one(client, monkeypatch, theirs, viewers):
+    staged(BOB, org=theirs)
+    monkeypatch.setitem(client.orgs, "alice", viewers)
+
+    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": False}
+
+
+def test_ones_own_change_staged_in_another_organization_is_still_ones_own(client):
+    staged(ALICE, org="org-2", row="inst-2")
+
+    assert listed(client)[0]["author"] == {"name": "Alice", "mine": True, "other_organization": False}
 
 
 def test_a_change_staged_with_no_user_is_nobodys(client):
     candidate_state.stage("inst-1", (operation("system", "host-name", "edge"),), "rolling", "system")
 
-    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": True}
+    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": False}
 
 
 M = masking.MASK
