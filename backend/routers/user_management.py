@@ -17,8 +17,8 @@ import httpx
 
 from user_emails import lower_case_emails_once_committed
 from rbac_permissions import (
-    GRANT_ROLE_RANK,
     grant_row_flags,
+    highest_grant_role,
     read_only_grant_refuses,
 )
 from fastapi_permissions import instance_permissions, require_super_admin
@@ -700,9 +700,7 @@ async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.C
         user = users.setdefault(grant["user_id"], {
             "user_name": grant["user_name"], "user_email": grant["user_email"], "role": role, "features": {},
         })
-        # Of two names of one rank (OPERATOR and its old name EDITOR), OPERATOR is shown.
-        if (GRANT_ROLE_RANK.get(role, 0), role == "OPERATOR") > (GRANT_ROLE_RANK.get(user["role"], 0), user["role"] == "OPERATOR"):
-            user["role"] = role
+        user["role"] = highest_grant_role([user["role"], role])
         if role == "ADMIN":
             continue
         for item in await _grant_feature_items(conn, role, grant["assignment_id"]):

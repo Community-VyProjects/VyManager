@@ -24,7 +24,7 @@ import asyncpg
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
 
-from rbac_permissions import GRANT_ROLE_RANK as INSTANCE_ROLE_RANK, grant_feature_rows
+from rbac_permissions import grant_feature_rows, highest_grant_role
 from sso_jwt_verify import (
     TokenInvalid,
     VerificationUnavailable,
@@ -118,8 +118,7 @@ def _build_grants(matched: List[dict], key: str) -> List[dict]:
             by_id[ident] = {"id": ident, "instanceRole": role,
                             "featurePermissions": _merge_perms([], perms)}
             continue
-        if INSTANCE_ROLE_RANK.get(role, 0) > INSTANCE_ROLE_RANK.get(cur["instanceRole"], 0):
-            cur["instanceRole"] = role
+        cur["instanceRole"] = highest_grant_role([cur["instanceRole"], role])
         cur["featurePermissions"] = _merge_perms(cur["featurePermissions"], perms)
     return list(by_id.values())
 
@@ -185,8 +184,7 @@ async def _reconcile_grants(conn: asyncpg.Connection, user_id: str,
             desired[instance_id] = {"instanceRole": role,
                                     "featurePermissions": _merge_perms([], perms)}
             return
-        if INSTANCE_ROLE_RANK.get(role, 0) > INSTANCE_ROLE_RANK.get(cur["instanceRole"], 0):
-            cur["instanceRole"] = role
+        cur["instanceRole"] = highest_grant_role([cur["instanceRole"], role])
         cur["featurePermissions"] = _merge_perms(cur["featurePermissions"], perms)
 
     if site_grants:
