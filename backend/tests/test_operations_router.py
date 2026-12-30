@@ -331,7 +331,6 @@ def test_every_field_of_the_request_is_described(feature):
 # Functions that take one value apart to check it, not to get several arguments out of it.
 SPLITS_ONE_VALUE = {
     ("firewall/bridge_batch_builder.py", "restore_rule"): "an entry of the builder's own table of leaves",
-    ("firewall/family_batch_builder.py", "_address"): "an IPv6 prefix: address and length",
     ("firewall/family_batch_builder.py", "_limit_rate"): "count and unit of one rate",
     ("firewall/family_batch_builder.py", "_tcp_flag"): "'not' and a flag, both of one leaf path",
     ("firewall/family_batch_builder.py", "_weekdays"): "one leaf holds the comma list",
@@ -346,6 +345,7 @@ SPLITS_ONE_VALUE = {
     ("value_checks.py", "address_or_prefix"): "address and length",
     ("value_checks.py", "address_or_range"): "both ends of one range",
     ("value_checks.py", "interface_names"): "one leaf holds the interface list",
+    ("value_checks.py", "match_address"): "an IPv6 prefix: address and length",
     ("value_checks.py", "number_or_span"): "both ends of one range",
     ("value_checks.py", "port_list"): "one leaf holds the port list",
     ("value_checks.py", "port_or_range"): "both ends of one range",

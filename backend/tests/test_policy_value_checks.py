@@ -19,6 +19,7 @@ from tests.test_route_map_builder_paths import V15_CASES as ROUTE_MAP_V15_CASES
 import vyos_builders.firewall.family_batch_builder as family_batch_builder
 import vyos_builders.system.system_batch_builder as system_batch_builder
 import vyos_builders.value_checks as value_checks
+import vyos_mappers.load_balancing.load_balancing as load_balancing
 from vyos_builders.access_list.access_list_batch_builder import AccessListBatchBuilder
 from vyos_builders.prefix_list.prefix_list_batch_builder import PrefixListBatchBuilder
 from vyos_builders.route_map.route_map_batch_builder import RouteMapBatchBuilder
@@ -327,11 +328,11 @@ def test_a_stored_number_of_5000_zeros_is_read_as_its_value():
 
 
 def test_the_ip_protocol_bounds_are_the_shared_ones():
-    """The lab ``ip-protocol`` validator takes 0-255; the conntrack and firewall builders read one table."""
+    """The lab ``ip-protocol`` validator takes 0-255; the conntrack builder and the rule match check read one table."""
     assert value_checks.IP_PROTOCOL == {"min": 0, "max": 255}
     assert system_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
-    assert family_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
-    assert not hasattr(family_batch_builder, "_PROTOCOL_NUMBER")
+    assert family_batch_builder.match_protocol is value_checks.match_protocol
+    assert load_balancing.match_protocol is value_checks.match_protocol
 
 
 # ---------------------------------------------------------------- the action text follows the mapper
