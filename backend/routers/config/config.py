@@ -45,7 +45,7 @@ class ConfigNode(BaseModel):
 
 
 class ConfigModification(BaseModel):
-    """A leaf that is in both configs with another value."""
+    """A node that is in both configs with another value: a leaf, or a block that a backup file holds twice (a list)."""
     path: List[str]
     old: Any
     new: Any

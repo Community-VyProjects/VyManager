@@ -12,7 +12,7 @@ export interface ConfigNode {
   value: unknown;
 }
 
-/** A leaf that is in both configs with another value. */
+/** A node that is in both configs with another value: a leaf, or a block that a backup file holds twice (a list). */
 export interface ConfigModification {
   path: string[];
   old: unknown;
@@ -87,13 +87,6 @@ class ConfigService {
    */
   async discardConfig(): Promise<SaveConfigResponse> {
     return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/discard"));
-  }
-
-  /**
-   * Force refresh the configuration cache
-   */
-  async refreshConfig(): Promise<{ success: boolean; message: string }> {
-    return apiClient.post("/vyos/config/refresh");
   }
 
   /**

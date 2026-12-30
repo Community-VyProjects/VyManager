@@ -27,9 +27,9 @@ function setCommands(path: string[], value: unknown): string[] {
   return [command("set", path, value)];
 }
 
-function deleteCommands(path: string[], value: unknown): string[] {
-  if (Array.isArray(value) && !value.some(isNode)) return value.map((item) => command("delete", path, item));
-  return [command("delete", path)];
+/** Whether a leaf's value holds a hidden one: it cannot be named in a command, nor told from another hidden value. */
+function isHidden(value: unknown): boolean {
+  return String(value).includes(MASK);
 }
 
 function changeCommands(path: string[], before: unknown, after: unknown): string[] {
@@ -37,15 +37,13 @@ function changeCommands(path: string[], before: unknown, after: unknown): string
   if (!Array.isArray(before) && !Array.isArray(after)) {
     // A multi-value leaf with one value parses as a plain value too, so drop the old value by
     // name before setting the new one; a set alone would keep both on such a leaf.
-    if (!isNode(before) && !isNode(after)) return [command("delete", path, before), ...setCommands(path, after)];
+    if (!isNode(before) && !isNode(after) && !isHidden(before)) return [command("delete", path, before), ...setCommands(path, after)];
     return rewritten();
   }
   // A multi-value leaf: set the values added, delete the values dropped. When that would not
   // give the new order (a reorder, or an added value before a kept one), rewrite the whole list.
   const values = (side: unknown): unknown[] => (Array.isArray(side) ? side : [side]);
-  const both = [...values(before), ...values(after)];
-  // Two hidden values read the same, so which of them changed cannot be told.
-  if (both.some((item) => isNode(item) || String(item).includes(MASK))) return rewritten();
+  if ([...values(before), ...values(after)].some((item) => isNode(item) || isHidden(item))) return rewritten();
   const oldValues = values(before).map(String);
   const newValues = values(after).map(String);
   const kept = oldValues.filter((item) => newValues.includes(item));
@@ -62,7 +60,7 @@ export function diffCommands({ added, modified, removed }: Pick<ConfigDiff, "add
   return [
     ...added.flatMap((node) => setCommands(node.path, node.value)),
     ...modified.flatMap((change) => changeCommands(change.path, change.old, change.new)),
-    ...removed.flatMap((node) => deleteCommands(node.path, node.value)),
+    ...removed.map((node) => command("delete", node.path)),
   ];
 }
 

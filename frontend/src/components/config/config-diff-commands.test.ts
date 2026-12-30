@@ -63,10 +63,10 @@ describe("diffCommands", () => {
     );
   });
 
-  it("deletes a removed subtree or single leaf by path and a multi-value leaf per value", () => {
+  it("deletes a removed subtree or leaf by its path, whatever values it holds", () => {
     assert.deepEqual(
       removed(node("system option", { "reboot-on-panic": {} }), node("system host-name", "r1"), node("system name-server", ["a", "b"])),
-      ["delete system option", "delete system host-name", "delete system name-server a", "delete system name-server b"],
+      ["delete system option", "delete system host-name", "delete system name-server"],
     );
   });
 
@@ -126,9 +126,20 @@ describe("diffCommands", () => {
       "set system login banner pre-login 'it'\\''s $HOME; ok'",
       "set system note 'a[1]'",
     ]);
-    assert.deepEqual(modified("system login user a authentication encrypted-password", MASK, MASK), [
-      `delete system login user a authentication encrypted-password ${MASK}`,
+    assert.deepEqual(added(node("system login user a authentication encrypted-password", MASK)), [
       `set system login user a authentication encrypted-password ${MASK}`,
     ]);
+  });
+
+  it("deletes a changed value that is hidden by the leaf's path, not by its mask", () => {
+    const password = "system login user a authentication encrypted-password";
+    assert.deepEqual(modified(password, MASK, MASK), [`delete ${password}`, `set ${password} ${MASK}`]);
+    const location = "system config-management commit-archive location";
+    assert.deepEqual(modified(location, `sftp://vyos:${MASK}@192.0.2.9/cfg`, "scp://192.0.2.8/cfg"), [
+      `delete ${location}`,
+      `set ${location} scp://192.0.2.8/cfg`,
+    ]);
+    // What only the boot file gave is hidden with a longer mask.
+    assert.deepEqual(modified("system host-name", "****************", "r2"), ["delete system host-name", "set system host-name r2"]);
   });
 });
