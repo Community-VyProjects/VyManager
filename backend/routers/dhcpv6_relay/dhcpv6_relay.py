@@ -143,8 +143,8 @@ async def dhcpv6_relay_batch_configure(
                 )
                 call_comma_batch_op(builder, operation.op, value)
         except ValueError as exc:
-            # The mapper refuses an interface name. execute_batch raises ValueError for an empty batch,
-            # so it stays outside this block.
+            # The mapper refuses a value that is not an interface name. execute_batch raises
+            # ValueError for an empty batch, so it stays outside this block.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)

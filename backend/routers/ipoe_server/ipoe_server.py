@@ -269,7 +269,8 @@ async def ipoe_batch_configure(http_request: Request, body: IPoEBatchRequest):
             for operation in body.operations:
                 call_item_batch_op(builder, operation.op, body.item_name, operation.value)
         except ValueError as exc:
-            # The mapper raises ValueError for a leaf this VyOS version lacks and for an interface name.
+            # The mapper raises ValueError for a leaf this VyOS version lacks
+            # and for a value that is not an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():

@@ -11,7 +11,8 @@ mapper and holds every path both versions have. The 1.5-only nodes
 Value checks follow the lab validators: a numeric leaf is a plain decimal in
 the lab range (the shared ``number``), a NAPTR rule or SRV entry number is a
 tag and keeps its stored spelling (``stored_number``), enumerated leaves take
-the lab ``allowed:`` values. Addresses and names are left to the device.
+the lab ``allowed:`` values. An interface name is one CLI word (the
+shared ``interface_name``). Addresses and other names are left to the device.
 """
 
 from __future__ import annotations

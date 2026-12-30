@@ -188,8 +188,8 @@ async def batch_configure(http_request: Request, request: BatchRequest):
             )
     except ValueError as e:
         # The mapper rejects a leaf this version does not have (1.5-only VRRP
-        # leaves on 1.4), a forward-method value neither version accepts and an
-        # interface name.
+        # leaves on 1.4), a forward-method value neither version accepts and a value
+        # that is not an interface name.
         raise HTTPException(status_code=400, detail=str(e))
 
     if batch.is_empty():

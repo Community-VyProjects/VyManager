@@ -164,8 +164,8 @@ async def dns_dynamic_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = DNSDynamicBatchBuilder(version=service.get_version())
 
-        # ValueError is an entry name the lab tag regex refuses (the mapper
-        # checks it). It does not wrap execute_batch: an empty batch stays a 500.
+        # ValueError is an entry name the lab tag regex refuses or a value that is
+        # not an interface name (the mapper checks both). It does not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 # Not stripped: a password or description may hold spaces.

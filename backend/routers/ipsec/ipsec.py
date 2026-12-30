@@ -164,7 +164,7 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
                         blank_is_missing=False,
                     )
             except ValueError as exc:
-                # The mapper rejects a leaf this device version does not have, and an interface name.
+                # The mapper rejects a leaf this device version does not have, and a value that is not an interface name.
                 raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():

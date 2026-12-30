@@ -446,7 +446,7 @@ async def batch_configure_nat(http_request: Request, request: NATBatchRequest):
                 _apply_operation(batch, request, operation)
         except ValueError as exc:
             # The builder refuses a 1.5-only node (fqdn, cgnat) on 1.4 and an unknown group type,
-            # the mapper an interface name.
+            # the mapper a value that is not an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
 
         if batch.is_empty():
@@ -699,7 +699,7 @@ async def reorder_nat_rules(http_request: Request, request: ReorderNATRequest):
                 _recreate_rule(batch, item.new_number, item.rule_data)
         except ValueError as exc:
             # The builder refuses a 1.5-only node (fqdn, cgnat) on 1.4 and an unknown group type,
-            # the mapper an interface name.
+            # the mapper a value that is not an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, batch)

@@ -210,7 +210,7 @@ async def router_advert_batch_configure(http_request: Request, body: RouterAdver
     except HTTPException:
         raise
     except ValueError as e:
-        # The mapper rejects a leaf this device version does not have, and an interface name.
+        # The mapper rejects a leaf this device version does not have, and a value that is not an interface name.
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
         logger.exception("Unhandled error in router_advert_batch_configure")
