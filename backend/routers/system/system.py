@@ -63,11 +63,30 @@ MAX_ARCHIVE_DIFF_DEPTH = 64
 # its paths and values.
 MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
 MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
+# Text is normalized a slice at a time while its length is counted, so that no
+# single call runs long and the counting can stop.
+_READ_SLICE_CHARS = 4096
 # What a router answers when it cannot load a backup may quote the URL it was
-# told to load, with the login in it.
+# told to load, with the login in it. A proxy's error page is answered the
+# same way, so the text does not say the load failed.
 RESTORE_ERROR_WITHHELD = (
-    "The router could not load the backup. Its message is not shown, because it may hold the archive login."
+    "The restore was answered with an error. It is not shown, because it may hold the archive login."
 )
+
+
+def _read_length(text: str, most: int) -> int:
+    """The length of ``text`` as the masking reads it, NFKC-normalized; counted until it passes ``most``.
+
+    One character can stand for eighteen, so the written length says little.
+    """
+    if text.isascii():
+        return len(text)
+    length = 0
+    for start in range(0, len(text), _READ_SLICE_CHARS):
+        length += len(unicodedata.normalize("NFKC", text[start:start + _READ_SLICE_CHARS]))
+        if length > most:
+            break
+    return length
 
 
 def _tree_size(tree: Any) -> Tuple[int, int, int]:
@@ -76,30 +95,29 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
     The parts and the characters are those of the full path of every node and
     of every value, added up: a name is counted once for each node and value
     under it, a value of a multi leaf like any other. The characters are
-    counted as the masking reads them, NFKC-normalized: one character can
-    stand for eighteen. Iterative, so any depth is safe.
+    counted as the masking reads them. The counting stops where the parts or
+    the characters pass their limit: what it returns is then over that limit,
+    not the size. Iterative, so any depth is safe.
     """
-
-    def read_length(text: str) -> int:
-        return len(text) if text.isascii() else len(unicodedata.normalize("NFKC", text))
-
     deepest = parts = chars = 0
     # A node with the number of parts and of characters of the path to it.
     stack = [(tree, 0, 0)]
-    while stack:
+    while stack and parts <= MAX_ARCHIVE_DIFF_PATH_PARTS and chars <= MAX_ARCHIVE_DIFF_PATH_CHARS:
         node, depth, length = stack.pop()
         if isinstance(node, dict):
             deepest = max(deepest, depth + 1)
             for name, child in node.items():
-                here = length + read_length(str(name))
+                here = length + _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
                 parts += depth + 1
                 chars += here
+                if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
+                    break
                 stack.append((child, depth + 1, here))
         elif isinstance(node, list):
             stack.extend((item, depth, length) for item in node)
         else:
             parts += depth + 1
-            chars += length + read_length(str(node))
+            chars += length + _read_length(str(node), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
     return deepest, parts, chars
 
 
@@ -112,14 +130,17 @@ def _load_error(error: str, load_url: str) -> str:
     No rewriting finds every form, so an error naming any URL, or holding the
     login's secret in any spelling, is withheld; any other is shown. The
     secret is the password, or the user name when the login is a token alone
-    (``mask_archive_location``).
+    (``mask_archive_location``). A secret holding ``/`` ends up in the path
+    the router asks for, so the path up to its last ``@`` is one as well.
     """
     try:
         login = urlsplit(load_url)
-        secret = login.username if login.password is None else login.password
+        secrets = {login.username if login.password is None else login.password}
     except ValueError:
         return RESTORE_ERROR_WITHHELD
-    spellings = {secret, quote(secret), quote(secret, safe="")} if secret else set()
+    if "@" in login.path:
+        secrets.add(login.path.rpartition("@")[0])
+    spellings = {form for secret in secrets if secret for form in (secret, quote(secret), quote(secret, safe=""))}
     if "://" in error or any(spelling in error for spelling in spellings):
         return RESTORE_ERROR_WITHHELD
     return error

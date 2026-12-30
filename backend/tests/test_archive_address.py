@@ -1784,6 +1784,16 @@ def test_a_load_error_that_names_a_url_or_holds_the_password_is_withheld(error):
     (TOKEN_URL, "530 User tok123 cannot log in"),
     # The login ends inside the host part, whatever the path holds.
     (AT_IN_PATH_URL, "login failed for arch with pw77"),
+    # A secret holding "/" is cut there: the rest of it is in the path the router asks for.
+    (
+        "http://tok/en99@files.example/cfg/config.boot",
+        "HTTPConnectionPool(host='tok', port=80): Max retries exceeded with url: /en99@files.example/cfg/config.boot",
+    ),
+    (
+        "http://arch:12/Sup3r@files.example/cfg/config.boot",
+        "HTTPConnectionPool(host='arch', port=12): Max retries exceeded with url: /Sup3r@files.example/cfg/config.boot",
+    ),
+    ("http://arch:12/Sup3r@files.example/cfg/config.boot", "404 Client Error: Not Found for url: /Sup3r%40files"),
 ])
 def test_the_secret_of_a_load_url_is_the_one_the_router_logs_in_with(load_url, error):
     assert system_router._load_error(error, load_url) == system_router.RESTORE_ERROR_WITHHELD

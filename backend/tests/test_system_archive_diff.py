@@ -165,7 +165,7 @@ def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
     (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 126, "it has too many nodes"),
     # Few parts, one long name above every leaf.
     (LONG_NAMED, "MAX_ARCHIVE_DIFF_PATH_CHARS", 1155, "its names and values are too long"),
-    # Thirteen characters as written, 566 as the masking reads them.
+    # Short as written; 566 path characters as the masking reads them.
     (EXPANDING, "MAX_ARCHIVE_DIFF_PATH_CHARS", 566, "its names and values are too long"),
 ])
 def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetched, monkeypatch, content, limit, most, fault):
@@ -191,6 +191,37 @@ def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetche
     assert response.status_code == 400
     assert response.json()["detail"] == f"Backup file is not a valid VyOS config: {fault}"
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("content", [
+    # One value, far over the limit by itself.
+    f"a {WIDE * 200_000}\n",
+    # Many values, each well under it.
+    "a {\n" + "".join(f"    b {WIDE * 1000}\n" for _ in range(200)) + "}\n",
+])
+def test_the_size_check_stops_reading_where_the_limit_is_passed(client, fetched, monkeypatch, content):
+    """The check is not itself the work it guards against: it normalizes little more than the limit allows."""
+    from routers.system import system as router
+
+    read = []
+    normalize = router.unicodedata.normalize
+
+    def counted(form, text):
+        read.append(len(text))
+        return normalize(form, text)
+
+    monkeypatch.setattr(router.unicodedata, "normalize", counted)
+    monkeypatch.setattr(router, "shown_changes", lambda *args: pytest.fail("the diff ran"))
+    monkeypatch.setattr(router, "MAX_ARCHIVE_DIFF_PATH_CHARS", 100_000)
+    fetched["content"] = content
+
+    response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Backup file is not a valid VyOS config: its names and values are too long"
+    # No call is handed more than a slice, and all together not the 200,000 characters of the backup.
+    assert max(read) <= router._READ_SLICE_CHARS
+    assert sum(read) < 12_000
 
 
 def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
