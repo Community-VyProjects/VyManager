@@ -46,9 +46,9 @@ _ADDRESS_TIMEOUT = 4
 _LISTING_DEADLINE = 30
 _FETCH_DEADLINE = 120
 
-# A directory index page far above this is not a backup folder listing.
-_MAX_HTTP_LISTING_BYTES = 4 * 1024 * 1024
-# Directory entries read from an SFTP or FTP server before the listing stops.
+# A directory index page or an FTP listing far above this is not that of a backup folder.
+_MAX_LISTING_BYTES = 4 * 1024 * 1024
+# Directory entries, or links to backups on an index page, read before the listing stops.
 _MAX_LISTING_ENTRIES = 10_000
 # Lines of one FTP reply (a greeting may be a banner); ftplib limits the length of a line itself.
 _MAX_FTP_REPLY_LINES = 200
@@ -378,7 +378,13 @@ async def _connect_sftp(
     if location.password:
         connect_kwargs["password"] = location.password
 
-    addresses = await _archive_addresses(location.hostname, port, private_allowed=True)
+    try:
+        addresses = await _archive_addresses(location.hostname, port, private_allowed=True)
+    except ArchiveAddressRefused:
+        raise
+    except ArchiveError:
+        logger.warning("SFTP archive host did not resolve")
+        raise
     try:
         sock = await _connected_socket(addresses, port)
     except OSError as exc:
@@ -632,7 +638,7 @@ def _ftp_quit(ftp: ftplib.FTP) -> None:
 
 
 class _ListingFull(Exception):
-    """The listing reached ``_MAX_LISTING_ENTRIES``; what was read so far is used."""
+    """The listing reached its limit of entries or bytes; what was read so far is used."""
 
 
 def _mlsd_time(value: Optional[str]) -> Optional[str]:
@@ -661,12 +667,15 @@ async def _list_ftp(location: _Location) -> List[Dict]:
         return []
 
     def lines(sessions: _FtpSessions, command: str) -> List[str]:
-        """The reply lines of a listing command, at most ``_MAX_LISTING_ENTRIES`` of them."""
+        """The reply lines of a listing command, up to ``_MAX_LISTING_ENTRIES`` and ``_MAX_LISTING_BYTES``."""
         read: List[str] = []
+        size = 0
 
         def take(line: str) -> None:
+            nonlocal size
             sessions.check()
-            if len(read) >= _MAX_LISTING_ENTRIES:
+            size += len(line)
+            if len(read) >= _MAX_LISTING_ENTRIES or size > _MAX_LISTING_BYTES:
                 raise _ListingFull()
             read.append(line)
 
@@ -676,7 +685,7 @@ async def _list_ftp(location: _Location) -> List[Dict]:
             try:
                 ftp.retrlines(command, take)
             except _ListingFull:
-                logger.warning("FTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
+                logger.warning("FTP directory listing stopped at %d entries", len(read))
                 return read
             _ftp_quit(ftp)
         finally:
@@ -820,7 +829,7 @@ _HTTP_FAILURES = (httpx.HTTPError, httpx.InvalidURL, OSError)
 async def _list_http(location: _Location) -> List[Dict]:
     """Best-effort HTTP directory listing (many servers won't support this)."""
     try:
-        status, body = await _http_get(location, max_bytes=_MAX_HTTP_LISTING_BYTES)
+        status, body = await _http_get(location, max_bytes=_MAX_LISTING_BYTES)
     except ArchiveAddressRefused:
         raise
     except (ArchiveError, *_HTTP_FAILURES) as exc:
@@ -829,10 +838,14 @@ async def _list_http(location: _Location) -> List[Dict]:
     if status != 200:
         return []
     files = []
-    for link in re.findall(r'href=["\']([^"\']+)["\']', body.decode("utf-8", errors="replace")):
-        name = link.rstrip("/").rsplit("/", 1)[-1]
-        if validate_filename(name):
-            files.append({"filename": name, "modified": None, "size": None})
+    for link in re.finditer(r'href=["\']([^"\']+)["\']', body.decode("utf-8", errors="replace")):
+        name = link.group(1).rstrip("/").rsplit("/", 1)[-1]
+        if not validate_filename(name):
+            continue
+        if len(files) >= _MAX_LISTING_ENTRIES:
+            logger.warning("HTTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
+            break
+        files.append({"filename": name, "modified": None, "size": None})
     return files
 
 

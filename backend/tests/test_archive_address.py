@@ -223,11 +223,14 @@ def test_listing_and_fetch_refuse_the_location(location):
 @pytest.mark.parametrize("location", [
     "http://nope.example/cfg/", "ftp://nope.example/cfg/", "sftp://nope.example/cfg/",
 ])
-def test_a_host_that_does_not_resolve_lists_nothing_and_fetches_a_fixed_error(monkeypatch, location):
+def test_a_host_that_does_not_resolve_lists_nothing_and_fetches_a_fixed_error(monkeypatch, caplog, location):
     _does_not_resolve(monkeypatch)
+    caplog.set_level(logging.WARNING)
     kwargs = {"open_conn": lambda: None, "instance_id": "inst"}
 
     assert _run(archive_url.list_archive_files(location, **kwargs)) == []
+    # An empty listing leaves the reason in the log.
+    assert [r.name for r in caplog.records] == ["utils.archive_url"]
     with pytest.raises(archive_url.ArchiveError) as raised:
         _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs))
     assert str(raised.value) == "Cannot resolve the archive host"
@@ -659,7 +662,7 @@ def test_http_fetch_stops_reading_past_the_limit(monkeypatch):
 def test_http_listing_stops_reading_past_its_limit(monkeypatch):
     _loopback_passes(monkeypatch)
     _resolves_to(monkeypatch, "127.0.0.1")
-    monkeypatch.setattr(archive_url, "_MAX_HTTP_LISTING_BYTES", 4096)
+    monkeypatch.setattr(archive_url, "_MAX_LISTING_BYTES", 4096)
 
     async def scenario():
         async with _WebServer(endless=True) as web:
@@ -670,6 +673,21 @@ def test_http_listing_stops_reading_past_its_limit(monkeypatch):
     web, files = _run(scenario())
     assert files == []
     assert web.requests[0]["line"] == "GET /cfg/ HTTP/1.1"
+
+
+def test_http_listing_stops_at_the_entry_limit(monkeypatch, caplog):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_MAX_LISTING_ENTRIES", 3)
+    caplog.set_level(logging.WARNING)
+    index = b'<a href="notes.txt">' + b"".join(b'<a href="config.boot.%d">' % n for n in range(50))
+
+    async def scenario():
+        async with _WebServer(body=index) as web:
+            return await archive_url.list_archive_files(f"http://archive.example:{web.port}/cfg/")
+
+    assert [f["filename"] for f in _run(scenario())] == ["config.boot.2", "config.boot.1", "config.boot.0"]
+    assert "HTTP directory listing stopped at 3 entries" in [r.getMessage() for r in caplog.records]
 
 
 @pytest.mark.parametrize("size, fits", [(LIMIT, True), (LIMIT + 1, False)])
@@ -982,6 +1000,22 @@ def test_ftp_listing_stops_at_the_entry_limit(monkeypatch, ftp, command):
     # The fourth line stopped the transfer; the other 496 were not read.
     assert session.delivered == 4
     assert session.closed is True
+
+
+@pytest.mark.parametrize("command", ["MLSD", "NLST"])
+def test_ftp_listing_stops_at_the_byte_limit(monkeypatch, ftp, command):
+    """ftplib takes lines of 8 KiB: the number of entries alone allows eighty megabytes of names."""
+    _resolves_to(monkeypatch, "10.0.0.9")
+    monkeypatch.setattr(archive_url, "_MAX_LISTING_BYTES", 20_000)
+    ftp.names = [f"config.boot.{n}{'a' * 8000}" for n in range(500)]
+    ftp.listing = [f"type=file; {name}" for name in ftp.names]
+    if command == "NLST":
+        ftp.fail = {"MLSD": ftplib.error_perm("500 MLSD not understood")}
+
+    files = _run(archive_url.list_archive_files("ftp://ftp.example/cfg/"))
+
+    assert sorted(str(f["filename"])[:13] for f in files) == ["config.boot.0", "config.boot.1"]
+    assert ftp.sessions[-1].delivered == 3
 
 
 class _FtpServer:
