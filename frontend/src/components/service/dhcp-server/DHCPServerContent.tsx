@@ -171,8 +171,8 @@ export function DHCPServerContent() {
   const requestToggleGlobalDisable = () =>
     openConfirm({ kind: "globalToggle", disable: !(config?.global_config.disable ?? false) });
 
-  // The reads set state only after they answer; the reload handlers below mark the reload first.
   const [leaseLoads] = useState(() => new Loads());
+  // The reads set state only after they answer; the reload handlers below mark the reload first.
   const fetchLeases = useCallback(async () => {
     const overtaken = leaseLoads.begin();
     try {

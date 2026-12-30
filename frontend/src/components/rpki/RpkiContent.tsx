@@ -137,9 +137,9 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     setError(null);
   }, []);
 
+  const [keyLoads] = useState(() => new Loads());
   // Only the cache dialog reads the key names, and only a writer opens it.
   // Permissions load after mount, so this read has its own effect.
-  const [keyLoads] = useState(() => new Loads());
   const loadSshKeys = useCallback(async () => {
     if (!hasWritePermission) return;
     const overtaken = keyLoads.begin();
