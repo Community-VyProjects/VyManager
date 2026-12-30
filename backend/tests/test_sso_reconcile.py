@@ -77,8 +77,8 @@ def test_resolve_guid_group_claims_case_insensitive():
     assert resolved["siteRole"] == "ADMIN"
 
 
-# The same pairs are in frontend/src/lib/sso-role-mapping.test.ts: a login
-# the frontend allows and the backend denies ends up with a site role and no grants.
+# The same pairs are in frontend/src/lib/sso-role-mapping.test.ts: a login the frontend
+# allows and the backend denies is signed in without the mapped role and grants.
 @pytest.mark.parametrize("rule_value, claim_value, matches", [
     ("{11111111-2222-3333-4444-55555555ABCD}", "11111111-2222-3333-4444-55555555abcd", True),
     ("11111111222233334444555555555555", "11111111-2222-3333-4444-555555555555", True),

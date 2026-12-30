@@ -1,23 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Role } from "@prisma/client";
 import {
   extractClaimValues,
-  resolveRoleMapping,
+  isLoginDenied,
   DEFAULT_GROUPS_CLAIM,
   type ProviderMappingConfig,
-  type RoleMappingRule,
 } from "./sso-role-mapping";
 
-const ADMIN = "ADMIN" as Role;
-const VIEWER = "VIEWER" as Role;
-
-function rule(claimValue: string, siteRole: Role | null = null): RoleMappingRule {
-  return { claimValue, siteRole };
-}
-
-function config(rules: RoleMappingRule[], enabled = true): ProviderMappingConfig {
-  return { enabled, groupsClaim: DEFAULT_GROUPS_CLAIM, rules };
+function config(ruleClaimValues: string[], enabled = true): ProviderMappingConfig {
+  return { enabled, groupsClaim: DEFAULT_GROUPS_CLAIM, ruleClaimValues };
 }
 
 test("reads an array of strings", () => {
@@ -44,38 +35,20 @@ test("missing claim or null profile yields []", () => {
   assert.deepEqual(extractClaimValues(undefined, "groups"), []);
 });
 
-test("disabled mapping never denies and changes nothing", () => {
-  assert.deepEqual(resolveRoleMapping(config([rule("x", ADMIN)], false), ["x"]), {
-    denied: false,
-    siteRole: null,
-  });
+test("disabled mapping never denies", () => {
+  assert.equal(isLoginDenied(config(["admins"], false), ["users"]), false);
 });
-test("enabled + no matching claim is denied", () => {
-  const mapping = config([rule("admins", ADMIN)]);
-  assert.deepEqual(resolveRoleMapping(mapping, ["users"]), { denied: true, siteRole: null });
-  assert.deepEqual(resolveRoleMapping(mapping, []), { denied: true, siteRole: null });
+test("enabled mapping denies a login no rule matches", () => {
+  assert.equal(isLoginDenied(config(["admins"]), ["users"]), true);
+  assert.equal(isLoginDenied(config(["admins"]), []), true);
+  assert.equal(isLoginDenied(config([]), ["admins"]), true);
 });
-test("enabled + matching claim is allowed with the rule's site role", () => {
-  assert.deepEqual(resolveRoleMapping(config([rule("admins", ADMIN)]), ["admins"]), {
-    denied: false,
-    siteRole: ADMIN,
-  });
-});
-test("a matched rule without a site role allows the login and sets none", () => {
-  assert.deepEqual(resolveRoleMapping(config([rule("ops")]), ["ops"]), {
-    denied: false,
-    siteRole: null,
-  });
-});
-test("ADMIN outranks VIEWER in either rule order", () => {
-  const rules = [rule("staff", VIEWER), rule("admins", ADMIN)];
-  for (const ordered of [rules, [...rules].reverse()]) {
-    assert.equal(resolveRoleMapping(config(ordered), ["staff", "admins"]).siteRole, ADMIN);
-  }
+test("one matching rule allows the login", () => {
+  assert.equal(isLoginDenied(config(["admins", "ops"]), ["users", "ops"]), false);
 });
 
-// The same pairs are in backend/tests/test_sso_reconcile.py: a login
-// the frontend allows and the backend denies ends up with a site role and no grants.
+// The same pairs are in backend/tests/test_sso_reconcile.py: a login the frontend
+// allows and the backend denies is signed in without the mapped role and grants.
 for (const [ruleValue, claimValue, matches] of [
   ["{11111111-2222-3333-4444-55555555ABCD}", "11111111-2222-3333-4444-55555555abcd", true],
   ["11111111222233334444555555555555", "11111111-2222-3333-4444-555555555555", true],
@@ -85,7 +58,6 @@ for (const [ruleValue, claimValue, matches] of [
   ["net-admins", "netadmins", false],
 ] as const) {
   test(`rule "${ruleValue}" ${matches ? "matches" : "does not match"} claim "${claimValue}"`, () => {
-    const { denied } = resolveRoleMapping(config([rule(ruleValue, ADMIN)]), [claimValue]);
-    assert.equal(denied, !matches);
+    assert.equal(isLoginDenied(config([ruleValue]), [claimValue]), !matches);
   });
 }

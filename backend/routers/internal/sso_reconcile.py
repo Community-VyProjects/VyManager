@@ -7,10 +7,10 @@ oauth_role_mappings itself, then reconciles user_instance_roles /
 user_feature_permissions. Any claims in the request body are ignored by
 construction — the body carries none.
 
-The instance and site grants are built only here. The frontend's
-sso-role-mapping.ts matches claims to rules the same way to deny a login and
-pick its site role: a change to extract_claim_values, _normalize_claim_value
-or SITE_ROLE_RANK belongs in that file too.
+The mapped site role and the grants are resolved and stored only here. The
+frontend's sso-role-mapping.ts matches claims to rules the same way to deny a
+login that matches none: a change to extract_claim_values or
+_normalize_claim_value belongs in that file too.
 """
 
 import base64

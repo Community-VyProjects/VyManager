@@ -1,46 +1,22 @@
-// SSO Group/Role Mapping: the sign-in decision (issue #359)
+// SSO Group/Role Mapping: the deny decision at sign-in (issue #359)
 //
-// Decides from the IdP claims whether a login is allowed and which site role it
-// gets. The instance and site grants of the matched rules are built only by the
-// backend (backend/routers/internal/sso_reconcile.py), which matches claims to
-// rules the same way: a change to extractClaimValues, normalizeClaimValue or the
-// site role ranking here belongs in that file too.
-//
-// Decisions (locked with maintainer):
-//   - The site role is re-evaluated on EVERY login (the IdP is authoritative).
-//   - A user whose claims match no rule is DENIED access.
+// Decides from the IdP claims whether a login is allowed: when mapping is on, a
+// user whose claims match no rule is denied. What the matched rules give (site
+// role, instance and site grants) is resolved and stored only by the backend
+// (backend/routers/internal/sso_reconcile.py), which matches claims to rules the
+// same way: a change to extractClaimValues or normalizeClaimValue belongs in that
+// file too.
 
-import type { Role } from "@prisma/client";
-
-/** The part of an oauth_role_mappings row the sign-in decision reads. */
-export interface RoleMappingRule {
-  claimValue: string;
-  /** Null when the rule only grants an instance or a site. */
-  siteRole: Role | null;
-}
-
-/** A provider's complete mapping configuration. */
+/** The part of a provider's mapping configuration the deny decision reads. */
 export interface ProviderMappingConfig {
   enabled: boolean;
   /** Claim that carries the group/role names. Defaults to "groups". */
   groupsClaim: string;
-  rules: RoleMappingRule[];
-}
-
-export interface ResolvedMapping {
-  /** True when mapping is enabled and the user matched no rule. */
-  denied: boolean;
-  /** Highest-ranked site role among matched rules, or null to leave unchanged. */
-  siteRole: Role | null;
+  /** The claim value of every rule. */
+  ruleClaimValues: string[];
 }
 
 export const DEFAULT_GROUPS_CLAIM = "groups";
-
-// ADMIN outranks VIEWER when multiple site roles match.
-const SITE_ROLE_RANK: Record<Role, number> = {
-  ADMIN: 2,
-  VIEWER: 1,
-};
 
 /**
  * Extract the list of group/role values from an OIDC profile.
@@ -72,41 +48,9 @@ function normalizeClaimValue(value: string): string {
   return lowered;
 }
 
-/**
- * Resolve a provider's mapping rules against the claim values seen on a login.
- *
- * When mapping is disabled, nothing is denied or changed (existing behavior).
- * When enabled and no rule matches, `denied` is true and the caller must block
- * the login. Otherwise the site role is the highest-ranked one that matched.
- */
-export function resolveRoleMapping(
-  config: ProviderMappingConfig,
-  claimValues: string[],
-): ResolvedMapping {
-  if (!config.enabled) {
-    return { denied: false, siteRole: null };
-  }
-
-  const claimSet = new Set(claimValues.map((value) => normalizeClaimValue(value)));
-  const matched = config.rules.filter((rule) =>
-    claimSet.has(normalizeClaimValue(rule.claimValue)),
-  );
-
-  if (matched.length === 0) {
-    return { denied: true, siteRole: null };
-  }
-
-  // Highest-ranked site role across all matched rules.
-  let siteRole: Role | null = null;
-  let bestSiteRank = 0;
-  for (const rule of matched) {
-    if (!rule.siteRole) continue;
-    const rank = SITE_ROLE_RANK[rule.siteRole];
-    if (rank > bestSiteRank) {
-      bestSiteRank = rank;
-      siteRole = rule.siteRole;
-    }
-  }
-
-  return { denied: false, siteRole };
+/** True when mapping is enabled and no rule matches a claim value of the login. */
+export function isLoginDenied(config: ProviderMappingConfig, claimValues: string[]): boolean {
+  if (!config.enabled) return false;
+  const claimSet = new Set(claimValues.map(normalizeClaimValue));
+  return !config.ruleClaimValues.some((value) => claimSet.has(normalizeClaimValue(value)));
 }

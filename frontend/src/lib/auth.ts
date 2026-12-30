@@ -5,7 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import { sendTwoFactorOtp, smtpConfigured } from "./two-factor-smtp";
 import {
   extractClaimValues,
-  resolveRoleMapping,
+  isLoginDenied,
   DEFAULT_GROUPS_CLAIM,
   type ProviderMappingConfig,
 } from "./sso-role-mapping";
@@ -54,9 +54,8 @@ async function reconcileGrants(userId: string): Promise<void> {
   }
 }
 
-// Better Auth's genericOAuth types mapProfileToUser against the base user shape,
-// which doesn't include our `role` additionalField. This derives the plugin's
-// own config type so we can cast the mapper without a fragile named import.
+// The plugin's own provider config type, derived so buildGetUserInfo can be cast
+// to it without a fragile named import.
 type GenericOAuthProviderConfig = NonNullable<
   Parameters<typeof genericOAuth>[0]["config"]
 >[number];
@@ -163,7 +162,7 @@ function buildGetUserInfo(userInfoUrl: string | null, discoveryUrl: string | nul
     const claims = { ...(userInfo ?? {}), ...(idClaims ?? {}) };
 
     // Normalize the standard identity fields Better Auth consumes, while keeping
-    // every raw claim (incl. `groups`) for mapProfileToUser/applyRoleMapping.
+    // every raw claim (incl. `groups`) for mapProfileToUser/denyUnmappedLogin.
     return {
       ...claims,
       id: claims.sub ?? claims.id,
@@ -207,12 +206,12 @@ async function buildAuth() {
     where: { enabled: true },
   });
 
-  // Load SSO role-mapping rules for those providers (issue #359) and index them
-  // by providerId so the login hook can resolve the site role from IdP claims.
+  // Load the claim values of the SSO role-mapping rules (issue #359) by
+  // providerId, so the login hook can deny a login that matches none.
   const mappingRows = providers.length
     ? await prisma.oAuthRoleMapping.findMany({
         where: { providerId: { in: providers.map((p) => p.providerId) } },
-        select: { providerId: true, claimValue: true, siteRole: true },
+        select: { providerId: true, claimValue: true },
       })
     : [];
 
@@ -221,36 +220,23 @@ async function buildAuth() {
     mappingByProvider.set(p.providerId, {
       enabled: p.roleMappingEnabled,
       groupsClaim: p.groupsClaim || DEFAULT_GROUPS_CLAIM,
-      rules: mappingRows
+      ruleClaimValues: mappingRows
         .filter((m) => m.providerId === p.providerId)
-        .map((m) => ({
-          claimValue: m.claimValue,
-          siteRole: m.siteRole,
-        })),
+        .map((m) => m.claimValue),
     });
   }
 
-  // Runs on every OAuth login. Resolves the IdP claims and denies access when
-  // mapping is enabled and no rule matches. Account hooks reconcile the
-  // persisted token after the OAuth account is created or updated.
-  async function applyRoleMapping(
-    providerId: string,
-    profile: Record<string, unknown>,
-  ): Promise<{ role?: string }> {
+  // Runs on every OAuth login. Denies access when mapping is enabled and no rule
+  // matches the IdP claims. The mapped site role and grants are applied by the
+  // backend: the account hooks notify it once the OAuth account is persisted.
+  function denyUnmappedLogin(providerId: string, profile: Record<string, unknown>): void {
     const cfg = mappingByProvider.get(providerId);
-    if (!cfg || !cfg.enabled) return {};
-
-    const claims = extractClaimValues(profile, cfg.groupsClaim);
-    const resolved = resolveRoleMapping(cfg, claims);
-
-    if (resolved.denied) {
+    if (cfg && isLoginDenied(cfg, extractClaimValues(profile, cfg.groupsClaim))) {
       // Throwing aborts the OAuth sign-in flow -> login denied.
       throw new Error(
         "Access denied: your account is not a member of any group permitted to access VyManager.",
       );
     }
-
-    return resolved.siteRole ? { role: resolved.siteRole } : {};
   }
 
   const oauthConfig = providers.map((p) => ({
@@ -268,11 +254,10 @@ async function buildAuth() {
     // (e.g. Microsoft Entra) survive into mapProfileToUser. See buildGetUserInfo.
     getUserInfo: buildGetUserInfo(p.userInfoUrl, p.discoveryUrl) as unknown as
       GenericOAuthProviderConfig["getUserInfo"],
-    // Cast: the returned `role` is a declared additionalField, persisted at
-    // runtime, but absent from the plugin's base-user return type.
-    mapProfileToUser: ((profile: Record<string, unknown>) =>
-      applyRoleMapping(p.providerId, profile)) as unknown as
-      GenericOAuthProviderConfig["mapProfileToUser"],
+    mapProfileToUser: (profile: Record<string, unknown>) => {
+      denyUnmappedLogin(p.providerId, profile);
+      return {};
+    },
   }));
 
   return betterAuth({
@@ -287,9 +272,8 @@ async function buildAuth() {
       maxPasswordLength: PASSWORD_MAX,
     },
     user: {
-      // Declares the existing `role` column to Better Auth so the SSO role
-      // mapping (issue #359) can persist it via mapProfileToUser. `input: false`
-      // keeps it out of self-service sign-up payloads.
+      // Declares the existing `role` column to Better Auth. `input: false` keeps
+      // it out of self-service sign-up payloads and of IdP profiles.
       additionalFields: {
         role: {
           type: "string",
