@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { createTranslator } from "next-intl";
 import type { HAProblem } from "@/lib/api/high-availability-save-ops";
 import { haRangeText } from "./ha-field-labels";
+import { messageCatalog } from "@/lib/test-messages";
 
 const text = (problem: Omit<HAProblem<string>, "key">) => {
-  const read = (name: string) => JSON.parse(readFileSync(`messages/en/${name}.json`, "utf8"));
-  const messages = { highAvailability: read("highAvailability"), common: read("common") };
+  const messages = { highAvailability: messageCatalog("en", "highAvailability"), common: messageCatalog("en", "common") };
   const t = createTranslator({ locale: "en", messages, namespace: "highAvailability" });
   const tc = createTranslator({ locale: "en", messages, namespace: "common" });
   const [t2, tc2] = [t, tc] as unknown as Parameters<typeof haRangeText>;

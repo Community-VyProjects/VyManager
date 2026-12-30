@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { parse, isArgumentElement, isNumberElement, isPluralElement, isPoundElement, isSelectElement, isTagElement } from "@formatjs/icu-messageformat-parser";
 import { locales } from "./config";
+import { messageCatalog, messageTexts } from "@/lib/test-messages";
 
 const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messages");
 
@@ -147,23 +148,9 @@ function typedDecorations(source: string): string[] {
   return found;
 }
 
-function flatten(value: unknown, prefix = ""): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    for (const [key, child] of Object.entries(value)) {
-      const path = prefix ? `${prefix}.${key}` : key;
-      Object.assign(out, flatten(child, path));
-    }
-    return out;
-  }
-  if (typeof value === "string") out[prefix] = value;
-  return out;
-}
-
 function loadLocale(locale: string): Map<string, Record<string, string>> {
-  const dir = join(messagesRoot, locale);
-  const files = readdirSync(dir).filter((name) => name.endsWith(".json"));
-  return new Map(files.map((name) => [name, flatten(JSON.parse(readFileSync(join(dir, name), "utf8")))]));
+  const files = readdirSync(join(messagesRoot, locale)).filter((name) => name.endsWith(".json"));
+  return new Map(files.map((name) => [name, Object.fromEntries(messageTexts(messageCatalog(locale, name.replace(/\.json$/, ""))))]));
 }
 
 // Config text never names a VyOS release. Capability flags decide what is

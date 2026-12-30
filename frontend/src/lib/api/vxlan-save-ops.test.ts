@@ -29,6 +29,7 @@ import {
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog } from "@/lib/test-messages";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -746,15 +747,13 @@ describe("save checks", () => {
       seen.add(expected);
     }
     for (const locale of ["en", "zh-CN"]) {
-      const read = (name: string) =>
-        JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
-      const catalog = read("vxlan.json");
+      const catalog = messageCatalog(locale, "vxlan");
       for (const k of seen) {
         // An empty name renders the shared common message.
-        if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
-        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k) || isMirrorProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
-        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
+        if (k === "nameRequired") assert.equal(typeof messageCatalog(locale, "common").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k) || isMirrorProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof messageCatalog(locale, "ethernet").errors[k], "string", `${locale} ${k}`);
         else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
@@ -1159,10 +1158,10 @@ describe("screen", () => {
   it("takes the flow label keyword and bounds from the validator, not from the catalogs", () => {
     assert.equal(modal.includes('placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}'), true);
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");
-      const text: string = JSON.parse(catalog).modal.errors.flowlabelInvalid;
+      const source = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");
+      const text: string = messageCatalog(locale, "vxlan").modal.errors.flowlabelInvalid;
       for (const slot of ["{keyword}", "{min}", "{max}"]) assert.equal(text.includes(slot), true, `${locale} ${slot}`);
-      assert.equal(/0xfffff/.test(catalog), false, locale);
+      assert.equal(/0xfffff/.test(source), false, locale);
     }
   });
 

@@ -1104,7 +1104,7 @@ def test_a_router_that_cannot_be_read_after_the_rejection_is_left_alone(stored, 
     assert "take back" in caplog.text and "s3cret" not in caplog.text.split("take back")[1]
 
 
-@pytest.mark.parametrize("fails_at", [2, 3], ids=["before-the-undo", "after-the-undo"])
+@pytest.mark.parametrize("fails_at", [3, 4], ids=["before-the-undo", "after-the-undo"])
 def test_a_take_back_that_cannot_read_the_router_leaves_all_of_it_for_the_banner(stored, monkeypatch, fails_at):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
@@ -1113,7 +1113,8 @@ def test_a_take_back_that_cannot_read_the_router_leaves_all_of_it_for_the_banner
     show, after_the_commit, emitted = svc.device.show, [], []
 
     def read(path=None):
-        # After the commit: 1 is the failed commit's own note, 2 and 3 are the take-back's.
+        # After the commit: 1 is for the secrets its error may quote, 2 the failed commit's own note,
+        # 3 and 4 are the take-back's.
         if svc.sent:
             after_the_commit.append(1)
             if len(after_the_commit) == fails_at:

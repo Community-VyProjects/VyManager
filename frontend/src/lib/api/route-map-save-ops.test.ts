@@ -33,6 +33,7 @@ import {
   type RouteMapRuleForm,
   type RouteMapRuleIssue,
 } from "./route-map-save-ops";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 // ----------------------------------------------------------------------------
 // Fixtures (the backend's get_capabilities() for 1.4 and 1.5)
@@ -403,7 +404,6 @@ describe("rule ops", () => {
     assert.deepEqual(ruleSaveOps(null, form, CAPS14).slice(2), []);
   });
 });
-
 
 // ----------------------------------------------------------------------------
 // Container deletes: a child delete leaves its empty parent on the device at
@@ -1058,12 +1058,6 @@ describe("op coverage", () => {
   });
 });
 
-/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
-const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
-const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
-/** The values an issue's message gets: its own, and the label of the field it names. */
-const carried = (issue: { params: object; field?: string }) => [...Object.keys(issue.params), ...(issue.field ? ["field"] : [])].sort();
-
 describe("save check texts", () => {
   const rule = (over: Partial<RouteMapRuleForm>, caps = CAPS15): RouteMapRuleIssue | null =>
     routeMapRuleProblem(null, createForm(over), caps, [10]);
@@ -1145,19 +1139,19 @@ describe("save check texts", () => {
     }
     for (const locale of ["en", "zh-CN"]) {
       const own = Object.keys(MAP).filter((key) => !isDescriptionProblem(key));
-      assert.deepEqual(Object.keys(catalog(locale, "routeMap").mapErrors).sort(), own.sort(), locale);
-      assert.deepEqual(Object.keys(catalog(locale, "routeMapRuleModal").errors).sort(), Object.keys(RULE).sort(), locale);
+      assert.deepEqual(Object.keys(messageCatalog(locale, "routeMap").mapErrors).sort(), own.sort(), locale);
+      assert.deepEqual(Object.keys(messageCatalog(locale, "routeMapRuleModal").errors).sort(), Object.keys(RULE).sort(), locale);
     }
   });
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const mapErrors = { ...catalog(locale, "common"), ...catalog(locale, "routeMap").mapErrors };
-      const { errors } = catalog(locale, "routeMapRuleModal");
+      const mapErrors = { ...messageCatalog(locale, "common"), ...messageCatalog(locale, "routeMap").mapErrors };
+      const { errors } = messageCatalog(locale, "routeMapRuleModal");
       for (const [texts, problems] of [[mapErrors, MAP], [mapErrors, SHARED], [errors, RULE]] as const) {
         for (const [key, problem] of Object.entries(problems)) {
           assert.ok(problem, key);
-          assert.deepEqual(textValues(texts[key]), carried(problem), `${locale} ${key}`);
+          assert.deepEqual(textValues(texts[key]), issueValues(problem), `${locale} ${key}`);
         }
       }
     }

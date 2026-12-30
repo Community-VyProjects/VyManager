@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { Active, Over } from "@dnd-kit/core";
 import { ruleDragAccessibility } from "./rule-drag-accessibility";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The stub answers with the key and its values, so each text shows what was asked for.
 const tc = (key: string, values?: Record<string, string>) => (values ? `${key} ${JSON.stringify(values)}` : key);
@@ -37,7 +37,7 @@ describe("rule drag accessibility", () => {
 
   it("reads keys both locales have, with the values the texts use", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { ruleDrag } = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
+      const { ruleDrag } = messageCatalog(locale, "common");
       for (const key of ["start", "overNone", "endNone", "cancel"]) assert.ok(ruleDrag[key].includes("{item}"), `${locale} ${key}`);
       for (const key of ["over", "end"]) {
         assert.ok(ruleDrag[key].includes("{item}") && ruleDrag[key].includes("{target}"), `${locale} ${key}`);

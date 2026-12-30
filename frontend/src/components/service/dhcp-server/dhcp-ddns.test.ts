@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DHCPServerRanges, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 import { ddnsValueProblem } from "./dhcp-ddns";
+import { messageCatalog } from "@/lib/test-messages";
 
 /** As the backend serves them on 1.4. */
 const RANGES_1_4: DHCPServerRanges = {
@@ -171,7 +172,7 @@ describe("ddns numeric fields", () => {
     assert.match(ttl, /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);
     assert.doesNotMatch(ttl, /placeholder/);
     for (const locale of ["en", "zh-CN"]) {
-      const { catalog } = JSON.parse(readFileSync(`messages/${locale}/dhcpServer.json`, "utf8")) as { catalog: { labels: Record<string, string> } };
+      const { catalog } = messageCatalog(locale, "dhcpServer") as { catalog: { labels: Record<string, string> } };
       assert.doesNotMatch(catalog.labels["ttl-percent"], /\d/, locale);
     }
   });

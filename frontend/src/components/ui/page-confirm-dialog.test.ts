@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The page Cancel / Apply confirm is one shared dialog. These checks catch a screen
 // growing its own copy again.
@@ -329,7 +330,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.match(page, /run: answeredRun\(\(\) => firewallGroupsService\.deleteGroup\(group\), t\("delete\.failed"\)\),\n\s*onSuccess: \(\) => void reload\(\),/);
     for (const locale of ["en", "zh-CN"]) {
-      const words = JSON.parse(read(`messages/${locale}/firewallGroups.json`)).delete;
+      const words = messageCatalog(locale, "firewallGroups").delete;
       assert.deepEqual(Object.keys(words), ["title", "question", "failed"], locale);
       // The question only: it names the type and the group, with no consequence line.
       assert.match(words.question, /^[^.。?？]*\{type\}[^.。?？]*\{name\}[^.。?？]*[?？]$/, locale);
@@ -348,7 +349,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /run: answeredRun\(\(\) => pkiService\.clearX509Defaults\(\), /);
     assert.match(page, /run: answeredRun\(\(\) => pkiService\.deleteItem\(kind, name\), failed\),/);
     for (const locale of ["en", "zh-CN"]) {
-      const { page: words, delete: item } = JSON.parse(read(`messages/${locale}/pki.json`));
+      const { page: words, delete: item } = messageCatalog(locale, "pki");
       for (const question of [words.deleteAllQuestion, words.clearX509Question, item.question]) {
         assert.match(question, /^[^.。?？]*[?？]$/, locale);
       }
@@ -738,7 +739,7 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/setConfirmBound\(/g)?.length, 1);
     assert.match(page, /confirmBound\.length > 0\n\s*\? t\.rich\("delete\.policyBoundConfirm", \{\n\s*name: subject\.name,\n\s*interfaces: new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(confirmBound\),\n\s*item,\n\s*\}\)\n\s*: t\.rich\("delete\.policyConfirm", \{ name: subject\.name, item \}\),/);
     for (const locale of ["en", "zh-CN"]) {
-      const messages = JSON.parse(read(`messages/${locale}/qos.json`)).delete;
+      const messages = messageCatalog(locale, "qos").delete;
       assert.deepEqual(Object.keys(messages), [
         "policyTitle",
         "bindingTitle",
@@ -777,7 +778,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /setSelectedListName\(\(selected\) => \(selected === list \? null : selected\)\);\n\s*void reload\(\);/);
     assert.match(page, /onSuccess: \(\) => void reload\(\),/);
     for (const locale of ["en", "zh-CN"]) {
-      const messages = JSON.parse(read(`messages/${locale}/policyList.json`));
+      const messages = messageCatalog(locale, "policyList");
       assert.deepEqual(Object.keys(messages.kinds), ["asPath", "community", "extcommunity", "largeCommunity"], locale);
       for (const kind of Object.keys(messages.kinds)) {
         assert.match(messages.kinds[kind].deleteListConfirm, /\{name\}.*[?？]$/, `${locale} ${kind}`);
@@ -815,7 +816,7 @@ describe("page confirm dialog", () => {
       const client = read(`src/lib/api/${host.file}.ts`);
       assert.match(client, /return throwIfFailed\(await apiClient\.post<VyOSResponse>\("\/vyos\/[a-z-]+\/batch", request\)\);/, host.file);
       for (const locale of ["en", "zh-CN"]) {
-        const { confirm } = JSON.parse(read(`messages/${locale}/${host.catalog}.json`));
+        const { confirm } = messageCatalog(locale, host.catalog);
         assert.deepEqual(
           Object.keys(confirm),
           [`${host.list}Title`, host.list, `${host.list}Failed`, "deleteRuleTitle", "deleteRule", "deleteRuleFailed"],
@@ -839,7 +840,7 @@ describe("page confirm dialog", () => {
     assert.match(page, /run: answeredRun\(\(\) => vrfService\.deleteVrf\(name\), t\("delete\.deleteFailed"\)\),/);
     assert.match(page, /onSuccess: onVrfDeleted,/);
     for (const locale of ["en", "zh-CN"]) {
-      const keys = Object.keys(JSON.parse(read(`messages/${locale}/vrf.json`)).delete);
+      const keys = Object.keys(messageCatalog(locale, "vrf").delete);
       assert.deepEqual(keys, ["deleteFailed", "description"], locale);
     }
   });
@@ -876,7 +877,7 @@ describe("page confirm dialog", () => {
       assert.doesNotMatch(src, /disconnectFromInstance|sessionService/, file);
     }
     for (const locale of ["en", "zh-CN"]) {
-      const messages = JSON.parse(read(`messages/${locale}/sites.json`));
+      const messages = messageCatalog(locale, "sites");
       assert.deepEqual(Object.keys(messages.confirm), [
         "deleteInstanceFailed",
         "deleteSiteFailed",
@@ -907,7 +908,7 @@ describe("page confirm dialog", () => {
     assert.match(sidebar, /run: answeredRun\(disconnectFromInstance, ts\("confirm\.disconnectFailed"\)\),\n\s*onSuccess: \(\) => router\.push\("\/sites"\),/);
     assert.match(sidebar, /description: ts\.rich\("confirm\.disconnect", \{ name: subject\.name, strong \}\),/);
     for (const locale of ["en", "zh-CN"]) {
-      const keys = Object.keys(JSON.parse(read(`messages/${locale}/sidebar.json`)));
+      const keys = Object.keys(messageCatalog(locale, "sidebar"));
       assert.equal(keys.includes("disconnectFrom"), true, locale);
       assert.equal(keys.some((key) => /confirm|failed/i.test(key)), false, locale);
     }
@@ -928,7 +929,7 @@ describe("page confirm dialog", () => {
     const modal = read("src/components/sites/InstanceModal.tsx");
     assert.match(modal, /instanceName=\{existing\.name\}/);
     for (const locale of ["en", "zh-CN"]) {
-      const words = JSON.parse(read(`messages/${locale}/monitoring.json`)).sshKey;
+      const words = messageCatalog(locale, "monitoring").sshKey;
       assert.match(words.resetHostKeyConfirm, /^[^.。?？]*<strong>\{name\}<\/strong>[^.。?？]*[?？]$/, locale);
       for (const gone of ["resettingHostKey", "resetHostKeyHelp"]) assert.equal(gone in words, false, `${locale} ${gone}`);
     }

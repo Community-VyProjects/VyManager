@@ -60,6 +60,7 @@ import {
   type ResultView,
 } from "./router-access";
 import { emptyInstanceDraft, instanceDraftFrom, setupFieldsUnsaved } from "./sites-form";
+import { messageCatalog, messageTexts, textValues } from "@/lib/test-messages";
 
 const REASONS: RouterAccessReason[] = [
   "unreachable",
@@ -729,7 +730,7 @@ describe("a failure's reason", () => {
 
   it("has a line in both languages for every key, with nothing to fill in", () => {
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess.reasons;
+      const words = messageCatalog(language, "sites").routerAccess.reasons;
       assert.deepEqual(Object.keys(words), [...REASONS.map(reasonKey), "unknown"].sort(), language);
       for (const [key, line] of Object.entries(words)) {
         assert.equal(typeof line, "string", `${language} ${key}`);
@@ -740,7 +741,7 @@ describe("a failure's reason", () => {
 
   it("says of a lost answer that the change may still have been applied, and to try again", () => {
     assert.equal(reasonKey("outcome_unknown"), "outcomeUnknown");
-    const line = (language: string) => JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess.reasons.outcomeUnknown;
+    const line = (language: string) => messageCatalog(language, "sites").routerAccess.reasons.outcomeUnknown;
     assert.match(line("en"), /may still have been applied/);
     assert.match(line("en"), /Try again/);
     assert.match(line("zh-CN"), /可能已经生效/);
@@ -750,7 +751,7 @@ describe("a failure's reason", () => {
   });
 
   it("says of a pending rollback timer to confirm it or wait for it, then to try again", () => {
-    const line = (language: string) => JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess.reasons.commitConfirmPending;
+    const line = (language: string) => messageCatalog(language, "sites").routerAccess.reasons.commitConfirmPending;
     assert.match(line("en"), /rollback timer/);
     assert.match(line("en"), /Confirm it in the commit-confirm banner, or wait/);
     assert.match(line("en"), /try again/);
@@ -1428,7 +1429,7 @@ describe("the router setup panel's source", () => {
     assert.match(panel, /\{change\.commands\.length > 0 && \(\n\s*<pre /);
     assert.match(panel, /\{t\(`routerAccess\.inPlace\.\$\{change\.id\}`, \{ user, interfaces: [^}]+\}\)\}<\/span>\n\s*<Badge variant="outline">\{t\("routerAccess\.alreadyInPlace"\)\}<\/Badge>/);
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess;
+      const words = messageCatalog(language, "sites").routerAccess;
       // A GraphQL node with another authentication type is "already on the router" too.
       assert.doesNotMatch(words.inPlace.graphql, /key|密钥|认证|authentication/i, language);
     }
@@ -1532,35 +1533,29 @@ describe("the router setup's lines", () => {
     ["wan.previewFailed", []],
   ];
 
-  const flat = (value: Record<string, unknown>, prefix = ""): [string, string][] =>
-    Object.entries(value).flatMap(([key, child]) =>
-      typeof child === "string" ? [[prefix + key, child] as [string, string]] : flat(child as Record<string, unknown>, `${prefix}${key}.`),
-    );
-
   it("are the same keys in the same order in both languages, each with the placeholders the screens fill", () => {
     for (const language of ["en", "zh-CN"]) {
-      const { reasons, ...words } = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess;
+      const { reasons, ...words } = messageCatalog(language, "sites").routerAccess;
       assert.equal(typeof reasons, "object", language);
-      const lines = flat(words);
+      const lines = messageTexts(words);
       assert.deepEqual(lines.map(([key]) => key), KEYS.map(([key]) => key), language);
       for (const [index, [key, line]] of lines.entries()) {
-        const named = [...line.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
-        assert.deepEqual(named, KEYS[index][1], `${language} ${key}`);
+        assert.deepEqual(textValues(line), KEYS[index][1], `${language} ${key}`);
       }
     }
   });
 
   it("never write the managed user's name or a command into a text", () => {
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess;
-      for (const [key, line] of flat(words)) {
+      const words = messageCatalog(language, "sites").routerAccess;
+      for (const [key, line] of messageTexts(words)) {
         assert.doesNotMatch(line, new RegExp(`\\b${MANAGED_SSH_USER}\\b|\\bset (service|system)\\b`), `${language} ${key}`);
       }
     }
   });
 
   it("have a title for every change and step, and a word for every status", () => {
-    const words = JSON.parse(readFileSync("messages/en/sites.json", "utf8")).routerAccess;
+    const words = messageCatalog("en", "sites").routerAccess;
     assert.deepEqual(Object.keys(words.changes), Object.keys(INITIAL_CHOICES));
     assert.deepEqual(Object.keys(words.inPlace), Object.keys(INITIAL_CHOICES));
     assert.deepEqual(Object.keys(words.steps), [...STEP_IDS]);

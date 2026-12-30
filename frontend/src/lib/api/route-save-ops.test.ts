@@ -34,6 +34,7 @@ import {
 import { apiClient } from "./client";
 import { isDescriptionProblem } from "../validators/description";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 const RANGES = {
   rule: { min: 1, max: 999999 },
@@ -1424,12 +1425,6 @@ describe("op coverage", () => {
   });
 });
 
-/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
-const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
-const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
-/** The values an issue carries. */
-const carried = ({ params }: { params: object }) => Object.keys(params).sort();
-
 describe("save check texts", () => {
   const rule = (over: Partial<RouteRuleForm>, family: "route" | "route6" = "route", caps = CAPS15) =>
     routeRuleProblem(family, null, { ...emptyRuleForm("20"), ...over }, caps, [10]);
@@ -1504,9 +1499,9 @@ describe("save check texts", () => {
     }
     for (const locale of ["en", "zh-CN"]) {
       const own = Object.keys(POLICY).filter((key) => !isDescriptionProblem(key));
-      assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), own.sort(), locale);
+      assert.deepEqual(Object.keys(messageCatalog(locale, "routePolicy").policyErrors).sort(), own.sort(), locale);
       assert.deepEqual(
-        Object.keys(catalog(locale, "routeRuleModal").errors).filter((key) => !FALLBACKS.includes(key)).sort(),
+        Object.keys(messageCatalog(locale, "routeRuleModal").errors).filter((key) => !FALLBACKS.includes(key)).sort(),
         Object.keys(RULE).filter((key) => !RANGED.has(key)).sort(),
         locale,
       );
@@ -1515,16 +1510,16 @@ describe("save check texts", () => {
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const policyErrors = { ...catalog(locale, "common"), ...catalog(locale, "routePolicy").policyErrors };
-      const { errors } = catalog(locale, "routeRuleModal");
+      const policyErrors = { ...messageCatalog(locale, "common"), ...messageCatalog(locale, "routePolicy").policyErrors };
+      const { errors } = messageCatalog(locale, "routeRuleModal");
       for (const [texts, problems] of [[policyErrors, POLICY], [policyErrors, SHARED], [errors, RULE]] as const) {
         for (const [key, problem] of Object.entries(problems)) {
           assert.ok(problem, key);
           if (texts === errors && RANGED.has(key)) {
-            assert.deepEqual(carried(problem), ["max", "min"], key);
+            assert.deepEqual(issueValues(problem), ["max", "min"], key);
             continue;
           }
-          assert.deepEqual(textValues(texts[key]), carried(problem), `${locale} ${key}`);
+          assert.deepEqual(textValues(texts[key]), issueValues(problem), `${locale} ${key}`);
         }
       }
     }

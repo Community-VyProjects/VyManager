@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { BFD_DURATION_UNITS, bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
-
-const catalog = (locale: string) =>
-  JSON.parse(readFileSync(new URL(`../../../messages/${locale}/bfd.json`, import.meta.url), "utf8"));
+import { messageCatalog } from "@/lib/test-messages";
 
 describe("diagnostics", () => {
   it("maps every FRR diagnostic text to a key in both locales", () => {
@@ -20,7 +17,7 @@ describe("diagnostics", () => {
       "reverse concatenated path down",
     ];
     for (const locale of ["en", "zh-CN"]) {
-      const messages = catalog(locale);
+      const messages = messageCatalog(locale, "bfd");
       for (const text of texts) {
         const key = bfdDiagnosticKey(text);
         assert.ok(key && key !== "unknown", text);
@@ -56,7 +53,7 @@ describe("durations", () => {
 
   it("has a duration key for every unit in both locales", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const messages = catalog(locale);
+      const messages = messageCatalog(locale, "bfd");
       for (const unit of BFD_DURATION_UNITS) {
         assert.equal(typeof messages.content.duration[unit], "string", `${locale} ${unit}`);
       }

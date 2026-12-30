@@ -8,6 +8,7 @@ import {
   AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, unreadableOf, historyEvents, historyShown,
   operationCount, outcomeOf, reloadIn, scopeOf, settingsTab,
 } from "./commit-history";
+import { messageCatalog, textValues } from "@/lib/test-messages";
 
 /**
  * The backend's source, to hold this screen to it. Null where the backend is not beside the
@@ -267,21 +268,19 @@ describe("the words of the history", () => {
     confirmUnconfirmed: ["time"], confirmOther: ["time", "state"],
     detailOperations: ["count"], detailNoList: [], detailUnreadable: [], detailUnreadableRemoved: [],
   };
-  const placeholders = (message: string) =>
-    [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();
 
   for (const language of ["en", "zh-CN"]) {
     it(`are all there in ${language}, each with the values the panel passes`, () => {
-      const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).history;
+      const messages = messageCatalog(language, "configChanges").history;
       assert.deepEqual(Object.keys(messages).sort(), Object.keys(WORDS).sort());
       for (const [key, values] of Object.entries(WORDS)) {
-        assert.deepEqual(placeholders(messages[key]), [...values].sort(), `${language} ${key}`);
+        assert.deepEqual(textValues(messages[key]), [...values].sort(), `${language} ${key}`);
       }
     });
   }
 
   it("never has the user commit 'their own' changes, and promises no more than is recorded", () => {
-    const en = JSON.parse(readFileSync("messages/en/configChanges.json", "utf8")).history;
+    const en = messageCatalog("en", "configChanges").history;
     assert.match(en.scopeMineOwn, /^You .*your own/);
     assert.doesNotMatch(en.scopeMineOwn, /their/);
     assert.match(en.confirmConfirmedOwn, /by you$/);
@@ -289,8 +288,8 @@ describe("the words of the history", () => {
   });
 
   it("joins a name to its sentence as each language does, and a pronoun without a gap", () => {
-    const en = JSON.parse(readFileSync("messages/en/configChanges.json", "utf8")).history;
-    const zh = JSON.parse(readFileSync("messages/zh-CN/configChanges.json", "utf8")).history;
+    const en = messageCatalog("en", "configChanges").history;
+    const zh = messageCatalog("zh-CN", "configChanges").history;
     for (const kind of ["scopeAll", "scopeMine", "scopeDirect", "scopeRestore", "scopeDiscard", "scopeRemove"]) {
       assert.match(en[kind], /^\{name\} /, kind);
       assert.match(en[`${kind}Own`], /^You /, kind);

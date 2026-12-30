@@ -68,6 +68,16 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
     "may be active. If the change is live, confirm it before the timer runs out."
 )
 
+# In place of the router's error when its config, whose secrets the error may quote, cannot be read.
+ERROR_WITHHELD = (
+    "The router answered this change with an error. The message may quote a secret and is not shown, "
+    "because the router's configuration could not be read."
+)
+# The longest error of the router that is passed on. Only one that quotes a huge value is longer; hiding the
+# secrets in it would take long, and nobody reads it.
+LONGEST_ERROR = 5_000
+ERROR_TOO_LONG = "The router answered this change with an error. The message is too long to show."
+
 # The least a commit that asks for a rollback timer waits for the router's answer,
 # whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
 # both labs; giving up on its answer would leave the timer to take back a change that is fine.
@@ -598,6 +608,37 @@ class VyOSService:
             response = paced()
         return response
 
+    def _hide_secrets(self, response: ApiResponse, operations: List[Dict[str, Any]]) -> None:
+        """Hide the secrets the router's error for these operations quotes (``masking.without_secrets``).
+
+        Everyone who may commit is shown that error, and the secret can be one
+        they are not shown anywhere: another user's staged change, a value
+        from the saved config that a discard puts back, a value beside the one
+        they changed. Called on the router's answer before anything is put
+        in front of it, and after what is told from the router's own words.
+        """
+        if not response.error:
+            return
+        if len(str(response.error)) > LONGEST_ERROR:
+            response.error = ERROR_TOO_LONG
+            return
+        configs: List[Dict[str, Any]] = []
+        if response.status == 400:  # only a rejection quotes the config
+            # As last read, which has what a partly landed commit may have removed since, and
+            # as it is now, which has what was set on the router since that read.
+            known = self._cached_config
+            if known is not None:
+                configs.append(known)
+            try:
+                configs.append(self._read_router_config(refresh=True))
+            except Exception:
+                logger.exception("Could not read config for instance %s to check an error text", self.config.instance_id)
+                if known is None:
+                    response.error = ERROR_WITHHELD
+                    return
+        response.error = masking.without_secrets(
+            str(response.error), operations, configs, kinds.train_for(self.config.version))
+
     def commit_operations(
         self, operations: List[Dict[str, Any]], history: Optional[str] = None, patient: bool = False,
     ) -> ApiResponse:
@@ -637,6 +678,7 @@ class VyOSService:
         before = self._before_background_commit(operations)
         if patient or len(operations) > LARGE_SAVE:
             response = self._configure(lambda: self._post_api("configure", operations, patient=True))
+            self._hide_secrets(response, operations)
             self._finish_background_commit(operations, before, response)
             return response
         try:
@@ -645,6 +687,7 @@ class VyOSService:
             return _transport_failure(exc, "configure")
         self._router_answered(response.status, _vyos_replied(response))
         _classify_200_error(response)
+        self._hide_secrets(response, operations)
         self._finish_background_commit(operations, before, response)
         return response
 
@@ -1407,6 +1450,7 @@ class VyOSService:
                 self._record_managed_config(self.config.instance_id)
                 event_manager.emit(self.config.instance_id, EVENT_CONFIG_DIFF, None)
             return self._not_staged("The router committed this change at once instead of checking it. It is live, not staged.")
+        self._hide_secrets(response, operations)
         return response
 
     def _post_api(
@@ -1510,6 +1554,7 @@ class VyOSService:
                 {"commands": operations, "confirm_time": confirm_time_minutes},
                 patient=True,
             ))
+            self._hide_secrets(response, operations)
             # The router arms its timer when the commit ends. For a commit it runs after its
             # reply that is some time ago by now, and the countdown runs from the earliest it
             # can have been: it never shows more time than the router has left.

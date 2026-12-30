@@ -17,6 +17,7 @@ import {
 } from "./local-route-save-ops";
 import { ruleSearchText, startingRuleForm, targetOptionId, targetOptions } from "../../components/policies/local-route-form";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -201,7 +202,7 @@ describe("local route save check", () => {
       [{ target: "vrf", vrf: "" }, "vrfRequired", "vrf"],
     ];
     const errors = ["en", "zh-CN"].map(
-      (locale) => JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8")).errors as Record<string, string>,
+      (locale) => messageCatalog(locale, "localRoute").errors as Record<string, string>,
     );
     const ranged = rangeLabelKeys(readFileSync(`${FRONTEND}/src/components/policies/LocalRouteModal.tsx`, "utf8"));
     for (const [patch, key, field] of cases) {
@@ -209,13 +210,13 @@ describe("local route save check", () => {
       assert.equal(found?.problem, key, JSON.stringify(patch));
       assert.equal(PROBLEM_FIELD[found!.problem], field);
       // Both texts name every value the check passes.
-      const params = Object.keys(found!.params).sort();
+      const params = issueValues(found!);
       if (ranged.has(key)) {
         assert.deepEqual(params, ["max", "min"], key);
         continue;
       }
       for (const texts of errors) {
-        assert.deepEqual([...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort(), params, key);
+        assert.deepEqual(textValues(texts[key]), params, key);
       }
     }
     assert.deepEqual(new Set(cases.map(([, key]) => key)), new Set(Object.keys(PROBLEM_FIELD)));
@@ -232,7 +233,7 @@ describe("local route save check", () => {
     const ranged = rangeLabelKeys(readFileSync(`${FRONTEND}/src/components/policies/LocalRouteModal.tsx`, "utf8"));
     assert.equal(ranged.size, 4);
     for (const locale of ["en", "zh-CN"]) {
-      const { errors } = JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8"));
+      const { errors } = messageCatalog(locale, "localRoute");
       assert.deepEqual([...Object.keys(errors), ...ranged].sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
     }
   });
