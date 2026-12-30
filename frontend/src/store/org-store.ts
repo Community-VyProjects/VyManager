@@ -42,6 +42,8 @@ interface OrgState {
 
   loadOrganizations: () => Promise<void>;
   setActiveOrg: (id: string) => void;
+  /** Forget the memberships: the login is gone, and the next one may be another user's. */
+  reset: () => void;
 }
 
 // Memberships are read by several screens at once: an older answer never replaces a newer one.
@@ -82,5 +84,11 @@ export const useOrgStore = create<OrgState>((set, get) => ({
     setActiveOrgId(id);
     persist(id);
     set({ activeOrgId: id });
+  },
+
+  reset: () => {
+    answers.supersede();
+    setActiveOrgId(null);
+    set({ organizations: [], orgUiVisible: false, activeOrgId: null, loaded: false });
   },
 }));

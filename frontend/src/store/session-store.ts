@@ -33,9 +33,10 @@ interface SessionState {
   // Actions
   loadSession: () => Promise<void>;
   connectToInstance: (instanceId: string) => Promise<void>;
-  connectLocal: () => Promise<void>;
   disconnectFromInstance: () => Promise<void>;
   clearError: () => void;
+  /** Forget the session: the login is gone, and the next one may be another user's. The mode is the backend's own. */
+  reset: () => void;
 }
 
 export type SessionErrorKey =
@@ -144,27 +145,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  connectLocal: async () => {
-    set({ isLoading: true, error: null, errorKey: null });
-    let read: AnswerRead | null = null;
-    try {
-      await sessionService.connectLocal();
-      answers.supersede();
-      read = answers.begin();
-      const session = await sessionService.getCurrentSession();
-      if (!read.answered()) return;
-      set({ activeSession: session, isLoading: false, appliance: true, modeKnown: true });
-    } catch (error) {
-      // Connected, and a session read since has said to what.
-      if (read?.overtaken()) return;
-      set({
-        ...sessionError(error, "session.connectRouterFailed"),
-        isLoading: false,
-      });
-      throw error;
-    }
-  },
-
   /**
    * Disconnect from the current instance
    */
@@ -188,5 +168,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
    */
   clearError: () => {
     set({ error: null, errorKey: null });
+  },
+
+  reset: () => {
+    answers.supersede();
+    set({ activeSession: null, isLoading: false, error: null, errorKey: null });
   },
 }));

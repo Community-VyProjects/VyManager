@@ -22,7 +22,6 @@ afterEach(() => {
 
 const ACTIONS = [
   ["connect", () => useSessionStore.getState().connectToInstance("one"), "session.connectInstanceFailed"],
-  ["connectLocal", () => useSessionStore.getState().connectLocal(), "session.connectRouterFailed"],
   ["disconnect", () => useSessionStore.getState().disconnectFromInstance(), "session.disconnectFailed"],
 ] as const;
 
@@ -55,7 +54,6 @@ describe("session answers that overlap", () => {
 
   for (const [name, change, after] of [
     ["connecting", () => useSessionStore.getState().connectToInstance("new"), "new"],
-    ["connecting to the local router", () => useSessionStore.getState().connectLocal(), "new"],
     ["disconnecting", () => useSessionStore.getState().disconnectFromInstance(), null],
   ] as const) {
     it(`drops a read begun before ${name}`, async () => {
@@ -63,7 +61,6 @@ describe("session answers that overlap", () => {
       sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
       sessionService.getCurrentSession = session.call;
       sessionService.connect = async () => ({ success: true });
-      sessionService.connectLocal = async () => ({ success: true });
       sessionService.disconnect = async () => ({ success: true });
       const before = useSessionStore.getState().loadSession();
       sessionService.getCurrentSession = async () => on("new");
