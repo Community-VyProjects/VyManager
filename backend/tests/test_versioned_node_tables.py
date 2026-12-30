@@ -9,6 +9,10 @@ set getter, still reports a node whose delete getter is missing, and the op
 then fails with ``AttributeError`` (a 500) instead of the ``ValueError`` the
 routers turn into a 400.
 
+The ipv4/ipv6 firewall mapper has no table: ``rule_path`` and ``chain_path``
+take the node as an argument, so there is no path method per node to name.
+``WITHOUT_TABLE`` lists every mapper with a version subclass and no table.
+
 The checks walk every mapper in the project, so a new one cannot skip the
 structure.
 """
@@ -31,6 +35,9 @@ from vyos_mappers.base import BaseFeatureMapper, VersionedNodeMapper
 from vyos_mappers.dhcp_server.dhcp_server import DDNS_SCALAR_FIELDS
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
+from vyos_mappers.firewall.family import NAMED_CHAIN, FirewallFamilyMapper
+from vyos_mappers.firewall.family_versions.v1_4 import FirewallFamilyMapperV1_4
+from vyos_mappers.firewall.family_versions.v1_5 import FirewallFamilyMapperV1_5
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from vyos_mappers.firewall.groups_versions.v1_5 import FirewallGroupsMapperV1_5
 from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
@@ -141,6 +148,80 @@ def test_the_exempt_vrf_allowlist_has_no_path_methods():
     with pytest.raises(ValueError, match="^vrf service dhcp-server is not supported on this device$"):
         VrfMapper("1.4").require_feature("dhcp")
     VrfMapperV1_5("1.5").require_feature("dhcp")
+
+
+# Shared classes with a version subclass and no table, and why they have none.
+SAME_NODES = "both versions have the same nodes"
+FEATURE_TREES = "the nodes are whole feature trees, see EXEMPT"
+NODE_ARGUMENT = "the path methods take the node as an argument and check it against the device's list"
+WITHOUT_TABLE = {
+    "BabelMapper": NODE_ARGUMENT,
+    "DNSDynamicMapper": SAME_NODES,
+    "FirewallFamilyMapper": NODE_ARGUMENT,
+    "LargeCommunityListMapper": SAME_NODES,
+    "PKIMapper": SAME_NODES,
+    "RipMapper": NODE_ARGUMENT,
+    "SegmentRoutingMapper": SAME_NODES,
+    "TunnelInterfaceMapper": SAME_NODES,
+    "VrfMapper": FEATURE_TREES,
+    "VtiInterfaceMapper": SAME_NODES,
+}
+
+
+def test_every_mapper_with_a_version_subclass_has_a_table_or_a_reason():
+    without = {
+        sub.__mro__[1].__name__
+        for shared in BaseFeatureMapper.__subclasses__()
+        if shared is not VersionedNodeMapper
+        for sub in _subclasses(shared)
+        if "_versions." in sub.__module__
+    }
+    assert without == set(WITHOUT_TABLE)
+
+
+def test_the_family_firewall_builds_every_path_from_a_node_argument():
+    """No path method per rule node, so none a table row could name or a version could lack.
+
+    A method for one node takes a rule number or returns a path, on the shared class or on a subclass;
+    one without a return annotation counts, since it may return a path.
+    """
+    returns_a_path = (List[str], List[List[str]], inspect.Signature.empty)
+    builds_paths = {"__init__", "_chain_base", "chain_path", "rule_path", "rule_tree_paths"}
+    for cls, expected in (
+        (FirewallFamilyMapper, builds_paths),
+        (FirewallFamilyMapperV1_4, set()),
+        (FirewallFamilyMapperV1_5, set()),
+    ):
+        signatures = {name: inspect.signature(member) for name, member in vars(cls).items() if inspect.isfunction(member)}
+        found = {
+            name
+            for name, signature in signatures.items()
+            if "rule_number" in signature.parameters or signature.return_annotation in returns_a_path
+        }
+        assert found == expected, cls.__name__
+
+
+@pytest.mark.parametrize("family", ["ipv4", "ipv6"])
+def test_the_family_firewall_refuses_every_node_the_chain_or_version_lacks(family):
+    mappers = [FirewallFamilyMapperV1_4("1.4", family), FirewallFamilyMapperV1_5("1.5", family)]
+    rule_nodes = {node for mapper in mappers for node in mapper.rule_nodes(NAMED_CHAIN)}
+    chain_nodes = {
+        node for mapper in mappers for chain in (*mapper.base_chains(), NAMED_CHAIN) for node in mapper.chain_nodes(chain)
+    }
+    for mapper in mappers:
+        for chain in (*mapper.base_chains(), NAMED_CHAIN):
+            custom = chain == NAMED_CHAIN
+            for nodes, served, path in (
+                (rule_nodes, mapper.rule_nodes(chain), lambda node: mapper.rule_path(chain, 10, custom, node)),
+                (chain_nodes, mapper.chain_nodes(chain), lambda node: mapper.chain_path(chain, custom, node)),
+            ):
+                assert served < nodes, chain
+                for node in nodes - served:
+                    with pytest.raises(ValueError, match=f" {node} is not supported on this device$"):
+                        path(node)
+                for node in served:
+                    words = node.split(" ")
+                    assert path(node)[-len(words):] == words
 
 
 # ----------------------------------------------------------------------------
