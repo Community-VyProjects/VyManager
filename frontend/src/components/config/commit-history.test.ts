@@ -153,8 +153,6 @@ describe("who sees the history", () => {
     assert.equal(settingsTab("history", false), "general");
     assert.equal(settingsTab("history", true), "history");
     assert.equal(settingsTab("advanced", false), "advanced");
-    assert.equal(settingsTab(null, true), "general");
-    assert.equal(settingsTab("", false), "general");
   });
 });
 

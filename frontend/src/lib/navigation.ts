@@ -103,7 +103,7 @@ export const navigation: NavItem[] = [
           { id: "destination-nat", title: "Destination NAT", href: "/network/nat", description: "Destination NAT (DNAT) rules", searchParams: { type: "destination" } },
           { id: "static-nat", title: "Static NAT", href: "/network/nat", description: "Static NAT mappings", searchParams: { type: "static" } },
           { id: "cgnat", title: "CGNAT", href: "/network/nat", description: "Carrier-grade NAT (CGNAT) rules", searchParams: { type: "cgnat" } },
-          { id: "nat-rule-id", title: "Rule ID", href: "/network/nat", description: "Search NAT by rule ID or description", searchParams: { type: "rule-id" } },
+          { id: "nat-rule-id", title: "Rule ID", href: "/network/nat", description: "Search NAT by rule ID or description" },
         ],
       },
       { title: "NAT64", href: "/network/nat64", icon: Globe, requiredPermission: FeatureGroup.NAT64 },
@@ -153,7 +153,7 @@ export const navigation: NavItem[] = [
     icon: Waypoints,
     requiredPermission: FeatureGroup.VRF,
     sections: [
-      { id: "vrf-instances", title: "VRF Instances", href: "/network/vrf", description: "List and manage VRF instances", searchParams: { tab: "instances" } },
+      { id: "vrf-instances", title: "VRF Instances", href: "/network/vrf", description: "List and manage VRF instances" },
     ],
   },
   {

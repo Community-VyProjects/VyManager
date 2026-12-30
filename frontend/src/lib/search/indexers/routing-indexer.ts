@@ -80,7 +80,7 @@ function indexOspf(config: Awaited<ReturnType<typeof ospfService.getConfig>>, i1
       kind: "ospf-interface",
       feature: FEATURE_ROUTING,
       subcategory: "OSPF",
-      href: buildHref("/routing/unicast-protocols", { protocol: "ospf" }),
+      href: buildHref("/routing/unicast-protocols", { protocol: "ospf", tab: "interfaces" }),
       icon: Route,
       keywords: ["ospf", iface.name, String(iface.area)],
       data: iface,

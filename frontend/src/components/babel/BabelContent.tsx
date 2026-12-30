@@ -71,6 +71,8 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { text } from "@/lib/save-ops";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { BABEL_TABS } from "@/lib/query-tabs";
 
 /** The commit each delete dialog runs, by the kind of object it removes. */
 const DELETE_ACTIONS: Record<BabelDeleteKind, (name: string) => Promise<unknown>> = {
@@ -108,7 +110,7 @@ export function BabelContent() {
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("interfaces");
+  const [activeTab, setActiveTab] = useLinkedSection(BABEL_TABS, { of: { protocol: "babel" } });
 
   // Parameters editing
   const [editingParams, setEditingParams] = useState(false);

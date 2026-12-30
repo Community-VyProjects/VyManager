@@ -58,6 +58,8 @@ import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { OPENFABRIC_TABS } from "@/lib/query-tabs";
 
 /** What the page confirm was opened for, by name, so a refresh that drops it closes the confirm. */
 type ConfirmSubject =
@@ -76,7 +78,7 @@ export function OpenfabricContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(OPENFABRIC_TABS, { of: { protocol: "openfabric" } });
 
   // Modals mount on open with a fresh key (seeded from props) and unmount on close.
   const [domainModalOpen, setDomainModalOpen] = useState(false);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { configSources, ipsecTab } from "./config-sources";
+import { configSources } from "./config-sources";
+import { ipsecTab } from "./config-tabs";
 import { walkConfig } from "./config-walker";
 
 describe("IPsec search hits", () => {

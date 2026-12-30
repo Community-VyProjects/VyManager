@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { configSources } from "./config-sources";
 import { walkConfig } from "./config-walker";
-import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "../query-tabs";
 
 describe("static route search hits", () => {
   it("open the section that shows each config list", () => {
@@ -24,7 +23,7 @@ describe("static route search hits", () => {
     for (const [path, params] of cases) assert.deepEqual(source.hrefParams(path), params, path.join("."));
   });
 
-  it("an IPv6 route hit opens the routes section on the IPv6 list the page reads from the URL", () => {
+  it("an IPv6 route hit opens the routes section on the IPv6 list of the page", () => {
     const source = configSources.find((s) => s.id === "static-routes");
     if (!source?.hrefParams) throw new Error("static-routes search source has no hrefParams");
     const hits = walkConfig(
@@ -40,17 +39,9 @@ describe("static route search hits", () => {
       );
       if (!hit) throw new Error(`no hit under ${prefix}`);
       const search = new URL(hit.href, "http://x").searchParams;
-      return [staticRouteTabFromSearch((k) => search.get(k)), staticRouteFamilyFromSearch((k) => search.get(k))];
+      return [search.get("section"), search.get("family")];
     };
     assert.deepEqual(params("ipv6_routes"), ["routes", "ipv6"]);
     assert.deepEqual(params("ipv4_routes"), ["routes", "ipv4"]);
-  });
-
-  it("the family reader takes only the two families", () => {
-    const get = (value: string | null) => (key: string) => (key === "family" ? value : null);
-    assert.equal(staticRouteFamilyFromSearch(get("ipv6")), "ipv6");
-    assert.equal(staticRouteFamilyFromSearch(get("ipv4")), "ipv4");
-    assert.equal(staticRouteFamilyFromSearch(get("ipv7")), null);
-    assert.equal(staticRouteFamilyFromSearch(get(null)), null);
   });
 });

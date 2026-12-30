@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { useCallback, useEffect, useState, Suspense, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -59,6 +58,8 @@ import {
   logLevelLabels,
   mppeModeLabels,
 } from "@/components/vpn/l2tp";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { L2TP_TABS } from "@/lib/query-tabs";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -86,7 +87,6 @@ const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{c
 function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -96,9 +96,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
   const [config, setConfig] = useState<L2TPConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<L2TPCapabilities | null>(null);
 
-  const tabParam = searchParams.get("tab") ?? "overview";
-  const [tabChoice, setTabChoice] = useState<{ param: string; tab: string } | null>(null);
-  const activeTab = tabChoice && tabChoice.param === tabParam ? tabChoice.tab : tabParam;
+  const [activeTab, setActiveTab] = useLinkedSection(L2TP_TABS);
 
   // Modal state. Each open bumps the modal's key, so it mounts with the values on screen; the
   // edited row stays set after close so an Edit dialog does not turn into Add while it animates out.
@@ -384,7 +382,7 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
 
         {/* Tabs */}
         <div className="flex-1 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={(tab) => setTabChoice({ param: tabParam, tab })} className="flex flex-col h-full">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">
             <div className="px-6 pt-4 border-b">
               <TabsList>
                 <TabsTrigger value="overview">{t("page.overview")}</TabsTrigger>

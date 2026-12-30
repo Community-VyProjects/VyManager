@@ -47,6 +47,8 @@ import { TeInterfaceModal } from "./TeInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { TRAFFIC_ENGINEERING_TABS } from "@/lib/query-tabs";
 
 export function TrafficEngineeringContent() {
   const t = useTranslations("trafficEngineering");
@@ -60,7 +62,7 @@ export function TrafficEngineeringContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"admin-groups" | "interfaces">("admin-groups");
+  const [activeTab, setActiveTab] = useLinkedSection(TRAFFIC_ENGINEERING_TABS, { of: { section: "traffic-engineering" } });
 
   // Modal state. The subject stays set after close so the dialog keeps its
   // text while it animates out; modalKey remounts the modal on every open.

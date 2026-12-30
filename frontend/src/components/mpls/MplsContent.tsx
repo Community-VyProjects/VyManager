@@ -53,11 +53,11 @@ import { MplsLdpNeighborModal } from "./MplsLdpNeighborModal";
 import { MplsLdpSetupModal } from "./MplsLdpSetupModal";
 import { MplsLdpTargetedModal } from "./MplsLdpTargetedModal";
 import { MplsParametersCard } from "./MplsParametersCard";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { MPLS_TABS } from "@/lib/query-tabs";
 
 const INTERFACE_PICKS = ["interfaces"] as const;
 const ACCESS_LIST_PICKS = ["accessLists"] as const;
-
-type Tab = "overview" | "ldp-interfaces" | "neighbors" | "ldp-general" | "filters" | "targeted";
 
 /** The open modal and what it edits (null for Add); kept after close so the text does not flip while it animates out. */
 type ModalState =
@@ -85,7 +85,7 @@ export function MplsContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<Tab>("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(MPLS_TABS, { of: { section: "mpls" } });
 
   const { lists: { interfaces }, loading: interfacesLoading, error: interfacesError } = usePickLists(INTERFACE_PICKS);
   const { lists: { accessLists: accessListNames }, error: accessListsError } = usePickLists(ACCESS_LIST_PICKS);
@@ -539,7 +539,7 @@ export function MplsContent() {
 
         {/* Tabs */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
-          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)}>
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview" disabled={sectionSaves > 0}>{t("tabs.overview")}</TabsTrigger>
               <TabsTrigger value="ldp-interfaces" disabled={sectionSaves > 0}>

@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -45,7 +44,8 @@ import {
   type MulticastRoute,
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
-import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { ROUTE_FAMILIES, STATIC_ROUTE_TABS } from "@/lib/query-tabs";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { ArpEntryModal } from "@/components/routing/ArpEntryModal";
@@ -75,7 +75,6 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("staticRoutes");
   const tr = useTranslations("routingExtras");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
   const [config, setConfig] = useState<StaticRoutesConfig | null>(null);
   const [capabilities, setCapabilities] = useState<StaticRoutesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,20 +83,15 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // The section and family come from the URL (a search hit sets them). The user's own pick
   // wins until the URL changes again, so the next search navigation opens its section.
-  const url = searchParams.toString();
-  const get = (key: string) => searchParams.get(key);
-  const [tabPick, setTabPick] = useState<{ value: string; url: string } | null>(null);
-  const [familyPick, setFamilyPick] = useState<{ value: RouteFamily; url: string } | null>(null);
-  const activeTab = tabPick?.url === url ? tabPick.value : (staticRouteTabFromSearch(get) ?? "routes");
-  const selectedType = familyPick?.url === url ? familyPick.value : (staticRouteFamilyFromSearch(get) ?? "ipv4");
-  const setActiveTab = (value: string) => setTabPick({ value, url });
-  const setSelectedType = (value: RouteFamily) => setFamilyPick({ value, url });
+  const [activeTab, setActiveTab] = useLinkedSection(STATIC_ROUTE_TABS, { param: "section" });
+  const [selectedType, setSelectedType] = useLinkedSection(ROUTE_FAMILIES, { param: "family" });
 
   // Edit dialogs. The subject stays set after close so the title and locked fields do not
   // flip while the dialog animates out; modalKey remounts the dialog on every open.
   const [modalKey, setModalKey] = useState(0);
   const [routeModalOpen, setRouteModalOpen] = useState(false);
-  const [editingRoute, setEditingRoute] = useState<StaticRoute | null>(null);
+  // A new route goes to the family its dialog was opened for: a link can switch the list under it.
+  const [routeSubject, setRouteSubject] = useState<{ family: RouteFamily; route: StaticRoute | null }>({ family: "ipv4", route: null });
   const [arpModalOpen, setArpModalOpen] = useState(false);
   const [editingArpEntry, setEditingArpEntry] = useState<{ entry: ArpEntry; interface: string } | null>(null);
   const [mrouteModalOpen, setMrouteModalOpen] = useState(false);
@@ -146,7 +140,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const openRoute = (route: StaticRoute | null) => {
     if (!hasWrite) return;
-    setEditingRoute(route);
+    setRouteSubject({ family: selectedType, route });
     setModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
@@ -184,11 +178,8 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
     setRouteMapModalOpen(true);
   };
 
-  // Get current routes based on selected type
-  const currentRoutes = selectedType === "ipv4"
-    ? (config?.ipv4_routes || [])
-    : (config?.ipv6_routes || []);
-
+  const routesOf = (family: RouteFamily) => (family === "ipv4" ? config?.ipv4_routes : config?.ipv6_routes) ?? [];
+  const currentRoutes = routesOf(selectedType);
 
   const query = searchQuery.trim().toLowerCase();
   const matches = (...values: (string | null | undefined)[]) =>
@@ -1130,11 +1121,11 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             onOpenChange={setRouteModalOpen}
             onSuccess={reload}
             scope={{ kind: "global" }}
-            family={selectedType}
-            existing={editingRoute}
+            family={routeSubject.family}
+            existing={routeSubject.route}
             features={routeFeatures}
             ranges={capabilities.ranges}
-            configured={currentRoutes.map((route) => route.destination)}
+            configured={routesOf(routeSubject.family).map((route) => route.destination)}
           />
 
           <ArpEntryModal

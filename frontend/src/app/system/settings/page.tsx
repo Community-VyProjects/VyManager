@@ -4,7 +4,6 @@ export const dynamic = 'force-dynamic';
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -33,24 +32,18 @@ import { TaskSchedulerPanel } from "@/components/system/settings/TaskSchedulerPa
 import { FlowAccountingPanel } from "@/components/system/settings/FlowAccountingPanel";
 import { CommitHistoryPanel } from "@/components/config/CommitHistoryPanel";
 import { historyShown, settingsTab } from "@/components/config/commit-history";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { SYSTEM_SETTINGS_TABS } from "@/lib/query-tabs";
 
 function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | "canRead">) {
   const t = useTranslations("systemGeneral");
-  const searchParams = useSearchParams();
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const isReadOnly = !hasWrite;
   const showsHistory = historyShown(canRead);
-  // The URL picks the tab and a click picks another; each change of the URL picks again.
-  const urlTab = searchParams.get("tab") ?? "general";
-  const [shownUrlTab, setShownUrlTab] = useState(urlTab);
-  const [selectedTab, setSelectedTab] = useState(urlTab);
-  if (urlTab !== shownUrlTab) {
-    setShownUrlTab(urlTab);
-    setSelectedTab(urlTab);
-  }
+  const [selectedTab, setSelectedTab] = useLinkedSection(SYSTEM_SETTINGS_TABS);
 
   // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts)
   // mounted. A save waits for the returned reload before its controls are enabled again. Only the

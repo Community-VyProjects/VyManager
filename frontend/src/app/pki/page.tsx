@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   Eraser,
@@ -66,7 +65,8 @@ import {
 } from "@/lib/api/pki-save-ops";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
-import { pkiTabFromSearch, type PkiTab } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { PKI_TABS, type PkiTab } from "@/lib/query-tabs";
 import { Loads } from "@/lib/overlapping-reads";
 import { cn } from "@/lib/utils";
 
@@ -87,7 +87,6 @@ function Dash() {
 function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   const [config, setConfig] = useState<PKIConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<PKICapabilities | null>(null);
@@ -98,14 +97,7 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Nav and search links pick the tab; a new link wins over the tab clicked before it.
-  const urlTab = pkiTabFromSearch((key) => searchParams.get(key));
-  const [shownUrlTab, setShownUrlTab] = useState(urlTab);
-  const [tab, setTab] = useState<PkiTab>(urlTab ?? "certificates");
-  if (urlTab !== shownUrlTab) {
-    setShownUrlTab(urlTab);
-    setTab(urlTab ?? "certificates");
-  }
+  const [tab, setTab] = useLinkedSection(PKI_TABS);
 
   const [modal, setModal] = useState<ModalState | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -429,7 +421,7 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
         </div>
 
         <div className="flex-1 overflow-auto p-6">
-          <Tabs value={tab} onValueChange={(value) => setTab(value as PkiTab)}>
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList>
               <TabsTrigger value="certificates">{t("page.certificates")}</TabsTrigger>
               <TabsTrigger value="ca">{t("page.certificateAuthorities")}</TabsTrigger>

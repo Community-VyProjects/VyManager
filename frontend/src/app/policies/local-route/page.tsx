@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ReadGate } from "@/components/layout/ReadGate";
@@ -32,7 +31,7 @@ import {
   type LocalRouteRule,
   type LocalRouteType,
 } from "@/lib/api/local-route";
-import { familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
+import { familyLabel, reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -43,8 +42,9 @@ import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
-
-const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { useSectionFilter } from "@/hooks/useSectionFilter";
+import { ROUTE_FAMILIES } from "@/lib/query-tabs";
 
 /** The rule dialog's subject, held as it was when the dialog opened; no rule is a create. */
 interface ModalState {
@@ -68,7 +68,6 @@ interface PendingReorder {
 function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("localRoute");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   const [rules, setRules] = useState<Record<LocalRouteType, LocalRouteRule[]>>({ ipv4: [], ipv6: [] });
   const [capabilities, setCapabilities] = useState<LocalRouteCapabilitiesResponse | null>(null);
@@ -78,12 +77,9 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
 
-  // The family comes from the URL (`?section=`, set by the sidebar or a search hit). The
-  // user's own tab pick wins until the URL changes again.
-  const url = searchParams.toString();
-  const [typePick, setTypePick] = useState<{ value: LocalRouteType; url: string } | null>(null);
-  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), RULE_TYPES) ?? "ipv4");
-  const [searchQuery, setSearchQuery] = useState("");
+  // The family comes from the URL (`?section=`, set by the sidebar or a search hit);
+  // the user's own tab pick wins until the URL changes.
+  const [requestedType, setRequestedType] = useLinkedSection(ROUTE_FAMILIES, { param: "section" });
 
   // The subject stays set after close so the text does not flip.
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -157,6 +153,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   // An unsaved order holds its family on screen: a `?section=` request applies once it is
   // saved or cancelled, so a refused save always has its banner.
   const selectedType = reorder?.type ?? requestedType;
+  const [searchQuery, setSearchQuery] = useSectionFilter(selectedType);
   const hasReorder = reorder !== null;
   const currentRules = reorder?.rules ?? rules[selectedType];
   const writeDisabled = refreshing || savingReorder;
@@ -231,10 +228,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   };
 
   const handleTabChange = (value: string) => {
-    const type = sectionType(value, RULE_TYPES);
-    if (hasReorder || !type || type === selectedType) return;
-    setTypePick({ value: type, url });
-    setSearchQuery("");
+    if (!hasReorder) setRequestedType(value);
   };
 
   const family = familyLabel(selectedType);
@@ -286,7 +280,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
 
           <Tabs value={selectedType} onValueChange={handleTabChange}>
             <TabsList>
-              {RULE_TYPES.map((type) => (
+              {ROUTE_FAMILIES.map((type) => (
                 <TabsTrigger key={type} value={type} disabled={hasReorder} className="flex items-center gap-2">
                   {familyLabel(type)}
                   <Badge variant="secondary" className="ml-1">

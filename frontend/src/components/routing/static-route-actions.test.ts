@@ -87,8 +87,8 @@ describe("static route actions", () => {
     assert.match(failover, /\{canEdit && capabilities && \(\n\s*<FailoverRouteModal/);
     // The section and family come from the URL during render; no effect copies them into state.
     assert.doesNotMatch(page, /useEffect\(\(\) => \{\n\s*const section/);
-    assert.match(page, /const activeTab = tabPick\?\.url === url \? tabPick\.value : \(staticRouteTabFromSearch\(get\) \?\? "routes"\);/);
-    assert.match(page, /const selectedType = familyPick\?\.url === url \? familyPick\.value : \(staticRouteFamilyFromSearch\(get\) \?\? "ipv4"\);/);
+    assert.match(page, /const \[activeTab, setActiveTab\] = useLinkedSection\(STATIC_ROUTE_TABS, \{ param: "section" \}\);/);
+    assert.match(page, /const \[selectedType, setSelectedType\] = useLinkedSection\(ROUTE_FAMILIES, \{ param: "family" \}\);/);
     // The table's edit and delete are real buttons beside the accordion trigger, not inside it.
     const trigger = accordion.slice(accordion.indexOf("<AccordionTrigger"), accordion.indexOf("</AccordionTrigger>"));
     assert.doesNotMatch(trigger, /role="button"|onClick|<Button/);

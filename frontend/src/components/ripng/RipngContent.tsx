@@ -67,6 +67,8 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { RIPNG_TABS } from "@/lib/query-tabs";
 
 /** The label of each overview field a range error names. */
 const OVERVIEW_LABELS = {
@@ -111,7 +113,7 @@ export function RipngContent() {
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(RIPNG_TABS, { of: { protocol: "ripng" } });
 
   // ============================================================
   // Overview / Timers editing

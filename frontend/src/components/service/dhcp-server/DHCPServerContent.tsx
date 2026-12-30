@@ -27,7 +27,6 @@ import {
 import { Plus, Search, RefreshCw, AlertCircle, Server, Network, Clock, Pencil, Trash2, MapPin, Activity, Wifi, Monitor, Globe, Settings2, Loader2, Power, PowerOff } from "lucide-react";
 import { useEffect, useState, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { useSearchParams } from "next/navigation";
 import {
   dhcpServerService,
   type DHCPConfigResponse,
@@ -62,7 +61,8 @@ import { ChevronRight } from "lucide-react";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { DHCP_SERVER_TABS } from "@/lib/query-tabs";
 import { Loads } from "@/lib/overlapping-reads";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -85,7 +85,6 @@ export function DHCPServerContent() {
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.DHCP);
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
   const [config, setConfig] = useState<DHCPConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<DHCPCapabilitiesResponse | null>(null);
   // The first load shows the page spinner (no config yet); a reload keeps the page and its dialogs mounted.
@@ -97,11 +96,7 @@ export function DHCPServerContent() {
 
   // The tab comes from the URL (nav and search set `section`). The user's own pick wins until
   // the URL changes again, so the next search navigation opens its section.
-  const url = searchParams.toString();
-  const [tabPick, setTabPick] = useState<{ value: string; url: string } | null>(null);
-  const activeTab =
-    tabPick?.url === url ? tabPick.value : (dhcpServerTabFromSearch((key) => searchParams.get(key)) ?? "subnets");
-  const setActiveTab = (value: string) => setTabPick({ value, url });
+  const [activeTab, setActiveTab] = useLinkedSection(DHCP_SERVER_TABS, { param: "section" });
 
   // Search states
   const [searchQuery, setSearchQuery] = useState("");
