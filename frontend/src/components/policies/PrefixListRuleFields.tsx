@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
 import type { PrefixListCapabilitiesResponse, PrefixListType } from "@/lib/api/prefix-list";
@@ -33,9 +34,8 @@ export function PrefixListRuleFields({
   capabilities,
 }: PrefixListRuleFieldsProps) {
   const t = useTranslations("prefixList");
-  const tc = useTranslations("common");
   const set = (key: keyof PrefixListRuleForm, value: string) => onChange({ ...form, [key]: value });
-  const lengths = tc("rangePlaceholder", lengthRange(capabilities, listType));
+  const lengths = lengthRange(capabilities, listType);
   const actionLabel = (action: string) => {
     const key = actionMessageKey(action);
     return key ? t(`form.${key}`) : action;
@@ -44,21 +44,19 @@ export function PrefixListRuleFields({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-rule-number`}>{t("form.ruleNumber")} *</Label>
-          <Input
-            id={`${idPrefix}-rule-number`}
-            inputMode="numeric"
-            value={form.rule_number}
-            onChange={(e) => set("rule_number", e.target.value)}
-            placeholder={tc("rangePlaceholder", capabilities.ranges.rule)}
-            disabled={ruleNumberLocked}
-            className={ruleNumberLocked ? "bg-muted" : undefined}
-          />
-        </div>
+        <NumberField
+          id={`${idPrefix}-rule-number`}
+          label={t("form.ruleNumber")}
+          value={form.rule_number}
+          onChange={(value) => set("rule_number", value)}
+          range={capabilities.ranges.rule}
+          disabled={ruleNumberLocked}
+          inputClassName={ruleNumberLocked ? "bg-muted" : undefined}
+          required
+        />
 
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} *</Label>
+          <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} <span className="text-destructive">*</span></Label>
           <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={saving}>
             <SelectTrigger id={`${idPrefix}-action`}>
               <SelectValue />
@@ -85,7 +83,7 @@ export function PrefixListRuleFields({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}-prefix`}>{t("page.colPrefix")} *</Label>
+        <Label htmlFor={`${idPrefix}-prefix`}>{t("page.colPrefix")} <span className="text-destructive">*</span></Label>
         <Input
           id={`${idPrefix}-prefix`}
           value={form.prefix}
@@ -96,27 +94,21 @@ export function PrefixListRuleFields({
       </div>
 
       <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-ge`}>{t("form.geLabel")}</Label>
-          <Input
-            id={`${idPrefix}-ge`}
-            inputMode="numeric"
-            value={form.ge}
-            onChange={(e) => set("ge", e.target.value)}
-            placeholder={lengths}
-          />
-        </div>
+        <NumberField
+          id={`${idPrefix}-ge`}
+          label={t("form.geLabel")}
+          value={form.ge}
+          onChange={(value) => set("ge", value)}
+          range={lengths}
+        />
 
-        <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-le`}>{t("form.leLabel")}</Label>
-          <Input
-            id={`${idPrefix}-le`}
-            inputMode="numeric"
-            value={form.le}
-            onChange={(e) => set("le", e.target.value)}
-            placeholder={lengths}
-          />
-        </div>
+        <NumberField
+          id={`${idPrefix}-le`}
+          label={t("form.leLabel")}
+          value={form.le}
+          onChange={(value) => set("le", value)}
+          range={lengths}
+        />
       </div>
     </div>
   );

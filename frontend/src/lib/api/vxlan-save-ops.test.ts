@@ -1181,7 +1181,7 @@ describe("screen", () => {
 
   it("types numbers into text inputs, reads the value lists from capabilities and opens the problem's tab", () => {
     assert.equal(modal.includes('type="number"'), false);
-    assert.equal(modal.split('inputMode="numeric"').length, 3);
+    assert.equal(modal.split("<NumberField\n").length, 3);
     for (const leaf of ["parameters_ip_df", "ipv6_accept_dad", "source_validation"]) {
       assert.equal(modal.includes(`vxlanValues(capabilities, "${leaf}")`), true, leaf);
     }

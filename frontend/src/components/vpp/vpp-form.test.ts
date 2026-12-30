@@ -88,7 +88,7 @@ describe("VPP dialogs", () => {
     assert.ok(page.includes("setVppTunnelSourceAddresses(vpp?.tunnel_source_addresses ?? []);"));
     assert.ok(page.includes("tunnelSourceAddresses={vppTunnelSourceAddresses}"));
     const modal = source("./VppModal.tsx");
-    assert.ok(modal.includes('textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)'));
+    assert.ok(modal.includes('textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), tunnelSourceAddresses)'));
     assert.ok(modal.includes("<datalist id={`vpp-${field}-options`}>"));
     // The hold logic lives in vpp-save-ops, not inline in the page.
     assert.ok(!page.includes("vppMemberOwner("));
@@ -100,7 +100,7 @@ describe("VPP dialogs", () => {
     assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
     assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
     assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
-    assert.ok(source("./VppModal.tsx").includes("range(ranges && vppMtuRange(st, ranges))"));
+    assert.ok(source("./VppModal.tsx").includes('numberField(st, "mtu", t("form.mtu"), ranges && vppMtuRange(st, ranges))'));
   });
 
   it("gates VPP writes on the VPP feature group, through the page's table of types", () => {

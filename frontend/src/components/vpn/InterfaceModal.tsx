@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -106,7 +107,6 @@ export function InterfaceModal({
   // An interface cannot mirror to itself.
   const ownName = lockedName.value.trim();
   const notSelf = (iface: { name: string }) => iface.name !== ownName;
-  const rangeHint = (range: NumberRange | undefined) => (range ? tc("rangePlaceholder", range) : undefined);
 
   // A close while the save runs would drop a failed save's error.
   const handleOpenChange = (next: boolean) => {
@@ -163,16 +163,6 @@ export function InterfaceModal({
     onSuccess();
   };
 
-  const numberInput = (id: string, value: string, onChange: (value: string) => void, range?: NumberRange) => (
-    <Input
-      id={id}
-      inputMode="numeric"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={rangeHint(range)}
-    />
-  );
-
   const numberField = (
     id: string,
     label: string,
@@ -180,10 +170,13 @@ export function InterfaceModal({
     onChange: (value: string) => void,
     range?: NumberRange,
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {numberInput(id, value, onChange, range)}
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -367,34 +360,17 @@ export function InterfaceModal({
                   placeholder="10.0.0.1/24"
                 />
 
-                <div className="space-y-2">
-                  <Label htmlFor="wg-port">{t("shared.listenPort")}</Label>
-                  {numberInput("wg-port", form.port, (port) => update({ port }), wireguardRange(capabilities, "port"))}
-                </div>
+                {numberField("wg-port", t("shared.listenPort"), form.port, (port) => update({ port }), wireguardRange(capabilities, "port"))}
               </TabsContent>
 
               <TabsContent value="advanced" className="space-y-4 mt-4">
-                <div className="space-y-2">
-                  <Label htmlFor="wg-mtu">{t("interfaceModal.mtuOptional")}</Label>
-                  {numberInput("wg-mtu", form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"))}
-                </div>
+                {numberField("wg-mtu", t("interfaceModal.mtuOptional"), form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"))}
 
-                <div className="space-y-2">
-                  <Label htmlFor="wg-fwmark">{t("interfaceModal.fwmarkOptional")}</Label>
-                  {numberInput("wg-fwmark", form.fwmark, (fwmark) => update({ fwmark }), wireguardRange(capabilities, "fwmark"))}
-                </div>
+                {numberField("wg-fwmark", t("interfaceModal.fwmarkOptional"), form.fwmark, (fwmark) => update({ fwmark }), wireguardRange(capabilities, "fwmark"))}
 
-                {maxDnsRetrySupported(capabilities) && (
-                  <div className="space-y-2">
-                    <Label htmlFor="wg-maxDnsRetry">{t("interfaceModal.maxDnsRetryOptional")}</Label>
-                    {numberInput(
-                      "wg-maxDnsRetry",
-                      form.maxDnsRetry,
-                      (maxDnsRetry) => update({ maxDnsRetry }),
-                      wireguardRange(capabilities, "max_dns_retry"),
-                    )}
-                  </div>
-                )}
+                {maxDnsRetrySupported(capabilities) &&
+                  numberField("wg-maxDnsRetry", t("interfaceModal.maxDnsRetryOptional"), form.maxDnsRetry,
+                    (maxDnsRetry) => update({ maxDnsRetry }), wireguardRange(capabilities, "max_dns_retry"))}
 
                 <div className="flex items-center space-x-2 rounded-lg border p-3">
                   <Checkbox

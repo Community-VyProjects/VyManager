@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   AlertCircle,
@@ -306,16 +307,13 @@ export function GenerateClientConfigModal({
                 </div>
 
                 {!iface.port && (
-                  <div className="space-y-2">
-                    <Label htmlFor="config-server-port">{t("generateClient.serverPort")}</Label>
-                    <Input
-                      id="config-server-port"
-                      inputMode="numeric"
-                      value={input.endpointPort}
-                      onChange={(e) => update({ endpointPort: e.target.value })}
-                      placeholder={portRange ? tc("rangePlaceholder", { ...portRange }) : undefined}
-                    />
-                  </div>
+                  <NumberField
+                    id="config-server-port"
+                    label={t("generateClient.serverPort")}
+                    value={input.endpointPort}
+                    onChange={(endpointPort) => update({ endpointPort })}
+                    range={portRange}
+                  />
                 )}
 
                 <div className="space-y-2">

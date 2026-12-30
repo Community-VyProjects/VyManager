@@ -153,16 +153,15 @@ export function SessionLabelRegistryDialog({
                         onChange={(e) => updateAt(index, { description: e.target.value })}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`label-priority-${index}`}>{ts("priority")}</Label>
-                      {/* Text, so a minus sign can be typed; the save check reads it as a whole number. */}
-                      <Input
-                        id={`label-priority-${index}`}
-                        value={label.priority}
-                        onChange={(e) => updateAt(index, { priority: e.target.value })}
-                        placeholder={tc("rangePlaceholder", { min: PPPOE_LABEL_LIMITS.priorityMin, max: PPPOE_LABEL_LIMITS.priorityMax })}
-                      />
-                    </div>
+                    <NumberField
+                      id={`label-priority-${index}`}
+                      label={ts("priority")}
+                      value={label.priority}
+                      onChange={(priority) => updateAt(index, { priority })}
+                      range={{ min: PPPOE_LABEL_LIMITS.priorityMin, max: PPPOE_LABEL_LIMITS.priorityMax }}
+                      className="space-y-1.5"
+                      signed
+                    />
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
                         <Label htmlFor={`label-severity-${index}`}>{t("severity")}</Label>

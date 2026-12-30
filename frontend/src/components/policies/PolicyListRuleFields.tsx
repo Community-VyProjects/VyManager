@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
@@ -58,21 +59,21 @@ export function PolicyListRuleFields({
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-rule-number`}>{t("ruleNumber")} *</Label>
-          <Input
+          <NumberField
             id={`${idPrefix}-rule-number`}
-            inputMode="numeric"
+            label={t("ruleNumber")}
             value={form.rule_number}
-            onChange={(e) => set("rule_number", e.target.value)}
-            placeholder={tc("rangePlaceholder", capabilities.ranges.rule)}
+            onChange={(value) => set("rule_number", value)}
+            range={capabilities.ranges.rule}
             disabled={ruleNumberLocked}
-            className={ruleNumberLocked ? "bg-muted" : undefined}
+            inputClassName={ruleNumberLocked ? "bg-muted" : undefined}
+            required
           />
           <FormErrorLine message={fieldError("rule_number")} />
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor={`${idPrefix}-action`}>{t("action")} *</Label>
+          <Label htmlFor={`${idPrefix}-action`}>{t("action")} <span className="text-destructive">*</span></Label>
           <Select value={form.action} onValueChange={(value) => set("action", value)} disabled={saving}>
             <SelectTrigger id={`${idPrefix}-action`}>
               <SelectValue />
@@ -90,7 +91,7 @@ export function PolicyListRuleFields({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}-regex`}>{t("regex")} *</Label>
+        <Label htmlFor={`${idPrefix}-regex`}>{t("regex")} <span className="text-destructive">*</span></Label>
         <Input
           id={`${idPrefix}-regex`}
           value={form.regex}

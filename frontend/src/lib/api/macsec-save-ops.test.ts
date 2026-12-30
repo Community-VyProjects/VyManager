@@ -1231,7 +1231,7 @@ describe("screen", () => {
 
   it("types numbers into text inputs and opens the tab of the problem's field", () => {
     assert.equal(modal.includes('type="number"'), false);
-    assert.equal(modal.includes('inputMode="numeric"'), true);
+    assert.equal(modal.includes("<NumberField\n"), true);
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
     assert.equal(modal.includes('defaultText("mtu")'), true);
     assert.equal(modal.includes('defaultText("mka_priority")'), true);

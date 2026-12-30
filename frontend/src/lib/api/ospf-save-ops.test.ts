@@ -1066,8 +1066,6 @@ describe("numeric fields of the screens", () => {
     for (const screen of SCREENS) {
       const source = read(`src/components/ospf/${screen}.tsx`);
       assert.doesNotMatch(source, /type="number"|parseInt|parseWhole|\bNumber\(|\btoInt\b/, screen);
-      // A label directly over a numeric input is the shared NumberField.
-      assert.doesNotMatch(source, /<\/Label>\s*<Input\b(?:(?!\/>)[\s\S])*?inputMode="numeric"/, screen);
     }
   });
 

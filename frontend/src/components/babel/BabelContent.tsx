@@ -8,8 +8,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
@@ -411,18 +411,15 @@ export function BabelContent() {
     field: "diversity_factor" | "resend_delay" | "smoothing_half_life",
     range: NumberRange | null,
   ) => (
-    <div>
-      <Label htmlFor={id} className="text-sm">{label}</Label>
-      <Input
-        id={id}
-        type="text"
-        inputMode="numeric"
-        placeholder={range ? tc("rangePlaceholder", range) : ""}
-        value={editingParams ? (paramsDraft?.[field] ?? "") : text(config?.parameters[field])}
-        disabled={!editingParams || savingParams}
-        onChange={(e) => paramsDraft && setParamsDraft({ ...paramsDraft, [field]: e.target.value })}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={editingParams ? (paramsDraft?.[field] ?? "") : text(config?.parameters[field])}
+      onChange={(value) => paramsDraft && setParamsDraft({ ...paramsDraft, [field]: value })}
+      range={range}
+      disabled={!editingParams || savingParams}
+      className=""
+    />
   );
 
   const renderGlobalFilter = (

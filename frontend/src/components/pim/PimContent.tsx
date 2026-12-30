@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -309,11 +310,6 @@ export function PimContent() {
   const shown = generalEditing && draft ? draft : config ? pimGlobalDraft(config) : null;
   const generalDisabled = !generalEditing || generalSaving;
 
-  const rangeText = (key: PimRangeKey) => {
-    const range = pimRange(capabilities, key);
-    return range ? `${range.min}-${range.max}` : tc("default");
-  };
-
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
@@ -326,19 +322,16 @@ export function PimContent() {
     return <PaneLoadFailed message={error} onRetry={retry} />;
   }
 
-  const numberField = (id: string, label: string, field: keyof PimGlobalDraft, key: PimRangeKey, className?: string) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={text(shown?.[field] as string | null | undefined)}
-        onChange={(e) => patchDraft({ [field]: e.target.value } as Partial<PimGlobalDraft>)}
-        disabled={generalDisabled}
-        placeholder={rangeText(key)}
-        className={className}
-      />
-    </div>
+  const numberField = (id: string, label: string, field: keyof PimGlobalDraft, key: PimRangeKey, inputClassName?: string) => (
+    <NumberField
+      id={id}
+      label={label}
+      value={text(shown?.[field] as string | null | undefined)}
+      onChange={(value) => patchDraft({ [field]: value } as Partial<PimGlobalDraft>)}
+      range={pimRange(capabilities, key)}
+      disabled={generalDisabled}
+      inputClassName={inputClassName}
+    />
   );
 
   return (
@@ -746,23 +739,24 @@ export function PimContent() {
                 <Card>
                   <CardContent className="p-5">
                     <div className="flex items-center justify-between">
-                      <div className="space-y-2 flex-1 max-w-xs">
-                        <Label htmlFor="rp-keep-alive">{t("content.rpKeepAliveTimer")}</Label>
-                        {rpTimerEditing ? (
-                          <Input
-                            id="rp-keep-alive"
-                            inputMode="numeric"
-                            value={rpKeepAliveTimer}
-                            onChange={(e) => setRpKeepAliveTimer(e.target.value)}
-                            disabled={rpTimerSaving}
-                            placeholder={rangeText("timer")}
-                          />
-                        ) : (
+                      {rpTimerEditing ? (
+                        <NumberField
+                          id="rp-keep-alive"
+                          label={t("content.rpKeepAliveTimer")}
+                          value={rpKeepAliveTimer}
+                          onChange={setRpKeepAliveTimer}
+                          range={pimRange(capabilities, "timer")}
+                          disabled={rpTimerSaving}
+                          className="space-y-2 flex-1 max-w-xs"
+                        />
+                      ) : (
+                        <div className="space-y-2 flex-1 max-w-xs">
+                          <p className="text-sm font-medium leading-none">{t("content.rpKeepAliveTimer")}</p>
                           <p className="text-sm font-mono">
                             {config?.rp?.keep_alive_timer != null ? t("content.seconds", { value: String(config.rp.keep_alive_timer) }) : tc("default")}
                           </p>
-                        )}
-                      </div>
+                        </div>
+                      )}
                       {hasWritePermission && (
                         <div className="flex items-center gap-2">
                           {rpTimerEditing ? (

@@ -7,6 +7,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Card,
   CardContent,
@@ -181,15 +182,14 @@ export function TwoFactorSettings() {
               </div>
             )}
             <form onSubmit={verifyEnrollment} className="space-y-2">
-              <Label htmlFor="enroll-code">{t("enroll.authenticatorCode")}</Label>
-              <Input
+              <NumberField
                 id="enroll-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
+                label={t("enroll.authenticatorCode")}
                 value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
+                onChange={setCode}
+                range={null}
                 disabled={busy}
+                autoComplete="one-time-code"
               />
               <Button type="submit" disabled={busy || !code.trim()}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t("settings.confirmEnable")}

@@ -70,8 +70,8 @@ describe("the policies screens' catches", () => {
   });
 
   it("render errors through the shared error line", () => {
-    // Red icon buttons carry `hover:text-destructive`; an error text is a tag styled red by itself.
-    assert.deepEqual(lines(/bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b/g), []);
+    // Red icon buttons carry `hover:text-destructive`; an error text is a tag styled red by itself (the star of a required field is not).
+    assert.deepEqual(lines(/bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b(?!">\*<)/g), []);
     assert.deepEqual(lines(/<(?:p|span|div)\b[^>]*className=\{(?:cn\(|`)[^}]*\btext-destructive\b/g), []);
   });
 

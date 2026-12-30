@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -32,7 +33,6 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
-import type { NumberRange } from "@/lib/validators/number-range";
 import { text } from "@/lib/save-ops";
 
 interface PimInterfaceModalProps {
@@ -117,7 +117,6 @@ export function PimInterfaceModal({
   const igmpVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
     : [];
-  const rangeText = (range: NumberRange | null) => (range ? tc("rangePlaceholder", range) : "");
 
   const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
@@ -251,30 +250,24 @@ export function PimInterfaceModal({
               </div>
 
               {/* DR Priority */}
-              <div className="space-y-2">
-                <Label htmlFor="pim-dr-priority">{t("interfaceModal.drPriority")}</Label>
-                <Input
-                  id="pim-dr-priority"
-                  inputMode="numeric"
-                  value={drPriority}
-                  disabled={loading}
-                  onChange={(e) => setDrPriority(e.target.value)}
-                  placeholder={rangeText(drRange)}
-                />
-              </div>
+              <NumberField
+                id="pim-dr-priority"
+                label={t("interfaceModal.drPriority")}
+                value={drPriority}
+                onChange={setDrPriority}
+                range={drRange}
+                disabled={loading}
+              />
 
               {/* Hello Interval */}
-              <div className="space-y-2">
-                <Label htmlFor="pim-hello">{t("interfaceModal.helloInterval")}</Label>
-                <Input
-                  id="pim-hello"
-                  inputMode="numeric"
-                  value={hello}
-                  disabled={loading}
-                  onChange={(e) => setHello(e.target.value)}
-                  placeholder={rangeText(helloRange)}
-                />
-              </div>
+              <NumberField
+                id="pim-hello"
+                label={t("interfaceModal.helloInterval")}
+                value={hello}
+                onChange={setHello}
+                range={helloRange}
+                disabled={loading}
+              />
 
               {/* Source Address */}
               <div className="space-y-2">
@@ -341,30 +334,24 @@ export function PimInterfaceModal({
               </div>
 
               {/* Query Interval */}
-              <div className="space-y-2">
-                <Label htmlFor="igmp-query-interval">{t("interfaceModal.queryInterval")}</Label>
-                <Input
-                  id="igmp-query-interval"
-                  inputMode="numeric"
-                  value={igmpQueryInterval}
-                  disabled={igmpOff}
-                  onChange={(e) => setIgmpQueryInterval(e.target.value)}
-                  placeholder={rangeText(queryRange)}
-                />
-              </div>
+              <NumberField
+                id="igmp-query-interval"
+                label={t("interfaceModal.queryInterval")}
+                value={igmpQueryInterval}
+                onChange={setIgmpQueryInterval}
+                range={queryRange}
+                disabled={igmpOff}
+              />
 
               {/* Query Max Response Time */}
-              <div className="space-y-2">
-                <Label htmlFor="igmp-query-max-response">{t("interfaceModal.queryMaxResponseTime")}</Label>
-                <Input
-                  id="igmp-query-max-response"
-                  inputMode="numeric"
-                  value={igmpQueryMaxResponseTime}
-                  disabled={igmpOff}
-                  onChange={(e) => setIgmpQueryMaxResponseTime(e.target.value)}
-                  placeholder={rangeText(maxResponseRange)}
-                />
-              </div>
+              <NumberField
+                id="igmp-query-max-response"
+                label={t("interfaceModal.queryMaxResponseTime")}
+                value={igmpQueryMaxResponseTime}
+                onChange={setIgmpQueryMaxResponseTime}
+                range={maxResponseRange}
+                disabled={igmpOff}
+              />
 
               {/* IGMP Version */}
               <div className="space-y-2">

@@ -7,11 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import type { VyOSResponse } from "@/lib/api/system-settings";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { useSettingsSave } from "./EditableCard";
 import { entryText } from "./settings-lists";
 
@@ -22,12 +24,13 @@ export interface Entry {
 }
 
 export type EntryField =
-  | { kind: "text"; placeholder?: string; numeric?: boolean }
+  | { kind: "text"; placeholder?: string }
+  | { kind: "number"; range: NumberRange }
   | { kind: "select"; options: string[]; noneLabel?: string };
 
-/** The field takes a whole number (`numeric` on a text field). */
+/** The field takes a whole number. */
 function numericField(field: EntryField | undefined): boolean {
-  return field?.kind === "text" && !!field.numeric;
+  return field?.kind === "number";
 }
 
 interface Props {
@@ -149,19 +152,51 @@ export function EntryListCard({
     setConfirmOpen(true);
   };
 
-  const fieldControl = (field: EntryField, fieldId: string, value: string, onChange: (v: string) => void) =>
-    field.kind === "select" ? (
-      <NamedListSelect id={fieldId} value={value} names={field.options} onValueChange={onChange} noneLabel={field.noneLabel} />
-    ) : (
-      <Input
-        id={fieldId}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={field.placeholder}
-        inputMode={field.numeric ? "numeric" : undefined}
-        className="font-mono text-sm"
-      />
+  /** `inTable`: the column heading shows the label, so the field names itself only to a screen reader. */
+  const labelledField = (
+    field: EntryField,
+    fieldId: string,
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    inTable = false,
+  ) => {
+    const className = inTable ? "" : "space-y-1";
+    const labelClassName = inTable ? "sr-only" : "text-xs";
+    if (field.kind === "number") {
+      return (
+        <NumberField
+          id={fieldId}
+          label={label}
+          value={value}
+          onChange={onChange}
+          range={field.range}
+          className={className}
+          labelClassName={labelClassName}
+          inputClassName="text-sm"
+          mono
+        />
+      );
+    }
+    return (
+      <div className={className}>
+        <Label htmlFor={fieldId} className={labelClassName}>
+          {label}
+        </Label>
+        {field.kind === "select" ? (
+          <NamedListSelect id={fieldId} value={value} names={field.options} onValueChange={onChange} noneLabel={field.noneLabel} />
+        ) : (
+          <Input
+            id={fieldId}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={field.placeholder}
+            className="font-mono text-sm"
+          />
+        )}
+      </div>
     );
+  };
 
   const formOpen = adding || editing !== null;
   const columns = 1 + (valueLabel ? 1 : 0) + (canEdit ? 1 : 0);
@@ -196,20 +231,8 @@ export function EntryListCard({
           <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
             <FormErrorLine message={formError} />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor={`${id}-add-name`} className="text-xs">
-                  {nameLabel}
-                </Label>
-                {fieldControl(nameField, `${id}-add-name`, nameDraft, setNameDraft)}
-              </div>
-              {valueField && valueLabel && (
-                <div className="space-y-1">
-                  <Label htmlFor={`${id}-add-value`} className="text-xs">
-                    {valueLabel}
-                  </Label>
-                  {fieldControl(valueField, `${id}-add-value`, valueDraft, setValueDraft)}
-                </div>
-              )}
+              {labelledField(nameField, `${id}-add-name`, nameLabel, nameDraft, setNameDraft)}
+              {valueField && valueLabel && labelledField(valueField, `${id}-add-value`, valueLabel, valueDraft, setValueDraft)}
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={handleAdd} disabled={busy}>
@@ -245,7 +268,7 @@ export function EntryListCard({
                     <TableCell className="font-mono text-sm">
                       {editing === entry.name && valueField ? (
                         <div className="max-w-xs">
-                          {fieldControl(valueField, `${id}-edit-value`, editValue, setEditValue)}
+                          {labelledField(valueField, `${id}-edit-value`, valueLabel, editValue, setEditValue, true)}
                         </div>
                       ) : (
                         entry.value || <span className="text-muted-foreground">{tc("default")}</span>

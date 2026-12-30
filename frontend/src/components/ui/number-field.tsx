@@ -27,6 +27,8 @@ interface NumberFieldProps {
   required?: boolean;
   /** The leaf takes a minus sign, which a numeric touch keypad does not have. */
   signed?: boolean;
+  /** The browser's fill hint (a sign-in code: `one-time-code`). */
+  autoComplete?: string;
 }
 
 /**
@@ -48,6 +50,7 @@ export function NumberField({
   decimal,
   signed,
   required,
+  autoComplete,
 }: NumberFieldProps) {
   const tc = useTranslations("common");
   return (
@@ -63,6 +66,7 @@ export function NumberField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
         disabled={disabled}
+        autoComplete={autoComplete}
         className={cn(mono && "font-mono", inputClassName) || undefined}
       />
     </div>
