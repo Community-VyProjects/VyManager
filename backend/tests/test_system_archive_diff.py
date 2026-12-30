@@ -1,6 +1,6 @@
 """GET /vyos/system/config/archive-diff: strict parse off the event loop, the fetch's size cap, hidden secrets."""
 
-from typing import cast
+from typing import Any, Dict, cast
 
 import pytest
 from fastapi import FastAPI
@@ -23,9 +23,9 @@ def fetched():
 
 
 @pytest.fixture
-def offloaded():
-    """Names of the callables the router ran through run_in_threadpool."""
-    return []
+def offloaded() -> Dict[str, Any]:
+    """Names and results of the callables the router ran through run_in_threadpool."""
+    return {}
 
 
 @pytest.fixture
@@ -42,8 +42,10 @@ def client(monkeypatch, fetched, offloaded, running):
         return fetched["content"]
 
     async def recording(func, *args, **kwargs):
-        offloaded.append(getattr(func, "__name__", repr(func)))
-        return await real(func, *args, **kwargs)
+        name = getattr(func, "__name__", repr(func))
+        offloaded[name] = None
+        offloaded[name] = await real(func, *args, **kwargs)
+        return offloaded[name]
 
     monkeypatch.setattr(f"{ROUTER}.fetch_archive_file_content", fetch)
     monkeypatch.setattr(f"{ROUTER}.run_in_threadpool", recording)
@@ -58,14 +60,15 @@ def client(monkeypatch, fetched, offloaded, running):
     return test_client
 
 
-def test_a_backup_is_parsed_and_diffed_in_the_threadpool(client, offloaded):
+def test_a_backup_is_parsed_and_diffed_and_the_answer_written_in_the_threadpool(client, offloaded):
     response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
 
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["has_changes"] is True
     assert body["summary"]["modified"] == 1
-    assert "_diff_backup_against_running" in offloaded
+    # A dict would be encoded by FastAPI, on the event loop.
+    assert offloaded["_diff_backup_against_running"].body == response.content
 
 
 @pytest.mark.parametrize("text, fault", [
@@ -149,20 +152,22 @@ def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
     from routers.system import system as router
     from utils.vyos_config_parser import parse_vyos_config
 
-    # system; host-name, login under it; the value r0; user; bob.
-    assert router._tree_size(parse_vyos_config(SMALL, strict=True)) == (5, 1 + 2 + 2 + 3 + 3 + 4, 6 + 15 + 11 + 17 + 15 + 18)
-    assert router._tree_size(parse_vyos_config(REPEATED, strict=True)) == (3, 1 + 2 + 3 + 30 * 4, 1 + 2 + 3 + 10 * 4 + 20 * 5)
-    assert router._tree_size(parse_vyos_config(LONG_NAMED, strict=True)) == (2, 1 + 5 * 2 + 5 * 3, 100 + 5 * 105 + 5 * 106)
+    # system; host-name, login under it; the value r0; user; bob. Each counts four more for itself.
+    assert router._tree_size(parse_vyos_config(SMALL, strict=True)) == (5, 1 + 2 + 2 + 3 + 3 + 4 + 6 * 4, 6 + 15 + 11 + 17 + 15 + 18)
+    assert router._tree_size(parse_vyos_config(REPEATED, strict=True)) == (3, 1 + 2 + 3 + 30 * 4 + 33 * 4, 1 + 2 + 3 + 10 * 4 + 20 * 5)
+    assert router._tree_size(parse_vyos_config(LONG_NAMED, strict=True)) == (2, 1 + 5 * 2 + 5 * 3 + 11 * 4, 100 + 5 * 105 + 5 * 106)
     # The name as 180 characters, the leaf under it, and its value as eighteen.
-    assert router._tree_size(parse_vyos_config(EXPANDING, strict=True)) == (2, 1 + 2 + 3, 180 + 184 + 202)
+    assert router._tree_size(parse_vyos_config(EXPANDING, strict=True)) == (2, 1 + 2 + 3 + 3 * 4, 180 + 184 + 202)
     assert router._tree_size({}) == (1, 0, 0)
 
 
 @pytest.mark.parametrize("content, limit, most, fault", [
-    (SMALL, "MAX_ARCHIVE_DIFF_PATH_PARTS", 15, "it has too many nodes"),
+    (SMALL, "MAX_ARCHIVE_DIFF_PATH_PARTS", 39, "it has too many nodes"),
     (SMALL, "MAX_ARCHIVE_DIFF_PATH_CHARS", 82, "its names and values are too long"),
     # Few nodes, many values of one leaf.
-    (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 126, "it has too many nodes"),
+    (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 258, "it has too many nodes"),
+    # Twenty names with nothing under them: a part each, and four for the node.
+    ("".join(f"n{n:02d}\n" for n in range(20)), "MAX_ARCHIVE_DIFF_PATH_PARTS", 100, "it has too many nodes"),
     # Few parts, one long name above every leaf.
     (LONG_NAMED, "MAX_ARCHIVE_DIFF_PATH_CHARS", 1155, "its names and values are too long"),
     # Short as written; 566 path characters as the masking reads them.
@@ -230,7 +235,7 @@ def test_the_size_check_keeps_no_valueless_node_waiting():
 
     from routers.system import system as router
 
-    assert router._tree_size({"a": {"n1": {}, "n2": {}}, "empty": []})[:2] == (3, 1 + 2 + 2 + 1)
+    assert router._tree_size({"a": {"n1": {}, "n2": {}}, "empty": []})[:2] == (3, 1 + 2 + 2 + 1 + 4 * 4)
 
     tree = {"a": {f"n{number}": {} for number in range(200_000)}}
     tracemalloc.start()
@@ -240,7 +245,7 @@ def test_the_size_check_keeps_no_valueless_node_waiting():
     finally:
         tracemalloc.stop()
 
-    assert size[:2] == (3, 1 + 200_000 * 2)
+    assert size[:2] == (3, 1 + 200_000 * 2 + 200_001 * 4)
     # An entry on the stack for each name would be more than ten megabytes.
     assert peak < 1_000_000
 
@@ -261,8 +266,8 @@ def test_the_size_check_keeps_no_value_waiting():
     deepest, parts, _chars = router._tree_size({"a": {"b": values}})
 
     assert parts > router.MAX_ARCHIVE_DIFF_PATH_PARTS
-    # Three parts for the two names, three for each value: read until the limit is passed and no further.
-    assert Counted.taken == (router.MAX_ARCHIVE_DIFF_PATH_PARTS - 3) // 3 + 1
+    # Eleven parts for the two names, seven for each value: read until the limit is passed and no further.
+    assert Counted.taken == (router.MAX_ARCHIVE_DIFF_PATH_PARTS - 11) // 7 + 1
     assert deepest == 2
 
 

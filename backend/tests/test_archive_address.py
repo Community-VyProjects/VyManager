@@ -287,6 +287,9 @@ def test_the_load_url_is_one_the_router_can_split(location, load_url):
     ("smb://h/cfg", "config.boot", "Unsupported protocol"),
     ("sftp://h/cfg", "config.boot\n", "Invalid filename"),
     ("sftp://h/cfg", "../config.boot", "Invalid filename"),
+    # No slashes: all of it is a path, and a URL built from it would log in.
+    ("sftp:u:pw@h/cfg/", "config.boot", "Missing hostname in archive location"),
+    ("tftp:///cfg/", "config.boot", "Missing hostname in archive location"),
 ])
 def test_the_load_url_refusals_are_fixed_texts(location, filename, error):
     with pytest.raises(archive_url.ArchiveError) as raised:
@@ -1354,12 +1357,17 @@ def test_a_file_time_that_is_no_date_is_left_out_of_the_sftp_listing(seconds, sh
 
 
 def test_a_backup_is_read_in_blocks_every_sftp_server_answers(monkeypatch, tmp_path):
-    """Not in blocks of the size the server offers: a reply to one would pass the packet bound."""
+    """Not in blocks of the size the server offers: a reply to one may be more than asyncssh takes."""
     _loopback_passes(monkeypatch)
     _resolves_to(monkeypatch, "127.0.0.1")
-    # The server offers reads of 8 MiB (limits@openssh.com), twice the largest packet taken from it.
-    monkeypatch.setattr(asyncssh.sftp, "MAX_SFTP_READ_LEN", 8 * 1024 * 1024)
-    monkeypatch.setattr(asyncssh.sftp, "MAX_SFTP_PACKET_LEN", 8 * 1024 * 1024 + 1024)
+    asked: List[int] = []
+    real_read = asyncssh.SFTPServer.read
+
+    def read(self, file_obj, offset, size):
+        asked.append(size)
+        return real_read(self, file_obj, offset, size)
+
+    monkeypatch.setattr(asyncssh.SFTPServer, "read", read)
     size = 6 * 1024 * 1024
     (tmp_path / "config.boot").write_bytes(b"x" * size)
     monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
@@ -1376,6 +1384,15 @@ def test_a_backup_is_read_in_blocks_every_sftp_server_answers(monkeypatch, tmp_p
             await server.wait_closed()
 
     assert len(_run(scenario())) == size
+    # The server offers four megabytes (limits@openssh.com).
+    assert max(asked) == 32 * 1024
+
+
+# requirements.txt asks for a later one; an older environment would only show that asyncssh had no limit.
+_limits_packets = pytest.mark.skipif(
+    tuple(int(part) for part in asyncssh.__version__.split(".")[:2]) < (2, 25),
+    reason="asyncssh limits the packets it takes since 2.25",
+)
 
 
 def _sftp_packet(kind: int, payload: bytes) -> bytes:
@@ -1454,7 +1471,9 @@ class _HostileSFTP(asyncssh.SSHServerSession):
                 self.chan.write(_sftp_packet(102, request[1:5] + (1).to_bytes(4, "big") + b"h" + b"more"))
 
 
-@pytest.mark.parametrize("mode", ["version", "reply", "unparsed"])
+@pytest.mark.parametrize("mode", [
+    pytest.param("version", marks=_limits_packets), pytest.param("reply", marks=_limits_packets), "unparsed",
+])
 def test_an_sftp_server_cannot_fill_the_memory_or_fail_the_request_with_a_reply(monkeypatch, mode):
     _loopback_passes(monkeypatch)
     _resolves_to(monkeypatch, "127.0.0.1")
@@ -1480,6 +1499,60 @@ def test_an_sftp_server_cannot_fill_the_memory_or_fail_the_request_with_a_reply(
     # Both calls got the hostile answer, and neither waited for the packet it announced.
     assert served[0] == 2
     assert sent[0] < 8 * 1024 * 1024
+
+
+@_limits_packets
+@pytest.mark.parametrize("phase, error", [
+    ("before the key exchange", "SFTP connection failed"),
+    ("after the login", "SFTP file read failed"),
+])
+def test_an_ssh_server_cannot_fill_the_memory_with_a_packet_it_never_ends(monkeypatch, phase, error):
+    """The length of an SSH packet is the server's word, too, and comes before any login or host key."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    sent = [0]
+
+    async def flood(transport):
+        transport.write((0xDC000000).to_bytes(4, "big"))
+        while not transport.is_closing() and sent[0] < 256 * 1024 * 1024:
+            if transport.get_write_buffer_size() == 0:
+                transport.write(b"\0" * 65536)
+                sent[0] += 65536
+            await asyncio.sleep(0)
+
+    class Hostile(_AnyPassword):
+        def connection_made(self, conn):
+            self.transport = conn._transport
+
+        def session_requested(self):
+            # Under the encryption: with AES-GCM the length of a packet is sent as it is.
+            self.flood = asyncio.ensure_future(flood(self.transport))
+            return False
+
+    async def greet(reader, writer):
+        writer.write(b"SSH-2.0-backup\r\n")
+        await flood(writer.transport)
+        writer.close()
+
+    async def scenario():
+        if phase == "after the login":
+            server, port, _key = await _ssh_server(Hostile, encryption_algs=["aes128-gcm@openssh.com"])
+        else:
+            server = await asyncio.start_server(greet, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+        try:
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(
+                    f"sftp://vyos:pw@backup.example:{port}/cfg/", "config.boot", max_bytes=LIMIT,
+                    open_conn=_opener(_Conn(row=None)), instance_id="inst",
+                )
+            return str(raised.value)
+        finally:
+            server.close()
+
+    # Refused at the announced length: not a timeout, and little was taken.
+    assert _run(scenario()) == error
+    assert 0 < sent[0] < 16 * 1024 * 1024
 
 
 def test_a_server_without_sftp_lists_nothing_and_fetches_a_fixed_error(monkeypatch):
@@ -1575,30 +1648,8 @@ def test_the_socket_is_closed_when_the_ssh_handshake_fails_or_times_out(monkeypa
         assert str(raised.value) == error
         assert left.fileno() == -1
         assert seen["sock"] is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
-        assert seen["compression_algs"] == ["none"]
     finally:
         right.close()
-
-
-def test_a_server_that_only_speaks_compressed_ssh_is_refused(monkeypatch):
-    """asyncssh unpacks a compressed packet without a limit, so no compression is agreed to."""
-    _loopback_passes(monkeypatch)
-    _resolves_to(monkeypatch, "127.0.0.1")
-
-    async def scenario():
-        server, port, _key = await _ssh_server(sftp_factory=_SFTPServer, compression_algs=["zlib@openssh.com"])
-        location = f"sftp://vyos:pw@backup.example:{port}/"
-        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
-        try:
-            listed = await archive_url.list_archive_files(location, **kwargs)
-            with pytest.raises(archive_url.ArchiveError) as raised:
-                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
-            return listed, str(raised.value)
-        finally:
-            server.close()
-            await server.wait_closed()
-
-    assert _run(scenario()) == ([], "SFTP connection failed")
 
 
 def test_the_checked_addresses_are_tried_in_turn(monkeypatch):

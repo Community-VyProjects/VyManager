@@ -51,10 +51,8 @@ _MAX_LISTING_ENTRIES = 10_000
 # Lines of one FTP reply (a greeting may be a banner); ftplib limits the length of a line itself.
 _MAX_FTP_REPLY_LINES = 200
 # The part of a file asked for in one SFTP request: the size every SFTP server answers in full.
+# Left to asyncssh it is what the server offers, which may be more than asyncssh takes in one packet.
 _SFTP_READ_BLOCK_BYTES = 32 * 1024
-# The largest SFTP packet a server may announce. A file is read in blocks far below it; a
-# directory comes in packets of the server's choosing, OpenSSH's a hundred names at a time.
-_MAX_SFTP_PACKET_BYTES = 4 * 1024 * 1024
 
 # 0.0.0.0/8 is "this host on this network"; Linux connects 0.0.0.0 to itself.
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
@@ -297,9 +295,7 @@ async def _connect_sftp(
     if open_conn is None or instance_id is None:
         raise ValueError("SFTP archive connections require an active instance")
     port = location.port or 22
-    # No compression: asyncssh unpacks a compressed packet without a limit, before
-    # any SFTP packet is seen, so a few hundred kilobytes could fill the memory.
-    connect_kwargs: Dict[str, Any] = {"compression_algs": ["none"]}
+    connect_kwargs: Dict[str, Any] = {}
     if location.password:
         connect_kwargs["password"] = location.password
 
@@ -333,27 +329,6 @@ async def _connect_sftp(
         raise
 
 
-class _BoundedSFTPReader:
-    """
-    The reader of the SFTP channel, refusing a packet no request of ours is answered with.
-
-    asyncssh reads the length a packet announces and then waits for that many
-    bytes, whatever the length: a server announcing gigabytes would fill the
-    memory long before the deadline.
-    """
-
-    def __init__(self, reader: Any) -> None:
-        self._reader = reader
-
-    async def readexactly(self, n: int) -> bytes:
-        if n > _MAX_SFTP_PACKET_BYTES:
-            raise asyncssh.SFTPBadMessage("SFTP packet too large")
-        return await self._reader.readexactly(n)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._reader, name)
-
-
 async def _over_sftp(
     location: _Location, work: Callable[[asyncssh.SFTPClient], Awaitable[_T]],
     *, open_conn=None, instance_id: Optional[str] = None,
@@ -361,11 +336,8 @@ async def _over_sftp(
     """
     Run ``work`` on an SFTP session of the archive server.
 
-    asyncssh has no limit of its own on the packet it accepts and no hook to
-    set one, so the connection's ``open_session``, which its
-    ``start_sftp_client`` opens the channel with, hands out the bounded
-    reader; the first packet, the server's version, is then bounded too.
-    Paths and names are bytes (``path_encoding=None``): a name that is not
+    asyncssh (2.25 and later) refuses an SSH packet above 256 KiB, packed or
+    unpacked, and an SFTP packet above 4 MiB, from the first byte on. Paths and names are bytes (``path_encoding=None``): a name that is not
     text does not fail a listing.
 
     The connection is dropped afterwards, not closed in turn: a polite close
@@ -377,14 +349,7 @@ async def _over_sftp(
     """
     conn = await _connect_sftp(location, open_conn=open_conn, instance_id=instance_id)
 
-    open_session = conn.open_session
-
-    async def bounded_session(*args: Any, **kwargs: Any) -> Tuple[Any, Any, Any]:
-        writer, reader, stderr = await open_session(*args, **kwargs)
-        return writer, _BoundedSFTPReader(reader), stderr
-
     async def session() -> _T:
-        setattr(conn, "open_session", bounded_session)
         return await work(await conn.start_sftp_client(path_encoding=None))
 
     task = asyncio.ensure_future(session())
@@ -915,6 +880,9 @@ def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
     location = _location(archive_url)
     if location.scheme.startswith("git"):
         raise ArchiveError("git+https archives cannot be loaded via config_file_load")
+    if not location.hostname:
+        # "sftp:user:password@host/cfg/" is all path; put together again it would be a URL with a login.
+        raise ArchiveError("Missing hostname in archive location")
 
     port = f":{location.port}" if location.port else ""
     credentials = ""

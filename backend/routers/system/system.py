@@ -17,6 +17,7 @@ form and resolve it against the device's locations.
 """
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, Tuple, cast
@@ -59,10 +60,12 @@ MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
 MAX_ARCHIVE_DIFF_DEPTH = 64
 # The diff hides secrets by looking up the whole path of every node and of
 # every value, each part of it and each character. A backup is not our own
-# data, so that work is bounded before it starts. A config with fifty thousand
-# leaves has about half a million path parts and a few million characters in
-# its paths and values.
+# data, so that work is bounded before it starts. A node or a value costs
+# about as much as four parts however short its path is, and is counted so. A
+# config with fifty thousand leaves has less than a million parts by this
+# count and a few million characters in its paths and values.
 MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
+_ENTRY_PARTS = 4
 MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
 # Text is normalized a slice at a time while its length is counted, so that no
 # single call runs long and the counting can stop.
@@ -95,7 +98,8 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
 
     The parts and the characters are those of the full path of every node and
     of every value, added up: a name is counted once for each node and value
-    under it, a value of a multi leaf like any other. The characters are
+    under it, a value of a multi leaf like any other. Each node and value adds
+    ``_ENTRY_PARTS`` for itself. The characters are
     counted as the masking reads them. The counting stops where the parts or
     the characters pass their limit: what it returns is then over that limit,
     not the size. Iterative, so any depth is safe; only blocks and lists that
@@ -119,7 +123,7 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
         for child, below, here, name in children:
             if name is not None:
                 here += _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
-                parts += below
+                parts += below + _ENTRY_PARTS
                 chars += here
             if isinstance(child, (dict, list)):
                 if child:
@@ -127,7 +131,7 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
                 elif isinstance(child, dict):
                     deepest = max(deepest, below + 1)
             else:
-                parts += below + 1
+                parts += below + 1 + _ENTRY_PARTS
                 chars += here + _read_length(str(child), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
             if not within():
                 break
@@ -170,10 +174,12 @@ def _load_error(error: str, location: str) -> str:
     return error
 
 
-def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> Dict[str, Any]:
+def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> JSONResponse:
     """Strict-parse a backup file and diff it against the running config, the secrets hidden.
 
-    CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
+    CPU-bound; the handler runs it in the threadpool. It returns the response
+    already written, because FastAPI would encode a dict on the event loop and
+    the diff of a large backup is a large one. Raises ValueError for text
     that is not well formed, and for a tree no VyOS config has: blocks nested
     deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or more text in their
     paths than the diff is given time for.
@@ -189,7 +195,7 @@ def _diff_backup_against_running(content: str, full_config: Dict[str, Any], vers
         raise ValueError("it has too many nodes")
     if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
         raise ValueError("its names and values are too long")
-    return shown_changes(backup_config, full_config, version)
+    return JSONResponse(shown_changes(backup_config, full_config, version))
 
 
 def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
