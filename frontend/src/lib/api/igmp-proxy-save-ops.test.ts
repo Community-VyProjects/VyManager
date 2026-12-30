@@ -210,9 +210,10 @@ describe("igmpThreshold range edges", () => {
     }
   });
 
-  it("reads a leading-zero value of up to 10 digits by its number (the shared digit cap)", () => {
+  it("reads a leading-zero value by its number, however padded", () => {
     assert.equal(igmpThreshold("0255", THRESHOLD), 255);
     assert.equal(igmpThreshold("0000000001", THRESHOLD), 1);
+    assert.equal(igmpThreshold("00000000005", THRESHOLD), 5);
     assert.equal(igmpThreshold("0256", THRESHOLD), null);
   });
 });

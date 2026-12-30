@@ -958,6 +958,8 @@ describe("the shared range checks", () => {
       { problem: "fwmarkRange", params: { min: 1, max: 2147483647 } });
     // Leading zeros do not count as digits: the number is read.
     assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: "00000000001" }), RANGES, THREAD_KEYWORDS), null);
+    assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: "00000065536" }), RANGES, THREAD_KEYWORDS)?.problem,
+      "maxSessionsRange");
     assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: " 10 " }), RANGES, THREAD_KEYWORDS), null);
     assert.equal(generalProblem(off, generalDraft(off, { thread_count: "512" }), RANGES, THREAD_KEYWORDS), null);
     assert.equal(generalProblem(off, generalDraft(off, { thread_count: "513" }), RANGES, THREAD_KEYWORDS)?.problem, "threadCountInvalid");

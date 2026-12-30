@@ -383,12 +383,18 @@ def shared_patterns() -> FrozenSet[str]:
     return frozenset(map(normalised, patterns))
 
 
-# Regexes the shared module compiled on beta and no longer does, with what each was. A private copy of one
-# would bring a third number rule back, so the scan reads them as it reads a shared pattern.
+# Regexes the shared module compiled on beta and no longer does, with what each was, and the one it builds at
+# run time now. A private copy of one would bring a third number rule back, so the scan reads them as it reads
+# a shared pattern.
 RETIRED_PATTERNS: Dict[str, str] = {
     r"\d{1,10}": "padded_number on beta: ASCII digits with leading zeros, ten at most; stored_number has no digit cap (#2310)",
     "[0-9]{1,10}": "the same rule as the copies on beta spelled it (#2310)",
     r"0|[1-9]\d{0,9}": "number on beta: a plain decimal of ten digits at most; the bounds decide the length now (#2310)",
+    r"(\d+)([smhdw])": "a count and its time unit in seconds_or_units on beta: the count took leading zeros (#2310)",
+    r"(0|[1-9]\d*)([smhdw])": (
+        "the same since #2310, with a plain count: the shared module builds it from its plain-decimal pattern in an "
+        "f-string, which the scan of the shared module cannot read, so it is listed here"
+    ),
 }
 
 
@@ -453,6 +459,8 @@ def test_normalised_reads_every_spelling_as_one():
 REMOVED_COPIES = [
     ('import re\nX = re.compile(r"\\d{1,10}", re.ASCII)\n', r"\d{1,10}"),
     ('import re\nX = re.compile(r"[0-9]{1,10}")\n', "[0-9]{1,10}"),
+    ('import re\nPART = re.compile(r"(\\d+)([smhdw])", re.ASCII)\n', r"(\d+)([smhdw])"),
+    ('import re\nPART = re.compile(r"(0|[1-9]\\d*)([smhdw])", re.ASCII)\n', r"(0|[1-9]\d*)([smhdw])"),
     ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]{0,9})$", v)\n', "(?:0|[1-9][0-9]{0,9})$"),
     ('import re\nX = re.compile(pattern=r"\\d{1,10}")\n', r"\d{1,10}"),
     ('NAMES = {"x+", r"\\d{1,10}"}\n', r"\d{1,10}"),

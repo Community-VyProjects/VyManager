@@ -358,8 +358,10 @@ describe("ESP groups", () => {
     assert.equal(espGroupProblem(null, espDraft({ life_bytes: "00000000001024", life_packets: "1000" }), RANGES, [], []), null);
     assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "99999999999999" }), RANGES, [], []), bytes);
     assert.equal(espGroupProblem(null, espDraft({ life_bytes: "000000000001024" }), RANGES, [], []), null);
+    assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "000000000001023" }), RANGES, [], []), bytes);
     assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "100000000000000" }), RANGES, [], []), bytes);
     assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: "1023" }), RANGES, [], []), bytes);
+    assert.equal(espGroupProblem(null, espDraft({ life_packets: "000000000001000" }), RANGES, [], []), null);
     assert.deepEqual(espGroupProblem(null, espDraft({ life_packets: "000000000000999" }), RANGES, [], []), packets);
     for (const bad of ["1e13", "2048.5", "-2048", "2048k"]) {
       assert.deepEqual(espGroupProblem(null, espDraft({ life_bytes: bad }), RANGES, [], []), bytes, bad);

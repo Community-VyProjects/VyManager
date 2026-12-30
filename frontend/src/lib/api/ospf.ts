@@ -257,7 +257,8 @@ export type OspfRangeKey =
   | "sr_label"
   | "sr_label_depth"
   | "sr_prefix_index"
-  | "access_list";
+  | "access_list"
+  | "redistribute_table";
 
 export interface OspfCapabilities {
   version: string;

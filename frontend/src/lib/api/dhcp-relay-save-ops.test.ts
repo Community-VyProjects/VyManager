@@ -261,7 +261,7 @@ describe("save check", () => {
     assert.equal(problem(STORED, { maxSize: "64" }), null);
   });
 
-  it("takes each option at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+  it("takes each option at both bounds and refuses a sign, exponent or fraction", () => {
     const hop = { key: "hopCountRange", values: { min: 1, max: 255 } };
     const size = { key: "maxSizeRange", values: { min: 64, max: 1400 } };
     for (const typed of ["", "1", "255", " 9 ", "009", "00000000009"]) {

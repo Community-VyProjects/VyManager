@@ -23,12 +23,20 @@ decision per value, so the lenient one is locked by hand-kept tables.
    reads; the ones that write a number with parts (a span, a port range, a
    time with units) refuse a padded part.
 
-The blind spot of 1 and 2 together: a stored tag, or a leaf that picks one, put
-through ``number`` in a ``set_*`` op is seen by neither scan. The static scan
-lists the callers of ``stored_number`` only, and the dynamic test calls the
-``delete_*`` ops only, so a set op below a tag that refuses the tag's stored
-spelling (``010``) passes both. Which rule a set op gives a value is read in
-review and held by the behaviour tests of the feature.
+The blind spot of 1 and 2 together: a stored tag, or a leaf that picks one, that
+a ``set_*`` op has put through ``number`` from the start, so that it never had a
+row. The static scan lists the callers of ``stored_number`` only, and the
+dynamic test calls the ``delete_*`` ops only, so such an op, which refuses the
+tag's stored spelling (``010``), passes both. An op that has a row in ``STORED``
+or ``BOUND`` and is moved to ``number`` is seen: its row then matches nothing.
+Which rule a set op without a row gives a value is read in review and held by
+the behaviour tests of the feature.
+
+Limit of 3: a digit is marked by ``int(``, ``\\d``, ``isdigit`` or
+``isdecimal``. A character class written ``[0-9]`` is not a mark (the name and
+MAC address checks hold digits in their classes), so a number check written
+with one is not seen here; the regex scan of ``test_value_checks_shared.py``
+reads the shared patterns and the retired ones.
 
 What the static scan reads: every ``*.py`` below the two packages, the shared
 module and the config readers included (``project_modules`` of
@@ -84,7 +92,7 @@ from vyos_builders.value_checks import number, stored_number
 from vyos_mappers.firewall.family import FAMILIES
 from vyos_mappers.policy_list import POLICY_LIST_KINDS
 
-# The shared module itself: the spy keeps its state there, and the last test lists its functions.
+# The shared module itself: the spy keeps its state there, and `_own_functions` lists its functions.
 value_checks = sys.modules[number.__module__]
 
 LENIENT = "stored_number"
