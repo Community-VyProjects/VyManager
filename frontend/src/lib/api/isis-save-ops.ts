@@ -15,6 +15,7 @@ import type {
   IsisSrPrefix,
   IsisTrafficEngineering,
 } from "./isis";
+import { isisAttachedBitSupported, type IsisFeatureFlags } from "../isis-feature-flags";
 import { firstIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
@@ -532,7 +533,7 @@ export interface IsisGeneralForm {
 }
 
 /** [form field, builder op suffix] of every valueless global flag. */
-export const ISIS_GENERAL_FLAGS = [
+const ISIS_GENERAL_FLAGS = [
   ["dynamic_hostname", "dynamic_hostname"],
   ["log_adjacency_changes", "log_adjacency_changes"],
   ["purge_originator", "purge_originator"],
@@ -541,6 +542,11 @@ export const ISIS_GENERAL_FLAGS = [
   ["set_attached_bit", "attached_bit"],
   ["set_overload_bit", "overload_bit"],
 ] as const;
+
+/** The global flags the screen offers on this device. */
+export function isisOfferedGeneralFlags(features: IsisFeatureFlags | undefined) {
+  return ISIS_GENERAL_FLAGS.filter(([field]) => field !== "set_attached_bit" || isisAttachedBitSupported(features));
+}
 
 export function isisGeneralForm(g: IsisGlobalConfig): IsisGeneralForm {
   return {

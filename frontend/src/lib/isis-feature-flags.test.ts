@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  isisAttachedBitSupported,
   isisInterfaceFastRerouteSupported,
   isisLdpSyncSupported,
   isisSrv6Supported,
@@ -15,6 +16,7 @@ function flags(overrides: Partial<Record<keyof IsisFeatureFlags, boolean>>): Isi
     srv6: leaf(overrides.srv6 ?? false),
     te_export: leaf(overrides.te_export ?? false),
     ldp_sync: leaf(overrides.ldp_sync ?? false),
+    attached_bit: leaf(overrides.attached_bit ?? false),
   };
 }
 
@@ -39,5 +41,11 @@ describe("ISIS UI feature gates", () => {
     assert.equal(isisLdpSyncSupported(flags({ ldp_sync: true })), true);
     assert.equal(isisLdpSyncSupported(flags({ srv6: true, te_export: true })), false);
     assert.equal(isisLdpSyncSupported(undefined), false);
+  });
+
+  it("gates the attached bit on its own flag", () => {
+    assert.equal(isisAttachedBitSupported(flags({ attached_bit: true })), true);
+    assert.equal(isisAttachedBitSupported(flags({ ldp_sync: true, srv6: true })), false);
+    assert.equal(isisAttachedBitSupported(undefined), false);
   });
 });
