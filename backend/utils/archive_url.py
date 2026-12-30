@@ -821,9 +821,10 @@ async def _http_get(
     raise failure or httpx.ConnectError("no archive address answered")
 
 
-# What an HTTP request fails with. InvalidURL: a location httpx does not take (one longer
-# than it allows). OSError: the configured certificate authorities cannot be read.
-_HTTP_FAILURES = (httpx.HTTPError, httpx.InvalidURL, OSError)
+# What an HTTP request fails with. InvalidURL: a location httpx does not take (one longer than it
+# allows). OSError: the configured certificate authorities cannot be read. ValueError: a redirect to a
+# host that is no name, which httpx reads although it is not followed.
+_HTTP_FAILURES = (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError)
 
 
 async def _list_http(location: _Location) -> List[Dict]:
@@ -832,7 +833,7 @@ async def _list_http(location: _Location) -> List[Dict]:
         status, body = await _http_get(location, max_bytes=_MAX_LISTING_BYTES)
     except ArchiveAddressRefused:
         raise
-    except (ArchiveError, *_HTTP_FAILURES) as exc:
+    except _HTTP_FAILURES as exc:
         logger.warning("HTTP directory listing failed: %s", type(exc).__name__)
         return []
     if status != 200:
@@ -946,6 +947,8 @@ async def _fetch_ftp_content(location: _Location, filename: str, *, max_bytes: i
 async def _fetch_http_content(location: _Location, filename: str, *, max_bytes: int) -> bytes:
     try:
         status, body = await _http_get(location, filename, max_bytes=max_bytes)
+    except ArchiveError:
+        raise
     except _HTTP_FAILURES as exc:
         logger.warning("HTTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("HTTP file read failed") from None

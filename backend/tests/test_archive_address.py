@@ -601,6 +601,25 @@ def test_a_redirect_is_not_followed(monkeypatch):
     assert len(web.requests) == 2
 
 
+@pytest.mark.parametrize("target", ["http://xn--/", "http://[::1%\u00e9]/"])
+def test_a_redirect_to_no_host_name_is_a_failed_read(monkeypatch, caplog, target):
+    """httpx parses the target although it is not followed, and raises a plain ValueError."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    caplog.set_level(logging.WARNING)
+
+    async def scenario():
+        async with _WebServer(status=302, headers=(f"Location: {target}",)) as web:
+            location = f"http://archive.example:{web.port}/cfg/"
+            assert await archive_url.list_archive_files(location) == []
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT)
+            return str(raised.value)
+
+    assert _run(scenario()) == "HTTP file read failed"
+    assert len([r for r in caplog.records if r.name == "utils.archive_url"]) == 2
+
+
 def test_a_failed_http_read_does_not_name_the_address(monkeypatch):
     _resolves_to(monkeypatch, "93.184.216.34")
 

@@ -124,6 +124,10 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
                 here += _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
                 parts += below + _ENTRY_PARTS
                 chars += here
+            elif isinstance(child, dict):
+                # The parser gives a node that is there twice as a list of its blocks.
+                parts += below + _ENTRY_PARTS
+                chars += here
             if isinstance(child, (dict, list)):
                 if child:
                     stack.append((child, below, here))

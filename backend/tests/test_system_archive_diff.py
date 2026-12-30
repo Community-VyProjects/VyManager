@@ -168,6 +168,8 @@ def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
     (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 258, "it has too many nodes"),
     # Twenty names with nothing under them: a part each, and four for the node.
     ("".join(f"n{n:02d}\n" for n in range(20)), "MAX_ARCHIVE_DIFF_PATH_PARTS", 100, "it has too many nodes"),
+    # One name twenty times with nothing under it: the first counted as the name, and each of the twenty.
+    ("n\n" * 20, "MAX_ARCHIVE_DIFF_PATH_PARTS", 105, "it has too many nodes"),
     # Few parts, one long name above every leaf.
     (LONG_NAMED, "MAX_ARCHIVE_DIFF_PATH_CHARS", 1155, "its names and values are too long"),
     # Short as written; 566 path characters as the masking reads them.
