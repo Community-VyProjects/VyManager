@@ -102,6 +102,13 @@ class VrfMapper(BaseFeatureMapper):
     def get_vrf_path(self, name: str) -> List[str]:
         return ["vrf", "name", name]
 
+    def get_vrf_protocol(self, name: str, protocol: str) -> List[str]:
+        return ["vrf", "name", name, "protocols", protocol]
+
+    def get_vrf_subtree(self, name: str, path: List[str]) -> List[str]:
+        """A global feature path (``protocols ospf ...``) under the instance."""
+        return ["vrf", "name", name, *path]
+
     def get_vrf_description(self, name: str, value: str) -> List[str]:
         return ["vrf", "name", name, "description", value]
 

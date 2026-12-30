@@ -131,23 +131,47 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_global_startup_delay_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "startup-delay", value]
 
+    def get_vrrp_global_startup_delay_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "startup-delay"]
+
     def get_vrrp_global_version_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "version", value]
+
+    def get_vrrp_global_version_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "version"]
+
+    def get_vrrp_global_garp_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp"]
 
     def get_vrrp_global_garp_interval_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "garp", "interval", value]
 
+    def get_vrrp_global_garp_interval_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp", "interval"]
+
     def get_vrrp_global_garp_master_delay_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "garp", "master-delay", value]
+
+    def get_vrrp_global_garp_master_delay_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp", "master-delay"]
 
     def get_vrrp_global_garp_master_refresh_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "garp", "master-refresh", value]
 
+    def get_vrrp_global_garp_master_refresh_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp", "master-refresh"]
+
     def get_vrrp_global_garp_master_refresh_repeat_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "garp", "master-refresh-repeat", value]
 
+    def get_vrrp_global_garp_master_refresh_repeat_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp", "master-refresh-repeat"]
+
     def get_vrrp_global_garp_master_repeat_path(self, value: str) -> List[str]:
         return BASE + ["vrrp", "global-parameters", "garp", "master-repeat", value]
+
+    def get_vrrp_global_garp_master_repeat_delete_path(self) -> List[str]:
+        return BASE + ["vrrp", "global-parameters", "garp", "master-repeat"]
 
     def get_vrrp_snmp_path(self) -> List[str]:
         return BASE + ["vrrp", "snmp"]
@@ -171,17 +195,29 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_group_address_interface_path(self, name: str, address: str, interface: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "address", address, "interface", interface_name("address interface", interface)]
 
+    def get_vrrp_group_address_interface_delete_path(self, name: str, address: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "address", address, "interface"]
+
     def get_vrrp_group_excluded_address_path(self, name: str, address: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "excluded-address", address]
 
     def get_vrrp_group_excluded_address_interface_path(self, name: str, address: str, interface: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "excluded-address", address, "interface", interface_name("excluded-address interface", interface)]
 
+    def get_vrrp_group_excluded_address_interface_delete_path(self, name: str, address: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "excluded-address", address, "interface"]
+
     def get_vrrp_group_priority_path(self, name: str, priority: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "priority", priority]
 
+    def get_vrrp_group_priority_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "priority"]
+
     def get_vrrp_group_advertise_interval_path(self, name: str, interval: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "advertise-interval", interval]
+
+    def get_vrrp_group_advertise_interval_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "advertise-interval"]
 
     def get_vrrp_group_auth_type_path(self, name: str, auth_type: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "authentication", "type", auth_type]
@@ -195,6 +231,9 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_group_preempt_delay_path(self, name: str, delay: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "preempt-delay", delay]
 
+    def get_vrrp_group_preempt_delay_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "preempt-delay"]
+
     def get_vrrp_group_no_preempt_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "no-preempt"]
 
@@ -203,6 +242,9 @@ class HighAvailabilityMapper(VersionedNodeMapper):
 
     def get_vrrp_group_hello_source_address_path(self, name: str, addr: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "hello-source-address", addr]
+
+    def get_vrrp_group_hello_source_address_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "hello-source-address"]
 
     def get_vrrp_group_rfc3768_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "rfc3768-compatibility"]
@@ -213,20 +255,38 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_group_description_path(self, name: str, desc: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "description", desc]
 
+    def get_vrrp_group_description_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "description"]
+
     def get_vrrp_group_garp_interval_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp", "interval", value]
+
+    def get_vrrp_group_garp_interval_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "garp", "interval"]
 
     def get_vrrp_group_garp_master_delay_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp", "master-delay", value]
 
+    def get_vrrp_group_garp_master_delay_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "garp", "master-delay"]
+
     def get_vrrp_group_garp_master_refresh_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp", "master-refresh", value]
+
+    def get_vrrp_group_garp_master_refresh_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "garp", "master-refresh"]
 
     def get_vrrp_group_garp_master_refresh_repeat_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp", "master-refresh-repeat", value]
 
+    def get_vrrp_group_garp_master_refresh_repeat_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "garp", "master-refresh-repeat"]
+
     def get_vrrp_group_garp_master_repeat_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp", "master-repeat", value]
+
+    def get_vrrp_group_garp_master_repeat_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "garp", "master-repeat"]
 
     def get_vrrp_group_garp_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "garp"]
@@ -234,14 +294,26 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_group_health_check_failure_count_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "failure-count", value]
 
+    def get_vrrp_group_health_check_failure_count_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "health-check", "failure-count"]
+
     def get_vrrp_group_health_check_interval_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "interval", value]
+
+    def get_vrrp_group_health_check_interval_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "health-check", "interval"]
 
     def get_vrrp_group_health_check_ping_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "ping", value]
 
+    def get_vrrp_group_health_check_ping_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "health-check", "ping"]
+
     def get_vrrp_group_health_check_script_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "script", value]
+
+    def get_vrrp_group_health_check_script_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "health-check", "script"]
 
     def get_vrrp_group_health_check_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check"]
@@ -258,14 +330,26 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_group_transition_script_backup_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "transition-script", "backup", script]
 
+    def get_vrrp_group_transition_script_backup_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "transition-script", "backup"]
+
     def get_vrrp_group_transition_script_fault_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "transition-script", "fault", script]
+
+    def get_vrrp_group_transition_script_fault_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "transition-script", "fault"]
 
     def get_vrrp_group_transition_script_master_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "transition-script", "master", script]
 
+    def get_vrrp_group_transition_script_master_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "transition-script", "master"]
+
     def get_vrrp_group_transition_script_stop_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "transition-script", "stop", script]
+
+    def get_vrrp_group_transition_script_stop_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "transition-script", "stop"]
 
     def get_vrrp_group_transition_script_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "transition-script"]
@@ -283,14 +367,26 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_sync_group_health_check_failure_count_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check", "failure-count", value]
 
+    def get_vrrp_sync_group_health_check_failure_count_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "health-check", "failure-count"]
+
     def get_vrrp_sync_group_health_check_interval_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check", "interval", value]
+
+    def get_vrrp_sync_group_health_check_interval_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "health-check", "interval"]
 
     def get_vrrp_sync_group_health_check_ping_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check", "ping", value]
 
+    def get_vrrp_sync_group_health_check_ping_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "health-check", "ping"]
+
     def get_vrrp_sync_group_health_check_script_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check", "script", value]
+
+    def get_vrrp_sync_group_health_check_script_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "health-check", "script"]
 
     def get_vrrp_sync_group_health_check_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check"]
@@ -298,14 +394,26 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_vrrp_sync_group_transition_script_backup_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "transition-script", "backup", script]
 
+    def get_vrrp_sync_group_transition_script_backup_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "transition-script", "backup"]
+
     def get_vrrp_sync_group_transition_script_fault_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "transition-script", "fault", script]
+
+    def get_vrrp_sync_group_transition_script_fault_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "transition-script", "fault"]
 
     def get_vrrp_sync_group_transition_script_master_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "transition-script", "master", script]
 
+    def get_vrrp_sync_group_transition_script_master_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "transition-script", "master"]
+
     def get_vrrp_sync_group_transition_script_stop_path(self, name: str, script: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "transition-script", "stop", script]
+
+    def get_vrrp_sync_group_transition_script_stop_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "transition-script", "stop"]
 
     def get_vrrp_sync_group_transition_script_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "transition-script"]
@@ -320,27 +428,51 @@ class HighAvailabilityMapper(VersionedNodeMapper):
     def get_virtual_server_address_path(self, name: str, address: str) -> List[str]:
         return BASE + ["virtual-server", name, "address", address]
 
+    def get_virtual_server_address_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "address"]
+
     def get_virtual_server_algorithm_path(self, name: str, algorithm: str) -> List[str]:
         return BASE + ["virtual-server", name, "algorithm", algorithm]
 
+    def get_virtual_server_algorithm_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "algorithm"]
+
     def get_virtual_server_delay_loop_path(self, name: str, value: str) -> List[str]:
         return BASE + ["virtual-server", name, "delay-loop", value]
+
+    def get_virtual_server_delay_loop_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "delay-loop"]
 
     def get_virtual_server_forward_method_path(self, name: str, method: str) -> List[str]:
         choice("forward-method", method, self._FORWARD_METHODS)
         return BASE + ["virtual-server", name, "forward-method", method]
 
+    def get_virtual_server_forward_method_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "forward-method"]
+
     def get_virtual_server_fwmark_path(self, name: str, value: str) -> List[str]:
         return BASE + ["virtual-server", name, "fwmark", value]
+
+    def get_virtual_server_fwmark_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "fwmark"]
 
     def get_virtual_server_persistence_timeout_path(self, name: str, value: str) -> List[str]:
         return BASE + ["virtual-server", name, "persistence-timeout", value]
 
+    def get_virtual_server_persistence_timeout_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "persistence-timeout"]
+
     def get_virtual_server_port_path(self, name: str, port: str) -> List[str]:
         return BASE + ["virtual-server", name, "port", port]
 
+    def get_virtual_server_port_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "port"]
+
     def get_virtual_server_protocol_path(self, name: str, protocol: str) -> List[str]:
         return BASE + ["virtual-server", name, "protocol", protocol]
+
+    def get_virtual_server_protocol_delete_path(self, name: str) -> List[str]:
+        return BASE + ["virtual-server", name, "protocol"]
 
     def get_virtual_server_real_server_path(self, name: str, real_server: str) -> List[str]:
         return BASE + ["virtual-server", name, "real-server", real_server]
@@ -350,6 +482,12 @@ class HighAvailabilityMapper(VersionedNodeMapper):
 
     def get_virtual_server_real_server_connection_timeout_path(self, name: str, real_server: str, value: str) -> List[str]:
         return BASE + ["virtual-server", name, "real-server", real_server, "connection-timeout", value]
+
+    def get_virtual_server_real_server_connection_timeout_delete_path(self, name: str, real_server: str) -> List[str]:
+        return BASE + ["virtual-server", name, "real-server", real_server, "connection-timeout"]
+
+    def get_virtual_server_real_server_health_check_path(self, name: str, real_server: str) -> List[str]:
+        return BASE + ["virtual-server", name, "real-server", real_server, "health-check"]
 
     def get_virtual_server_real_server_health_check_script_path(self, name: str, real_server: str, script: str) -> List[str]:
         return BASE + ["virtual-server", name, "real-server", real_server, "health-check", "script", script]
