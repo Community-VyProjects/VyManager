@@ -3,7 +3,8 @@
 Both labs (1.4 and 1.5) refuse a single or double quote in any config value at
 set, and the policy description regex ``.{0,255}`` counts bytes: 255 ASCII and
 85 three-byte characters pass, 256 and 86 do not (prefix-list, prefix-list6,
-access-list, access-list6 and route-map, list and rule level). One module
+access-list, access-list6, route-map, policy route and route6, list and rule
+level). One module
 holds those checks; ``test_value_checks_shared.py`` locks that no builder or
 mapper keeps a copy.
 """
@@ -21,6 +22,7 @@ import vyos_builders.system.system_batch_builder as system_batch_builder
 import vyos_builders.value_checks as value_checks
 from vyos_builders.access_list.access_list_batch_builder import AccessListBatchBuilder
 from vyos_builders.prefix_list.prefix_list_batch_builder import PrefixListBatchBuilder
+from vyos_builders.route.route_batch_builder import RouteBatchBuilder
 from vyos_builders.route_map.route_map_batch_builder import RouteMapBatchBuilder
 
 QUOTES = ("'", '"')
@@ -89,6 +91,10 @@ DESCRIPTION_OPS = [
     (AccessListBatchBuilder, "set_rule_description", ("ipv6", "ACL6", "10")),
     (RouteMapBatchBuilder, "set_route_map_description", ("RM-1",)),
     (RouteMapBatchBuilder, "set_rule_description", ("RM-1", "10")),
+    (RouteBatchBuilder, "set_policy_description", ("route", "PBR")),
+    (RouteBatchBuilder, "set_policy_description", ("route6", "PBR6")),
+    (RouteBatchBuilder, "set_rule_description", ("route", "PBR", "10")),
+    (RouteBatchBuilder, "set_rule_description", ("route6", "PBR6", "10")),
 ]
 DESCRIPTION_IDS = [f"{cls.__name__}.{method}.{args[0]}" for cls, method, args in DESCRIPTION_OPS]
 
@@ -400,6 +406,29 @@ DOTTED_TAILS = ["::ffff:192.0.2.1", "::192.0.2.1", "64:ff9b::192.0.2.1", "2001:d
 def test_ip_address_refuses_a_dotted_ipv4_tail(value):
     with pytest.raises(ValueError, match="^nexthop must be an IPv4 or IPv6 address$"):
         value_checks.ip_address("nexthop", value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["192.0.2.1", "192.0.2.0/24", "192.0.2.1/32", "0.0.0.0/0", "2001:db8::1", "2001:DB8::/32", "::1/128", "::/0"],
+)
+def test_ip_address_or_prefix_takes_either_family(value):
+    assert value_checks.ip_address_or_prefix("address", value) == value
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "", "!192.0.2.1", "192.0.2.1/24", "192.0.2.0/", "192.0.2.0/024", "192.0.2.0/255.255.255.0", "192.0.2.0/33",
+        "192.0.2.01", "192.0.2.1\n", "2001:db8::1/32", "2001:db8::/129", "fe80::1%eth0", "fe80::%eth0/64",
+        "::192.0.2.0/120", "host", "192.0.2.1-192.0.2.9", *DOTTED_TAILS,
+    ],
+)
+def test_ip_address_or_prefix_refuses_what_the_lab_refuses(value):
+    with pytest.raises(
+        ValueError, match="^address must be an IPv4 or IPv6 address, or a prefix with no host bits set$"
+    ):
+        value_checks.ip_address_or_prefix("address", value)
 
 
 @pytest.mark.parametrize("value", ["2001:db8::1", "::", "::1", "fe80::1", "::ffff:c000:201", "2001:DB8::A"])

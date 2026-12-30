@@ -244,7 +244,8 @@ async def route_batch_configure(http_request: Request, body: RouteBatchRequest):
                 )
         except ValueError as exc:
             # The mapper raises ValueError for a node or value this VyOS version lacks
-            # and for a value that is not an interface name.
+            # and for a value that is not an interface name, the builder for a
+            # description the lab does not take.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
