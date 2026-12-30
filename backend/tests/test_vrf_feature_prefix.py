@@ -30,6 +30,16 @@ def test_legacy_op_names_still_resolve():
         "set_vrf_dhcp_subnet_lease_min",
         "set_vrf_dhcp_dynamic_dns_update_enable",
         "set_vrf_dhcpv6_subnet_vendor_option_cisco_bootfile",
+        # `vrf name <vrf> service dhcpv6-server` on 1.5 has none of these leaves.
+        *(
+            f"{verb}_vrf_dhcpv6_{leaf}"
+            for verb in ("set", "delete")
+            for leaf in (
+                "subnet_description",
+                "subnet_static_mapping_description",
+                "subnet_static_mapping_identifier_duid",
+            )
+        ),
     ):
         with pytest.raises(AttributeError):
             getattr(builder, gone)
@@ -285,8 +295,8 @@ def _schema_fields(text: str):
             "op": block.group(1),
             "args": re.findall(r"\"([^\"]+)\"", args[0]) if args else [],
             "path": re.findall(r"\"([^\"]+)\"", path[0]),
-            # A toggle has no value, and a list without clear-all is deleted value by value.
-            "cleared_whole": not re.search(r'type:\s*"(?:toggle|list)"', body) or "listClearAll" in body,
+            # A toggle has no value.
+            "cleared_whole": not re.search(r'type:\s*"toggle"', body),
         }
     for match in re.finditer(
         r"\[\s*(\"[^\"]+\"(?:\s*,\s*\"[^\"]+\")*)\s*,?\s*\]\.map\(\((\w+)\) => \(\{([^}]*)\}\)\)",
@@ -399,6 +409,21 @@ def test_every_dhcp_value_field_of_the_vrf_tab_can_be_cleared():
             assert run(f"delete_{op}", [*prefix, *args]) == [path[:-1]], (op, args)
             checked.add((op, *args))
     assert len(checked) > 100
+
+
+def test_the_last_delegated_prefix_goes_with_its_container():
+    """The commit refuses the empty `prefix-delegation` the last prefix's own delete leaves."""
+    builder = VrfBatchBuilder("1.5")
+    call_comma_batch_op(builder, "delete_vrf_dhcpv6_subnet_prefix_delegation", "blue,LAN,2001:db8::/64")
+    assert builder.get_operations() == [
+        {
+            "op": "delete",
+            "path": [
+                "vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN",
+                "subnet", "2001:db8::/64", "prefix-delegation",
+            ],
+        }
+    ]
 
 
 def test_short_value_is_rejected_on_every_path():

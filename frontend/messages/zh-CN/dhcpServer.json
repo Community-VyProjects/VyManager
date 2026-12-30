@@ -91,7 +91,8 @@
     "mode": "模式",
     "remote": "远端地址",
     "certificate": "证书",
-    "caCertificate": "CA 证书"
+    "caCertificate": "CA 证书",
+    "certificatePair": "高可用需要同时设置证书和 CA 证书，或两者都不设置"
   },
   "settings": {
     "saveFailed": "保存服务器设置失败",

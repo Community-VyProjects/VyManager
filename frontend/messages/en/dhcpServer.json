@@ -91,7 +91,8 @@
     "mode": "Mode",
     "remote": "Remote",
     "certificate": "Certificate",
-    "caCertificate": "CA certificate"
+    "caCertificate": "CA certificate",
+    "certificatePair": "High availability needs both a certificate and a CA certificate, or neither"
   },
   "settings": {
     "saveFailed": "Failed to save server settings",

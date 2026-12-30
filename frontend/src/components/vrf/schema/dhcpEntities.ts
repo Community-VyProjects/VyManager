@@ -2,8 +2,8 @@
 // plus client-classes. DHCP server is VyOS 1.5+ (capability dhcp_server).
 
 import type { VrfDhcpRangeKey } from "@/lib/api/vrf";
-import type { SchemaFieldKind } from "@/lib/api/vrf-schema-save-ops";
-import { EntityGroupSpec, FieldSpec } from "./types";
+import { staticMappingCheck } from "@/lib/api/vrf-dhcp-checks";
+import { EntityGroupSpec, FieldKind, FieldSpec } from "./types";
 
 /** Number options and the served bounds of each. */
 const NUM_OPTS = new Map<string, VrfDhcpRangeKey>([
@@ -21,10 +21,11 @@ const VALUE_OPTIONS = [
   "capwap-controller", "interface-mtu", "ipv6-only-preferred", "wpad-url",
 ];
 
-function optionKind(opt: string): SchemaFieldKind<VrfDhcpRangeKey> {
+function optionKind(opt: string): FieldKind<VrfDhcpRangeKey> {
   const rangeKey = NUM_OPTS.get(opt);
   if (rangeKey) return { type: "number", rangeKey };
   if (opt === "time-offset") return { type: "signed" };
+  if (opt === "time-zone") return { type: "select", valuesKey: "time_zone" };
   return { type: MULTI_OPTS.has(opt) ? "list" : "text" };
 }
 
@@ -49,8 +50,8 @@ const RANGE_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
     {
       title: "Range",
       fields: [
-        { op: "vrf_dhcp_subnet_range_start", label: "Start", type: "text", path: ["start"] },
-        { op: "vrf_dhcp_subnet_range_stop", label: "Stop", type: "text", path: ["stop"] },
+        { op: "vrf_dhcp_subnet_range_start", label: "Start", type: "text", path: ["start"], required: true },
+        { op: "vrf_dhcp_subnet_range_stop", label: "Stop", type: "text", path: ["stop"], required: true },
         { op: "vrf_dhcp_subnet_range_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
       ],
     },
@@ -66,6 +67,7 @@ const STATIC_MAPPING_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
   schema: [
     {
       title: "Mapping",
+      check: staticMappingCheck,
       fields: [
         { op: "vrf_dhcp_static_mapping_ip_address", label: "IP address", type: "text", path: ["ip-address"] },
         { op: "vrf_dhcp_static_mapping_mac_address", label: "MAC address", type: "text", path: ["mac"] },
@@ -90,7 +92,7 @@ const SUBNET_GROUP: EntityGroupSpec<VrfDhcpRangeKey> = {
       fields: [
         { op: "vrf_dhcp_subnet_description", label: "Description", type: "text", path: ["description"] },
         { op: "vrf_dhcp_subnet_disable", label: "Disable", type: "toggle", path: ["disable"] },
-        { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"] },
+        { op: "vrf_dhcp_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"], required: true },
         { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"], clientClass: true },
         { op: "vrf_dhcp_subnet_ignore_client_id", label: "Ignore client ID", type: "toggle", path: ["ignore-client-id"] },
         { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] },

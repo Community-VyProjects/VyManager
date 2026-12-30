@@ -112,6 +112,7 @@ export function VrfDhcpTab({ vrf, ranges, values, canWrite, locked, onRefresh }:
           group={group}
           ranges={ranges}
           rawParent={dhcp.raw_config}
+          valueLists={values}
           clientClasses={Object.keys(dhcp.raw_config?.["client-class"] ?? {})}
           canWrite={canWrite}
           locked={locked}

@@ -2,6 +2,7 @@
 // prefix-delegation. DHCPv6 server is VyOS 1.5+ (capability dhcpv6_server).
 
 import type { VrfDhcpv6RangeKey } from "@/lib/api/vrf";
+import { excludedPrefixCheck, rangeV6Check, staticMappingV6Check, subnetTftpCheck } from "@/lib/api/vrf-dhcp-checks";
 import type { SchemaFieldKind } from "@/lib/api/vrf-schema-save-ops";
 import { EntityGroupSpec, FieldSpec } from "./types";
 
@@ -40,6 +41,7 @@ const RANGE_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
   schema: [
     {
       title: "Range",
+      check: rangeV6Check,
       fields: [
         { op: "vrf_dhcpv6_subnet_range_start", label: "Start", type: "text", path: ["start"] },
         { op: "vrf_dhcpv6_subnet_range_stop", label: "Stop", type: "text", path: ["stop"] },
@@ -58,12 +60,12 @@ const STATIC_MAPPING_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
   schema: [
     {
       title: "Mapping",
+      check: staticMappingV6Check,
       fields: [
-        { op: "vrf_dhcpv6_subnet_static_mapping_ipv6_address", label: "IPv6 address", type: "text", path: ["ipv6-address"] },
-        { op: "vrf_dhcpv6_subnet_static_mapping_ipv6_prefix", label: "IPv6 prefix", type: "text", path: ["ipv6-prefix"] },
+        { op: "vrf_dhcpv6_subnet_static_mapping_ipv6_address", label: "IPv6 address", type: "list", path: ["ipv6-address"] },
+        { op: "vrf_dhcpv6_subnet_static_mapping_ipv6_prefix", label: "IPv6 prefix", type: "list", path: ["ipv6-prefix"] },
         { op: "vrf_dhcpv6_subnet_static_mapping_mac", label: "MAC address", type: "text", path: ["mac"] },
         { op: "vrf_dhcpv6_subnet_static_mapping_duid", label: "DUID", type: "text", path: ["duid"] },
-        { op: "vrf_dhcpv6_subnet_static_mapping_description", label: "Description", type: "text", path: ["description"] },
         { op: "vrf_dhcpv6_subnet_static_mapping_disable", label: "Disable", type: "toggle", path: ["disable"] },
       ],
     },
@@ -75,13 +77,15 @@ const PD_PREFIX_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
   label: "Delegated Prefix",
   rawKey: ["prefix-delegation", "prefix"],
   createOp: "vrf_dhcpv6_subnet_pd_prefix",
+  lastDeleteOp: "vrf_dhcpv6_subnet_prefix_delegation",
   idPlaceholder: "2001:db8::/48",
   schema: [
     {
       title: "Prefix Delegation",
+      check: excludedPrefixCheck,
       fields: [
-        { op: "vrf_dhcpv6_subnet_pd_prefix_delegated_length", label: "Delegated length", type: "number", rangeKey: "pd_delegated_length", path: ["delegated-length"] },
-        { op: "vrf_dhcpv6_subnet_pd_prefix_prefix_length", label: "Prefix length", type: "number", rangeKey: "pd_prefix_length", path: ["prefix-length"] },
+        { op: "vrf_dhcpv6_subnet_pd_prefix_delegated_length", label: "Delegated length", type: "number", rangeKey: "pd_delegated_length", path: ["delegated-length"], required: true },
+        { op: "vrf_dhcpv6_subnet_pd_prefix_prefix_length", label: "Prefix length", type: "number", rangeKey: "pd_prefix_length", path: ["prefix-length"], required: true },
         { op: "vrf_dhcpv6_subnet_pd_prefix_excluded_prefix", label: "Excluded prefix", type: "text", path: ["excluded-prefix"] },
         { op: "vrf_dhcpv6_subnet_pd_prefix_excluded_prefix_length", label: "Excluded prefix length", type: "number", rangeKey: "pd_excluded_prefix_length", path: ["excluded-prefix-length"] },
       ],
@@ -98,9 +102,8 @@ const SUBNET_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
     {
       title: "Subnet",
       fields: [
-        { op: "vrf_dhcpv6_subnet_description", label: "Description", type: "text", path: ["description"] },
         { op: "vrf_dhcpv6_subnet_interface", label: "Interface", type: "text", path: ["interface"], interface: true },
-        { op: "vrf_dhcpv6_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"] },
+        { op: "vrf_dhcpv6_subnet_id", label: "Subnet ID", type: "number", rangeKey: "subnet_id", path: ["subnet-id"], required: true },
       ],
     },
     {
@@ -113,9 +116,10 @@ const SUBNET_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
     },
     {
       title: "Options",
+      check: subnetTftpCheck,
       fields: [
         ...optionFields("vrf_dhcpv6_subnet_option"),
-        { op: "vrf_dhcpv6_subnet_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "text", path: ["option", "vendor-option", "cisco", "tftp-server"] },
+        { op: "vrf_dhcpv6_subnet_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "list", path: ["option", "vendor-option", "cisco", "tftp-server"] },
       ],
     },
   ],
@@ -140,7 +144,7 @@ export const DHCPV6_SHARED_NETWORK_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
       title: "Options",
       fields: [
         ...optionFields("vrf_dhcpv6_shared_network_option"),
-        { op: "vrf_dhcpv6_shared_network_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "text", path: ["option", "vendor-option", "cisco", "tftp-server"] },
+        { op: "vrf_dhcpv6_shared_network_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "list", path: ["option", "vendor-option", "cisco", "tftp-server"] },
       ],
     },
   ],

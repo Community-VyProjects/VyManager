@@ -5,7 +5,7 @@
 // SchemaEditor renders these and emits the right batch operations.
 
 import type { VrfDhcpValues } from "@/lib/api/vrf";
-import type { SchemaField } from "@/lib/api/vrf-schema-save-ops";
+import type { SchemaField, SchemaFieldKind, SchemaSection } from "@/lib/api/vrf-schema-save-ops";
 
 /** A field with its control. `K` is the service's range keys: a `number` field names the one that bounds it. */
 export type FieldSpec<K extends string> = SchemaField<K> & {
@@ -21,7 +21,10 @@ export type FieldSpec<K extends string> = SchemaField<K> & {
   pki?: "cas" | "storedCertificates";
 };
 
-export interface SectionSpec<K extends string> {
+/** What a field holds, with the served list of a `select`. */
+export type FieldKind<K extends string> = SchemaFieldKind<K> & Pick<FieldSpec<K>, "valuesKey">;
+
+export interface SectionSpec<K extends string> extends SchemaSection<K> {
   title: string;
   fields: FieldSpec<K>[];
 }
@@ -37,6 +40,8 @@ export interface EntityGroupSpec<K extends string> {
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
+  /** The delete for the last entity, where the device refuses the empty node its own delete would leave. */
+  lastDeleteOp?: string;
   /** Per-entity flat fields. */
   schema: SectionSpec<K>[];
   /** Placeholder for the new-entity id input. */

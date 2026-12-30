@@ -225,6 +225,26 @@ export function rangeAddressOps(
   return ops;
 }
 
+/** The leaves high availability is refused without, once any of its leaves but the mode is set (both versions). */
+const FAILOVER_REQUIRED = ["name", "remote", "source_address", "status"] as const;
+
+export type FailoverRequiredField = (typeof FAILOVER_REQUIRED)[number];
+
+export type FailoverProblem = SaveIssue<"required" | "certificatePair"> & {
+  /** The empty field of `required`. */
+  field?: FailoverRequiredField;
+};
+
+/** Why the commit would refuse the high-availability settings, or null. All of them cleared turns it off. */
+export function failoverProblem(updated: Omit<DHCPFailoverConfig, "mode">): FailoverProblem | null {
+  const certificate = text(updated.certificate);
+  const caCertificate = text(updated.ca_certificate);
+  if (!certificate && !caCertificate && FAILOVER_REQUIRED.every((field) => !text(updated[field]))) return null;
+  const field = FAILOVER_REQUIRED.find((name) => !text(updated[name]));
+  if (field) return { ...saveIssue("required"), field };
+  return Boolean(certificate) === Boolean(caCertificate) ? null : saveIssue("certificatePair");
+}
+
 /** A TSIG key as the form holds it. */
 export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
   /** The name of the stored key the row was filled from; null for a new row. */
