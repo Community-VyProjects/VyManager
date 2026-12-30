@@ -18,6 +18,7 @@ export function SelectField({
   onChange,
   noneLabel,
   labels,
+  required,
   disabled,
 }: {
   id: string;
@@ -27,11 +28,16 @@ export function SelectField({
   onChange: (value: string) => void;
   noneLabel: string;
   labels?: Record<string, string>;
+  /** Marks the label of a pick the save check requires. */
+  required?: boolean;
   disabled?: boolean;
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>
+        {label}
+        {required && <span className="text-destructive"> *</span>}
+      </Label>
       <NamedListSelect
         id={id}
         value={value}

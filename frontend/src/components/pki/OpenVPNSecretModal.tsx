@@ -6,12 +6,14 @@ import { Lock } from "lucide-react";
 import { pkiService, type PKIOpenVPNSharedSecret } from "@/lib/api/pki";
 import { KEEP, nameProblem, openVPNSecretProblem, type OpenVPNSecretForm } from "@/lib/api/pki-save-ops";
 import { TextField } from "@/components/network/EthernetSubInterfaceFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface OpenVPNSecretModalProps extends PkiDialogProps {
+interface OpenVPNSecretModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKIOpenVPNSharedSecret | null;
   /** Names already configured (Add refuses them). */
@@ -27,7 +29,7 @@ export function OpenVPNSecretModal({
 }: OpenVPNSecretModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
 
   const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
@@ -77,7 +79,7 @@ export function OpenVPNSecretModal({
 
   const generating = !existing && mode === "generate";
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={Lock}
@@ -105,6 +107,6 @@ export function OpenVPNSecretModal({
           />
         </>
       )}
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Plus, X } from "lucide-react";
+import { replaceAt } from "@/lib/replace-at";
 
 interface Props<R> {
   title: string;
@@ -11,7 +11,8 @@ interface Props<R> {
   onChange: (rows: R[]) => void;
   newRow: () => R;
   addLabel: string;
-  removeLabel: string;
+  /** Names the remove button of a row: one text for all, or one that tells them apart. */
+  removeLabel: string | ((row: R, index: number) => string);
   disabled?: boolean;
   /**
    * Renders one row's fields; `update` patches that row. `added` is true for a row the
@@ -24,12 +25,13 @@ let lastRowId = 0;
 const nextRowId = () => ++lastRowId;
 
 /**
- * Editor for a list of named entries (devices, ports, volumes, ...). Each row
+ * Editor for a list of named entries (devices, headers, volumes, ...). Each row
  * gets an id when it is loaded or added, never from the editable name, so a
  * stateful child stays with its row when an earlier row is removed and typing
  * a name keeps focus. The save check rejects blank and duplicate names.
  */
 export function RowList<R>({ title, rows, onChange, newRow, addLabel, removeLabel, disabled, children }: Props<R>) {
+  const titleId = useId();
   const [ids, setIds] = useState<number[]>(() => rows.map(() => nextRowId()));
   const [addedIds, setAddedIds] = useState<ReadonlySet<number>>(() => new Set());
   // Rows replaced from outside: give any new ones an id.
@@ -38,7 +40,7 @@ export function RowList<R>({ title, rows, onChange, newRow, addLabel, removeLabe
   }
 
   const update = (index: number) => (patch: Partial<R>) =>
-    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+    onChange(replaceAt(rows, index, patch));
   const remove = (index: number) => {
     setIds(ids.filter((_, i) => i !== index));
     onChange(rows.filter((_, i) => i !== index));
@@ -50,9 +52,11 @@ export function RowList<R>({ title, rows, onChange, newRow, addLabel, removeLabe
     onChange([...rows, newRow()]);
   };
 
+  const nameOf = (row: R, index: number) => (typeof removeLabel === "string" ? removeLabel : removeLabel(row, index));
+
   return (
-    <div className="space-y-3">
-      <p className="text-sm font-semibold">{title}</p>
+    <div role="group" aria-labelledby={titleId} className="space-y-3">
+      <p id={titleId} className="text-sm font-semibold">{title}</p>
       {rows.map((row, index) => (
         <div key={ids[index] ?? `new-${index}`} className="flex items-start gap-2 rounded-md border p-2">
           <div className="flex-1 grid grid-cols-2 gap-2">
@@ -63,8 +67,8 @@ export function RowList<R>({ title, rows, onChange, newRow, addLabel, removeLabe
             variant="ghost"
             size="icon"
             className="h-8 w-8 shrink-0"
-            aria-label={removeLabel}
-            title={removeLabel}
+            aria-label={nameOf(row, index)}
+            title={nameOf(row, index)}
             disabled={disabled}
             onClick={() => remove(index)}
           >

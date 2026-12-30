@@ -1260,6 +1260,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={tp("page.searchPlaceholder")}
+                      aria-label={tp("page.searchPlaceholder")}
                       className="pl-7 h-7 text-xs"
                     />
                   </div>

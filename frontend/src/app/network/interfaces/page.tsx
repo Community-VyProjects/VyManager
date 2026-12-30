@@ -1391,6 +1391,23 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
     );
   }
 
+  const searchLabel =
+    selectedType === "ethernet" ? t("search.ethernet")
+    : selectedType === "vlan" ? t("search.vlan")
+    : selectedType === "vxlan" ? t("search.vxlan")
+    : selectedType === "tunnel" ? t("search.tunnel")
+    : selectedType === "dummy" ? t("search.dummy")
+    : selectedType === "geneve" ? t("search.geneve")
+    : selectedType === "input" ? t("search.input")
+    : selectedType === "l2tpv3" ? t("search.l2tpv3")
+    : selectedType === "loopback" ? t("search.loopback")
+    : selectedType === "bonding" ? t("search.bonding")
+    : selectedType === "bridge" ? t("search.bridge")
+    : selectedType === "pppoe" ? t("search.pppoe")
+    : selectedType === "pseudo-ethernet" ? t("search.pseudoEthernet")
+    : selectedType === "virtual-ethernet" ? t("search.virtualEthernet")
+    : t("search.default");
+
   // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
   // none), so nothing that shows or uses them is rendered until a load succeeds.
   if (error) {
@@ -2400,37 +2417,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder={
-                  selectedType === "ethernet"
-                    ? t("search.ethernet")
-                    : selectedType === "vlan"
-                      ? t("search.vlan")
-                      : selectedType === "vxlan"
-                        ? t("search.vxlan")
-                        : selectedType === "tunnel"
-                          ? t("search.tunnel")
-                          : selectedType === "dummy"
-                            ? t("search.dummy")
-                            : selectedType === "geneve"
-                              ? t("search.geneve")
-                              : selectedType === "input"
-                              ? t("search.input")
-                              : selectedType === "l2tpv3"
-                              ? t("search.l2tpv3")
-                              : selectedType === "loopback"
-                              ? t("search.loopback")
-                              : selectedType === "bonding"
-                              ? t("search.bonding")
-                              : selectedType === "bridge"
-                              ? t("search.bridge")
-                              : selectedType === "pppoe"
-                                ? t("search.pppoe")
-                                : selectedType === "pseudo-ethernet"
-                                  ? t("search.pseudoEthernet")
-                                  : selectedType === "virtual-ethernet"
-                                    ? t("search.virtualEthernet")
-                                    : t("search.default")
-                }
+                placeholder={searchLabel}
+                aria-label={searchLabel}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"

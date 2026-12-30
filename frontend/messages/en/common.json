@@ -91,6 +91,8 @@
   "deleteFailed": "Delete failed",
   "port": "Port",
   "alreadyConfigured": "{name} is already configured.",
+  "duplicateName": "{name} is listed more than once.",
+  "noMatch": "Nothing matches \"{search}\".",
   "rangeError": "{field} must be a whole number from {min} to {max}.",
   "wholeNumber": "{field} must be a whole number.",
   "rangePlaceholder": "{min}–{max}",

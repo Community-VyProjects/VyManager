@@ -50,6 +50,7 @@ def test_mapper_parse_config_delegates_to_config_parse(monkeypatch):
 def test_unconfigured_returns_the_same_shape_with_empty_lists(version):
     parsed = _mapper(version).parse_config({})
     assert parsed == _mapper(version).parse_config({"load-balancing": {}})
+    assert parsed["reverse_proxy"]["configured"] is False and parsed["wan"]["configured"] is False
     rp, wan = parsed["reverse_proxy"], parsed["wan"]
     assert rp["backends"] == [] and rp["services"] == []
     assert rp["global_parameters"]["ssl_bind_ciphers"] == []
@@ -131,3 +132,40 @@ def test_wan_rule_endpoints_and_groups():
     bare = {"load-balancing": {"wan": {"rule": {"1": {"interface": {"eth0": {}}}}}}}
     rule = _mapper("1.4").parse_config(bare)["wan"]["rules"][0]
     assert rule["source"] is None and rule["destination"] is None and rule["limit"] is None
+
+
+@pytest.mark.parametrize("version,key", [("1.4", "reverse-proxy"), ("1.5", "haproxy")])
+def test_a_bare_section_is_configured(version, key):
+    """Deleting the last child leaves the empty node, which only a delete of the section removes."""
+    parsed = _mapper(version).parse_config({"load-balancing": {key: {}, "wan": {}}})
+    assert parsed["reverse_proxy"]["configured"] is True
+    assert parsed["wan"]["configured"] is True
+
+
+def test_the_leaves_only_1_5_has():
+    parsed14 = _mapper("1.4").parse_config(TREE["1.4"])
+    parsed15 = _mapper("1.5").parse_config(TREE["1.5"])
+    assert parsed14["reverse_proxy"]["backends"][0]["http_server_close"] is False
+    assert parsed14["wan"]["only_default_route"] is False
+    assert parsed15["reverse_proxy"]["timeout"]["tunnel"] == "5"
+    assert parsed15["reverse_proxy"]["backends"][0]["timeout"]["tunnel"] == "8"
+    assert parsed15["reverse_proxy"]["backends"][0]["http_server_close"] is True
+    assert parsed15["wan"]["only_default_route"] is True
+
+
+def test_an_empty_container_is_there():
+    """A bare ``http-check`` turns the check on, and a bare ``limit`` is refused beside ``exclude``."""
+    tree = {"load-balancing": {
+        "haproxy": {"backend": {"bk": {"http-check": {}}}},
+        "wan": {"rule": {"10": {"limit": {}}}},
+    }}
+    parsed = _mapper("1.5").parse_config(tree)
+    backend = parsed["reverse_proxy"]["backends"][0]
+    assert backend["http_check"] == {"method": None, "uri": None, "expect": {"status": None, "string": None}}
+    assert backend["ssl"] is None
+    assert parsed["wan"]["rules"][0]["limit"] == {"burst": None, "period": None, "rate": None, "threshold": None}
+
+
+def test_the_addresses_a_service_can_listen_on():
+    tree = {"interfaces": {"ethernet": {"eth0": {"address": ["192.0.2.1/24", "dhcp"]}, "eth1": {"address": "2001:db8::1/64"}}}}
+    assert _mapper("1.5").parse_config(tree)["local_addresses"] == ["192.0.2.1", "2001:db8::1"]

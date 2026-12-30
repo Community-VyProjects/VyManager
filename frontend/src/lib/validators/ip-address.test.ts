@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyAddressOrPrefix, isFamilyPrefix, isFqdn, isIPAddress, isIPAddressOrCidr, isIPAddressOrFqdn, isIPAddressOrLinkLocal, isIPAddressOrPrefix, isIPPrefix, isIPv4AddressPrefixOrRange, keyed } from "./ip-address.ts";
+import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyAddressOrPrefix, isFamilyPrefix, isFqdn, isIPAddress, isIPAddressNotLinkLocal, isIPAddressOrCidr, isIPAddressOrFqdn, isIPAddressOrLinkLocal, isIPAddressOrPrefix, isIPPrefix, isIPv4AddressPrefixOrRange, keyed } from "./ip-address.ts";
 
 describe("isIPAddress", () => {
   it("accepts one address the lab ip-address validator accepts", () => {
@@ -143,6 +143,13 @@ describe("isIPAddressOrLinkLocal", () => {
     }
     const bad = ["fec0::1%eth2", "fe8::1%eth2", "192.0.2.1%eth2", "fe80::1%", "::ffff:192.0.2.1", "2001:db8::1%eth0", "10.0.0.0/8", ""];
     for (const value of bad) assert.equal(isIPAddressOrLinkLocal(value), false, value);
+  });
+});
+
+describe("isIPAddressNotLinkLocal", () => {
+  it("takes an address outside fe80::/10", () => {
+    for (const ok of ["192.0.2.1", "169.254.0.1", "2001:db8::1", "fec0::1", "::"]) assert.equal(isIPAddressNotLinkLocal(ok), true, ok);
+    for (const bad of ["fe80::1", "FEBF::1", "fe80::1%eth2", "192.0.2.1%eth2", "web.example", ""]) assert.equal(isIPAddressNotLinkLocal(bad), false, bad);
   });
 });
 

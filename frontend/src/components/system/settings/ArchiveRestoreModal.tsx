@@ -206,6 +206,7 @@ export function ArchiveRestoreModal({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t("archive.filterPlaceholder")}
+                  aria-label={t("archive.filterPlaceholder")}
                   className="pl-8 text-xs h-8"
                 />
               </div>

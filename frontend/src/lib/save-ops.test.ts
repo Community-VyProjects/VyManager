@@ -351,8 +351,6 @@ const SHAPES: Record<string, Shape> = {
       "lib/api/dhcp-server.ts": "updateSubnet and updateStaticMapping take a patch of set and delete fields",
       "lib/api/ipoe-server-save-ops.ts": "a pool prefix that is created bare or with its mask",
       "lib/api/isis-save-ops.ts": "an ldp-sync node that is created bare or with its value",
-      "lib/api/load-balancing-wan-ops.ts": "the rule update misses leaves (#1338), and the globals save gets no stored settings (#2407)",
-      "lib/api/load-balancing.ts": "the edits miss leaf deletes, and are reworked with them (#1963)",
       "lib/api/nat-save-ops.ts": "a redirect that is created bare or with its port",
       "lib/api/nhrp-save-ops.ts": "a tunnel keeps one multicast value, so a list of several is replaced whole",
       "lib/api/openvpn-save-ops.ts": "the value comes before its row in the packed argument",

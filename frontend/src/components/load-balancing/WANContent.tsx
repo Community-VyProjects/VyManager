@@ -7,236 +7,32 @@ import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-
-import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter,
-  DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Activity, ArrowLeftRight, Globe, Loader2, Network,
+  Activity, ArrowLeftRight, Globe, Network,
   Pencil, Plus, RefreshCw, Search, Settings2, Trash2,
 } from "lucide-react";
 import {
-  lbService, LBConfig, LBCapabilities, WANInterfaceHealth, WANRule,
+  lbService, type LBConfig, type LBCapabilities, type WANInterfaceHealth, type WANRule,
 } from "@/lib/api/load-balancing";
+import { wanNeedsHealth } from "@/lib/api/load-balancing-wan-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { WANGlobalsModal } from "./WANGlobalsModal";
 import { WANInterfaceModal } from "./WANInterfaceModal";
 import { WANRuleModal } from "./WANRuleModal";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
-// ============================================================================
-// Delete Dialog
-// ============================================================================
-
-function DeleteDialog({
-  open, onOpenChange, title, description, onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  title: string;
-  description: string;
-  onConfirm: () => Promise<void>;
-}) {
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => { if (open) setError(null); }, [open]);
-
-  const handleConfirm = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await onConfirm();
-      onOpenChange(false);
-    } catch (err) {
-      setError(caughtMessage(err, tc("deleteFailed")));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <FormErrorLine message={error} />
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button variant="destructive" onClick={handleConfirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {tc("delete")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ============================================================================
-// Global Settings Dialog
-// ============================================================================
-
-function GlobalSettingsDialog({
-  open, onOpenChange, config, onSuccess,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  config: LBConfig | null;
-  onSuccess: () => void;
-}) {
-  const t = useTranslations("wanLoadBalancing");
-  const tc = useTranslations("common");
-  const wan = config?.wan;
-  const [disableSourceNat, setDisableSourceNat] = useState(false);
-  const [enableLocalTraffic, setEnableLocalTraffic] = useState(false);
-  const [flushConnections, setFlushConnections] = useState(false);
-  const [stickyInbound, setStickyInbound] = useState(false);
-  const [hook, setHook] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open && wan) {
-      setDisableSourceNat(wan.disable_source_nat);
-      setEnableLocalTraffic(wan.enable_local_traffic);
-      setFlushConnections(wan.flush_connections);
-      setStickyInbound(wan.sticky_connections.inbound);
-      setHook(wan.hook ?? "");
-      setError(null);
-    }
-  }, [open, wan]);
-
-  const handleSave = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await lbService.updateWANGlobals({
-        disable_source_nat: disableSourceNat,
-        enable_local_traffic: enableLocalTraffic,
-        flush_connections: flushConnections,
-        sticky_inbound: stickyInbound,
-        hook: hook.trim() || null,
-      });
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      setError(caughtMessage(err, tc("saveFailed")));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || !loading) onOpenChange(next); }}>
-      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t("globals.title")}</DialogTitle>
-          <DialogDescription>
-            {t("globals.description")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <fieldset disabled={loading} className="min-w-0">
-          <div className="space-y-4 py-2">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={disableSourceNat}
-                onCheckedChange={(c) => setDisableSourceNat(!!c)}
-                className="mt-0.5"
-              />
-              <div>
-                <p className="text-sm font-medium">{t("disableSourceNat")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("globals.disableSourceNatHelp")}
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={enableLocalTraffic}
-                onCheckedChange={(c) => setEnableLocalTraffic(!!c)}
-                className="mt-0.5"
-              />
-              <div>
-                <p className="text-sm font-medium">{t("globals.enableLocalTraffic")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("globals.enableLocalTrafficHelp")}
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={flushConnections}
-                onCheckedChange={(c) => setFlushConnections(!!c)}
-                className="mt-0.5"
-              />
-              <div>
-                <p className="text-sm font-medium">{t("globals.flushConnections")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("globals.flushConnectionsHelp")}
-                </p>
-              </div>
-            </label>
-
-            <label className="flex items-start gap-3 cursor-pointer">
-              <Checkbox
-                checked={stickyInbound}
-                onCheckedChange={(c) => setStickyInbound(!!c)}
-                className="mt-0.5"
-              />
-              <div>
-                <p className="text-sm font-medium">{t("globals.stickyInbound")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("globals.stickyInboundHelp")}
-                </p>
-              </div>
-            </label>
-
-            <div className="space-y-1.5">
-              <Label>{t("globals.hookScript")}</Label>
-              <Input
-                value={hook}
-                onChange={(e) => setHook(e.target.value)}
-                placeholder="/config/scripts/wan-lb"
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("globals.hookScriptHelp")}
-              </p>
-            </div>
-          </div>
-        </fieldset>
-
-        <FormErrorLine message={error} />
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSave} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {t("globals.saveSettings")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// ============================================================================
-// Main content
-// ============================================================================
+type OpenDialog =
+  | { kind: "globals" }
+  // A null health check or rule adds one.
+  | { kind: "health"; health: WANInterfaceHealth | null }
+  | { kind: "rule"; rule: WANRule | null };
 
 export function WANContent() {
   const t = useTranslations("wanLoadBalancing");
@@ -253,16 +49,9 @@ export function WANContent() {
   const [ifaceSearch, setIfaceSearch] = useState("");
   const [ruleSearch, setRuleSearch] = useState("");
 
-  // Modal state
-  const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
-  const [editIface, setEditIface] = useState<WANInterfaceHealth | null>(null);
-  const [deleteIfaceTarget, setDeleteIfaceTarget] = useState<WANInterfaceHealth | null>(null);
-
-  const [ruleModalOpen, setRuleModalOpen] = useState(false);
-  const [editRule, setEditRule] = useState<WANRule | null>(null);
-  const [deleteRuleTarget, setDeleteRuleTarget] = useState<WANRule | null>(null);
-
-  const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -290,9 +79,49 @@ export function WANContent() {
     setRefreshing(false);
   };
 
+  const reload = () => void handleRefresh();
+  const closeDialog = (open: boolean) => {
+    if (!open) setDialog(null);
+  };
+
   const wan = config?.wan;
   const interfaceHealth = wan?.interface_health ?? [];
   const rules = wan?.rules ?? [];
+
+  const openConfirm = (action: Pick<PageConfirmAction, "title" | "description" | "confirmLabel" | "run">) => {
+    setConfirm({ ...action, failedMessage: tc("deleteFailed"), destructive: true, onSuccess: reload });
+    setConfirmOpen(true);
+  };
+
+  const confirmRemove = (description: string) =>
+    openConfirm({
+      title: t("removeTitle"),
+      description,
+      confirmLabel: tc("remove"),
+      run: () => lbService.deleteWAN(),
+    });
+
+  // VyOS refuses rules and settings without a health check, so the last one goes with the whole section.
+  const confirmDeleteHealth = (name: string) => {
+    if (wan && interfaceHealth.length === 1 && wanNeedsHealth(wan)) {
+      confirmRemove(t("interfaces.removeLast", { name }));
+      return;
+    }
+    openConfirm({
+      title: t("interfaces.removeTitle", { name }),
+      description: t("interfaces.removeDescription"),
+      confirmLabel: tc("delete"),
+      run: () => lbService.deleteInterfaceHealth(name),
+    });
+  };
+
+  const confirmDeleteRule = (id: string) =>
+    openConfirm({
+      title: t("rules.deleteTitle", { id }),
+      description: t("rules.deleteDescription"),
+      confirmLabel: tc("delete"),
+      run: () => lbService.deleteWANRule(id),
+    });
 
   const filteredIfaces = interfaceHealth.filter((i) =>
     i.interface.toLowerCase().includes(ifaceSearch.toLowerCase()) ||
@@ -324,8 +153,18 @@ export function WANContent() {
           </p>
         </div>
         <div className="flex gap-2">
+          {canEdit && wan?.configured && (
+            <Button
+              variant="outline" size="sm" className="text-destructive hover:text-destructive"
+              disabled={refreshing}
+              onClick={() => confirmRemove(t("removeDescription"))}
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              {t("remove")}
+            </Button>
+          )}
           {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => setGlobalSettingsOpen(true)}>
+            <Button variant="outline" size="sm" disabled={refreshing} onClick={() => setDialog({ kind: "globals" })}>
               <Settings2 className="h-4 w-4 mr-2" />
               {t("globalSettings")}
             </Button>
@@ -341,12 +180,13 @@ export function WANContent() {
 
       {/* Global settings summary */}
       {wan && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           {[
             { label: t("disableSourceNat"), active: wan.disable_source_nat },
             { label: t("summary.localTraffic"), active: wan.enable_local_traffic },
             { label: t("summary.flushOnFailover"), active: wan.flush_connections },
             { label: t("summary.stickyConnections"), active: wan.sticky_connections.inbound },
+            ...(capabilities?.features.wan_only_default_route.supported ? [{ label: t("onlyDefaultRoute"), active: wan.only_default_route }] : []),
           ].map(({ label, active }) => (
             <div
               key={label}
@@ -357,6 +197,7 @@ export function WANContent() {
             >
               <div className={`h-1.5 w-1.5 rounded-full mb-1.5 ${active ? "bg-primary" : "bg-muted-foreground/30"}`} />
               {label}
+              <span className="sr-only">: {active ? tc("enabled") : tc("disabled")}</span>
             </div>
           ))}
         </div>
@@ -420,8 +261,8 @@ export function WANContent() {
           </div>
           {canEdit && (
             <Button
-              size="sm"
-              onClick={() => { setEditIface(null); setIfaceModalOpen(true); }}
+              size="sm" disabled={refreshing}
+              onClick={() => setDialog({ kind: "health", health: null })}
             >
               <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addInterface")}
             </Button>
@@ -435,13 +276,14 @@ export function WANContent() {
               <Input
                 className="pl-9 h-8 text-sm"
                 placeholder={t("interfaces.search")}
+                aria-label={t("interfaces.search")}
                 value={ifaceSearch}
                 onChange={(e) => setIfaceSearch(e.target.value)}
               />
             </div>
           </div>
 
-          {filteredIfaces.length === 0 ? (
+          {interfaceHealth.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted mb-3">
                 <Network className="h-5 w-5 text-muted-foreground" />
@@ -452,8 +294,8 @@ export function WANContent() {
               </p>
               {canEdit && (
                 <Button
-                  size="sm" variant="outline"
-                  onClick={() => { setEditIface(null); setIfaceModalOpen(true); }}
+                  size="sm" variant="outline" disabled={refreshing}
+                  onClick={() => setDialog({ kind: "health", health: null })}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" /> {tc("addInterface")}
                 </Button>
@@ -485,7 +327,7 @@ export function WANContent() {
                       </TableCell>
                       <TableCell>
                         <span className="text-sm text-muted-foreground">
-                          {iface.failure_count ?? "5"} / {iface.success_count ?? "5"}
+                          {iface.failure_count ?? capabilities?.defaults.wan_failure_count} / {iface.success_count ?? capabilities?.defaults.wan_success_count}
                         </span>
                       </TableCell>
                       <TableCell>
@@ -495,11 +337,7 @@ export function WANContent() {
                           ) : (
                             iface.tests.map((test) => (
                               <Badge key={test.test_id} variant="secondary" className="text-xs">
-                                {test.type === "user-defined"
-                                  ? t("interfaceModal.userDefined")
-                                  : test.type && test.type !== "ping"
-                                    ? test.type
-                                    : t("interfaceModal.testPing")}
+                                {test.type ?? capabilities?.defaults.wan_test_type}
                                 {test.target ? ` → ${test.target}` : ""}
                               </Badge>
                             ))
@@ -512,14 +350,18 @@ export function WANContent() {
                             <Button
                               variant="ghost" size="sm"
                               className="h-7 w-7 p-0"
-                              onClick={() => { setEditIface(iface); setIfaceModalOpen(true); }}
+                              disabled={refreshing}
+                              aria-label={tc("edit")}
+                              onClick={() => setDialog({ kind: "health", health: iface })}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                             <Button
                               variant="ghost" size="sm"
                               className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteIfaceTarget(iface)}
+                              disabled={refreshing}
+                              aria-label={tc("delete")}
+                              onClick={() => confirmDeleteHealth(iface.interface)}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -528,6 +370,13 @@ export function WANContent() {
                       )}
                     </TableRow>
                   ))}
+                  {filteredIfaces.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={canEdit ? 5 : 4} className="text-center py-8 text-muted-foreground">
+                        {tc("noMatch", { search: ifaceSearch })}
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </ScrollArea>
@@ -548,8 +397,8 @@ export function WANContent() {
           </div>
           {canEdit && (
             <Button
-              size="sm"
-              onClick={() => { setEditRule(null); setRuleModalOpen(true); }}
+              size="sm" disabled={refreshing}
+              onClick={() => setDialog({ kind: "rule", rule: null })}
             >
               <Plus className="h-3.5 w-3.5 mr-1" /> {t("addRule")}
             </Button>
@@ -563,13 +412,14 @@ export function WANContent() {
               <Input
                 className="pl-9 h-8 text-sm"
                 placeholder={t("rules.search")}
+                aria-label={t("rules.search")}
                 value={ruleSearch}
                 onChange={(e) => setRuleSearch(e.target.value)}
               />
             </div>
           </div>
 
-          {filteredRules.length === 0 ? (
+          {rules.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted mb-3">
                 <ArrowLeftRight className="h-5 w-5 text-muted-foreground" />
@@ -580,8 +430,8 @@ export function WANContent() {
               </p>
               {canEdit && (
                 <Button
-                  size="sm" variant="outline"
-                  onClick={() => { setEditRule(null); setRuleModalOpen(true); }}
+                  size="sm" variant="outline" disabled={refreshing}
+                  onClick={() => setDialog({ kind: "rule", rule: null })}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" /> {t("addRule")}
                 </Button>
@@ -612,7 +462,7 @@ export function WANContent() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm font-mono">{rule.inbound_interface ?? tc("shown.any")}</span>
+                        <span className="text-sm font-mono">{rule.inbound_interface ?? "—"}</span>
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-1">
@@ -641,14 +491,18 @@ export function WANContent() {
                             <Button
                               variant="ghost" size="sm"
                               className="h-7 w-7 p-0"
-                              onClick={() => { setEditRule(rule); setRuleModalOpen(true); }}
+                              disabled={refreshing}
+                              aria-label={tc("edit")}
+                              onClick={() => setDialog({ kind: "rule", rule })}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                             <Button
                               variant="ghost" size="sm"
                               className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                              onClick={() => setDeleteRuleTarget(rule)}
+                              disabled={refreshing}
+                              aria-label={tc("delete")}
+                              onClick={() => confirmDeleteRule(rule.rule_id)}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -657,6 +511,13 @@ export function WANContent() {
                       )}
                     </TableRow>
                   ))}
+                  {filteredRules.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={canEdit ? 6 : 5} className="text-center py-8 text-muted-foreground">
+                        {tc("noMatch", { search: ruleSearch })}
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </ScrollArea>
@@ -664,55 +525,23 @@ export function WANContent() {
         </div>
       </div>
 
-      {/* Modals */}
-      <WANInterfaceModal
-        open={ifaceModalOpen}
-        onOpenChange={setIfaceModalOpen}
-        iface={editIface}
-        capabilities={capabilities}
-        onSuccess={() => loadData(true)}
-      />
+      {wan && capabilities && dialog?.kind === "globals" && (
+        <WANGlobalsModal wan={wan} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+      )}
+      {capabilities && dialog?.kind === "health" && (
+        <WANInterfaceModal
+          health={dialog.health}
+          configured={interfaceHealth}
+          capabilities={capabilities}
+          onOpenChange={closeDialog}
+          onSuccess={reload}
+        />
+      )}
+      {wan && capabilities && dialog?.kind === "rule" && (
+        <WANRuleModal rule={dialog.rule} wan={wan} capabilities={capabilities} onOpenChange={closeDialog} onSuccess={reload} />
+      )}
 
-      <WANRuleModal
-        open={ruleModalOpen}
-        onOpenChange={setRuleModalOpen}
-        rule={editRule}
-        existingIds={rules.map((r) => r.rule_id)}
-        interfaceHealth={interfaceHealth}
-        capabilities={capabilities}
-        onSuccess={() => loadData(true)}
-      />
-
-      <GlobalSettingsDialog
-        open={globalSettingsOpen}
-        onOpenChange={setGlobalSettingsOpen}
-        config={config}
-        onSuccess={() => loadData(true)}
-      />
-
-      <DeleteDialog
-        open={!!deleteIfaceTarget}
-        onOpenChange={(o) => !o && setDeleteIfaceTarget(null)}
-        title={t("interfaces.removeTitle", { name: String(deleteIfaceTarget?.interface) })}
-        description={t("interfaces.removeDescription")}
-        onConfirm={async () => {
-          await lbService.deleteInterfaceHealth(deleteIfaceTarget!.interface);
-          setDeleteIfaceTarget(null);
-          await loadData(true);
-        }}
-      />
-
-      <DeleteDialog
-        open={!!deleteRuleTarget}
-        onOpenChange={(o) => !o && setDeleteRuleTarget(null)}
-        title={t("rules.deleteTitle", { id: String(deleteRuleTarget?.rule_id) })}
-        description={t("rules.deleteDescription")}
-        onConfirm={async () => {
-          await lbService.deleteWANRule(deleteRuleTarget!.rule_id);
-          setDeleteRuleTarget(null);
-          await loadData(true);
-        }}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

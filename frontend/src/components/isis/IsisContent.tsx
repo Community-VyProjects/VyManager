@@ -726,6 +726,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                         value={ifaceSearch}
                         onChange={(e) => setIfaceSearch(e.target.value)}
                         placeholder={t("interfaces.filterPlaceholder")}
+                        aria-label={t("interfaces.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>

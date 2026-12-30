@@ -28,18 +28,20 @@ from vyos_mappers.firewall.family import (
 )
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
-    IP_PROTOCOL,
     address_or_prefix,
-    address_or_range,
     choice,
     clock_time,
     description,
+    firewall_group_name,
     fqdn,
     iso_date,
     mac_address,
+    match_address,
+    match_group,
+    match_ports,
+    match_protocol,
     number,
     number_or_span,
-    port_list,
     stored_number,
     supported,
     word,
@@ -124,20 +126,6 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         (number_or_span if node in SPAN_NODES else number)(node, plain, bounds)
         return value
 
-    def _address(self, label: str, value: str) -> str:
-        """An address, prefix or range, each with an optional ``!``.
-
-        An IPv6 prefix may have host bits set (``2001:db8::1/64``); an IPv4 one may not.
-        """
-        plain = value.removeprefix("!")
-        if self.family == "ipv6" and "/" in plain:
-            address, _, length = plain.partition("/")
-            address_or_prefix(label, address, "ipv6")
-            address_or_prefix(label, f"::/{length}", "ipv6")
-            return value
-        (address_or_range if "-" in plain else address_or_prefix)(label, plain, self.family)
-        return value
-
     def _address_mask(self, label: str, value: str) -> str:
         """A wildcard mask is one address; a prefix length passes set and fails the commit."""
         if "/" in value:
@@ -148,37 +136,8 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         mac_address(label, value.removeprefix("!"))
         return value
 
-    def _ports(self, label: str, value: str) -> str:
-        """Comma-separated ports, ranges and service names; one leading ``!`` inverts them all."""
-        port_list(label, value.removeprefix("!"))
-        return value
-
-    def _group_name(self, label: str, value: str) -> str:
-        word(label, value)
-        if value.startswith("!"):
-            raise ValueError(f"{label} must be a group name")
-        return value
-
-    def _group(self, label: str, value: str) -> str:
-        """A group name with an optional ``!``."""
-        self._group_name(label, value.removeprefix("!"))
-        return value
-
     def _protocol(self, value: str) -> str:
-        """A protocol name with an optional ``!``, or a number (which takes no ``!``)."""
-        if value == "!all":
-            raise ValueError("protocol all cannot be inverted")
-        names = self._m().protocol_values()
-        try:
-            if value.isdecimal():
-                return number("protocol", value, IP_PROTOCOL)
-            choice("protocol", value.removeprefix("!"), names)
-        except ValueError:
-            raise ValueError(
-                f"protocol must be a number from {IP_PROTOCOL['min']} to {IP_PROTOCOL['max']}, "
-                f"or a name with an optional '!', one of: {', '.join(names)}"
-            ) from None
-        return value
+        return match_protocol(value, self._m().protocol_values())
 
     def _tcp_flag(self, value: str) -> List[str]:
         """One flag, or ``not`` and one flag."""
@@ -511,7 +470,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def set_rule_source_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source address."""
-        return self._set_rule(chain, rule_number, is_custom, "source address", self._address("source address", value))
+        return self._set_rule(chain, rule_number, is_custom, "source address", match_address("source address", value, self.family))
 
     def delete_rule_source_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the source address."""
@@ -559,7 +518,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def set_rule_source_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source ports."""
-        return self._set_rule(chain, rule_number, is_custom, "source port", self._ports("source port", value))
+        return self._set_rule(chain, rule_number, is_custom, "source port", match_ports("source port", value))
 
     def delete_rule_source_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the source ports."""
@@ -602,7 +561,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_source_group_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source address group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "source group address-group", self._group("address-group", value)
+            chain, rule_number, is_custom, "source group address-group", match_group("address-group", value)
         )
 
     def delete_rule_source_group_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -615,7 +574,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """Set the source dynamic-address group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group dynamic-address-group",
-            self._group("dynamic-address-group", value),
+            match_group("dynamic-address-group", value),
         )
 
     def delete_rule_source_group_dynamic_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -625,7 +584,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_source_group_domain(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source domain group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "source group domain-group", self._group("domain-group", value)
+            chain, rule_number, is_custom, "source group domain-group", match_group("domain-group", value)
         )
 
     def delete_rule_source_group_domain(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -634,7 +593,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def set_rule_source_group_mac(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source mac group."""
-        return self._set_rule(chain, rule_number, is_custom, "source group mac-group", self._group("mac-group", value))
+        return self._set_rule(chain, rule_number, is_custom, "source group mac-group", match_group("mac-group", value))
 
     def delete_rule_source_group_mac(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the source mac group."""
@@ -643,7 +602,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_source_group_network(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source network group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "source group network-group", self._group("network-group", value)
+            chain, rule_number, is_custom, "source group network-group", match_group("network-group", value)
         )
 
     def delete_rule_source_group_network(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -653,7 +612,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_source_group_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source port group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "source group port-group", self._group("port-group", value)
+            chain, rule_number, is_custom, "source group port-group", match_group("port-group", value)
         )
 
     def delete_rule_source_group_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -663,7 +622,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_source_group_remote(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the source remote group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "source group remote-group", self._group("remote-group", value)
+            chain, rule_number, is_custom, "source group remote-group", match_group("remote-group", value)
         )
 
     def delete_rule_source_group_remote(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -685,7 +644,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_destination_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the destination address."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination address", self._address("destination address", value)
+            chain, rule_number, is_custom, "destination address", match_address("destination address", value, self.family)
         )
 
     def delete_rule_destination_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -741,7 +700,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def set_rule_destination_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the destination ports."""
-        return self._set_rule(chain, rule_number, is_custom, "destination port", self._ports("destination port", value))
+        return self._set_rule(chain, rule_number, is_custom, "destination port", match_ports("destination port", value))
 
     def delete_rule_destination_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the destination ports."""
@@ -791,7 +750,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the destination address group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group address-group", self._group("address-group", value)
+            chain, rule_number, is_custom, "destination group address-group", match_group("address-group", value)
         )
 
     def delete_rule_destination_group_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -804,7 +763,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """Set the destination dynamic-address group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group dynamic-address-group",
-            self._group("dynamic-address-group", value),
+            match_group("dynamic-address-group", value),
         )
 
     def delete_rule_destination_group_dynamic_address(
@@ -818,7 +777,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the destination domain group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group domain-group", self._group("domain-group", value)
+            chain, rule_number, is_custom, "destination group domain-group", match_group("domain-group", value)
         )
 
     def delete_rule_destination_group_domain(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -828,7 +787,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def set_rule_destination_group_mac(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
         """Set the destination mac group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group mac-group", self._group("mac-group", value)
+            chain, rule_number, is_custom, "destination group mac-group", match_group("mac-group", value)
         )
 
     def delete_rule_destination_group_mac(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -840,7 +799,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the destination network group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group network-group", self._group("network-group", value)
+            chain, rule_number, is_custom, "destination group network-group", match_group("network-group", value)
         )
 
     def delete_rule_destination_group_network(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -852,7 +811,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the destination port group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group port-group", self._group("port-group", value)
+            chain, rule_number, is_custom, "destination group port-group", match_group("port-group", value)
         )
 
     def delete_rule_destination_group_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -864,7 +823,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the destination remote group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "destination group remote-group", self._group("remote-group", value)
+            chain, rule_number, is_custom, "destination group remote-group", match_group("remote-group", value)
         )
 
     def delete_rule_destination_group_remote(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -898,7 +857,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the inbound interface group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "inbound-interface group", self._group("interface-group", value)
+            chain, rule_number, is_custom, "inbound-interface group", match_group("interface-group", value)
         )
 
     def delete_rule_inbound_interface_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -924,7 +883,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     ) -> Self:
         """Set the outbound interface group."""
         return self._set_rule(
-            chain, rule_number, is_custom, "outbound-interface group", self._group("interface-group", value)
+            chain, rule_number, is_custom, "outbound-interface group", match_group("interface-group", value)
         )
 
     def delete_rule_outbound_interface_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -1472,7 +1431,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """Set the dynamic group the source address joins."""
         return self._set_rule(
             chain, rule_number, is_custom, "add-address-to-group source-address address-group",
-            self._group_name("address-group", value),
+            firewall_group_name("address-group", value),
         )
 
     def delete_rule_add_address_to_group_src_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
@@ -1503,7 +1462,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """Set the dynamic group the destination address joins."""
         return self._set_rule(
             chain, rule_number, is_custom, "add-address-to-group destination-address address-group",
-            self._group_name("address-group", value),
+            firewall_group_name("address-group", value),
         )
 
     def delete_rule_add_address_to_group_dst_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:

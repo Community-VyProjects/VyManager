@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { firstRangeIssue, rangeIssue, saveIssue } from "./save-issue.ts";
+import { changedNumberIssue, firstIssue, firstRangeIssue, rangeIssue, saveIssue } from "./save-issue.ts";
 
 const PORT = { min: 1, max: 65535 };
 
@@ -63,5 +63,27 @@ describe("firstRangeIssue", () => {
     const served: Partial<typeof ranges> = { size: ranges.size };
     assert.equal(firstRangeIssue({ port: "abc", size: "1" }, served), null);
     assert.equal(firstRangeIssue({ port: "abc", size: "2048" }, { port: undefined, ...served })?.field, "size");
+  });
+});
+
+describe("changedNumberIssue", () => {
+  it("checks only what the edit changed", () => {
+    const ranges = { port: PORT };
+    assert.equal(changedNumberIssue({ port: "99999" }, { port: "99999" }, ranges), null);
+    assert.equal(changedNumberIssue({ port: "99999" }, { port: "" }, ranges), null);
+    assert.equal(changedNumberIssue({ port: "80" }, { port: "0" }, ranges)?.field, "port");
+  });
+});
+
+describe("firstIssue", () => {
+  it("stops at the first check that finds one", () => {
+    const ran: string[] = [];
+    const check = (name: string, issue: string | null) => () => {
+      ran.push(name);
+      return issue;
+    };
+    assert.equal(firstIssue(check("a", null), check("b", "bad"), check("c", "worse")), "bad");
+    assert.deepEqual(ran, ["a", "b"]);
+    assert.equal(firstIssue(check("a", null)), null);
   });
 });
