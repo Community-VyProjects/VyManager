@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before, describe, it } from "node:test";
+import { after, afterEach, before, describe, it, mock } from "node:test";
+import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
+import { onCommitted } from "@/lib/commit-signal";
 import { onPendingChanged } from "@/lib/pending-signal";
 import type { BannerSSEState } from "./useBannerEvents";
 
@@ -18,7 +20,6 @@ for (const [name, value] of Object.entries({
 class FakeEventSource {
   static made: FakeEventSource[] = [];
   closed = false;
-  onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(readonly url: string) {
@@ -32,6 +33,8 @@ class FakeEventSource {
   }
 }
 Object.defineProperty(globalThis, "EventSource", { value: FakeEventSource, configurable: true });
+
+const NOTHING = { configDiff: null, commitConfirm: null, powerStatus: null };
 
 describe("the banner event stream", () => {
   let show: (session: string | null) => Promise<void>;
@@ -81,6 +84,59 @@ describe("the banner event stream", () => {
     assert.deepEqual(streams(), ["closed", "open"]);
   });
 
+  it("connects again a while after a stream ended, unless the session is another by then", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      await show("router-a 10:00");
+      await act(() => FakeEventSource.made[0].onerror?.());
+      assert.deepEqual(streams(), ["closed"]);
+      await act(() => mock.timers.tick(2999));
+      assert.deepEqual(streams(), ["closed"]);
+      await act(() => mock.timers.tick(1));
+      assert.deepEqual(streams(), ["closed", "open"]);
+
+      await act(() => FakeEventSource.made[1].onerror?.());
+      await show("router-b 10:05");
+      await act(() => mock.timers.tick(10_000));
+      assert.deepEqual(streams(), ["closed", "closed", "open"]);
+
+      await act(() => FakeEventSource.made[2].onerror?.());
+      await unmount();
+      await act(() => mock.timers.tick(10_000));
+      assert.equal(FakeEventSource.made.length, 3);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("clears the banners of the router that was left, and hears nothing more of it", async () => {
+    await show("router-a 10:00");
+    const [left] = FakeEventSource.made;
+    const diff = { config_diff: { has_changes: true } };
+    await act(() => left.send("banner_state", diff));
+    assert.notEqual(seen.data.configDiff, null);
+    await show("router-b 10:05");
+    assert.deepEqual(seen.data, NOTHING);
+    await act(() => left.send("banner_state", diff));
+    assert.deepEqual(seen.data, NOTHING);
+  });
+
+  it("passes on the id of a commit", async () => {
+    const heard: string[] = [];
+    const off = onCommitted((id) => heard.push(id));
+    await show("router-a 10:00");
+    await act(() => FakeEventSource.made[0].send("config_committed", { id: "e1" }));
+    off();
+    assert.deepEqual(heard, ["e1"]);
+  });
+
+  it("is told the session by the frame once it is read, and the pending changes are kept per session", () => {
+    const frame = readFileSync("src/components/layout/AppLayout.tsx", "utf8");
+    assert.match(frame, /const bannerSession = `\$\{instanceKey\} \$\{sessionSince\}`;/);
+    assert.match(frame, /const bannerEvents = useBannerEvents\(isChecking \? null : bannerSession\);/);
+    assert.match(frame, /<PendingChangesBanner key=\{bannerSession\} /);
+  });
+
   it("has the pending changes fetched again on the signal and on the first frame, also when that frame is empty", async () => {
     let asked = 0;
     const off = onPendingChanged(() => { asked += 1; });
@@ -93,12 +149,11 @@ describe("the banner event stream", () => {
     off();
   });
 
-  it("takes the banners off the screen when the next stream no longer carries them", async () => {
+  it("takes the banners off the screen when the stream that follows no longer carries them", async () => {
     await show("router-a 10:00");
     await act(() => FakeEventSource.made[0].send("banner_state", { config_diff: { has_changes: true }, power_status: { scheduled: true } }));
     assert.deepEqual(seen.data, { configDiff: { has_changes: true }, commitConfirm: null, powerStatus: { scheduled: true } });
-    await show("router-a 10:05");
-    await act(() => FakeEventSource.made[1].send("banner_state", {}));
-    assert.deepEqual(seen.data, { configDiff: null, commitConfirm: null, powerStatus: null });
+    await act(() => FakeEventSource.made[0].send("banner_state", {}));
+    assert.deepEqual(seen.data, NOTHING);
   });
 });

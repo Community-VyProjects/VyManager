@@ -2,13 +2,14 @@
 SSE Event Manager for Banner Status Updates
 
 Manages per-instance event streams so the frontend receives instant
-updates for config diff, commit-confirm, and power status changes
-instead of polling.
+updates for config diff, commit-confirm, power status, pending changes
+and commits instead of polling. Each subscriber names the events it is
+sent (what its user may read, see routers/events.py).
 
 Two update paths:
   1. Immediate — mutation endpoints call emit() after changes.
   2. Background — a poller detects external changes (e.g. CLI edits)
-     and emits only when state actually differs from the last push.
+     and emits (emit_change) only when state differs from the last push.
 
 Subscriber queues are asyncio queues owned by the event loop that created
 them. emit() is also called from threadpool workers (VyOSService.execute_batch
@@ -24,7 +25,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Collection, Dict, FrozenSet
+from typing import Any, Collection, Dict, FrozenSet, Optional
 
 import device_keys
 
@@ -59,7 +60,8 @@ class _Subscriber:
 class _InstanceChannel:
     """Holds the subscribers and last-known state for one VyOS instance."""
     subscribers: Dict[asyncio.Queue, _Subscriber] = field(default_factory=dict)
-    last_state: Dict[str, Any] = field(default_factory=dict)
+    # Event type -> the state last told (as JSON), None when that is not known.
+    last_state: Dict[str, Optional[str]] = field(default_factory=dict)
 
     def hears(self, event_type: str) -> bool:
         return any(event_type in subscriber.hears for subscriber in self.subscribers.values())
@@ -72,7 +74,8 @@ class EventManager:
     One channel per instance row. emit() fans an event out to every verified
     row on the same router (device_keys), a refetch signal also to the router
     an unverified row names; emit_to_router() does the first for a router
-    named by its key; emit_to_instance() reaches one row.
+    named by its key; emit_to_instance() reaches one row. After any of them the
+    poller's next emit_change() tells its state again, whatever it told last.
     """
 
     def __init__(self) -> None:
@@ -95,6 +98,8 @@ class EventManager:
         with self._lock:
             channel = self._channels.setdefault(instance_id, _InstanceChannel())
             channel.subscribers[queue] = _Subscriber(loop, frozenset(hears))
+            # The newcomer was told none of it, and may start from another state.
+            channel.last_state.clear()
             total = len(channel.subscribers)
         logger.info("SSE subscriber added for instance %s (total: %d)", instance_id, total)
         return queue
@@ -109,10 +114,6 @@ class EventManager:
             total = len(channel.subscribers)
             if not channel.subscribers:
                 del self._channels[instance_id]
-            else:
-                # Nobody is told of these any more, so the poller stops following them.
-                for event_type in [kind for kind in channel.last_state if not channel.hears(kind)]:
-                    del channel.last_state[event_type]
         logger.info("SSE subscriber removed for instance %s (total: %d)", instance_id, total)
 
     # ------------------------------------------------------------------
@@ -124,8 +125,7 @@ class EventManager:
         Push an event to all subscribers of an instance.
 
         Called from mutation endpoints for instant updates (on the loop or
-        from a threadpool worker) and from the background poller when
-        external changes are detected.
+        from a threadpool worker).
 
         Router events reach every instance row that points at the same router
         (see ``device_keys``), so a second site or organization on that router
@@ -149,8 +149,12 @@ class EventManager:
         """Push an event to the subscribers of this one instance row."""
         self._deliver({instance_id}, event_type, data)
 
-    def _deliver(self, instance_ids: Any, event_type: str, data: Any) -> None:
+    def _deliver(self, instance_ids: Any, event_type: str, data: Any, told: Optional[str] = None) -> None:
+        """Queue the event for the subscribers sent it; ``told`` is the state it told of, None when not known here."""
         with self._lock:
+            for iid in instance_ids:
+                if iid in self._channels:
+                    self._channels[iid].last_state[event_type] = told
             targets = [
                 (queue, subscriber.loop)
                 for iid in instance_ids
@@ -180,25 +184,16 @@ class EventManager:
     # Background poller
     # ------------------------------------------------------------------
 
-    def update_last_state(self, instance_id: str, key: str, value: Any) -> bool:
-        """
-        Update cached state for an instance.
-        Returns True if the value changed and a subscriber is sent this event
-        (i.e. an event should be emitted).
-        """
-        serialized_new = json.dumps(value, sort_keys=True, default=str)
+    def emit_change(self, instance_id: str, event_type: str, state: Any, data: Any) -> None:
+        """Push an event to this one row's subscribers if ``state`` is not what they were last told."""
         with self._lock:
             channel = self._channels.get(instance_id)
-            if not channel or not channel.hears(key):
-                return False
-
-            old = channel.last_state.get(key)
-            serialized_old = json.dumps(old, sort_keys=True, default=str) if old is not None else None
-
-            if serialized_new != serialized_old:
-                channel.last_state[key] = value
-                return True
-            return False
+            if not channel:
+                return
+            told = json.dumps(state, sort_keys=True, default=str)
+            if channel.last_state.get(event_type) == told:
+                return
+        self._deliver({instance_id}, event_type, data, told)
 
     def get_subscribed_instance_ids(self) -> list[str]:
         """Return instance IDs that have at least one subscriber."""

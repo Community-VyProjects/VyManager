@@ -53,7 +53,9 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   const userId = useSession().data?.user?.id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
-  const bannerEvents = useBannerEvents(isChecking ? null : `${instanceKey} ${sessionSince}`);
+  // Names the router session the banners are about.
+  const bannerSession = `${instanceKey} ${sessionSince}`;
+  const bannerEvents = useBannerEvents(isChecking ? null : bannerSession);
 
   // Start capturing uncaught errors/rejections so the bug reporter can attach them.
   useEffect(() => {
@@ -112,7 +114,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
         <main className="flex-1 flex flex-col overflow-hidden relative">
           <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
           <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} onConfirmed={bannerEvents.setCommitConfirm} />
-          <PendingChangesBanner commitConfirm={bannerEvents.data.commitConfirm} />
+          <PendingChangesBanner key={bannerSession} commitConfirm={bannerEvents.data.commitConfirm} />
           <CommitNotices />
           <div className="flex-1 min-h-0 overflow-y-auto">
             <ErrorBoundary>{children}</ErrorBoundary>

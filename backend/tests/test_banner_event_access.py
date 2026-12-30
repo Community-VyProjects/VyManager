@@ -8,20 +8,24 @@ import asyncio
 import contextlib
 import json
 from types import SimpleNamespace
+from typing import Any, Optional
 
 import pytest
 from fastapi import HTTPException
 
 import device_keys
+import revocation_bus
+import vyos_service
 from events import event_manager as hub
 from rbac_permissions import FeatureGroup, PermissionLevel
 from routers import events
 
 CONFIGURATION_EVENTS = {hub.EVENT_CONFIG_DIFF, hub.EVENT_COMMIT_CONFIRM, hub.EVENT_CONFIG_COMMITTED}
 READ, WRITE, NONE = PermissionLevel.READ, PermissionLevel.WRITE, PermissionLevel.NONE
+CONN = object()  # the request-scoped connection
 
 
-def _request(instance="inst", **state):
+def _request(instance: Optional[str] = "inst", **state: Any) -> Any:
     return SimpleNamespace(
         state=SimpleNamespace(user={"id": "user"}, instance={"id": instance} if instance else None, **state), headers={},
     )
@@ -33,10 +37,11 @@ def user(monkeypatch):
     held = SimpleNamespace(permissions={FeatureGroup.INTERFACES: WRITE}, acts=True, manager=hub.EventManager(), read=[])
 
     async def permissions(request, conn, instance):
-        assert instance == {"id": "inst"}
+        assert (conn, instance) == (CONN, {"id": "inst"})
         return dict(held.permissions)
 
     async def acts(conn, request, user_id, instance_id):
+        assert (conn, user_id, instance_id) == (CONN, "user", "inst")
         return held.acts
 
     def part(name):
@@ -51,12 +56,17 @@ def user(monkeypatch):
 
     monkeypatch.setattr(events, "instance_permissions", permissions)
     monkeypatch.setattr(events, "still_acts_on", acts)
-    monkeypatch.setattr(events, "request_scoped_conn", lambda request: contextlib.nullcontext())
+    monkeypatch.setattr(events, "request_scoped_conn", lambda request: contextlib.nullcontext(CONN))
     monkeypatch.setattr(events, "event_manager", held.manager)
     monkeypatch.setattr(events, "_get_config_diff_state", part("config_diff"))
     monkeypatch.setattr(events, "_get_commit_confirm_state", commit_confirm)
     monkeypatch.setattr(events, "_get_power_status_state", part("power_status"))
     return held
+
+
+async def _stream(**request) -> Any:
+    """The body of the stream this request is answered with."""
+    return (await events.banner_events(_request(**request))).body_iterator
 
 
 def _frames(chunks):
@@ -78,14 +88,12 @@ def test_every_event_has_a_rule_for_who_is_sent_it():
 ], ids=["nothing", "other-page", "configuration-read", "configuration-write", "power", "both"])
 def test_a_user_is_sent_the_events_they_may_read_and_the_pending_signal(user, permissions, more):
     user.permissions = permissions
-    assert asyncio.run(events.heard_events(object(), _request())) == {hub.EVENT_PENDING_CHANGES} | more
+    assert asyncio.run(events.heard_events(CONN, _request())) == {hub.EVENT_PENDING_CHANGES} | more
 
 
 def test_a_user_without_read_on_the_configuration_hears_the_pending_signal_and_nothing_else(user):
-    device_keys.forget("inst")
-
     async def scenario():
-        stream = (await events.banner_events(_request())).body_iterator
+        stream = await _stream()
         chunks = [await anext(stream)]
         user.manager.emit_to_instance("inst", hub.EVENT_CONFIG_DIFF, {"config_diff": {"added": "secret"}})
         user.manager.emit_to_instance("inst", hub.EVENT_COMMIT_CONFIRM, {"commit_confirm": {}})
@@ -112,7 +120,7 @@ def test_the_first_frame_holds_the_parts_the_user_may_read(user, permissions, pa
     user.permissions = permissions
 
     async def scenario():
-        stream = (await events.banner_events(_request())).body_iterator
+        stream = await _stream()
         first = await anext(stream)
         await stream.aclose()
         return first
@@ -133,28 +141,127 @@ def test_a_stream_ends_when_what_its_user_may_hear_changes(user, before, after, 
     """The client connects again, and its new stream starts with what the user may read by then."""
     async def scenario():
         user.permissions = before
-        hears = await events.heard_events(object(), _request())
+        hears = await events.heard_events(CONN, _request())
         user.permissions = after
-        return await events.stream_access_holds(object(), _request(), "user", "inst", hears)
+        return await events.stream_access_holds(CONN, _request(), "user", "inst", hears)
 
     assert asyncio.run(scenario()) is holds
+
+
+@pytest.mark.parametrize("after, sent", [
+    ({FeatureGroup.CONFIGURATION: READ}, [": keepalive"]), ({}, []),
+    ({FeatureGroup.CONFIGURATION: READ, FeatureGroup.POWER: READ}, []),
+], ids=["unchanged", "read-lost", "power-gained"])
+def test_the_recheck_of_an_open_stream_compares_with_what_it_was_opened_for(user, monkeypatch, after, sent):
+    monkeypatch.setattr(events, "RecheckClock", lambda: SimpleNamespace(remaining=lambda: 0.0, due=lambda: True))
+    user.permissions = {FeatureGroup.CONFIGURATION: READ}
+
+    async def scenario():
+        stream = await _stream()
+        await anext(stream)
+        user.permissions = after
+        chunk = await anext(stream, None)
+        await stream.aclose()
+        return [chunk.strip()] if chunk else []
+
+    assert asyncio.run(scenario()) == sent
+    assert user.manager.get_subscribed_instance_ids() == []
+
+
+def test_a_revocation_that_leaves_the_user_the_same_events_leaves_the_stream_open(user):
+    user.permissions = {FeatureGroup.CONFIGURATION: READ}
+
+    async def scenario():
+        stream = await _stream()
+        await anext(stream)
+        revocation_bus._on_notify(None, 0, revocation_bus.CHANNEL, "user:user")
+        user.manager.emit_to_instance("inst", hub.EVENT_PENDING_CHANGES, None)
+        async with asyncio.timeout(5):
+            chunk = await anext(stream, "ended")
+        await stream.aclose()
+        return chunk
+
+    assert _frames([asyncio.run(scenario())]) == [{"type": "pending_changes", "data": None}]
+
+
+@pytest.mark.parametrize("notice, frames", [("user:user", 0), ("user:someone-else", 1)])
+def test_access_lost_while_the_first_frame_is_read_is_not_answered_with_it(user, monkeypatch, notice, frames):
+    """The router can take seconds to give its config: what it gave is not for a user who lost access meanwhile."""
+    user.permissions = {FeatureGroup.CONFIGURATION: READ}
+
+    async def slow(request):
+        user.permissions = {}
+        revocation_bus._on_notify(None, 0, revocation_bus.CHANNEL, notice)
+        return {"added": "secret"}
+
+    monkeypatch.setattr(events, "_get_config_diff_state", slow)
+
+    async def scenario():
+        stream = await _stream()
+        first = await anext(stream, None)
+        await stream.aclose()
+        return [first] if first else []
+
+    assert len(asyncio.run(scenario())) == frames
+    assert user.manager.get_subscribed_instance_ids() == []
+
+
+def test_the_permissions_are_asked_once_the_stream_hears_of_revocations(user, monkeypatch):
+    """A grant taken away before the question is in the answer, one after it is heard of."""
+    listening = []
+
+    async def permissions(request, conn, instance):
+        listening.append(len(revocation_bus._subscribers))
+        return {}
+
+    monkeypatch.setattr(events, "instance_permissions", permissions)
+
+    async def scenario():
+        before = len(revocation_bus._subscribers)
+        stream = await _stream()
+        await anext(stream)
+        await stream.aclose()
+        return before, len(revocation_bus._subscribers)
+
+    before, afterwards = asyncio.run(scenario())
+    assert listening == [before + 1] and afterwards == before
+
+
+def test_a_stream_whose_permissions_cannot_be_read_sends_nothing_and_leaves_nothing(user, monkeypatch):
+    async def unreachable(request, conn, instance):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(events, "instance_permissions", unreachable)
+    before = len(revocation_bus._subscribers)
+
+    async def scenario():
+        await anext(await _stream())
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(scenario())
+    assert user.manager.get_subscribed_instance_ids() == [] and len(revocation_bus._subscribers) == before
 
 
 def test_a_stream_with_nothing_but_the_signal_still_ends_with_the_connection(user):
     user.acts = False
     hears = frozenset({hub.EVENT_PENDING_CHANGES})
-    assert asyncio.run(events.stream_access_holds(object(), _request(), "user", "inst", hears)) is False
+    assert asyncio.run(events.stream_access_holds(CONN, _request(), "user", "inst", hears)) is False
 
 
 def test_the_stream_of_a_browser_with_no_instance_ends_so_that_it_asks_again(user, monkeypatch):
-    monkeypatch.setattr(events, "RECHECK_EVERY", 0)
+    monkeypatch.setattr(events, "RECHECK_EVERY", 0.2)
 
     async def scenario():
-        response = await events.banner_events(_request(instance=None))
+        stream = await _stream(instance=None)
+        first = await anext(stream)
+        ending = asyncio.ensure_future(anext(stream, "ended"))
+        await asyncio.sleep(0.05)
+        waited = not ending.done()  # a stream that ended at once would have the browser ask in a loop
         async with asyncio.timeout(5):
-            return [chunk async for chunk in response.body_iterator]
+            return first, waited, await ending
 
-    assert _frames(asyncio.run(scenario())) == [{"type": "banner_state", "data": {}}]
+    first, waited, ended = asyncio.run(scenario())
+    assert (_frames([first]), waited, ended) == ([{"type": "banner_state", "data": {}}], True, "ended")
 
 
 def test_a_token_that_names_no_instance_is_told_so(user):
@@ -196,6 +303,12 @@ def _poll(monkeypatch, user, rows, subscribed):
 
 def test_the_poller_reads_nothing_for_a_row_whose_users_only_hear_the_signal(monkeypatch, user):
     assert _poll(monkeypatch, user, ["a"], [("a", {hub.EVENT_PENDING_CHANGES})]) == ([], [("a", [])])
+    assert user.read == []
+
+
+def test_the_poller_reads_nothing_for_a_row_whose_last_user_just_left(monkeypatch, user):
+    assert _poll(monkeypatch, user, ["a"], []) == ([], [])
+    assert user.read == []
 
 
 def test_the_poller_reads_through_a_row_whose_user_may_see_the_answer(monkeypatch, user):
@@ -209,17 +322,75 @@ def test_the_poller_reads_through_a_row_whose_user_may_see_the_answer(monkeypatc
     assert got == [("a", []), ("b", ["power_status"]), ("c", ["config_diff", "commit_confirm"]), ("c", [])]
 
 
-def test_what_nobody_hears_any_more_is_not_remembered_for_the_next_who_does():
-    """A state kept from before would hide a change that led back to it."""
+def _told(scenario):
+    """What one subscriber of row "a" got from ``scenario(manager)``."""
+    manager = hub.EventManager()
+
+    async def run():
+        queue = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
+        scenario(manager)
+        return [json.loads(queue.get_nowait())["data"] for _ in range(queue.qsize())]
+
+    return asyncio.run(run())
+
+
+def test_a_state_is_told_once_until_it_changes():
+    def scenario(manager):
+        for state in ("one", "one", "two", "one"):
+            manager.emit_change("a", hub.EVENT_CONFIG_DIFF, state, state)
+
+    assert _told(scenario) == ["one", "two", "one"]
+
+
+@pytest.mark.parametrize("signal", ["emit", "emit_to_instance"])
+def test_a_state_is_told_again_after_a_signal(signal):
+    """A save took the pages from "one" to "two" by a signal; back at "one", the poller must not take it for told."""
+    def scenario(manager):
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", "one")
+        getattr(manager, signal)("a", hub.EVENT_CONFIG_DIFF, None)
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", "one")
+
+    assert _told(scenario) == ["one", None, "one"]
+
+
+def test_a_state_is_told_again_once_someone_else_listens():
+    """The newcomer's first frame can hold a state the poller never told: back at the one it did, it says so."""
     manager = hub.EventManager()
 
     async def scenario():
-        reader = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF, hub.EVENT_POWER_STATUS})
-        manager.subscribe("a", {hub.EVENT_POWER_STATUS})
-        told = [manager.update_last_state("a", kind, 1) for kind in (hub.EVENT_CONFIG_DIFF, hub.EVENT_POWER_STATUS)]
-        manager.unsubscribe("a", reader)
-        told.append(manager.update_last_state("a", hub.EVENT_CONFIG_DIFF, 1))
-        manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
-        return told + [manager.update_last_state("a", kind, 1) for kind in (hub.EVENT_CONFIG_DIFF, hub.EVENT_POWER_STATUS)]
+        first = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
+        second = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
+        return first.qsize(), second.qsize()
 
-    assert asyncio.run(scenario()) == [True, True, False, True, False]
+    assert asyncio.run(scenario()) == (2, 1)
+
+
+# ---------------------------------------------------------------------------
+# A row that joins its router
+# ---------------------------------------------------------------------------
+
+
+def test_the_pages_ask_for_the_pending_changes_again_once_the_row_shares_its_router(monkeypatch):
+    """After a backend restart the list is empty until the router has answered; a user who may not read the
+    configuration has no first frame that waits for that answer."""
+    told = []
+    monkeypatch.setattr(vyos_service.event_manager, "emit_to_instance", lambda *event: told.append(event))
+    service = vyos_service.VyOSService(
+        vyos_service.VyOSDeviceConfig(hostname="joins.lab", apikey="key", version="1.5", instance_id="row-joins"),
+    )
+    device_keys.note("row-joins", "joins.lab", 443)
+    signal = ("row-joins", hub.EVENT_PENDING_CHANGES, None)
+    try:
+        service._router_answered(200, False)
+        assert told == []
+        service._router_answered(200, True)
+        service._router_answered(200, True)
+        assert told == [signal]
+        service._router_answered(401, True)
+        service._router_answered(200, True)
+        assert told == [signal, signal]
+    finally:
+        device_keys.forget("row-joins")

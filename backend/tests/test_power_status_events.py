@@ -3,7 +3,7 @@
 Both paths check the stored row against `show reboot` off the event loop, keep
 the row when the device or the service lookup fails, delete only the row they
 read while it is still not cancelled, and report a recent cancel without asking
-the device. The SSE push sends power status only with POWER read; the poller
+the device. Who is sent it is tested in test_banner_event_access.py. The poller
 sends the refetch signal for power status (each client re-reads through the
 POWER-gated GET /status) and wraps config_diff and commit_confirm under the
 key useBannerEvents.ts reads.
@@ -227,8 +227,8 @@ def poller(monkeypatch, db, service, loop_thread):
         "event_manager",
         SimpleNamespace(
             hears=lambda _iid, _kind: True,
-            update_last_state=lambda _iid, kind, value: states.update({kind: value}) or True,
-            emit_to_instance=lambda instance_id, kind, data: emitted.append((instance_id, kind, data)),
+            emit_change=lambda instance_id, kind, state, data: (
+                states.update({kind: state}), emitted.append((instance_id, kind, data))),
         ),
     )
     import config_state

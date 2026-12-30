@@ -706,6 +706,34 @@ def test_the_dashboard_recheck_asks_the_shared_rule(monkeypatch, token, holds):
     assert asked == [(request, "user-1", "inst-named")]
 
 
+def test_what_an_open_page_asks_by_itself_is_not_the_users_activity():
+    """The banner stream and every read its events set off; a login is not kept alive by other users' work."""
+    assert session_middleware.POLLING_ENDPOINTS == {
+        "/session/current", "/vyos/events/banners", "/vyos/power/status", "/vyos/config/diff",
+        "/vyos/config/commit-confirm/status", "/vyos/config/pending", "/vyos/config/pending/diff",
+        "/vyos/config/pending/history",
+    }
+
+
+@pytest.mark.parametrize("path, counts", [("/vyos/config/pending", False), ("/vyos/ntp/config", True)])
+def test_a_banner_read_does_not_keep_the_connection_to_the_instance(monkeypatch, path, counts):
+    conn = _Conn()
+    updates = []
+
+    async def row(*args):
+        return {"session_token": "login"}
+
+    async def execute(query, *args):
+        updates.append(query)
+
+    monkeypatch.setattr(session_middleware, "granted_connection", row)
+    monkeypatch.setattr(session_middleware, "session_row_is_of_this_login", lambda token, request: True)
+    monkeypatch.setattr(conn, "execute", execute, raising=False)
+    middleware = SessionMiddleware(app=None)
+    asyncio.run(middleware._resolve_cookie_instance(conn, _request(), path, "user-1", None))
+    assert [("lastActivityAt" in query) for query in updates] == ([True] if counts else [])
+
+
 def test_the_poller_counts_a_token_stream_as_someone_watching(monkeypatch):
     async def signed_in(conn, instance_ids):
         return ["inst-b"]

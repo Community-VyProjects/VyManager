@@ -2,8 +2,9 @@
 SSE Events Router
 
 Provides a Server-Sent Events endpoint that streams banner status updates
-(config diff, commit-confirm, power status, pending changes) to connected
-clients in real time. Each client is sent the events it may read (EVENT_READS).
+(config diff, commit-confirm, power status, pending changes, commits) to
+connected clients in real time. Each client is sent the events it may read
+(EVENT_READS).
 
 Replaces frontend polling of /vyos/config/diff, /vyos/config/commit-confirm/status,
 and /vyos/power/status with a single persistent connection.
@@ -123,8 +124,9 @@ async def banner_events(request: Request):
     SSE stream for banner status updates.
 
     Sends events when config diff, commit-confirm, power status or pending
-    changes change. The client receives instant updates from mutations and
-    periodic checks for external changes (e.g. CLI config edits).
+    changes change, and when a commit is written to the history. The client
+    receives instant updates from mutations and periodic checks for external
+    changes (e.g. CLI config edits).
 
     Open to every user of the instance: which events they are sent goes by
     what they may read (EVENT_READS).
@@ -156,10 +158,8 @@ async def banner_events(request: Request):
     instance_id = instance["id"]
     user_id = request.state.user["id"]
     by_token = uses_api_token(request)
-    async with request_scoped_conn(request) as conn:
-        hears = await heard_events(conn, request)
 
-    async def _access_revoked() -> bool:
+    async def _access_revoked(hears: FrozenSet[str]) -> bool:
         """Re-check the user still acts on this instance and may be sent these events."""
         async def check() -> bool:
             async with request_scoped_conn(request) as conn:
@@ -172,15 +172,27 @@ async def banner_events(request: Request):
         # leaves before the first frame never runs this generator, and would leave the
         # subscription and the count behind for the poller. The first frame is the whole
         # state, so nothing emitted before this point is missed.
-        queue = event_manager.subscribe(instance_id, hears)
+        queue: Optional[asyncio.Queue] = None
         revocations = revocation_bus.subscribe()
         if by_token:
             _token_streams[instance_id] += 1
         clock = RecheckClock()
         waiting: set = set()
+
+        def concerns_us(payload: str) -> bool:
+            return revocation_bus.payload_matches(payload, user_id=user_id, instance_id=instance_id)
+
         try:
+            # Asked after the stream listens for revocations: one from here on is heard.
+            async with request_scoped_conn(request) as conn:
+                hears = await heard_events(conn, request)
+            queue = event_manager.subscribe(instance_id, hears)
             # Send initial state immediately on connect
             initial = await _gather_banner_state(request, hears)
+            # Reading it can take as long as the router does: not sent to a user who lost access meanwhile.
+            meanwhile = [revocations.get_nowait() for _ in range(revocations.qsize())]
+            if any(concerns_us(payload) for payload in meanwhile) and await _access_revoked(hears):
+                return
             yield _format_sse("banner_state", initial)
 
             while True:
@@ -195,12 +207,9 @@ async def banner_events(request: Request):
                 for fut in pending:
                     fut.cancel()
 
-                if get_revoke in done:
-                    payload = get_revoke.result()
-                    if revocation_bus.payload_matches(
-                            payload, user_id=user_id, instance_id=instance_id):
-                        if await _access_revoked():
-                            break
+                if get_revoke in done and concerns_us(get_revoke.result()):
+                    if await _access_revoked(hears):
+                        break
                 # Both can be done in one wake-up. The event is off the queue by then, so it
                 # is sent here or lost; the recheck above comes first, so that a user who
                 # just lost access does not get it.
@@ -211,7 +220,7 @@ async def banner_events(request: Request):
                 # however many events did (a stream must never hold a transaction
                 # open between checks).
                 if clock.due():
-                    if await _access_revoked():
+                    if await _access_revoked(hears):
                         break
                     if not done:
                         yield ": keepalive\n\n"
@@ -222,7 +231,8 @@ async def banner_events(request: Request):
             # nobody will write to again.
             for fut in waiting:
                 fut.cancel()
-            event_manager.unsubscribe(instance_id, queue)
+            if queue is not None:
+                event_manager.unsubscribe(instance_id, queue)
             revocation_bus.unsubscribe(revocations)
             if by_token:
                 _token_streams[instance_id] -= 1
@@ -322,7 +332,8 @@ async def _poll_banner_state_for_device(
 ) -> None:
     """
     Poll the banner state of one router and emit events to each of its
-    subscribed instance rows only if that row's state has changed.
+    subscribed instance rows only if that row's state has changed
+    (``emit_change``).
 
     ``instance_ids`` are the subscribed rows verified on one router (see
     ``device_keys``; an unverified row is polled alone). The config diff is
@@ -370,23 +381,23 @@ async def _poll_banner_state_for_device(
                 if getattr(service, "_cached_config", None) is not fresh:
                     service._cached_config = None
         for iid in instance_ids:
-            if event_manager.update_last_state(iid, EVENT_CONFIG_DIFF, config_diff_data):
-                # Only the row whose key made this read gets its data. The
-                # others get the refetch signal and read with their own key,
-                # so a key revoked on the router is refused, not served.
-                payload = {"config_diff": config_diff_data} if iid == reader else None
-                event_manager.emit_to_instance(iid, EVENT_CONFIG_DIFF, payload)
+            # Only the row whose key made this read gets its data. The
+            # others get the refetch signal and read with their own key,
+            # so a key revoked on the router is refused, not served.
+            payload = {"config_diff": config_diff_data} if iid == reader else None
+            event_manager.emit_change(iid, EVENT_CONFIG_DIFF, config_diff_data, payload)
 
     # --- Commit confirm (per row: whether the row arms one is a row setting) ---
     for iid in instance_ids:
+        if not event_manager.hears(iid, EVENT_COMMIT_CONFIRM):
+            continue
         if cached_session_service(iid) is None:
             # Without the row's service its settings are unknown here; the
             # status route (which reads the instance row) stays the source.
             continue
         try:
             cc_data = _get_commit_confirm_state(iid)
-            if event_manager.update_last_state(iid, EVENT_COMMIT_CONFIRM, cc_data):
-                event_manager.emit_to_instance(iid, EVENT_COMMIT_CONFIRM, {"commit_confirm": cc_data})
+            event_manager.emit_change(iid, EVENT_COMMIT_CONFIRM, cc_data, {"commit_confirm": cc_data})
         except Exception:
             logger.debug("Poller: failed to get commit-confirm for instance %s", iid)
 
@@ -404,10 +415,7 @@ async def _poll_banner_state_for_device(
                 lambda iid=instance_id: _session_device_registry.get(iid),
             )
             # Only the refetch signal: each client reads the status through GET /status.
-            if event_manager.update_last_state(
-                instance_id, EVENT_POWER_STATUS, status.model_dump(mode="json")
-            ):
-                event_manager.emit_to_instance(instance_id, EVENT_POWER_STATUS, None)
+            event_manager.emit_change(instance_id, EVENT_POWER_STATUS, status.model_dump(mode="json"), None)
         except Exception:
             logger.debug("Poller: failed to get power status for instance %s", instance_id)
 

@@ -984,8 +984,7 @@ def _poll(monkeypatch, services, diff_for):
     monkeypatch.setattr(events, "_session_device_registry", Registry())
     monkeypatch.setattr(events, "cached_session_service", services.get)
     monkeypatch.setattr(events.event_manager, "hears", lambda iid, kind: True)
-    monkeypatch.setattr(events.event_manager, "update_last_state", lambda iid, kind, value: True)
-    monkeypatch.setattr(events.event_manager, "emit_to_instance", lambda iid, kind, data: emitted.append((iid, kind, data)))
+    monkeypatch.setattr(events.event_manager, "emit_change", lambda iid, kind, state, data: emitted.append((iid, kind, data)))
     asyncio.run(events._poll_banner_state_for_device(sorted(services), SimpleNamespace(db_pool=None)))
     return emitted
 
@@ -1138,8 +1137,7 @@ def test_the_poller_sends_no_commit_confirm_state_for_a_row_without_a_service(mo
     monkeypatch.setattr(events, "_config_diff_for", diff_for)
     monkeypatch.setattr(events, "_session_device_registry", SimpleNamespace(get={ROW_A: a}.__getitem__))
     monkeypatch.setattr(events.event_manager, "hears", lambda iid, kind: True)
-    monkeypatch.setattr(events.event_manager, "update_last_state", lambda iid, kind, value: True)
-    monkeypatch.setattr(events.event_manager, "emit_to_instance", lambda iid, kind, data: emitted.append((iid, kind)))
+    monkeypatch.setattr(events.event_manager, "emit_change", lambda iid, kind, state, data: emitted.append((iid, kind)))
     asyncio.run(events._poll_banner_state_for_device([ROW_A, ROW_B], SimpleNamespace(db_pool=None)))
 
     assert (ROW_A, "commit_confirm") in emitted and (ROW_B, "commit_confirm") not in emitted

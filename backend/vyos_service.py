@@ -33,7 +33,7 @@ import device_keys
 from config_candidate import conflicts, kinds, landed, masking, net, restore, tree
 from config_candidate.store import StagedChange, StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
-from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
+from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM, EVENT_PENDING_CHANGES
 
 logger = logging.getLogger(__name__)
 
@@ -450,7 +450,9 @@ class VyOSService:
                 device_keys.rejected(self.config.instance_id)
             elif vyos_replied:
                 self._vyos_answers += 1
-                device_keys.verified(self.config.instance_id)
+                if device_keys.verified(self.config.instance_id):
+                    # Until now the row was shown no pending changes: its pages ask again.
+                    event_manager.emit_to_instance(self.config.instance_id, EVENT_PENDING_CHANGES, None)
 
     def _refuse_during_commit_confirm(self) -> None:
         """409 when a commit-confirm is pending on this router.

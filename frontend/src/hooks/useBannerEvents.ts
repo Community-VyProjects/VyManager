@@ -12,10 +12,7 @@ import { apiClient } from "@/lib/api/client";
 // Types
 // ============================================================================
 
-export type BannerSSEStatus = "disconnected" | "connecting" | "connected" | "error";
-
 export interface BannerSSEState {
-  status: BannerSSEStatus;
   data: BannerState;
   /** The timer's state after the user's own confirm: reads begun before it are older. */
   setCommitConfirm: (status: CommitConfirmStatus) => void;
@@ -32,7 +29,6 @@ const RECONNECT_DELAY_MS = 3000;
  * stream stays with the router it was opened for. null: not known yet, nothing is opened.
  */
 export function useBannerEvents(session: string | null): BannerSSEState {
-  const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
   const [data, setData] = useState<BannerState>(NO_BANNERS);
   const [feed] = useState(() => new BannerFeed(
     {
@@ -51,16 +47,8 @@ export function useBannerEvents(session: string | null): BannerSSEState {
     const connect = () => {
       if (disposed) return;
 
-      setStatus("connecting");
-
       const es = new EventSource("/api/vyos/events/banners");
       esRef.current = es;
-
-      es.onopen = () => {
-        if (!disposed) {
-          setStatus("connected");
-        }
-      };
 
       es.onmessage = (event: MessageEvent) => {
         if (disposed) return;
@@ -87,7 +75,6 @@ export function useBannerEvents(session: string | null): BannerSSEState {
       es.onerror = () => {
         if (disposed) return;
 
-        setStatus("error");
         es.close();
         esRef.current = null;
 
@@ -108,11 +95,12 @@ export function useBannerEvents(session: string | null): BannerSSEState {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
-      setStatus("disconnected");
+      // What the banners said was about this session's router.
+      feed.push(NO_BANNERS);
     };
   }, [feed, session]);
 
   const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
 
-  return { status, data, setCommitConfirm };
+  return { data, setCommitConfirm };
 }

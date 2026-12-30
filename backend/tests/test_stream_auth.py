@@ -168,10 +168,6 @@ def test_banner_stream_ends_when_recheck_raises(monkeypatch):
             await asyncio.sleep(0)
             return False
 
-    async def allow(*args, **kwargs):
-        await asyncio.sleep(0)
-        return None
-
     async def empty_state(request, hears):
         await asyncio.sleep(0)
         return {}
@@ -237,7 +233,6 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
 
     events = ExplodingQueue()
     revocations = ExplodingQueue()
-    revocations.put_nowait("user:user")
 
     class Request:
         def __init__(self):
@@ -254,10 +249,6 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
         async def __aexit__(self, *args):
             await asyncio.sleep(0)
             return False
-
-    async def allow(*args, **kwargs):
-        await asyncio.sleep(0)
-        return None
 
     async def empty_state(request, hears):
         await asyncio.sleep(0)
@@ -283,6 +274,8 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
         async def read():
             async for chunk in response.body_iterator:
                 chunks.append(chunk)
+                if len(chunks) == 1:  # after the first frame: one before it is looked at there
+                    revocations.put_nowait("user:user")
 
         try:
             await asyncio.wait_for(read(), timeout=1)
@@ -392,9 +385,6 @@ def test_a_banner_that_keeps_sending_is_still_rechecked(monkeypatch):
     for n in range(50):
         queue.put_nowait(f"event-{n}")
 
-    async def allow(*args, **kwargs):
-        return None
-
     async def empty_state(request, hears):
         return {}
 
@@ -439,10 +429,6 @@ def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, a
     revocations = asyncio.Queue()
     queue.put_nowait("event-0")
     queue.put_nowait("event-1")
-    revocations.put_nowait(notice)
-
-    async def allow(*args, **kwargs):
-        return None
 
     async def empty_state(request, hears):
         return {}
@@ -479,6 +465,8 @@ def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, a
             async with asyncio.timeout(5):
                 async for chunk in stream:
                     chunks.append(chunk.strip())
+                    if len(chunks) == 1:
+                        revocations.put_nowait(notice)
                     if chunk.strip() == "data: event-1":
                         break
         finally:
