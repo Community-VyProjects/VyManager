@@ -1558,7 +1558,7 @@ class VyOSService:
         baseline = reconcile_baseline(instance_id, before, read=mark, version=self.get_version())
         saved = saved_config.read_saved_config(self, before)
         on_disk = saved.tree if saved is not None else baseline
-        return commit_confirm_state.router_action(before), on_disk is None or on_disk != before, None
+        return commit_confirm_state.router_action(before), on_disk is None or not tree.same(on_disk, before), None
 
     def confirm_commit(
         self, instance_id: str,

@@ -25,6 +25,7 @@ from config_state import (
     get_managed_config,
     get_saved_config,
     reconcile_baseline,
+    record_failed_commit,
     set_managed_config,
     set_saved_config,
 )
@@ -428,3 +429,13 @@ def test_saved_and_managed_snapshots_are_independent_copies(instance):
     saved["system"]["host-name"] = "mutated"
 
     assert get_managed_config(instance) == {"system": {"host-name": "a"}}
+
+
+def test_a_failed_commit_that_left_a_one_value_leaf_as_it_was_left_nothing(instance):
+    # No managed snapshot: the baseline is the reference, and holds the value as the boot file's text gives it.
+    set_saved_config(instance, {"system": {"name-server": "192.0.2.53"}})
+    clear_managed_config(instance)
+    path = ["system", "name-server"]
+
+    assert record_failed_commit(instance, {"system": {"name-server": ["192.0.2.53"]}}, [path]) is False
+    assert record_failed_commit(instance, {"system": {"name-server": ["192.0.2.54"]}}, [path]) is True

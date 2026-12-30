@@ -36,6 +36,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 import candidate_state
 import config_state
 import device_keys
+from config_candidate.tree import leaf_values
 from utils.vyos_config_parser import parse_vyos_config
 
 logger = logging.getLogger(__name__)
@@ -87,11 +88,6 @@ def _masked(value: Any) -> bool:
     return isinstance(value, str) and value != "" and set(value) == {"*"}
 
 
-def _values(leaf: Any) -> List[str]:
-    """A leaf's values: the text has one value of a multi leaf as a string, the JSON as a list of one."""
-    return [str(item) for item in (leaf if isinstance(leaf, list) else [leaf])]
-
-
 def _disagreement(running: Any, live: Any, path: Path = ()) -> Optional[Path]:
     """The first node where the parsed running text is not the running JSON, or None."""
     if isinstance(running, dict) or isinstance(live, dict):
@@ -104,7 +100,7 @@ def _disagreement(running: Any, live: Any, path: Path = ()) -> Optional[Path]:
             if found is not None:
                 return found
         return None
-    if _masked(running) or _values(running) == _values(live):
+    if _masked(running) or leaf_values(running) == leaf_values(live):
         return None
     return path
 
@@ -135,7 +131,7 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
         # boot file's values to say which of them is a secret.
         boot_only.append(path)
         return deepcopy(boot)
-    if _values(boot) == _values(live):
+    if leaf_values(boot) == leaf_values(live):
         return live  # a secret that was not changed: masked in the text, the same in the JSON
     if _masked(running):
         boot_only.append(path)  # a secret that was changed
@@ -187,15 +183,6 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
         # The type only: a parser error could quote a line of the file.
         logger.warning("Could not read the saved config of a router (%s); it is unknown", type(exc).__name__)
         return None
-
-
-def same(one: Any, other: Any) -> bool:
-    """Whether two configs are the same. The order of a multi leaf's values counts; one value as a list does not."""
-    if isinstance(one, dict) and isinstance(other, dict):
-        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
-    if isinstance(one, dict) or isinstance(other, dict):
-        return False
-    return _values(one) == _values(other)
 
 
 def seed_baseline(

@@ -693,6 +693,25 @@ def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
     ]
 
 
+def test_a_value_added_by_hand_beside_one_the_boot_file_gave_as_a_string_is_absorbed():
+    """A multi leaf that was gone at the seeding is a string in the baseline, and a list of one once it is back."""
+    now = live()
+    del now["system"]["name-server"]
+    router = Router(now, running=RUNNING.replace("    name-server 192.0.2.53\n", ""))
+    asyncio.run(events._config_diff_for(ROW, router))
+    assert config_state.get_saved_config(ROW)["system"]["name-server"] == "192.0.2.53"
+
+    router.live_config = live()  # set back by VyManager
+    config_state.set_managed_config(ROW, router.live_config)
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+
+    router.live_config = live()
+    router.live_config["system"]["name-server"].append("192.0.2.54")  # by hand
+
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+    assert config_router._discard_unsaved(router, ROW) is None
+
+
 def test_a_second_request_after_a_restart_does_not_read_the_router_again():
     router, now = unsaved_router()
     mark = device_keys.read_mark(ROW)  # taken before ``now`` was read; no write since

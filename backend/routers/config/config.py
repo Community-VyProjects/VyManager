@@ -20,6 +20,7 @@ import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
 from config_candidate import kinds, masking, restore
+from config_candidate.tree import same
 from config_state import node_at, reconcile_baseline, with_node_as_in
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
@@ -58,15 +59,6 @@ class SaveConfigResponse(BaseModel):
 # Helper Functions
 # ========================================================================
 
-def _normalize(value: Any) -> Any:
-    """Unwrap a single-element list so ["us"] == "us": a parsed config.boot
-    (an archive) gives one value of a multi leaf as a list, the live JSON as
-    a string, or the other way round."""
-    if isinstance(value, list) and len(value) == 1:
-        return value[0]
-    return value
-
-
 ConfigPath = Tuple[str, ...]
 
 
@@ -90,7 +82,7 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
             added.update(sub_added)
             removed.update(sub_removed)
             modified.update(sub_modified)
-        elif _normalize(current[key]) != _normalize(saved[key]):
+        elif not same(current[key], saved[key]):
             modified[here] = {"old": saved[key], "new": current[key]}
 
     for key in saved:

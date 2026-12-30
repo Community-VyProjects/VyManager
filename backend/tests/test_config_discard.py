@@ -402,6 +402,14 @@ def test_with_node_as_in_gives_the_baseline_itself_when_the_node_is_the_same():
     assert target is baseline and differs is False
 
 
+def test_one_value_as_a_string_or_a_list_is_nothing_that_a_discard_keeps():
+    baseline = {"service": {"https": {**API, "listen-address": "192.0.2.1"}}}
+    running = {"service": {"https": {**API, "listen-address": ["192.0.2.1"]}}, "system": {"host-name": "lab"}}
+
+    assert config_state.with_node_as_in(baseline, running, KEPT) == (baseline, False)
+    assert config_router.unsaved_changes(running, baseline, "1.5")["discard_keeps"] is False
+
+
 @pytest.mark.parametrize(
     "baseline,current,expected",
     [

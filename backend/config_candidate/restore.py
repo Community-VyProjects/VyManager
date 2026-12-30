@@ -12,11 +12,7 @@ leaf is treated as a list of values: that is right for both.
 
 from typing import Any, List, Sequence
 
-from .tree import DELETE, SET, Config, Operation
-
-
-def _values(leaf: Any) -> List[str]:
-    return [str(item) for item in leaf] if isinstance(leaf, list) else [str(leaf)]
+from .tree import DELETE, SET, Config, Operation, leaf_values
 
 
 def _set_all(path: List[str], wanted: Any) -> List[Operation]:
@@ -28,7 +24,7 @@ def _set_all(path: List[str], wanted: Any) -> List[Operation]:
         for name, child in wanted.items():
             operations.extend(_set_all(path + [str(name)], child))
         return operations
-    return [{"op": SET, "path": path + [value]} for value in _values(wanted)]
+    return [{"op": SET, "path": path + [value]} for value in leaf_values(wanted)]
 
 
 def operations_between(current: Config, wanted: Config, path: Sequence[str] = ()) -> List[Operation]:
@@ -56,7 +52,7 @@ def operations_between(current: Config, wanted: Config, path: Sequence[str] = ()
             operations.append({"op": DELETE, "path": at})
             operations.extend(_set_all(at, want))
         else:
-            having, wanting = _values(have), _values(want)
+            having, wanting = leaf_values(have), leaf_values(want)
             same = 0
             while same < min(len(having), len(wanting)) and having[same] == wanting[same]:
                 same += 1

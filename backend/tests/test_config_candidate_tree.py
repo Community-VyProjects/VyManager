@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from config_candidate.kinds import kinds_for
-from config_candidate.tree import PathError, apply_operations, node_path, parse_operation, split_path
+from config_candidate.tree import PathError, apply_operations, node_path, parse_operation, same, split_path
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "config_candidate"
 LAB_VERSIONS = {"sagitta": "1.4.3", "rolling": "2026.09.23-0027-rolling"}
@@ -260,3 +260,16 @@ def test_the_result_matches_what_the_lab_router_committed(train, scopes, case):
     result = apply_operations(case["before"], kinds, case["ops"])
 
     assert recorded_objects(result, scopes) == case["after"]
+
+
+@pytest.mark.parametrize("one,other,expected", [
+    ({"a": {"m": "x"}}, {"a": {"m": ["x"]}}, True),
+    ({"a": {"m": ["x", "y"]}}, {"a": {"m": ["y", "x"]}}, False),
+    ({"a": {"m": ["x"]}}, {"a": {"m": ["x", "y"]}}, False),
+    ({"a": {}}, {}, False),
+    ({"a": {}}, {"a": "x"}, False),
+    ({}, {}, True),
+])
+def test_two_configs_are_the_same_whichever_way_one_value_is_held(one, other, expected):
+    assert same(one, other) is expected
+    assert same(other, one) is expected

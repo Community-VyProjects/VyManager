@@ -36,6 +36,7 @@ from copy import deepcopy
 from typing import Any, Dict, FrozenSet, Iterable, List, Sequence, Tuple
 
 from config_candidate.kinds import KINDS_KEY, Kinds, kinds_for
+from config_candidate.tree import same
 from device_keys import ReadMark, candidate_key, key_for, undisturbed
 
 # Guards both snapshot dicts. The banner poller and request handlers reconcile
@@ -98,7 +99,7 @@ def with_node_as_in(
     itself is returned, not a copy, when the node is the same in both.
     """
     now = _node_at(current, list(kept))
-    if _node_at(baseline, list(kept)) == now:
+    if same(_node_at(baseline, list(kept)), now):
         return baseline, False
     target = deepcopy(baseline)
     _replace_node(target, list(kept), now)
@@ -146,18 +147,12 @@ def set_saved_config_except(instance_id: str, config: Dict[str, Any], kept: Sequ
             _boot_only_paths.pop(key, None)
 
 
-def _leaf_values(leaf: Any) -> List[Any]:
-    return leaf if isinstance(leaf, list) else [leaf]
-
-
 def _masked_where_it_differs(value: Any, current: Any) -> Any:
     """``value`` with each leaf that is not what ``current`` has replaced by the mask."""
     if isinstance(value, dict):
         children = current if isinstance(current, dict) else {}
         return {name: _masked_where_it_differs(child, children.get(name, _MISSING)) for name, child in value.items()}
-    if not isinstance(current, dict) and current is not _MISSING and _leaf_values(value) == _leaf_values(current):
-        # One value of a multi leaf is a string in one tree and a list of one
-        # in the other; the diff takes them as equal, and so does this.
+    if same(value, current):
         return deepcopy(value)
     if isinstance(value, list):
         return [BOOT_ONLY_MASK for _item in value]
@@ -320,7 +315,7 @@ def record_failed_commit(
             return False
         landed = [
             path for path in node_paths
-            if path and _node_at(current, path) != _node_at(reference, path)
+            if path and not same(_node_at(current, path), _node_at(reference, path))
         ]
         if landed and managed is not None:
             updated = deepcopy(managed)
@@ -365,8 +360,8 @@ def _merge_external_changes(saved: Any, managed: Any, current: Any, known: Kinds
     """Accept external changes while preserving VyManager-owned changes.
 
     The three states are compared in this order:
-    - ``current == managed``: no external change; keep the old baseline.
-    - ``managed == saved``: VyManager did not change this value; accept live state.
+    - ``current`` is ``managed``: no external change; keep the old baseline.
+    - ``managed`` is ``saved``: VyManager did not change this value; accept live state.
     - otherwise: both sides changed or the values conflict; keep the old baseline.
 
     ``known`` is the reference tree at this node (``config_candidate.kinds``),
@@ -379,9 +374,9 @@ def _merge_external_changes(saved: Any, managed: Any, current: Any, known: Kinds
     ``_MISSING`` is used only as an internal return value and is never copied
     into a configuration snapshot.
     """
-    if current == managed:
+    if same(current, managed):
         return _MISSING if saved is _MISSING else deepcopy(saved)
-    if managed == saved:
+    if same(managed, saved):
         return _MISSING if current is _MISSING else deepcopy(current)
 
     if isinstance(saved, dict) and isinstance(managed, dict) and isinstance(current, dict):
