@@ -22,7 +22,6 @@ import {
 import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { isFqdn } from "@/lib/validators/ip-address";
 import { isTagName } from "@/lib/validators/tag-name";
 import { text, texts } from "@/lib/save-ops";
 import { firstRangeIssue } from "@/lib/save-issue";
@@ -215,19 +214,13 @@ export type ServerFormError =
   | { key: "subnetForm.errors.defaultRouterInvalid" }
   | { key: "subnetForm.errors.defaultRouterOutside" }
   | { key: "subnetForm.errors.nameServerRequired" }
-  | { key: "subnetForm.errors.nameServerInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.domainNameRequired" }
-  | { key: "subnetForm.errors.domainNameInvalid" }
-  | { key: "subnetForm.errors.domainSearchInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.leaseRequired" }
   | { key: "subnetForm.errors.rangeRequired" }
   | ServerPoolError
   | CatalogValueProblem
   | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
-  | { key: "subnetForm.errors.excludeOutside"; values: { value: string } }
-  | { key: "subnetForm.errors.timeServerInvalid"; values: { value: string } }
-  | { key: "subnetForm.errors.ntpServerInvalid"; values: { value: string } }
-  | { key: "subnetForm.errors.winsServerInvalid"; values: { value: string } };
+  | { key: "subnetForm.errors.excludeOutside"; values: { value: string } };
 
 function serverError(
   key: Exclude<ServerFormError, { values: unknown } | CatalogValueProblem>["key"],
@@ -253,21 +246,19 @@ export function validateServerShared(
     return serverError("subnetForm.errors.defaultRouterOutside");
   }
 
-  for (const ns of texts(draft.nameServers)) {
-    if (!isIPv4Address(ns)) {
-      return { key: "subnetForm.errors.nameServerInvalid", values: { value: ns } };
-    }
-  }
-
-  if (draft.domainName.trim() && !isFqdn(draft.domainName.trim())) {
-    return serverError("subnetForm.errors.domainNameInvalid");
-  }
-
-  for (const ds of texts(draft.domainSearch)) {
-    if (!isFqdn(ds)) {
-      return { key: "subnetForm.errors.domainSearchInvalid", values: { value: ds } };
-    }
-  }
+  const badValue =
+    leafValueProblem("name-server", draft.nameServers) ??
+    leafValueProblem("domain-name", [draft.domainName]) ??
+    leafValueProblem("domain-search", draft.domainSearch) ??
+    leafValueProblem("bootfile-name", [draft.bootfileName]) ??
+    leafValueProblem("bootfile-server", [draft.bootfileServer]) ??
+    leafValueProblem("tftp-server-name", [draft.tftpServerName]) ??
+    leafValueProblem("time-server", draft.timeServers) ??
+    leafValueProblem("ntp-server", draft.ntpServers) ??
+    leafValueProblem("wins-server", draft.winsServers) ??
+    leafValueProblem("time-offset", [draft.timeOffset]) ??
+    leafValueProblem("wpad-url", [draft.wpadUrl]);
+  if (badValue) return badValue;
 
   const badNumber = firstRangeIssue(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
@@ -293,30 +284,6 @@ export function validateServerShared(
     }
     if (!isIPInSubnet(exclude, subnetCidr)) {
       return { key: "subnetForm.errors.excludeOutside", values: { value: exclude } };
-    }
-  }
-
-  const badValue =
-    leafValueProblem("bootfile-name", [draft.bootfileName]) ??
-    leafValueProblem("bootfile-server", [draft.bootfileServer]) ??
-    leafValueProblem("tftp-server-name", [draft.tftpServerName]) ??
-    leafValueProblem("time-offset", [draft.timeOffset]) ??
-    leafValueProblem("wpad-url", [draft.wpadUrl]);
-  if (badValue) return badValue;
-
-  for (const ts of texts(draft.timeServers)) {
-    if (!isIPv4Address(ts)) {
-      return { key: "subnetForm.errors.timeServerInvalid", values: { value: ts } };
-    }
-  }
-  for (const ntp of texts(draft.ntpServers)) {
-    if (!isIPv4Address(ntp)) {
-      return { key: "subnetForm.errors.ntpServerInvalid", values: { value: ntp } };
-    }
-  }
-  for (const wins of texts(draft.winsServers)) {
-    if (!isIPv4Address(wins)) {
-      return { key: "subnetForm.errors.winsServerInvalid", values: { value: wins } };
     }
   }
 

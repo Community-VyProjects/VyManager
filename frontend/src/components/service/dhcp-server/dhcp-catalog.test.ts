@@ -131,6 +131,12 @@ describe("catalogProblem", () => {
     assert.deepEqual(routes("10.0.0.0/24", "gw"), { key: "catalog.valueInvalid", token: "static-route", value: "gw" });
   });
 
+  it("refuses a route prefix listed twice instead of keeping the last next hop", () => {
+    const rows = [{ prefix: "10.0.0.0/24", next_hop: "192.0.2.1" }, { prefix: " 10.0.0.0/24 ", next_hop: "192.0.2.2" }];
+    const draft = { ...catalogDraftFrom(leaves, {}), "static-route": rows };
+    assert.deepEqual(catalogProblem(leaves, draft), { key: "catalog.routeTwice", value: "10.0.0.0/24" });
+  });
+
   it("sends a padded number plain and reads it equal to the stored one", () => {
     const original = catalogDraftFrom(leaves, { "bootfile-size": "4" });
     const ops = (value: string) => catalogOps("set_range_catalog", "delete_range_catalog", leaves, original, { ...original, "bootfile-size": value }, "0");

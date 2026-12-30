@@ -106,6 +106,7 @@ export type CatalogValueProblem = { key: "catalog.valueInvalid"; token: DhcpCata
 export type CatalogProblem =
   | CatalogValueProblem
   | { key: "catalog.routeIncomplete" }
+  | { key: "catalog.routeTwice"; value: string }
   | { key: "rangeError"; token: DhcpCatalogToken; min: number; max: number };
 
 /** Why the device would refuse the catalog options, or null. A route row needs both parts; a blank one is nothing. */
@@ -114,12 +115,15 @@ export function catalogProblem(leaves: DhcpCatalogLeaf[], draft: CatalogDraft): 
     if (range) {
       if (rangeIssue("rangeError", asText(draft[token]), range)) return { key: "rangeError", token, ...range };
     } else if (kind === "route") {
+      const seen = new Set<string>();
       for (const route of asRoutes(draft[token])) {
         const [target, hop] = [route.prefix.trim(), route.next_hop.trim()];
         if (!target && !hop) continue;
         if (!target || !hop) return { key: "catalog.routeIncomplete" };
         if (!isIPv4Prefix(target)) return { key: "catalog.valueInvalid", token, value: target };
         if (!isIPAddress(hop)) return { key: "catalog.valueInvalid", token, value: hop };
+        if (seen.has(target)) return { key: "catalog.routeTwice", value: target };
+        seen.add(target);
       }
     } else if (kind !== "flag") {
       const bad = leafValueProblem(token, kind === "multi" ? asList(draft[token]) : [asText(draft[token])]);

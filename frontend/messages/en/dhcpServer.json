@@ -128,6 +128,7 @@
     "tsigSecret": "TSIG secret",
     "errors": {
       "tsigKeyIncomplete": "Each TSIG key needs an algorithm, and a new key needs a secret",
+      "secretInvalid": "The secret of TSIG key {name} is not base64",
       "dnsServerAddress": "Each DNS server needs an address",
       "unknownKey": "A domain uses a TSIG key that is not configured",
       "duplicateName": "Each TSIG key, domain, and DNS server needs a unique name",
@@ -147,19 +148,13 @@
       "defaultRouterInvalid": "Invalid default router IP address",
       "defaultRouterOutside": "Default router must be within the subnet",
       "nameServerRequired": "At least one name server is required",
-      "nameServerInvalid": "Invalid name server IP address: {value}",
       "domainNameRequired": "Domain name is required",
-      "domainNameInvalid": "Invalid domain name format",
-      "domainSearchInvalid": "Invalid domain search format: {value}",
       "leaseRequired": "Lease time is required",
       "rangeRequired": "At least one DHCP range with start and stop addresses is required",
       "rangeInvalid": "Invalid DHCP range: {start} - {stop}. Both IPs must be valid, within subnet, and start must be <= stop",
       "rangeOverlap": "DHCP range {start} - {stop} overlaps another range in the subnet",
       "excludeInvalid": "Invalid exclude IP address: {value}",
-      "excludeOutside": "Exclude address {value} must be within the subnet",
-      "timeServerInvalid": "Invalid time server IP address: {value}",
-      "ntpServerInvalid": "Invalid NTP server IP address: {value}. NTP servers must be IP addresses, not hostnames",
-      "winsServerInvalid": "Invalid WINS server IP address: {value}"
+      "excludeOutside": "Exclude address {value} must be within the subnet"
     },
     "tabs": {
       "basic": "Basic",
@@ -372,6 +367,7 @@
     "routePrefix": "Route prefix",
     "routeNextHop": "Next hop",
     "routeIncomplete": "A static route needs both a prefix and a next hop",
+    "routeTwice": "The route {value} is listed twice",
     "valueInvalid": "{field}: {value} is not a valid value",
     "parameters": "Parameters",
     "labels": {

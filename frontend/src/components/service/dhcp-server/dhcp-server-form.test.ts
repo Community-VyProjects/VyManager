@@ -245,8 +245,9 @@ describe("dhcp server form", () => {
       "subnetForm.errors.defaultRouterInvalid",
     );
     assert.deepEqual(validateServerCreate(filledCreate({ nameServers: ["008.8.8.8"] }), RANGES), {
-      key: "subnetForm.errors.nameServerInvalid",
-      values: { value: "008.8.8.8" },
+      key: "catalog.valueInvalid",
+      token: "name-server",
+      value: "008.8.8.8",
     });
     assert.deepEqual(
       validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.099", stop: "192.168.1.200" }] }), RANGES),

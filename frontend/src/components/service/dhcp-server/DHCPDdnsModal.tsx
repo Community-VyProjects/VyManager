@@ -38,6 +38,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { firstFreeId } from "@/lib/validators/number-range";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { ddnsValueProblem, type DdnsValueProblem } from "./dhcp-ddns";
 
 interface DHCPDdnsModalProps {
   open: boolean;
@@ -164,7 +165,18 @@ export function DHCPDdnsModal({
     }));
   };
 
+  const valueText = (found: DdnsValueProblem) => {
+    if (found.key === "ddns.errors.secretInvalid") return t(found.key, { name: found.name });
+    const label = "label" in found ? found.label : (`catalog.labels.${found.token}` as const);
+    return t(found.key, { field: t(label), value: found.value });
+  };
+
   const handleSubmit = async () => {
+    const badValue = ddnsValueProblem(form);
+    if (badValue) {
+      setError(valueText(badValue));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {

@@ -128,6 +128,7 @@
     "tsigSecret": "TSIG 密钥值",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",
+      "secretInvalid": "TSIG 密钥 {name} 的密钥值不是 base64",
       "dnsServerAddress": "每个 DNS 服务器都需要地址",
       "unknownKey": "某个域使用了未配置的 TSIG 密钥",
       "duplicateName": "每个 TSIG 密钥、域和 DNS 服务器的名称都必须唯一",
@@ -147,19 +148,13 @@
       "defaultRouterInvalid": "默认网关 IP 地址无效",
       "defaultRouterOutside": "默认网关必须位于子网内",
       "nameServerRequired": "至少需要一个域名服务器",
-      "nameServerInvalid": "域名服务器 IP 地址无效：{value}",
       "domainNameRequired": "域名为必填项",
-      "domainNameInvalid": "域名格式无效",
-      "domainSearchInvalid": "搜索域格式无效：{value}",
       "leaseRequired": "租期为必填项",
       "rangeRequired": "至少需要一个包含起始和结束地址的 DHCP 地址范围",
       "rangeInvalid": "DHCP 地址范围无效：{start} - {stop}。两个 IP 都必须有效且位于子网内，并且起始地址必须小于等于结束地址",
       "rangeOverlap": "DHCP 范围 {start} - {stop} 与该子网中的另一个范围重叠",
       "excludeInvalid": "排除 IP 地址无效：{value}",
-      "excludeOutside": "排除地址 {value} 必须位于子网内",
-      "timeServerInvalid": "时间服务器 IP 地址无效：{value}",
-      "ntpServerInvalid": "NTP 服务器 IP 地址无效：{value}。NTP 服务器必须是 IP 地址，而不是主机名",
-      "winsServerInvalid": "WINS 服务器 IP 地址无效：{value}"
+      "excludeOutside": "排除地址 {value} 必须位于子网内"
     },
     "tabs": {
       "basic": "基本",
@@ -372,6 +367,7 @@
     "routePrefix": "路由前缀",
     "routeNextHop": "下一跳",
     "routeIncomplete": "静态路由需要同时设置前缀和下一跳",
+    "routeTwice": "路由 {value} 重复列出",
     "valueInvalid": "{field}：{value} 不是有效的值",
     "parameters": "参数",
     "labels": {
