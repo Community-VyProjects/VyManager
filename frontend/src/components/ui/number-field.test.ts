@@ -51,7 +51,8 @@ function siblings(parent: ts.JsxElement | ts.JsxFragment): ts.Node[] {
 /**
  * The inputs of a screen that ask for a number keypad outside the shared field: one beside a `Label` in the
  * same parent, and one with no `aria-label`, whose label is written somewhere else. An input with an
- * `aria-label` and no `Label` beside it is a cell of a row, which the shared field does not draw.
+ * `aria-label` and no `Label` beside it passes: a cell of a row, or the number under a keyword pick whose
+ * title is no `Label`. A numeric input that asks for no keypad is not seen.
  */
 function handBuilt(source: string): string[] {
   const file = ts.createSourceFile("screen.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -95,7 +96,7 @@ const OWN_INPUTS: Record<string, Record<string, string>> = {
 describe("shared NumberField", () => {
   const files = screens("src");
 
-  it("draws every labelled numeric input of the project", () => {
+  it("draws every labelled input of the project that asks for a number keypad", () => {
     assert.ok(files.length > 400, `read ${files.length} files`);
     const found = Object.fromEntries(
       files.map((file) => [file, handBuilt(read(file))] as const).filter(([, inputs]) => inputs.length > 0),

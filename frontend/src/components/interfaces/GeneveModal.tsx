@@ -169,7 +169,6 @@ export function GeneveModal({
   const dfLabels = { set: t("advanced.dfSet"), unset: t("advanced.dfUnset"), inherit: t("advanced.dfInherit") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const ranges = capabilities?.ranges;
-  /** The served bounds; nothing until capabilities load. */
   const defaultPort = geneveDefault(capabilities, "port");
 
   const numberField = (

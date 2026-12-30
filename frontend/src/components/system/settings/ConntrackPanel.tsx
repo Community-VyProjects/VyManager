@@ -350,10 +350,18 @@ function ConntrackRuleModal({
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="ct-rule-number" className="text-xs">{t("ruleId")}</Label>
-              <Input id="ct-rule-number" value={draft.rule} disabled className="bg-muted text-muted-foreground font-mono" />
-            </div>
+            <NumberField
+              id="ct-rule-number"
+              label={t("ruleId")}
+              value={draft.rule}
+              onChange={(rule) => setDraft({ ...draft, rule })}
+              range={ruleRange}
+              disabled
+              className="space-y-1"
+              labelClassName="text-xs"
+              inputClassName="bg-muted text-muted-foreground"
+              mono
+            />
             <div className="space-y-1">
               <Label htmlFor="ct-rule-family" className="text-xs">{t("ipVersion")}</Label>
               <Select

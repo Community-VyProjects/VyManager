@@ -143,7 +143,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const ranges = capabilities?.ranges;
-  /** The served bounds; nothing until capabilities load. */
   const defaultMtu = vtiDefault(capabilities, "mtu");
 
   const numberField = (

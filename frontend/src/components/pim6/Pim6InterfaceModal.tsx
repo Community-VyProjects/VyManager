@@ -106,7 +106,6 @@ export function Pim6InterfaceModal({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("pim6");
 
-
   const versionRange = pimRange(capabilities, "mld_version");
   const mldVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))

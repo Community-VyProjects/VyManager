@@ -280,7 +280,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
         <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="group-name">{t("form.groupName")} *</Label>
+              <Label htmlFor="group-name">{t("form.groupName")} <span className="text-destructive">*</span></Label>
               <Input
                 id="group-name"
                 value={name.value}
@@ -293,7 +293,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="group-type">{t("form.groupType")} *</Label>
+              <Label htmlFor="group-type">{t("form.groupType")} <span className="text-destructive">*</span></Label>
               {group ? (
                 <Input id="group-type" value={typeLabel} disabled />
               ) : (
@@ -345,7 +345,7 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
 
             {entry.type === "remote-group" && (
               <div className="space-y-2">
-                <Label htmlFor="group-url">{t("form.url")} *</Label>
+                <Label htmlFor="group-url">{t("form.url")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="group-url"
                   value={draft.url}

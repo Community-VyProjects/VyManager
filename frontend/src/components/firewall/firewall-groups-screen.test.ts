@@ -28,7 +28,7 @@ describe("the firewall groups screen", () => {
       assert.equal(source.match(/\bcatch\b/g)?.length, count, path);
       assert.equal(source.match(/\} catch \(err\) \{\n\s*(?:if \(!overtaken\(\)\) )?set\w+\(caughtMessage\(err, /g)?.length, count, path);
       assert.doesNotMatch(source, /\binstanceof\s+Error\b|as ApiError|result\.error|console\./, path);
-      assert.doesNotMatch(source, /bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b/, path);
+      assert.doesNotMatch(source, /bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b(?!">\*<)/, path);
       assert.doesNotMatch(source, /type="number"/, path);
     }
     assert.match(page, /<FormErrorLine message=\{reloadError\} \/>/);

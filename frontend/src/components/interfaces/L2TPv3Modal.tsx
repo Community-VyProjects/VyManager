@@ -177,7 +177,6 @@ export function L2TPv3Modal({
   const acceptDadLabels = { "0": t("modal.ipv6.dad0"), "1": t("modal.ipv6.dad1"), "2": t("modal.ipv6.dad2") };
   const defaultEncapsulation = l2tpv3Default(capabilities, "encapsulation");
   const ranges = capabilities?.ranges;
-  /** The served bounds; nothing until capabilities load. */
   /** The device default when it is known; without one the field shows its range. */
   const defaultText = (leaf: "mtu" | "destination_port" | "source_port") => {
     const value = l2tpv3Default(capabilities, leaf);
