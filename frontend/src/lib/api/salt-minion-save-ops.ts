@@ -3,7 +3,8 @@ import type {
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, multi, text, texts, wholeLeaf } from "../save-ops";
 
 /** The settings modal's raw field values. `hash` and `sourceInterface` "" = unset. */
@@ -44,10 +45,7 @@ export function isSaltMasterAddress(value: string): boolean {
   return isIPAddressOrFqdn(value);
 }
 
-export type SaltMinionProblem =
-  | { key: "masterInvalid"; values: { master: string } }
-  | { key: "masterDuplicate"; values: { master: string } }
-  | { key: "intervalRange"; values: NumberRange };
+export type SaltMinionProblem = SaveIssue<"masterInvalid" | "masterDuplicate" | "intervalRange">;
 
 /** Blocks a save the lab validators would reject. */
 export function saltMinionProblem(
@@ -57,14 +55,13 @@ export function saltMinionProblem(
   const normalized = normalizeDraft(draft);
   const seen = new Set<string>();
   for (const master of normalized.masters) {
-    if (!isSaltMasterAddress(master)) return { key: "masterInvalid", values: { master } };
+    if (!isSaltMasterAddress(master)) return saveIssue("masterInvalid", { master });
     const key = canonicalAddress(master);
-    if (seen.has(key)) return { key: "masterDuplicate", values: { master } };
+    if (seen.has(key)) return saveIssue("masterDuplicate", { master });
     seen.add(key);
   }
-  if (!inRange(normalized.interval, range)) {
-    return { key: "intervalRange", values: { min: range.min, max: range.max } };
-  }
+  const interval = rangeIssue("intervalRange", normalized.interval, range);
+  if (interval) return interval;
   return null;
 }
 

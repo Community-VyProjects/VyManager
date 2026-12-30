@@ -78,7 +78,7 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
     setError(null);
   };
 
-  const problem = snmpV3ViewProblem(entry, draft, existingNames);
+  const issue = snmpV3ViewProblem(entry, draft, existingNames);
   const hasChanges = snmpV3ViewSaveOps(entry, normalizeV3ViewDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -87,7 +87,7 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -189,13 +189,13 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`view.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={issue ? t(`view.errors.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

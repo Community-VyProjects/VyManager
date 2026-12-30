@@ -14,7 +14,7 @@
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange, wholeText } from "@/lib/validators/number-range";
+import { wholeText } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
   MulticastRoute,
@@ -27,6 +27,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/d
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { rangeIssue, saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { byKey, flag, leaf, multi, op, requiredLeaf, text, texts, wholeLeaf, type SaveOp } from "@/lib/save-ops";
 
 export type RouteFamily = "ipv4" | "ipv6";
@@ -57,8 +58,8 @@ export type StaticRouteScope =
 type RangeField = "distance" | "tag";
 
 function rangeProblem(ranges: StaticRouteLeafRanges, value: string, field: RangeField, name?: string) {
-  if (inRange(value, ranges[field])) return null;
-  return { key: "range" as const, field, ...ranges[field], name };
+  const issue = rangeIssue("range", value, ranges[field], name === undefined ? {} : { name });
+  return issue && { ...issue, field };
 }
 
 // ============================================================================
@@ -228,20 +229,22 @@ function normalizeRoute(route: StaticRouteFields): StaticRouteFields {
 }
 
 export type StaticRouteProblem =
-  | { key: "destinationRequired" }
-  | { key: "destinationInvalid" }
-  | { key: "destinationExists"; name: string }
-  | { key: DescriptionProblemKey; params: Record<string, string | number> }
-  | { key: "nextHopAddressRequired" }
-  | { key: "nextHopAddressInvalid"; name: string }
-  | { key: "nextHopDuplicate"; name: string }
-  | { key: "sourceRequired"; name: string }
-  | { key: "sourceInvalid"; name: string }
-  | { key: "sourceDuplicate"; name: string }
-  | { key: "interfaceRequired" }
-  | { key: "interfaceDuplicate"; name: string }
-  | { key: "blackholeAndReject" }
-  | { key: "range"; field: RangeField; min: number; max: number; name?: string };
+  | SaveIssue<
+      | "destinationRequired"
+      | "destinationInvalid"
+      | "destinationExists"
+      | DescriptionProblemKey
+      | "nextHopAddressRequired"
+      | "nextHopAddressInvalid"
+      | "nextHopDuplicate"
+      | "sourceRequired"
+      | "sourceInvalid"
+      | "sourceDuplicate"
+      | "interfaceRequired"
+      | "interfaceDuplicate"
+      | "blackholeAndReject"
+    >
+  | (SaveIssue<"range"> & { field: RangeField });
 
 /**
  * A route the lab would reject, or a form the emit cannot express.
@@ -258,32 +261,32 @@ export function staticRouteProblem(
 ): StaticRouteProblem | null {
   const r = normalizeRoute(route);
   if (!original) {
-    if (!r.destination) return { key: "destinationRequired" };
-    if (!isFamilyPrefix(r.destination, family)) return { key: "destinationInvalid" };
+    if (!r.destination) return saveIssue("destinationRequired");
+    if (!isFamilyPrefix(r.destination, family)) return saveIssue("destinationInvalid");
     const taken = configured.find((destination) => canonicalPrefix(destination) === canonicalPrefix(r.destination));
-    if (taken !== undefined) return { key: "destinationExists", name: taken };
+    if (taken !== undefined) return saveIssue("destinationExists", { name: taken });
   }
   const described = descriptionIssue(r.description);
-  if (described) return { key: described.problem, params: described.params };
+  if (described) return described;
 
   const hops = new Set<string>();
   for (const nh of r.nextHops) {
-    if (!nh.address) return { key: "nextHopAddressRequired" };
-    if (!isFamilyAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
-    if (hops.has(canonicalAddress(nh.address))) return { key: "nextHopDuplicate", name: nh.address };
+    if (!nh.address) return saveIssue("nextHopAddressRequired");
+    if (!isFamilyAddress(nh.address, family)) return saveIssue("nextHopAddressInvalid", { name: nh.address });
+    if (hops.has(canonicalAddress(nh.address))) return saveIssue("nextHopDuplicate", { name: nh.address });
     hops.add(canonicalAddress(nh.address));
     const range = rangeProblem(ranges, nh.distance, "distance", nh.address);
     if (range) return range;
     if (nh.bfd && nh.multiHop) {
       const sources = new Set<string>();
       for (const src of nh.sources) {
-        if (!src.address) return { key: "sourceRequired", name: nh.address };
+        if (!src.address) return saveIssue("sourceRequired", { name: nh.address });
         // 1.4 `source` takes either family; 1.5 `source-address` the route's.
         const valid = features.bfdSourceProfile
           ? isIPAddress(src.address)
           : isFamilyAddress(src.address, family);
-        if (!valid) return { key: "sourceInvalid", name: nh.address };
-        if (sources.has(canonicalAddress(src.address))) return { key: "sourceDuplicate", name: nh.address };
+        if (!valid) return saveIssue("sourceInvalid", { name: nh.address });
+        if (sources.has(canonicalAddress(src.address))) return saveIssue("sourceDuplicate", { name: nh.address });
         sources.add(canonicalAddress(src.address));
       }
     }
@@ -291,14 +294,14 @@ export function staticRouteProblem(
 
   const ifaces = new Set<string>();
   for (const iface of r.interfaces) {
-    if (!iface.interface) return { key: "interfaceRequired" };
-    if (ifaces.has(iface.interface)) return { key: "interfaceDuplicate", name: iface.interface };
+    if (!iface.interface) return saveIssue("interfaceRequired");
+    if (ifaces.has(iface.interface)) return saveIssue("interfaceDuplicate", { name: iface.interface });
     ifaces.add(iface.interface);
     const range = rangeProblem(ranges, iface.distance, "distance", iface.interface);
     if (range) return range;
   }
 
-  if (r.blackhole && r.reject) return { key: "blackholeAndReject" };
+  if (r.blackhole && r.reject) return saveIssue("blackholeAndReject");
   if (r.blackhole) {
     const range = rangeProblem(ranges, r.blackholeDistance, "distance") ?? rangeProblem(ranges, r.blackholeTag, "tag");
     if (range) return range;
@@ -507,11 +510,12 @@ export interface RoutingTableFields {
   description: string;
 }
 
-export type RoutingTableProblem =
-  | { key: "tableIdRequired" }
-  | { key: "tableIdRange"; min: number; max: number }
-  | { key: "tableExists"; name: string }
-  | { key: DescriptionProblemKey; params: Record<string, string | number> };
+export type RoutingTableProblem = SaveIssue<
+  | "tableIdRequired"
+  | "tableIdRange"
+  | "tableExists"
+  | DescriptionProblemKey
+>;
 
 export function routingTableProblem(
   original: RoutingTableFields | null,
@@ -521,12 +525,13 @@ export function routingTableProblem(
 ): RoutingTableProblem | null {
   const id = wholeText(updated.tableId);
   if (!original) {
-    if (!id) return { key: "tableIdRequired" };
-    if (!inRange(id, ranges.table)) return { key: "tableIdRange", ...ranges.table };
-    if (configured.includes(Number(id))) return { key: "tableExists", name: id };
+    if (!id) return saveIssue("tableIdRequired");
+    const tableId = rangeIssue("tableIdRange", id, ranges.table);
+    if (tableId) return tableId;
+    if (configured.includes(Number(id))) return saveIssue("tableExists", { name: id });
   }
   const described = descriptionIssue(text(updated.description));
-  if (described) return { key: described.problem, params: described.params };
+  if (described) return described;
   return null;
 }
 
@@ -572,14 +577,15 @@ export function arpFields(interfaceName: string, entry: ArpEntry | null | undefi
   };
 }
 
-export type ArpProblem =
-  | { key: "interfaceRequired" }
-  | { key: "ipAddressRequired" }
-  | { key: "invalidIpv4Address" }
-  | { key: "macAddressRequired" }
-  | { key: "invalidMacAddress" }
-  | { key: "arpEntryExists"; name: string }
-  | { key: DescriptionProblemKey; params: Record<string, string | number> };
+export type ArpProblem = SaveIssue<
+  | "interfaceRequired"
+  | "ipAddressRequired"
+  | "invalidIpv4Address"
+  | "macAddressRequired"
+  | "invalidMacAddress"
+  | "arpEntryExists"
+  | DescriptionProblemKey
+>;
 
 /** `configured` holds `interface|address` of every entry on the device. */
 export function arpProblem(original: ArpFields | null, updated: ArpFields, configured: string[]): ArpProblem | null {
@@ -587,15 +593,15 @@ export function arpProblem(original: ArpFields | null, updated: ArpFields, confi
   const address = text(updated.address);
   const mac = text(updated.mac);
   if (!original) {
-    if (!iface) return { key: "interfaceRequired" };
-    if (!address) return { key: "ipAddressRequired" };
-    if (!isIPv4Address(address)) return { key: "invalidIpv4Address" };
-    if (configured.includes(`${iface}|${address}`)) return { key: "arpEntryExists", name: address };
+    if (!iface) return saveIssue("interfaceRequired");
+    if (!address) return saveIssue("ipAddressRequired");
+    if (!isIPv4Address(address)) return saveIssue("invalidIpv4Address");
+    if (configured.includes(`${iface}|${address}`)) return saveIssue("arpEntryExists", { name: address });
   }
-  if (!mac) return { key: "macAddressRequired" };
-  if (!isMacAddress(mac)) return { key: "invalidMacAddress" };
+  if (!mac) return saveIssue("macAddressRequired");
+  if (!isMacAddress(mac)) return saveIssue("invalidMacAddress");
   const described = descriptionIssue(text(updated.description));
-  if (described) return { key: described.problem, params: described.params };
+  if (described) return described;
   return null;
 }
 
@@ -669,16 +675,18 @@ function normalizeTargets(rows: MrouteTargetFields[]): MrouteTargetFields[] {
 }
 
 export type MrouteProblem =
-  | { key: "prefixRequired" }
-  | { key: "prefixInvalid" }
-  | { key: "mrouteExists"; name: string }
-  | { key: "targetRequired" }
-  | { key: "nextHopAddressRequired" }
-  | { key: "nextHopAddressInvalid"; name: string }
-  | { key: "nextHopDuplicate"; name: string }
-  | { key: "interfaceRequired" }
-  | { key: "interfaceDuplicate"; name: string }
-  | { key: "range"; field: "distance"; min: number; max: number; name: string };
+  | SaveIssue<
+      | "prefixRequired"
+      | "prefixInvalid"
+      | "mrouteExists"
+      | "targetRequired"
+      | "nextHopAddressRequired"
+      | "nextHopAddressInvalid"
+      | "nextHopDuplicate"
+      | "interfaceRequired"
+      | "interfaceDuplicate"
+    >
+  | (SaveIssue<"range"> & { field: RangeField });
 
 export function mrouteProblem(
   original: MrouteFields | null,
@@ -691,31 +699,29 @@ export function mrouteProblem(
   const hops = normalizeTargets(updated.nextHops);
   const ifaces = normalizeTargets(updated.interfaces);
   if (!original) {
-    if (!prefix) return { key: "prefixRequired" };
-    if (!isIPv4Prefix(prefix)) return { key: "prefixInvalid" };
-    if (configured.includes(prefix)) return { key: "mrouteExists", name: prefix };
+    if (!prefix) return saveIssue("prefixRequired");
+    if (!isIPv4Prefix(prefix)) return saveIssue("prefixInvalid");
+    if (configured.includes(prefix)) return saveIssue("mrouteExists", { name: prefix });
   }
   // 1.4 has no node for the prefix itself; it exists only through a target,
   // so an edit that drops every target would delete the route.
-  if (!features.mroute && hops.length === 0 && ifaces.length === 0) return { key: "targetRequired" };
+  if (!features.mroute && hops.length === 0 && ifaces.length === 0) return saveIssue("targetRequired");
   const seenHops = new Set<string>();
   for (const nh of hops) {
-    if (!nh.name) return { key: "nextHopAddressRequired" };
-    if (!isIPv4Address(nh.name)) return { key: "nextHopAddressInvalid", name: nh.name };
-    if (seenHops.has(nh.name)) return { key: "nextHopDuplicate", name: nh.name };
+    if (!nh.name) return saveIssue("nextHopAddressRequired");
+    if (!isIPv4Address(nh.name)) return saveIssue("nextHopAddressInvalid", { name: nh.name });
+    if (seenHops.has(nh.name)) return saveIssue("nextHopDuplicate", { name: nh.name });
     seenHops.add(nh.name);
-    if (!inRange(nh.distance, ranges.distance)) {
-      return { key: "range", field: "distance", ...ranges.distance, name: nh.name };
-    }
+    const range = rangeProblem(ranges, nh.distance, "distance", nh.name);
+    if (range) return range;
   }
   const seenIfaces = new Set<string>();
   for (const iface of ifaces) {
-    if (!iface.name) return { key: "interfaceRequired" };
-    if (seenIfaces.has(iface.name)) return { key: "interfaceDuplicate", name: iface.name };
+    if (!iface.name) return saveIssue("interfaceRequired");
+    if (seenIfaces.has(iface.name)) return saveIssue("interfaceDuplicate", { name: iface.name });
     seenIfaces.add(iface.name);
-    if (!inRange(iface.distance, ranges.distance)) {
-      return { key: "range", field: "distance", ...ranges.distance, name: iface.name };
-    }
+    const range = rangeProblem(ranges, iface.distance, "distance", iface.name);
+    if (range) return range;
   }
   return null;
 }
@@ -791,12 +797,13 @@ export interface NeighborProxyFields {
   interfaces: string[];
 }
 
-export type NeighborProxyProblem =
-  | { key: "ipAddressRequired" }
-  | { key: "invalidIpv4Address" }
-  | { key: "invalidIpv6Address" }
-  | { key: "interfaceRequired" }
-  | { key: "neighborProxyExists"; name: string };
+export type NeighborProxyProblem = SaveIssue<
+  | "ipAddressRequired"
+  | "invalidIpv4Address"
+  | "invalidIpv6Address"
+  | "interfaceRequired"
+  | "neighborProxyExists"
+>;
 
 /** `configured` holds `kind|address` of every entry on the device. */
 export function neighborProxyProblem(
@@ -806,18 +813,18 @@ export function neighborProxyProblem(
 ): NeighborProxyProblem | null {
   const address = text(updated.address);
   if (!original) {
-    if (!address) return { key: "ipAddressRequired" };
-    if (updated.kind === "arp" && !isIPv4Address(address)) return { key: "invalidIpv4Address" };
-    if (updated.kind === "nd" && !isIPv6Address(address)) return { key: "invalidIpv6Address" };
+    if (!address) return saveIssue("ipAddressRequired");
+    if (updated.kind === "arp" && !isIPv4Address(address)) return saveIssue("invalidIpv4Address");
+    if (updated.kind === "nd" && !isIPv6Address(address)) return saveIssue("invalidIpv6Address");
     const key = canonicalAddress(address);
     const taken = configured.some((entry) => {
       const bar = entry.indexOf("|");
       return entry.slice(0, bar) === updated.kind && canonicalAddress(entry.slice(bar + 1)) === key;
     });
-    if (taken) return { key: "neighborProxyExists", name: address };
+    if (taken) return saveIssue("neighborProxyExists", { name: address });
   }
   // VyOS verify refuses an entry without an interface.
-  if (texts(updated.interfaces).length === 0) return { key: "interfaceRequired" };
+  if (texts(updated.interfaces).length === 0) return saveIssue("interfaceRequired");
   return null;
 }
 

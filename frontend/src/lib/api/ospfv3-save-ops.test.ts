@@ -138,11 +138,9 @@ describe("global parameters", () => {
 
   it("checks the router ID and the served reference-bandwidth range", () => {
     assert.equal(ospfv3ParametersProblem(draft, CAPS), null);
-    assert.deepEqual(ospfv3ParametersProblem({ ...draft, router_id: "2001:db8::1" }, CAPS), { key: "routerIdInvalid" });
-    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: 4294968 }, CAPS), {
-      key: "referenceBandwidthRange", min: 1, max: 4294967,
-    });
-    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: parseWhole("1e3") }, CAPS)?.key,
+    assert.deepEqual(ospfv3ParametersProblem({ ...draft, router_id: "2001:db8::1" }, CAPS), { problem: "routerIdInvalid", params: {} });
+    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: 4294968 }, CAPS), { problem: "referenceBandwidthRange", params: { min: 1, max: 4294967 } });
+    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: parseWhole("1e3") }, CAPS)?.problem,
       "referenceBandwidthRange");
   });
 });
@@ -177,9 +175,7 @@ describe("default information", () => {
 
   it("checks metric and metric-type against the served ranges", () => {
     assert.equal(ospfv3DefaultInformationProblem(loaded, CAPS), null);
-    assert.deepEqual(ospfv3DefaultInformationProblem({ ...loaded, metric: 16777215 }, CAPS), {
-      key: "metricRange", min: 0, max: 16777214,
-    });
+    assert.deepEqual(ospfv3DefaultInformationProblem({ ...loaded, metric: 16777215 }, CAPS), { problem: "metricRange", params: { min: 0, max: 16777214 } });
     assert.equal(ospfv3DefaultInformationProblem({ ...loaded, enabled: false, metric: 99999999 }, CAPS), null);
   });
 });
@@ -209,7 +205,7 @@ describe("distance", () => {
 
   it("checks 1-255", () => {
     assert.equal(ospfv3DistanceProblem(loaded, CAPS), null);
-    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { key: "intra_area", min: 1, max: 255 });
+    assert.deepEqual(ospfv3DistanceProblem({ ospfv3: { intra_area: 0 } }, CAPS), { problem: "intra_area", params: { min: 1, max: 255 } });
   });
 });
 
@@ -267,22 +263,20 @@ describe("graceful restart", () => {
       ids: ["192.0.2.1", "192.0.2.2"], problem: null,
     });
     assert.deepEqual(ospfv3RouterIdsWithDraft(["192.0.2.1"], "192.0.2"), {
-      ids: ["192.0.2.1"], problem: { key: "helperRouterIdInvalid" },
+      ids: ["192.0.2.1"], problem: { problem: "helperRouterIdInvalid", params: {} },
     });
     assert.deepEqual(ospfv3RouterIdsWithDraft(["192.0.2.1"], "192.0.2.1"), {
-      ids: ["192.0.2.1"], problem: { key: "helperRouterIdDuplicate" },
+      ids: ["192.0.2.1"], problem: { problem: "helperRouterIdDuplicate", params: {} },
     });
   });
 
   it("checks grace times and router IDs", () => {
     assert.equal(ospfv3GracefulRestartProblem(loaded, CAPS), null);
-    assert.deepEqual(ospfv3GracefulRestartProblem(gr({ grace_period: 4 }), CAPS), {
-      key: "gracePeriodRange", min: 5, max: 1800,
-    });
-    assert.equal(ospfv3GracefulRestartProblem(gr({}, { supported_grace_time: 9 }), CAPS)?.key, "supportedGraceTimeRange");
-    assert.equal(ospfv3GracefulRestartProblem(gr({}, { enable: true, router_ids: ["1.2.3"] }), CAPS)?.key,
+    assert.deepEqual(ospfv3GracefulRestartProblem(gr({ grace_period: 4 }), CAPS), { problem: "gracePeriodRange", params: { min: 5, max: 1800 } });
+    assert.equal(ospfv3GracefulRestartProblem(gr({}, { supported_grace_time: 9 }), CAPS)?.problem, "supportedGraceTimeRange");
+    assert.equal(ospfv3GracefulRestartProblem(gr({}, { enable: true, router_ids: ["1.2.3"] }), CAPS)?.problem,
       "helperRouterIdInvalid");
-    assert.equal(ospfv3GracefulRestartProblem(gr({}, { enable: true, router_ids: ["1.2.3.4", "1.2.3.4"] }), CAPS)?.key,
+    assert.equal(ospfv3GracefulRestartProblem(gr({}, { enable: true, router_ids: ["1.2.3.4", "1.2.3.4"] }), CAPS)?.problem,
       "helperRouterIdDuplicate");
   });
 });
@@ -386,13 +380,13 @@ describe("areas", () => {
       { prefix: "2001:db8:1::/48", advertise: false, not_advertise: false },
     ]);
     assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:db8::1/48", "advertise"), {
-      ranges: rows, problem: { key: "rangePrefixInvalid" },
+      ranges: rows, problem: { problem: "rangePrefixInvalid", params: {} },
     });
     assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:db8::/32", "advertise"), {
-      ranges: rows, problem: { key: "rangeDuplicate" },
+      ranges: rows, problem: { problem: "rangeDuplicate", params: {} },
     });
     assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:DB8:0::/32", "advertise"), {
-      ranges: rows, problem: { key: "rangeDuplicate" },
+      ranges: rows, problem: { problem: "rangeDuplicate", params: {} },
     });
   });
 
@@ -405,22 +399,20 @@ describe("areas", () => {
   it("checks area ID, prefixes and duplicates", () => {
     assert.equal(ospfv3AreaProblem(nssa, CAPS), null);
     assert.equal(ospfv3AreaProblem(area({ area_id: "0.0.0.1" }), CAPS), null);
-    assert.equal(ospfv3AreaProblem(area({ area_id: "" }), CAPS)?.key, "areaIdRequired");
-    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "4294967296" }), CAPS), {
-      key: "areaIdInvalid", min: 0, max: 4294967295,
-    });
-    assert.equal(ospfv3AreaProblem(area({ area_id: "backbone" }), CAPS)?.key, "areaIdInvalid");
-    assert.equal(ospfv3AreaProblem(area(), CAPS, { existingIds: ["1"] })?.key, "areaIdExists");
-    assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "10.0.0.0/8", advertise: false, not_advertise: false }] }), CAPS)?.key,
+    assert.equal(ospfv3AreaProblem(area({ area_id: "" }), CAPS)?.problem, "areaIdRequired");
+    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "4294967296" }), CAPS), { problem: "areaIdInvalid", params: { min: 0, max: 4294967295 } });
+    assert.equal(ospfv3AreaProblem(area({ area_id: "backbone" }), CAPS)?.problem, "areaIdInvalid");
+    assert.equal(ospfv3AreaProblem(area(), CAPS, { existingIds: ["1"] })?.problem, "areaIdExists");
+    assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "10.0.0.0/8", advertise: false, not_advertise: false }] }), CAPS)?.problem,
       "rangePrefixInvalid");
     assert.equal(ospfv3AreaProblem(area({ ranges: [
       { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
       { prefix: "2001:db8::/32", advertise: true, not_advertise: false },
-    ] }), CAPS)?.key, "rangeDuplicate");
+    ] }), CAPS)?.problem, "rangeDuplicate");
     assert.equal(ospfv3AreaProblem(area({ ranges: [
       { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
       { prefix: "2001:DB8:0::/32", advertise: true, not_advertise: false },
-    ] }), CAPS)?.key, "rangeDuplicate");
+    ] }), CAPS)?.problem, "rangeDuplicate");
   });
 
   it("reads the range mode", () => {
@@ -430,7 +422,7 @@ describe("areas", () => {
   });
 
   it("rejects a range prefix with host bits set, as the lab does", () => {
-    assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "2001:db8::1/48", advertise: false, not_advertise: false }] }), CAPS)?.key,
+    assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "2001:db8::1/48", advertise: false, not_advertise: false }] }), CAPS)?.problem,
       "rangePrefixInvalid");
   });
 });
@@ -489,18 +481,16 @@ describe("interfaces", () => {
 
   it("checks served ranges and the area format", () => {
     assert.equal(ospfv3InterfaceProblem(full, CAPS), null);
-    assert.equal(ospfv3InterfaceProblem(iface({ name: "" }), CAPS)?.key, "interfaceRequired");
-    assert.deepEqual(ospfv3InterfaceProblem(iface({ area: "x" }), CAPS), {
-      key: "interfaceAreaInvalid", min: 0, max: 4294967295,
-    });
-    assert.deepEqual(ospfv3InterfaceProblem(iface({ cost: 0 }), CAPS), { key: "costRange", min: 1, max: 65535 });
-    assert.deepEqual(ospfv3InterfaceProblem(iface({ priority: 256 }), CAPS), { key: "priorityRange", min: 0, max: 255 });
-    assert.equal(ospfv3InterfaceProblem(iface({ hello_interval: 0 }), CAPS)?.key, "helloIntervalRange");
-    assert.equal(ospfv3InterfaceProblem(iface({ dead_interval: 70000 }), CAPS)?.key, "deadIntervalRange");
-    assert.equal(ospfv3InterfaceProblem(iface({ retransmit_interval: 0 }), CAPS)?.key, "retransmitIntervalRange");
-    assert.equal(ospfv3InterfaceProblem(iface({ transmit_delay: 0 }), CAPS)?.key, "transmitDelayRange");
-    assert.equal(ospfv3InterfaceProblem(iface({ ifmtu: 0 }), CAPS)?.key, "ifmtuRange");
-    assert.equal(ospfv3InterfaceProblem(iface({ instance_id: NaN }), CAPS)?.key, "instanceIdRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ name: "" }), CAPS)?.problem, "interfaceRequired");
+    assert.deepEqual(ospfv3InterfaceProblem(iface({ area: "x" }), CAPS), { problem: "interfaceAreaInvalid", params: { min: 0, max: 4294967295 } });
+    assert.deepEqual(ospfv3InterfaceProblem(iface({ cost: 0 }), CAPS), { problem: "costRange", params: { min: 1, max: 65535 } });
+    assert.deepEqual(ospfv3InterfaceProblem(iface({ priority: 256 }), CAPS), { problem: "priorityRange", params: { min: 0, max: 255 } });
+    assert.equal(ospfv3InterfaceProblem(iface({ hello_interval: 0 }), CAPS)?.problem, "helloIntervalRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ dead_interval: 70000 }), CAPS)?.problem, "deadIntervalRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ retransmit_interval: 0 }), CAPS)?.problem, "retransmitIntervalRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ transmit_delay: 0 }), CAPS)?.problem, "transmitDelayRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ ifmtu: 0 }), CAPS)?.problem, "ifmtuRange");
+    assert.equal(ospfv3InterfaceProblem(iface({ instance_id: NaN }), CAPS)?.problem, "instanceIdRange");
   });
 });
 
@@ -524,8 +514,8 @@ describe("redistribute", () => {
 
   it("checks protocol and metric", () => {
     assert.equal(ospfv3RedistributeProblem(loaded, CAPS), null);
-    assert.equal(ospfv3RedistributeProblem({ protocol: "" }, CAPS)?.key, "protocolRequired");
-    assert.equal(ospfv3RedistributeProblem({ ...loaded, metric: "16777215" }, CAPS)?.key, "metricRange");
+    assert.equal(ospfv3RedistributeProblem({ protocol: "" }, CAPS)?.problem, "protocolRequired");
+    assert.equal(ospfv3RedistributeProblem({ ...loaded, metric: "16777215" }, CAPS)?.problem, "metricRange");
   });
 });
 
@@ -640,22 +630,22 @@ describe("numeric fields read as text", () => {
     for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
       const value = parseWhole(bad);
       for (const field of ["cost", "priority", "hello_interval", "dead_interval", "retransmit_interval", "transmit_delay", "ifmtu", "instance_id"]) {
-        assert.match(ospfv3InterfaceProblem(iface({ [field]: value }), CAPS)?.key ?? "", /Range$/, `${field} ${bad}`);
+        assert.match(ospfv3InterfaceProblem(iface({ [field]: value }), CAPS)?.problem ?? "", /Range$/, `${field} ${bad}`);
       }
       for (const [key, distance] of [
         ["global_value", { global_value: value, ospfv3: {} }], ["external", { ospfv3: { external: value } }],
         ["inter_area", { ospfv3: { inter_area: value } }], ["intra_area", { ospfv3: { intra_area: value } }],
       ] as const) {
-        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { key, min: 1, max: 255 }, `${key} ${bad}`);
+        assert.deepEqual(ospfv3DistanceProblem(distance, CAPS), { problem: key, params: { min: 1, max: 255 } }, `${key} ${bad}`);
       }
-      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, grace_period: value }, CAPS)?.key, "gracePeriodRange", bad);
-      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, helper: { ...off.helper, supported_grace_time: value } }, CAPS)?.key,
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, grace_period: value }, CAPS)?.problem, "gracePeriodRange", bad);
+      assert.equal(ospfv3GracefulRestartProblem({ ...off, enabled: true, helper: { ...off.helper, supported_grace_time: value } }, CAPS)?.problem,
         "supportedGraceTimeRange", bad);
-      assert.equal(ospfv3DefaultInformationProblem({ enabled: true, always: false, metric: value }, CAPS)?.key, "metricRange", bad);
+      assert.equal(ospfv3DefaultInformationProblem({ enabled: true, always: false, metric: value }, CAPS)?.problem, "metricRange", bad);
       assert.equal(ospfv3ParametersProblem({
         log_adjacency_changes: false, log_adjacency_changes_detail: false, auto_cost_reference_bandwidth: value,
-      }, CAPS)?.key, "referenceBandwidthRange", bad);
-      assert.equal(ospfv3RedistributeProblem({ protocol: "bgp", metric: bad }, CAPS)?.key, "metricRange", bad);
+      }, CAPS)?.problem, "referenceBandwidthRange", bad);
+      assert.equal(ospfv3RedistributeProblem({ protocol: "bgp", metric: bad }, CAPS)?.problem, "metricRange", bad);
     }
   });
 
@@ -695,7 +685,7 @@ describe("page deletes", () => {
 describe("shared range check", () => {
   // The redistribute metric is held as text, so every typed form reaches the check.
   const metric = (value: string) => ospfv3RedistributeProblem({ protocol: "connected", metric: value }, CAPS);
-  const metricProblem = { key: "metricRange", min: 0, max: 16777214 };
+  const metricProblem = { problem: "metricRange", params: { min: 0, max: 16777214 } };
   const areaId = (value: string, caps: Parameters<typeof ospfv3AreaProblem>[1] = CAPS) =>
     ospfv3AreaProblem(area({ area_id: value }), caps);
   const ifaceArea = (value: string) => ospfv3InterfaceProblem(iface({ area: value }), CAPS);
@@ -714,14 +704,12 @@ describe("shared range check", () => {
     const cost = (value: number | null) => ospfv3InterfaceProblem(iface({ cost: value }), CAPS);
     for (const ok of [null, 1, 65535]) assert.equal(cost(ok), null, String(ok));
     for (const bad of [0, 65536, 1.5, -1, NaN, 12345678901]) {
-      assert.deepEqual(cost(bad), { key: "costRange", min: 1, max: 65535 }, String(bad));
+      assert.deepEqual(cost(bad), { problem: "costRange", params: { min: 1, max: 65535 } }, String(bad));
     }
     assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 5 }), CAPS), null);
     assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 1800 }), CAPS), null);
     for (const bad of [4, 1801]) {
-      assert.deepEqual(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: bad }), CAPS), {
-        key: "gracePeriodRange", min: 5, max: 1800,
-      }, String(bad));
+      assert.deepEqual(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: bad }), CAPS), { problem: "gracePeriodRange", params: { min: 5, max: 1800 } }, String(bad));
     }
   });
 
@@ -731,7 +719,7 @@ describe("shared range check", () => {
       assert.equal(ospfv3Range(caps, "metric"), null);
       for (const ok of ["", " ", "0", "16777215", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
       for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
-        assert.deepEqual(unserved(bad), { key: "metricRange", min: undefined, max: undefined }, bad);
+        assert.deepEqual(unserved(bad), { problem: "metricRange", params: { min: "", max: "" } }, bad);
       }
     }
     assert.deepEqual(ospfv3Range(CAPS, "metric"), { min: 0, max: 16777214 });
@@ -746,20 +734,20 @@ describe("shared range check", () => {
     assert.equal(areaId("00000000005"), null);
     assert.equal(ifaceArea("00000000005"), null);
     for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "04294967296", "12345678901", "1.2.3", "256.0.0.1"]) {
-      assert.deepEqual(areaId(bad), { key: "areaIdInvalid", min: 0, max: 4294967295 }, bad);
-      assert.deepEqual(ifaceArea(bad), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 }, bad);
+      assert.deepEqual(areaId(bad), { problem: "areaIdInvalid", params: { min: 0, max: 4294967295 } }, bad);
+      assert.deepEqual(ifaceArea(bad), { problem: "interfaceAreaInvalid", params: { min: 0, max: 4294967295 } }, bad);
     }
   });
 
   it("keeps the blank area ID answers: required for an area, unset for an interface", () => {
-    assert.deepEqual(areaId("  "), { key: "areaIdRequired" });
+    assert.deepEqual(areaId("  "), { problem: "areaIdRequired", params: {} });
     assert.equal(ifaceArea("  "), null);
   });
 
   it("takes any whole area ID of at most 10 digits where no range is served", () => {
     for (const ok of ["0", "4294967296", "9999999999", "10.0.0.1"]) assert.equal(areaId(ok, null), null, ok);
     for (const bad of ["12345678901", "1e3", "-1", "backbone"]) {
-      assert.deepEqual(areaId(bad, null), { key: "areaIdInvalid", min: undefined, max: undefined }, bad);
+      assert.deepEqual(areaId(bad, null), { problem: "areaIdInvalid", params: { min: "", max: "" } }, bad);
     }
   });
 
@@ -806,18 +794,16 @@ describe("padded whole numbers", () => {
 
   it("checks the range on the number, whatever its padding", () => {
     assert.equal(metric("016777214"), null);
-    assert.deepEqual(metric("016777215"), { key: "metricRange", min: 0, max: 16777214 });
+    assert.deepEqual(metric("016777215"), { problem: "metricRange", params: { min: 0, max: 16777214 } });
     // Padding is not counted as digits: this is 5, the text the save sends.
     assert.equal(metric("00000000005"), null);
     assert.equal(ospfv3AreaProblem(area({ area_id: "04294967295" }), CAPS), null);
-    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "04294967296" }), CAPS), {
-      key: "areaIdInvalid", min: 0, max: 4294967295,
-    });
+    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "04294967296" }), CAPS), { problem: "areaIdInvalid", params: { min: 0, max: 4294967295 } });
   });
 
   it("counts an all-digit area ID that pads a loaded one as existing", () => {
     const exists = (id: string, existingIds: string[]) =>
-      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.problem ?? null;
     assert.equal(exists("01", ["1"]), "areaIdExists");
     assert.equal(exists(" 001 ", ["0", "1"]), "areaIdExists");
     assert.equal(exists("1", ["01"]), "areaIdExists");
@@ -827,7 +813,7 @@ describe("padded whole numbers", () => {
 
   it("compares a dotted area ID as typed", () => {
     const exists = (id: string, existingIds: string[]) =>
-      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.problem ?? null;
     assert.equal(exists("0.0.0.1", ["0.0.0.1"]), "areaIdExists");
     assert.equal(exists("0.0.0.1", ["1"]), null);
     assert.equal(exists("1", ["0.0.0.1"]), null);
@@ -858,7 +844,7 @@ describe("padded whole numbers", () => {
     assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("+07")), [
       { op: "set_redistribute_metric", value: "connected,+07" },
     ]);
-    assert.deepEqual(metric("+07"), { key: "metricRange", min: 0, max: 16777214 });
+    assert.deepEqual(metric("+07"), { problem: "metricRange", params: { min: 0, max: 16777214 } });
   });
 
   it("sends a route-map, list or BFD profile name of digits with a leading zero as typed", () => {

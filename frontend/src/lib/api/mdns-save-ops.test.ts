@@ -122,7 +122,7 @@ describe("save check", () => {
   });
 
   it("needs two interfaces unless the repeater is disabled", () => {
-    const problem = { key: "interfacesMin", values: { min: MDNS_MIN_INTERFACES } };
+    const problem = { problem: "interfacesMin", params: { min: MDNS_MIN_INTERFACES } };
     assert.equal(MDNS_MIN_INTERFACES, 2);
     for (const interfaces of [[], ["eth0"], ["eth0", " "], ["eth0", "eth0"]]) {
       assert.deepEqual(mdnsProblem(draft({ disable: false, interfaces }), RANGE), problem);
@@ -142,14 +142,11 @@ describe("save check", () => {
       assert.equal(mdnsProblem(draft({ cacheEntries }), RANGE), null, cacheEntries);
     }
     for (const cacheEntries of ["65536", "64e", "1.5", "-1", "abc", "0x10"]) {
-      assert.deepEqual(mdnsProblem(draft({ cacheEntries }), RANGE), { key: "cacheEntriesRange", values: RANGE }, cacheEntries);
+      assert.deepEqual(mdnsProblem(draft({ cacheEntries }), RANGE), { problem: "cacheEntriesRange", params: RANGE }, cacheEntries);
       // Bad text is a problem and never reads as a cleared leaf.
       assert.ok(!mdnsOps(STORED, draft({ cacheEntries })).some(({ op }) => op === "delete_cache_entries"), cacheEntries);
     }
-    assert.deepEqual(mdnsProblem(draft({ cacheEntries: "5" }), { min: 10, max: 20 }), {
-      key: "cacheEntriesRange",
-      values: { min: 10, max: 20 },
-    });
+    assert.deepEqual(mdnsProblem(draft({ cacheEntries: "5" }), { min: 10, max: 20 }), { problem: "cacheEntriesRange", params: { min: 10, max: 20 } });
   });
 
   it("refuses an allowed service the lab regex refuses, by name", () => {
@@ -157,42 +154,27 @@ describe("save check", () => {
     assert.ok(!isMdnsServiceName("a\n"));
     for (const value of ["bad/name", "with space", "a,b", "é"]) {
       assert.ok(!isMdnsServiceName(value), value);
-      assert.deepEqual(mdnsProblem(draft({ allowServices: ["_ipp._tcp", value] }), RANGE), {
-        key: "allowServiceInvalid",
-        values: { value: value.trim() },
-      });
+      assert.deepEqual(mdnsProblem(draft({ allowServices: ["_ipp._tcp", value] }), RANGE), { problem: "allowServiceInvalid", params: { value: value.trim() } });
     }
   });
 
   it("refuses a browse domain the lab fqdn validator refuses, by name", () => {
     for (const value of ["local", "example.com", "a-1.example"]) assert.ok(isFqdn(value), value);
     for (const value of ["-bad", "under_score.example", ".local", "a b"]) {
-      assert.deepEqual(mdnsProblem(draft({ browseDomains: ["local", value] }), RANGE), {
-        key: "browseDomainInvalid",
-        values: { value },
-      });
+      assert.deepEqual(mdnsProblem(draft({ browseDomains: ["local", value] }), RANGE), { problem: "browseDomainInvalid", params: { value } });
     }
   });
 
   it("refuses a value listed twice after trim", () => {
-    assert.deepEqual(mdnsProblem(draft({ allowServices: ["_ipp._tcp", " _ipp._tcp "] }), RANGE), {
-      key: "duplicate",
-      values: { value: "_ipp._tcp" },
-    });
-    assert.deepEqual(mdnsProblem(draft({ browseDomains: ["local", "local "] }), RANGE), {
-      key: "duplicate",
-      values: { value: "local" },
-    });
+    assert.deepEqual(mdnsProblem(draft({ allowServices: ["_ipp._tcp", " _ipp._tcp "] }), RANGE), { problem: "duplicate", params: { value: "_ipp._tcp" } });
+    assert.deepEqual(mdnsProblem(draft({ browseDomains: ["local", "local "] }), RANGE), { problem: "duplicate", params: { value: "local" } });
   });
 
   it("checks and saves a value typed into an add box but not added", () => {
     const typedService = (text: string) => draft({ allowServices: withDraftValue(draft().allowServices, text) });
     const typedDomain = (text: string) => draft({ browseDomains: withDraftValue(draft().browseDomains, text) });
-    assert.deepEqual(mdnsProblem(typedService(" bad/name "), RANGE), {
-      key: "allowServiceInvalid",
-      values: { value: "bad/name" },
-    });
-    assert.deepEqual(mdnsProblem(typedDomain(" -bad "), RANGE), { key: "browseDomainInvalid", values: { value: "-bad" } });
+    assert.deepEqual(mdnsProblem(typedService(" bad/name "), RANGE), { problem: "allowServiceInvalid", params: { value: "bad/name" } });
+    assert.deepEqual(mdnsProblem(typedDomain(" -bad "), RANGE), { problem: "browseDomainInvalid", params: { value: "-bad" } });
     assert.deepEqual(ops(STORED, typedService(" _ipp._tcp ")), []);
     assert.deepEqual(ops(STORED, typedService(" _http._tcp ")), [{ op: "set_allow_service", value: "_http._tcp" }]);
     assert.deepEqual(ops(STORED, typedDomain(" example.org ")), [{ op: "set_browse_domain", value: "example.org" }]);

@@ -31,7 +31,7 @@ import {
   type SubLeafGroup,
 } from "./ethernet-save-ops";
 import { utf8Length } from "../validators/utf8-length";
-import { inRange, type NumberRange } from "../validators/number-range";
+import type { NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp } from "./types/ethernet";
@@ -42,6 +42,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, secretText, textList, texts } from "../save-ops";
 import { isAsciiText } from "../validators/config-value";
 
@@ -692,10 +693,10 @@ type Values = Record<string, string | number>;
  * (`wireless`), or of the WPA username, whose texts are the PPPoE username's.
  */
 export type WirelessOwnProblem =
-  | { source: "wireless"; area: WirelessTab; key: WirelessOwnProblemKey; values?: Values }
-  | { source: "wireless"; area: WirelessTab; key: "range"; field: WirelessRangeField; section?: WirelessSection; values: Values }
-  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; lists: { digits: readonly string[] } }
-  | { source: "authentication"; area: "security"; key: "usernameNotAscii" | "usernameTooLong"; values?: Values };
+  | (SaveIssue<WirelessOwnProblemKey> & { source: "wireless"; area: WirelessTab })
+  | (SaveIssue<"range"> & { source: "wireless"; area: WirelessTab; field: WirelessRangeField; section?: WirelessSection })
+  | (SaveIssue<"stbcRxInvalid"> & { source: "wireless"; area: "capabilities"; section: "ht" | "vht"; lists: { digits: readonly string[] } })
+  | (SaveIssue<"usernameNotAscii" | "usernameTooLong"> & { source: "authentication"; area: "security" });
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
 export type WirelessProblem = EthernetProblem | WirelessOwnProblem;
@@ -708,24 +709,23 @@ export function isOwnProblem(p: WirelessProblem): p is WirelessOwnProblem {
 /** The tab holding the field a problem names (the addresses have a tab of their own here). */
 export function wirelessProblemTab(p: WirelessProblem): WirelessTab {
   if (isOwnProblem(p)) return p.area;
-  if (p.key === "addressInvalid") return "addresses";
+  if (p.problem === "addressInvalid") return "addresses";
   return p.area === "eapol" ? "basic" : p.area;
 }
 
 function own(key: WirelessOwnProblemKey, area: WirelessTab, values?: Values): WirelessOwnProblem {
-  return values ? { source: "wireless", area, key, values } : { source: "wireless", area, key };
+  return { ...saveIssue(key, values), source: "wireless", area };
 }
 
-function range(
+function rangeProblem(
   field: WirelessRangeField,
   area: WirelessTab,
+  value: string,
   bounds: NumberRange,
   sectionName?: WirelessSection,
-): WirelessOwnProblem {
-  const values = { min: bounds.min, max: bounds.max };
-  return sectionName
-    ? { source: "wireless", area, key: "range", field, section: sectionName, values }
-    : { source: "wireless", area, key: "range", field, values };
+): WirelessOwnProblem | null {
+  const issue = rangeIssue("range", value, bounds);
+  return issue && { ...issue, source: "wireless", area, field, ...(sectionName && { section: sectionName }) };
 }
 
 /** Another configured wireless interface, as the one-station-per-radio rule reads it. */
@@ -765,9 +765,8 @@ function radiusProblem(
     if (row.key.length > caps.limits.radius_key) {
       return own("radiusKeyTooLong", "security", { ...at, max: caps.limits.radius_key });
     }
-    if (!inRange(row.port, caps.ranges.radius_port)) {
-      return own("radiusPortRange", "security", { ...at, ...caps.ranges.radius_port });
-    }
+    const port = rangeIssue("radiusPortRange", row.port, caps.ranges.radius_port, at);
+    if (port) return { ...port, source: "wireless", area: "security" };
   }
   return null;
 }
@@ -809,7 +808,8 @@ export function wirelessProblem(
   if (utf8Length(n.ssid) > caps.limits.ssid && touched((f) => f.ssid)) {
     return own("ssidTooLong", "basic", { max: caps.limits.ssid });
   }
-  if (!inRange(n.channel, r.channel)) return range("channel", "basic", r.channel);
+  const channel = rangeProblem("channel", "basic", n.channel, r.channel);
+  if (channel) return channel;
   if (n.hw_id && !isMacAddress(n.hw_id)) return sharedProblem("hwIdInvalid", "basic");
   if (n.bssid && !isMacAddress(n.bssid)) return own("bssidInvalid", "basic");
   if (
@@ -837,10 +837,9 @@ export function wirelessProblem(
   if (shared) return shared;
 
   // Access point
-  if (!inRange(n.max_stations, r.max_stations)) return range("maxStations", "ap", r.max_stations);
-  if (!inRange(n.reduce_transmit_power, r.reduce_transmit_power)) {
-    return range("reduceTransmitPower", "ap", r.reduce_transmit_power);
-  }
+  const ap = rangeProblem("maxStations", "ap", n.max_stations, r.max_stations)
+    ?? rangeProblem("reduceTransmitPower", "ap", n.reduce_transmit_power, r.reduce_transmit_power);
+  if (ap) return ap;
 
   // Security
   if (n.security_kind === "wpa") {
@@ -848,10 +847,10 @@ export function wirelessProblem(
     // Before the length check: the mask is not what the user means to set.
     const mask = secretMaskProblem(stored?.wpa.passphrase, w.passphrase);
     if (mask) return own(mask, "security");
-    if (!isAsciiText(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
+    if (!isAsciiText(w.username)) return { ...saveIssue("usernameNotAscii"), source: "authentication", area: "security" };
     const usernameMax = caps.limits.wpa_username;
     if (usernameMax !== undefined && characters(w.username) > usernameMax) {
-      return { source: "authentication", area: "security", key: "usernameTooLong", values: { max: usernameMax } };
+      return { ...saveIssue("usernameTooLong", { max: usernameMax }), source: "authentication", area: "security" };
     }
     // Only a passphrase typed in this save is measured; a stored one is the mask. Its characters
     // are left to the device: one version takes non-ASCII text, the other reports it.
@@ -899,22 +898,20 @@ export function wirelessProblem(
     ["vht", vht, caps.patterns.vht_stbc_rx],
   ] as const) {
     if (sec.stbc_rx && !new RegExp(`^(?:${pattern})$`).test(sec.stbc_rx)) {
-      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, lists: { digits: stbcRxDigits(pattern) } };
+      return { ...saveIssue("stbcRxInvalid"), source: "wireless", area: "capabilities", section: name, lists: { digits: stbcRxDigits(pattern) } };
     }
   }
-  if (!inRange(vht.antenna_count, r.vht_antenna_count)) {
-    return range("antennaCount", "capabilities", r.vht_antenna_count);
-  }
-  if (!inRange(vht.max_mpdu_exp, r.vht_max_mpdu_exp)) {
-    return range("maxMpduExponent", "capabilities", r.vht_max_mpdu_exp);
-  }
-  if (!inRange(he.bss_color, r.he_bss_color)) return range("bssColor", "capabilities", r.he_bss_color);
+  const radio = rangeProblem("antennaCount", "capabilities", vht.antenna_count, r.vht_antenna_count)
+    ?? rangeProblem("maxMpduExponent", "capabilities", vht.max_mpdu_exp, r.vht_max_mpdu_exp)
+    ?? rangeProblem("bssColor", "capabilities", he.bss_color, r.he_bss_color);
+  if (radio) return radio;
   for (const [name, sec, bounds] of [
     ["vht", vht, r.vht_center_channel_freq],
     ["he", he, r.he_center_channel_freq],
   ] as const) {
-    if (!inRange(sec.center_channel_freq_1, bounds)) return range("centerFreq1", "capabilities", bounds, name);
-    if (!inRange(sec.center_channel_freq_2, bounds)) return range("centerFreq2", "capabilities", bounds, name);
+    const frequency = rangeProblem("centerFreq1", "capabilities", sec.center_channel_freq_1, bounds, name)
+      ?? rangeProblem("centerFreq2", "capabilities", sec.center_channel_freq_2, bounds, name);
+    if (frequency) return frequency;
   }
   // Any `vht` node, even a bare one, needs the `ht` node.
   if (vht.enabled && !ht.enabled && touched((f) => [f.capabilities.vht.enabled, f.capabilities.ht.enabled])) {

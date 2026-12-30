@@ -13,7 +13,7 @@ import { isSuricataInterfaceName, type SuricataIssue } from "@/lib/api/suricata-
 /** Translates a save-check issue from its message key. */
 export function useIssueText(): (issue: SuricataIssue) => string {
   const t = useTranslations("suricata");
-  return (issue) => t(`issues.${issue.key}`, issue.values);
+  return (issue) => t(`issues.${issue.problem}`, issue.params);
 }
 
 export function IssueList({

@@ -114,7 +114,7 @@ describe("delete", () => {
 
 describe("save check", () => {
   const key = (patch: Partial<EventDraft>, existing: string[] = []) =>
-    eventProblem({ ...draft(patch), name: patch.name ?? "T-new" }, existing)?.key ?? null;
+    eventProblem({ ...draft(patch), name: patch.name ?? "T-new" }, existing)?.problem ?? null;
 
   it("requires a name without whitespace or commas, not already configured", () => {
     assert.equal(key({ name: " " }), "nameRequired");
@@ -126,13 +126,13 @@ describe("save check", () => {
 
   it("keeps a stored free-text name on edit, refusing only a comma the batch would split", () => {
     assert.equal(eventProblem(draft({ name: "has space" }), null), null);
-    assert.equal(eventProblem(draft({ name: "a,b" }), null)?.key, "nameInvalid");
+    assert.equal(eventProblem(draft({ name: "a,b" }), null)?.problem, "nameInvalid");
   });
 
   it("requires the filter pattern and the script path verify requires", () => {
     assert.equal(key({ pattern: " " }), "patternRequired");
     assert.equal(key({ path: "" }), "pathRequired");
-    assert.equal(eventProblem(draft({ path: " " }), null)?.key, "pathRequired");
+    assert.equal(eventProblem(draft({ path: " " }), null)?.problem, "pathRequired");
   });
 
   it("does not block a save on a stored variable whose name the add check would refuse", () => {
@@ -141,10 +141,10 @@ describe("save check", () => {
 
   it("checks a new variable against the list it joins", () => {
     const env = STORED.script.environment;
-    assert.equal(envVarProblem(env, " ")?.key, "envNameRequired");
-    assert.equal(envVarProblem(env, "X Y")?.key, "envNameInvalid");
-    assert.equal(envVarProblem(env, "X,Y")?.key, "envNameInvalid");
-    assert.deepEqual(envVarProblem(env, " A "), { key: "envExists", values: { name: "A" } });
+    assert.equal(envVarProblem(env, " ")?.problem, "envNameRequired");
+    assert.equal(envVarProblem(env, "X Y")?.problem, "envNameInvalid");
+    assert.equal(envVarProblem(env, "X,Y")?.problem, "envNameInvalid");
+    assert.deepEqual(envVarProblem(env, " A "), { problem: "envExists", params: { name: "A" } });
     assert.equal(envVarProblem(env, "B"), null);
   });
 });

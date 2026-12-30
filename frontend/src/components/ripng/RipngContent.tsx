@@ -48,7 +48,6 @@ import {
 import {
   ripngDeleteSubjectPresent,
   ripngListWithDraft,
-  ripngProblemArgs,
   ripngRange,
   ripngSettingsProblem,
   type RipNgDeleteKind,
@@ -77,7 +76,7 @@ const OVERVIEW_LABELS = {
   update: "overview.updateInterval",
   timeout: "overview.timeoutInterval",
   garbage_collection: "overview.garbageCollection",
-} as const satisfies Record<RipNgSettingsProblem["key"], string>;
+} as const satisfies Record<RipNgSettingsProblem["problem"], string>;
 
 const LIST_KINDS: readonly RipNgListKind[] = ["network", "aggregateAddress", "route", "passiveInterface"];
 const isListKind = (kind: RipNgDeleteKind): kind is RipNgListKind =>
@@ -238,9 +237,9 @@ export function RipngContent() {
       default_information_originate: ovOriginate,
       timers: { update: ovTimerUpdate, timeout: ovTimerTimeout, garbage_collection: ovTimerGc },
     };
-    const problem = ripngSettingsProblem(draft, capabilities);
-    if (problem) {
-      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[problem.key]), ...ripngProblemArgs(problem) }));
+    const issue = ripngSettingsProblem(draft, capabilities);
+    if (issue) {
+      setOverviewError(tc("rangeError", { field: t(OVERVIEW_LABELS[issue.problem]), ...issue.params }));
       return;
     }
     try {

@@ -85,25 +85,25 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   };
   const modeLabel = useOpenvpnModeLabel();
   const list = useProblemLists();
-  return (problem) => {
+  return (issue) => {
     // An empty name reuses the shared common message.
-    if (problem.key === "nameRequired") return tc("interfaceNameRequired");
-    if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
-    if (isDescriptionProblem(problem.key) || isMirrorProblem(problem.key)) return tc(problem.key, problem.values);
-    if (problem.key === "protocolForbidden") {
-      return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });
+    if (issue.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (issue.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: tc("password") });
+    if (isDescriptionProblem(issue.problem) || isMirrorProblem(issue.problem)) return tc(issue.problem, issue.params);
+    if (issue.problem === "protocolForbidden") {
+      return t("errors.protocolForbidden", { ...issue.params, mode: modeLabel(String(issue.params.mode ?? "")) });
     }
     // adjust-mss is the shared IP section's field, with its message.
-    if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${problem.key}`, { ...problem.values, ...list(problem.lists) });
+    if (issue.problem === "ipAdjustMssInvalid" || issue.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${issue.problem}`, { ...issue.params, ...list(issue.lists) });
     }
-    if (isFieldRange(totpLabels, problem.key)) {
-      const error = tc("rangeError", { field: totpLabels[problem.key], ...problem.values });
+    if (isFieldRange(totpLabels, issue.problem)) {
+      const error = tc("rangeError", { field: totpLabels[issue.problem], ...issue.params });
       return tc("rowError", { name: t("server.mfaTotp"), error });
     }
-    if (isFieldRange(rangeLabels, problem.key)) return tc("rangeError", { field: rangeLabels[problem.key], ...problem.values });
-    return t(`errors.${problem.key}`, problem.values);
+    if (isFieldRange(rangeLabels, issue.problem)) return tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params });
+    return t(`errors.${issue.problem}`, issue.params);
   };
 }
 

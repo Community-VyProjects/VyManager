@@ -35,6 +35,7 @@ import {
   type ConfigSyncDraft,
 } from "@/lib/api/config-sync-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 
 interface Props {
@@ -86,11 +87,11 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
   };
 
   const handleSubmit = async () => {
-    const problem = configSyncProblem(config, draft, capabilities.ranges);
-    if (problem) {
-      setError(isSecretMaskProblem(problem.key) ? tc(problem.key, { field: t("content.apiKey") })
-        : "values" in problem ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
-        : t(`problem.${problem.key}`));
+    const issue = configSyncProblem(config, draft, capabilities.ranges);
+    if (issue) {
+      setError(isSecretMaskProblem(issue.problem) ? tc(issue.problem, { field: t("content.apiKey") })
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`problem.${issue.problem}`));
       return;
     }
     setSaving(true);

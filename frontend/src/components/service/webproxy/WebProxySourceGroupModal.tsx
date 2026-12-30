@@ -76,17 +76,17 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
       ldap_ip_search: withDraftValue(form.ldap_ip_search, drafts.ldap_ip_search),
       ldap_user_search: withDraftValue(form.ldap_user_search, drafts.ldap_user_search),
     };
-    const problem = sourceGroupProblem(submitted, existingNames, isEdit);
-    if (problem) {
+    const issue = sourceGroupProblem(submitted, existingNames, isEdit);
+    if (issue) {
       const fieldLabels: Record<SourceGroupField, string> = {
         name: tc("name"),
         description: tc("description"),
         address: t("content.addresses"),
       };
       setError(
-        isDescriptionProblem(problem.key)
-          ? tc(problem.key, problem.values)
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        isDescriptionProblem(issue.problem)
+          ? tc(issue.problem, issue.params)
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

@@ -47,7 +47,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const problem = mplsLdpNeighborProblem(entry, draft, existingAddresses, ranges);
+  const issue = mplsLdpNeighborProblem(entry, draft, existingAddresses, ranges);
   const hasChanges = mplsLdpNeighborSaveOps(entry, normalizeLdpNeighborDraft(draft)).length > 0;
 
   const update = (patch: Partial<MplsLdpNeighborDraft>) => {
@@ -61,7 +61,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -75,9 +75,9 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
     }
   };
 
-  const problemText = problem && (isSecretMaskProblem(problem.key)
-    ? tc(problem.key, { field: tc("password") })
-    : t(`problems.${problem.key}`, problem.values));
+  const problemText = issue && (isSecretMaskProblem(issue.problem)
+    ? tc(issue.problem, { field: tc("password") })
+    : t(`problems.${issue.problem}`, issue.params));
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -141,7 +141,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

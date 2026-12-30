@@ -96,15 +96,9 @@ describe("settings", () => {
   it("rejects an address the lab ip-address validator rejects, and duplicates", () => {
     for (const address of ["10.0.0", "fe80::1%eth0", "::ffff:192.0.2.1", "host.example"]) {
       assert.equal(isManagementAddress(address), false, address);
-      assert.deepEqual(lldpSettingsProblem(settings({ managementAddresses: [address] })), {
-        key: "addressInvalid",
-        values: { address },
-      });
+      assert.deepEqual(lldpSettingsProblem(settings({ managementAddresses: [address] })), { problem: "addressInvalid", params: { address } });
     }
-    assert.deepEqual(lldpSettingsProblem(settings({ managementAddresses: ["2001:db8::7", "2001:DB8:0::7"] })), {
-      key: "addressDuplicate",
-      values: { address: "2001:DB8:0::7" },
-    });
+    assert.deepEqual(lldpSettingsProblem(settings({ managementAddresses: ["2001:db8::7", "2001:DB8:0::7"] })), { problem: "addressDuplicate", params: { address: "2001:DB8:0::7" } });
     assert.equal(lldpSettingsProblem(settings({ managementAddresses: ["fe80::1", " 192.0.2.9 "] })), null);
   });
 });
@@ -199,7 +193,7 @@ describe("interface", () => {
       [{ elin: "12345678901234567890123456" }, "elinInvalid"],
     ];
     for (const [patch, key] of cases) {
-      assert.equal(lldpInterfaceProblem(iface(patch))?.key, key, JSON.stringify(patch));
+      assert.equal(lldpInterfaceProblem(iface(patch))?.problem, key, JSON.stringify(patch));
     }
     assert.equal(lldpInterfaceProblem(iface({ latitude: "15n", longitude: "", altitude: "0" })), null);
     assert.equal(lldpInterfaceProblem(iface()), null);

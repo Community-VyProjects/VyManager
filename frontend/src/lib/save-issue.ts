@@ -22,7 +22,7 @@ export function saveIssue<K extends string>(
 export function rangeIssue<K extends string>(
   problem: K,
   value: string | null | undefined,
-  range: NumberRange | undefined,
+  range: NumberRange | null | undefined,
   extra: Record<string, string | number> = {},
 ): SaveIssue<K> | null {
   if (!range || inRange(value ?? "", range)) return null;
@@ -65,6 +65,11 @@ export function changedNumberIssue<F extends string>(
   const typed: Record<F, string> = { ...after };
   for (const field of Object.keys(ranges) as F[]) typed[field] = changedValue(before[field], after[field]) ?? "";
   return firstRangeIssue<F>(typed, ranges);
+}
+
+/** The first issue among the results of checks that have all run; `firstIssue` stops at the first. */
+export function first<Found extends (object | null)[]>(...results: Found): NonNullable<Found[number]> | null {
+  return (results.find((result) => result !== null) ?? null) as NonNullable<Found[number]> | null;
 }
 
 /** The first issue the checks find, in their order; the ones after it do not run. */

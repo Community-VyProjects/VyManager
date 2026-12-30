@@ -81,8 +81,8 @@ describe("bgpNeighborInterface", () => {
     const check = (remoteAs: string) => bgpNeighborInterfaceProblem({ mode: "standard", remoteAs, peerGroup: "" }, CTX);
     assert.equal(check("00000065001"), null);
     assert.equal(check("04294967294"), null);
-    assert.equal(check("04294967295")?.key, "form.remoteAsInvalid");
-    assert.equal(check("000")?.key, "form.remoteAsInvalid");
+    assert.equal(check("04294967295")?.problem, "form.remoteAsInvalid");
+    assert.equal(check("000")?.problem, "form.remoteAsInvalid");
     // A word is not a number and stays as typed; so does a peer-group name of digits.
     assert.deepEqual(typed(" internal "), iface({ remote_as: "internal" }));
     const group = bgpNeighborInterfaceFromForm({ mode: "standard", remoteAs: "", peerGroup: " 007 " });
@@ -122,15 +122,11 @@ describe("bgpNeighborInterface", () => {
   });
 
   it("needs a remote AS or a peer group and checks the remote AS", () => {
-    const problem = (form: BgpNeighborInterfaceForm) => bgpNeighborInterfaceProblem(form, CTX)?.key ?? null;
+    const problem = (form: BgpNeighborInterfaceForm) => bgpNeighborInterfaceProblem(form, CTX)?.problem ?? null;
     assert.equal(problem({ mode: "standard", remoteAs: " ", peerGroup: "" }), "neighborModal.interfaceSessionRequired");
     assert.equal(problem({ mode: "standard", remoteAs: "0", peerGroup: "" }), "form.remoteAsInvalid");
     assert.equal(problem({ mode: "v6only", remoteAs: "ebgp", peerGroup: "" }), "form.remoteAsInvalid");
-    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "4294967295", peerGroup: "" }, CTX), {
-      key: "form.remoteAsInvalid",
-      values: { min: 1, max: 4294967294 },
-      lists: { words: ["external", "internal", "auto"] },
-    });
+    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "4294967295", peerGroup: "" }, CTX), { problem: "form.remoteAsInvalid", params: { min: 1, max: 4294967294 }, lists: { words: ["external", "internal", "auto"] } });
     for (const asn of ["external", "internal", "auto", "4294967294"]) {
       assert.equal(problem({ mode: "standard", remoteAs: asn, peerGroup: "" }), null, asn);
     }
@@ -139,11 +135,7 @@ describe("bgpNeighborInterface", () => {
 
   it("offers auto only where the device has it", () => {
     const noAuto = { ...CTX, remoteAsWords: WORDS };
-    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "auto", peerGroup: "" }, noAuto), {
-      key: "form.remoteAsInvalid",
-      values: { min: 1, max: 4294967294 },
-      lists: { words: WORDS },
-    });
+    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "auto", peerGroup: "" }, noAuto), { problem: "form.remoteAsInvalid", params: { min: 1, max: 4294967294 }, lists: { words: WORDS } });
     assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "external", peerGroup: "" }, noAuto), null);
   });
 
@@ -152,7 +144,7 @@ describe("bgpNeighborInterface", () => {
     // Lab: `auto` counts as external.
     for (const asn of ["external", "65001", "auto"]) {
       assert.equal(
-        bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, rr)?.key,
+        bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, rr)?.problem,
         "form.routeReflectorNeedsIbgp",
         asn,
       );
@@ -264,7 +256,7 @@ describe("bgpPeerAfProblem", () => {
   const ok = { deterministicMed: true, ranges: RANGES };
 
   it("needs an advertise map and exactly one condition", () => {
-    const problem = (patch: Partial<BgpNeighborAddressFamilyConfig>) => bgpPeerAfProblem({ [AFI]: af(patch) }, ok)?.key ?? null;
+    const problem = (patch: Partial<BgpNeighborAddressFamilyConfig>) => bgpPeerAfProblem({ [AFI]: af(patch) }, ok)?.problem ?? null;
     assert.equal(problem({ conditionally_advertise_exist_map: "EX" }), "form.conditionalAdvertiseNeedsAdvertiseMap");
     assert.equal(problem({ conditionally_advertise_advertise_map: "ADV" }), "form.conditionalAdvertiseNeedsOneCondition");
     assert.equal(problem({
@@ -279,7 +271,7 @@ describe("bgpPeerAfProblem", () => {
     for (const direction of ["import", "export"] as const) {
       assert.deepEqual(
         bgpPeerAfProblem({ [AFI]: af({ [`prefix_list_${direction}`]: "PL", [`distribute_list_${direction}`]: "10" }) }, ok),
-        { key: "form.prefixListWithDistributeList", values: { afi: AFI, direction } },
+        { problem: "form.prefixListWithDistributeList", params: { afi: AFI, direction } },
       );
     }
     // Lab: crossed directions and distribute-list both ways commit.
@@ -291,19 +283,12 @@ describe("bgpPeerAfProblem", () => {
 
   it("needs deterministic-med for addpath-tx-per-as", () => {
     const perAs = { [AFI]: af({ addpath_tx_per_as: true }) };
-    assert.deepEqual(bgpPeerAfProblem(perAs, { deterministicMed: false, ranges: RANGES }), {
-      key: "form.addpathPerAsNeedsDeterministicMed",
-      values: { afi: AFI },
-    });
+    assert.deepEqual(bgpPeerAfProblem(perAs, { deterministicMed: false, ranges: RANGES }), { problem: "form.addpathPerAsNeedsDeterministicMed", params: { afi: AFI } });
     assert.equal(bgpPeerAfProblem(perAs, ok), null);
   });
 
   it("checks the counts against their ranges", () => {
-    assert.deepEqual(bgpPeerAfProblem({ [AFI]: af({ maximum_prefix_out: 0 }) }, ok), {
-      key: "rangeError",
-      values: { afi: AFI, min: 1, max: 4294967295 },
-      fieldKey: "neighborModal.maximumPrefixOut",
-    });
+    assert.deepEqual(bgpPeerAfProblem({ [AFI]: af({ maximum_prefix_out: 0 }) }, ok), { problem: "rangeError", params: { afi: AFI, min: 1, max: 4294967295 }, fieldKey: "neighborModal.maximumPrefixOut" });
     assert.equal(bgpPeerAfProblem({ [AFI]: af({ weight: 65535, allowas_in_number: 10, maximum_prefix: 1 }) }, ok), null);
     assert.equal(bgpPeerAfProblem({ [AFI]: af({ allowas_in_number: 11 }) }, ok)?.fieldKey, "neighborModal.allowasIn");
   });
@@ -311,10 +296,7 @@ describe("bgpPeerAfProblem", () => {
 
 describe("bgpDeleteProblem", () => {
   it("names the VRFs whose BGP keeps the global instance", () => {
-    assert.deepEqual(bgpDeleteProblem(["T-V", "T-W"], false), {
-      key: "content.deleteBgp.dependentVrfs",
-      lists: { vrfs: ["T-V", "T-W"] },
-    });
+    assert.deepEqual(bgpDeleteProblem(["T-V", "T-W"], false), { problem: "content.deleteBgp.dependentVrfs", params: {}, lists: { vrfs: ["T-V", "T-W"] } });
     assert.equal(bgpDeleteProblem([], false), null);
     assert.equal(bgpDeleteProblem(undefined, false), null);
   });
@@ -339,10 +321,7 @@ describe("deterministicMedOffProblem", () => {
   } as unknown as Parameters<typeof deterministicMedOffProblem>[0];
 
   it("names every neighbor and peer-group that uses addpath-tx-per-as", () => {
-    assert.deepEqual(deterministicMedOffProblem(config, true, false), {
-      key: "content.params.deterministicMedInUse",
-      lists: { peers: ["192.0.2.1", "PG"] },
-    });
+    assert.deepEqual(deterministicMedOffProblem(config, true, false), { problem: "content.params.deterministicMedInUse", params: {}, lists: { peers: ["192.0.2.1", "PG"] } });
   });
 
   it("only blocks turning it off", () => {
@@ -385,17 +364,17 @@ describe("bgpPeerAfOps groups (lab: the last leaf delete leaves the bare parent)
 describe("bgpNeighborInterfaceProblem local-as", () => {
   const ctx = { ...CTX, localAs: "65100" };
   it("refuses a local-as equal to the interface remote-as", () => {
-    assert.equal(bgpNeighborInterfaceProblem({ mode: "v6only", remoteAs: "65100", peerGroup: "" }, ctx)?.key, "form.localAsIsRemoteAs");
+    assert.equal(bgpNeighborInterfaceProblem({ mode: "v6only", remoteAs: "65100", peerGroup: "" }, ctx)?.problem, "form.localAsIsRemoteAs");
   });
   it("refuses local-as only against a numeric remote-as equal to the system AS (lab)", () => {
     for (const asn of ["65000", "065000"]) {
-      assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx)?.key, "form.localAsNeedsEbgp", asn);
+      assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx)?.problem, "form.localAsNeedsEbgp", asn);
     }
   });
   it("refuses a local-as equal to the system AS (lab: Cannot have local-as same as system-as number)", () => {
     for (const localAs of ["65000", "065000"]) {
       assert.equal(
-        bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "external", peerGroup: "" }, { ...ctx, localAs })?.key,
+        bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "external", peerGroup: "" }, { ...ctx, localAs })?.problem,
         "form.localAsIsSystemAs",
         localAs,
       );
@@ -414,7 +393,7 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
   const groups = { PG: "65001", IBGP: "internal", BARE: null, AUTO: "auto" };
   const ctx = { ...CTX, peerGroupRemoteAs: groups };
   const key = (form: BgpNeighborInterfaceForm, extra: Partial<typeof ctx & { memberRemoteAs: (string | null)[]; localAs: string }> = {}) =>
-    bgpNeighborInterfaceProblem(form, { ...ctx, ...extra })?.key ?? null;
+    bgpNeighborInterfaceProblem(form, { ...ctx, ...extra })?.problem ?? null;
 
   it("refuses an own remote-as on top of the peer group's (lab: cannot override remote-as of peer-group)", () => {
     assert.equal(key({ mode: "standard", remoteAs: "65002", peerGroup: "PG" }), "form.remoteAsOverridesPeerGroup");
@@ -432,7 +411,7 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
     // Lab: local-as with an inherited `internal` commits; a numeric system AS does not.
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { localAs: "65100" }), null);
     assert.equal(
-      bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "SYS" }, { ...ctx, peerGroupRemoteAs: { SYS: "65000" }, localAs: "65100" })?.key,
+      bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "SYS" }, { ...ctx, peerGroupRemoteAs: { SYS: "65000" }, localAs: "65100" })?.problem,
       "form.localAsNeedsEbgp",
     );
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
@@ -740,7 +719,7 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
   };
   const draft = bgpNeighborDraft(neighbor());
   const key = (patch: Partial<typeof draft>, stored: Parameters<typeof bgpNeighborProblem>[0] = null) =>
-    bgpNeighborProblem(stored, { ...draft, ...patch }, context)?.key ?? null;
+    bgpNeighborProblem(stored, { ...draft, ...patch }, context)?.problem ?? null;
 
   it("accepts a plain neighbor and names a taken or malformed address", () => {
     assert.equal(key({}), null);
@@ -753,24 +732,14 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
   });
 
   it("checks the remote-as, the update source and every range against the served bounds", () => {
-    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "auto" }, context), {
-      key: "form.remoteAsInvalid", values: { min: 1, max: 4294967294 }, lists: { words: ["external", "internal"] },
-    });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "auto" }, context), { problem: "form.remoteAsInvalid", params: { min: 1, max: 4294967294 }, lists: { words: ["external", "internal"] } });
     assert.equal(key({ remote_as: "auto" }, null), "form.remoteAsInvalid");
     assert.equal(key({ update_source_kind: "interface", update_source: "" }), "form.updateSourceInterfaceRequired");
-    assert.deepEqual(bgpNeighborProblem(null, { ...draft, update_source_kind: "address", update_source: "192.0.2.01" }, context), {
-      key: "form.ipAddressInvalid", fieldKey: "form.updateSource",
-    });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, update_source_kind: "address", update_source: "192.0.2.01" }, context), { problem: "form.ipAddressInvalid", params: {}, fieldKey: "form.updateSource" });
     assert.equal(key({ update_source_kind: "address", update_source: "2001:db8::2" }), null);
-    assert.deepEqual(bgpNeighborProblem(null, { ...draft, treat_as_withdraw: "256" }, context), {
-      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
-    });
-    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "4294967295" }, context), {
-      key: "rangeError", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
-    });
-    assert.deepEqual(bgpNeighborProblem(null, { ...draft, timers: { connect: "", keepalive: "0", holdtime: "" } }, context), {
-      key: "rangeError", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
-    });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, treat_as_withdraw: "256" }, context), { problem: "rangeError", params: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw" });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "4294967295" }, context), { problem: "rangeError", params: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs" });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, timers: { connect: "", keepalive: "0", holdtime: "" } }, context), { problem: "rangeError", params: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive" });
     // A leaf whose switch is off is not read.
     assert.equal(key({ bfd: { ...draft.bfd, strict_hold_time: "0" } }), null);
     assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "rangeError");
@@ -793,9 +762,9 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     ];
     for (const described of checks) {
       assert.equal(described(` ${"中".repeat(85)} `), null);
-      assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", values: { max: 255 } });
-      assert.deepEqual(described("it's"), { key: "descriptionQuote", values: { character: "'" } });
-      assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", values: {} });
+      assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+      assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+      assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {} });
     }
   });
 
@@ -803,7 +772,7 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     const groupContext = { ...context, configuredNames: ["PG"], members: [] };
     const group = bgpPeerGroupDraft(peerGroup());
     const groupKey = (patch: Partial<typeof group>, stored: Parameters<typeof bgpPeerGroupProblem>[0] = null) =>
-      bgpPeerGroupProblem(stored, { ...group, ...patch }, groupContext)?.key ?? null;
+      bgpPeerGroupProblem(stored, { ...group, ...patch }, groupContext)?.problem ?? null;
     assert.equal(groupKey({ name: " " }), "peerGroupModal.nameRequired");
     assert.equal(groupKey({}), "peerGroupModal.nameExists");
     assert.equal(groupKey({}, peerGroup()), null);
@@ -813,7 +782,7 @@ describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
     assert.equal(groupKey({ name: "NEW", password: " spaced" }), "form.passwordWhitespace");
     const stored = peerGroup({ name: "OLD", password: MASKED_SECRET });
     const around = bgpPeerGroupProblem(stored, { ...bgpPeerGroupDraft(stored), password: `${MASKED_SECRET}x` }, groupContext);
-    assert.equal(around?.key, "secretContainsMask");
+    assert.equal(around?.problem, "secretContainsMask");
   });
 });
 
@@ -830,9 +799,7 @@ describe("delete guards", () => {
 
   it("refuses to delete a peer-group a listen range names", () => {
     const config = { listen: { limit: null, ranges: [{ prefix: "10.0.0.0/24", peer_group: "PG" }, { prefix: "10.1.0.0/24", peer_group: "QG" }] } };
-    assert.deepEqual(bgpPeerGroupDeleteProblem(config, "PG"), {
-      key: "deletePeerGroup.listenRangeInUse", values: { name: "PG", count: 1 }, lists: { ranges: ["10.0.0.0/24"] },
-    });
+    assert.deepEqual(bgpPeerGroupDeleteProblem(config, "PG"), { problem: "deletePeerGroup.listenRangeInUse", params: { name: "PG", count: 1 }, lists: { ranges: ["10.0.0.0/24"] } });
     assert.equal(bgpPeerGroupDeleteProblem(config, "XG"), null);
   });
 });

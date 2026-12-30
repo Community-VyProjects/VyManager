@@ -352,33 +352,24 @@ describe("vtiProblem", () => {
     form: VtiForm,
     ctx: VtiSaveContext = {},
     c: VtiCapabilities | null = CAPS15,
-  ): VtiProblemKey | null => vtiProblem(original, form, c, ctx)?.key ?? null;
+  ): VtiProblemKey | null => vtiProblem(original, form, c, ctx)?.problem ?? null;
 
   it("checks the name on create only", () => {
     assert.equal(key(null, newForm((f) => (f.name = " "))), "nameRequired");
     for (const bad of ["vti", "vtiA", "tun0", "vti0.1", "VTI0"]) assert.equal(key(null, newForm((f) => (f.name = bad))), "namePattern", bad);
-    assert.deepEqual(vtiProblem(null, newForm((f) => (f.name = " vti0 ")), CAPS15, { others: [bare()] }), {
-      key: "nameExists",
-      values: { name: "vti0" },
-    });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.name = " vti0 ")), CAPS15, { others: [bare()] }), { problem: "nameExists", params: { name: "vti0" } });
     assert.equal(key(null, newForm((f) => (f.name = "vti1")), { others: [bare()] }), null);
     assert.equal(key(bare(), vtiForm(bare()), { others: [] }), null);
   });
 
   it("counts the description in UTF-8 bytes", () => {
-    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
+    const tooLong = { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } };
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(255)} `))), null);
     assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "x".repeat(256))), CAPS15), tooLong);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "中".repeat(86))), CAPS15), tooLong);
-    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "it's")), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), { problem: "descriptionMultiline", params: {} });
   });
 
   it("checks every range with {min}/{max} and digits only", () => {
@@ -392,7 +383,7 @@ describe("vtiProblem", () => {
       for (const value of bad) {
         assert.deepEqual(
           vtiProblem(null, newForm((f) => Object.assign(f, { [field]: value })), CAPS15),
-          { key: k, values: { min: range.min, max: range.max } },
+          { problem: k, params: { min: range.min, max: range.max } },
           `${field}=${value}`,
         );
       }
@@ -407,7 +398,7 @@ describe("vtiProblem", () => {
       for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           vtiProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
-          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: k, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${bad}`,
         );
       }
@@ -433,10 +424,7 @@ describe("vtiProblem", () => {
 
   it("refuses an IPv6 network address below /127 on 1.4 only", () => {
     const at = (value: string, c: VtiCapabilities) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
-    assert.deepEqual(vtiProblem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), {
-      key: "addressInvalid",
-      values: { value: "2001:db8:5::/64" },
-    });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), { problem: "addressInvalid", params: { value: "2001:db8:5::/64" } });
     assert.equal(at("2001:db8:5::/64", CAPS15), null);
     for (const c of [CAPS14, CAPS15]) {
       assert.equal(at("2001:db8:5::/127", c), null);
@@ -462,10 +450,7 @@ describe("vtiProblem", () => {
 
   it("keeps an MTU below 1280 only with IPv6 off", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    assert.deepEqual(vtiProblem(null, newForm((f) => (f.mtu = low)), CAPS15), {
-      key: "mtuNeedsIpv6Off",
-      values: { min: IPV6_MIN_MTU },
-    });
+    assert.deepEqual(vtiProblem(null, newForm((f) => (f.mtu = low)), CAPS15), { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU } });
     const off = (change: (f: VtiForm) => void = () => {}) =>
       newForm((f) => {
         f.mtu = low;
@@ -557,7 +542,7 @@ describe("vtiProblem", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(vtiProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(vtiProblem(null, newForm(), null), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), vtiForm(bare()), {}, null), "capabilitiesMissing");
   });
 
@@ -565,13 +550,13 @@ describe("vtiProblem", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
     const at = (value: string) => vtiProblem(null, newForm((f) => (f.mtu = value)), served);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
     const mss = (value: string) => vtiProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
     for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
     for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
       assert.deepEqual(
         mss(value),
-        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
         value,
       );
     }

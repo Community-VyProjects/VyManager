@@ -6,7 +6,8 @@ import type {
 } from "./broadcast-relay";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, parseWhole, wholeText } from "../validators/number-range";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /**
@@ -53,13 +54,14 @@ export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): Broadc
   };
 }
 
-export type BroadcastRelayProblem =
-  | { key: "idRange"; values: NumberRange }
-  | { key: "idExists"; values: { id: string } }
-  | { key: "portRange"; values: NumberRange }
-  | { key: "interfacesRequired"; values: { min: number } }
-  | { key: "addressInvalid"; values: Record<string, never> }
-  | { key: DescriptionProblemKey; values: Record<string, string | number> };
+export type BroadcastRelayProblem = SaveIssue<
+  | "idRange"
+  | "idExists"
+  | "portRange"
+  | "interfacesRequired"
+  | "addressInvalid"
+  | DescriptionProblemKey
+>;
 
 /**
  * The first reason the lab would reject this instance, or null.
@@ -73,22 +75,22 @@ export function broadcastRelayProblem(
   const instance = normalizeBroadcastRelayDraft(draft);
   // The id and the port are required: a blank is refused before the shared check, which passes it.
   if (!instance.id || !inRange(instance.id, ranges.instance_id)) {
-    return { key: "idRange", values: ranges.instance_id };
+    return saveIssue("idRange", ranges.instance_id);
   }
   if (existingIds.includes(instance.id)) {
-    return { key: "idExists", values: { id: instance.id } };
+    return saveIssue("idExists", { id: instance.id });
   }
   if (instance.port == null || !inRange(String(instance.port), ranges.port)) {
-    return { key: "portRange", values: ranges.port };
+    return saveIssue("portRange", ranges.port);
   }
   if (instance.interfaces.length < BROADCAST_RELAY_MIN_INTERFACES) {
-    return { key: "interfacesRequired", values: { min: BROADCAST_RELAY_MIN_INTERFACES } };
+    return saveIssue("interfacesRequired", { min: BROADCAST_RELAY_MIN_INTERFACES });
   }
   if (instance.address && !isIPv4Address(instance.address)) {
-    return { key: "addressInvalid", values: {} };
+    return saveIssue("addressInvalid");
   }
   const described = descriptionIssue(instance.description ?? "");
-  if (described) return { key: described.problem, values: described.params };
+  if (described) return described;
   return null;
 }
 

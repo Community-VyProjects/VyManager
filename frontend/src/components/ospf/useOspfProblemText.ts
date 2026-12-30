@@ -90,13 +90,12 @@ const BLOCK_LABELS = {
 export function useOspfProblemText(): (problem: OspfProblem) => string {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
-  return ({ key, min, max, name, block }) => {
-    const bounds = { min: String(min ?? ""), max: String(max ?? "") };
+  return ({ problem, params, block }) => {
     const [low, high] = block ? BLOCK_LABELS[block].map((label) => t(label)) : ["", ""];
-    const error = isFieldRange(RANGE_FIELD, key)
-      ? tc("rangeError", { field: t(RANGE_FIELD[key]), ...bounds })
-      : t(MESSAGE[key], { ...bounds, low, high });
-    const where = name || (isFieldRange(RANGE_SECTION, key) && t(RANGE_SECTION[key]));
+    const error = isFieldRange(RANGE_FIELD, problem)
+      ? tc("rangeError", { field: t(RANGE_FIELD[problem]), ...params })
+      : t(MESSAGE[problem], { ...params, low, high });
+    const where = params.name || (isFieldRange(RANGE_SECTION, problem) && t(RANGE_SECTION[problem]));
     return where ? tc("rowError", { name: where, error }) : error;
   };
 }

@@ -461,11 +461,11 @@ describe("leading zeros", () => {
 
   it("checks a padded number by its value: the maximum passes, one more is refused", () => {
     const p = { ...prefixDraft(null), prefix: "2001:db8::/64" };
-    const valid = (typed: string) => prefixProblem({ ...p, validLifetime: typed, preferredLifetime: "0" }, [], CAPS_15)?.key ?? null;
-    const preferred = (typed: string) => prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: typed }, [], CAPS_15)?.key ?? null;
-    const route = (typed: string) => routeProblem({ ...routeDraft(null), route: "2001:db8::/48", validLifetime: typed }, [], CAPS_15)?.key ?? null;
-    const nat64 = (typed: string) => nat64Problem({ ...nat64Draft(null), prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "4")?.key ?? null;
-    const iface = (patch: Partial<InterfaceDraft>) => interfaceProblem(draft(patch), CAPS_15)?.key ?? null;
+    const valid = (typed: string) => prefixProblem({ ...p, validLifetime: typed, preferredLifetime: "0" }, [], CAPS_15)?.problem ?? null;
+    const preferred = (typed: string) => prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: typed }, [], CAPS_15)?.problem ?? null;
+    const route = (typed: string) => routeProblem({ ...routeDraft(null), route: "2001:db8::/48", validLifetime: typed }, [], CAPS_15)?.problem ?? null;
+    const nat64 = (typed: string) => nat64Problem({ ...nat64Draft(null), prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "4")?.problem ?? null;
+    const iface = (patch: Partial<InterfaceDraft>) => interfaceProblem(draft(patch), CAPS_15)?.problem ?? null;
     assert.equal(valid("04294967295"), null);
     assert.equal(valid("04294967296"), "prefixValidLifetimeRange");
     assert.equal(preferred("04294967295"), null);
@@ -485,7 +485,7 @@ describe("leading zeros", () => {
     assert.equal(iface({ nameServerLifetime: "07200" }), null);
     assert.equal(iface({ nameServerLifetime: "07201" }), "nameServerLifetimeRange");
     // The order check reads the padded number too.
-    assert.equal(prefixProblem({ ...p, validLifetime: "0600" }, [], CAPS_15)?.key, "prefixLifetimeOrder");
+    assert.equal(prefixProblem({ ...p, validLifetime: "0600" }, [], CAPS_15)?.problem, "prefixLifetimeOrder");
   });
 
   it("sends a text leaf with a leading zero as typed", () => {
@@ -520,7 +520,7 @@ describe("add-box text", () => {
 
   it("checks typed text like an added value", () => {
     const merged = withDrafts(draft(), { ...NO_DRAFTS, autoIgnore: "not-a-prefix" });
-    assert.deepEqual(interfaceProblem(merged, CAPS_15), { key: "autoIgnoreInvalid", values: { value: "not-a-prefix" } });
+    assert.deepEqual(interfaceProblem(merged, CAPS_15), { problem: "autoIgnoreInvalid", params: { value: "not-a-prefix" } });
   });
 });
 
@@ -546,35 +546,32 @@ describe("checks", () => {
   });
 
   it("requires an interface", () => {
-    assert.deepEqual(key({ name: " " }), { key: "interfaceRequired", values: {} });
+    assert.deepEqual(key({ name: " " }), { problem: "interfaceRequired", params: {} });
   });
 
   it("checks every numeric leaf against the capability ranges", () => {
     assert.equal(key({ defaultLifetime: "0" }), null);
-    assert.deepEqual(key({ defaultLifetime: "3" }), { key: "defaultLifetimeRange", values: { min: 4, max: 9000 } });
-    assert.deepEqual(key({ defaultLifetime: "9001" }), { key: "defaultLifetimeRange", values: { min: 4, max: 9000 } });
-    assert.deepEqual(key({ hopLimit: "256" }), { key: "hopLimitRange", values: { min: 0, max: 255 } });
-    assert.deepEqual(key({ hopLimit: "1e2" }), { key: "hopLimitRange", values: { min: 0, max: 255 } });
-    assert.deepEqual(key({ intervalMax: "3", nameServerLifetime: "" }), { key: "intervalMaxRange", values: { min: 4, max: 1800 } });
-    assert.deepEqual(key({ intervalMin: "2" }), { key: "intervalMinRange", values: { min: 3, max: 1350 } });
-    assert.deepEqual(key({ linkMtu: "1279" }), { key: "linkMtuRange", values: { min: 1280, max: 9000 } });
-    assert.deepEqual(key({ reachableTime: "3600001" }), { key: "reachableTimeRange", values: { min: 0, max: 3600000 } });
-    assert.deepEqual(key({ retransTimer: "4294967296" }), {
-      key: "retransTimerRange",
-      values: { min: 0, max: 4294967295 },
-    });
+    assert.deepEqual(key({ defaultLifetime: "3" }), { problem: "defaultLifetimeRange", params: { min: 4, max: 9000 } });
+    assert.deepEqual(key({ defaultLifetime: "9001" }), { problem: "defaultLifetimeRange", params: { min: 4, max: 9000 } });
+    assert.deepEqual(key({ hopLimit: "256" }), { problem: "hopLimitRange", params: { min: 0, max: 255 } });
+    assert.deepEqual(key({ hopLimit: "1e2" }), { problem: "hopLimitRange", params: { min: 0, max: 255 } });
+    assert.deepEqual(key({ intervalMax: "3", nameServerLifetime: "" }), { problem: "intervalMaxRange", params: { min: 4, max: 1800 } });
+    assert.deepEqual(key({ intervalMin: "2" }), { problem: "intervalMinRange", params: { min: 3, max: 1350 } });
+    assert.deepEqual(key({ linkMtu: "1279" }), { problem: "linkMtuRange", params: { min: 1280, max: 9000 } });
+    assert.deepEqual(key({ reachableTime: "3600001" }), { problem: "reachableTimeRange", params: { min: 0, max: 3600000 } });
+    assert.deepEqual(key({ retransTimer: "4294967296" }), { problem: "retransTimerRange", params: { min: 0, max: 4294967295 } });
     assert.equal(key({ reachableTime: "0", retransTimer: "0" }), null);
   });
 
   it("takes a numeric leaf at both bounds, padded or not, and refuses a sign, exponent, fraction or 11 digits", () => {
-    const mtu = { key: "linkMtuRange", values: { min: 1280, max: 9000 } };
+    const mtu = { problem: "linkMtuRange", params: { min: 1280, max: 9000 } };
     for (const typed of ["", "1280", "9000", " 1500 ", "01500", "00000001500"]) {
       assert.equal(key({ linkMtu: typed }), null, typed);
     }
     for (const typed of ["1279", "9001", "-1500", "+1500", "1e3", "1500.5", "12345678901", "012345678901"]) {
       assert.deepEqual(key({ linkMtu: typed }), mtu, typed);
     }
-    const hop = { key: "hopLimitRange", values: { min: 0, max: 255 } };
+    const hop = { problem: "hopLimitRange", params: { min: 0, max: 255 } };
     for (const typed of ["", "0", "255", " 64 ", "00000000064"]) {
       assert.equal(key({ hopLimit: typed }), null, typed);
     }
@@ -590,7 +587,7 @@ describe("checks", () => {
       assert.equal(lifetime(typed), null, typed);
     }
     for (const typed of ["4294967296", "-3600", "+3600", "1e3", "3600.5", "12345678901", "012345678901", "Infinity"]) {
-      assert.equal(lifetime(typed)?.key, "prefixValidLifetimeRange", typed);
+      assert.equal(lifetime(typed)?.problem, "prefixValidLifetimeRange", typed);
     }
   });
 
@@ -599,75 +596,37 @@ describe("checks", () => {
   });
 
   it("checks the address lists", () => {
-    assert.deepEqual(key({ sourceAddress: ["2001:db8::/64"] }), {
-      key: "sourceAddressInvalid",
-      values: { value: "2001:db8::/64" },
-    });
-    assert.deepEqual(key({ sourceAddress: ["2001:db8::1", "2001:DB8:0::1"] }), {
-      key: "sourceAddressDuplicate",
-      values: { value: "2001:DB8:0::1" },
-    });
-    assert.deepEqual(key({ autoIgnore: ["2001:db8::1"] }), { key: "autoIgnoreInvalid", values: { value: "2001:db8::1" } });
-    assert.deepEqual(key({ autoIgnore: ["2001:db8::/64", "2001:DB8::/64"] }), {
-      key: "autoIgnoreDuplicate",
-      values: { value: "2001:DB8::/64" },
-    });
-    assert.deepEqual(key({ nameServer: ["dns.example"] }), { key: "nameServerInvalid", values: { value: "dns.example" } });
-    assert.deepEqual(key({ nameServer: ["2001:db8::53", "2001:DB8::53"] }), {
-      key: "nameServerDuplicate",
-      values: { value: "2001:DB8::53" },
-    });
-    assert.deepEqual(key({ dnssl: ["example.com", "Example.COM"] }), {
-      key: "dnsslDuplicate",
-      values: { value: "Example.COM" },
-    });
+    assert.deepEqual(key({ sourceAddress: ["2001:db8::/64"] }), { problem: "sourceAddressInvalid", params: { value: "2001:db8::/64" } });
+    assert.deepEqual(key({ sourceAddress: ["2001:db8::1", "2001:DB8:0::1"] }), { problem: "sourceAddressDuplicate", params: { value: "2001:DB8:0::1" } });
+    assert.deepEqual(key({ autoIgnore: ["2001:db8::1"] }), { problem: "autoIgnoreInvalid", params: { value: "2001:db8::1" } });
+    assert.deepEqual(key({ autoIgnore: ["2001:db8::/64", "2001:DB8::/64"] }), { problem: "autoIgnoreDuplicate", params: { value: "2001:DB8::/64" } });
+    assert.deepEqual(key({ nameServer: ["dns.example"] }), { problem: "nameServerInvalid", params: { value: "dns.example" } });
+    assert.deepEqual(key({ nameServer: ["2001:db8::53", "2001:DB8::53"] }), { problem: "nameServerDuplicate", params: { value: "2001:DB8::53" } });
+    assert.deepEqual(key({ dnssl: ["example.com", "Example.COM"] }), { problem: "dnsslDuplicate", params: { value: "Example.COM" } });
   });
 
   it("allows at most the capability count of name servers", () => {
     assert.equal(key({ nameServer: ["2001:db8::1", "2001:db8::2", "2001:db8::3"] }), null);
-    assert.deepEqual(key({ nameServer: ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4"] }), {
-      key: "nameServerLimit",
-      values: { max: 3 },
-    });
+    assert.deepEqual(key({ nameServer: ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4"] }), { problem: "nameServerLimit", params: { max: 3 } });
   });
 
   it("checks name-server-lifetime against the version range and the effective interval max", () => {
     assert.equal(key({ nameServerLifetime: "0" }), null);
-    assert.deepEqual(key({ nameServerLifetime: "0" }, CAPS_14), {
-      key: "nameServerLifetimeRange",
-      values: { min: 1, max: 7200 },
-    });
-    assert.deepEqual(key({ nameServerLifetime: "899" }), { key: "nameServerLifetimeBelowInterval", values: { interval: 900 } });
+    assert.deepEqual(key({ nameServerLifetime: "0" }, CAPS_14), { problem: "nameServerLifetimeRange", params: { min: 1, max: 7200 } });
+    assert.deepEqual(key({ nameServerLifetime: "899" }), { problem: "nameServerLifetimeBelowInterval", params: { interval: 900 } });
     assert.equal(key({ nameServerLifetime: "900" }), null);
-    assert.deepEqual(key({ nameServerLifetime: "599", intervalMax: "" }), {
-      key: "nameServerLifetimeBelowInterval",
-      values: { interval: 600 },
-    });
+    assert.deepEqual(key({ nameServerLifetime: "599", intervalMax: "" }), { problem: "nameServerLifetimeBelowInterval", params: { interval: 600 } });
     assert.equal(effectiveIntervalMax(" ", CAPS_15), 600);
   });
 
   it("checks prefix rows", () => {
     const row = prefixDraft(null);
-    assert.deepEqual(prefixProblem({ ...row, prefix: " " }, [], CAPS_15), { key: "prefixRequired", values: {} });
-    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::1/64" }, [], CAPS_15), {
-      key: "prefixInvalid",
-      values: { prefix: "2001:db8::1/64" },
-    });
-    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:DB8::/64" }, ["2001:db8::/64"], CAPS_15), {
-      key: "prefixDuplicate",
-      values: { prefix: "2001:DB8::/64" },
-    });
+    assert.deepEqual(prefixProblem({ ...row, prefix: " " }, [], CAPS_15), { problem: "prefixRequired", params: {} });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::1/64" }, [], CAPS_15), { problem: "prefixInvalid", params: { prefix: "2001:db8::1/64" } });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:DB8::/64" }, ["2001:db8::/64"], CAPS_15), { problem: "prefixDuplicate", params: { prefix: "2001:DB8::/64" } });
     const p = { ...row, prefix: "2001:db8::/64" };
-    assert.deepEqual(prefixProblem({ ...p, validLifetime: "4294967296" }, [], CAPS_15), {
-      key: "prefixValidLifetimeRange",
-      values: { prefix: "2001:db8::/64", min: 0, max: 4294967295 },
-      lists: { keywords: ["infinity"] },
-    });
-    assert.deepEqual(prefixProblem({ ...p, preferredLifetime: "forever" }, [], CAPS_15), {
-      key: "prefixPreferredLifetimeRange",
-      values: { prefix: "2001:db8::/64", min: 0, max: 4294967295 },
-      lists: { keywords: ["infinity"] },
-    });
+    assert.deepEqual(prefixProblem({ ...p, validLifetime: "4294967296" }, [], CAPS_15), { problem: "prefixValidLifetimeRange", params: { prefix: "2001:db8::/64", min: 0, max: 4294967295 }, lists: { keywords: ["infinity"] } });
+    assert.deepEqual(prefixProblem({ ...p, preferredLifetime: "forever" }, [], CAPS_15), { problem: "prefixPreferredLifetimeRange", params: { prefix: "2001:db8::/64", min: 0, max: 4294967295 }, lists: { keywords: ["infinity"] } });
     assert.equal(prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: "infinity" }, [], CAPS_15), null);
     // 0 is in range for both lifetimes; valid 0 with preferred 0 passes the order check.
     assert.equal(prefixProblem({ ...p, validLifetime: "0", preferredLifetime: "0" }, [], CAPS_15), null);
@@ -675,82 +634,41 @@ describe("checks", () => {
 
   it("rejects an effective valid lifetime below the effective preferred lifetime, unset counting as the default", () => {
     const p = { ...prefixDraft(null), prefix: "2001:db8::/64" };
-    assert.deepEqual(prefixProblem({ ...p, validLifetime: "600" }, [], CAPS_15), {
-      key: "prefixLifetimeOrder",
-      values: { prefix: "2001:db8::/64", valid: 600, preferred: 14400 },
-    });
-    assert.deepEqual(prefixProblem({ ...p, preferredLifetime: "3000000" }, [], CAPS_15), {
-      key: "prefixLifetimeOrder",
-      values: { prefix: "2001:db8::/64", valid: 2592000, preferred: 3000000 },
-    });
-    assert.deepEqual(prefixProblem({ ...p, validLifetime: "7200", preferredLifetime: "infinity" }, [], CAPS_15), {
-      key: "prefixLifetimeOrder",
-      values: { prefix: "2001:db8::/64", valid: 7200, preferred: 4294967295 },
-    });
+    assert.deepEqual(prefixProblem({ ...p, validLifetime: "600" }, [], CAPS_15), { problem: "prefixLifetimeOrder", params: { prefix: "2001:db8::/64", valid: 600, preferred: 14400 } });
+    assert.deepEqual(prefixProblem({ ...p, preferredLifetime: "3000000" }, [], CAPS_15), { problem: "prefixLifetimeOrder", params: { prefix: "2001:db8::/64", valid: 2592000, preferred: 3000000 } });
+    assert.deepEqual(prefixProblem({ ...p, validLifetime: "7200", preferredLifetime: "infinity" }, [], CAPS_15), { problem: "prefixLifetimeOrder", params: { prefix: "2001:db8::/64", valid: 7200, preferred: 4294967295 } });
     assert.equal(prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: "3000000" }, [], CAPS_15), null);
   });
 
   it("allows a base interface only on ::/64 and only checks it where the device has it", () => {
     const p = { ...prefixDraft(null), prefix: "2001:db8::/64", baseInterface: "eth0" };
-    assert.deepEqual(prefixProblem(p, [], CAPS_15), {
-      key: "baseInterfacePrefix",
-      values: { prefix: "2001:db8::/64", required: "::/64" },
-    });
+    assert.deepEqual(prefixProblem(p, [], CAPS_15), { problem: "baseInterfacePrefix", params: { prefix: "2001:db8::/64", required: "::/64" } });
     assert.equal(prefixProblem({ ...p, prefix: "::/64" }, [], CAPS_15), null);
     assert.equal(prefixProblem(p, [], CAPS_14), null);
   });
 
   it("checks route rows", () => {
     const row = routeDraft(null);
-    assert.deepEqual(routeProblem({ ...row, route: "" }, [], CAPS_15), { key: "routeRequired", values: {} });
-    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/129" }, [], CAPS_15), {
-      key: "routeInvalid",
-      values: { route: "2001:db8::/129" },
-    });
-    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48" }, ["2001:DB8::/48"], CAPS_15), {
-      key: "routeDuplicate",
-      values: { route: "2001:db8::/48" },
-    });
-    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "-1" }, [], CAPS_15), {
-      key: "routeValidLifetimeRange",
-      values: { route: "2001:db8::/48", min: 0, max: 4294967295 },
-      lists: { keywords: ["infinity"] },
-    });
+    assert.deepEqual(routeProblem({ ...row, route: "" }, [], CAPS_15), { problem: "routeRequired", params: {} });
+    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/129" }, [], CAPS_15), { problem: "routeInvalid", params: { route: "2001:db8::/129" } });
+    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48" }, ["2001:DB8::/48"], CAPS_15), { problem: "routeDuplicate", params: { route: "2001:db8::/48" } });
+    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "-1" }, [], CAPS_15), { problem: "routeValidLifetimeRange", params: { route: "2001:db8::/48", min: 0, max: 4294967295 }, lists: { keywords: ["infinity"] } });
     assert.equal(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "0" }, [], CAPS_15), null);
     assert.equal(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "infinity" }, [], CAPS_15), null);
   });
 
   it("checks NAT64 rows: length list, number-only lifetime, at least the effective interval max", () => {
     const row = nat64Draft(null);
-    assert.deepEqual(nat64Problem({ ...row, prefix: "" }, [], CAPS_15, ""), { key: "nat64Required", values: {} });
-    assert.deepEqual(nat64Problem({ ...row, prefix: "64:ff9b::1/96" }, [], CAPS_15, ""), {
-      key: "nat64Invalid",
-      values: { prefix: "64:ff9b::1/96" },
-    });
+    assert.deepEqual(nat64Problem({ ...row, prefix: "" }, [], CAPS_15, ""), { problem: "nat64Required", params: {} });
+    assert.deepEqual(nat64Problem({ ...row, prefix: "64:ff9b::1/96" }, [], CAPS_15, ""), { problem: "nat64Invalid", params: { prefix: "64:ff9b::1/96" } });
     const lengthProblem = nat64Problem({ ...row, prefix: "64:ff9b::/80" }, [], CAPS_15, "");
-    assert.deepEqual(lengthProblem, {
-      key: "nat64Length",
-      values: { prefix: "64:ff9b::/80" },
-      lists: { lengths: [32, 40, 48, 56, 64, 96] },
-    });
+    assert.deepEqual(lengthProblem, { problem: "nat64Length", params: { prefix: "64:ff9b::/80" }, lists: { lengths: [32, 40, 48, 56, 64, 96] } });
     assert.deepEqual(problemValues(lengthProblem!, "、"), { prefix: "64:ff9b::/80", lengths: "32、40、48、56、64、96" });
-    assert.deepEqual(nat64Problem({ ...row, prefix: "64:FF9B::/96" }, ["64:ff9b::/96"], CAPS_15, ""), {
-      key: "nat64Duplicate",
-      values: { prefix: "64:FF9B::/96" },
-    });
+    assert.deepEqual(nat64Problem({ ...row, prefix: "64:FF9B::/96" }, ["64:ff9b::/96"], CAPS_15, ""), { problem: "nat64Duplicate", params: { prefix: "64:FF9B::/96" } });
     const n = { ...row, prefix: "64:ff9b::/96" };
-    assert.deepEqual(nat64Problem({ ...n, validLifetime: "infinity" }, [], CAPS_15, ""), {
-      key: "nat64ValidLifetimeRange",
-      values: { prefix: "64:ff9b::/96", min: 4, max: 65528 },
-    });
-    assert.deepEqual(nat64Problem({ ...n, validLifetime: "599" }, [], CAPS_15, ""), {
-      key: "nat64LifetimeBelowInterval",
-      values: { prefix: "64:ff9b::/96", interval: 600 },
-    });
-    assert.deepEqual(nat64Problem({ ...n, validLifetime: "1000" }, [], CAPS_15, "1200"), {
-      key: "nat64LifetimeBelowInterval",
-      values: { prefix: "64:ff9b::/96", interval: 1200 },
-    });
+    assert.deepEqual(nat64Problem({ ...n, validLifetime: "infinity" }, [], CAPS_15, ""), { problem: "nat64ValidLifetimeRange", params: { prefix: "64:ff9b::/96", min: 4, max: 65528 } });
+    assert.deepEqual(nat64Problem({ ...n, validLifetime: "599" }, [], CAPS_15, ""), { problem: "nat64LifetimeBelowInterval", params: { prefix: "64:ff9b::/96", interval: 600 } });
+    assert.deepEqual(nat64Problem({ ...n, validLifetime: "1000" }, [], CAPS_15, "1200"), { problem: "nat64LifetimeBelowInterval", params: { prefix: "64:ff9b::/96", interval: 1200 } });
     assert.equal(nat64Problem(n, [], CAPS_15, "1800"), null);
   });
 
@@ -758,13 +676,13 @@ describe("checks", () => {
     const badPrefix = [{ ...prefixDraft(null), prefix: "bad" }];
     const badRoute = [{ ...routeDraft(null), route: "bad" }];
     // A prefix problem (Prefixes tab) wins over a DNS problem and a route problem.
-    assert.equal(key({ prefixes: badPrefix, nameServer: ["x"], routes: badRoute })?.key, "prefixInvalid");
+    assert.equal(key({ prefixes: badPrefix, nameServer: ["x"], routes: badRoute })?.problem, "prefixInvalid");
     // A DNS problem wins over a route problem.
-    assert.equal(key({ nameServer: ["x"], routes: badRoute })?.key, "nameServerInvalid");
+    assert.equal(key({ nameServer: ["x"], routes: badRoute })?.problem, "nameServerInvalid");
     // A General problem wins over everything.
-    assert.equal(key({ autoIgnore: ["x"], prefixes: badPrefix })?.key, "autoIgnoreInvalid");
+    assert.equal(key({ autoIgnore: ["x"], prefixes: badPrefix })?.problem, "autoIgnoreInvalid");
     // General fields in their on-screen order: hop limit before interval max.
-    assert.equal(key({ hopLimit: "999", intervalMax: "1", nameServerLifetime: "" })?.key, "hopLimitRange");
+    assert.equal(key({ hopLimit: "999", intervalMax: "1", nameServerLifetime: "" })?.problem, "hopLimitRange");
   });
 
   it("othersOf leaves out the edited row and keeps every row for an add row", () => {
@@ -776,11 +694,11 @@ describe("checks", () => {
   it("treats non-numeric typed text as a problem, never as a cleared leaf", () => {
     // A number input would report "" for these; the text inputs keep the typed text.
     for (const typed of ["64e", "abc", "1.5", "-3", "6 4"]) {
-      assert.equal(key({ hopLimit: typed })?.key, "hopLimitRange", typed);
-      assert.equal(key({ defaultLifetime: typed })?.key, "defaultLifetimeRange", typed);
-      assert.equal(key({ nameServerLifetime: typed })?.key, "nameServerLifetimeRange", typed);
+      assert.equal(key({ hopLimit: typed })?.problem, "hopLimitRange", typed);
+      assert.equal(key({ defaultLifetime: typed })?.problem, "defaultLifetimeRange", typed);
+      assert.equal(key({ nameServerLifetime: typed })?.problem, "nameServerLifetimeRange", typed);
       assert.equal(
-        nat64Problem({ prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "")?.key,
+        nat64Problem({ prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "")?.problem,
         "nat64ValidLifetimeRange",
         typed
       );
@@ -790,11 +708,8 @@ describe("checks", () => {
   });
 
   it("checks every row on save, naming the row", () => {
-    assert.deepEqual(key({ nat64Prefixes: [{ prefix: "64:ff9b::/96", validLifetime: "800" }] }), {
-      key: "nat64LifetimeBelowInterval",
-      values: { prefix: "64:ff9b::/96", interval: 900 },
-    });
-    assert.deepEqual(key({ routes: [{ ...routeDraft(null), route: "bad" }] }), { key: "routeInvalid", values: { route: "bad" } });
+    assert.deepEqual(key({ nat64Prefixes: [{ prefix: "64:ff9b::/96", validLifetime: "800" }] }), { problem: "nat64LifetimeBelowInterval", params: { prefix: "64:ff9b::/96", interval: 900 } });
+    assert.deepEqual(key({ routes: [{ ...routeDraft(null), route: "bad" }] }), { problem: "routeInvalid", params: { route: "bad" } });
   });
 });
 

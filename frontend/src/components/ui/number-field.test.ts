@@ -204,7 +204,7 @@ describe("shared range check", () => {
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{(?: \w+,)* inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{[^}]*\brangeIssue\b[^}]*\} from "\.\.\/save-issue";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
@@ -215,8 +215,8 @@ describe("shared range check", () => {
     assert.match(rip, /import \{ firstFreeId, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(rip, /rangeIssue\("md5KeyIdRange", wholeText\(row\.key_id\), ranges\.md5_key_id, \{ id: row\.key_id \}\)/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
-    assert.match(ripng, /import \{ inRange, wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(ripng, /if \(trimmed === null \|\| !range \|\| inRange\(trimmed, range\)\) return null;/);
+    assert.match(ripng, /import \{ wholeOrNull, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ripng, /return rangeIssue\(problem, wholeOrNull\(value\), ripngRange\(caps, key\)\);/);
     for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
       assert.doesNotMatch(source, /\\d\{|n < range\.min|\{ min: number; max: number \}/, file);
     }
@@ -249,11 +249,14 @@ describe("shared range check", () => {
   });
 
   it("leaves no private range type in these clients", () => {
+    for (const file of ["src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic-save-ops.ts"]) {
+      assert.doesNotMatch(read(file), /NumericRange\b/, file);
+      assert.doesNotMatch(read(file), privateRange, file);
+    }
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
     for (const file of [
-      "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
-      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/api/isis.ts",
+      "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/dns-dynamic.ts", "src/lib/api/isis.ts",
     ]) {
       const source = read(file);
       assert.doesNotMatch(source, /NumericRange\b/, file);

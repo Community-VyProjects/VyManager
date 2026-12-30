@@ -62,9 +62,9 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
   };
 
   const addEnvVar = () => {
-    const problem = envVarProblem(draft.environment, envNameDraft);
-    if (problem) {
-      setError(t(`modal.${problem.key}`, problem.values));
+    const issue = envVarProblem(draft.environment, envNameDraft);
+    if (issue) {
+      setError(t(`modal.${issue.problem}`, issue.params));
       return;
     }
     update({ environment: [...draft.environment, { name: envNameDraft.trim(), value: envValueDraft }] });
@@ -81,9 +81,9 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
       setError(t("modal.envDraft"));
       return;
     }
-    const problem = eventProblem(draft, isEdit ? null : existingNames);
-    if (problem) {
-      setError(t(`modal.${problem.key}`, problem.values));
+    const issue = eventProblem(draft, isEdit ? null : existingNames);
+    if (issue) {
+      setError(t(`modal.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);

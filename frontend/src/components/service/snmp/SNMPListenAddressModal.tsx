@@ -51,9 +51,9 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
     setError(null);
   };
 
-  const problem = snmpListenAddressProblem(entry, draft, existingAddresses, capabilities);
-  const problemText = ({ key, values }: NonNullable<typeof problem>) =>
-    key === "portRange" ? tc("rangeError", { field: tc("port"), ...values }) : t(`listen.errors.${key}`, values);
+  const issue = snmpListenAddressProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = ({ problem, params }: NonNullable<typeof issue>) =>
+    problem === "portRange" ? tc("rangeError", { field: tc("port"), ...params }) : t(`listen.errors.${problem}`, params);
   const hasChanges = snmpListenAddressSaveOps(entry, normalizeListenAddressDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -62,7 +62,7 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -107,13 +107,13 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? problemText(problem) : error} />
+        <FormErrorLine message={issue ? problemText(issue) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

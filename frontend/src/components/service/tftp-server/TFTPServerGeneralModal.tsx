@@ -79,18 +79,18 @@ export function TFTPServerGeneralModal({
   };
 
   const handleSubmit = async () => {
-    const problem = generalProblem(draft, portRange);
-    if (problem) {
+    const issue = generalProblem(draft, portRange);
+    if (issue) {
       setError(
-        problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values })
-          : t(`general.${problem.key}`, problem.values),
+        issue.problem === "portRange" ? tc("rangeError", { field: tc("port"), ...issue.params })
+          : t(`general.${issue.problem}`, issue.params),
       );
       return;
     }
     if (isSetup) {
       const listenIssue = listenProblem(listen);
       if (listenIssue) {
-        setError(t(`listen.${listenIssue.key}`, listenIssue.values));
+        setError(t(`listen.${listenIssue.problem}`, listenIssue.params));
         return;
       }
     }

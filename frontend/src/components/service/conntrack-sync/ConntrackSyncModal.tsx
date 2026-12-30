@@ -101,11 +101,11 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
       listen_addresses: withDraftValue(draft.listen_addresses, listenDraft),
       ignore_addresses: withDraftValue(draft.ignore_addresses, ignoreDraft),
     };
-    const problem = conntrackSyncProblem(submitted, capabilities);
-    if (problem) {
+    const issue = conntrackSyncProblem(submitted, capabilities);
+    if (issue) {
       setError(
-        isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
-          : t(`validation.${problem.key}`, problem.values),
+        isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`validation.${issue.problem}`, issue.params),
       );
       return;
     }

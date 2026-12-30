@@ -69,9 +69,9 @@ export function CreateCustomBridgeChainModal({
       return;
     }
     const name = chainName.trim();
-    const problem = bridgeChainProblem(name, null, draft);
-    if (problem) {
-      setError(problemText(problem.key, problem.values));
+    const issue = bridgeChainProblem(name, null, draft);
+    if (issue) {
+      setError(problemText(issue.problem, issue.params));
       return;
     }
     setSaving(true);

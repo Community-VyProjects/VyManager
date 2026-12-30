@@ -45,7 +45,7 @@ def test_name_is_locked_on_edit_through_the_shared_helper():
     assert "value={lockedName.value}" in text
     assert "disabled={lockedName.disabled || loading}" in text
     assert "value={form.name}" not in text
-    assert 'tc("alreadyConfigured", { name: p.values?.name ?? "" })' in text
+    assert 'tc("alreadyConfigured", p.params)' in text
     assert en_message(REPO, "common.json", "alreadyConfigured") == "{name} is already configured."
 
 

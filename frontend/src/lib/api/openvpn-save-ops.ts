@@ -30,10 +30,11 @@ import { adjustMssProblem } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import type { NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { mirrorIssue, mirrorOps } from "../mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -1165,30 +1166,9 @@ export const OPENVPN_PROBLEM_TAB = {
 
 export type OpenvpnProblemKey = keyof typeof OPENVPN_PROBLEM_TAB;
 
-export interface OpenvpnProblem {
-  key: OpenvpnProblemKey;
-  values?: Record<string, string | number>;
+export interface OpenvpnProblem extends SaveIssue<OpenvpnProblemKey> {
   /** Lists the message names, joined for the locale where it is shown. */
   lists?: { keywords: readonly string[] };
-}
-
-function problem(key: OpenvpnProblemKey, values?: Record<string, string | number>): OpenvpnProblem {
-  return values ? { key, values } : { key };
-}
-
-function first(...checks: (OpenvpnProblem | null)[]): OpenvpnProblem | null {
-  return checks.find((c) => c !== null) ?? null;
-}
-
-/** An optional numeric leaf: blank passes, anything else must be digits inside the device's range. */
-function rangeProblem(
-  value: string,
-  range: NumberRange | null,
-  key: OpenvpnProblemKey,
-  values: Record<string, string> = {},
-): OpenvpnProblem | null {
-  if (!range || inRange(value, range)) return null;
-  return problem(key, { ...values, min: range.min, max: range.max });
 }
 
 const isIpv6 = (value: string) => value.includes(":");
@@ -1202,11 +1182,11 @@ function blankKeyRow<T>(rows: T[], key: (row: T) => string, blank: (row: T) => b
 function localAddressRowsProblem(rows: OpenvpnLocalAddressForm[]): OpenvpnProblem | null {
   const trimmed = rows.map(localAddressRow);
   const row = blankKeyRow(trimmed, (r) => r.address, localAddressBlank);
-  if (row) return problem("localAddressBlank", { row });
+  if (row) return saveIssue("localAddressBlank", { row });
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.address) continue;
-    if (seen.has(canonicalPrefix(r.address))) return problem("localAddressDuplicate", { address: r.address });
+    if (seen.has(canonicalPrefix(r.address))) return saveIssue("localAddressDuplicate", { address: r.address });
     seen.add(canonicalPrefix(r.address));
   }
   return null;
@@ -1215,33 +1195,33 @@ function localAddressRowsProblem(rows: OpenvpnLocalAddressForm[]): OpenvpnProble
 /** The site-to-site tunnel addresses the device verifies. */
 function tunnelAddressProblem(n: OpenvpnForm, tap: boolean): OpenvpnProblem | null {
   const local = n.local_addresses;
-  if (local.length === 0) return problem("localAddressRequired");
+  if (local.length === 0) return saveIssue("localAddressRequired");
   const ipv4 = local.filter((row) => !isIpv6(row.address));
-  if (ipv4.length > 1) return problem("localAddressOneIpv4");
+  if (ipv4.length > 1) return saveIssue("localAddressOneIpv4");
   if (tap) {
     const bare = ipv4.find((row) => !row.subnet_mask);
-    if (bare) return problem("localAddressMaskRequired", { address: bare.address });
+    if (bare) return saveIssue("localAddressMaskRequired", { address: bare.address });
   } else if (n.remote_address.length === 0) {
-    return problem("remoteAddressRequired");
+    return saveIssue("remoteAddressRequired");
   }
   if (local.some((row) => isIpv6(row.address)) && !n.remote_address.some(isIpv6)) {
-    return problem("localAddressIpv6NeedsRemote");
+    return saveIssue("localAddressIpv6NeedsRemote");
   }
   const remote = new Set(n.remote_address.map(canonicalPrefix));
   const shared = local.find((row) => remote.has(canonicalPrefix(row.address)));
-  return shared ? problem("localRemoteSame", { address: shared.address }) : null;
+  return shared ? saveIssue("localRemoteSame", { address: shared.address }) : null;
 }
 
 function pushRouteProblem(rows: OpenvpnPushRouteForm[], caps: Caps): OpenvpnProblem | null {
   const trimmed = rows.map(pushRouteRow);
   const row = blankKeyRow(trimmed, (r) => r.route, pushRouteBlank);
-  if (row) return problem("pushRouteBlank", { row });
+  if (row) return saveIssue("pushRouteBlank", { row });
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.route) continue;
-    if (seen.has(canonicalPrefix(r.route))) return problem("pushRouteDuplicate", { route: r.route });
+    if (seen.has(canonicalPrefix(r.route))) return saveIssue("pushRouteDuplicate", { route: r.route });
     seen.add(canonicalPrefix(r.route));
-    const metric = rangeProblem(r.metric, openvpnRange(caps, "server_push_route_metric"), "pushRouteMetricRange", {
+    const metric = rangeIssue("pushRouteMetricRange", r.metric, openvpnRange(caps, "server_push_route_metric"), {
       route: r.route,
     });
     if (metric) return metric;
@@ -1261,13 +1241,13 @@ function clientsProblem(rows: OpenvpnClientForm[], stored: OpenvpnClientForm[]):
     return ops.some((sent) => sent.value !== r.name);
   };
   const row = blankKeyRow(trimmed, (r) => r.name, clientBlank);
-  if (row) return problem("clientNameBlank", { row });
+  if (row) return saveIssue("clientNameBlank", { row });
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.name) continue;
     // The client rides first in a colon-packed value, so there it cannot hold a colon itself.
-    if (r.name.includes(":") && packsName(r)) return problem("clientNameColon", { name: r.name });
-    if (seen.has(r.name)) return problem("clientNameDuplicate", { name: r.name });
+    if (r.name.includes(":") && packsName(r)) return saveIssue("clientNameColon", { name: r.name });
+    if (seen.has(r.name)) return saveIssue("clientNameDuplicate", { name: r.name });
     seen.add(r.name);
   }
   return null;
@@ -1292,7 +1272,7 @@ function* problems(
 ): Generator<OpenvpnProblem> {
   // Without capabilities no value list, range or version flag is known.
   if (!caps) {
-    yield problem("capabilitiesMissing");
+    yield saveIssue("capabilitiesMissing");
     return;
   }
   const { before: stored, after: n } = sides(original, form, caps);
@@ -1306,21 +1286,21 @@ function* problems(
 
   // Basic
   if (!original) {
-    if (!n.name) yield problem("nameRequired");
-    else if (!INTERFACE_NAME_RE.test(n.name)) yield problem("namePattern");
-    else if ((ctx.existingNames ?? []).includes(n.name)) yield problem("nameExists", { name: n.name });
+    if (!n.name) yield saveIssue("nameRequired");
+    else if (!INTERFACE_NAME_RE.test(n.name)) yield saveIssue("namePattern");
+    else if ((ctx.existingNames ?? []).includes(n.name)) yield saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) yield problem(described.problem, described.params);
-  if (!n.mode) yield problem("modeRequired");
+  if (described) yield described;
+  if (!n.mode) yield saveIssue("modeRequired");
   if (changed("mode", "protocol")) {
     const forbidden = n.mode === MODE_CLIENT ? PROTOCOL_TCP_PASSIVE : n.mode === MODE_SERVER ? PROTOCOL_TCP_ACTIVE : "";
-    if (forbidden && n.protocol === forbidden) yield problem("protocolForbidden", { protocol: n.protocol, mode: n.mode });
+    if (forbidden && n.protocol === forbidden) yield saveIssue("protocolForbidden", { protocol: n.protocol, mode: n.mode });
   }
   if (shows.ipVersion && changed("ip_version", "mode", "remote_host", "local_host")) {
-    if (n.ip_version === IP_VERSION_IPV6 && n.remote_host.some(isIPv4Address)) yield problem("ipVersionIpv6RemoteHost");
+    if (n.ip_version === IP_VERSION_IPV6 && n.remote_host.some(isIPv4Address)) yield saveIssue("ipVersionIpv6RemoteHost");
     if (n.ip_version === IP_VERSION_DUAL_STACK && (n.mode !== MODE_SERVER || n.local_host)) {
-      yield problem("ipVersionDualStack");
+      yield saveIssue("ipVersionDualStack");
     }
   }
 
@@ -1334,19 +1314,19 @@ function* problems(
     }
   }
   if (n.mode === MODE_CLIENT && n.remote_host.length === 0 && changed("mode", "remote_host")) {
-    yield problem("remoteHostRequired");
+    yield saveIssue("remoteHostRequired");
   }
   const network = first(
-    rangeProblem(n.local_port, range("local_port"), "localPortRange"),
-    rangeProblem(n.remote_port, range("remote_port"), "remotePortRange"),
-    rangeProblem(n.keep_alive_interval, range("keep_alive_interval"), "keepAliveIntervalRange"),
-    rangeProblem(n.keep_alive_failure_count, range("keep_alive_failure_count"), "keepAliveFailureCountRange"),
+    rangeIssue("localPortRange", n.local_port, range("local_port")),
+    rangeIssue("remotePortRange", n.remote_port, range("remote_port")),
+    rangeIssue("keepAliveIntervalRange", n.keep_alive_interval, range("keep_alive_interval")),
+    rangeIssue("keepAliveFailureCountRange", n.keep_alive_failure_count, range("keep_alive_failure_count")),
   );
   if (network) yield network;
 
   // Encryption
   if (shows.sharedSecret && n.cipher.endsWith("gcm") && changed("mode", "security", "cipher")) {
-    yield problem("gcmWithSharedSecret", { cipher: n.cipher });
+    yield saveIssue("gcmWithSharedSecret", { cipher: n.cipher });
   }
   if (
     shows.dataCiphersFallback &&
@@ -1354,29 +1334,29 @@ function* problems(
     !n.data_ciphers_fallback &&
     changed("mode", "security", "cipher", "data_ciphers_fallback")
   ) {
-    yield problem("encryptionRequired");
+    yield saveIssue("encryptionRequired");
   }
 
   // Shared secret / TLS
   if (shows.sharedSecret && !n.shared_secret_key && changed("mode", "security", "shared_secret_key")) {
-    yield problem("sharedSecretRequired");
+    yield saveIssue("sharedSecretRequired");
   }
   if (shows.tls) {
-    if (n.tls_key_mode && !n.tls_key) yield problem("tlsKeyRequired");
+    if (n.tls_key_mode && !n.tls_key) yield saveIssue("tlsKeyRequired");
     const bad = added(n.tls_peer_fingerprints, stored.tls_peer_fingerprints).find((v) => !FINGERPRINT_RE.test(v));
-    if (bad) yield problem("fingerprintInvalid", { value: bad });
+    if (bad) yield saveIssue("fingerprintInvalid", { value: bad });
     if (
       changed("mode", "security", "tls_key_mode", "tls_ca_certificates", "tls_certificate", "tls_dh_params",
         "tls_peer_fingerprints", "tls_role")
     ) {
       const s2s = n.mode === MODE_SITE_TO_SITE;
-      if (!s2s && n.tls_ca_certificates.length === 0) yield problem("caRequired");
-      if (n.mode === MODE_SERVER && !n.tls_certificate) yield problem("certificateRequired");
+      if (!s2s && n.tls_ca_certificates.length === 0) yield saveIssue("caRequired");
+      if (n.mode === MODE_SERVER && !n.tls_certificate) yield saveIssue("certificateRequired");
       if (s2s && n.tls_ca_certificates.length === 0 && n.tls_peer_fingerprints.length === 0) {
-        yield problem("caOrFingerprintRequired");
+        yield saveIssue("caOrFingerprintRequired");
       }
-      if (s2s && !n.tls_role) yield problem("tlsRoleRequired");
-      if (n.tls_dh_params && n.tls_role === TLS_ROLE_ACTIVE) yield problem("dhWithActiveRole");
+      if (s2s && !n.tls_role) yield saveIssue("tlsRoleRequired");
+      if (n.tls_dh_params && n.tls_role === TLS_ROLE_ACTIVE) yield saveIssue("dhWithActiveRole");
     }
   }
 
@@ -1384,7 +1364,7 @@ function* problems(
   if (shows.authentication) {
     // The field loads blank and blank keeps the stored password, so only the mask alone is refused.
     const mask = secretMaskProblem(null, form.password);
-    if (mask) yield problem(mask);
+    if (mask) yield saveIssue(mask);
     if (changed("username", "password")) {
       const auth = authenticationProblem(n, { ...stored, password: secretText(form.password) ? "" : stored.password }, {
         username: openvpnLimit(caps, "authentication_username"),
@@ -1397,34 +1377,34 @@ function* problems(
   // Server
   if (shows.server) {
     if (changed("mode", "device_type", "server_subnets")) {
-      if (n.server_subnets.length === 0) yield problem("serverSubnetRequired");
+      if (n.server_subnets.length === 0) yield saveIssue("serverSubnetRequired");
       const ipv4 = n.server_subnets.filter((subnet) => !isIpv6(subnet));
-      if (ipv4.length > 1 || n.server_subnets.length - ipv4.length > 1) yield problem("serverSubnetOnePerFamily");
+      if (ipv4.length > 1 || n.server_subnets.length - ipv4.length > 1) yield saveIssue("serverSubnetOnePerFamily");
       const small = ipv4.find((subnet) => Number(subnet.split("/")[1]) > TUN_SUBNET_MAX_PREFIX);
-      if (small && !tap) yield problem("serverSubnetTooSmall", { subnet: small, prefix: TUN_SUBNET_MAX_PREFIX });
+      if (small && !tap) yield saveIssue("serverSubnetTooSmall", { subnet: small, prefix: TUN_SUBNET_MAX_PREFIX });
     }
     const serverRows = first(
-      rangeProblem(n.server_max_connections, range("server_max_connections"), "maxConnectionsRange"),
+      rangeIssue("maxConnectionsRange", n.server_max_connections, range("server_max_connections")),
       pushRouteProblem(form.server_push_routes, caps),
     );
     if (serverRows) yield serverRows;
     if (shows.bridge && !bridgeEmpty(n) && (!n.bridge_start || !n.bridge_stop)
       && changed("bridge_gateway", "bridge_start", "bridge_stop", "bridge_subnet_mask", "bridge_disable")) {
-      yield problem("bridgeRangeRequired");
+      yield saveIssue("bridgeRangeRequired");
     }
     if (!poolEmpty(n) && changed("server_subnets", "pool_start", "pool_stop", "pool_subnet_mask", "pool_disable")) {
-      if (!n.pool_start || !n.pool_stop) yield problem("poolRangeRequired");
+      if (!n.pool_start || !n.pool_stop) yield saveIssue("poolRangeRequired");
       if (isIPv4Address(n.pool_start) && isIPv4Address(n.pool_stop) && ipv4ToNumber(n.pool_start) > ipv4ToNumber(n.pool_stop)) {
-        yield problem("poolStartAfterStop");
+        yield saveIssue("poolStartAfterStop");
       }
-      if (n.server_subnets.some(isIpv6)) yield problem("poolWithIpv6Subnet");
+      if (n.server_subnets.some(isIpv6)) yield saveIssue("poolWithIpv6Subnet");
     }
     const rest = first(
       clientsProblem(form.server_clients, stored.server_clients),
-      rangeProblem(n.mfa_digits, range("server_mfa_totp_digits"), "mfaDigitsRange"),
-      rangeProblem(n.mfa_drift, range("server_mfa_totp_drift"), "mfaDriftRange"),
-      rangeProblem(n.mfa_slop, range("server_mfa_totp_slop"), "mfaSlopRange"),
-      rangeProblem(n.mfa_step, range("server_mfa_totp_step"), "mfaStepRange"),
+      rangeIssue("mfaDigitsRange", n.mfa_digits, range("server_mfa_totp_digits")),
+      rangeIssue("mfaDriftRange", n.mfa_drift, range("server_mfa_totp_drift")),
+      rangeIssue("mfaSlopRange", n.mfa_slop, range("server_mfa_totp_slop")),
+      rangeIssue("mfaStepRange", n.mfa_step, range("server_mfa_totp_step")),
     );
     if (rest) yield rest;
   }
@@ -1434,28 +1414,28 @@ function* problems(
   const mssKeywords = openvpnValues(caps, "adjust_mss_keywords");
   const ip = first(
     mssRange && adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", mssRange, mssKeywords),
-    rangeProblem(n.ip_arp_cache_timeout, range("arp_cache_timeout"), "arpCacheTimeoutRange"),
+    rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, range("arp_cache_timeout")),
     mssRange && adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", mssRange, mssKeywords),
-    rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
+    rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, range("base_reachable_time")),
+    rangeIssue("dupAddrDetectTransmitsRange", n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits")),
   );
   if (ip) yield ip;
   // Stricter than one lab's validator, so only a prefix this save adds is checked.
   const eui64 = added(n.ipv6_address_eui64, stored.ipv6_address_eui64).find((prefix) => !isEui64Prefix(prefix));
-  if (eui64) yield problem("eui64Invalid", { value: eui64 });
+  if (eui64) yield saveIssue("eui64Invalid", { value: eui64 });
   if (
     shows.interfaceIdentifier &&
     n.ipv6_address_interface_identifier &&
     changed("ipv6_address_interface_identifier") &&
     !isInterfaceIdentifier(n.ipv6_address_interface_identifier)
   ) {
-    yield problem("interfaceIdentifierInvalid");
+    yield saveIssue("interfaceIdentifierInvalid");
   }
 
   // Mirror / redirect
   if (changed("mirror_ingress", "mirror_egress", "redirect")) {
     const mirror = mirrorIssue(n, ownName);
-    if (mirror) yield problem(mirror.problem, mirror.params);
+    if (mirror) yield mirror;
   }
 }
 

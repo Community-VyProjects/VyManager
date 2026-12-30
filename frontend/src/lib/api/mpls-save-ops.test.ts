@@ -228,11 +228,8 @@ describe("parameters", () => {
 
   it("checks the served range", () => {
     const draft = { ...mplsParametersDraft(NO_PARAMS), maximum_ttl: "256" };
-    assert.deepEqual(mplsParametersProblem(NO_PARAMS, draft, RANGES), {
-      key: "maximumTtlRange",
-      values: { min: 1, max: 255 },
-    });
-    assert.equal(mplsParametersProblem(NO_PARAMS, { ...draft, maximum_ttl: "1.5" }, RANGES)?.key, "maximumTtlRange");
+    assert.deepEqual(mplsParametersProblem(NO_PARAMS, draft, RANGES), { problem: "maximumTtlRange", params: { min: 1, max: 255 } });
+    assert.equal(mplsParametersProblem(NO_PARAMS, { ...draft, maximum_ttl: "1.5" }, RANGES)?.problem, "maximumTtlRange");
     assert.equal(mplsParametersProblem(NO_PARAMS, { ...draft, maximum_ttl: "255" }, RANGES), null);
   });
 });
@@ -267,13 +264,13 @@ describe("LDP setup", () => {
     assert.equal(mplsLdpSetupProblem(setup({})), null);
     const base = setup({ router_id: "192.0.2.1", interfaces: ["eth1"], transport_ipv6_address: "2001:db8::1" });
     assert.equal(mplsLdpSetupProblem(base), null);
-    assert.equal(mplsLdpSetupProblem({ ...base, router_id: "" })?.key, "routerIdRequired");
-    assert.equal(mplsLdpSetupProblem({ ...base, router_id: "192.0.2.01" })?.key, "routerIdInvalid");
-    assert.equal(mplsLdpSetupProblem({ ...base, interfaces: [] })?.key, "setupInterfaceRequired");
-    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "" })?.key, "transportRequired");
-    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv4_address: "10.0.0.256" })?.key, "transportIpv4Invalid");
-    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "2001:db8::/64" })?.key, "transportIpv6Invalid");
-    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "fe80::1%eth0" })?.key, "transportIpv6Invalid");
+    assert.equal(mplsLdpSetupProblem({ ...base, router_id: "" })?.problem, "routerIdRequired");
+    assert.equal(mplsLdpSetupProblem({ ...base, router_id: "192.0.2.01" })?.problem, "routerIdInvalid");
+    assert.equal(mplsLdpSetupProblem({ ...base, interfaces: [] })?.problem, "setupInterfaceRequired");
+    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "" })?.problem, "transportRequired");
+    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv4_address: "10.0.0.256" })?.problem, "transportIpv4Invalid");
+    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "2001:db8::/64" })?.problem, "transportIpv6Invalid");
+    assert.equal(mplsLdpSetupProblem({ ...base, transport_ipv6_address: "fe80::1%eth0" })?.problem, "transportIpv6Invalid");
   });
 });
 
@@ -362,25 +359,19 @@ describe("LDP general", () => {
       return mplsLdpGeneralProblem(ldp, draft, RANGES);
     };
     assert.equal(check(() => undefined), null);
-    assert.equal(check((d) => (d.router_id = ""))?.key, "routerIdRequired");
-    assert.equal(check((d) => (d.router_id = "1.2.3"))?.key, "routerIdInvalid");
-    assert.deepEqual(check((d) => (d.timers.hello_ipv6_interval = "0")), {
-      key: "helloIpv6IntervalRange",
-      values: { min: 1, max: 65535 },
-    });
-    assert.deepEqual(check((d) => (d.timers.session_ipv4_holdtime = "14")), {
-      key: "sessionIpv4HoldtimeRange",
-      values: { min: 15, max: 65535 },
-    });
+    assert.equal(check((d) => (d.router_id = ""))?.problem, "routerIdRequired");
+    assert.equal(check((d) => (d.router_id = "1.2.3"))?.problem, "routerIdInvalid");
+    assert.deepEqual(check((d) => (d.timers.hello_ipv6_interval = "0")), { problem: "helloIpv6IntervalRange", params: { min: 1, max: 65535 } });
+    assert.deepEqual(check((d) => (d.timers.session_ipv4_holdtime = "14")), { problem: "sessionIpv4HoldtimeRange", params: { min: 15, max: 65535 } });
     assert.equal(
       check((d) => {
         d.transport_ipv4_address = "";
         d.transport_ipv6_address = "";
-      })?.key,
+      })?.problem,
       "transportRequired",
     );
-    assert.equal(check((d) => (d.transport_ipv4_address = "010.0.0.1"))?.key, "transportIpv4Invalid");
-    assert.equal(check((d) => (d.transport_ipv6_address = "2001:db8::1/64"))?.key, "transportIpv6Invalid");
+    assert.equal(check((d) => (d.transport_ipv4_address = "010.0.0.1"))?.problem, "transportIpv4Invalid");
+    assert.equal(check((d) => (d.transport_ipv6_address = "2001:db8::1/64"))?.problem, "transportIpv6Invalid");
   });
 });
 
@@ -404,10 +395,7 @@ describe("LDP interfaces", () => {
   it("deletes one, but never the last", () => {
     assert.deepEqual(record(mplsDeleteLdpInterfaceOps("eth2")), [{ op: "delete_ldp_interface", value: "eth2" }]);
     assert.equal(mplsLdpInterfaceDeleteProblem("eth2", fullLdp()), null);
-    assert.deepEqual(mplsLdpInterfaceDeleteProblem("eth1", emptyLdp()), {
-      key: "ldpInterfaceLast",
-      values: { name: "eth1" },
-    });
+    assert.deepEqual(mplsLdpInterfaceDeleteProblem("eth1", emptyLdp()), { problem: "ldpInterfaceLast", params: { name: "eth1" } });
   });
 });
 
@@ -487,39 +475,21 @@ describe("LDP neighbors", () => {
     const check = (original: MplsLdpNeighbor | null, patch: Partial<MplsLdpNeighborDraft>) =>
       mplsLdpNeighborProblem(original, { ...mplsLdpNeighborDraft(original), ...patch }, ["192.0.2.2"], RANGES);
     assert.equal(check(null, {}), null);
-    assert.equal(check(null, { password: "x" })?.key, "neighborAddressRequired");
-    assert.deepEqual(check(null, { address: "192.0.2.02" }), {
-      key: "neighborAddressInvalid",
-      values: { address: "192.0.2.02" },
-    });
-    assert.deepEqual(check(null, { address: " 192.0.2.2 " }), {
-      key: "neighborExists",
-      values: { address: "192.0.2.2" },
-    });
-    assert.deepEqual(check(null, { address: "192.0.2.3", password: "a b" }), {
-      key: "neighborPasswordWhitespace",
-      values: { address: "192.0.2.3" },
-    });
-    assert.equal(check(null, { address: "192.0.2.3", password: "***" })?.key, "secretIsMask");
-    assert.equal(check(null, { address: "192.0.2.3", password: " abc" })?.key, "neighborPasswordWhitespace");
-    assert.equal(check(null, { address: "192.0.2.3", password: "abc " })?.key, "neighborPasswordWhitespace");
-    assert.equal(check(null, { address: "192.0.2.3", password: " *** " })?.key, "neighborPasswordWhitespace");
+    assert.equal(check(null, { password: "x" })?.problem, "neighborAddressRequired");
+    assert.deepEqual(check(null, { address: "192.0.2.02" }), { problem: "neighborAddressInvalid", params: { address: "192.0.2.02" } });
+    assert.deepEqual(check(null, { address: " 192.0.2.2 " }), { problem: "neighborExists", params: { address: "192.0.2.2" } });
+    assert.deepEqual(check(null, { address: "192.0.2.3", password: "a b" }), { problem: "neighborPasswordWhitespace", params: { address: "192.0.2.3" } });
+    assert.equal(check(null, { address: "192.0.2.3", password: "***" })?.problem, "secretIsMask");
+    assert.equal(check(null, { address: "192.0.2.3", password: " abc" })?.problem, "neighborPasswordWhitespace");
+    assert.equal(check(null, { address: "192.0.2.3", password: "abc " })?.problem, "neighborPasswordWhitespace");
+    assert.equal(check(null, { address: "192.0.2.3", password: " *** " })?.problem, "neighborPasswordWhitespace");
     const bare: MplsLdpNeighbor = { address: "192.0.2.2", password: null, session_holdtime: null, ttl_security: null };
-    assert.deepEqual(check(bare, { password: MASKED_SECRET }), {
-      key: "secretIsMask",
-      values: {},
-    });
-    for (const typed of ["***new", "new***"]) assert.equal(check(NEIGHBOR, { password: typed })?.key, "secretContainsMask", typed);
+    assert.deepEqual(check(bare, { password: MASKED_SECRET }), { problem: "secretIsMask", params: {} });
+    for (const typed of ["***new", "new***"]) assert.equal(check(NEIGHBOR, { password: typed })?.problem, "secretContainsMask", typed);
     assert.equal(check(NEIGHBOR, { password: MASKED_SECRET, session_holdtime: "60" }), null);
-    assert.deepEqual(check(NEIGHBOR, { session_holdtime: "14" }), {
-      key: "neighborHoldtimeRange",
-      values: { address: "192.0.2.2", min: 15, max: 65535 },
-    });
-    assert.deepEqual(check(NEIGHBOR, { ttl_security: "255" }), {
-      key: "neighborTtlSecurityRange",
-      values: { address: "192.0.2.2", min: 1, max: 254 },
-    });
-    assert.equal(check(NEIGHBOR, { ttl_security: "disable" })?.key, "neighborTtlSecurityRange");
+    assert.deepEqual(check(NEIGHBOR, { session_holdtime: "14" }), { problem: "neighborHoldtimeRange", params: { address: "192.0.2.2", min: 15, max: 65535 } });
+    assert.deepEqual(check(NEIGHBOR, { ttl_security: "255" }), { problem: "neighborTtlSecurityRange", params: { address: "192.0.2.2", min: 1, max: 254 } });
+    assert.equal(check(NEIGHBOR, { ttl_security: "disable" })?.problem, "neighborTtlSecurityRange");
     assert.equal(check(null, { address: "192.0.2.3", password: "a,b#!" }), null);
   });
 });
@@ -697,13 +667,10 @@ describe("LDP filters", () => {
   it("checks the access-list range per field", () => {
     const draft = mplsLdpFiltersDraft(emptyLdp());
     draft.export.ipv6.neighbor_access_list = "2700";
-    assert.deepEqual(mplsLdpFiltersProblem(emptyLdp(), draft, RANGES), {
-      key: "exportIpv6NeighborRange",
-      values: { min: 1, max: 2699 },
-    });
+    assert.deepEqual(mplsLdpFiltersProblem(emptyLdp(), draft, RANGES), { problem: "exportIpv6NeighborRange", params: { min: 1, max: 2699 } });
     draft.export.ipv6.neighbor_access_list = "";
     draft.allocation.ipv4 = "abc";
-    assert.equal(mplsLdpFiltersProblem(emptyLdp(), draft, RANGES)?.key, "allocationIpv4Range");
+    assert.equal(mplsLdpFiltersProblem(emptyLdp(), draft, RANGES)?.problem, "allocationIpv4Range");
     draft.allocation.ipv4 = "2699";
     assert.equal(mplsLdpFiltersProblem(emptyLdp(), draft, RANGES), null);
   });
@@ -799,20 +766,11 @@ describe("targeted neighbors", () => {
       return mplsLdpTargetedProblem(ldp, draft, RANGES);
     };
     assert.equal(check(() => undefined), null);
-    assert.deepEqual(check((d) => (d.ipv4.addresses = ["2001:db8::1"])), {
-      key: "targetedAddressInvalid",
-      values: { family: "IPv4", address: "2001:db8::1" },
-    });
-    assert.equal(check((d) => (d.ipv6.addresses = ["2001:db8::/64"]))?.key, "targetedAddressInvalid");
-    assert.deepEqual(check((d) => (d.ipv6.addresses = ["2001:db8::1", "2001:DB8::1"])), {
-      key: "targetedAddressDuplicate",
-      values: { family: "IPv6", address: "2001:DB8::1" },
-    });
-    assert.deepEqual(check((d) => (d.ipv6.hello_interval = "65536")), {
-      key: "targetedIntervalRange",
-      values: { family: "IPv6", min: 1, max: 65535 },
-    });
-    assert.equal(check((d) => (d.ipv4.hello_holdtime = "0"))?.key, "targetedHoldtimeRange");
+    assert.deepEqual(check((d) => (d.ipv4.addresses = ["2001:db8::1"])), { problem: "targetedAddressInvalid", params: { family: "IPv4", address: "2001:db8::1" } });
+    assert.equal(check((d) => (d.ipv6.addresses = ["2001:db8::/64"]))?.problem, "targetedAddressInvalid");
+    assert.deepEqual(check((d) => (d.ipv6.addresses = ["2001:db8::1", "2001:DB8::1"])), { problem: "targetedAddressDuplicate", params: { family: "IPv6", address: "2001:DB8::1" } });
+    assert.deepEqual(check((d) => (d.ipv6.hello_interval = "65536")), { problem: "targetedIntervalRange", params: { family: "IPv6", min: 1, max: 65535 } });
+    assert.equal(check((d) => (d.ipv4.hello_holdtime = "0"))?.problem, "targetedHoldtimeRange");
   });
 });
 
@@ -861,23 +819,23 @@ describe("targeted neighbor add boxes", () => {
       const half = check(ldp, drafts);
       assert.equal(half.shown, null);
       assert.ok(ops(ldp, half.submitted).length > 0);
-      assert.deepEqual(half.onSave, { key: "targetedAddressInvalid", values: { family, address } });
+      assert.deepEqual(half.onSave, { problem: "targetedAddressInvalid", params: { family, address } });
     }
   });
 
   it("shows a problem of the listed values live, typed text or not", () => {
     const ldp = emptyLdp();
     const duplicate = (d: MplsLdpTargetedDraft) => { d.ipv6.addresses = ["2001:db8::1", "2001:DB8:0::1"]; };
-    const expected = { key: "targetedAddressDuplicate", values: { family: "IPv6", address: "2001:DB8:0::1" } };
+    const expected = { problem: "targetedAddressDuplicate", params: { family: "IPv6", address: "2001:DB8:0::1" } };
     assert.deepEqual(check(ldp, NO_TARGETED_DRAFTS, duplicate).shown, expected);
     assert.deepEqual(check(ldp, { ipv4: "192.", ipv6: "" }, duplicate).shown, expected);
     const invalid = check(ldp, { ipv4: "192.", ipv6: "" }, (d) => { d.ipv4.addresses = ["2001:db8::1"]; });
-    assert.deepEqual(invalid.shown, { key: "targetedAddressInvalid", values: { family: "IPv4", address: "2001:db8::1" } });
+    assert.deepEqual(invalid.shown, { problem: "targetedAddressInvalid", params: { family: "IPv4", address: "2001:db8::1" } });
     // Typed text that is a listed address adds nothing, so the listed one is still checked.
     assert.deepEqual(check(ldp, { ipv4: " 2001:db8::1 ", ipv6: "" }, (d) => { d.ipv4.addresses = ["2001:db8::1"]; }).shown, invalid.shown);
     // A number out of range next to half-typed text shows too.
     const range = check(ldp, { ipv4: "192.", ipv6: "" }, (d) => { d.ipv4.hello_holdtime = "0"; });
-    assert.equal(range.shown?.key, "targetedHoldtimeRange");
+    assert.equal(range.shown?.problem, "targetedHoldtimeRange");
   });
 });
 

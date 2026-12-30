@@ -75,30 +75,18 @@ describe("save check", () => {
 
   it("rejects a master the lab rejects", () => {
     for (const master of ["-salt", "salt_master", "a b", "10.0.0.1,10.0.0.2", "::ffff:192.0.2.1", "fe80::1%eth0"]) {
-      assert.deepEqual(saltMinionProblem(draft({ masters: [master] }), RANGE), {
-        key: "masterInvalid",
-        values: { master },
-      });
+      assert.deepEqual(saltMinionProblem(draft({ masters: [master] }), RANGE), { problem: "masterInvalid", params: { master } });
     }
   });
 
   it("rejects a master listed twice, after trim and in another spelling", () => {
-    assert.deepEqual(saltMinionProblem(draft({ masters: ["salt", " salt "] }), RANGE), {
-      key: "masterDuplicate",
-      values: { master: "salt" },
-    });
-    assert.deepEqual(saltMinionProblem(draft({ masters: ["2001:db8::1", "2001:DB8:0::1"] }), RANGE), {
-      key: "masterDuplicate",
-      values: { master: "2001:DB8:0::1" },
-    });
+    assert.deepEqual(saltMinionProblem(draft({ masters: ["salt", " salt "] }), RANGE), { problem: "masterDuplicate", params: { master: "salt" } });
+    assert.deepEqual(saltMinionProblem(draft({ masters: ["2001:db8::1", "2001:DB8:0::1"] }), RANGE), { problem: "masterDuplicate", params: { master: "2001:DB8:0::1" } });
   });
 
   it("rejects an interval out of range", () => {
     for (const interval of ["0", "1441", "-1", "1.5", "abc"]) {
-      assert.deepEqual(saltMinionProblem(draft({ interval }), RANGE), {
-        key: "intervalRange",
-        values: RANGE,
-      });
+      assert.deepEqual(saltMinionProblem(draft({ interval }), RANGE), { problem: "intervalRange", params: RANGE });
     }
     assert.equal(saltMinionProblem(draft({ interval: " 1440 " }), RANGE), null);
     assert.equal(saltMinionProblem(draft({ interval: "" }), RANGE), null);
@@ -107,7 +95,7 @@ describe("save check", () => {
   it("checks and saves a master typed into the add box but not added", () => {
     // The modal merges the add-box text by the key the check dedups masters by.
     const typed = (text: string) => draft({ masters: withDraftValue(draft().masters, text, canonicalAddress) });
-    assert.deepEqual(saltMinionProblem(typed(" -bad "), RANGE), { key: "masterInvalid", values: { master: "-bad" } });
+    assert.deepEqual(saltMinionProblem(typed(" -bad "), RANGE), { problem: "masterInvalid", params: { master: "-bad" } });
     assert.deepEqual(typed(" 192.0.2.10 ").masters, ["salt.example.com", "192.0.2.10"]);
     assert.deepEqual(draft({ masters: withDraftValue(["2001:db8::1"], "2001:DB8:0::1", canonicalAddress) }).masters, ["2001:db8::1"]);
     assert.equal(saltMinionProblem(typed("salt2.example.com"), RANGE), null);
@@ -238,7 +226,7 @@ describe("interval padding", () => {
     assert.deepEqual(saltMinionOps(STORED, draft({ interval: "010" })), [{ op: "set_interval", value: "10" }]);
     assert.deepEqual(saltMinionOps(STORED, draft({ interval: "030" })), []);
     assert.equal(saltMinionProblem(draft({ interval: "030" }), RANGE), null);
-    assert.equal(saltMinionProblem(draft({ interval: "01441" }), RANGE)?.key, "intervalRange");
+    assert.equal(saltMinionProblem(draft({ interval: "01441" }), RANGE)?.problem, "intervalRange");
   });
 
   it("keeps a text leaf of digits as typed", () => {

@@ -197,7 +197,7 @@ function editVlan(form: VlanForm, change: (f: VlanForm) => void): VlanForm {
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: VirtualEthernetProblem | null) => p?.key ?? null;
+const key = (p: VirtualEthernetProblem | null) => p?.problem ?? null;
 const other = (name: string, peer_name: string | null, netns: string | null = null): VirtualEthernetOther => ({
   name,
   peer_name,
@@ -405,11 +405,8 @@ describe("the pair", () => {
 
   it("refuses the delete of a pair with an end in a network namespace, naming that end", () => {
     assert.equal(virtualEthernetDeleteProblem(veth(), PEER), null);
-    assert.deepEqual(virtualEthernetDeleteProblem(veth({ netns: "blue" }), PEER), { key: "inNamespace", values: { name: "veth0" } });
-    assert.deepEqual(virtualEthernetDeleteProblem(veth(), [other("veth1", "veth0", "red")]), {
-      key: "inNamespace",
-      values: { name: "veth1" },
-    });
+    assert.deepEqual(virtualEthernetDeleteProblem(veth({ netns: "blue" }), PEER), { problem: "inNamespace", params: { name: "veth0" } });
+    assert.deepEqual(virtualEthernetDeleteProblem(veth(), [other("veth1", "veth0", "red")]), { problem: "inNamespace", params: { name: "veth1" } });
     // Not its configured peer: the other interface is not part of this delete.
     assert.equal(virtualEthernetDeleteProblem(veth(), [other("veth1", "veth9", "red")]), null);
     // An end left without its pair stays deletable.
@@ -601,35 +598,31 @@ describe("the VLANs of a virtual-ethernet interface", () => {
     const ethernet = { ...SUB15, rules: undefined };
     const base = editVlan(vlanForm(null, { parent: "veth0" }), (f) => { f.vlan_id = "11"; });
     const both = editVlan(base, (f) => { f.dhcpv6_options.temporary = true; f.dhcpv6_options.parameters_only = true; });
-    assert.equal(vlanProblem("vif", null, both, ethernet, parents)?.key, "temporaryWithParametersOnly");
+    assert.equal(vlanProblem("vif", null, both, ethernet, parents)?.problem, "temporaryWithParametersOnly");
     const barePd = editVlan(base, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
-    assert.equal(vlanProblem("vif", null, barePd, ethernet, parents)?.key, "pdInterfaceRequired");
+    assert.equal(vlanProblem("vif", null, barePd, ethernet, parents)?.problem, "pdInterfaceRequired");
     assert.ok(!names(vlanSaveOps("vif", null, barePd)).includes("set_vif_dhcpv6_options_pd"));
     const mirrored = editVlan(base, (f) => { f.mirror_ingress = "eth3"; f.redirect = "eth4"; });
-    assert.equal(vlanProblem("vif", null, mirrored, ethernet, parents)?.key, "mirrorWithRedirect");
+    assert.equal(vlanProblem("vif", null, mirrored, ethernet, parents)?.problem, "mirrorWithRedirect");
     const self = editVlan(base, (f) => { f.mirror_ingress = "veth0.11"; });
-    assert.deepEqual(vlanProblem("vif", null, self, ethernet, parents)?.values, { name: "veth0.11" });
+    assert.deepEqual(vlanProblem("vif", null, self, ethernet, parents)?.params, { name: "veth0.11" });
     assert.deepEqual(ETHERNET_SUB_RULES, { temporaryExcludesParametersOnly: true, pdNeedsInterface: true, mirrorVerified: true });
   });
 
   it("keeps vif and vif-s ids apart, and a VLAN MTU at or below its parent's", () => {
     const taken = editVlan(vlanForm(null, { parent: "veth0" }), (f) => { f.vlan_id = "200"; });
-    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.key, "vlanIdExists");
+    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.problem, "vlanIdExists");
     const big = editVlan(vlanForm(null, { parent: "veth0" }), (f) => { f.vlan_id = "11"; f.mtu = "1501"; });
-    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), {
-      key: "mtuAboveParent",
-      area: "basic",
-      values: { vlan: "veth0.11", parent: "veth0", mtu: 1500 },
-    });
+    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), { problem: "mtuAboveParent", params: { vlan: "veth0.11", parent: "veth0", mtu: 1500 }, area: "basic" });
     const capped = [virtualEthernetAsVlanParent(veth({ vif_s: [vifS({ mtu: "1400" })] }))];
     const inner = editVlan(vlanForm(null, { parent: "veth0", sVlanId: "200" }), (f) => { f.vlan_id = "31"; f.mtu = "1401"; });
-    assert.equal(vlanProblem("vif-c", null, inner, SUB15, capped)?.key, "mtuAboveParent");
-    assert.equal(vlanProblem("vif", null, big, null, parents)?.key, "capabilitiesMissing");
+    assert.equal(vlanProblem("vif-c", null, inner, SUB15, capped)?.problem, "mtuAboveParent");
+    assert.equal(vlanProblem("vif", null, big, null, parents)?.problem, "capabilitiesMissing");
   });
 
   it("refuses an IPv6 network address on a device that does not take one", () => {
     const form = (address: string) => editVlan(vlanForm(null, { parent: "veth0" }), (f) => { f.vlan_id = "11"; f.addresses = [address]; });
-    assert.equal(vlanProblem("vif", null, form("2001:db8:5::/64"), SUB14, parents)?.key, "addressInvalid");
+    assert.equal(vlanProblem("vif", null, form("2001:db8:5::/64"), SUB14, parents)?.problem, "addressInvalid");
     assert.equal(vlanProblem("vif", null, form("2001:db8:5::/64"), SUB15, parents), null);
     assert.equal(vlanProblem("vif", null, form("2001:db8:5::/127"), SUB14, parents), null);
   });
@@ -648,7 +641,7 @@ describe("virtualEthernetProblem", () => {
     assert.equal(virtualEthernetProblem(loaded, virtualEthernetForm(loaded), CAPS15, PEER), null);
     assert.equal(create(() => {}), null);
     assert.equal(create(() => {}, NO_OTHERS, CAPS14), null);
-    assert.deepEqual(create(() => {}, NO_OTHERS, null), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(create(() => {}, NO_OTHERS, null), { problem: "capabilitiesMissing", params: {}, area: "basic" });
   });
 
   it("wants a new name of veth and digits that is not configured", () => {
@@ -657,11 +650,7 @@ describe("virtualEthernetProblem", () => {
       assert.equal(key(create((f) => { f.name = name; })), "namePattern", name);
     }
     assert.equal(key(create((f) => { f.name = " veth10 "; })), null);
-    assert.deepEqual(create((f) => { f.name = "veth0"; }, [other("veth0", "veth1")]), {
-      key: "alreadyConfigured",
-      area: "basic",
-      values: { name: "veth0" },
-    });
+    assert.deepEqual(create((f) => { f.name = "veth0"; }, [other("veth0", "veth1")]), { problem: "alreadyConfigured", params: { name: "veth0" }, area: "basic" });
     // The name is locked on edit: the stored one is not checked again.
     const loaded = veth();
     assert.equal(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.name = "bogus"; }), CAPS15, PEER), null);
@@ -673,16 +662,12 @@ describe("virtualEthernetProblem", () => {
       assert.equal(key(create((f) => { f.peer_name = peer; })), "peerPattern", peer);
     }
     assert.equal(key(create((f) => { f.peer_name = "veth2"; })), "peerSelf");
-    assert.deepEqual(create((f) => { f.peer_name = "veth1"; }, PEER), {
-      key: "alreadyConfigured",
-      area: "basic",
-      values: { name: "veth1" },
-    });
+    assert.deepEqual(create((f) => { f.peer_name = "veth1"; }, PEER), { problem: "alreadyConfigured", params: { name: "veth1" }, area: "basic" });
     const loaded = veth();
     const others = [...PEER, other("veth4", "veth5"), other("veth5", "veth4")];
     assert.equal(key(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.peer_name = "veth0"; }), CAPS15, others)), "peerSelf");
     // Re-pairing onto an end of another pair is refused, naming it.
-    assert.deepEqual(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.peer_name = "veth4"; }), CAPS15, others)?.values, { name: "veth4" });
+    assert.deepEqual(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.peer_name = "veth4"; }), CAPS15, others)?.params, { name: "veth4" });
     assert.equal(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.peer_name = "veth7"; }), CAPS15, others), null);
   });
 
@@ -696,12 +681,12 @@ describe("virtualEthernetProblem", () => {
 
   it("keeps an MTU at or above the IPv6 minimum, and reads its range from the served capabilities", () => {
     assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); }), null);
-    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { key: "mtuBelowIpv6Minimum", area: "basic", values: { min: 1280 } });
+    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { problem: "mtuBelowIpv6Minimum", params: { min: 1280 }, area: "basic" });
     assert.equal(create((f) => { f.mtu = "16000"; }), null);
-    assert.deepEqual(create((f) => { f.mtu = "16001"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 16000 } });
+    assert.deepEqual(create((f) => { f.mtu = "16001"; }), { problem: "range", params: { min: 68, max: 16000 }, area: "basic", field: "mtu" });
     assert.equal(key(create((f) => { f.mtu = "64e"; })), "range");
     const narrow = { ...CAPS15, ranges: { ...CAPS15.ranges, mtu: { min: 2000, max: 3000 } } };
-    assert.deepEqual(create((f) => { f.mtu = "3001"; }, NO_OTHERS, narrow)?.values, { min: 2000, max: 3000 });
+    assert.deepEqual(create((f) => { f.mtu = "3001"; }, NO_OTHERS, narrow)?.params, { min: 2000, max: 3000 });
     const loaded = veth({ mtu: "1500" });
     assert.equal(key(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "1000"; }), CAPS15, PEER)), "mtuBelowIpv6Minimum");
     assert.equal(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = ""; }), CAPS15, PEER), null);
@@ -709,11 +694,7 @@ describe("virtualEthernetProblem", () => {
 
   it("keeps a changed MTU at or above each stored VLAN's, and leaves a stored state alone", () => {
     const loaded = veth({ mtu: "9000", vif: [vif({ mtu: "2000" })], vif_s: [vifS({ vif_c: [vifC({ mtu: "1800" })] })] });
-    assert.deepEqual(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "1900"; }), CAPS15, PEER), {
-      key: "mtuBelowVlan",
-      area: "basic",
-      values: { vlan: "veth0.10", mtu: "2000" },
-    });
+    assert.deepEqual(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "1900"; }), CAPS15, PEER), { problem: "mtuBelowVlan", params: { vlan: "veth0.10", mtu: "2000" }, area: "basic" });
     assert.equal(key(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = ""; }), CAPS15, PEER)), "mtuBelowVlan");
     assert.equal(virtualEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "2000"; }), CAPS15, PEER), null);
     const stored = veth({ vif: [vif({ mtu: "2000" })] });

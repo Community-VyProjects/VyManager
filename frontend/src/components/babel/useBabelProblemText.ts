@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { babelProblemArgs, type BabelProblem } from "@/lib/api/babel-save-ops";
+import type { BabelProblem } from "@/lib/api/babel-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 
 /** Translate a Babel save-check problem; an interface already under Babel uses the shared message. */
@@ -21,11 +21,10 @@ export function useBabelProblemText(): (problem: BabelProblem) => string {
     resendDelayRange: t("parameters.resendDelay"),
     smoothingHalfLifeRange: t("parameters.smoothingHalfLife"),
   };
-  return (problem) => {
-    if (problem.key === "interfaceExists") return tc("alreadyConfigured", { name: problem.value ?? "" });
-    const params = babelProblemArgs(problem);
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+  return ({ problem, params }) => {
+    if (problem === "interfaceExists") return tc("alreadyConfigured", { name: params.value });
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, params);
   };
 }

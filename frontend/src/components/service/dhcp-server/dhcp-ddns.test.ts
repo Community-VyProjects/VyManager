@@ -346,10 +346,10 @@ describe("ddnsValueProblem", () => {
   });
 
   it("names the field of a refused value, and never shows a secret", () => {
-    const refused = (label: string, value: string) => ({ key: "catalog.valueInvalid", label, value });
+    const refused = (label: string, value: string) => ({ problem: "catalog.valueInvalid", params: { value }, label });
     assert.deepEqual(ddnsValueProblem(key("my key", "")), refused("ddns.tsigKeyName", "my key"));
     for (const secret of ["not base64!", "c2Vj=", "abcde"]) {
-      assert.deepEqual(ddnsValueProblem(key("K2", secret)), { key: "ddns.errors.secretInvalid", name: "K2" });
+      assert.deepEqual(ddnsValueProblem(key("K2", secret)), { problem: "ddns.errors.secretInvalid", params: { name: "K2" } });
     }
     assert.equal(ddnsValueProblem(key("K2", "***")), null);
     assert.equal(ddnsValueProblem(key(" ", "not base64!")), null);
@@ -357,8 +357,8 @@ describe("ddnsValueProblem", () => {
     assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("bad name") }), refused("ddns.forwardDomains", "bad name"));
     assert.deepEqual(ddnsValueProblem({ ...form(), reverse_domains: domain("bad name") }), refused("ddns.reverseDomains", "bad name"));
     assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("a.b", "ns1.lan") }), refused("ddns.dnsServerAddress", "ns1.lan"));
-    assert.deepEqual(ddnsValueProblem({ ...form(), qualifying_suffix: "a b" }), { key: "catalog.valueInvalid", token: "qualifying-suffix", value: "a b" });
-    assert.deepEqual(ddnsValueProblem({ ...form(), hostname_char_set: "'" }), { key: "catalog.valueInvalid", token: "hostname-char-set", value: "'" });
+    assert.deepEqual(ddnsValueProblem({ ...form(), qualifying_suffix: "a b" }), { problem: "catalog.valueInvalid", params: { value: "a b" }, token: "qualifying-suffix" });
+    assert.deepEqual(ddnsValueProblem({ ...form(), hostname_char_set: "'" }), { problem: "catalog.valueInvalid", params: { value: "'" }, token: "hostname-char-set" });
   });
 
   it("runs before the save", () => {

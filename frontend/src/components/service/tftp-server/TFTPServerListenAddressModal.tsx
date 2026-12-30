@@ -60,9 +60,9 @@ export function TFTPServerListenAddressModal({
   };
 
   const handleSubmit = async () => {
-    const problem = listenProblem(draft, isEdit ? [] : existingAddresses);
-    if (problem) {
-      setError(t(`listen.${problem.key}`, problem.values));
+    const issue = listenProblem(draft, isEdit ? [] : existingAddresses);
+    if (issue) {
+      setError(t(`listen.${issue.problem}`, issue.params));
       return;
     }
     setSubmitting(true);

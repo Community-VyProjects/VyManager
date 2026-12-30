@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { Pim6Problem } from "@/lib/api/pim6-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 
@@ -23,14 +22,13 @@ export function usePim6ProblemText(): (problem: Pim6Problem) => string {
     mldIntervalRange: t("interfaceModal.queryInterval"),
     lastMemberQueryCountRange: t("interfaceModal.lastMemberQueryCount"),
   };
-  return (problem) => {
-    const params = pimProblemArgs(problem);
-    if (isFieldRange(mldLabels, problem.key)) {
-      const error = tc("rangeError", { field: mldLabels[problem.key], ...params });
+  return ({ problem, params }) => {
+    if (isFieldRange(mldLabels, problem)) {
+      const error = tc("rangeError", { field: mldLabels[problem], ...params });
       return tc("rowError", { name: "MLD", error });
     }
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, params);
   };
 }

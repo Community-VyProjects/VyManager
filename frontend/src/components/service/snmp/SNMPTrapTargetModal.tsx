@@ -56,11 +56,11 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
     setError(null);
   };
 
-  const problem = snmpTrapTargetProblem(entry, draft, existingAddresses, capabilities);
-  const problemText = problem && (isSnmpMaskProblem(problem)
-    ? maskText(problem)
-    : problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values })
-    : t(`trap.errors.${problem.key}`, problem.values));
+  const issue = snmpTrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = issue && (isSnmpMaskProblem(issue)
+    ? maskText(issue)
+    : issue.problem === "portRange" ? tc("rangeError", { field: tc("port"), ...issue.params })
+    : t(`trap.errors.${issue.problem}`, issue.params));
   const hasChanges = snmpTrapTargetSaveOps(entry, normalizeTrapTargetDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -69,7 +69,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -129,7 +129,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

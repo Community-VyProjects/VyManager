@@ -94,16 +94,16 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
       local_ok: withDraftValue(draft.local_ok, drafts.local_ok),
       local_ok_url: withDraftValue(draft.local_ok_url, drafts.local_ok_url),
     };
-    const problem = squidGuardProblem(submitted, caps.ranges);
-    if (problem) {
+    const issue = squidGuardProblem(submitted, caps.ranges);
+    if (issue) {
       const fieldLabels = {
         local_block: t("filter.localBlockSites"),
         local_ok: t("filter.localAllowSites"),
       };
       setError(
-        problem.key === "range"
-          ? tc("rangeError", { ...problem.values, field: t("squidguard.autoUpdateHour") })
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        issue.problem === "range"
+          ? tc("rangeError", { ...issue.params, field: t("squidguard.autoUpdateHour") })
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

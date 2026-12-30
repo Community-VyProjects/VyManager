@@ -6,6 +6,7 @@
  * node. The config response returns the mask in place of a stored password;
  * the mask is never sent back.
  */
+import { saveIssue, type SaveIssue } from "../save-issue";
 import {
   isSecretMask,
   requiredLeaf,
@@ -37,10 +38,7 @@ export type AuthenticationProblemKey =
   | "passwordNotAscii"
   | "passwordTooLong";
 
-export interface AuthenticationProblem {
-  key: AuthenticationProblemKey;
-  values?: Record<string, string | number>;
-}
+export type AuthenticationProblem = SaveIssue<AuthenticationProblemKey>;
 
 /** An op as the batch routers take it; `value` is the op's one argument. */
 export interface AuthenticationOp {
@@ -55,8 +53,8 @@ function asciiProblem(
   asciiKey: AuthenticationProblemKey,
   lengthKey: AuthenticationProblemKey,
 ): AuthenticationProblem | null {
-  if (!isAsciiText(value)) return { key: asciiKey };
-  return max !== null && value.length > max ? { key: lengthKey, values: { max } } : null;
+  if (!isAsciiText(value)) return saveIssue(asciiKey);
+  return max !== null && value.length > max ? saveIssue(lengthKey, { max }) : null;
 }
 
 /**
@@ -70,8 +68,8 @@ export function authenticationProblem(
 ): AuthenticationProblem | null {
   const password = secretText(n.password);
   const mask = secretMaskProblem(stored.password, password);
-  if (mask) return { key: mask };
-  if (Boolean(n.username) !== Boolean(password)) return { key: "authenticationIncomplete" };
+  if (mask) return saveIssue(mask);
+  if (Boolean(n.username) !== Boolean(password)) return saveIssue("authenticationIncomplete");
   return (
     asciiProblem(n.username, limits.username, "usernameNotAscii", "usernameTooLong") ??
     (isSecretMask(password)

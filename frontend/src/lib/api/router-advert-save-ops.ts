@@ -14,6 +14,7 @@ import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
@@ -270,24 +271,18 @@ export type RouterAdvertProblemKey =
   | "nat64LifetimeBelowInterval";
 
 /**
- * A keyed error; `values` fill the message (`{min}`/`{max}` come from the
+ * A keyed error; `params` fill the message (`{min}`/`{max}` come from the
  * capability ranges). `lists` are message values the component joins with the
  * catalog's separator, so this module stays free of display text.
  */
-export interface RouterAdvertProblem {
-  key: RouterAdvertProblemKey;
-  values: Record<string, string | number>;
+export interface RouterAdvertProblem extends SaveIssue<RouterAdvertProblemKey> {
   lists?: Record<string, readonly (string | number)[]>;
-}
-
-function problem(key: RouterAdvertProblemKey, values: Record<string, string | number> = {}): RouterAdvertProblem {
-  return { key, values };
 }
 
 /** The message values of a problem, each list joined with `separator`. */
 export function problemValues(p: RouterAdvertProblem, separator: string): Record<string, string | number> {
   const joined = Object.fromEntries(Object.entries(p.lists ?? {}).map(([name, list]) => [name, list.join(separator)]));
-  return { ...p.values, ...joined };
+  return { ...p.params, ...joined };
 }
 
 /** Every caller passes a whole-number leaf: the range reads its `wholeText`. */
@@ -298,8 +293,7 @@ function rangeCheck(
   key: RouterAdvertProblemKey,
   extra: Record<string, string | number> = {}
 ): RouterAdvertProblem | null {
-  const range = caps.ranges[rangeKey];
-  return !inRange(wholeText(value), range) ? problem(key, { ...extra, min: range.min, max: range.max }) : null;
+  return rangeIssue(key, wholeText(value), caps.ranges[rangeKey], extra);
 }
 
 function lifetimeCheck(
@@ -312,16 +306,16 @@ function lifetimeCheck(
   const range = caps.ranges[rangeKey];
   const keywords = caps.values.lifetime_keywords;
   return lifetimeOutOfRange(value, range, keywords)
-    ? { key, values: { ...extra, min: range.min, max: range.max }, lists: { keywords } }
+    ? { ...saveIssue(key, { ...extra, min: range.min, max: range.max }), lists: { keywords } }
     : null;
 }
 
 /** Why a prefix row cannot be saved, or null. `others` are the interface's other prefixes. */
 export function prefixProblem(row: PrefixDraft, others: readonly string[], caps: Caps): RouterAdvertProblem | null {
   const p = normalizePrefixDraft(row);
-  if (!p.prefix) return problem("prefixRequired");
-  if (!isIPv6Prefix(p.prefix)) return problem("prefixInvalid", { prefix: p.prefix });
-  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(p.prefix))) return problem("prefixDuplicate", { prefix: p.prefix });
+  if (!p.prefix) return saveIssue("prefixRequired");
+  if (!isIPv6Prefix(p.prefix)) return saveIssue("prefixInvalid", { prefix: p.prefix });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(p.prefix))) return saveIssue("prefixDuplicate", { prefix: p.prefix });
   const extra = { prefix: p.prefix };
   const range =
     lifetimeCheck(caps, p.valid_lifetime ?? "", "prefix_valid_lifetime", "prefixValidLifetimeRange", extra) ??
@@ -330,9 +324,9 @@ export function prefixProblem(row: PrefixDraft, others: readonly string[], caps:
   const keywords = caps.values.lifetime_keywords;
   const valid = lifetimeSeconds(p.valid_lifetime, caps.defaults.prefix_valid_lifetime, keywords);
   const preferred = lifetimeSeconds(p.preferred_lifetime, caps.defaults.prefix_preferred_lifetime, keywords);
-  if (valid < preferred) return problem("prefixLifetimeOrder", { prefix: p.prefix, valid, preferred });
+  if (valid < preferred) return saveIssue("prefixLifetimeOrder", { prefix: p.prefix, valid, preferred });
   if (caps.features.prefix_base_interface && p.base_interface && p.prefix !== BASE_INTERFACE_PREFIX) {
-    return problem("baseInterfacePrefix", { prefix: p.prefix, required: BASE_INTERFACE_PREFIX });
+    return saveIssue("baseInterfacePrefix", { prefix: p.prefix, required: BASE_INTERFACE_PREFIX });
   }
   return null;
 }
@@ -340,9 +334,9 @@ export function prefixProblem(row: PrefixDraft, others: readonly string[], caps:
 /** Why a route row cannot be saved, or null. `others` are the interface's other routes. */
 export function routeProblem(row: RouteDraft, others: readonly string[], caps: Caps): RouterAdvertProblem | null {
   const r = normalizeRouteDraft(row);
-  if (!r.route) return problem("routeRequired");
-  if (!isIPv6Prefix(r.route)) return problem("routeInvalid", { route: r.route });
-  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(r.route))) return problem("routeDuplicate", { route: r.route });
+  if (!r.route) return saveIssue("routeRequired");
+  if (!isIPv6Prefix(r.route)) return saveIssue("routeInvalid", { route: r.route });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(r.route))) return saveIssue("routeDuplicate", { route: r.route });
   return lifetimeCheck(caps, r.valid_lifetime ?? "", "route_valid_lifetime", "routeValidLifetimeRange", { route: r.route });
 }
 
@@ -358,20 +352,20 @@ export function nat64Problem(
   intervalMax: string
 ): RouterAdvertProblem | null {
   const n = normalizeNat64Draft(row);
-  if (!n.prefix) return problem("nat64Required");
-  if (!isIPv6Prefix(n.prefix)) return problem("nat64Invalid", { prefix: n.prefix });
+  if (!n.prefix) return saveIssue("nat64Required");
+  if (!isIPv6Prefix(n.prefix)) return saveIssue("nat64Invalid", { prefix: n.prefix });
   const lengths = caps.values.nat64_prefix_lengths;
   if (!lengths.includes(Number(n.prefix.split("/")[1]))) {
-    return { key: "nat64Length", values: { prefix: n.prefix }, lists: { lengths } };
+    return { ...saveIssue("nat64Length", { prefix: n.prefix }), lists: { lengths } };
   }
-  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(n.prefix))) return problem("nat64Duplicate", { prefix: n.prefix });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(n.prefix))) return saveIssue("nat64Duplicate", { prefix: n.prefix });
   const range = rangeCheck(caps, n.valid_lifetime ?? "", "nat64prefix_valid_lifetime", "nat64ValidLifetimeRange", {
     prefix: n.prefix,
   });
   if (range) return range;
   const valid = Number(n.valid_lifetime ?? caps.defaults.nat64prefix_valid_lifetime);
   const interval = effectiveIntervalMax(intervalMax, caps);
-  if (valid < interval) return problem("nat64LifetimeBelowInterval", { prefix: n.prefix, interval });
+  if (valid < interval) return saveIssue("nat64LifetimeBelowInterval", { prefix: n.prefix, interval });
   return null;
 }
 
@@ -386,9 +380,9 @@ function listProblem(
   for (const raw of values) {
     const value = text(raw);
     if (!value) continue;
-    if (valid && invalidKey && !valid(value)) return problem(invalidKey, { value });
+    if (valid && invalidKey && !valid(value)) return saveIssue(invalidKey, { value });
     const key = listKey(field, value);
-    if (seen.has(key)) return problem(duplicateKey, { value });
+    if (seen.has(key)) return saveIssue(duplicateKey, { value });
     seen.add(key);
   }
   return null;
@@ -405,7 +399,7 @@ export function othersOf<T>(rows: readonly T[], index: number | null, pick: (row
  * Order follows the modal tabs: General, Prefixes, DNS, Routes & NAT64.
  */
 export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdvertProblem | null {
-  if (!text(draft.name)) return problem("interfaceRequired");
+  if (!text(draft.name)) return saveIssue("interfaceRequired");
 
   // default-lifetime: 0 (not a default router) or the range.
   if (parseWhole(draft.defaultLifetime) !== 0) {
@@ -434,13 +428,13 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
   const dns = listProblem("nameServer", draft.nameServer, isIPv6Address, "nameServerInvalid", "nameServerDuplicate");
   if (dns) return dns;
   const max = caps.values.max_name_servers;
-  if (textList(draft.nameServer, keyOf("nameServer")).length > max) return problem("nameServerLimit", { max });
+  if (textList(draft.nameServer, keyOf("nameServer")).length > max) return saveIssue("nameServerLimit", { max });
   const lifetime = rangeCheck(caps, draft.nameServerLifetime, "name_server_lifetime", "nameServerLifetimeRange");
   if (lifetime) return lifetime;
   const nsLifetime = parseWhole(draft.nameServerLifetime);
   const interval = effectiveIntervalMax(draft.intervalMax, caps);
   if (nsLifetime !== null && nsLifetime > 0 && nsLifetime < interval) {
-    return problem("nameServerLifetimeBelowInterval", { interval });
+    return saveIssue("nameServerLifetimeBelowInterval", { interval });
   }
   const dnssl = listProblem("dnssl", draft.dnssl, null, null, "dnsslDuplicate");
   if (dnssl) return dnssl;

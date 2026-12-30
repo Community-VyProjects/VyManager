@@ -495,32 +495,26 @@ describe("general save", () => {
   });
 
   it("re-keys every user in the same batch when the engine id changes", () => {
-    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b" }), {
-      key: "rekeyAuthRequired",
-      values: { name: "mon", min: 8 },
-    });
+    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b" }), { problem: "rekeyAuthRequired", params: { name: "mon", min: 8 } });
     const rekeys = [
       { name: "mon", auth: { mode: "plaintext" as const, value: "new pass" }, privacy: { mode: "encrypted" as const, value: "" } },
     ];
-    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys }), {
-      key: "rekeyPrivacyRequired",
-      values: { name: "mon", min: 8 },
-    });
+    assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys }), { problem: "rekeyPrivacyRequired", params: { name: "mon", min: 8 } });
     const short = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: "short" } }];
-    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: short })?.key, "rekeyAuthTooShort");
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: short })?.problem, "rekeyAuthTooShort");
     const cjk = (value: string) => [
       { name: "mon", auth: { mode: "plaintext" as const, value }, privacy: { mode: "plaintext" as const, value } },
     ];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码字") }), null);
-    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码") })?.key, "rekeyAuthTooShort");
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码") })?.problem, "rekeyAuthTooShort");
     const masked = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: MASKED_SECRET } }];
     assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked }),
-      { key: "secretIsMask", values: { field: "credential.privacyTitle", name: rekeys[0].name } });
+      { problem: "secretIsMask", params: { name: rekeys[0].name }, field: "credential.privacyTitle" });
     const maskedAuth = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: MASKED_SECRET } }];
     assert.deepEqual(generalProblem(CONFIG, { engineid: "0a0b", rekeys: maskedAuth }),
-      { key: "secretIsMask", values: { field: "credential.authTitle", name: rekeys[0].name } });
+      { problem: "secretIsMask", params: { name: rekeys[0].name }, field: "credential.authTitle" });
     const upper = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "ABCD" } }];
-    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: upper })?.key, "rekeyPrivacyKeyInvalid");
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: upper })?.problem, "rekeyPrivacyKeyInvalid");
     const full = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "abcd01" } }];
     assert.deepEqual(saveGeneral(CONFIG, { engineid: "0a0b", rekeys: full }), [
       { op: "set_v3_engineid", value: "0a0b" },
@@ -555,12 +549,9 @@ describe("general save", () => {
 
   it("checks lengths, addresses, the engine id and the interface-max range", () => {
     const long = "x".repeat(256);
-    assert.deepEqual(generalProblem(CONFIG, { contact: long }), { key: "contactTooLong", values: { max: 255 } });
-    assert.deepEqual(generalProblem(CONFIG, { location: long }), { key: "locationTooLong", values: { max: 255 } });
-    assert.deepEqual(generalProblem(CONFIG, { description: long }), {
-      key: "descriptionTooLong",
-      values: { max: 255 },
-    });
+    assert.deepEqual(generalProblem(CONFIG, { contact: long }), { problem: "contactTooLong", params: { max: 255 } });
+    assert.deepEqual(generalProblem(CONFIG, { location: long }), { problem: "locationTooLong", params: { max: 255 } });
+    assert.deepEqual(generalProblem(CONFIG, { description: long }), { problem: "descriptionTooLong", params: { max: 255 } });
     assert.equal(generalProblem(CONFIG, { contact: "x".repeat(255) }), null);
     // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
     const cjk85 = "联".repeat(85);
@@ -571,26 +562,23 @@ describe("general save", () => {
       ["description", "descriptionTooLong"],
     ] as const) {
       assert.equal(generalProblem(CONFIG, { [field]: cjk85 }), null, field);
-      assert.deepEqual(generalProblem(CONFIG, { [field]: cjk86 }), { key, values: { max: 255 } }, field);
+      assert.deepEqual(generalProblem(CONFIG, { [field]: cjk86 }), { problem: key, params: { max: 255 } }, field);
     }
-    assert.deepEqual(generalProblem(CONFIG, { description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
-    assert.deepEqual(generalProblem(CONFIG, { description: "a\nb" }), { key: "descriptionMultiline", values: {} });
-    assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.01" })?.key, "trapSourceInvalid");
-    assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" })?.key, "trapSourceInvalid");
-    assert.equal(generalProblem(NO_USERS, { engineid: "abc" })?.key, "engineIdInvalid");
-    assert.equal(generalProblem(NO_USERS, { engineid: "ABCD" })?.key, "engineIdInvalid");
-    assert.equal(generalProblem(NO_USERS, { engineid: "ab".repeat(19) })?.key, "engineIdInvalid");
+    assert.deepEqual(generalProblem(CONFIG, { description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(generalProblem(CONFIG, { description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
+    assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.01" })?.problem, "trapSourceInvalid");
+    assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" })?.problem, "trapSourceInvalid");
+    assert.equal(generalProblem(NO_USERS, { engineid: "abc" })?.problem, "engineIdInvalid");
+    assert.equal(generalProblem(NO_USERS, { engineid: "ABCD" })?.problem, "engineIdInvalid");
+    assert.equal(generalProblem(NO_USERS, { engineid: "ab".repeat(19) })?.problem, "engineIdInvalid");
     assert.equal(generalProblem(NO_USERS, { engineid: "ab".repeat(18) }), null);
-    assert.deepEqual(generalProblem(CONFIG, { mibInterfaceMax: "0" }), {
-      key: "mibInterfaceMaxRange",
-      values: { min: 1, max: 4294967295 },
-    });
-    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "4294967296" })?.key, "mibInterfaceMaxRange");
-    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "1.5" })?.key, "mibInterfaceMaxRange");
+    assert.deepEqual(generalProblem(CONFIG, { mibInterfaceMax: "0" }), { problem: "mibInterfaceMaxRange", params: { min: 1, max: 4294967295 } });
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "4294967296" })?.problem, "mibInterfaceMaxRange");
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "1.5" })?.problem, "mibInterfaceMaxRange");
   });
 
   it("blocks clearing the engine id while users exist", () => {
-    assert.equal(generalProblem(CONFIG, { engineid: "" })?.key, "engineIdInUse");
+    assert.equal(generalProblem(CONFIG, { engineid: "" })?.problem, "engineIdInUse");
     blocked(snmpGeneralSaveOps(CONFIG, normalizeGeneralDraft(generalDraft(CONFIG, { engineid: "" }))));
   });
 });
@@ -615,16 +603,13 @@ describe("listen address", () => {
 
   it("checks the address, a taken one (IPv6 case-insensitive) and the port range", () => {
     assert.equal(listenProblem(null, {}), null);
-    assert.equal(listenProblem(null, { port: "1" })?.key, "addressRequired");
-    assert.equal(listenProblem(null, { address: "192.0.2.256" })?.key, "addressInvalid");
-    assert.equal(listenProblem(null, { address: "fe80::1%eth0" })?.key, "addressInvalid");
-    assert.deepEqual(listenProblem(null, { address: " 192.0.2.1 " }), {
-      key: "addressExists",
-      values: { address: "192.0.2.1" },
-    });
-    assert.equal(listenProblem(null, { address: "2001:DB8::1" })?.key, "addressExists");
-    assert.deepEqual(listenProblem(LISTEN, { port: "65536" }), { key: "portRange", values: PORTS });
-    assert.equal(listenProblem(LISTEN, { port: "0" })?.key, "portRange");
+    assert.equal(listenProblem(null, { port: "1" })?.problem, "addressRequired");
+    assert.equal(listenProblem(null, { address: "192.0.2.256" })?.problem, "addressInvalid");
+    assert.equal(listenProblem(null, { address: "fe80::1%eth0" })?.problem, "addressInvalid");
+    assert.deepEqual(listenProblem(null, { address: " 192.0.2.1 " }), { problem: "addressExists", params: { address: "192.0.2.1" } });
+    assert.equal(listenProblem(null, { address: "2001:DB8::1" })?.problem, "addressExists");
+    assert.deepEqual(listenProblem(LISTEN, { port: "65536" }), { problem: "portRange", params: PORTS });
+    assert.equal(listenProblem(LISTEN, { port: "0" })?.problem, "portRange");
   });
 });
 
@@ -669,21 +654,15 @@ describe("community", () => {
 
   it("checks the name, a taken one, clients and networks (no host bits)", () => {
     assert.equal(communityProblem(null, {}), null);
-    assert.equal(communityProblem(null, { authorization: "rw" })?.key, "nameRequired");
-    assert.equal(communityProblem(null, { name: "pub lic" })?.key, "nameInvalid");
-    assert.equal(communityProblem(null, { name: "a,b" })?.key, "nameInvalid");
-    assert.deepEqual(communityProblem(null, { name: "a".repeat(101) }), { key: "nameTooLong", values: { max: 100 } });
+    assert.equal(communityProblem(null, { authorization: "rw" })?.problem, "nameRequired");
+    assert.equal(communityProblem(null, { name: "pub lic" })?.problem, "nameInvalid");
+    assert.equal(communityProblem(null, { name: "a,b" })?.problem, "nameInvalid");
+    assert.deepEqual(communityProblem(null, { name: "a".repeat(101) }), { problem: "nameTooLong", params: { max: 100 } });
     assert.equal(communityProblem(null, { name: "a".repeat(100) }), null);
-    assert.deepEqual(communityProblem(null, { name: " public " }), { key: "nameExists", values: { name: "public" } });
-    assert.deepEqual(communityProblem(COMMUNITY, { clients: ["192.0.2.0/24"] }), {
-      key: "clientInvalid",
-      values: { value: "192.0.2.0/24" },
-    });
-    assert.deepEqual(communityProblem(COMMUNITY, { networks: ["192.0.2.1/24"] }), {
-      key: "networkInvalid",
-      values: { value: "192.0.2.1/24" },
-    });
-    assert.equal(communityProblem(COMMUNITY, { networks: ["2001:db8::1/64"] })?.key, "networkInvalid");
+    assert.deepEqual(communityProblem(null, { name: " public " }), { problem: "nameExists", params: { name: "public" } });
+    assert.deepEqual(communityProblem(COMMUNITY, { clients: ["192.0.2.0/24"] }), { problem: "clientInvalid", params: { value: "192.0.2.0/24" } });
+    assert.deepEqual(communityProblem(COMMUNITY, { networks: ["192.0.2.1/24"] }), { problem: "networkInvalid", params: { value: "192.0.2.1/24" } });
+    assert.equal(communityProblem(COMMUNITY, { networks: ["2001:db8::1/64"] })?.problem, "networkInvalid");
     assert.equal(communityProblem(COMMUNITY, { networks: ["0.0.0.0/0", "::/0"] }), null);
   });
 
@@ -699,10 +678,10 @@ describe("community", () => {
     ]);
     // Unfinished text is refused on Save but not shown while it is typed.
     const typing = check("192.0.2.");
-    assert.deepEqual(typing.onSave, { key: "clientInvalid", values: { value: "192.0.2." } });
+    assert.deepEqual(typing.onSave, { problem: "clientInvalid", params: { value: "192.0.2." } });
     assert.equal(typing.shown, null);
     const network = check("", "10.0.0.1/8");
-    assert.deepEqual(network.onSave, { key: "networkInvalid", values: { value: "10.0.0.1/8" } });
+    assert.deepEqual(network.onSave, { problem: "networkInvalid", params: { value: "10.0.0.1/8" } });
     assert.equal(network.shown, null);
     // Another spelling of a listed client adds nothing, so nothing is left unchecked.
     const spelled = check("2001:DB8:0::10");
@@ -710,7 +689,7 @@ describe("community", () => {
     assert.equal(spelled.onSave, null);
     // A bad listed value is still shown while unrelated text is typed.
     const listedBad = check("192.0.2.", "", { clients: ["192.0.2.0/24"] });
-    assert.deepEqual(listedBad.shown, { key: "clientInvalid", values: { value: "192.0.2.0/24" } });
+    assert.deepEqual(listedBad.shown, { problem: "clientInvalid", params: { value: "192.0.2.0/24" } });
   });
 });
 
@@ -734,7 +713,7 @@ describe("trap target", () => {
       { op: "set_trap_target_community", value: "192.0.2.50,new" },
     ]);
     assert.deepEqual(saveTrap(TRAP, { port: "" }), [{ op: "delete_trap_target_port", value: "192.0.2.50" }]);
-    assert.deepEqual(trapProblem(TRAP, { community: MASKED_SECRET }), { key: "secretIsMask", values: { field: "content.community", name: undefined } });
+    assert.deepEqual(trapProblem(TRAP, { community: MASKED_SECRET }), { problem: "secretIsMask", params: {}, field: "content.community" });
     // The field loads blank, so text that holds the mask was typed on purpose.
     assert.equal(trapProblem(TRAP, { community: "a***b" }), null);
     assert.deepEqual(
@@ -745,11 +724,11 @@ describe("trap target", () => {
 
   it("requires a community on Add and checks the address and port", () => {
     assert.equal(trapProblem(null, {}), null);
-    assert.equal(trapProblem(null, { address: "192.0.2.51" })?.key, "communityRequired");
-    assert.equal(trapProblem({ ...TRAP, community: null }, { port: "1" })?.key, "communityRequired");
-    assert.equal(trapProblem(null, { address: "host", community: "c" })?.key, "addressInvalid");
-    assert.equal(trapProblem(null, { address: "192.0.2.50", community: "c" })?.key, "addressExists");
-    assert.equal(trapProblem(TRAP, { port: "70000" })?.key, "portRange");
+    assert.equal(trapProblem(null, { address: "192.0.2.51" })?.problem, "communityRequired");
+    assert.equal(trapProblem({ ...TRAP, community: null }, { port: "1" })?.problem, "communityRequired");
+    assert.equal(trapProblem(null, { address: "host", community: "c" })?.problem, "addressInvalid");
+    assert.equal(trapProblem(null, { address: "192.0.2.50", community: "c" })?.problem, "addressExists");
+    assert.equal(trapProblem(TRAP, { port: "70000" })?.problem, "portRange");
   });
 });
 
@@ -769,7 +748,7 @@ describe("script extension", () => {
   });
 
   it("requires a script (clearing it is blocked)", () => {
-    assert.equal(extensionProblem(EXTENSIONS[0], { script: "" })?.key, "scriptRequired");
+    assert.equal(extensionProblem(EXTENSIONS[0], { script: "" })?.problem, "scriptRequired");
     assert.deepEqual(
       blocked(snmpScriptExtensionSaveOps(EXTENSIONS[0], normalizeScriptExtensionDraft(extensionDraft(EXTENSIONS[0], { script: "" })))),
       [{ op: "delete_script_extension_script", value: "a" }],
@@ -778,13 +757,13 @@ describe("script extension", () => {
 
   it("checks the name and script syntax and a taken name", () => {
     assert.equal(extensionProblem(null, {}), null);
-    assert.equal(extensionProblem(null, { name: "My-Ext", script: "a.sh" })?.key, "nameInvalid");
-    assert.equal(extensionProblem(null, { name: "a", script: "a.sh" })?.key, "nameExists");
-    assert.equal(extensionProblem(null, { name: "c" })?.key, "scriptRequired");
-    assert.equal(extensionProblem(null, { name: "c", script: "A.sh" })?.key, "scriptInvalid");
+    assert.equal(extensionProblem(null, { name: "My-Ext", script: "a.sh" })?.problem, "nameInvalid");
+    assert.equal(extensionProblem(null, { name: "a", script: "a.sh" })?.problem, "nameExists");
+    assert.equal(extensionProblem(null, { name: "c" })?.problem, "scriptRequired");
+    assert.equal(extensionProblem(null, { name: "c", script: "A.sh" })?.problem, "scriptInvalid");
     // A bare file name in /config/user-data: no path, no leading dot.
     for (const script of ["/config/user-data/a.sh", "dir/a.sh", "../a.sh", ".hidden", "a b.sh"]) {
-      assert.equal(extensionProblem(null, { name: "c", script })?.key, "scriptInvalid", script);
+      assert.equal(extensionProblem(null, { name: "c", script })?.problem, "scriptInvalid", script);
     }
     for (const script of ["a.sh", "_a", "-a", "0.sh", "a..b"]) {
       assert.equal(extensionProblem(null, { name: "c", script }), null, script);
@@ -819,12 +798,12 @@ describe("v3 group", () => {
   });
 
   it("requires a view and checks the name", () => {
-    assert.equal(groupProblem(GROUP, { view: "" })?.key, "viewRequired");
+    assert.equal(groupProblem(GROUP, { view: "" })?.problem, "viewRequired");
     blocked(snmpV3GroupSaveOps(GROUP, normalizeV3GroupDraft(groupDraft(GROUP, { view: "" }))));
     assert.equal(groupProblem(null, {}), null);
-    assert.equal(groupProblem(null, { name: "a,b", view: "all" })?.key, "nameInvalid");
-    assert.equal(groupProblem(null, { name: "readers", view: "all" })?.key, "nameExists");
-    assert.equal(groupProblem(null, { name: "x" })?.key, "viewRequired");
+    assert.equal(groupProblem(null, { name: "a,b", view: "all" })?.problem, "nameInvalid");
+    assert.equal(groupProblem(null, { name: "readers", view: "all" })?.problem, "nameExists");
+    assert.equal(groupProblem(null, { name: "x" })?.problem, "viewRequired");
   });
 });
 
@@ -840,7 +819,7 @@ describe("v3 view", () => {
       { op: "set_v3_view_oid_exclude", value: "all,1.3.6.1,1.3.6.1.4" },
     ]);
     // A row with only typed text is not a blank row.
-    assert.equal(viewProblem(null, { name: "v", oids: [{ oid: "", mask: "", exclude: [], excludeDraft: "1.3" }] })?.key, "oidBlank");
+    assert.equal(viewProblem(null, { name: "v", oids: [{ oid: "", mask: "", exclude: [], excludeDraft: "1.3" }] })?.problem, "oidBlank");
   });
 
   it("creates with an OID, its mask and excludes", () => {
@@ -883,31 +862,22 @@ describe("v3 view", () => {
 
   it("drops a blank row and rejects a row with data but no OID", () => {
     assert.deepEqual(saveView(VIEW, { oids: [...snmpV3ViewDraft(VIEW).oids, { oid: " ", mask: "", exclude: [] }] }), []);
-    assert.deepEqual(viewProblem(VIEW, { oids: [...snmpV3ViewDraft(VIEW).oids, { oid: "", mask: "ff", exclude: [] }] }), {
-      key: "oidBlank",
-      values: { row: 3 },
-    });
+    assert.deepEqual(viewProblem(VIEW, { oids: [...snmpV3ViewDraft(VIEW).oids, { oid: "", mask: "ff", exclude: [] }] }), { problem: "oidBlank", params: { row: 3 } });
   });
 
   it("needs one OID, checks OID and mask syntax, duplicates and the name", () => {
-    assert.equal(viewProblem(VIEW, { oids: [] })?.key, "oidRequired");
+    assert.equal(viewProblem(VIEW, { oids: [] })?.problem, "oidRequired");
     assert.equal(viewProblem(null, {}), null);
-    assert.equal(viewProblem(null, { name: "x" })?.key, "oidRequired");
+    assert.equal(viewProblem(null, { name: "x" })?.problem, "oidRequired");
     const row = { mask: "", exclude: [] };
-    assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3.x", ...row }] }), {
-      key: "oidInvalid",
-      values: { oid: "1.3.x" },
-    });
+    assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3.x", ...row }] }), { problem: "oidInvalid", params: { oid: "1.3.x" } });
     assert.equal(
-      viewProblem(null, { name: "x", oids: [{ oid: "1.3", ...row }, { oid: " 1.3 ", ...row }] })?.key,
+      viewProblem(null, { name: "x", oids: [{ oid: "1.3", ...row }, { oid: " 1.3 ", ...row }] })?.problem,
       "oidDuplicate",
     );
-    assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
-      key: "maskInvalid",
-      values: { oid: "1.3", mask: "FF" },
-    });
-    assert.equal(viewProblem(null, { name: "T-u", oids: [{ oid: "1.3", ...row }] })?.key, "nameInvalid");
-    assert.equal(viewProblem(null, { name: "all", oids: [{ oid: "1.3", ...row }] })?.key, "nameExists");
+    assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), { problem: "maskInvalid", params: { oid: "1.3", mask: "FF" } });
+    assert.equal(viewProblem(null, { name: "T-u", oids: [{ oid: "1.3", ...row }] })?.problem, "nameInvalid");
+    assert.equal(viewProblem(null, { name: "all", oids: [{ oid: "1.3", ...row }] })?.problem, "nameExists");
   });
 });
 
@@ -971,8 +941,8 @@ describe("v3 user", () => {
       { op: "delete_v3_user_mode", value: "mon" },
       { op: "delete_v3_user_privacy_type", value: "mon" },
     ]);
-    assert.equal(userProblem(USER, { auth: cred("", "encrypted", "") })?.key, "authTypeNeedsKeys");
-    assert.equal(userProblem(USER, { auth: cred("md5", "plaintext", "newpass1") })?.key, "authTypeNeedsKeys");
+    assert.equal(userProblem(USER, { auth: cred("", "encrypted", "") })?.problem, "authTypeNeedsKeys");
+    assert.equal(userProblem(USER, { auth: cred("md5", "plaintext", "newpass1") })?.problem, "authTypeNeedsKeys");
     assert.deepEqual(
       saveUser(USER, { auth: cred("", "plaintext", "newpass1"), privacy: cred("aes", "plaintext", "newpriv1") }),
       [
@@ -990,36 +960,33 @@ describe("v3 user", () => {
     assert.equal(userProblem(null, {}), null);
     const full = { name: "u2", group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
     assert.equal(userProblem(null, full), null);
-    assert.equal(userProblem(null, full, null)?.key, "engineIdRequired");
-    assert.equal(userProblem(null, { ...full, group: "" })?.key, "groupRequired");
-    assert.equal(userProblem(USER, { group: "" })?.key, "groupRequired");
+    assert.equal(userProblem(null, full, null)?.problem, "engineIdRequired");
+    assert.equal(userProblem(null, { ...full, group: "" })?.problem, "groupRequired");
+    assert.equal(userProblem(USER, { group: "" })?.problem, "groupRequired");
     blocked(snmpV3UserSaveOps(USER, normalizeV3UserDraft(userDraft(USER, { group: "" }))));
-    assert.deepEqual(userProblem(null, { ...full, auth: cred("", "plaintext", "") }), {
-      key: "authRequired",
-      values: { min: 8 },
-    });
-    assert.equal(userProblem(null, { ...full, privacy: cred("", "encrypted", "") })?.key, "privacyRequired");
-    assert.equal(userProblem(null, { ...full, auth: cred("", "plaintext", "short") })?.key, "authTooShort");
-    assert.equal(userProblem(null, { ...full, auth: cred("", "encrypted", "0A") })?.key, "authKeyInvalid");
+    assert.deepEqual(userProblem(null, { ...full, auth: cred("", "plaintext", "") }), { problem: "authRequired", params: { min: 8 } });
+    assert.equal(userProblem(null, { ...full, privacy: cred("", "encrypted", "") })?.problem, "privacyRequired");
+    assert.equal(userProblem(null, { ...full, auth: cred("", "plaintext", "short") })?.problem, "authTooShort");
+    assert.equal(userProblem(null, { ...full, auth: cred("", "encrypted", "0A") })?.problem, "authKeyInvalid");
     assert.deepEqual(userProblem(USER, { privacy: cred("aes", "plaintext", MASKED_SECRET) }),
-      { key: "secretIsMask", values: { field: "credential.privacyTitle", name: undefined } });
+      { problem: "secretIsMask", params: {}, field: "credential.privacyTitle" });
     assert.deepEqual(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) }),
-      { key: "secretIsMask", values: { field: "credential.authTitle", name: undefined } });
-    assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.key, "privacyKeyInvalid");
-    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "1234567") })?.key, "privacyTooShort");
+      { problem: "secretIsMask", params: {}, field: "credential.authTitle" });
+    assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.problem, "privacyKeyInvalid");
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "1234567") })?.problem, "privacyTooShort");
     // The lab `.{8,}` counts UTF-8 bytes: 3 CJK characters (9 bytes) pass, 2 (6 bytes) are refused.
     assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码字") }), null);
     assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码字") }), null);
-    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
-    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
+    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码") })?.problem, "authTooShort");
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码") })?.problem, "privacyTooShort");
   });
 
   it("checks the name like the lab (no -, no comma) and a taken one", () => {
     const full = { group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
-    assert.equal(userProblem(null, { ...full, name: "T-u" })?.key, "nameInvalid");
-    assert.equal(userProblem(null, { ...full, name: "a,b" })?.key, "nameInvalid");
-    assert.equal(userProblem(null, { ...full, name: "a|b" })?.key, "nameInvalid");
-    assert.deepEqual(userProblem(null, { ...full, name: " mon " }), { key: "nameExists", values: { name: "mon" } });
+    assert.equal(userProblem(null, { ...full, name: "T-u" })?.problem, "nameInvalid");
+    assert.equal(userProblem(null, { ...full, name: "a,b" })?.problem, "nameInvalid");
+    assert.equal(userProblem(null, { ...full, name: "a|b" })?.problem, "nameInvalid");
+    assert.deepEqual(userProblem(null, { ...full, name: " mon " }), { problem: "nameExists", params: { name: "mon" } });
   });
 });
 
@@ -1031,8 +998,8 @@ describe("v3 trap target", () => {
   it("counts a trap target's plaintext passwords in UTF-8 bytes", () => {
     assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码字") }), null);
     assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码字") }), null);
-    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
-    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.problem, "authTooShort");
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.problem, "privacyTooShort");
   });
 
   it("creates with every leaf", () => {
@@ -1096,11 +1063,8 @@ describe("v3 trap target", () => {
         { op: "set_v3_trap_target_privacy_plaintext_password", value: "192.0.2.9,privpass" },
       ],
     );
-    assert.deepEqual(v3TrapProblem(V3TRAP, { auth: cred("sha", "encrypted", "") }), {
-      key: "authRequired",
-      values: { min: 8 },
-    });
-    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "") })?.key, "privacyRequired");
+    assert.deepEqual(v3TrapProblem(V3TRAP, { auth: cred("sha", "encrypted", "") }), { problem: "authRequired", params: { min: 8 } });
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "") })?.problem, "privacyRequired");
     const flipped: SNMPv3TrapTarget = {
       ...V3TRAP,
       auth: { type: null, plaintext_password: null, encrypted_password: MASKED_SECRET },
@@ -1119,23 +1083,17 @@ describe("v3 trap target", () => {
 
   it("needs a stored encrypted key typed again when the auth type changes", () => {
     // V3TRAP: auth sha with a plaintext key, privacy aes with an encrypted key.
-    assert.deepEqual(v3TrapProblem(V3TRAP, { auth: cred("md5", "plaintext", "") }), {
-      key: "privacyRekeyRequired",
-      values: { address: "192.0.2.9" },
-    });
+    assert.deepEqual(v3TrapProblem(V3TRAP, { auth: cred("md5", "plaintext", "") }), { problem: "privacyRekeyRequired", params: { address: "192.0.2.9" } });
     // Cleared back to the md5 default is a change too.
-    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("", "plaintext", "") })?.key, "privacyRekeyRequired");
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("", "plaintext", "") })?.problem, "privacyRekeyRequired");
     const encrypted: SNMPv3TrapTarget = {
       ...V3TRAP,
       auth: { type: null, plaintext_password: null, encrypted_password: MASKED_SECRET },
       privacy: { type: "aes", plaintext_password: null, encrypted_password: MASKED_SECRET },
     };
-    assert.deepEqual(v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "") }), {
-      key: "authRekeyRequired",
-      values: { address: "192.0.2.9" },
-    });
+    assert.deepEqual(v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "") }), { problem: "authRekeyRequired", params: { address: "192.0.2.9" } });
     assert.equal(
-      v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "0a0b"), privacy: cred("aes", "encrypted", "") })?.key,
+      v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "0a0b"), privacy: cred("aes", "encrypted", "") })?.problem,
       "privacyRekeyRequired",
     );
     // Unset and md5 are the same type: nothing to re-key.
@@ -1162,15 +1120,15 @@ describe("v3 trap target", () => {
     assert.equal(v3TrapProblem(null, {}), null);
     const keys = { auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
     assert.equal(v3TrapProblem(null, { address: "192.0.2.10", ...keys }), null);
-    assert.equal(v3TrapProblem(null, { address: "192.0.2.10" })?.key, "authRequired");
-    assert.equal(v3TrapProblem(null, { address: "192.0.2.9", ...keys })?.key, "addressExists");
-    assert.equal(v3TrapProblem(null, { address: "x", ...keys })?.key, "addressInvalid");
-    assert.equal(v3TrapProblem(V3TRAP, { port: "0" })?.key, "portRange");
+    assert.equal(v3TrapProblem(null, { address: "192.0.2.10" })?.problem, "authRequired");
+    assert.equal(v3TrapProblem(null, { address: "192.0.2.9", ...keys })?.problem, "addressExists");
+    assert.equal(v3TrapProblem(null, { address: "x", ...keys })?.problem, "addressInvalid");
+    assert.equal(v3TrapProblem(V3TRAP, { port: "0" })?.problem, "portRange");
     for (const [side, field] of [["auth", "credential.authTitle"], ["privacy", "credential.privacyTitle"]] as const) {
       assert.deepEqual(v3TrapProblem(V3TRAP, { [side]: cred(side === "auth" ? "sha" : "aes", "plaintext", MASKED_SECRET) }),
-        { key: "secretIsMask", values: { field, name: undefined } }, side);
+        { problem: "secretIsMask", params: {}, field }, side);
     }
-    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "encrypted", "GG") })?.key, "privacyKeyInvalid");
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "encrypted", "GG") })?.problem, "privacyKeyInvalid");
   });
 });
 
@@ -1241,16 +1199,16 @@ describe("whole-number leaves", () => {
   });
 
   it("a padded value outside the range, and text that is no number, are refused", () => {
-    assert.deepEqual(listenProblem(LISTEN, { port: "065536" }), { key: "portRange", values: PORTS });
-    assert.deepEqual(trapProblem(TRAP, { port: "00000065536" }), { key: "portRange", values: PORTS });
-    assert.deepEqual(v3TrapProblem(V3TRAP, { port: "000" }), { key: "portRange", values: PORTS });
-    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "04294967296" })?.key, "mibInterfaceMaxRange");
-    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "000" })?.key, "mibInterfaceMaxRange");
+    assert.deepEqual(listenProblem(LISTEN, { port: "065536" }), { problem: "portRange", params: PORTS });
+    assert.deepEqual(trapProblem(TRAP, { port: "00000065536" }), { problem: "portRange", params: PORTS });
+    assert.deepEqual(v3TrapProblem(V3TRAP, { port: "000" }), { problem: "portRange", params: PORTS });
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "04294967296" })?.problem, "mibInterfaceMaxRange");
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "000" })?.problem, "mibInterfaceMaxRange");
     for (const port of ["+5", "1e2", "1.5", "-1"]) {
-      assert.equal(listenProblem(LISTEN, { port })?.key, "portRange", port);
-      assert.equal(trapProblem(TRAP, { port })?.key, "portRange", port);
-      assert.equal(v3TrapProblem(V3TRAP, { port })?.key, "portRange", port);
-      assert.equal(generalProblem(CONFIG, { mibInterfaceMax: port })?.key, "mibInterfaceMaxRange", port);
+      assert.equal(listenProblem(LISTEN, { port })?.problem, "portRange", port);
+      assert.equal(trapProblem(TRAP, { port })?.problem, "portRange", port);
+      assert.equal(v3TrapProblem(V3TRAP, { port })?.problem, "portRange", port);
+      assert.equal(generalProblem(CONFIG, { mibInterfaceMax: port })?.problem, "mibInterfaceMaxRange", port);
     }
   });
 
@@ -1363,33 +1321,18 @@ describe("op coverage", () => {
 
 describe("validator errors", () => {
   it("name the refused value", () => {
-    assert.deepEqual(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" }), {
-      key: "trapSourceInvalid",
-      values: { value: "192.0.2.0/24" },
-    });
-    assert.deepEqual(generalProblem(NO_USERS, { engineid: "ABCD" }), { key: "engineIdInvalid", values: { value: "ABCD" } });
-    assert.deepEqual(listenProblem(null, { address: "192.0.2.300" }), { key: "addressInvalid", values: { value: "192.0.2.300" } });
-    assert.deepEqual(communityProblem(null, { name: "pub lic" }), { key: "nameInvalid", values: { value: "pub lic" } });
-    assert.deepEqual(trapProblem(null, { address: "trap.example", community: "public" }), {
-      key: "addressInvalid",
-      values: { value: "trap.example" },
-    });
-    assert.deepEqual(extensionProblem(null, { name: "Ext", script: "run.sh" }), { key: "nameInvalid", values: { value: "Ext" } });
-    assert.deepEqual(extensionProblem(null, { name: "ext", script: "Run.sh" }), { key: "scriptInvalid", values: { value: "Run.sh" } });
-    assert.deepEqual(groupProblem(null, { name: "a,b", view: "all" }), { key: "nameInvalid", values: { value: "a,b" } });
+    assert.deepEqual(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" }), { problem: "trapSourceInvalid", params: { value: "192.0.2.0/24" } });
+    assert.deepEqual(generalProblem(NO_USERS, { engineid: "ABCD" }), { problem: "engineIdInvalid", params: { value: "ABCD" } });
+    assert.deepEqual(listenProblem(null, { address: "192.0.2.300" }), { problem: "addressInvalid", params: { value: "192.0.2.300" } });
+    assert.deepEqual(communityProblem(null, { name: "pub lic" }), { problem: "nameInvalid", params: { value: "pub lic" } });
+    assert.deepEqual(trapProblem(null, { address: "trap.example", community: "public" }), { problem: "addressInvalid", params: { value: "trap.example" } });
+    assert.deepEqual(extensionProblem(null, { name: "Ext", script: "run.sh" }), { problem: "nameInvalid", params: { value: "Ext" } });
+    assert.deepEqual(extensionProblem(null, { name: "ext", script: "Run.sh" }), { problem: "scriptInvalid", params: { value: "Run.sh" } });
+    assert.deepEqual(groupProblem(null, { name: "a,b", view: "all" }), { problem: "nameInvalid", params: { value: "a,b" } });
     const user = { group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
-    assert.deepEqual(userProblem(null, { ...user, name: "a-b" }), { key: "nameInvalid", values: { value: "a-b" } });
-    assert.deepEqual(v3TrapProblem(null, { ...user, address: "192.0.2.1/32" }), {
-      key: "addressInvalid",
-      values: { value: "192.0.2.1/32" },
-    });
-    assert.deepEqual(viewProblem(null, { name: "a|b", oids: [{ oid: "1.3", mask: "", exclude: [] }] }), {
-      key: "nameInvalid",
-      values: { value: "a|b" },
-    });
-    assert.deepEqual(viewProblem(null, { name: "v", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
-      key: "maskInvalid",
-      values: { oid: "1.3", mask: "FF" },
-    });
+    assert.deepEqual(userProblem(null, { ...user, name: "a-b" }), { problem: "nameInvalid", params: { value: "a-b" } });
+    assert.deepEqual(v3TrapProblem(null, { ...user, address: "192.0.2.1/32" }), { problem: "addressInvalid", params: { value: "192.0.2.1/32" } });
+    assert.deepEqual(viewProblem(null, { name: "a|b", oids: [{ oid: "1.3", mask: "", exclude: [] }] }), { problem: "nameInvalid", params: { value: "a|b" } });
+    assert.deepEqual(viewProblem(null, { name: "v", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), { problem: "maskInvalid", params: { oid: "1.3", mask: "FF" } });
   });
 });

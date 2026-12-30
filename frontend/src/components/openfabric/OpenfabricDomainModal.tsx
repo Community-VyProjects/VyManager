@@ -85,10 +85,10 @@ export function OpenfabricDomainModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = openfabricDomainProblem(config, existing, draft, capabilities);
-    if (problem) {
-      setTab(domainProblemTab(problem.key));
-      setError(problemText(problem));
+    const issue = openfabricDomainProblem(config, existing, draft, capabilities);
+    if (issue) {
+      setTab(domainProblemTab(issue.problem));
+      setError(problemText(issue));
       return;
     }
     setSubmitting(true);

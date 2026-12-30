@@ -175,36 +175,30 @@ describe("domain create", () => {
     assert.equal(openfabricNeedsNet(EMPTY), true);
     assert.equal(openfabricNeedsNet(CONFIGURED), false);
     const draft = domain({ name: "NEW", firstInterface: first }, null);
-    assert.deepEqual(openfabricDomainProblem(EMPTY, null, draft, CAPS), { key: "netRequired" });
-    assert.deepEqual(openfabricDomainProblem(EMPTY, null, { ...draft, net: "49.1" }, CAPS), { key: "netInvalid" });
+    assert.deepEqual(openfabricDomainProblem(EMPTY, null, draft, CAPS), { problem: "netRequired", params: {} });
+    assert.deepEqual(openfabricDomainProblem(EMPTY, null, { ...draft, net: "49.1" }, CAPS), { problem: "netInvalid", params: {} });
     assert.equal(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), null);
   });
 
   it("rejects a blank, comma or configured (trimmed) name", () => {
     const base = { firstInterface: first };
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "  " }, null), CAPS), {
-      key: "nameRequired",
-    });
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "a,b" }, null), CAPS), {
-      key: "nameComma",
-    });
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: " FAB " }, null), CAPS), {
-      key: "nameExists",
-    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "  " }, null), CAPS), { problem: "nameRequired", params: {} });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "a,b" }, null), CAPS), { problem: "nameComma", params: {} });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: " FAB " }, null), CAPS), { problem: "nameExists", params: {} });
   });
 
   it("requires the first interface and an address family on it", () => {
     const draft = domain({ name: "NEW" }, null);
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "interfaceRequired" });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { problem: "interfaceRequired", params: {} });
     assert.deepEqual(
       openfabricDomainProblem(CONFIGURED, null, { ...draft, firstInterface: iface({ name: "eth3" }, null) }, CAPS),
-      { key: "addressFamilyRequired" },
+      { problem: "addressFamilyRequired", params: {} },
     );
   });
 
   it("rejects the mask as a new password", () => {
     const draft = domain({ name: "NEW", passwordType: "md5", password: MASKED_SECRET, firstInterface: first }, null);
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "secretIsMask" });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { problem: "secretIsMask", params: {} });
   });
 });
 
@@ -244,17 +238,9 @@ describe("domain edit", () => {
 
   it("treats bad numeric text as a problem, never a delete", () => {
     for (const bad of ["64e", "1.5", "-1", "15"]) {
-      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ fabricTier: bad }), CAPS), {
-        key: "fabricTierRange",
-        min: 0,
-        max: 14,
-      });
+      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ fabricTier: bad }), CAPS), { problem: "fabricTierRange", params: { min: 0, max: 14 } });
     }
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ maxLspLifetime: "359" }), CAPS), {
-      key: "maxLspLifetimeRange",
-      min: 360,
-      max: 65535,
-    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ maxLspLifetime: "359" }), CAPS), { problem: "maxLspLifetimeRange", params: { min: 360, max: 65535 } });
   });
 
   it("replaces the password on the same type, untrimmed, and keeps the mask", () => {
@@ -275,18 +261,12 @@ describe("domain edit", () => {
   });
 
   it("needs new text for a switched type and any text for a kept one", () => {
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "md5" }), CAPS), {
-      key: "secretIsMask",
-    });
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: " " }), CAPS), {
-      key: "passwordRequired",
-    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "md5" }), CAPS), { problem: "secretIsMask", params: {} });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: " " }), CAPS), { problem: "passwordRequired", params: {} });
   });
 
   it("blocks removing a stored domain password (FRR apply fails on 1.5)", () => {
-    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "" }), CAPS), {
-      key: "domainPasswordRemove",
-    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "" }), CAPS), { problem: "domainPasswordRemove", params: {} });
     assert.equal(openfabricDomainProblem(CONFIGURED, LONE, domain({ passwordType: "" }, LONE), CAPS), null);
   });
 });
@@ -364,36 +344,26 @@ describe("interface", () => {
   });
 
   it("blocks removing the last address family", () => {
-    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ ipv4: false }), CAPS), { key: "addressFamilyRequired" });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ ipv4: false }), CAPS), { problem: "addressFamilyRequired", params: {} });
   });
 
   it("rejects bad numeric text and the mask on a new or switched type", () => {
-    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ helloMultiplier: "1" }), CAPS), {
-      key: "helloMultiplierRange",
-      min: 2,
-      max: 100,
-    });
-    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ metric: "1e3" }), CAPS), {
-      key: "metricRange",
-      min: 0,
-      max: 16777215,
-    });
-    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ passwordType: "plaintext" }), CAPS), {
-      key: "secretIsMask",
-    });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ helloMultiplier: "1" }), CAPS), { problem: "helloMultiplierRange", params: { min: 2, max: 100 } });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ metric: "1e3" }), CAPS), { problem: "metricRange", params: { min: 0, max: 16777215 } });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ passwordType: "plaintext" }), CAPS), { problem: "secretIsMask", params: {} });
     assert.deepEqual(
       openfabricInterfaceProblem(ETH1, iface({ passwordType: "md5", password: MASKED_SECRET }, ETH1), CAPS),
-      { key: "secretIsMask" },
+      { problem: "secretIsMask", params: {} },
     );
     // Typed around the loaded mask of the stored type (#1877).
     for (const typed of ["***new", "new***"]) {
-      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
-      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: typed }), CAPS), { key: "secretContainsMask" }, typed);
+      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ password: typed }), CAPS), { problem: "secretContainsMask", params: {} }, typed);
+      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: typed }), CAPS), { problem: "secretContainsMask", params: {} }, typed);
       // The field still shows the mask after a type switch.
       const switched = { passwordType: "plaintext", password: typed };
-      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface(switched), CAPS), { key: "secretContainsMask" }, typed);
+      assert.deepEqual(openfabricInterfaceProblem(ETH0, iface(switched), CAPS), { problem: "secretContainsMask", params: {} }, typed);
     }
-    assert.deepEqual(openfabricInterfaceProblem(null, iface({ name: " " }, null), CAPS), { key: "interfaceRequired" });
+    assert.deepEqual(openfabricInterfaceProblem(null, iface({ name: " " }, null), CAPS), { problem: "interfaceRequired", params: {} });
   });
 });
 
@@ -404,8 +374,8 @@ describe("net, deletes and remove", () => {
   });
 
   it("does not clear the NET of a configured protocol", () => {
-    assert.deepEqual(openfabricNetProblem(" ", CAPS), { key: "netRequired" });
-    assert.deepEqual(openfabricNetProblem("49.0001.00", CAPS), { key: "netInvalid" });
+    assert.deepEqual(openfabricNetProblem(" ", CAPS), { problem: "netRequired", params: {} });
+    assert.deepEqual(openfabricNetProblem("49.0001.00", CAPS), { problem: "netInvalid", params: {} });
     assert.equal(openfabricNetProblem(NET2, CAPS), null);
     assert.equal(isNet(`${NET}x`, CAPS), false);
   });
@@ -534,9 +504,7 @@ describe("shared range check", () => {
       null,
     );
     assert.equal(openfabricDomainProblem({ ...CONFIGURED, domains: [{ ...FAB, name: "7" }] }, null, draft, CAPS), null);
-    assert.deepEqual(openfabricDomainProblem({ ...CONFIGURED, domains: [{ ...FAB, name: "007" }] }, null, draft, CAPS), {
-      key: "nameExists",
-    });
+    assert.deepEqual(openfabricDomainProblem({ ...CONFIGURED, domains: [{ ...FAB, name: "007" }] }, null, draft, CAPS), { problem: "nameExists", params: {} });
     const ops = openfabricDomainOps(CONFIGURED, null, draft);
     assert.deepEqual(ops.filter((o) => /^set_domain$|password/.test(o.op)), [
       { op: "set_domain", value: "007" },
@@ -547,12 +515,12 @@ describe("shared range check", () => {
 
   it("refuses a value outside the range or not a plain whole number", () => {
     for (const bad of ["1", "101", "+5", "-5", "1e3", "5.5", "0101", "001", "000000000101", "12345678901", "012345678901"]) {
-      assert.deepEqual(multiplier(bad), { key: "helloMultiplierRange", min: 2, max: 100 }, bad);
+      assert.deepEqual(multiplier(bad), { problem: "helloMultiplierRange", params: { min: 2, max: 100 } }, bad);
     }
-    assert.deepEqual(metric("16777216"), { key: "metricRange", min: 0, max: 16777215 });
-    assert.deepEqual(metric("016777216"), { key: "metricRange", min: 0, max: 16777215 });
+    assert.deepEqual(metric("16777216"), { problem: "metricRange", params: { min: 0, max: 16777215 } });
+    assert.deepEqual(metric("016777216"), { problem: "metricRange", params: { min: 0, max: 16777215 } });
     for (const bad of ["15", "015", "-1", "1e1", "1.5"]) {
-      assert.deepEqual(tier(bad), { key: "fabricTierRange", min: 0, max: 14 }, bad);
+      assert.deepEqual(tier(bad), { problem: "fabricTierRange", params: { min: 0, max: 14 } }, bad);
     }
   });
 });

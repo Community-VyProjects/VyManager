@@ -73,9 +73,9 @@ export function LLDPSettingsModal({
       // Compared by the key the save check's duplicate test uses.
       managementAddresses: withDraftValue(draft.managementAddresses, addressDraft, canonicalAddress),
     };
-    const problem = lldpSettingsProblem(next);
-    if (problem) {
-      setError(t(`settings.${problem.key}`, problem.values));
+    const issue = lldpSettingsProblem(next);
+    if (issue) {
+      setError(t(`settings.${issue.problem}`, issue.params));
       return;
     }
     setSubmitting(true);

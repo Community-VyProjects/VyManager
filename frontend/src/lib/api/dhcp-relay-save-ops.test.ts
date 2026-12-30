@@ -208,11 +208,8 @@ describe("save check", () => {
   });
 
   it("requires a server while not disabled", () => {
-    assert.deepEqual(problem(EMPTY, { listenInterfaces: ["eth1"], upstreamInterfaces: ["eth0"] }), {
-      key: "serverRequired",
-      values: {},
-    });
-    assert.deepEqual(problem(STORED, { servers: [] }), { key: "serverRequired", values: {} });
+    assert.deepEqual(problem(EMPTY, { listenInterfaces: ["eth1"], upstreamInterfaces: ["eth0"] }), { problem: "serverRequired", params: {} });
+    assert.deepEqual(problem(STORED, { servers: [] }), { problem: "serverRequired", params: {} });
     assert.equal(problem(STORED, { servers: [], disabled: true }), null);
   });
 
@@ -221,36 +218,30 @@ describe("save check", () => {
   });
 
   it("requires listen and upstream together", () => {
-    assert.deepEqual(problem(STORED, { upstreamInterfaces: [] }), { key: "listenUpstreamPair", values: {} });
-    assert.deepEqual(problem(STORED, { listenInterfaces: [] }), { key: "listenUpstreamPair", values: {} });
+    assert.deepEqual(problem(STORED, { upstreamInterfaces: [] }), { problem: "listenUpstreamPair", params: {} });
+    assert.deepEqual(problem(STORED, { listenInterfaces: [] }), { problem: "listenUpstreamPair", params: {} });
     assert.equal(problem(STORED, { listenInterfaces: [], disabled: true }), null);
   });
 
   it("keeps broadcast interfaces apart from listen/upstream", () => {
-    assert.deepEqual(problem(STORED, { interfaces: ["eth5"] }), { key: "broadcastExclusive", values: {} });
+    assert.deepEqual(problem(STORED, { interfaces: ["eth5"] }), { problem: "broadcastExclusive", params: {} });
     assert.equal(problem(STORED, { interfaces: ["eth5"], disabled: true }), null);
   });
 
   it("takes strict IPv4 servers only, even while disabled", () => {
     for (const addr of ["192.0.2.01", "256.0.0.1", "192.0.2", "192.0.2.1/32", "2001:db8::1"]) {
-      assert.deepEqual(problem(STORED, { servers: [addr] }), { key: "serverInvalid", values: { addr } });
-      assert.deepEqual(problem(STORED, { servers: [addr], disabled: true }), {
-        key: "serverInvalid",
-        values: { addr },
-      });
+      assert.deepEqual(problem(STORED, { servers: [addr] }), { problem: "serverInvalid", params: { addr } });
+      assert.deepEqual(problem(STORED, { servers: [addr], disabled: true }), { problem: "serverInvalid", params: { addr } });
     }
   });
 
   it("rejects a duplicate server after trimming", () => {
-    assert.deepEqual(problem(STORED, { servers: ["192.0.2.1", " 192.0.2.1 "] }), {
-      key: "serverDuplicate",
-      values: { addr: "192.0.2.1" },
-    });
+    assert.deepEqual(problem(STORED, { servers: ["192.0.2.1", " 192.0.2.1 "] }), { problem: "serverDuplicate", params: { addr: "192.0.2.1" } });
   });
 
   it("checks the option ranges from capabilities, digits only", () => {
-    const hop = { key: "hopCountRange", values: { min: 1, max: 255 } };
-    const size = { key: "maxSizeRange", values: { min: 64, max: 1400 } };
+    const hop = { problem: "hopCountRange", params: { min: 1, max: 255 } };
+    const size = { problem: "maxSizeRange", params: { min: 64, max: 1400 } };
     assert.deepEqual(problem(STORED, { hopCount: "0" }), hop);
     assert.deepEqual(problem(STORED, { hopCount: "256" }), hop);
     assert.deepEqual(problem(STORED, { hopCount: "1e1" }), hop);
@@ -262,8 +253,8 @@ describe("save check", () => {
   });
 
   it("takes each option at both bounds and refuses a sign, exponent or fraction", () => {
-    const hop = { key: "hopCountRange", values: { min: 1, max: 255 } };
-    const size = { key: "maxSizeRange", values: { min: 64, max: 1400 } };
+    const hop = { problem: "hopCountRange", params: { min: 1, max: 255 } };
+    const size = { problem: "maxSizeRange", params: { min: 64, max: 1400 } };
     for (const typed of ["", "1", "255", " 9 ", "009", "00000000009"]) {
       assert.equal(problem(STORED, { hopCount: typed }), null, typed);
     }
@@ -309,33 +300,24 @@ describe("server typed into the add box but not added", () => {
 
   it("shows its invalid address only on Save", () => {
     const check = typed(STORED, {}, "192.");
-    assert.deepEqual(check.onSave, { key: "serverInvalid", values: { addr: "192." } });
+    assert.deepEqual(check.onSave, { problem: "serverInvalid", params: { addr: "192." } });
     assert.equal(check.shown, null);
   });
 
   it("still shows the other problems while typing", () => {
-    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "192.").shown, {
-      key: "serverInvalid",
-      values: { addr: "bad" },
-    });
-    assert.deepEqual(typed(STORED, { upstreamInterfaces: [] }, "192.0.2.9").shown, {
-      key: "listenUpstreamPair",
-      values: {},
-    });
-    assert.deepEqual(typed(STORED, { servers: [] }, "").shown, { key: "serverRequired", values: {} });
+    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "192.").shown, { problem: "serverInvalid", params: { addr: "bad" } });
+    assert.deepEqual(typed(STORED, { upstreamInterfaces: [] }, "192.0.2.9").shown, { problem: "listenUpstreamPair", params: {} });
+    assert.deepEqual(typed(STORED, { servers: [] }, "").shown, { problem: "serverRequired", params: {} });
     // An emptied list whose add box holds unfinished text is not reported as missing a server,
     // and the checks after that one still run.
     assert.equal(typed(STORED, { servers: [] }, "192.").shown, null);
-    assert.deepEqual(typed(EMPTY, { listenInterfaces: ["eth1"] }, "192.").shown, { key: "listenUpstreamPair", values: {} });
+    assert.deepEqual(typed(EMPTY, { listenInterfaces: ["eth1"] }, "192.").shown, { problem: "listenUpstreamPair", params: {} });
     assert.deepEqual(
       typed(EMPTY, { listenInterfaces: ["eth1"], upstreamInterfaces: ["eth0"], interfaces: ["eth2"] }, "192.").shown,
-      { key: "broadcastExclusive", values: {} },
+      { problem: "broadcastExclusive", params: {} },
     );
     // Text equal to a listed server adds nothing, so that server keeps its own check.
-    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "bad").shown, {
-      key: "serverInvalid",
-      values: { addr: "bad" },
-    });
+    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "bad").shown, { problem: "serverInvalid", params: { addr: "bad" } });
   });
 });
 

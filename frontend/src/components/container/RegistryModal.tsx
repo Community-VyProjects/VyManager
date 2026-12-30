@@ -72,11 +72,11 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
     };
     const issue = registryProblem(registry, draft, { features, ranges, values, existingNames });
     if (issue) {
-      setError(isSecretMaskProblem(issue.key)
-        ? tc(issue.key, { field: tc("password") })
-        : issue.key === "mirrorPortRange"
-          ? tc("rowError", { name: t("registries.mirror"), error: tc("rangeError", { field: tc("port"), ...issue.values }) })
-          : t(`registryProblems.${issue.key}`, issue.values));
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: tc("password") })
+        : issue.problem === "mirrorPortRange"
+          ? tc("rowError", { name: t("registries.mirror"), error: tc("rangeError", { field: tc("port"), ...issue.params }) })
+          : t(`registryProblems.${issue.problem}`, issue.params));
       return;
     }
     setSaving(true);

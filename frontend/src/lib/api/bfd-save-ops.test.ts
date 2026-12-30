@@ -95,15 +95,12 @@ describe("addresses", () => {
       assert.equal(address(ok), null, ok);
     }
     for (const bad of ["foo.bar", "999.1.1.1", "1.2.3", "2001:db8::1::2", "fe80::1%eth0", "::ffff:192.0.2.1"]) {
-      assert.deepEqual(address(bad), { key: "addressInvalid" }, bad);
+      assert.deepEqual(address(bad), { problem: "addressInvalid", params: {} }, bad);
     }
   });
 
   it("finds a configured peer whatever its IPv6 spelling", () => {
-    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8:0::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), {
-      key: "addressExists",
-      name: "2001:db8::1",
-    });
+    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8:0::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), { problem: "addressExists", params: { name: "2001:db8::1" } });
     assert.equal(bfdPeerProblem(null, peerFields({ address: "2001:db8::3", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), null);
   });
 });
@@ -112,17 +109,14 @@ describe("profile check", () => {
   it("takes the lab tag syntax, underscores included", () => {
     assert.equal(bfdProfileProblem(null, profileFields({ name: "fast_detect" }), RANGES, []), null);
     assert.equal(bfdProfileProblem(null, profileFields({ name: "a".repeat(32) }), RANGES, []), null);
-    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: "  " }), RANGES, []), { key: "nameRequired" });
+    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: "  " }), RANGES, []), { problem: "nameRequired", params: {} });
     for (const bad of ["a b", "a.b", "a".repeat(33)]) {
-      assert.deepEqual(bfdProfileProblem(null, profileFields({ name: bad }), RANGES, []), { key: "nameInvalid" }, bad);
+      assert.deepEqual(bfdProfileProblem(null, profileFields({ name: bad }), RANGES, []), { problem: "nameInvalid", params: {} }, bad);
     }
   });
 
   it("rejects a name already configured, trimmed and case-sensitive", () => {
-    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: " CORE " }), RANGES, ["CORE"]), {
-      key: "nameExists",
-      name: "CORE",
-    });
+    assert.deepEqual(bfdProfileProblem(null, profileFields({ name: " CORE " }), RANGES, ["CORE"]), { problem: "nameExists", params: { name: "CORE" } });
     assert.equal(bfdProfileProblem(null, profileFields({ name: "core" }), RANGES, ["CORE"]), null);
     assert.equal(bfdProfileProblem(FULL_PROFILE, profileFields({}, FULL_PROFILE), RANGES, ["CORE"]), null);
   });
@@ -137,7 +131,7 @@ describe("profile check", () => {
       for (const bad of [String(range.min - 1), String(range.max + 1), "1e1", "2.5", "x"]) {
         assert.deepEqual(
           bfdProfileProblem(null, profileFields({ name: "P", [key]: bad }), RANGES, []),
-          { key: "range", field: key, ...range },
+          { problem: "range", params: { ...range }, field: key },
           `${key}=${bad}`,
         );
       }
@@ -149,49 +143,40 @@ describe("peer check (lab verify rules, proven on 1.4 and 1.5)", () => {
   const ok = (over: Partial<BfdPeerFields>) => bfdPeerProblem(null, peerFields({ address: "192.0.2.1", ...over }), RANGES, []);
 
   it("requires a valid, new address", () => {
-    assert.deepEqual(ok({ address: " " }), { key: "addressRequired" });
-    assert.deepEqual(ok({ address: "foo.bar" }), { key: "addressInvalid" });
-    assert.deepEqual(ok({ address: "999.1.1.1" }), { key: "addressInvalid" });
-    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), {
-      key: "addressExists",
-      name: "2001:db8::1",
-    });
+    assert.deepEqual(ok({ address: " " }), { problem: "addressRequired", params: {} });
+    assert.deepEqual(ok({ address: "foo.bar" }), { problem: "addressInvalid", params: {} });
+    assert.deepEqual(ok({ address: "999.1.1.1" }), { problem: "addressInvalid", params: {} });
+    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8::1", sourceAddress: "2001:db8::2" }), RANGES, ["2001:db8::1"]), { problem: "addressExists", params: { name: "2001:db8::1" } });
     assert.equal(ok({ address: " 192.0.2.1 " }), null);
   });
 
   it("rejects a malformed source address", () => {
-    assert.deepEqual(ok({ sourceAddress: "10.0.0" }), { key: "sourceAddressInvalid" });
+    assert.deepEqual(ok({ sourceAddress: "10.0.0" }), { problem: "sourceAddressInvalid", params: {} });
   });
 
   it("requires a source address for an IPv6 peer", () => {
-    assert.deepEqual(ok({ address: "2001:db8::1" }), { key: "ipv6SourceAddressRequired" });
-    assert.deepEqual(ok({ address: "2001:db8::1", sourceInterface: "eth0" }), { key: "ipv6SourceAddressRequired" });
+    assert.deepEqual(ok({ address: "2001:db8::1" }), { problem: "ipv6SourceAddressRequired", params: {} });
+    assert.deepEqual(ok({ address: "2001:db8::1", sourceInterface: "eth0" }), { problem: "ipv6SourceAddressRequired", params: {} });
     assert.equal(ok({ address: "2001:db8::1", sourceAddress: "2001:db8::2" }), null);
   });
 
   it("requires source address and interface for a link-local peer", () => {
-    assert.deepEqual(ok({ address: "fe80::1", sourceAddress: "fe80::2" }), { key: "linkLocalSourceRequired" });
-    assert.deepEqual(ok({ address: "FEBF::1", sourceInterface: "eth0" }), { key: "linkLocalSourceRequired" });
+    assert.deepEqual(ok({ address: "fe80::1", sourceAddress: "fe80::2" }), { problem: "linkLocalSourceRequired", params: {} });
+    assert.deepEqual(ok({ address: "FEBF::1", sourceInterface: "eth0" }), { problem: "linkLocalSourceRequired", params: {} });
     assert.equal(ok({ address: "fe80::1", sourceAddress: "fe80::2", sourceInterface: "eth0" }), null);
-    assert.deepEqual(ok({ address: "fec0::1" }), { key: "ipv6SourceAddressRequired" });
+    assert.deepEqual(ok({ address: "fec0::1" }), { problem: "ipv6SourceAddressRequired", params: {} });
   });
 
   it("refuses the multihop combinations the commit rejects", () => {
-    assert.deepEqual(ok({ multihop: true }), { key: "multihopSourceAddressRequired" });
-    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", echoMode: true }), { key: "multihopEchoMode" });
-    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", sourceInterface: "eth0" }), {
-      key: "multihopSourceInterface",
-    });
+    assert.deepEqual(ok({ multihop: true }), { problem: "multihopSourceAddressRequired", params: {} });
+    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", echoMode: true }), { problem: "multihopEchoMode", params: {} });
+    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", sourceInterface: "eth0" }), { problem: "multihopSourceInterface", params: {} });
     assert.equal(ok({ multihop: true, sourceAddress: "192.0.2.2", minimumTtl: "10" }), null);
     assert.equal(ok({ echoMode: true, sourceInterface: "eth0" }), null);
   });
 
   it("checks the minimum TTL range only while multihop keeps it", () => {
-    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", minimumTtl: "255" }), {
-      key: "range",
-      field: "minimumTtl",
-      ...RANGES.minimum_ttl,
-    });
+    assert.deepEqual(ok({ multihop: true, sourceAddress: "192.0.2.2", minimumTtl: "255" }), { problem: "range", params: { ...RANGES.minimum_ttl }, field: "minimumTtl" });
     assert.equal(ok({ minimumTtl: "255" }), null);
     assert.equal(bfdPeerMinimumTtl({ multihop: false, minimumTtl: "10" }), "");
     assert.equal(bfdPeerMinimumTtl({ multihop: true, minimumTtl: " 10 " }), "10");

@@ -85,12 +85,12 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
       domainBlock: withDraftValue(draft.domainBlock, drafts.domainBlock),
       domainNoncache: withDraftValue(draft.domainNoncache, drafts.domainNoncache),
     };
-    const problem = webProxySettingsProblem(submitted, caps, config.outgoing_address ?? "");
-    if (problem) {
+    const issue = webProxySettingsProblem(submitted, caps, config.outgoing_address ?? "");
+    if (issue) {
       setError(
-        problem.key === "range"
-          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        issue.problem === "range"
+          ? tc("rangeError", { ...issue.params, field: fieldLabels[issue.field] })
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

@@ -141,7 +141,7 @@ describe("DHCP server dialogs", () => {
     for (const file of screens) assert.doesNotMatch(read(file), /type="number"/, file);
     const server = read("DHCPServerModal.tsx");
     assert.doesNotMatch(server, /parseInt|Number\(/);
-    assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.values \}\)/);
+    assert.match(server, /tc\("rangeError", \{ field: labels\[validationError\.field\], \.\.\.validationError\.params \}\)/);
     assert.match(server, /range=\{capabilities\.ranges\.lease\}/);
     assert.match(server, /range=\{capabilities\.ranges\.client_prefix_length\}/);
     assert.match(read("DHCPDdnsModal.tsx"), /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);

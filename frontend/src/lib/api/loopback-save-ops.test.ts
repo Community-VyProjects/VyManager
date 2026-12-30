@@ -125,7 +125,7 @@ describe("loopback ops", () => {
 
 describe("loopbackProblem", () => {
   const key = (change: (f: LoopbackForm) => void, original: LoopbackInterface | null = FULL, c: LoopbackCapabilities | null = CAPS15) =>
-    loopbackProblem(original, edit(original, change), c)?.key ?? null;
+    loopbackProblem(original, edit(original, change), c)?.problem ?? null;
 
   it("passes an untouched edit and an empty create, and needs the capabilities", () => {
     for (const c of [CAPS14, CAPS15]) {
@@ -136,10 +136,7 @@ describe("loopbackProblem", () => {
   });
 
   it("refuses a mirror to itself and a mirror beside a redirect", () => {
-    assert.deepEqual(loopbackProblem(FULL, edit(FULL, (f) => { f.mirror_egress = " lo "; }), CAPS15), {
-      key: "mirrorSelf",
-      values: { name: "lo" },
-    });
+    assert.deepEqual(loopbackProblem(FULL, edit(FULL, (f) => { f.mirror_egress = " lo "; }), CAPS15), { problem: "mirrorSelf", params: { name: "lo" } });
     assert.equal(key((f) => { f.mirror_ingress = "lo"; }, null), "mirrorSelf");
     assert.equal(key((f) => { f.redirect = "eth3"; }), "mirrorWithRedirect");
     // Both labs commit a redirect to itself.
@@ -148,10 +145,7 @@ describe("loopbackProblem", () => {
 
   it("checks the addresses the save adds, by the device's version", () => {
     for (const value of ["192.0.2.0/24", "192.0.2.1", "x"]) {
-      assert.deepEqual(loopbackProblem(null, edit(null, (f) => { f.addresses = [value]; }), CAPS15), {
-        key: "addressInvalid",
-        values: { value },
-      });
+      assert.deepEqual(loopbackProblem(null, edit(null, (f) => { f.addresses = [value]; }), CAPS15), { problem: "addressInvalid", params: { value } });
     }
     const network = (f: LoopbackForm) => { f.addresses = [...f.addresses, "2001:db8:5::/64"]; };
     assert.equal(key(network, FULL, CAPS14), "addressInvalid");
@@ -195,7 +189,7 @@ describe("LoopbackModal", () => {
   it("runs the check on the merged form before the save and shows the problem's tab", () => {
     assert.ok(modal.includes("const saved = withDrafts(form, drafts);"));
     assert.ok(modal.includes("loopbackProblem(original, saved, capabilities)"));
-    assert.ok(modal.includes("setTab(PROBLEM_TAB[issue.key]);"));
+    assert.ok(modal.includes("setTab(PROBLEM_TAB[issue.problem]);"));
     assert.ok(modal.includes("loopbackService.updateInterface(original, saved)"));
     assert.ok(modal.includes("loopbackService.createInterface(saved)"));
   });

@@ -294,17 +294,15 @@ describe("interfaces", () => {
   });
 
   it("rejects hello-multiplier with dead-interval", () => {
-    assert.equal(ifaceProblem({ hello_multiplier: 5, dead_interval: 40 })?.key, "helloMultiplierDeadInterval");
+    assert.equal(ifaceProblem({ hello_multiplier: 5, dead_interval: 40 })?.problem, "helloMultiplierDeadInterval");
   });
 
   it("rejects a retransmit-window outside the lab range 20-1000", () => {
-    assert.deepEqual(ifaceProblem({ retransmit_window: 19 }), { key: "retransmitWindowRange", min: 20, max: 1000 });
-    assert.equal(ifaceProblem({ retransmit_window: 1001 })?.key, "retransmitWindowRange");
+    assert.deepEqual(ifaceProblem({ retransmit_window: 19 }), { problem: "retransmitWindowRange", params: { min: 20, max: 1000 } });
+    assert.equal(ifaceProblem({ retransmit_window: 1001 })?.problem, "retransmitWindowRange");
     assert.equal(ifaceProblem({ retransmit_window: 20 }), null);
     const vl = { address: "192.0.2.1", retransmit_window: 5, authentication: { ...EMPTY_AUTH } };
-    assert.deepEqual(areaProblem({ virtual_links: [vl] }), {
-      key: "retransmitWindowRange", min: 20, max: 1000, name: "192.0.2.1",
-    });
+    assert.deepEqual(areaProblem({ virtual_links: [vl] }), { problem: "retransmitWindowRange", params: { min: 20, max: 1000, name: "192.0.2.1" } });
   });
 });
 
@@ -347,7 +345,7 @@ describe("areas", () => {
       { prefix: "10.0.0.0/16", not_advertise: false },
       { prefix: "10.0.0.0/16 ", not_advertise: false },
     ];
-    assert.deepEqual(areaProblem({ ranges }), { key: "rangeDuplicate" });
+    assert.deepEqual(areaProblem({ ranges }), { problem: "rangeDuplicate", params: {} });
   });
 });
 
@@ -461,15 +459,15 @@ describe("advanced lists", () => {
 
   it("rejects combinations the lab rejects", () => {
     const sr = (segmentRouting: Partial<OspfSegmentRouting>) =>
-      advancedProblem({ segmentRouting: { prefixes: [], ...segmentRouting } })?.key ?? null;
+      advancedProblem({ segmentRouting: { prefixes: [], ...segmentRouting } })?.problem ?? null;
     assert.deepEqual(
       advancedProblem({ summaryAddresses: [{ prefix: "10.0.0.0/8", tag: 1, no_advertise: true }] }),
-      { key: "summaryTagNoAdvertise" },
+      { problem: "summaryTagNoAdvertise", params: {} },
     );
     assert.equal(sr({ local_block_low: 16, local_block_high: 17 }), "srLocalNeedsGlobal");
     assert.equal(sr({ global_block_low: 16 }), "srBlockPair");
     assert.equal(sr({ prefixes: [{ prefix: "10.0.0.1/32", explicit_null: false, no_php_flag: false }] }), "srIndexRequired");
-    assert.deepEqual(advancedProblem({ neighbors: [{ address: "", priority: 1 }] }), { key: "neighborAddressRequired" });
+    assert.deepEqual(advancedProblem({ neighbors: [{ address: "", priority: 1 }] }), { problem: "neighborAddressRequired", params: {} });
   });
 
   it("refuses a label block whose low is not below its high, as both labs do", () => {
@@ -480,10 +478,10 @@ describe("advanced lists", () => {
       },
     });
     for (const name of ["global", "local"] as const) {
-      assert.deepEqual(block(name, "16000", ""), { key: "srBlockPair", block: name });
-      assert.deepEqual(block(name, "16000", "16000"), { key: "srBlockOrder", block: name });
-      assert.deepEqual(block(name, "016000", "16000"), { key: "srBlockOrder", block: name });
-      assert.deepEqual(block(name, "16001", "16000"), { key: "srBlockOrder", block: name });
+      assert.deepEqual(block(name, "16000", ""), { problem: "srBlockPair", params: {}, block: name });
+      assert.deepEqual(block(name, "16000", "16000"), { problem: "srBlockOrder", params: {}, block: name });
+      assert.deepEqual(block(name, "016000", "16000"), { problem: "srBlockOrder", params: {}, block: name });
+      assert.deepEqual(block(name, "16001", "16000"), { problem: "srBlockOrder", params: {}, block: name });
       assert.equal(block(name, "9999", "10000"), null, name);
     }
   });
@@ -722,9 +720,9 @@ describe("shared range check", () => {
 
   it("refuses a retransmit-window outside the range or not a whole number", () => {
     for (const bad of [0, 19, 1001, -50, 20.5, 1e21, 12345678901, NaN, Infinity]) {
-      assert.equal(ifaceProblem({ retransmit_window: bad })?.key, "retransmitWindowRange", String(bad));
+      assert.equal(ifaceProblem({ retransmit_window: bad })?.problem, "retransmitWindowRange", String(bad));
       const link = { address: "192.0.2.1", retransmit_window: bad, authentication: { ...EMPTY_AUTH } };
-      assert.equal(areaProblem({ virtual_links: [link] })?.key, "retransmitWindowRange", String(bad));
+      assert.equal(areaProblem({ virtual_links: [link] })?.problem, "retransmitWindowRange", String(bad));
     }
     const edge = { address: "192.0.2.1", retransmit_window: 1000, authentication: { ...EMPTY_AUTH } };
     assert.equal(areaProblem({ virtual_links: [edge] }), null);
@@ -732,7 +730,7 @@ describe("shared range check", () => {
 
   it("is the shared helper, with no private digit check", () => {
     const ops = readFileSync(fileURLToPath(new URL("./ospf-save-ops.ts", import.meta.url)), "utf8");
-    assert.match(ops, /import \{ first, pimRange, rangeProblem \} from "\.\/pim-save-ops";/);
+    assert.match(ops, /import \{ pimRange, rangeProblem \} from "\.\/pim-save-ops";/);
     assert.doesNotMatch(ops, /OSPF_MD5_KEY_ID|OSPF_RETRANSMIT_WINDOW|NumberRange = /);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|Number\.isInteger|id < 1|id > 255|\{ min: number; max: number \}/);
   });
@@ -919,7 +917,7 @@ describe("numeric fields read as text", () => {
     for (const [key, rangeKey, name, check] of FIELDS) {
       const range = CAPS.ranges[rangeKey];
       assert.ok(range, rangeKey);
-      const expected = { key, ...range, ...(name && { name }) };
+      const expected = { problem: key, params: { ...range, ...(name && { name }) } };
       for (const bad of [...BAD, String(range.min - 1), String(range.max + 1)]) {
         assert.deepEqual(check(bad), expected, `${key} ${rangeKey} ${bad}`);
       }
@@ -939,7 +937,7 @@ describe("numeric fields read as text", () => {
     for (const caps of [null, undefined, { ranges: {} }]) {
       assert.equal(ospfRange(caps, "metric"), null);
       assert.equal(ospfRedistributeProblem({ protocol: "bgp", metric: "16777215" }, caps), null);
-      assert.equal(ospfRedistributeProblem({ protocol: "bgp", metric: "64e" }, caps)?.key, "metricRange");
+      assert.equal(ospfRedistributeProblem({ protocol: "bgp", metric: "64e" }, caps)?.problem, "metricRange");
     }
   });
 
@@ -1005,7 +1003,7 @@ describe("numeric fields read as text", () => {
 
 describe("area and table ids", () => {
   const exists = (area_id: string, existingIds: string[]) =>
-    ospfAreaProblem(area({ area_id }), CAPS, { ...RW, existingIds })?.key ?? null;
+    ospfAreaProblem(area({ area_id }), CAPS, { ...RW, existingIds })?.problem ?? null;
 
   it("finds an existing area whatever the padding, and compares a dotted id as typed", () => {
     assert.equal(exists("1", ["01"]), "areaIdExists");
@@ -1018,7 +1016,7 @@ describe("area and table ids", () => {
 
   it("refuses an area id that is no number in range and no address", () => {
     for (const area_id of ["64e", "1e3", "2.5", "-1", "4294967296", "1.2.3"]) {
-      assert.deepEqual(ospfAreaProblem(area({ area_id }), CAPS, RW), { key: "areaIdInvalid", min: 0, max: 4294967295 }, area_id);
+      assert.deepEqual(ospfAreaProblem(area({ area_id }), CAPS, RW), { problem: "areaIdInvalid", params: { min: 0, max: 4294967295 } }, area_id);
     }
   });
 
@@ -1083,7 +1081,7 @@ describe("numeric fields of the screens", () => {
   });
 
   it("name the low and high field in a label block error, in both locales", () => {
-    assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[key\], \{ \.\.\.bounds, low, high \}\)/);
+    assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[problem\], \{ \.\.\.params, low, high \}\)/);
     for (const locale of ["en", "zh-CN"]) {
       const { advanced } = messageCatalog(locale, "ospf") as Record<string, Record<string, string>>;
       for (const text of [advanced.srBlockPair, advanced.srBlockOrder]) assert.match(text, /\{low\}.*\{high\}/, locale);

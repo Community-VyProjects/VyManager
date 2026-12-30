@@ -24,8 +24,8 @@ export function useQoSText() {
     const key = qosTypeLabelKey(type);
     return key ? t(`types.${key}`) : type;
   };
-  const problemText = (problem: QoSProblem): string => {
-    const where = problem.where
+  const problemText = (issue: QoSProblem): string => {
+    const where = issue.where
       .map((w) => {
         switch (w.kind) {
           case "defaultClass":
@@ -38,13 +38,13 @@ export function useQoSText() {
         }
       })
       .join(" › ");
-    if (isDescriptionProblem(problem.key)) return tc("rowError", { name: where, error: tc(problem.key, problem.values) });
-    const field = problem.field ? leafLabel(problem.field) : "";
-    if (problem.key === "leafRange") {
-      return tc("rowError", { name: where, error: tc("rangeError", { field, ...problem.values }) });
+    if (isDescriptionProblem(issue.problem)) return tc("rowError", { name: where, error: tc(issue.problem, issue.params) });
+    const field = issue.field ? leafLabel(issue.field) : "";
+    if (issue.problem === "leafRange") {
+      return tc("rowError", { name: where, error: tc("rangeError", { field, ...issue.params }) });
     }
-    return t(`problems.${problem.key}`, {
-      ...problem.values,
+    return t(`problems.${issue.problem}`, {
+      ...issue.params,
       where,
       field,
     });

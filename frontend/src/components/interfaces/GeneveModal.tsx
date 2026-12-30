@@ -142,14 +142,14 @@ export function GeneveModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: GeneveProblem) => {
-    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    if (isDescriptionProblem(p.problem) || isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.problem === "ipAdjustMssInvalid" || p.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.problem}`, { ...p.params, ...list(p.lists) });
     }
-    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
-    return t(`modal.errors.${p.key}`, p.values);
+    if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return t(`modal.errors.${p.problem}`, p.params);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -157,7 +157,7 @@ export function GeneveModal({
     const saved = withDrafts(form, drafts);
     const issue = geneveProblem(original, saved, capabilities, { others, bridgeMember });
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      setTab(PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

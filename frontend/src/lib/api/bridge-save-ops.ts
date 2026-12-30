@@ -37,6 +37,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp, VlanParent } from "./types/ethernet";
 import type { BridgeCapabilities, BridgeFeature, BridgeInterface, BridgeMember } from "./bridge";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bridge`. */
@@ -369,11 +370,9 @@ export type BridgeOwnProblemKey =
   | "memberGuards";
 
 /** A problem of an own leaf or rule (texts in the `bridgeInterface` catalog, or the common lines). */
-export interface BridgeOwnProblem {
+export interface BridgeOwnProblem extends SaveIssue<BridgeOwnProblemKey> {
   source: "bridge";
-  key: BridgeOwnProblemKey;
   area: BridgeArea;
-  values?: Record<string, string | number>;
   /** Set for `range`: which field. */
   field?: BridgeRangeField;
 }
@@ -387,11 +386,7 @@ export function isOwnProblem(p: BridgeProblem): p is BridgeOwnProblem {
 }
 
 function own(key: BridgeOwnProblemKey, area: BridgeArea, values?: Record<string, string | number>): BridgeOwnProblem {
-  return values ? { source: "bridge", key, area, values } : { source: "bridge", key, area };
-}
-
-function rangeProblem(field: BridgeRangeField, range: NumberRange): BridgeOwnProblem {
-  return { source: "bridge", key: "range", area: "bridge", field, values: { min: range.min, max: range.max } };
+  return { ...saveIssue(key, values), source: "bridge", area };
 }
 
 /** What the save check reads besides the form: the page's other bridges and its interfaces. */
@@ -462,15 +457,12 @@ function memberProblem(
     if (port && port.addresses.length > 0) return own("memberHasAddress", "members", { name });
     if (port?.vrf) return own("memberHasVrf", "members", { name });
   }
-  if (m.cost !== stored?.cost && !inRange(m.cost, r.member_cost)) {
-    return own("memberCostRange", "members", { name, min: r.member_cost.min, max: r.member_cost.max });
-  }
-  if (m.priority !== stored?.priority && !inRange(m.priority, r.member_priority)) {
-    return own("memberPriorityRange", "members", { name, min: r.member_priority.min, max: r.member_priority.max });
-  }
-  if (m.native_vlan !== stored?.native_vlan && !inRange(m.native_vlan, r.member_vlan)) {
-    return own("memberNativeVlanRange", "members", { name, min: r.member_vlan.min, max: r.member_vlan.max });
-  }
+  const outside = first(
+    m.cost === stored?.cost ? null : rangeIssue("memberCostRange", m.cost, r.member_cost, { name }),
+    m.priority === stored?.priority ? null : rangeIssue("memberPriorityRange", m.priority, r.member_priority, { name }),
+    m.native_vlan === stored?.native_vlan ? null : rangeIssue("memberNativeVlanRange", m.native_vlan, r.member_vlan, { name }),
+  );
+  if (outside) return { ...outside, source: "bridge", area: "members" };
   for (const value of m.allowed_vlan) {
     if (!stored?.allowed_vlan.includes(value) && !allowedVlanOk(value, r.member_vlan)) {
       return own("memberAllowedVlanInvalid", "members", { name, value, min: r.member_vlan.min, max: r.member_vlan.max });
@@ -515,7 +507,8 @@ export function bridgeProblem(
     ["priority", (f) => f.priority, r.priority],
   ];
   for (const [field, read, range] of timers) {
-    if (!same(read) && !inRange(read(n), range)) return rangeProblem(field, range);
+    const issue = same(read) ? null : rangeIssue("range", read(n), range);
+    if (issue) return { ...issue, source: "bridge", area: "bridge", field };
   }
   // A vif needs VLAN awareness: the vifs go first.
   if (original && !n.enable_vlan && !same((f) => f.enable_vlan) && original.vif.length > 0) {

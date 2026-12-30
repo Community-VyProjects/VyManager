@@ -105,16 +105,12 @@ export function VrrpGroupModal({
   /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
   const editList = listEditor(() => setError(null));
 
-  const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
-    if (problem.key === "outOfRange") return haRangeText(t, tc, problem);
-    if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
-    if (isDescriptionProblem(problem.key)) return tc(problem.key, problem.params);
-    return t(`vrrpModal.${problem.key}`, {
-      address: problem.address ?? "",
-      name: problem.name ?? "",
-      max: problem.max ?? 0,
-    });
+  const problemText = (issue: HAProblem<VrrpGroupProblemKey>): string => {
+    if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
+    if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: tc("password") });
+    if (isDescriptionProblem(issue.problem)) return tc(issue.problem, issue.params);
+    return t(`vrrpModal.${issue.problem}`, issue.params);
   };
 
   const close = (open: boolean) => {

@@ -35,6 +35,6 @@ describe("the interface delete confirms' strings", () => {
       assert.equal(typeof messageText(messageCatalog(locale, "virtualEthernet"), "delete.inNamespace"), "string", locale);
     }
     assert.match(source, /tVlan\(`delete\.types\.\$\{VLAN_LEVEL_KEY\[target\.level\]\}`\)/);
-    assert.match(source, /tVeth\(`delete\.\$\{problem\.key\}`, problem\.values\)/);
+    assert.match(source, /tVeth\(`delete\.\$\{issue\.problem\}`, issue\.params\)/);
   });
 });
