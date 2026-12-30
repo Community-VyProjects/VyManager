@@ -51,6 +51,8 @@ import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { BFD_TABS } from "@/lib/query-tabs";
 
 export function BfdContent() {
   const t = useTranslations("bfd");
@@ -65,7 +67,7 @@ export function BfdContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("peers");
+  const [activeTab, setActiveTab] = useLinkedSection(BFD_TABS, { of: { section: "bfd" } });
 
   // Live (operational) BFD sessions — includes dynamic peers from routing protocols
   const [liveSessions, setLiveSessions] = useState<BfdPeerStatus[]>([]);

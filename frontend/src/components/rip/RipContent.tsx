@@ -75,6 +75,8 @@ import {
   type RipOverviewField,
 } from "@/lib/api/rip-save-ops";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { RIP_TABS } from "@/lib/query-tabs";
 
 const VERSIONS = ["1", "2"];
 
@@ -119,7 +121,7 @@ export function RipContent() {
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(RIP_TABS, { of: { protocol: "rip" } });
 
   // ============================================================
   // Overview / Timers editing

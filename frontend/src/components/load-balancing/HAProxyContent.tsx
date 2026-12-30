@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -26,7 +25,8 @@ import {
 } from "@/lib/api/load-balancing";
 import { backendDeleteIssue, usesSsl } from "@/lib/api/load-balancing-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { shownSection, type SectionPick } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { HAPROXY_TABS } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
@@ -37,16 +37,12 @@ import { HAProxyQuickSetupModal } from "./HAProxyQuickSetupModal";
 import { SslIcon, useHaproxyIssueText } from "./HAProxyFields";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
-const HAPROXY_TABS = ["backends", "services"] as const;
-type HaproxyTab = (typeof HAPROXY_TABS)[number];
-
 type OpenDialog = "globals" | "quickSetup" | "backend" | "service";
 
 export function HAProxyContent() {
   const t = useTranslations("haproxy");
   const tc = useTranslations("common");
   const issueText = useHaproxyIssueText();
-  const searchParams = useSearchParams();
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.LOAD_BALANCING);
 
@@ -64,10 +60,7 @@ export function HAProxyContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // A tab from the URL applies until the user picks one for that URL.
-  const [pickedTab, setPickedTab] = useState<SectionPick<HaproxyTab> | null>(null);
-  const link = searchParams.toString();
-  const tab = shownSection(HAPROXY_TABS, searchParams.get("tab"), link, pickedTab) ?? "backends";
+  const [tab, setTab] = useLinkedSection(HAPROXY_TABS);
 
   const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
@@ -295,7 +288,7 @@ export function HAProxyContent() {
       </div>
 
       {/* Tabs */}
-      <Tabs value={tab} onValueChange={(id) => setPickedTab({ link, id: id as HaproxyTab })}>
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="backends">
             {t("backends")}

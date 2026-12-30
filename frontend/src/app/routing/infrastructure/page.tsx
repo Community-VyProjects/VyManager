@@ -20,7 +20,8 @@ import { Settings, ChevronRight, Activity, Box, Waypoints, Globe, Shield, GitBra
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
-import { shownSection, type SectionPick } from "@/lib/query-tabs";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -73,7 +74,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
     (infra) => canRead(infra.permission) && (!infra.requiresCapability || teSupported === true),
   );
   // A click picks a component until the link changes.
-  const [pick, setPick] = useState<SectionPick<InfraType> | null>(null);
+  const [pick, setPick] = useSectionPick<InfraType>(link);
   // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
   const teUnanswered = readsTe && teSupported === null;
   const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link));

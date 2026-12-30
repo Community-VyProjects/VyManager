@@ -8,12 +8,15 @@ import { Pim6Content } from "@/components/pim6/Pim6Content";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Radio, ChevronRight, Wifi } from "lucide-react";
-import { useState } from "react";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 
 type MulticastType = "igmp-proxy" | "pim" | "pim6";
 
@@ -27,9 +30,11 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
   const multicast = allMulticast.filter((protocol) => canRead(protocol.permission));
-  // The first of them until the user picks one. No link names a protocol of this page.
-  const [picked, setSelectedMulticast] = useState<MulticastType | null>(null);
-  const selectedMulticast = multicast.find((protocol) => protocol.id === picked)?.id ?? multicast[0]?.id ?? null;
+  const searchParams = useSearchParams();
+  // The whole link: a click holds until any of it changes, not only the protocol it names.
+  const link = searchParams.toString();
+  const [pick, setPick] = useSectionPick<MulticastType>(link);
+  const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), searchParams.get("section"), link, pick);
 
   return (
     <AppLayout>
@@ -58,7 +63,7 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
                   return (
                     <button
                       key={protocol.id}
-                      onClick={() => setSelectedMulticast(protocol.id)}
+                      onClick={() => setPick({ link, id: protocol.id })}
                       className={cn(
                         "w-full text-left rounded-lg px-3 py-3 transition-all",
                         selectedMulticast === protocol.id
@@ -115,11 +120,19 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   );
 }
 
-export default function MulticastPage() {
+function MulticastPageInner() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={allMulticast.map((protocol) => protocol.permission)} page={navTitle("Multicast")}>
       {({ canRead }) => <MulticastScreen canRead={canRead} />}
     </ReadGate>
+  );
+}
+
+export default function MulticastPage() {
+  return (
+    <Suspense>
+      <MulticastPageInner />
+    </Suspense>
   );
 }

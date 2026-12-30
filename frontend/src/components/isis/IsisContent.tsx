@@ -78,6 +78,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useTranslations } from "next-intl";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { ISIS_TABS } from "@/lib/query-tabs";
 
 // ============================================================================
 // Helpers
@@ -144,7 +146,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   /** Pick lists that failed to load for a reason other than a 403. */
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(ISIS_TABS, { of: { protocol: "isis" } });
 
   const [ifaceSearch, setIfaceSearch] = useState("");
 

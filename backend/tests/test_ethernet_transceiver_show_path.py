@@ -37,6 +37,14 @@ def test_transceiver_path_is_the_old_op_path_on_every_version(version):
     assert mapper.get_ethernet_transceiver_show_path("eth0") == OLD_PATH
 
 
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+@pytest.mark.parametrize("method", ["get_ethernet_offload_show_path", "get_ethernet_transceiver_show_path"])
+@pytest.mark.parametrize("name", ["enp=$(id)", "enp0/../../all", "-h"])
+def test_a_name_the_op_wrapper_would_evaluate_is_refused(version, method, name):
+    with pytest.raises(ValueError, match="^interface must not contain '='"):
+        getattr(get_interface_catalog_mapper(version), method)(name)
+
+
 def test_transceiver_path_is_shared_not_versioned():
     assert "get_ethernet_transceiver_show_path" in vars(InterfaceCatalogMapper)
     assert "get_ethernet_transceiver_show_path" not in vars(InterfaceCatalogMapperV1_5)

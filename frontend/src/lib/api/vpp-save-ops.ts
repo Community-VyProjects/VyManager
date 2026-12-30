@@ -48,7 +48,7 @@ export function vppMtuRange(subType: VppSubType, ranges: VppRanges): NumberRange
 /** An xconnect joins exactly two interfaces (conf_mode verify). */
 export const XCONNECT_MEMBER_COUNT = 2;
 
-export const ALL_VPP_SUB_TYPES: VppSubType[] = ["bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect"];
+export const ALL_VPP_SUB_TYPES = ["bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect"] as const satisfies readonly VppSubType[];
 
 /** Tag-node name regex per sub-type (`vppbr0` is reserved). */
 export const VPP_NAME_PATTERNS: Record<VppSubType, RegExp> = {
@@ -438,7 +438,7 @@ export function vppRemovalHold(
   return null;
 }
 
-function configuredNames(rows: VppRows, types: VppSubType[]): string[] {
+function configuredNames(rows: VppRows, types: readonly VppSubType[]): string[] {
   return types.flatMap((t) => rows[t].map((r) => r.name));
 }
 

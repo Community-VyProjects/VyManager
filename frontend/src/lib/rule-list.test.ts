@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionMessageKey, familyLabel, nextRuleNumber, reorderMoveCount, sectionType } from "./rule-list";
+import { actionMessageKey, familyLabel, nextRuleNumber, reorderMoveCount } from "./rule-list";
 
 test("reorderMoveCount counts only the rules whose number changes", () => {
   assert.equal(reorderMoveCount([10, 20, 30]), 0);
@@ -39,17 +39,4 @@ test("familyLabel is the family of a list type or a policy type", () => {
   assert.equal(familyLabel("ipv6"), "IPv6");
   assert.equal(familyLabel("route"), "IPv4");
   assert.equal(familyLabel("route6"), "IPv6");
-});
-
-test("sectionType takes only a family of the page", () => {
-  const lists = ["ipv4", "ipv6"] as const;
-  const policies = ["route", "route6"] as const;
-  assert.equal(sectionType("ipv6", lists), "ipv6");
-  assert.equal(sectionType("ipv4", lists), "ipv4");
-  assert.equal(sectionType("route", lists), null);
-  assert.equal(sectionType(null, lists), null);
-  assert.equal(sectionType("", lists), null);
-  assert.equal(sectionType("route6", policies), "route6");
-  assert.equal(sectionType("route", policies), "route");
-  assert.equal(sectionType("ipv6", policies), null);
 });

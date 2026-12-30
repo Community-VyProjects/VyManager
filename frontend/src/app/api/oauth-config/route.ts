@@ -9,10 +9,10 @@ export const dynamic = "force-dynamic";
 
 // GET /api/oauth-config — list all providers (no secrets)
 export async function GET(request: NextRequest) {
-  return proxyOauthConfig(request, "/oauth-config", "GET");
+  return proxyOauthConfig(request, ["oauth-config"], "GET");
 }
 
 // POST /api/oauth-config — create or update a provider
 export async function POST(request: NextRequest) {
-  return proxyOauthConfig(request, "/oauth-config", "POST");
+  return proxyOauthConfig(request, ["oauth-config"], "POST");
 }

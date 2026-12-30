@@ -54,6 +54,8 @@ import { useRpkiProblemText } from "./useRpkiProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { RPKI_TABS } from "@/lib/query-tabs";
 
 const TIMER_LABELS: Record<RpkiTimerKey, "settings.expireInterval" | "settings.pollingPeriod" | "settings.retryInterval"> = {
   expire_interval: "settings.expireInterval",
@@ -103,7 +105,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"cache-servers" | "settings">("cache-servers");
+  const [activeTab, setActiveTab] = useLinkedSection(RPKI_TABS, { of: { section: "rpki" } });
 
   // Modal state. The subject stays set after close so the dialog keeps its
   // text while it animates out; modalKey remounts the modal on every open.

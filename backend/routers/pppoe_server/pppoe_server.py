@@ -572,25 +572,26 @@ async def get_pppoe_sessions(
 # Endpoint 4: Reset a user session
 # ========================================================================
 
-@router.post("/sessions/{username}/reset", response_model=VyOSResponse)
+@router.post("/sessions/{username:path}/reset", response_model=VyOSResponse)
 async def reset_pppoe_session(http_request: Request, username: str):
     """Terminate all active PPPoE sessions belonging to a username."""
     await require_write_permission(http_request, FeatureGroup.PPPOE)
-    username = username.strip()
-    if not username or username in {".", ".."} or any(char in username for char in "\r\n"):
-        raise HTTPException(status_code=400, detail="Invalid PPPoE username")
-
     try:
         service = get_session_vyos_service(http_request)
-        response = await run_in_threadpool(
-            service.device.reset,
-            path=_mapper(service.get_version()).session_reset_path(username),
-        )
+        try:
+            path = _mapper(service.get_version()).session_reset_path(username)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        response = await run_in_threadpool(service.device.reset, path=path)
         if response.status != 200:
             return VyOSResponse(
                 success=False,
                 error=response.error or None,
             )
+        # A reset that ran prints a blank line; anything else is why it did not.
+        output = str(response.result or "").strip()
+        if output:
+            return VyOSResponse(success=False, error=output)
         return VyOSResponse(
             success=True,
             data={"message": f"PPPoE sessions reset for {username}"},
@@ -598,7 +599,7 @@ async def reset_pppoe_session(http_request: Request, username: str):
     except HTTPException:
         raise
     except Exception:
-        logger.exception("Unhandled error resetting PPPoE sessions for %s", username)
+        logger.exception("Unhandled error resetting PPPoE sessions for %r", username)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 

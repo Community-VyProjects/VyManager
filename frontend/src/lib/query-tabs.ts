@@ -1,32 +1,5 @@
-/** Query-param tab helpers for routing pages. Nav emits `section` for static
- *  routes and `tab` for BGP; pages must consume the name nav actually sends. */
-
-const STATIC_ROUTE_TABS = [
-  "routes",
-  "arp",
-  "mroute",
-  "neighbor-proxy",
-  "tables",
-] as const;
-
-type StaticRouteTab = (typeof STATIC_ROUTE_TABS)[number];
-
-export function staticRouteTabFromSearch(
-  get: (key: string) => string | null,
-): StaticRouteTab | null {
-  const value = get("section") ?? get("tab");
-  return (STATIC_ROUTE_TABS as readonly string[]).includes(value ?? "")
-    ? (value as StaticRouteTab)
-    : null;
-}
-
-/** The route family a search hit opens on the static routes list (`family=ipv6` for an IPv6 route). */
-export function staticRouteFamilyFromSearch(
-  get: (key: string) => string | null,
-): "ipv4" | "ipv6" | null {
-  const value = get("family");
-  return value === "ipv4" || value === "ipv6" ? value : null;
-}
+/** The sections of each page a link can name, and how a page reads the one it is asked for.
+ *  A page must read the parameter that navigation and search send. */
 
 const BGP_TABS = [
   "overview",
@@ -42,26 +15,11 @@ type BgpTab = (typeof BGP_TABS)[number];
 export function bgpTabFromSearch(
   get: (key: string) => string | null,
 ): BgpTab | null {
-  const value = get("tab");
+  // Every protocol of the page uses `tab`: it is BGP's only on a BGP link.
+  const value = get("protocol") === "bgp" ? get("tab") : null;
   return (BGP_TABS as readonly string[]).includes(value ?? "")
     ? (value as BgpTab)
     : null;
-}
-
-const PKI_TABS = ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"] as const;
-
-export type PkiTab = (typeof PKI_TABS)[number];
-
-function isPkiTab(value: string | null): value is PkiTab {
-  return (PKI_TABS as readonly string[]).includes(value ?? "");
-}
-
-/** Nav and search emit `tab` for the PKI page. */
-export function pkiTabFromSearch(
-  get: (key: string) => string | null,
-): PkiTab | null {
-  const value = get("tab");
-  return isPkiTab(value) ? value : null;
 }
 
 const CONTAINER_TABS = [
@@ -91,19 +49,42 @@ export function containerTabFromSearch(
   return value ? CONTAINER_TAB_FROM_NAV[value] ?? null : null;
 }
 
-const DHCP_SERVER_TABS = ["subnets", "ranges", "static", "leases"] as const;
-
-type DhcpServerTab = (typeof DHCP_SERVER_TABS)[number];
-
-/** Nav and search emit `section` for the DHCP server page. */
-export function dhcpServerTabFromSearch(
-  get: (key: string) => string | null,
-): DhcpServerTab | null {
-  const value = get("section");
-  return (DHCP_SERVER_TABS as readonly string[]).includes(value ?? "")
-    ? (value as DhcpServerTab)
-    : null;
-}
+export const STATIC_ROUTE_TABS = ["routes", "arp", "mroute", "neighbor-proxy", "tables"] as const;
+export const ROUTE_FAMILIES = ["ipv4", "ipv6"] as const;
+export const ROUTE_POLICY_TYPES = ["route", "route6"] as const;
+export const PKI_TABS = ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"] as const;
+export type PkiTab = (typeof PKI_TABS)[number];
+export const DHCP_SERVER_TABS = ["subnets", "ranges", "static", "leases"] as const;
+export const IPSEC_TABS = ["s2s", "ra", "ike", "esp", "auth", "pools", "settings"] as const;
+export const PPPOE_SERVER_TABS = ["overview", "sessions", "interfaces", "auth", "pools", "ipv6pools", "ppp-options", "advanced"] as const;
+export const IPOE_SERVER_TABS = ["overview", "interfaces", "local-auth", "radius", "pools", "ipv6pools", "advanced"] as const;
+export const HIGH_AVAILABILITY_TABS = ["vrrp", "sync", "vs"] as const;
+export const HAPROXY_TABS = ["backends", "services"] as const;
+export const HAPROXY_DETAIL_TABS = ["config", "rules"] as const;
+export const GLOBAL_OPTION_CARDS = [
+  "icmp-settings", "source-routing", "icmp-redirects", "security-options", "dns-resolver", "state-policies",
+  "bridged-traffic", "geoip", "connection-timeouts",
+] as const;
+export const NAT_TYPES = ["source", "destination", "static", "cgnat"] as const;
+export const SYSTEM_SETTINGS_TABS = [
+  "general", "users", "syslog", "conntrack", "hostmap", "ipsettings", "scheduler", "flowaccounting", "advanced", "history",
+] as const;
+export const L2TP_TABS = ["overview", "users", "radius", "pools", "ipv6pools", "auth"] as const;
+export const NAT66_TYPES = ["source", "destination"] as const;
+export const CGNAT_TABS = ["pools", "rules"] as const;
+export const VLAN_LEVELS = ["vif", "vif-s", "vif-c"] as const;
+export const VLAN_PARENTS = ["ethernet", "bonding"] as const;
+export const OSPF_TABS = ["overview", "areas", "interfaces", "redistribute", "advanced"] as const;
+export const OSPFV3_TABS = ["overview", "areas", "interfaces", "redistribute", "advanced"] as const;
+export const ISIS_TABS = ["overview", "interfaces", "redistribute", "advanced"] as const;
+export const RIP_TABS = ["overview", "networks", "interfaces", "redistribute", "filters"] as const;
+export const RIPNG_TABS = ["overview", "networks", "interfaces", "redistribute", "filters"] as const;
+export const BABEL_TABS = ["interfaces", "parameters", "redistribute", "distribute-list"] as const;
+export const OPENFABRIC_TABS = ["overview", "domains", "interfaces"] as const;
+export const BFD_TABS = ["peers", "live", "profiles"] as const;
+export const MPLS_TABS = ["overview", "ldp-interfaces", "neighbors", "ldp-general", "filters", "targeted"] as const;
+export const RPKI_TABS = ["cache-servers", "settings"] as const;
+export const TRAFFIC_ENGINEERING_TABS = ["admin-groups", "interfaces"] as const;
 
 const CONNTRACK_SECTIONS = ["table-sizes", "tcp-settings"] as const;
 
@@ -197,4 +178,20 @@ export interface SectionPick<T extends string> {
 export function shownSection<T extends string>(shown: readonly T[], asked: string | null, link: string, pick: SectionPick<T> | null): T | null {
   const wanted = pick && pick.link === link ? pick.id : asked;
   return shown.find((id) => id === wanted) ?? shown[0] ?? null;
+}
+
+/** Which query parameter of a link names the section of a screen, and for which links it does. */
+export interface LinkedSection {
+  /** `tab` when left out. */
+  param?: string;
+  /**
+   * The other parameters the link must carry for `param` to mean this screen: a page of several
+   * protocols has one `tab`, which belongs to the protocol the link names.
+   */
+  of?: Readonly<Record<string, string>>;
+}
+
+/** The section the link asks this screen for, or null when it names none or speaks of another screen. */
+export function askedSection(get: (key: string) => string | null, { param = "tab", of = {} }: LinkedSection = {}): string | null {
+  return Object.entries(of).every(([key, value]) => get(key) === value) ? get(param) : null;
 }

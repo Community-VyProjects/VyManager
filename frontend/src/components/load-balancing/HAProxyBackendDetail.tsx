@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -17,7 +17,8 @@ import {
 import { lbService, type LBConfig, type LBCapabilities } from "@/lib/api/load-balancing";
 import { usesSsl } from "@/lib/api/load-balancing-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { shownSection, type SectionPick } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { HAPROXY_DETAIL_TABS } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
@@ -26,9 +27,6 @@ import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyRulesPanel } from "./HAProxyRulesPanel";
 import { PageLoading } from "@/components/layout/PageStates";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
-
-const DETAIL_TABS = ["config", "rules"] as const;
-type DetailTab = (typeof DETAIL_TABS)[number];
 
 interface Props { backendName: string }
 
@@ -46,11 +44,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   const [editConfigOpen, setEditConfigOpen] = useState(false);
-  const searchParams = useSearchParams();
-  const [pickedTab, setPickedTab] = useState<SectionPick<DetailTab> | null>(null);
-  // A tab from the URL applies until the user picks one for that URL.
-  const link = searchParams.toString();
-  const tab = shownSection(DETAIL_TABS, searchParams.get("tab"), link, pickedTab) ?? "config";
+  const [tab, setTab] = useLinkedSection(HAPROXY_DETAIL_TABS);
 
   const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
@@ -139,7 +133,7 @@ export function HAProxyBackendDetail({ backendName }: Props) {
 
       <FormErrorLine message={error} />
 
-      <Tabs value={tab} onValueChange={(id) => setPickedTab({ link, id: id as DetailTab })}>
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="config">{t("configuration")}</TabsTrigger>
           <TabsTrigger value="rules">
