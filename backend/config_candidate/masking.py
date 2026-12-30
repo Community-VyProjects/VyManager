@@ -8,6 +8,7 @@ the router can quote both (``without_secrets``).
 
 import re
 import unicodedata
+from collections import deque
 from typing import Any, Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit
 
@@ -225,7 +226,9 @@ def without_secrets(
     spans: List[Tuple[int, int, str]] = []
     for secret, shown in _secrets_in(paths, train).items():
         wanted = "".join(secret.split())
-        anywhere = len(wanted) >= _SHORT_SECRET and not _ADDRESS.fullmatch(wanted)
+        # The length first: the pattern takes long on a long value of dots.
+        an_address = len(wanted) <= _LONGEST_ADDRESS and _ADDRESS.fullmatch(wanted)
+        anywhere = len(wanted) >= _SHORT_SECRET and not an_address
         found = folded.find(wanted) if wanted else -1
         while found >= 0:
             start, end = at[found], at[found + len(wanted) - 1] + 1
@@ -234,11 +237,11 @@ def without_secrets(
             found = folded.find(wanted, found + 1)
 
     out, done = "", 0
-    pending = sorted(spans, key=lambda span: (span[0], -span[1]))
+    pending = deque(sorted(spans, key=lambda span: (span[0], -span[1])))
     while pending:
-        start, end, shown = pending.pop(0)
+        start, end, shown = pending.popleft()
         while pending and pending[0][0] < end:  # one in another, or two that overlap
-            other_start, other_end, _shown = pending.pop(0)
+            other_start, other_end, _shown = pending.popleft()
             inner = "".join(text[other_start:other_end].split())
             if other_end > end or inner in "".join(shown.split()):
                 end, shown = max(end, other_end), MASK

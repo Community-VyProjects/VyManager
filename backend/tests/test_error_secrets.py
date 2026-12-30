@@ -3,6 +3,8 @@
 The router's texts are the ones the lab routers (1.4.3 and rolling) gave for these operations.
 """
 
+import time
+
 import pytest
 
 import candidate_state
@@ -145,6 +147,15 @@ def test_a_url_that_is_a_secret_in_one_place_is_hidden_whole(order):
 def test_secrets_that_overlap_are_hidden_as_one():
     names = [("set", "service", "snmp", "community", name) for name in ("abcdefghij", "fghijklmno", "cdefghij")]
     assert shown("[abcdefghijklmno] [cdefghij]", *names) == f"[{MASK}] [{MASK}]"
+
+
+@pytest.mark.parametrize("name", ["." * 40_000 + "x", "a" * 40_000, "1:" * 20_000], ids=["dots", "letters", "colons"])
+def test_a_long_value_takes_no_long_time(name):
+    community = ("set", "service", "snmp", "community")
+    began = time.monotonic()
+    text = shown(f"Configuration path: [{name}] is not valid", (*community, name), (*community, "aaaaaaaa"), (*community, "1"))
+    assert text == f"Configuration path: [{MASK}] is not valid"
+    assert time.monotonic() - began < 3  # a pattern that tries every start took 12 seconds
 
 
 def test_a_text_with_no_secret_in_it_is_the_routers_own():
