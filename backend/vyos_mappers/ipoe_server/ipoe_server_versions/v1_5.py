@@ -31,4 +31,4 @@ class IPoEServerMapperV1_5(IPoEServerMapper):
         return BASE + ["idle-timeout"]
 
     def get_interface_vlan_mon(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan-mon"]
+        return self._interface(iface) + ["vlan-mon"]

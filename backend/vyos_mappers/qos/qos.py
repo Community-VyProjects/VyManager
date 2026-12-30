@@ -24,7 +24,7 @@ the 1.5 ranges live on the subclass in ``qos_versions``.
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 import re
 
-from vyos_builders.value_checks import choice, stored_number, supported
+from vyos_builders.value_checks import choice, interface_name, stored_number, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
@@ -467,19 +467,19 @@ class QoSMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface(self, ifname: str) -> List[str]:
-        return BASE + ["interface", ifname]
+        return BASE + ["interface", interface_name("interface", ifname)]
 
     def get_interface_ingress(self, ifname: str, policy: str) -> List[str]:
-        return BASE + ["interface", ifname, "ingress", self._policy_name(policy)]
+        return self.get_interface(ifname) + ["ingress", self._policy_name(policy)]
 
     def get_interface_ingress_delete(self, ifname: str) -> List[str]:
-        return BASE + ["interface", ifname, "ingress"]
+        return self.get_interface(ifname) + ["ingress"]
 
     def get_interface_egress(self, ifname: str, policy: str) -> List[str]:
-        return BASE + ["interface", ifname, "egress", self._policy_name(policy)]
+        return self.get_interface(ifname) + ["egress", self._policy_name(policy)]
 
     def get_interface_egress_delete(self, ifname: str) -> List[str]:
-        return BASE + ["interface", ifname, "egress"]
+        return self.get_interface(ifname) + ["egress"]
 
     # ========================================================================
     # Policy roots and leaves
@@ -552,8 +552,8 @@ class QoSMapper(BaseFeatureMapper):
     def get_class_match_field(
         self, ptype: str, name: str, cls: str, rule: str, leaf: str, value: str
     ) -> List[str]:
-        base = self.get_class_match(ptype, name, cls, rule)
-        return base + self._leaf(self.match_leaves(), leaf, "match") + [value]
+        path = self.get_class_match(ptype, name, cls, rule) + self._leaf(self.match_leaves(), leaf, "match")
+        return path + [interface_name("match interface", value) if leaf == "interface" else value]
 
     def get_class_match_flag(self, ptype: str, name: str, cls: str, rule: str, leaf: str) -> List[str]:
         base = self.get_class_match(ptype, name, cls, rule)

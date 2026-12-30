@@ -15,6 +15,8 @@ set and deleted on the same path.
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from ..rule_tree import tree_set_paths
 
@@ -481,7 +483,7 @@ class RouteMapMapper(BaseFeatureMapper):
         return self._rule_node(name, rule, "match", "interface")
 
     def get_match_interface(self, name: str, rule: str, interface: str) -> List[str]:
-        return self.get_match_interface_path(name, rule) + [interface]
+        return self.get_match_interface_path(name, rule) + [interface_name("match interface", interface)]
 
     def get_match_protocol_path(self, name: str, rule: str) -> List[str]:
         return self._rule_node(name, rule, "match", "protocol")

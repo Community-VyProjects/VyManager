@@ -6,6 +6,9 @@ Version-specific logic is in version-specific files.
 """
 
 from typing import List, Dict, Any, FrozenSet, Optional, Tuple
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 
@@ -67,6 +70,7 @@ class IPSecMapper(BaseFeatureMapper):
             "get_ra_connection_auth_always_send_cert_path",
         ),
         "ra_bind": (
+            "get_ra_connection_bind_node_path",
             "get_ra_connection_bind_path",
         ),
         "ra_childless": (
@@ -207,7 +211,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "disable-uniqreqids"]
 
     def get_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "interface", interface]
+        return ["vpn", "ipsec", "interface", interface_name("interface", interface)]
 
     # ========================================================================
     # Logging
@@ -232,8 +236,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_options_virtual_ip_path(self) -> List[str]:
         return ["vpn", "ipsec", "options", "virtual-ip"]
 
+    def get_options_interface_node_path(self) -> List[str]:
+        return ["vpn", "ipsec", "options", "interface"]
+
     def get_options_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "options", "interface", interface]
+        return self.get_options_interface_node_path() + [interface_name("options interface", interface)]
 
     # ========================================================================
     # Authentication - PSK
@@ -252,7 +259,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "authentication", "psk", name, "secret-type", secret_type]
 
     def get_auth_psk_dhcp_interface_path(self, name: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "authentication", "psk", name, "dhcp-interface", interface]
+        return ["vpn", "ipsec", "authentication", "psk", name, "dhcp-interface", interface_name("dhcp-interface", interface)]
 
     # ========================================================================
     # ESP Group
@@ -365,8 +372,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_s2s_peer_remote_address_path(self, peer: str, address: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "remote-address", address]
 
+    def get_s2s_peer_dhcp_interface_node_path(self, peer: str) -> List[str]:
+        return ["vpn", "ipsec", "site-to-site", "peer", peer, "dhcp-interface"]
+
     def get_s2s_peer_dhcp_interface_path(self, peer: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "site-to-site", "peer", peer, "dhcp-interface", interface]
+        return self.get_s2s_peer_dhcp_interface_node_path(peer) + [interface_name("dhcp-interface", interface)]
 
     def get_s2s_peer_connection_type_path(self, peer: str, conn_type: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "connection-type", conn_type]
@@ -443,8 +453,11 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "tunnel", tunnel, "protocol", protocol]
 
     # Site-to-Site VTI
+    def get_s2s_peer_vti_bind_node_path(self, peer: str) -> List[str]:
+        return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "bind"]
+
     def get_s2s_peer_vti_bind_path(self, peer: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "bind", interface]
+        return self.get_s2s_peer_vti_bind_node_path(peer) + [interface_name("vti bind", interface)]
 
     def get_s2s_peer_vti_esp_group_path(self, peer: str, esp_group: str) -> List[str]:
         return ["vpn", "ipsec", "site-to-site", "peer", peer, "vti", "esp-group", esp_group]
@@ -480,8 +493,11 @@ class IPSecMapper(BaseFeatureMapper):
     def get_ra_connection_disable_path(self, conn: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "disable"]
 
+    def get_ra_connection_dhcp_interface_node_path(self, conn: str) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "connection", conn, "dhcp-interface"]
+
     def get_ra_connection_dhcp_interface_path(self, conn: str, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "connection", conn, "dhcp-interface", interface]
+        return self.get_ra_connection_dhcp_interface_node_path(conn) + [interface_name("dhcp-interface", interface)]
 
     def get_ra_connection_replay_window_path(self, conn: str, value: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "replay-window", value]
@@ -553,8 +569,11 @@ class IPSecMapper(BaseFeatureMapper):
     # Remote Access - DHCP
     # ========================================================================
 
+    def get_ra_dhcp_interface_node_path(self) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "dhcp", "interface"]
+
     def get_ra_dhcp_interface_path(self, interface: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "dhcp", "interface", interface]
+        return self.get_ra_dhcp_interface_node_path() + [interface_name("dhcp interface", interface)]
 
     def get_ra_dhcp_server_path(self, server: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "dhcp", "server", server]
@@ -607,7 +626,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["vpn", "ipsec", "profile", name, "authentication", "pre-shared-secret", secret]
 
     def get_profile_bind_tunnel_path(self, name: str, tunnel: str) -> List[str]:
-        return ["vpn", "ipsec", "profile", name, "bind", "tunnel", tunnel]
+        return ["vpn", "ipsec", "profile", name, "bind", "tunnel", interface_name("bind tunnel", tunnel)]
 
     # ========================================================================
     # Op mode (live status and resets; the typed GraphQL ops match on both labs)

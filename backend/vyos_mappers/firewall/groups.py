@@ -8,6 +8,8 @@ only on 1.5; its path methods live on the 1.5 subclass in
 
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
+from vyos_builders.value_checks import interface_names
+
 from ..base import BaseFeatureMapper
 
 
@@ -234,7 +236,7 @@ class FirewallGroupsMapper(BaseFeatureMapper):
 
     def get_interface_group_interface(self, group_name: str, interface: str) -> List[str]:
         """Get command path for adding interface to group."""
-        return ["firewall", "group", "interface-group", group_name, "interface", interface]
+        return ["firewall", "group", "interface-group", group_name, "interface", interface_names("interface", interface)]
 
     def get_interface_group_include(self, group_name: str, include_group: str) -> List[str]:
         """Get command path for including another interface group."""

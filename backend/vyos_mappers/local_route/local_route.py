@@ -10,6 +10,8 @@ device has.
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
 from ..rule_tree import tree_set_paths
@@ -175,7 +177,7 @@ class LocalRouteMapper(BaseFeatureMapper):
             "rule",
             str(rule_number),
             "inbound-interface",
-            interface,
+            interface_name("inbound-interface", interface),
         ]
 
     def get_local_route_rule_inbound_interface_path(
@@ -293,7 +295,7 @@ class LocalRouteMapper(BaseFeatureMapper):
             "rule",
             str(rule_number),
             "inbound-interface",
-            interface,
+            interface_name("inbound-interface", interface),
         ]
 
     def get_local_route6_rule_inbound_interface_path(

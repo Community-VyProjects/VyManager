@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import choice, number, stored_number
+from vyos_builders.value_checks import choice, interface_name, number, stored_number
 
 from ..base import BaseFeatureMapper
 
@@ -304,10 +304,10 @@ class DNSForwardingMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_dhcp_interface(self, iface: str) -> List[str]:
-        return BASE + ["dhcp", iface]
+        return BASE + ["dhcp", interface_name("dhcp", iface)]
 
     def get_dhcp_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["dhcp", iface]
+        return BASE + ["dhcp", interface_name("dhcp", iface)]
 
     def get_dhcp_interfaces_delete(self) -> List[str]:
         return BASE + ["dhcp"]

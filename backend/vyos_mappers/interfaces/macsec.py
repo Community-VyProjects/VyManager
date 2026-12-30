@@ -8,6 +8,9 @@ Command paths live here; the config walk is ``macsec_config_parse``.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -77,7 +80,7 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -105,7 +108,7 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mtu"]
 
     def get_source_interface(self, interface: str, source: str) -> List[str]:
-        return self._base(interface) + ["source-interface", source]
+        return self._base(interface) + ["source-interface", interface_name("source-interface", source)]
 
     def get_source_interface_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["source-interface"]
@@ -346,19 +349,21 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length"]
 
     def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_iface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface]
+        return self._base(interface) + [
+            "dhcpv6-options", "pd", pd_id, "interface", interface_name("dhcpv6-options pd interface", pd_iface),
+        ]
 
     def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_iface: str, address: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address", address]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_iface) + ["address", address]
 
     def get_dhcpv6_options_pd_interface_address_path(self, interface: str, pd_id: str, pd_iface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_iface) + ["address"]
 
     def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_iface: str, sla_id: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id", sla_id]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_iface) + ["sla-id", sla_id]
 
     def get_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, pd_id: str, pd_iface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_iface) + ["sla-id"]
 
     def get_dhcpv6_options_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options"]
@@ -368,20 +373,20 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
 
     # --- Redirect ---
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]

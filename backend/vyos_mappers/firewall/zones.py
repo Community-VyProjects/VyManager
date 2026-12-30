@@ -12,7 +12,7 @@ subclass (``zones_versions.v1_5``) moves them under ``member interface`` and
 import re
 from typing import Any, Dict, FrozenSet, List, Set, Tuple
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice, interface_names
 
 from ..base import BaseFeatureMapper
 
@@ -136,7 +136,7 @@ class FirewallZonesMapper(BaseFeatureMapper):
 
     def get_zone_interface(self, zone_name: str, interface: str) -> List[str]:
         """One interface of the zone."""
-        return self.get_zone(zone_name) + ["interface", interface]
+        return self.get_zone(zone_name) + ["interface", interface_names("interface", interface)]
 
     def get_zone_vrf(self, zone_name: str, vrf: str) -> List[str]:
         """One VRF of the zone; 1.4 takes a VRF name in ``interface``."""

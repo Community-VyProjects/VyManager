@@ -15,6 +15,8 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from gql_show import EnumValue
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -69,7 +71,7 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     # ========================================================================
     # Value lists, ranges, defaults and limits (lab ``allowed:`` / ``node.def``)
@@ -207,7 +209,10 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     def client_config_generate_path(
         self, interface: str, ca: str, certificate: str, key: Optional[str] = None,
     ) -> List[str]:
-        path = ["openvpn", "client-config", "interface", interface, "ca", ca, "certificate", certificate]
+        path = [
+            "openvpn", "client-config", "interface", interface_name("interface", interface),
+            "ca", ca, "certificate", certificate,
+        ]
         if key:
             path += ["key", key]
         return path
@@ -259,7 +264,7 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["use-lzo-compression"]
 
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
@@ -739,13 +744,13 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]

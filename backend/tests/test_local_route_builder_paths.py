@@ -223,8 +223,8 @@ REFUSED_BOTH_FAMILIES = [
     ("set_table", "foo", NOT_A_TABLE),
     ("set_table", "Main", NOT_A_TABLE),
     # A name with a space passes set; the commit fails.
-    ("inbound_interface", "a b", "inbound-interface must not be empty or contain whitespace or control characters"),
-    ("inbound_interface", "eth'0", "inbound-interface must not contain a quote character"),
+    ("inbound_interface", "a b", "inbound-interface must be an interface name"),
+    ("inbound_interface", "eth'0", "inbound-interface must be an interface name"),
 ]
 REFUSED = [
     (f"set_local_route{family}_rule_{suffix}", value, error)

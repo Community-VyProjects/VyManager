@@ -8,6 +8,8 @@ it reads one of those paths, so 1.4 gets a ``ValueError``.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name, interface_names
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
@@ -197,7 +199,7 @@ class NATMapper(BaseFeatureMapper):
 
     def get_source_rule_outbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for source rule outbound-interface name."""
-        return ["nat", "source", "rule", str(rule_number), "outbound-interface", "name", interface]
+        return ["nat", "source", "rule", str(rule_number), "outbound-interface", "name", interface_names("outbound-interface name", interface)]
 
     def get_source_rule_outbound_interface_name_path(self, rule_number: int) -> List[str]:
         """Get command path for source rule outbound-interface name (for deletion)."""
@@ -363,7 +365,7 @@ class NATMapper(BaseFeatureMapper):
 
     def get_destination_rule_inbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for destination rule inbound-interface name."""
-        return ["nat", "destination", "rule", str(rule_number), "inbound-interface", "name", interface]
+        return ["nat", "destination", "rule", str(rule_number), "inbound-interface", "name", interface_names("inbound-interface name", interface)]
 
     def get_destination_rule_inbound_interface_name_path(self, rule_number: int) -> List[str]:
         """Get command path for destination rule inbound-interface name (for deletion)."""
@@ -485,7 +487,7 @@ class NATMapper(BaseFeatureMapper):
 
     def get_static_rule_inbound_interface(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for static rule inbound-interface."""
-        return ["nat", "static", "rule", str(rule_number), "inbound-interface", interface]
+        return ["nat", "static", "rule", str(rule_number), "inbound-interface", interface_name("inbound-interface", interface)]
 
     def get_static_rule_inbound_interface_path(self, rule_number: int) -> List[str]:
         """Get command path for static rule inbound-interface (for deletion)."""

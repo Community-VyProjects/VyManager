@@ -157,7 +157,7 @@ async def ntp_batch_configure(http_request: Request, body: NTPBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # The mapper rejects a 1.5-only leaf this device version does not have.
+            # The mapper rejects a 1.5-only leaf this device version does not have, and an interface name.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

@@ -7,7 +7,9 @@ methods do not re-check the node: the builder already called ``require_node``.
 
 from typing import Dict, List
 
-from ..router_advert import BASE, RouterAdvertMapper
+from vyos_builders.value_checks import interface_name
+
+from ..router_advert import RouterAdvertMapper
 
 
 class RouterAdvertMapperV1_5(RouterAdvertMapper):
@@ -17,13 +19,13 @@ class RouterAdvertMapperV1_5(RouterAdvertMapper):
         return {"min": 0, "max": 7200}
 
     def get_interface_captive_portal(self, interface: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "captive-portal", value]
+        return self._interface(interface) + ["captive-portal", value]
 
     def get_interface_captive_portal_path(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "captive-portal"]
+        return self._interface(interface) + ["captive-portal"]
 
     def get_prefix_base_interface(self, interface: str, prefix: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "base-interface", value]
+        return self._interface(interface) + ["prefix", prefix, "base-interface", interface_name("base-interface", value)]
 
     def get_prefix_base_interface_path(self, interface: str, prefix: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "base-interface"]
+        return self._interface(interface) + ["prefix", prefix, "base-interface"]

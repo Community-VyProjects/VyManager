@@ -6,6 +6,9 @@ server ``interleave``/``ptp`` flags exist only on 1.5; those path methods
 live on ``ntp_versions.v1_5.NTPMapperV1_5``.
 """
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "ntp"]
@@ -111,7 +114,7 @@ class NTPMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
+        return BASE + ["interface", interface_name("interface", name)]
 
     def get_interface_delete(self) -> List[str]:
         return BASE + ["interface"]

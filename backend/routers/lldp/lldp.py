@@ -157,7 +157,7 @@ async def lldp_batch_configure(http_request: Request, body: LLDPBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as exc:
-            # The mapper rejects a leaf this device version does not have.
+            # The mapper rejects a leaf this device version does not have, and an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)

@@ -257,7 +257,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
 
     # ...
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     # ...
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:

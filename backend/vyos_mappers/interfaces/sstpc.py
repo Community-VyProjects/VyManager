@@ -8,6 +8,9 @@ Command paths live here; the config walk is ``sstpc_config_parse``.
 """
 
 from typing import List, Dict, Any
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces sstpc <name>` (same on 1.4 and 1.5).
@@ -33,7 +36,7 @@ class SstpcInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

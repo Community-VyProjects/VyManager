@@ -49,6 +49,29 @@ def interface_name(label: str, value: str) -> str:
     return value
 
 
+# A leaf the router turns into an interface match takes several names joined by
+# commas: NAT, NAT66, the firewall rules, groups and zones and a policy route
+# become an nftables set of them, an lldp interface a pattern list. A leading
+# `!` inverts the match.
+_MATCHED_NAME = r"(?:(?![!,'\"])[\x21-\x7e])+"
+_INTERFACE_NAMES = re.compile(rf"!?{_MATCHED_NAME}(?:, *{_MATCHED_NAME})*")
+
+
+def interface_names(label: str, value: str) -> str:
+    """An interface match: a name or a pattern such as ``eth*``, or several joined by commas."""
+    if not _INTERFACE_NAMES.fullmatch(value):
+        raise ValueError(f"{label} must be an interface name")
+    return value
+
+
+def address_or_interface(label: str, value: str) -> str:
+    """A leaf that takes one of the router's addresses or an interface."""
+    try:
+        return interface_name(label, value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IP address or an interface name") from None
+
+
 # Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
 # The prefix-list one is also the tag regex of an extcommunity-list and a
 # large-community-list name; capabilities serve its text to the screen.

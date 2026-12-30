@@ -20,6 +20,8 @@ Config tree (version-only leaves are on the subclasses):
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_names
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "lldp"]
@@ -129,18 +131,21 @@ class LLDPMapper(BaseFeatureMapper):
     # Interface (tag node)
     # ========================================================================
 
+    def _interface(self, name: str) -> List[str]:
+        return BASE + ["interface", interface_names("interface", name)]
+
     def get_interface(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
+        return self._interface(name)
 
     def get_interface_delete(self, name: str) -> List[str]:
-        return BASE + ["interface", name]
+        return self._interface(name)
 
     # ========================================================================
     # Interface location: coordinate-based
     # ========================================================================
 
     def _coordinate(self, name: str) -> List[str]:
-        return BASE + ["interface", name, "location", "coordinate-based"]
+        return self._interface(name) + ["location", "coordinate-based"]
 
     def get_interface_location_coordinate_altitude(self, name: str, value: str) -> List[str]:
         return self._coordinate(name) + ["altitude", value]
@@ -174,10 +179,10 @@ class LLDPMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_location_elin(self, name: str, value: str) -> List[str]:
-        return BASE + ["interface", name, "location", "elin", value]
+        return self._interface(name) + ["location", "elin", value]
 
     def get_interface_location_elin_delete(self, name: str) -> List[str]:
-        return BASE + ["interface", name, "location", "elin"]
+        return self._interface(name) + ["location", "elin"]
 
     def get_interface_location_delete(self, name: str) -> List[str]:
-        return BASE + ["interface", name, "location"]
+        return self._interface(name) + ["location"]

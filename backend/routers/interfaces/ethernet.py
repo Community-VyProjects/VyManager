@@ -160,10 +160,12 @@ async def get_ethernet_transceiver(
             InterfaceCatalogMapper,
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
         )
-        response = await run_in_threadpool(
-            service.device.show,
-            path=catalog.get_ethernet_transceiver_show_path(interface),
-        )
+        try:
+            path = catalog.get_ethernet_transceiver_show_path(interface)
+        except ValueError as exc:
+            # The lab tag regex takes any text after enp; the mapper refuses what is not one CLI word.
+            raise HTTPException(status_code=400, detail=str(exc))
+        response = await run_in_threadpool(service.device.show, path=path)
         if response.status != 200 or response.error:
             raise HTTPException(status_code=502, detail=response.error or "Unable to read transceiver diagnostics")
         # pyvyos unwraps the reply's ``data`` into ``result``, a str for op

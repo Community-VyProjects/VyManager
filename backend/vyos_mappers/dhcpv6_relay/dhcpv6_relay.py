@@ -3,6 +3,9 @@
 service dhcpv6-relay is the same on VyOS 1.4 and 1.5. One class holds the commands.
 """
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dhcpv6-relay"]
@@ -48,29 +51,29 @@ class DHCPv6RelayMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_listen_interface(self, interface: str) -> List[str]:
-        return BASE + ["listen-interface", interface]
+        return BASE + ["listen-interface", interface_name("listen-interface", interface)]
 
     def get_listen_interfaces_delete(self) -> List[str]:
         return BASE + ["listen-interface"]
 
     def get_listen_interface_address(self, interface: str, address: str) -> List[str]:
-        return BASE + ["listen-interface", interface, "address", address]
+        return self.get_listen_interface(interface) + ["address", address]
 
     def get_listen_interface_address_delete(self, interface: str) -> List[str]:
-        return BASE + ["listen-interface", interface, "address"]
+        return self.get_listen_interface(interface) + ["address"]
 
     # ========================================================================
     # Upstream interface paths (tag node with multi-value address)
     # ========================================================================
 
     def get_upstream_interface(self, interface: str) -> List[str]:
-        return BASE + ["upstream-interface", interface]
+        return BASE + ["upstream-interface", interface_name("upstream-interface", interface)]
 
     def get_upstream_interfaces_delete(self) -> List[str]:
         return BASE + ["upstream-interface"]
 
     def get_upstream_interface_address(self, interface: str, address: str) -> List[str]:
-        return BASE + ["upstream-interface", interface, "address", address]
+        return self.get_upstream_interface(interface) + ["address", address]
 
     def get_upstream_interface_addresses_delete(self, interface: str) -> List[str]:
-        return BASE + ["upstream-interface", interface, "address"]
+        return self.get_upstream_interface(interface) + ["address"]

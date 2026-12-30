@@ -7,6 +7,9 @@ Command paths live here; the config walk is ``dummy_config_parse``.
 """
 
 from typing import FrozenSet, List, Dict, Any, Tuple
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces dummy <name>` (same on 1.4 and 1.5).
@@ -71,7 +74,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     # ========================================================================
     # Config Parsing (for READ operations)
@@ -144,20 +147,20 @@ class DummyInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
 
     # --- Redirect ---
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]

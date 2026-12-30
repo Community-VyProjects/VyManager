@@ -11,8 +11,8 @@ Value checks follow the lab validators: a numeric leaf is a plain decimal in
 the lab range (the shared ``number``), keys are Base64 of 32 bytes, a description is one line of at
 most 255 bytes without a quote (the shared check), a peer name keeps the lab
 length regex, enumerated leaves take their lab values (`allowed:` or
-the ``accept-dad`` val_help). Addresses, host names, interface and VRF names
-are left to the device.
+the ``accept-dad`` val_help), an interface name is one CLI word (the shared
+``interface_name``). Addresses, host names and VRF names are left to the device.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import binascii
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, interface_name, number
 from vyos_builders.value_checks import description as description_value
 
 from ..base import BaseFeatureMapper
@@ -175,65 +175,65 @@ class WireGuardMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_interface_path(self, interface: str) -> List[str]:
-        return BASE + [interface]
+        return BASE + [interface_name("interface", interface)]
 
     def get_interface_address(self, interface: str, address: str) -> List[str]:
         """One ``address`` value (``multi:``)."""
-        return BASE + [interface, "address", address]
+        return self.get_interface_path(interface) + ["address", address]
 
     def get_interface_description(self, interface: str, description: str) -> List[str]:
-        return BASE + [interface, "description", description_value(description)]
+        return self.get_interface_path(interface) + ["description", description_value(description)]
 
     def get_interface_description_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "description"]
+        return self.get_interface_path(interface) + ["description"]
 
     def get_interface_port(self, interface: str, port: str) -> List[str]:
-        return BASE + [interface, "port", _n(port, "port")]
+        return self.get_interface_path(interface) + ["port", _n(port, "port")]
 
     def get_interface_port_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "port"]
+        return self.get_interface_path(interface) + ["port"]
 
     def get_interface_private_key(self, interface: str, private_key: str) -> List[str]:
-        return BASE + [interface, "private-key", _key(private_key, "Private key")]
+        return self.get_interface_path(interface) + ["private-key", _key(private_key, "Private key")]
 
     def get_interface_private_key_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "private-key"]
+        return self.get_interface_path(interface) + ["private-key"]
 
     def get_interface_mtu(self, interface: str, mtu: str) -> List[str]:
-        return BASE + [interface, "mtu", _n(mtu, "mtu")]
+        return self.get_interface_path(interface) + ["mtu", _n(mtu, "mtu")]
 
     def get_interface_mtu_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "mtu"]
+        return self.get_interface_path(interface) + ["mtu"]
 
     def get_interface_fwmark(self, interface: str, fwmark: str) -> List[str]:
-        return BASE + [interface, "fwmark", _n(fwmark, "fwmark")]
+        return self.get_interface_path(interface) + ["fwmark", _n(fwmark, "fwmark")]
 
     def get_interface_fwmark_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "fwmark"]
+        return self.get_interface_path(interface) + ["fwmark"]
 
     def get_interface_adjust_mss(self, interface: str, value: str) -> List[str]:
-        return BASE + [interface, "ip", "adjust-mss", _adjust_mss(value)]
+        return self.get_interface_path(interface) + ["ip", "adjust-mss", _adjust_mss(value)]
 
     def get_interface_adjust_mss_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "adjust-mss"]
+        return self.get_interface_path(interface) + ["ip", "adjust-mss"]
 
     def get_interface_per_client_thread(self, interface: str) -> List[str]:
-        return BASE + [interface, "per-client-thread"]
+        return self.get_interface_path(interface) + ["per-client-thread"]
 
     def get_interface_disable(self, interface: str) -> List[str]:
-        return BASE + [interface, "disable"]
+        return self.get_interface_path(interface) + ["disable"]
 
     def get_interface_vrf(self, interface: str, vrf: str) -> List[str]:
-        return BASE + [interface, "vrf", vrf]
+        return self.get_interface_path(interface) + ["vrf", vrf]
 
     def get_interface_vrf_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "vrf"]
+        return self.get_interface_path(interface) + ["vrf"]
 
     def get_interface_redirect(self, interface: str, target: str) -> List[str]:
-        return BASE + [interface, "redirect", target]
+        return self.get_interface_path(interface) + ["redirect", interface_name("redirect", target)]
 
     def get_interface_redirect_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "redirect"]
+        return self.get_interface_path(interface) + ["redirect"]
 
     # ========================================================================
     # Mirror
@@ -241,119 +241,119 @@ class WireGuardMapper(BaseFeatureMapper):
 
     def get_interface_mirror_delete(self, interface: str) -> List[str]:
         """The whole ``mirror`` node (a bare one still blocks ``redirect``)."""
-        return BASE + [interface, "mirror"]
+        return self.get_interface_path(interface) + ["mirror"]
 
     def get_interface_mirror_ingress(self, interface: str, target: str) -> List[str]:
-        return BASE + [interface, "mirror", "ingress", target]
+        return self.get_interface_path(interface) + ["mirror", "ingress", interface_name("mirror ingress", target)]
 
     def get_interface_mirror_ingress_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "mirror", "ingress"]
+        return self.get_interface_path(interface) + ["mirror", "ingress"]
 
     def get_interface_mirror_egress(self, interface: str, target: str) -> List[str]:
-        return BASE + [interface, "mirror", "egress", target]
+        return self.get_interface_path(interface) + ["mirror", "egress", interface_name("mirror egress", target)]
 
     def get_interface_mirror_egress_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "mirror", "egress"]
+        return self.get_interface_path(interface) + ["mirror", "egress"]
 
     # ========================================================================
     # IPv4 options (``ip``; ``adjust-mss`` is above)
     # ========================================================================
 
     def get_interface_ip_arp_cache_timeout(self, interface: str, seconds: str) -> List[str]:
-        return BASE + [interface, "ip", "arp-cache-timeout", _n(seconds, "arp_cache_timeout")]
+        return self.get_interface_path(interface) + ["ip", "arp-cache-timeout", _n(seconds, "arp_cache_timeout")]
 
     def get_interface_ip_arp_cache_timeout_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "arp-cache-timeout"]
+        return self.get_interface_path(interface) + ["ip", "arp-cache-timeout"]
 
     def get_interface_ip_disable_arp_filter(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "disable-arp-filter"]
+        return self.get_interface_path(interface) + ["ip", "disable-arp-filter"]
 
     def get_interface_ip_disable_forwarding(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "disable-forwarding"]
+        return self.get_interface_path(interface) + ["ip", "disable-forwarding"]
 
     def get_interface_ip_enable_arp_accept(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "enable-arp-accept"]
+        return self.get_interface_path(interface) + ["ip", "enable-arp-accept"]
 
     def get_interface_ip_enable_arp_announce(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "enable-arp-announce"]
+        return self.get_interface_path(interface) + ["ip", "enable-arp-announce"]
 
     def get_interface_ip_enable_arp_ignore(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "enable-arp-ignore"]
+        return self.get_interface_path(interface) + ["ip", "enable-arp-ignore"]
 
     def get_interface_ip_enable_directed_broadcast(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "enable-directed-broadcast"]
+        return self.get_interface_path(interface) + ["ip", "enable-directed-broadcast"]
 
     def get_interface_ip_enable_proxy_arp(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "enable-proxy-arp"]
+        return self.get_interface_path(interface) + ["ip", "enable-proxy-arp"]
 
     def get_interface_ip_proxy_arp_pvlan(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "proxy-arp-pvlan"]
+        return self.get_interface_path(interface) + ["ip", "proxy-arp-pvlan"]
 
     def get_interface_ip_source_validation(self, interface: str, mode: str) -> List[str]:
-        return BASE + [
-            interface, "ip", "source-validation",
+        return self.get_interface_path(interface) + [
+            "ip", "source-validation",
             choice("Source validation", mode, SOURCE_VALIDATION_VALUES),
         ]
 
     def get_interface_ip_source_validation_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ip", "source-validation"]
+        return self.get_interface_path(interface) + ["ip", "source-validation"]
 
     # ========================================================================
     # IPv6 options (``ipv6``)
     # ========================================================================
 
     def get_interface_ipv6_accept_dad(self, interface: str, value: str) -> List[str]:
-        return BASE + [interface, "ipv6", "accept-dad", choice("Accept DAD", value, ACCEPT_DAD_VALUES)]
+        return self.get_interface_path(interface) + ["ipv6", "accept-dad", choice("Accept DAD", value, ACCEPT_DAD_VALUES)]
 
     def get_interface_ipv6_accept_dad_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "accept-dad"]
+        return self.get_interface_path(interface) + ["ipv6", "accept-dad"]
 
     def get_interface_ipv6_address_autoconf(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "address", "autoconf"]
+        return self.get_interface_path(interface) + ["ipv6", "address", "autoconf"]
 
     def get_interface_ipv6_address_eui64(self, interface: str, prefix: str) -> List[str]:
         """One ``ipv6 address eui64`` prefix (``multi:``)."""
-        return BASE + [interface, "ipv6", "address", "eui64", prefix]
+        return self.get_interface_path(interface) + ["ipv6", "address", "eui64", prefix]
 
     def get_interface_ipv6_address_no_default_link_local(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "address", "no-default-link-local"]
+        return self.get_interface_path(interface) + ["ipv6", "address", "no-default-link-local"]
 
     def get_interface_ipv6_adjust_mss(self, interface: str, value: str) -> List[str]:
-        return BASE + [interface, "ipv6", "adjust-mss", _adjust_mss(value)]
+        return self.get_interface_path(interface) + ["ipv6", "adjust-mss", _adjust_mss(value)]
 
     def get_interface_ipv6_adjust_mss_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "adjust-mss"]
+        return self.get_interface_path(interface) + ["ipv6", "adjust-mss"]
 
     def get_interface_ipv6_base_reachable_time(self, interface: str, seconds: str) -> List[str]:
-        return BASE + [interface, "ipv6", "base-reachable-time", _n(seconds, "base_reachable_time")]
+        return self.get_interface_path(interface) + ["ipv6", "base-reachable-time", _n(seconds, "base_reachable_time")]
 
     def get_interface_ipv6_base_reachable_time_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "base-reachable-time"]
+        return self.get_interface_path(interface) + ["ipv6", "base-reachable-time"]
 
     def get_interface_ipv6_disable_forwarding(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "disable-forwarding"]
+        return self.get_interface_path(interface) + ["ipv6", "disable-forwarding"]
 
     def get_interface_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> List[str]:
-        return BASE + [interface, "ipv6", "dup-addr-detect-transmits", _n(count, "dup_addr_detect_transmits")]
+        return self.get_interface_path(interface) + ["ipv6", "dup-addr-detect-transmits", _n(count, "dup_addr_detect_transmits")]
 
     def get_interface_ipv6_dup_addr_detect_transmits_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "dup-addr-detect-transmits"]
+        return self.get_interface_path(interface) + ["ipv6", "dup-addr-detect-transmits"]
 
     def get_interface_ipv6_source_validation(self, interface: str, mode: str) -> List[str]:
-        return BASE + [
-            interface, "ipv6", "source-validation",
+        return self.get_interface_path(interface) + [
+            "ipv6", "source-validation",
             choice("Source validation", mode, SOURCE_VALIDATION_VALUES),
         ]
 
     def get_interface_ipv6_source_validation_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "ipv6", "source-validation"]
+        return self.get_interface_path(interface) + ["ipv6", "source-validation"]
 
     # ========================================================================
     # Peer
     # ========================================================================
 
     def get_peer_path(self, interface: str, peer: str) -> List[str]:
-        return BASE + [interface, "peer", _peer(peer)]
+        return self.get_interface_path(interface) + ["peer", _peer(peer)]
 
     def get_peer_public_key(self, interface: str, peer: str, public_key: str) -> List[str]:
         return self.get_peer_path(interface, peer) + ["public-key", _key(public_key, "Public key")]
@@ -419,11 +419,11 @@ class WireGuardMapper(BaseFeatureMapper):
 
     def get_interface_summary_show_path(self, interface: str) -> List[str]:
         """Op-mode path of ``show interfaces wireguard <interface> summary``."""
-        return BASE + [interface, "summary"]
+        return self.get_interface_path(interface) + ["summary"]
 
     def get_interface_public_key_show_path(self, interface: str) -> List[str]:
         """Op-mode path of ``show interfaces wireguard <interface> public-key``."""
-        return BASE + [interface, "public-key"]
+        return self.get_interface_path(interface) + ["public-key"]
 
     # ========================================================================
     # Config Parsing

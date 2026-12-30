@@ -19,6 +19,9 @@ Config tree:
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "ndp-proxy"]
@@ -59,45 +62,48 @@ class NdpProxyMapper(BaseFeatureMapper):
     # Interface Paths
     # ========================================================================
 
+    def _interface(self, interface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", interface)]
+
     def get_interface_path(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
+        return self._interface(interface)
 
     def get_interface_disable(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "disable"]
+        return self._interface(interface) + ["disable"]
 
     def get_interface_enable_router_bit(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "enable-router-bit"]
+        return self._interface(interface) + ["enable-router-bit"]
 
     def get_interface_timeout(self, interface: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "timeout", value]
+        return self._interface(interface) + ["timeout", value]
 
     def get_interface_timeout_path(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "timeout"]
+        return self._interface(interface) + ["timeout"]
 
     def get_interface_ttl(self, interface: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "ttl", value]
+        return self._interface(interface) + ["ttl", value]
 
     def get_interface_ttl_path(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "ttl"]
+        return self._interface(interface) + ["ttl"]
 
     # ========================================================================
     # Prefix Paths
     # ========================================================================
 
     def get_prefix_path(self, interface: str, prefix: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix]
+        return self._interface(interface) + ["prefix", prefix]
 
     def get_prefix_disable(self, interface: str, prefix: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "disable"]
+        return self._interface(interface) + ["prefix", prefix, "disable"]
 
     def get_prefix_mode(self, interface: str, prefix: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "mode", value]
+        return self._interface(interface) + ["prefix", prefix, "mode", value]
 
     def get_prefix_mode_path(self, interface: str, prefix: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "mode"]
+        return self._interface(interface) + ["prefix", prefix, "mode"]
 
     def get_prefix_interface(self, interface: str, prefix: str, value: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "interface", value]
+        return self._interface(interface) + ["prefix", prefix, "interface", interface_name("prefix interface", value)]
 
     def get_prefix_interface_path(self, interface: str, prefix: str) -> List[str]:
-        return BASE + ["interface", interface, "prefix", prefix, "interface"]
+        return self._interface(interface) + ["prefix", prefix, "interface"]

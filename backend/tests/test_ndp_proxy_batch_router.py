@@ -159,6 +159,20 @@ def test_batch_missing_or_extra_value_is_400(client, group, detail):
     assert client.executed == []
 
 
+@pytest.mark.parametrize("group, detail", [
+    ({"interface": "eth 1", "operations": [{"op": "set_interface"}]}, "interface must be an interface name"),
+    (
+        {"interface": "eth0", "prefix": "2001:db8::/64", "operations": [{"op": "set_prefix_interface", "value": "eth'1"}]},
+        "prefix interface must be an interface name",
+    ),
+])
+def test_a_refused_interface_name_is_400(client, group, detail):
+    resp = _post(client, [{"interface": "eth9", "operations": [{"op": "set_interface"}]}, group])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("op, detail", [
     ("no_such_op", "Unknown operation: no_such_op"),
     ("add_set", "Invalid operation: add_set"),

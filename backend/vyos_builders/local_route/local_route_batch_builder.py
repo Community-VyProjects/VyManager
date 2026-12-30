@@ -163,10 +163,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, interface: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv4 rule inbound interface."""
-        path = self.m.get_local_route_rule_inbound_interface(
-            rule_number, word("inbound-interface", interface)
-        )
-        return self.add_set(path)
+        return self.add_set(self.m.get_local_route_rule_inbound_interface(rule_number, interface))
 
     def delete_local_route_rule_inbound_interface(
         self, rule_number: int
@@ -358,10 +355,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, interface: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv6 rule inbound interface."""
-        path = self.m.get_local_route6_rule_inbound_interface(
-            rule_number, word("inbound-interface", interface)
-        )
-        return self.add_set(path)
+        return self.add_set(self.m.get_local_route6_rule_inbound_interface(rule_number, interface))
 
     def delete_local_route6_rule_inbound_interface(
         self, rule_number: int

@@ -432,6 +432,14 @@ def test_transceiver_route_accepts_every_lab_name_form(name):
     assert _re.fullmatch(ETHERNET_NAME_PATTERN, name)
 
 
+def test_transceiver_of_a_name_that_is_not_one_cli_word_is_400(monkeypatch, commit):
+    """The lab tag regex takes any text after ``enp``; the mapper does not."""
+    client, _, _ = _client(monkeypatch, commit, ROLLING)
+    response = client.get("/vyos/ethernet/enp0 s3/transceiver")
+    assert response.status_code == 400
+    assert response.json()["detail"] == "interface must be an interface name"
+
+
 def _capabilities_status(monkeypatch, commit, granted):
     client, _, _ = _client(monkeypatch, commit, ROLLING)
 

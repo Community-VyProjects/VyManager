@@ -1,6 +1,6 @@
 """Interface-name checks for the golden rows of a routing builder test, and the
 rule that says which parameter of a builder op or mapper path method holds an
-interface name (the project lock in ``test_value_checks_shared.py`` reads it too)."""
+interface name (the project lock in ``test_interface_names_checked.py`` reads it too)."""
 
 import inspect
 import re

@@ -1,5 +1,7 @@
 from typing import Any, Dict, FrozenSet, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 # Numeric bounds from the lab validators; `rp_*` are the leaves of `reverse-proxy` (1.4) and `haproxy` (1.5).
@@ -323,34 +325,34 @@ class LoadBalancingMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_wan_interface_health_path(self, iface: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface]
+        return self.get_wan_base() + ["interface-health", interface_name("interface-health", iface)]
 
     def get_wan_interface_health_nexthop_path(self, iface: str, nexthop: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "nexthop", nexthop]
+        return self.get_wan_interface_health_path(iface) + ["nexthop", nexthop]
 
     def get_wan_interface_health_failure_count_path(self, iface: str, value: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "failure-count", value]
+        return self.get_wan_interface_health_path(iface) + ["failure-count", value]
 
     def get_wan_interface_health_success_count_path(self, iface: str, value: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "success-count", value]
+        return self.get_wan_interface_health_path(iface) + ["success-count", value]
 
     def get_wan_interface_health_test_path(self, iface: str, test_id: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id]
 
     def get_wan_interface_health_test_type_path(self, iface: str, test_id: str, ttype: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id, "type", ttype]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id, "type", ttype]
 
     def get_wan_interface_health_test_target_path(self, iface: str, test_id: str, target: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id, "target", target]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id, "target", target]
 
     def get_wan_interface_health_test_resp_time_path(self, iface: str, test_id: str, value: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id, "resp-time", value]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id, "resp-time", value]
 
     def get_wan_interface_health_test_ttl_limit_path(self, iface: str, test_id: str, value: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id, "ttl-limit", value]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id, "ttl-limit", value]
 
     def get_wan_interface_health_test_script_path(self, iface: str, test_id: str, script: str) -> List[str]:
-        return self.get_wan_base() + ["interface-health", iface, "test", test_id, "test-script", script]
+        return self.get_wan_interface_health_path(iface) + ["test", test_id, "test-script", script]
 
     # =========================================================================
     # WAN — Rules
@@ -363,7 +365,7 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return self.get_wan_base() + ["rule", rule_id, "description", value]
 
     def get_wan_rule_inbound_interface_path(self, rule_id: str, iface: str) -> List[str]:
-        return self.get_wan_base() + ["rule", rule_id, "inbound-interface", iface]
+        return self.get_wan_base() + ["rule", rule_id, "inbound-interface", interface_name("inbound-interface", iface)]
 
     def get_wan_rule_exclude_path(self, rule_id: str) -> List[str]:
         return self.get_wan_base() + ["rule", rule_id, "exclude"]
@@ -378,10 +380,10 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return self.get_wan_base() + ["rule", rule_id, "protocol", proto]
 
     def get_wan_rule_interface_path(self, rule_id: str, iface: str) -> List[str]:
-        return self.get_wan_base() + ["rule", rule_id, "interface", iface]
+        return self.get_wan_base() + ["rule", rule_id, "interface", interface_name("rule interface", iface)]
 
     def get_wan_rule_interface_weight_path(self, rule_id: str, iface: str, weight: str) -> List[str]:
-        return self.get_wan_base() + ["rule", rule_id, "interface", iface, "weight", weight]
+        return self.get_wan_rule_interface_path(rule_id, iface) + ["weight", weight]
 
     def get_wan_rule_limit_burst_path(self, rule_id: str, value: str) -> List[str]:
         return self.get_wan_base() + ["rule", rule_id, "limit", "burst", value]

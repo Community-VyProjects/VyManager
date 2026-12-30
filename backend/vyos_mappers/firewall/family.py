@@ -11,7 +11,7 @@ chains and values only one version has are added in ``family_versions/``.
 import re
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
-from vyos_builders.value_checks import choice, supported
+from vyos_builders.value_checks import choice, interface_names, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
@@ -118,6 +118,9 @@ _RULE_NODES: FrozenSet[str] = frozenset(
     "time stoptime",
     "time weekdays",
 })
+
+# Rule nodes whose value is an interface match.
+INTERFACE_NAME_NODES: FrozenSet[str] = frozenset({"inbound-interface name", "outbound-interface name"})
 
 # Rule nodes a chain lacks on both labs; an entry covers everything below it.
 _CHAIN_ABSENT: Mapping[str, FrozenSet[str]] = {
@@ -373,6 +376,8 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         if not node:
             return base
         supported(f"firewall {self.family} chain {chain} rule", node, self.rule_nodes(self.chain_key(chain, is_custom)))
+        if node in INTERFACE_NAME_NODES:
+            value = tuple(interface_names(node, name) for name in value)
         return [*base, *node.split(" "), *value]
 
     # ========================================================================

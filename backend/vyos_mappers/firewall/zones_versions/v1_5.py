@@ -14,6 +14,8 @@ names deletes the node.
 
 from typing import Any, Dict, List, Set, Tuple
 
+from vyos_builders.value_checks import interface_names
+
 from ..zones import FirewallZonesMapper, checked_name, multi_values
 
 
@@ -28,7 +30,7 @@ class FirewallZonesMapperV1_5(FirewallZonesMapper):
         return multi_values(member.get("interface")), multi_values(member.get("vrf"))
 
     def get_zone_interface(self, zone_name: str, interface: str) -> List[str]:
-        return self.get_zone(zone_name) + ["member", "interface", interface]
+        return self.get_zone(zone_name) + ["member", "interface", interface_names("member interface", interface)]
 
     def get_zone_vrf(self, zone_name: str, vrf: str) -> List[str]:
         return self.get_zone(zone_name) + ["member", "vrf", vrf]

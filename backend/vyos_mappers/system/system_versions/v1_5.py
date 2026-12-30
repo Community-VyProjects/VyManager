@@ -31,6 +31,8 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..system import (
     CONNTRACK_MODULES,
@@ -165,7 +167,7 @@ class SystemMapperV1_5(SystemMapper):
         return NETFLOW + ["server", server, "source-address"]
 
     def get_flow_accounting_netflow_server_source_interface_path(self, server: str, iface: str) -> List[str]:
-        return self.get_delete_flow_accounting_netflow_server_source_interface_path(server) + [iface]
+        return self.get_delete_flow_accounting_netflow_server_source_interface_path(server) + [interface_name("source-interface", iface)]
 
     def get_delete_flow_accounting_netflow_server_source_interface_path(self, server: str) -> List[str]:
         return NETFLOW + ["server", server, "source-interface"]

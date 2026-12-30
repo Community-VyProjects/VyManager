@@ -14,6 +14,8 @@ bpdu-guard`` / ``root-guard`` / ``disable-learning``) are path methods on
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -149,10 +151,10 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     def _member_base(self, interface: str, member: str) -> List[str]:
-        return self._base(interface) + ["member", "interface", member]
+        return self._base(interface) + ["member", "interface", interface_name("member interface", member)]
 
     def _vif_base(self, interface: str, vlan_id: str) -> List[str]:
         return self._base(interface) + ["vif", vlan_id]
@@ -201,7 +203,7 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["disable-link-detect"]
 
     def get_redirect(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["redirect", target]
+        return self._base(interface) + ["redirect", interface_name("redirect", target)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
@@ -210,13 +212,13 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", target]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", target)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", target]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", target)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
@@ -294,19 +296,21 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length"]
 
     def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+        return self._base(interface) + [
+            "dhcpv6-options", "pd", pd_id, "interface", interface_name("dhcpv6-options pd interface", pd_interface),
+        ]
 
     def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["address", address]
 
     def get_dhcpv6_options_pd_interface_address_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["address"]
 
     def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["sla-id", sla_id]
 
     def get_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["sla-id"]
 
     def get_ip_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ip"]
@@ -524,7 +528,7 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._vif_base(interface, vlan_id) + ["disable-link-detect"]
 
     def get_vif_redirect(self, interface: str, vlan_id: str, target: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["redirect", target]
+        return self._vif_base(interface, vlan_id) + ["redirect", interface_name("redirect", target)]
 
     def get_vif_redirect_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["redirect"]
@@ -533,13 +537,13 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._vif_base(interface, vlan_id) + ["mirror"]
 
     def get_vif_mirror_ingress(self, interface: str, vlan_id: str, target: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["mirror", "ingress", target]
+        return self._vif_base(interface, vlan_id) + ["mirror", "ingress", interface_name("mirror ingress", target)]
 
     def get_vif_mirror_ingress_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["mirror", "ingress"]
 
     def get_vif_mirror_egress(self, interface: str, vlan_id: str, target: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["mirror", "egress", target]
+        return self._vif_base(interface, vlan_id) + ["mirror", "egress", interface_name("mirror egress", target)]
 
     def get_vif_mirror_egress_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["mirror", "egress"]
@@ -617,19 +621,21 @@ class BridgeInterfaceMapper(BaseFeatureMapper):
         return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "length"]
 
     def get_vif_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+        return self._vif_base(interface, vlan_id) + [
+            "dhcpv6-options", "pd", pd_id, "interface", interface_name("dhcpv6-options pd interface", pd_interface),
+        ]
 
     def get_vif_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+        return self.get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface) + ["address", address]
 
     def get_vif_dhcpv6_options_pd_interface_address_path(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+        return self.get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface) + ["address"]
 
     def get_vif_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+        return self.get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface) + ["sla-id", sla_id]
 
     def get_vif_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+        return self.get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface) + ["sla-id"]
 
     def get_vif_ip_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["ip"]

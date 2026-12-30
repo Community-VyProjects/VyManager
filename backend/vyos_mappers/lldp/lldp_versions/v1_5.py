@@ -7,7 +7,7 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List
 
-from ..lldp import BASE, LLDPMapper
+from ..lldp import LLDPMapper
 
 # `allowed:` on the 1.5 lab; rx-tx is the default.
 MODE_VALUES = ["rx-tx", "rx", "tx", "disable"]
@@ -23,7 +23,7 @@ class LLDPMapperV1_5(LLDPMapper):
         return {**super().defaults(), "mode": "rx-tx"}
 
     def get_interface_mode(self, name: str, mode: str) -> List[str]:
-        return BASE + ["interface", name, "mode", mode]
+        return self._interface(name) + ["mode", mode]
 
     def get_interface_mode_delete(self, name: str) -> List[str]:
-        return BASE + ["interface", name, "mode"]
+        return self._interface(name) + ["mode"]

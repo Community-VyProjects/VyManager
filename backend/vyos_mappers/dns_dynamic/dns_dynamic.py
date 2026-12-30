@@ -6,7 +6,7 @@ differ (the protocol list and the password length).
 """
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import prefix_list_name
+from vyos_builders.value_checks import interface_name, prefix_list_name
 
 from ..base import BaseFeatureMapper
 
@@ -162,7 +162,7 @@ class DNSDynamicMapper(BaseFeatureMapper):
         return self._name(name) + ["ip-version"]
 
     def get_name_address_interface(self, name: str, iface: str) -> List[str]:
-        return self._name(name) + ["address", "interface", iface]
+        return self._name(name) + ["address", "interface", interface_name("address interface", iface)]
 
     def get_name_address_interface_delete(self, name: str) -> List[str]:
         return self._name(name) + ["address", "interface"]
