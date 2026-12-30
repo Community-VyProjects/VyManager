@@ -13,7 +13,8 @@ import saved_config
 from routers import events
 from routers.config import config as config_router
 from config_candidate.masking import MASK
-from routers.config.config import _diff_by_path, _discard_operations, deep_diff
+from routers.config.config import _diff_by_path, _discard_operations
+from tests.config_diff import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-saved"

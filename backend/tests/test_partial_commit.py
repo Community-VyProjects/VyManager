@@ -13,7 +13,7 @@ import pytest
 from pyvyos.core.rest_client import ApiResponse
 
 import config_state
-from routers.config.config import deep_diff
+from tests.config_diff import deep_diff
 import commit_confirm_state
 import device_keys
 from vyos_service import (
