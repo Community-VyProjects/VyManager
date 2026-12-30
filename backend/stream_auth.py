@@ -103,9 +103,15 @@ async def sign_in_websocket(websocket: WebSocket) -> SignedIn:
         raise SignInRefused("Database not available")
     if login_token(websocket) is None:
         raise SignInRefused("Not authenticated")
-    async with ws_conn(websocket) as conn:
-        user_id = await _signed_in_user(conn, websocket)
-        instance_id = await connected_instance_id(conn, websocket, user_id)
+    try:
+        async with ws_conn(websocket) as conn:
+            user_id = await _signed_in_user(conn, websocket)
+            instance_id = await connected_instance_id(conn, websocket, user_id)
+    except SignInRefused:
+        raise
+    except Exception as exc:
+        logger.exception("WebSocket sign-in failed")
+        raise SignInRefused(FAILED) from exc
     if instance_id is None:
         raise SignInRefused("No active instance. Connect to an instance first.")
     return SignedIn(user_id=user_id, instance_id=instance_id)
@@ -155,11 +161,13 @@ async def watch_stream_access(
     try:
         while True:
             try:
-                payload = await asyncio.wait_for(queue.get(), timeout=clock.remaining())
+                # Not wait_for: see run_until_first_ends.
+                async with asyncio.timeout(clock.remaining()):
+                    payload = await queue.get()
                 revoked = revocation_bus.payload_matches(
                     payload, user_id=user_id, instance_id=instance_id
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 revoked = False
             if not (clock.due() or revoked):
                 continue

@@ -18,6 +18,7 @@ import pytest
 import routers.monitoring.monitoring as monitoring
 import utils.archive_url as archive_url
 from stream_auth import SignedIn
+from utils import stream_tasks
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -168,14 +169,14 @@ def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
         monitoring, "watch_stream_access", access_watch_that_fails_on_cancel
     )
     monkeypatch.setattr(monitoring, "_active_sessions", {})
-    caplog.set_level(logging.ERROR, logger=monitoring.logger.name)
+    caplog.set_level(logging.ERROR, logger=stream_tasks.logger.name)
 
     ws = _FakeWebSocket()
     asyncio.run(asyncio.wait_for(monitoring.websocket_monitor(ws), timeout=5))
 
     teardown = [
         r for r in caplog.records
-        if r.getMessage() == "Monitoring: error while cancelling pending task"
+        if r.getMessage() == "A stream task failed while it was ended"
     ]
     assert len(teardown) == 1
     assert isinstance(teardown[0].exc_info[1], RuntimeError)

@@ -34,13 +34,14 @@ from ssh_key_manager import open_private_key
 from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
+from utils.stream_tasks import run_until_first_ends
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/console", tags=["console"])
 
 # Active console sessions: user_id -> asyncio.Task
-_active_console_sessions: dict[str, asyncio.Task] = {}
+_active_console_sessions: dict[str, asyncio.Task | None] = {}
 
 IDLE_TIMEOUT_SECONDS = 600    # 10 minutes of inactivity disconnects the session
 MAX_DURATION_SECONDS = 14400  # 4 hour hard cap
@@ -145,48 +146,44 @@ async def websocket_console(websocket: WebSocket):
     # take over. This handles browser refreshes, React Strict Mode double-mount in
     # dev, navigating away and back, etc. — all of which would otherwise hit a
     # race where the previous task hasn't cleaned up yet.
-    existing = _active_console_sessions.get(user_id)
+    # A loop: another new session can take over while this one waits.
+    this_session = asyncio.current_task()
 
-    if existing is not None and not existing.done():
+    while True:
+        existing = _active_console_sessions.get(user_id)
+
+        if existing is None or existing.done():
+            break
+
         existing.cancel()
+        await asyncio.wait([existing])
 
-        try:
-            await existing
-
-        except asyncio.CancelledError:
-            pass  # We just cancelled it; that is the normal exit.
-
-        except Exception:
-            logger.exception(
-                "Console: error while cancelling existing session for user %s",
-                user_id,
-            )
-
-    _active_console_sessions.pop(user_id, None)
-
-    # RBAC: require SSH_CONSOLE WRITE permission
-    async with ws_org_conn(websocket, user_id, instance_id) as conn:
-        has_perm = await check_permission(
-            conn,
-            user_id,
-            instance_id,
-            FeatureGroup.SSH_CONSOLE,
-            PermissionLevel.WRITE,
-        )
-
-    if not has_perm:
-        await websocket.send_json({
-            "type": "error",
-            "message": "You do not have permission to access the SSH console.",
-        })
-
-        await websocket.close()
-        return
+    # No await since the check above: a session opened at the same moment finds this one.
+    _active_console_sessions[user_id] = this_session
 
     ssh_conn = None
     ssh_process = None
 
     try:
+        # RBAC: require SSH_CONSOLE WRITE permission
+        async with ws_org_conn(websocket, user_id, instance_id) as conn:
+            has_perm = await check_permission(
+                conn,
+                user_id,
+                instance_id,
+                FeatureGroup.SSH_CONSOLE,
+                PermissionLevel.WRITE,
+            )
+
+        if not has_perm:
+            await websocket.send_json({
+                "type": "error",
+                "message": "You do not have permission to access the SSH console.",
+            })
+
+            await websocket.close()
+            return
+
         async with ws_org_conn(websocket, user_id, instance_id) as conn:
             instance = await conn.fetchrow(
                 """
@@ -253,19 +250,17 @@ async def websocket_console(websocket: WebSocket):
             return
 
         try:
-            ssh_conn = await asyncio.wait_for(
-                connect_ssh(
+            async with asyncio.timeout(15):
+                ssh_conn = await connect_ssh(
                     open_conn=lambda: ws_org_conn(websocket, user_id, instance_id),
                     instance_id=instance_id,
                     host=instance["host"],
                     port=instance["sshPort"],
                     username=ssh_username,
                     client_keys=[private_key],
-                ),
-                timeout=15,
-            )
+                )
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await websocket.send_json({
                 "type": "error",
                 "message": "SSH connection timed out",
@@ -326,18 +321,14 @@ async def websocket_console(websocket: WebSocket):
         start_time = asyncio.get_event_loop().time()
         last_activity = start_time
 
-        _active_console_sessions[user_id] = asyncio.current_task()
-
         async def stream_output():
             """Forward SSH stdout to WebSocket."""
             nonlocal last_activity
 
             try:
                 while True:
-                    data = await asyncio.wait_for(
-                        ssh_process.stdout.read(4096),
-                        timeout=IDLE_TIMEOUT_SECONDS,
-                    )
+                    async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
+                        data = await ssh_process.stdout.read(4096)
 
                     if not data:
                         break
@@ -352,7 +343,7 @@ async def websocket_console(websocket: WebSocket):
                         "data": data,
                     })
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await _safe_send(websocket, {
                     "type": "disconnected",
                     "reason": (
@@ -370,12 +361,11 @@ async def websocket_console(websocket: WebSocket):
                 try:
                     msg = await websocket.receive_json()
 
-                except WebSocketDisconnect:
-                    return
+                except (WebSocketDisconnect, RuntimeError):
+                    return  # Closed: receive_json raises RuntimeError at once from then on.
 
-                except Exception:
-                    # Malformed JSON or transport hiccup — drop this frame, keep session alive.
-                    continue
+                except (KeyError, ValueError):
+                    continue  # Not a JSON text frame: drop it, keep the session alive.
 
                 last_activity = asyncio.get_event_loop().time()
 
@@ -463,44 +453,12 @@ async def websocket_console(websocket: WebSocket):
                 on_close,
             )
 
-        output_task = asyncio.create_task(stream_output())
-        input_task = asyncio.create_task(forward_input())
-        duration_task = asyncio.create_task(check_max_duration())
-        access_task = asyncio.create_task(watch_access())
-
-        done, pending = await asyncio.wait(
-            [
-                output_task,
-                input_task,
-                duration_task,
-                access_task,
-            ],
-            return_when=asyncio.FIRST_COMPLETED,
+        await run_until_first_ends(
+            stream_output(),
+            forward_input(),
+            check_max_duration(),
+            watch_access(),
         )
-
-        # Remove the session entry immediately so a reconnect attempt
-        # is not blocked by the "already active" check while we await cleanup.
-        _active_console_sessions.pop(user_id, None)
-
-        for task in pending:
-            task.cancel()
-
-            try:
-                await task
-
-            except asyncio.CancelledError:
-                pass  # We just cancelled it; that is the normal exit.
-
-            except Exception:
-                logger.exception(
-                    "Console: error while cancelling pending task",
-                )
-
-        for task in done:
-            exc = task.exception()
-
-            if exc and not isinstance(exc, asyncio.CancelledError):
-                raise exc
 
     except WebSocketDisconnect:
         pass  # Client left; the finally block below does the cleanup.
@@ -514,19 +472,19 @@ async def websocket_console(websocket: WebSocket):
         })
 
     finally:
-        _active_console_sessions.pop(user_id, None)
+        # A new session need not wait for the SSH cleanup below.
+        if _active_console_sessions.get(user_id) is this_session:
+            del _active_console_sessions[user_id]
 
         if ssh_process:
             try:
                 ssh_process.terminate()
 
                 try:
-                    await asyncio.wait_for(
-                        ssh_process.wait_closed(),
-                        timeout=5,
-                    )
+                    async with asyncio.timeout(5):
+                        await ssh_process.wait_closed()
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(
                         "Console: forcing zombie shell kill for user %s",
                         user_id,
@@ -535,12 +493,10 @@ async def websocket_console(websocket: WebSocket):
                     ssh_process.kill()
 
                     try:
-                        await asyncio.wait_for(
-                            ssh_process.wait_closed(),
-                            timeout=5,
-                        )
+                        async with asyncio.timeout(5):
+                            await ssh_process.wait_closed()
 
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         logger.warning(
                             "Console: shell still not closed after SIGKILL",
                         )
@@ -555,12 +511,10 @@ async def websocket_console(websocket: WebSocket):
                 ssh_conn.close()
 
                 try:
-                    await asyncio.wait_for(
-                        ssh_conn.wait_closed(),
-                        timeout=5,
-                    )
+                    async with asyncio.timeout(5):
+                        await ssh_conn.wait_closed()
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(
                         "Console: SSH connection close timed out",
                     )

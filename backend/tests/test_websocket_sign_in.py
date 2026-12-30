@@ -3,6 +3,7 @@
 import asyncio
 import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,7 @@ from middleware import session as session_middleware
 from rbac_permissions import FeatureGroup, PermissionLevel
 from routers.console import console
 from routers.monitoring import monitoring
+from utils.stream_tasks import run_until_first_ends
 
 LIVE = {"user_id": "user-1", "in_date": True}
 EXPIRED = {"user_id": "user-1", "in_date": False}
@@ -76,6 +78,20 @@ def test_the_sign_in_refuses(signed, answers, pool, reason):
     with pytest.raises(stream_auth.SignInRefused) as refused:
         asyncio.run(stream_auth.sign_in_websocket(_socket(pool)))
     assert refused.value.reason == reason
+
+
+def test_a_sign_in_that_cannot_be_read_is_refused(signed, monkeypatch):
+    signed()
+
+    @asynccontextmanager
+    async def down(websocket):
+        raise RuntimeError("database unavailable")
+        yield
+
+    monkeypatch.setattr(stream_auth, "ws_conn", down)
+    with pytest.raises(stream_auth.SignInRefused) as refused:
+        asyncio.run(stream_auth.sign_in_websocket(_socket()))
+    assert refused.value.reason == "Authorization check failed"
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +230,8 @@ def test_unrelated_revocations_do_not_put_the_deadline_off(monkeypatch, bus):
 class _Socket:
     headers = {"origin": "https://app.example"}
 
-    def __init__(self):
+    def __init__(self, turns=1):
+        self.turns = turns  # of the event loop one send takes
         self.sent, self.closed, self.asked = [], False, False
 
     async def accept(self):
@@ -222,6 +239,8 @@ class _Socket:
 
     async def send_json(self, data):
         self.sent.append(data)
+        for _ in range(self.turns):
+            await asyncio.sleep(0)
 
     async def close(self, code=None):
         self.closed = True
@@ -256,10 +275,22 @@ def test_a_refused_sign_in_is_told_and_closed(monkeypatch, router, handler, feat
     assert socket.closed is True
 
 
-@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
-def test_a_running_stream_ends_with_the_reason_of_the_recheck(monkeypatch, router, handler, feature, refusal, ending):
-    """Neither side sends or leaves: only the recheck ends it, and the SSH process with it."""
-    asked, ended = [], []
+class _Stdout:
+    """What the router sends: nothing, or always more."""
+
+    def __init__(self, busy):
+        self.busy = busy
+
+    async def read(self, _n):
+        if not self.busy:
+            await asyncio.Event().wait()
+        return "packet"  # at once: it is already in the SSH buffer
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    """Both routers with a sign-in, a permission and a fake SSH session; what became of each session."""
+    state = {"busy": False, "ended": [], "sessions": 0, "reason": None}
 
     async def sign_in(websocket):
         return stream_auth.SignedIn(user_id="user-1", instance_id="inst-1")
@@ -271,55 +302,206 @@ def test_a_running_stream_ends_with_the_reason_of_the_recheck(monkeypatch, route
 
     @asynccontextmanager
     async def org_conn(*args):
+        await asyncio.sleep(0)
         yield Conn()
 
     async def allow(*args, **kwargs):
         return True
 
     class Process:
-        class stdout:
-            @staticmethod
-            async def read(_n):
-                return await asyncio.Event().wait()
+        def __init__(self, number):
+            self.number, self.stdout = number, _Stdout(state["busy"])
 
         def terminate(self):
-            ended.append("process")
+            state["ended"].append(("process", self.number))
 
         async def wait_closed(self):
             return None
 
     class Ssh:
+        def __init__(self, number):
+            self.number = number
+
         async def create_process(self, *args, **kwargs):
-            return Process()
+            return Process(self.number)
 
         def close(self):
-            ended.append("connection")
+            state["ended"].append(("connection", self.number))
 
         async def wait_closed(self):
             return None
 
     async def connect(**kwargs):
-        return Ssh()
+        await asyncio.sleep(0)
+        state["sessions"] += 1
+        return Ssh(state["sessions"])
 
-    async def close_reason(websocket, user_id, instance_id, asked_feature):
-        asked.append((user_id, instance_id, asked_feature))
-        return "Active instance removed"
+    state["asked"] = []
 
-    monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
-    monkeypatch.setattr(router, "sign_in_websocket", sign_in)
-    monkeypatch.setattr(router, "ws_org_conn", org_conn)
-    monkeypatch.setattr(router, "check_permission", allow)
-    monkeypatch.setattr(router, "open_private_key", lambda *args: "key")
-    monkeypatch.setattr(router, "connect_ssh", connect)
-    if router is monitoring:
-        monkeypatch.setattr(router, "build_command", lambda name, params: "show version")
+    async def close_reason(websocket, user_id, instance_id, feature):
+        state["asked"].append((user_id, instance_id, feature))
+        return state["reason"]
+
+    for router in (console, monitoring):
+        monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
+        monkeypatch.setattr(router, "sign_in_websocket", sign_in)
+        monkeypatch.setattr(router, "ws_org_conn", org_conn)
+        monkeypatch.setattr(router, "check_permission", allow)
+        monkeypatch.setattr(router, "open_private_key", lambda *args: "key")
+        monkeypatch.setattr(router, "connect_ssh", connect)
+    monkeypatch.setattr(monitoring, "build_command", lambda name, params: "show version")
+    monkeypatch.setattr(console, "_active_console_sessions", {})
+    monkeypatch.setattr(monitoring, "_active_sessions", {})
     real = stream_auth.RecheckClock
     monkeypatch.setattr(stream_auth, "RecheckClock", lambda: real(every=0.01))
     monkeypatch.setattr(stream_auth, "stream_close_reason", close_reason)
+    return state
 
-    socket = _Socket()
-    asyncio.run(asyncio.wait_for(handler(socket), timeout=5))
-    assert asked == [("user-1", "inst-1", feature)]
-    assert ending("Active instance removed") in socket.sent
-    assert ended == ["process", "connection"]
+
+async def _until(condition):
+    async with asyncio.timeout(5):
+        while not condition():
+            await asyncio.sleep(0.001)
+
+
+@pytest.mark.parametrize("busy, turns", [(False, 1), (True, 1), (True, 2), (True, 3), (True, 4)])
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_running_stream_ends_with_the_reason_of_the_recheck(opened, router, handler, feature, refusal, ending, busy, turns):
+    """Neither side leaves: only the recheck ends it, the SSH process with it, however busy the output is."""
+    opened.update(busy=busy, reason="Active instance removed")
+    socket = _Socket(turns)
+
+    async def scenario():
+        async with asyncio.timeout(5):
+            await handler(socket)
+
+    asyncio.run(scenario())
+    assert opened["asked"] == [("user-1", "inst-1", feature)]
+    assert opened["ended"] == [("process", 1), ("connection", 1)]
     assert socket.closed is True
+    after = socket.sent[socket.sent.index(ending("Active instance removed")) + 1:]
+    assert len([frame for frame in after if frame["type"] == "output"]) < 10  # the few on their way, not a stream
+
+
+@pytest.mark.parametrize("router, handler, feature, refusal, ending", SOCKETS)
+def test_a_cancelled_stream_leaves_nothing_running(opened, bus, router, handler, feature, refusal, ending):
+    async def scenario():
+        task = asyncio.create_task(handler(_Socket()))
+        await _until(lambda: opened["asked"])
+        task.cancel()
+        await asyncio.wait([task])
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+
+    asyncio.run(scenario())
+    assert bus == []
+    assert opened["ended"] == [("process", 1), ("connection", 1)]
+    assert console._active_console_sessions == monitoring._active_sessions == {}
+
+
+@pytest.mark.parametrize("turns", range(6))
+def test_a_revocation_that_arrives_with_the_end_does_not_keep_the_watch(monkeypatch, bus, turns):
+    async def scenario():
+        async def on_close(reason):
+            return None
+
+        watch = asyncio.create_task(stream_auth.watch_stream_access(
+            _socket(), "user-1", "inst-1", FeatureGroup.SSH_CONSOLE, on_close))
+        await asyncio.sleep(0.01)
+        bus[0].put_nowait("user:other")
+        for _ in range(turns):
+            await asyncio.sleep(0)
+        watch.cancel()
+        done, _ = await asyncio.wait([watch], timeout=1)
+        assert done == {watch}
+
+    asyncio.run(scenario())
+    assert bus == []
+
+
+def test_a_new_console_takes_over_and_the_old_one_is_gone(opened, bus):
+    async def scenario():
+        first = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["sessions"] == 1 and opened["asked"])
+        second = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["sessions"] == 2 and len(bus) == 1)
+        assert first.done()
+        assert console._active_console_sessions == {"user-1": second}
+        second.cancel()
+        await asyncio.wait([second])
+
+    asyncio.run(scenario())
+    assert opened["ended"][:2] == [("process", 1), ("connection", 1)]
+
+
+def test_two_consoles_opened_together_leave_one(opened, bus):
+    async def scenario():
+        both = [asyncio.create_task(console.websocket_console(_Socket())) for _ in range(2)]
+        await _until(lambda: opened["asked"])
+        (left,) = [task for task in both if not task.done()]
+        assert console._active_console_sessions == {"user-1": left}
+        left.cancel()
+        await asyncio.wait([left])
+
+    asyncio.run(scenario())
+
+
+def test_two_captures_opened_together_leave_the_first(opened, bus):
+    async def scenario():
+        sockets = [_Socket(), _Socket()]
+        first, second = [asyncio.create_task(monitoring.websocket_monitor(socket)) for socket in sockets]
+        await _until(lambda: opened["asked"])
+        assert second.done() and not first.done()
+        assert sockets[1].sent == [{
+            "type": "error", "data": "You already have an active monitoring session. Stop it first."}]
+        assert monitoring._active_sessions == {"user-1": first}
+        first.cancel()
+        await asyncio.wait([first])
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("frame", [KeyError("text"), ValueError("not JSON")])
+def test_the_console_drops_a_malformed_frame_and_ends_when_the_socket_is_closed(opened, frame):
+    frames = iter([frame, RuntimeError("WebSocket is not connected")])
+
+    class Socket(_Socket):
+        async def receive_json(self):
+            raise next(frames)
+
+    async def scenario():
+        async with asyncio.timeout(5):
+            await console.websocket_console(socket)
+
+    socket = Socket()
+    asyncio.run(scenario())
+    assert next(frames, None) is None
+    assert [frame["type"] for frame in socket.sent] == ["connected", "disconnected"]
+    assert opened["ended"] == [("process", 1), ("connection", 1)]
+
+
+def test_what_the_first_part_raised_is_raised_and_the_rest_ended():
+    ended = []
+
+    async def fails():
+        raise ValueError("broken")
+
+    async def waits():
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.append("waits")
+
+    with pytest.raises(ValueError, match="broken"):
+        asyncio.run(_together(waits, fails))
+    assert ended == ["waits"]
+
+
+async def _together(*parts):
+    await run_until_first_ends(*[part() for part in parts])
+
+
+def test_the_websocket_streams_do_not_wait_with_wait_for():
+    """On Python 3.11, which production runs, it drops a cancel that arrives with its result."""
+    backend = Path(__file__).resolve().parent.parent
+    for relative in ("stream_auth.py", "routers/console/console.py", "routers/monitoring/monitoring.py"):
+        assert "asyncio.wait_for(" not in (backend / relative).read_text(), relative

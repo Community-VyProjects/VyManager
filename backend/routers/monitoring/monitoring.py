@@ -27,13 +27,14 @@ from ssh_key_manager import Keypair, generate_keypair, open_private_key
 from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh, forget_instance_pins
+from utils.stream_tasks import run_until_first_ends
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/monitoring", tags=["monitoring"])
 
 # Track active monitoring sessions: user_id -> asyncio.Task
-_active_sessions: dict[str, asyncio.Task] = {}
+_active_sessions: dict[str, asyncio.Task | None] = {}
 
 # Timeouts
 IDLE_TIMEOUT_SECONDS = 300   # 5 minutes
@@ -211,7 +212,8 @@ async def websocket_monitor(websocket: WebSocket):
     instance_id = signed_in.instance_id
 
     # Check if user already has an active monitoring session
-    if user_id in _active_sessions and not _active_sessions[user_id].done():
+    existing = _active_sessions.get(user_id)
+    if existing is not None and not existing.done():
         await websocket.send_json({
             "type": "error",
             "data": "You already have an active monitoring session. Stop it first.",
@@ -219,28 +221,33 @@ async def websocket_monitor(websocket: WebSocket):
         await websocket.close()
         return
 
-    # Check WRITE permission for MONITORING on a short org-scoped connection.
-    async with ws_org_conn(websocket, user_id, instance_id) as conn:
-        has_permission = await check_permission(
-            conn, user_id, instance_id,
-            FeatureGroup.MONITORING, PermissionLevel.WRITE,
-        )
-    if not has_permission:
-        await websocket.send_json({
-            "type": "error",
-            "data": "Insufficient permissions for monitoring.",
-        })
-        await websocket.close()
-        return
+    # Before the first await: a second socket opened at the same moment finds this one.
+    this_session = asyncio.current_task()
+    _active_sessions[user_id] = this_session
 
     ssh_conn = None
     ssh_process = None
 
     try:
+        # Check WRITE permission for MONITORING on a short org-scoped connection.
+        async with ws_org_conn(websocket, user_id, instance_id) as conn:
+            has_permission = await check_permission(
+                conn, user_id, instance_id,
+                FeatureGroup.MONITORING, PermissionLevel.WRITE,
+            )
+        if not has_permission:
+            await websocket.send_json({
+                "type": "error",
+                "data": "Insufficient permissions for monitoring.",
+            })
+            await websocket.close()
+            return
+
         # Signal ready to receive command
         await websocket.send_json({"type": "ready"})
 
-        raw = await asyncio.wait_for(websocket.receive_json(), timeout=30)
+        async with asyncio.timeout(30):
+            raw = await websocket.receive_json()
 
         command_name = raw.get("command")
         command_params = raw.get("params", {})
@@ -306,18 +313,16 @@ async def websocket_monitor(websocket: WebSocket):
         await websocket.send_json({"type": "status", "data": "Connecting via SSH..."})
 
         try:
-            ssh_conn = await asyncio.wait_for(
-                connect_ssh(
+            async with asyncio.timeout(15):
+                ssh_conn = await connect_ssh(
                     open_conn=lambda: ws_org_conn(websocket, user_id, instance_id),
                     instance_id=instance_id,
                     host=instance["host"],
                     port=instance["sshPort"],
                     username=ssh_username,
                     client_keys=[private_key],
-                ),
-                timeout=15,
-            )
-        except asyncio.TimeoutError:
+                )
+        except TimeoutError:
             await websocket.send_json({
                 "type": "error",
                 "data": "SSH connection timed out",
@@ -351,21 +356,16 @@ async def websocket_monitor(websocket: WebSocket):
 
         start_time = asyncio.get_event_loop().time()
 
-        # Register active session
-        _active_sessions[user_id] = asyncio.current_task()
-
         async def stream_output():
             """Read SSH stdout and send to WebSocket."""
             try:
                 while True:
-                    data = await asyncio.wait_for(
-                        ssh_process.stdout.read(4096),
-                        timeout=IDLE_TIMEOUT_SECONDS,
-                    )
+                    async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
+                        data = await ssh_process.stdout.read(4096)
                     if not data:
                         break
                     await websocket.send_json({"type": "output", "data": data})
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 await websocket.send_json({
                     "type": "status",
                     "data": "Session timed out due to inactivity",
@@ -409,24 +409,12 @@ async def websocket_monitor(websocket: WebSocket):
                 on_close,
             )
 
-        output_task = asyncio.create_task(stream_output())
-        stop_task = asyncio.create_task(listen_for_stop())
-        duration_task = asyncio.create_task(check_max_duration())
-        access_task = asyncio.create_task(watch_access())
-
-        done, pending = await asyncio.wait(
-            [output_task, stop_task, duration_task, access_task],
-            return_when=asyncio.FIRST_COMPLETED,
+        await run_until_first_ends(
+            stream_output(),
+            listen_for_stop(),
+            check_max_duration(),
+            watch_access(),
         )
-
-        for task in pending:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass  # We just cancelled it; that is the normal exit.
-            except Exception:
-                logger.exception("Monitoring: error while cancelling pending task")
 
     except WebSocketDisconnect:
         pass  # Client left; the finally block below does the cleanup.
@@ -434,7 +422,8 @@ async def websocket_monitor(websocket: WebSocket):
         logger.exception("Unexpected error in monitoring WebSocket")
         await _safe_send(websocket, {"type": "error", "data": "Internal server error"})
     finally:
-        _active_sessions.pop(user_id, None)
+        if _active_sessions.get(user_id) is this_session:
+            del _active_sessions[user_id]
 
         if ssh_process:
             try:
