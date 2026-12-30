@@ -68,9 +68,9 @@ BOTH_CASES = [
 ]
 
 V14_CASES = [
-    ('delete_global_catalog', ('global-parameters|authoritative;',), 'delete', ['service', 'dhcp-server', 'global-parameters', 'authoritative;']),
+    ('delete_global_catalog', ('global-parameters', 'authoritative;',), 'delete', ['service', 'dhcp-server', 'global-parameters', 'authoritative;']),
     ('delete_host_decl_name', (), 'delete', ['service', 'dhcp-server', 'host-decl-name']),
-    ('delete_network_catalog', ('LAN', 'ntp-server|192.0.2.123'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'ntp-server', '192.0.2.123']),
+    ('delete_network_catalog', ('LAN', 'ntp-server', '192.0.2.123'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'ntp-server', '192.0.2.123']),
     ('delete_shared_network_domain_name', ('LAN',), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'domain-name']),
     ('delete_shared_network_domain_search', ('LAN', 'example.com'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'domain-search', 'example.com']),
     ('delete_shared_network_name_server', ('LAN', '192.0.2.53'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'name-server', '192.0.2.53']),
@@ -91,16 +91,16 @@ V14_CASES = [
     ('delete_subnet_wins_server', ('LAN', '192.168.1.0/24', '192.0.2.139'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'wins-server', '192.0.2.139']),
     ('delete_subnet_wpad_url', ('LAN', '192.168.1.0/24'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'wpad-url']),
     ('set_dynamic_dns_update', (), 'set', ['service', 'dhcp-server', 'dynamic-dns-update']),
-    ('set_global_catalog', ('global-parameters|authoritative;',), 'set', ['service', 'dhcp-server', 'global-parameters', 'authoritative;']),
+    ('set_global_catalog', ('global-parameters', 'authoritative;',), 'set', ['service', 'dhcp-server', 'global-parameters', 'authoritative;']),
     ('set_host_decl_name', (), 'set', ['service', 'dhcp-server', 'host-decl-name']),
-    ('set_network_catalog', ('LAN', 'ntp-server|192.0.2.123'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'ntp-server', '192.0.2.123']),
+    ('set_network_catalog', ('LAN', 'ntp-server', '192.0.2.123'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'ntp-server', '192.0.2.123']),
     ('set_shared_network_domain_name', ('LAN', 'example.com'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'domain-name', 'example.com']),
     ('set_shared_network_domain_search', ('LAN', 'example.com'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'domain-search', 'example.com']),
     ('set_shared_network_name_server', ('LAN', '192.0.2.53'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'name-server', '192.0.2.53']),
     ('set_static_mapping_mac_address', ('LAN', '192.168.1.0/24', 'host1', '00:11:22:33:44:55'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'mac-address', '00:11:22:33:44:55']),
     ('set_subnet_bootfile_name', ('LAN', '192.168.1.0/24', 'pxelinux.0'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'bootfile-name', 'pxelinux.0']),
     ('set_subnet_bootfile_server', ('LAN', '192.168.1.0/24', '192.0.2.10'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'bootfile-server', '192.0.2.10']),
-    ('set_subnet_catalog', ('LAN', '192.168.1.0/24', 'bootfile-size|4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'bootfile-size', '4']),
+    ('set_subnet_catalog', ('LAN', '192.168.1.0/24', 'bootfile-size', '4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'bootfile-size', '4']),
     ('set_subnet_client_prefix_length', ('LAN', '192.168.1.0/24', '24'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'client-prefix-length', '24']),
     ('set_subnet_default_router', ('LAN', '192.168.1.0/24', '192.168.1.1'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'default-router', '192.168.1.1']),
     ('set_subnet_domain_name', ('LAN', '192.168.1.0/24', 'example.com'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'domain-name', 'example.com']),
@@ -131,9 +131,9 @@ V15_CASES = [
     ('delete_failover_certificate', (), 'delete', ['service', 'dhcp-server', 'high-availability', 'certificate']),
     ('delete_global_catalog', ('log-level',), 'delete', ['service', 'dhcp-server', 'log-level']),
     ('delete_listen_interface', ('eth0',), 'delete', ['service', 'dhcp-server', 'listen-interface', 'eth0']),
-    ('delete_mapping_catalog', ('LAN', '192.168.1.0/24', 'host1|bootfile-name'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'option', 'bootfile-name']),
-    ('delete_network_catalog', ('LAN', 'pop-server|192.0.2.1'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'pop-server', '192.0.2.1']),
-    ('delete_range_catalog', ('LAN', '192.168.1.0/24', '0|bootfile-size'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'range', '0', 'option', 'bootfile-size']),
+    ('delete_mapping_catalog', ('LAN', '192.168.1.0/24', 'host1', 'bootfile-name'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'option', 'bootfile-name']),
+    ('delete_network_catalog', ('LAN', 'pop-server', '192.0.2.1'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'pop-server', '192.0.2.1']),
+    ('delete_range_catalog', ('LAN', '192.168.1.0/24', '0', 'bootfile-size'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'range', '0', 'option', 'bootfile-size']),
     ('delete_shared_network_domain_name', ('LAN',), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'domain-name']),
     ('delete_shared_network_domain_search', ('LAN', 'example.com'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'domain-search', 'example.com']),
     ('delete_shared_network_name_server', ('LAN', '192.0.2.53'), 'delete', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'name-server', '192.0.2.53']),
@@ -163,18 +163,18 @@ V15_CASES = [
     ('set_ddns_domain_dns_server_address', ('forward-domain', 'example.com', '1', '192.0.2.1'), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'forward-domain', 'example.com', 'dns-server', '1', 'address', '192.0.2.1']),
     ('set_ddns_domain_dns_server_port', ('forward-domain', 'example.com', '1', '53'), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'forward-domain', 'example.com', 'dns-server', '1', 'port', '53']),
     ('set_ddns_domain_key_name', ('forward-domain', 'example.com', 'k1'), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'forward-domain', 'example.com', 'key-name', 'k1']),
-    ('set_ddns_scalar', ('ttl-percent|50',), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'ttl-percent', '50']),
+    ('set_ddns_scalar', ('ttl-percent', '50',), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'ttl-percent', '50']),
     ('set_ddns_send_updates', ('enable',), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'send-updates', 'enable']),
     ('set_ddns_tsig_key', ('k1',), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'tsig-key', 'k1']),
     ('set_ddns_tsig_key_algorithm', ('k1', 'sha256'), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'tsig-key', 'k1', 'algorithm', 'sha256']),
     ('set_ddns_tsig_key_secret', ('k1', 'c2VjcmV0'), 'set', ['service', 'dhcp-server', 'dynamic-dns-update', 'tsig-key', 'k1', 'secret', 'c2VjcmV0']),
     ('set_failover_ca_certificate', ('CA',), 'set', ['service', 'dhcp-server', 'high-availability', 'ca-certificate', 'CA']),
     ('set_failover_certificate', ('CERT',), 'set', ['service', 'dhcp-server', 'high-availability', 'certificate', 'CERT']),
-    ('set_global_catalog', ('log-level|debug',), 'set', ['service', 'dhcp-server', 'log-level', 'debug']),
+    ('set_global_catalog', ('log-level', 'debug',), 'set', ['service', 'dhcp-server', 'log-level', 'debug']),
     ('set_listen_interface', ('eth0',), 'set', ['service', 'dhcp-server', 'listen-interface', 'eth0']),
-    ('set_mapping_catalog', ('LAN', '192.168.1.0/24', 'host1|bootfile-name|pxelinux.0'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'option', 'bootfile-name', 'pxelinux.0']),
-    ('set_network_catalog', ('LAN', 'pop-server|192.0.2.1'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'pop-server', '192.0.2.1']),
-    ('set_range_catalog', ('LAN', '192.168.1.0/24', '0|bootfile-size|4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'range', '0', 'option', 'bootfile-size', '4']),
+    ('set_mapping_catalog', ('LAN', '192.168.1.0/24', 'host1', 'bootfile-name', 'pxelinux.0'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'option', 'bootfile-name', 'pxelinux.0']),
+    ('set_network_catalog', ('LAN', 'pop-server', '192.0.2.1'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'pop-server', '192.0.2.1']),
+    ('set_range_catalog', ('LAN', '192.168.1.0/24', '0', 'bootfile-size', '4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'range', '0', 'option', 'bootfile-size', '4']),
     ('set_shared_network_domain_name', ('LAN', 'example.com'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'domain-name', 'example.com']),
     ('set_shared_network_domain_search', ('LAN', 'example.com'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'domain-search', 'example.com']),
     ('set_shared_network_name_server', ('LAN', '192.0.2.53'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'option', 'name-server', '192.0.2.53']),
@@ -183,7 +183,7 @@ V15_CASES = [
     ('set_static_mapping_mac_address', ('LAN', '192.168.1.0/24', 'host1', '00:11:22:33:44:55'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'static-mapping', 'host1', 'mac', '00:11:22:33:44:55']),
     ('set_subnet_bootfile_name', ('LAN', '192.168.1.0/24', 'pxelinux.0'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'bootfile-name', 'pxelinux.0']),
     ('set_subnet_bootfile_server', ('LAN', '192.168.1.0/24', '192.0.2.10'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'bootfile-server', '192.0.2.10']),
-    ('set_subnet_catalog', ('LAN', '192.168.1.0/24', 'bootfile-size|4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'bootfile-size', '4']),
+    ('set_subnet_catalog', ('LAN', '192.168.1.0/24', 'bootfile-size', '4'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'bootfile-size', '4']),
     ('set_subnet_client_prefix_length', ('LAN', '192.168.1.0/24', '24'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'client-prefix-length', '24']),
     ('set_subnet_default_router', ('LAN', '192.168.1.0/24', '192.168.1.1'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'option', 'default-router', '192.168.1.1']),
     ('set_subnet_disable', ('LAN', '192.168.1.0/24'), 'set', ['service', 'dhcp-server', 'shared-network-name', 'LAN', 'subnet', '192.168.1.0/24', 'disable']),
@@ -268,21 +268,24 @@ def test_client_class_name_follows_the_lab_tag_regex(method, args):
     )
 
 
-@pytest.mark.parametrize("spec, message", [
-    ("log-level|verbose", "log-level must be one of: fatal, error, warn, info, debug"),
-    ("log-level|Info", "log-level must be one of: fatal, error, warn, info, debug"),
+@pytest.mark.parametrize("value, message", [
+    ("verbose", "log-level must be one of: fatal, error, warn, info, debug"),
+    ("Info", "log-level must be one of: fatal, error, warn, info, debug"),
 ])
-def test_a_catalog_value_outside_the_lab_list_is_refused(spec, message):
+def test_a_catalog_value_outside_the_lab_list_is_refused(value, message):
     builder = DHCPServerBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match=f"^{message}$"):
-        builder.set_global_catalog(spec)
+        builder.set_global_catalog("log-level", value)
     assert builder.get_operations() == []
-    builder.set_global_catalog("log-level|info")
+    builder.set_global_catalog("log-level", "info")
     assert builder.get_operations()[0]["path"] == ["service", "dhcp-server", "log-level", "info"]
 
 
-# The global option only one version has: (version, set spec, delete spec).
-GLOBAL_OPTION = {"1.4": ("global-parameters|authoritative;", "global-parameters|authoritative;"), "1.5": ("log-level|info", "log-level")}
+# The global option only one version has: version -> arguments of the set, arguments of the delete.
+GLOBAL_OPTION = {
+    "1.4": (("global-parameters", "authoritative;"), ("global-parameters", "authoritative;")),
+    "1.5": (("log-level", "info"), ("log-level",)),
+}
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -292,7 +295,7 @@ def test_a_catalog_option_no_version_has_is_refused_with_the_shared_sentence(ver
     builder = DHCPServerBatchBuilder(version=version)
     op = builder.delete_global_catalog if deleting else builder.set_global_catalog
     with pytest.raises(ValueError, match=f"^dhcp option {unknown} is not supported on this device$"):
-        op(f"{unknown}|1")
+        op(unknown, "1")
     assert builder.get_operations() == []
 
 
@@ -301,13 +304,12 @@ def test_a_catalog_option_no_version_has_is_refused_with_the_shared_sentence(ver
 def test_a_catalog_option_of_the_other_version_is_refused_with_the_shared_sentence(version, other, deleting):
     builder = DHCPServerBatchBuilder(version=version)
     op = builder.delete_global_catalog if deleting else builder.set_global_catalog
-    spec = GLOBAL_OPTION[other][deleting]
-    token = spec.split("|")[0]
-    with pytest.raises(ValueError, match=f"^dhcp option {token} is not supported on this device$"):
-        op(spec)
+    arguments = GLOBAL_OPTION[other][deleting]
+    with pytest.raises(ValueError, match=f"^dhcp option {arguments[0]} is not supported on this device$"):
+        op(*arguments)
     assert builder.get_operations() == []
-    op(GLOBAL_OPTION[version][deleting])
-    assert builder.get_operations()[0]["path"][:3] == ["service", "dhcp-server", GLOBAL_OPTION[version][0].split("|")[0]]
+    op(*GLOBAL_OPTION[version][deleting])
+    assert builder.get_operations()[0]["path"][:3] == ["service", "dhcp-server", GLOBAL_OPTION[version][0][0]]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

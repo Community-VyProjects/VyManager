@@ -1,17 +1,22 @@
 """GET /vyos/operations/<feature>: the batch vocabulary a generic client reads.
 
-The lock is ``test_every_listed_op_runs_as_described``: it builds a request
-from the vocabulary alone and sends it through the feature's real POST /batch
-handler, so a router whose binding is not described, or described wrongly,
-fails here.
+``test_every_builder_method_runs_as_described`` builds a request from the
+vocabulary alone and sends it through the feature's real POST /batch handler,
+so a router whose binding is not described, or described wrongly, fails here.
+``test_vrf_protocol_ops_run_as_described`` does the same with the VRF builder
+for the ops it resolves by name. Both record the builder calls, so
+``test_no_builder_method_splits_a_packed_value`` keeps a method from taking
+several values in one parameter.
 """
 
+import ast
 import asyncio
 import functools
 import importlib
 import inspect
 import pkgutil
 import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Literal, Tuple, cast, get_args, get_origin, get_type_hints
 
@@ -143,7 +148,9 @@ def _list_model(model: type[BaseModel], field: str) -> type[BaseModel]:
     return item
 
 
-def _request(slug: str, vocabulary: Dict[str, Any], row: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def _request(
+    slug: str, vocabulary: Dict[str, Any], row: Dict[str, Any], value_args: List[str], override: bool = False
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """The request the vocabulary describes for one op, and the argument each parameter must get."""
     model = _body_model(BATCH_ROUTES[slug])
     group, _, tail = row["operations_field"].rpartition("[].")
@@ -163,14 +170,20 @@ def _request(slug: str, vocabulary: Dict[str, Any], row: Dict[str, Any]) -> Tupl
         place_model, place = places[where]
         arguments[name] = place[field] = _sample(slug, place_model, field)
 
-    values = [f"v{index}" for index in range(len(row["value_args"]))]
+    if override:
+        for name, path in row["override_args"].items():
+            where, _, field = path.rpartition("[].")
+            arguments[name] = places[where][1][field] = f"T-own-{field}"
+
+    values = [f"v{index}" for index in range(len(value_args))]
     if len(values) > 1:
         separator = vocabulary["value_separator"]
-        values[-1] += f"{separator}x"  # the last value keeps the separator
+        if value_args == row["value_args"]:
+            values[-1] += f"{separator}x"  # the last value keeps the separator
         places["operations"][1]["value"] = separator.join(values)
     elif values:
         places["operations"][1]["value"] = values[0]
-    arguments.update(zip(row["value_args"], values))
+    arguments.update(zip(value_args, values))
 
     body = places[""][1]
     body.update(row["body_values"])
@@ -211,6 +224,7 @@ def _record_ops(monkeypatch: pytest.MonkeyPatch, builder_cls: type) -> List[Tupl
 
         @functools.wraps(method)
         def record(self: Any, *args: Any, **kwargs: Any) -> Any:
+            assert type(self) is builder_cls, f"the handler runs {type(self)}, not the registered {builder_cls}"
             bound = signature.bind(self, *args, **kwargs).arguments
             calls.append((name, {key: value for key, value in bound.items() if key != "self"}))
             return self
@@ -255,30 +269,119 @@ def test_every_batch_router_is_discoverable():
     assert features == sorted(_BUILDER_REGISTRY)
 
 
+def _forms(row: Dict[str, Any]) -> List[Tuple[List[str], bool]]:
+    """Every way the row says its op can be sent: the values given, and whether it carries its own item."""
+    given, optional = row["value_args"], row["optional_args"]
+    assert given[len(given) - len(optional):] == optional, row
+    forms = [(given[:count], False) for count in range(len(given) - len(optional), len(given) + 1)]
+    return forms + ([(given, True)] if row["override_args"] else [])
+
+
 @pytest.mark.parametrize("feature", sorted(_BUILDER_REGISTRY))
-def test_every_listed_op_runs_as_described(monkeypatch, feature):
-    """Each op, sent the way the vocabulary says, reaches the builder with every argument in its place."""
+def test_every_builder_method_runs_as_described(monkeypatch, feature):
+    """Each op, sent the way the vocabulary says, reaches the registered builder with every argument in its place."""
     vocabulary = _vocabulary(feature)
     calls = _record_ops(monkeypatch, _BUILDER_REGISTRY[feature])
     post = _post(monkeypatch, feature)
-    by_name = {name for name, _, _ in operations._NAMED_OPERATIONS.get(_BUILDER_REGISTRY[feature], list)()}
-    rows = [row for row in vocabulary["operations"] if row["op"] not in by_name]
+    methods = dict(inspect.getmembers(_BUILDER_REGISTRY[feature], inspect.isfunction))
+    rows = [row for row in vocabulary["operations"] if row["op"] in methods]
     assert rows
     for row in rows:
-        body, arguments = _request(feature, vocabulary, row)
-        companion = COMPANIONS.get((feature, row["op"]))
-        if companion is not None:
-            body["operations"].append(companion)
-        calls.clear()
+        for value_args, override in _forms(row):
+            body, arguments = _request(feature, vocabulary, row, value_args, override)
+            companion = COMPANIONS.get((feature, row["op"]))
+            if companion is not None:
+                body["operations"].append(companion)
+            calls.clear()
+            try:
+                post(body)
+            except (HTTPException, ValueError, TypeError) as exc:
+                pytest.fail(f"{row['op']} {body}: {exc!r}")
+            assert len(calls) == (1 if companion is None else 2) and calls[0][0] == row["op"], (row, calls)
+            assert {name: str(value) for name, value in calls[0][1].items()} == {
+                name: str(value) for name, value in arguments.items()
+            }, row
+
+
+@pytest.mark.parametrize("feature", sorted(_BUILDER_REGISTRY))
+def test_every_field_of_the_request_is_described(feature):
+    """A field a handler reads and no op names would be one a client cannot know of."""
+    model = _body_model(BATCH_ROUTES[feature])
+    fields = set()
+    for name in model.model_fields:
+        if name == "operations":
+            continue
         try:
-            post(body)
-        except (HTTPException, ValueError, TypeError) as exc:
-            pytest.fail(f"{row['op']} {body}: {exc!r}")
-        assert len(calls) == (1 if companion is None else 2) and calls[0][0] == row["op"], (row, calls)
-        got = calls[0][1]
-        assert {name: str(value) for name, value in got.items()} == {
-            name: str(value) for name, value in arguments.items()
-        }, row
+            group = _list_model(model, name)
+        except ValueError:
+            fields.add(name)
+            continue
+        fields |= {f"{name}[].{field}" for field in group.model_fields if field != "operations"}
+        assert {"op", "value"} <= set(_list_model(group, "operations").model_fields)
+    if "operations" in model.model_fields:
+        fields |= {f"operations[].{field}" for field in _list_model(model, "operations").model_fields}
+        fields -= {"operations[].op", "operations[].value"}
+    described = set()
+    for row in _rows(feature).values():
+        described |= {*row["body_args"].values(), *row["override_args"].values(), *row["body_values"]}
+    assert described == fields
+
+
+# Functions that take one value apart to check it, not to get several arguments out of it.
+SPLITS_ONE_VALUE = {
+    ("firewall/bridge_batch_builder.py", "restore_rule"): "an entry of the builder's own table of leaves",
+    ("firewall/family_batch_builder.py", "_address"): "an IPv6 prefix: address and length",
+    ("firewall/family_batch_builder.py", "_limit_rate"): "count and unit of one rate",
+    ("firewall/family_batch_builder.py", "_tcp_flag"): "'not' and a flag, both of one leaf path",
+    ("firewall/family_batch_builder.py", "_weekdays"): "one leaf holds the comma list",
+    ("policy_list/policy_list_batch_builder.py", "_regex"): "the parts of one community",
+    ("route_map/route_map_batch_builder.py", "_as_list"): "one leaf holds the AS numbers",
+    ("route_map/route_map_batch_builder.py", "_community"): "the parts of one community",
+    ("route_map/route_map_batch_builder.py", "_extcommunity"): "the parts of one community",
+    ("route_map/route_map_batch_builder.py", "_large_community"): "the parts of one community",
+    ("route_map/route_map_batch_builder.py", "_route_distinguisher"): "the parts of one distinguisher",
+    ("system/system_batch_builder.py", "_cpu_set"): "one leaf holds the CPU list",
+    ("system/system_batch_builder.py", "_engine_id"): "the parts of one engine id",
+    ("value_checks.py", "address_or_prefix"): "address and length",
+    ("value_checks.py", "address_or_range"): "both ends of one range",
+    ("value_checks.py", "number_or_span"): "both ends of one range",
+    ("value_checks.py", "port_list"): "one leaf holds the port list",
+    ("value_checks.py", "port_or_range"): "both ends of one range",
+    ("vrf/vrf_protocol.py", "_require_vrf_support"): "reads the address family before the values are split",
+    ("vrf/vrf_protocol.py", "_split_value"): "the split into the arguments of the global builder method",
+}
+
+
+def _splits(tree: ast.AST) -> List[str]:
+    """The innermost function of every ``.split`` / ``.partition`` call."""
+    found: List[str] = []
+
+    def walk(node: ast.AST, name: str) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            name = node.name
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("split", "rsplit", "partition", "rpartition")
+        ):
+            found.append(name)
+        for child in ast.iter_child_nodes(node):
+            walk(child, name)
+
+    walk(tree, "")
+    return found
+
+
+def test_no_builder_method_splits_a_packed_value():
+    """The router splits a value, by the parameters it reads off the method; a method doing it hides them."""
+    root = Path(__file__).resolve().parents[1] / "vyos_builders"
+    found = {
+        (path.relative_to(root).as_posix(), name)
+        for path in root.rglob("*.py")
+        for name in _splits(ast.parse(path.read_text()))
+    }
+    assert found == set(SPLITS_ONE_VALUE)
+    assert not [name for _, name in found if name.startswith(("set_", "delete_", "create_", "add_"))]
 
 
 @pytest.mark.parametrize("feature", sorted(_BUILDER_REGISTRY))
@@ -292,6 +395,8 @@ def test_vocabulary_lists_every_op_the_dispatch_resolves(feature):
         else:
             assert resolve_batch_method(builder_cls, name) is method
             assert rows[name]["args"] == [param for param in inspect.signature(method).parameters if param != "self"]
+    listed = [row["op"] for row in _vocabulary(feature)["operations"]]
+    assert listed == sorted(set(listed))
     for row in rows.values():
         assert row["arg_count"] == len(row["args"])
         assert [param for param in row["args"] if param not in row["body_args"]] == row["value_args"]
@@ -347,29 +452,38 @@ def _vrf_protocol_rows() -> List[Dict[str, Any]]:
     return rows
 
 
-def _packed_right(version: str, op: str, parts: List[str]) -> bool:
-    """Whether the op takes this many comma parts; the builder may still refuse what they say."""
-    try:
-        call_comma_batch_op(VrfBatchBuilder(version), op, ",".join(parts))
-    except vrf_protocol.ArityError:
-        return False
-    except ValueError:
-        return True
-    return True
-
-
-def test_vrf_protocol_ops_take_the_values_they_list(monkeypatch):
-    # It looks at the values before the builder counts them.
+def test_vrf_protocol_ops_run_as_described(monkeypatch):
+    """Sent with a value for each argument, the global builder method gets them by those names."""
+    calls = [_record_ops(monkeypatch, builder) for builder in vrf_protocol._ALL_BUILDERS.values()]
+    # It looks at the values before they are counted.
     monkeypatch.setattr(vrf_protocol, "_require_vrf_support", lambda *_args: None)
-    wrong = []
+
+    def run(op: str, parts: List[str]) -> List[Dict[str, Any]]:
+        for recorded in calls:
+            recorded.clear()
+        try:
+            call_comma_batch_op(VrfBatchBuilder("1.5"), op, ",".join(parts))
+        except vrf_protocol.ArityError:
+            raise
+        except ValueError:
+            pass  # a leaf the mapper alone builds refuses what the part says
+        return [arguments for recorded in calls for _, arguments in recorded]
+
+    recorded_ops = 0
     for row in _vrf_protocol_rows():
         assert row["value_args"] == row["args"] and row["args"][0] == "vrf_name", row
         parts = ["T1", *(f"v{index}" for index in range(1, len(row["args"])))]
+        got = run(row["op"], parts)
+        if got:
+            recorded_ops += 1
+            (arguments,) = got
+            if arguments and list(arguments.values())[-1] == "_":
+                arguments.popitem()  # the placeholder of a delete that runs the global set
+            assert arguments == dict(zip(row["args"][1:], parts[1:])), row
         # An op with nothing but the instance refuses a value; any other one misses its last.
-        miscounted = parts[:-1] if len(parts) > 1 else [*parts, "extra"]
-        if not _packed_right("1.5", row["op"], parts) or _packed_right("1.5", row["op"], miscounted):
-            wrong.append((row["op"], row["args"]))
-    assert wrong == []
+        with pytest.raises(vrf_protocol.ArityError):
+            run(row["op"], parts[:-1] if len(parts) > 1 else [*parts, "extra"])
+    assert recorded_ops > 1000
 
 
 def test_vrf_lists_the_protocol_ops_some_version_takes():
@@ -432,6 +546,9 @@ def test_vrf_protocol_parameters_have_names():
         ("nat", "|", "set_source_rule", {"rule_number": "rule_number"}, [], {"nat_type": "source"}, "operations"),
         ("nat66", ":", "set_destination_rule_source_group",
          {"rule_number": "rule_number"}, ["group_type", "value"], {"rule_type": "destination"}, "operations"),
+        ("load-balancing", "|", "set_rp_backend_server_address",
+         {"name": "item_name"}, ["server_name", "address"], {}, "operations"),
+        ("vrf", ",", "set_vrf_ip_protocol_route_map", {}, ["name", "protocol", "route_map"], {}, "operations"),
         ("igmp-proxy", None, "delete_igmp_proxy", {}, [], {}, "groups[].operations"),
         ("console-server", None, "delete_console_server", {}, [], {}, "operations"),
     ],
@@ -444,6 +561,35 @@ def test_described_shapes(feature, separator, op, body_args, value_args, body_va
     assert row["value_args"] == value_args
     assert row["body_values"] == body_values
     assert row["operations_field"] == operations_field
+
+
+def test_the_description_is_the_first_line_of_the_docstring():
+    longer = 0
+    for feature, builder_cls in _BUILDER_REGISTRY.items():
+        rows = _rows(feature)
+        for name, method, _ in _public_operations(builder_cls):
+            doc = inspect.getdoc(method) if method is not None else None
+            assert rows[name]["description"] == (doc.splitlines()[0] if doc else None)
+            longer += bool(doc and "\n" in doc)
+    assert longer
+    assert _rows("vrf")["set_vrf_ospf"]["description"] is None
+
+
+def test_an_op_of_a_shared_batch_may_carry_its_own_item():
+    for feature in ("load-balancing", "vpn/ipsec"):
+        for row in _rows(feature).values():
+            assert row["override_args"] == ({row["args"][0]: "operations[].item_name"} if row["args"] else {})
+    others = set(_BUILDER_REGISTRY) - {"load-balancing", "vpn/ipsec"}
+    assert not [row for feature in others for row in _rows(feature).values() if row["override_args"]]
+
+
+def test_a_dhcp_option_goes_with_as_many_values_as_it_has():
+    rows = _rows("dhcp-server")
+    row = rows["set_range_catalog"]
+    assert row["value_args"] == ["range_id", "option", "value", "next_hop"]
+    assert row["optional_args"] == ["value", "next_hop"]
+    assert rows["delete_range_catalog"]["optional_args"] == ["value"]
+    assert rows["set_ddns_scalar"]["value_args"] == ["field", "value"]
 
 
 def test_wireguard_peer_ops_go_in_the_peers_list():

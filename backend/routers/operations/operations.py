@@ -7,8 +7,9 @@ operations without hard-coding every op. The vocabulary is derived by
 introspecting the builder classes, so it stays in sync with the builders
 automatically. What a signature cannot say, which arguments a batch handler
 takes from the request body and how it splits an op's value, is in
-``_BINDINGS``; tests/test_operations_router.py sends every listed op through
-its real handler, so an entry that does not match the handler fails.
+``_BINDINGS``. tests/test_operations_router.py sends every op that is a
+builder method through its real handler, and every VRF op resolved by name
+through the VRF builder, so an entry that does not match them fails.
 
 The op vocabulary is static, non-sensitive metadata, so these endpoints require
 only authentication (enforced by AuthenticationMiddleware) — not per-instance
@@ -154,8 +155,8 @@ _INTERFACE_BUILDERS: dict[str, type] = {
 }
 
 # feature slug -> the builder its POST /batch handler runs; every feature router
-# is listed. One that takes an argument from the request body, or splits a value
-# on something other than ",", also has an entry in _BINDINGS.
+# is listed. One whose handler does more than split the value on "," into the op's
+# parameters also has an entry in _BINDINGS.
 _BUILDER_REGISTRY: dict[str, type] = {
     "access-list": AccessListBatchBuilder,
     "as-path-list": AsPathListBatchBuilder,
@@ -257,6 +258,8 @@ class _Binding:
     first_named: Mapping[str, str] = field(default_factory=dict)
     # Body field handed to a parameter of this name, wherever it stands.
     named: Mapping[str, str] = field(default_factory=dict)
+    # Field an op itself may carry for its first argument; it replaces ``first``.
+    override: str | None = None
     # Joins the values of an op that takes several.
     separator: str = ","
     # The list an op is sent in; ``operations_of`` has the parameters whose op goes in another one.
@@ -273,6 +276,10 @@ class _Binding:
             if first is not None:
                 fields.setdefault(params[0], first)
         return {name: fields[name] for name in params if name in fields}
+
+    def override_args(self, params: list[str]) -> dict[str, str]:
+        """Parameter -> the field of the op that, when sent, fills it instead of the body field."""
+        return {params[0]: self.override} if params and self.override is not None else {}
 
     def body_values(self, op: str) -> dict[str, str]:
         """Body field -> the one value the handler takes this op with."""
@@ -316,8 +323,7 @@ _BINDINGS: dict[str, _Binding] = {
         first_named={"interface": "groups[].interface"}, separator="|", operations="groups[].operations"
     ),
     "ipoe-server": _Binding(first="item_name", separator="|"),
-    # An op may carry its own item_name, which replaces the request's.
-    "load-balancing": _Binding(first="item_name", separator="|"),
+    "load-balancing": _Binding(first="item_name", override="operations[].item_name", separator="|"),
     "local-route": _Binding(
         first="rule_number", separator="|", scopes={"rule_type": {"local_route6": "ipv6", "local_route": "ipv4"}}
     ),
@@ -362,8 +368,7 @@ _BINDINGS: dict[str, _Binding] = {
         operations="groups[].operations",
     ),
     "system": _Binding(first="item_name"),
-    # An op may carry its own item_name, which replaces the request's.
-    "vpn/ipsec": _Binding(first="item_name", separator="|"),
+    "vpn/ipsec": _Binding(first="item_name", override="operations[].item_name", separator="|"),
     "vpn/l2tp": _Binding(first="item_name", separator="|"),
     "vpn/wireguard": _Binding(
         first="interface",
@@ -388,18 +393,29 @@ def _public_operations(builder_cls: type) -> list[tuple[str, Any, list[str]]]:
     return rows
 
 
+def _optional_parameters(method: Callable[..., Any]) -> list[str]:
+    return [
+        name
+        for name, parameter in inspect.signature(method).parameters.items()
+        if parameter.default is not inspect.Parameter.empty
+    ]
+
+
 def describe_batch_builder(builder_cls: type, binding: _Binding = _Binding()) -> list[dict[str, Any]]:
     """Introspect a batch builder into its callable operation vocabulary."""
     operations: list[dict[str, Any]] = []
     for name, method, params in _public_operations(builder_cls):
         doc = inspect.getdoc(method) if method is not None else None
         body_args = binding.body_args(params)
+        optional = _optional_parameters(method) if method is not None else []
         operations.append({
             "op": name,
             "args": params,
             "arg_count": len(params),
             "body_args": body_args,
+            "override_args": binding.override_args(params),
             "value_args": [param for param in params if param not in body_args],
+            "optional_args": [param for param in optional if param not in body_args],
             "body_values": binding.body_values(name),
             "operations_field": binding.operations_field(params),
             "description": doc.splitlines()[0] if doc else None,
@@ -409,10 +425,9 @@ def describe_batch_builder(builder_cls: type, binding: _Binding = _Binding()) ->
 
 
 def _subject_field(binding: _Binding, operations: list[dict[str, Any]]) -> str | None:
-    """The top-level body field that alone fills the first argument of every op, if there is one."""
-    if binding.first is None or binding.first_named or binding.named or "[]" in binding.first:
-        return None
-    return binding.first if all(row["args"] for row in operations) else None
+    """The body field that is the only one every op takes, if there is one."""
+    alone = all(list(row["body_args"].values()) == [binding.first] for row in operations)
+    return binding.first if alone else None
 
 
 @lru_cache(maxsize=None)
@@ -443,8 +458,12 @@ async def get_feature_operations(feature: str, request: Request) -> dict[str, An
     - ``body_args``: the parameters the handler fills from the request body,
       each with the path of its field (``groups[].interface`` is a field of
       the group the op is in, ``operations[].device`` one of the op itself).
+    - ``override_args``: body arguments the op may also carry itself, each
+      with the path of that field; it then replaces the request's.
     - ``value_args``: the parameters the op's ``value`` fills, in this order.
       With none, the op takes no ``value``.
+    - ``optional_args``: the last of the ``value_args`` that some values of the
+      op go without (a DHCP option that is a flag has no value).
     - ``body_values``: body fields that must hold this value for the op.
     - ``operations_field``: the list of the request body the op is sent in.
 

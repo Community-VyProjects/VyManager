@@ -22,7 +22,7 @@ def _ops(builder):
         ("delete_rp_service_http_compression", ("svc",)),
         ("delete_rp_service_http_compression_algorithm", ("svc",)),
         ("set_rp_service_http_compression_mime_type", ("svc", "text/html")),
-        ("set_rp_backend_server_check_port", ("bk", "s1|8080")),
+        ("set_rp_backend_server_check_port", ("bk", "s1", "8080")),
         ("delete_rp_backend_server_check_port", ("bk", "s1")),
         ("set_rp_service_listen_address_accept_proxy", ("svc", "192.0.2.1")),
         ("delete_rp_service_listen_address_accept_proxy", ("svc", "192.0.2.1")),
@@ -57,7 +57,7 @@ def test_wildcard_domain_is_a_presence_path_on_1_5():
 def test_load_balancing_15_paths_still_emit():
     builder = LoadBalancingBatchBuilder(version="1.5")
     builder.set_rp_service_http_compression_algorithm("svc", "gzip")
-    builder.set_rp_backend_server_check_port("bk", "s1|8080")
+    builder.set_rp_backend_server_check_port("bk", "s1", "8080")
     builder.set_rp_service_listen_address_accept_proxy("svc", "192.0.2.1")
     assert _ops(builder) == [
         ("set", ["load-balancing", "haproxy", "service", "svc", "http-compression", "algorithm", "gzip"]),
