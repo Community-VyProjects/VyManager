@@ -2,15 +2,13 @@
 
 import ast
 import re
-from pathlib import Path
 
 import pytest
 
+from tests.backend_sources import backend_trees
 from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.local_addresses import local_addresses
 from vyos_mappers.vrf.config_parse import parse_vrf_members, vrf_member_paths
-
-BACKEND = Path(__file__).resolve().parents[1]
 
 
 def test_one_walker_names_every_interface_and_vlan_level():
@@ -117,12 +115,8 @@ def test_nothing_else_walks_the_vlan_levels():
     its reason line is what a reviewer reads it against.
     """
     holders, borrowers = set(), set()
-    for path in BACKEND.rglob("*.py"):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] in ("tests", "venv", ".venv"):
-            continue
-        rel = relative.as_posix()
-        nodes = list(ast.walk(ast.parse(path.read_text())))
+    for rel, tree in backend_trees():
+        nodes = list(ast.walk(tree))
         if any(_names_a_vlan_level(node) for node in nodes):
             holders.add(rel)
         if any(_names_the_walkers_levels(node) for node in nodes):

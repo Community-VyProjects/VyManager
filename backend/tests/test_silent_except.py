@@ -11,22 +11,18 @@ import io
 import logging
 import tokenize
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import pytest
 
 import routers.monitoring.monitoring as monitoring
 import utils.archive_url as archive_url
 from stream_auth import SignedIn
+from tests.backend_sources import backend_sources
 from utils import stream_tasks
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
 
-
-def _silent_handlers(path: Path):
-    src = path.read_text()
+def _silent_handlers(src: str):
     tree = ast.parse(src)
     comment_lines = {
         tok.start[0]
@@ -45,11 +41,9 @@ def _silent_handlers(path: Path):
 
 
 def test_no_uncommented_empty_except_in_backend():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        if _SKIP_DIRS.intersection(path.relative_to(BACKEND).parts):
-            continue
-        offenders += [f"{path.relative_to(BACKEND)}:{n}" for n in _silent_handlers(path)]
+    offenders = [
+        f"{name}:{n}" for name, source in backend_sources(with_tests=True) for n in _silent_handlers(source)
+    ]
     assert offenders == []
 
 

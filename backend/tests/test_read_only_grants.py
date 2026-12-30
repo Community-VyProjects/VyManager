@@ -9,7 +9,6 @@ through it; the routes that store a grant refuse an edit row for a read-only rol
 import asyncio
 import json
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,8 +27,8 @@ from rbac_permissions import (
 from routers import user_management
 from routers.internal.sso_reconcile import resolve_role_mapping
 from routers.oauth_config import oauth_config
+from tests.backend_sources import backend_sources
 
-BACKEND = Path(__file__).resolve().parent.parent
 EDIT = {"feature": "FIREWALL", "canEdit": True, "canView": True}
 VIEW = {"feature": "NAT", "canEdit": False, "canView": True}
 
@@ -582,11 +581,7 @@ RULE = ("grant_row_flags", "grant_feature_rows", "grant_role_is_read_only")
 
 
 def _modules():
-    for path in sorted(BACKEND.rglob("*.py")):
-        relative = path.relative_to(BACKEND)
-        if relative.parts[0] in {"tests", "venv", ".venv", "lib", "bin", "include", "scripts"}:
-            continue
-        yield relative.as_posix(), path.read_text()
+    return ((name, source) for name, source in backend_sources() if not name.startswith("scripts/"))
 
 
 def test_every_module_that_handles_the_edit_flag_of_a_grant_row_uses_the_rule():

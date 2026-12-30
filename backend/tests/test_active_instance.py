@@ -11,7 +11,6 @@ import inspect
 import json
 import re
 from datetime import datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -31,8 +30,8 @@ from routers.monitoring import monitoring
 from routers.pppoe_server import pppoe_server
 from routers.session import session as session_router
 from routers.tokens import tokens as tokens_router
+from tests.backend_sources import BACKEND, backend_trees
 
-BACKEND = Path(__file__).resolve().parent.parent
 SESSION_ROWS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+active_sessions\b")
 
 # Every function that reads or writes ``active_sessions``, and why it may.
@@ -104,14 +103,6 @@ MAY_CALL = {
 }
 
 
-def _sources():
-    for path in sorted(BACKEND.rglob("*.py")):
-        relative = path.relative_to(BACKEND).as_posix()
-        if relative.startswith(("tests/", "venv/", ".venv/")) or "/tests/" in relative:
-            continue
-        yield relative, ast.parse(path.read_text())
-
-
 def _functions(tree, chain=()):
     """Every function of a module with its dotted name, and the nodes that are its own (not a nested function's)."""
     for child in ast.iter_child_nodes(tree):
@@ -147,7 +138,7 @@ def _called(node):
 
 def test_only_the_listed_functions_touch_the_session_rows():
     found = set()
-    for relative, tree in _sources():
+    for relative, tree in backend_trees():
         inside = 0
         for name, function in _functions(tree):
             touching = [node for node in _own_nodes(function) if _touches_session_rows([node])]
@@ -162,7 +153,7 @@ def test_only_the_listed_functions_touch_the_session_rows():
 def test_the_shared_lookups_are_called_only_where_listed():
     """A handler cannot reach the session rows, or a second grant lookup, through a helper."""
     callers = {name: set() for name in MAY_CALL}
-    for relative, tree in _sources():
+    for relative, tree in backend_trees():
         for name, function in _functions(tree):
             for node in _own_nodes(function):
                 if _called(node) in callers:
@@ -175,7 +166,7 @@ def test_whose_grants_reach_one_instance_is_asked_only_where_listed():
     grants = re.compile(r'user_instance_roles[\s\S]*"instanceId"[\s\S]*"siteId"|"instanceId"[\s\S]*"siteId"[\s\S]*user_instance_roles')
     one_instance = re.compile(r'(?:\bi\.id|"instanceId")\s*=\s*\$\d')
     found = set()
-    for relative, tree in _sources():
+    for relative, tree in backend_trees():
         for name, function in _functions(tree):
             for node in _own_nodes(function):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and grants.search(node.value) and one_instance.search(node.value):
@@ -190,7 +181,7 @@ def test_whose_grants_reach_one_instance_is_asked_only_where_listed():
 def test_the_levels_of_a_request_are_read_in_one_place():
     """``instance_permissions`` is the only caller of the resolver outside its own module."""
     callers = set()
-    for relative, tree in _sources():
+    for relative, tree in backend_trees():
         if relative == "rbac_permissions.py":
             continue
         for name, function in _functions(tree):
@@ -217,7 +208,7 @@ def _state_uses(tree):
 
 def test_only_the_helpers_read_the_instance_and_the_sign_in_kind_of_a_request():
     """Every module: the middlewares write the two values, ``active_instance`` and ``uses_api_token`` read them."""
-    found = [(relative, name, kind) for relative, tree in _sources() for name, kind in _state_uses(tree)]
+    found = [(relative, name, kind) for relative, tree in backend_trees() for name, kind in _state_uses(tree)]
     assert sorted(use for use in found if use[2] == "read") == [
         ("middleware/session.py", "auth_method", "read"),
         ("middleware/session.py", "instance", "read"),
@@ -244,7 +235,7 @@ def test_the_scan_sees_each_way_the_state_is_read(source, uses):
 
 def test_which_instance_an_answer_is_of_and_its_absence_are_worded_in_one_place():
     named, refused = set(), set()
-    for relative, tree in _sources():
+    for relative, tree in backend_trees():
         for node in ast.walk(tree):
             if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and getattr(node.slice, "value", None) == "instance_name":
                 named.add(relative)

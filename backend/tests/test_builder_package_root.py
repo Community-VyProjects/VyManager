@@ -7,12 +7,9 @@ styles. Builders are imported from the package that owns them.
 
 import ast
 import inspect
-from pathlib import Path
 
 import vyos_builders
-
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
+from tests.backend_sources import backend_sources
 
 
 def _root_imports(source: str) -> list[int]:
@@ -43,10 +40,7 @@ def test_package_root_exports_no_builders():
 
 
 def test_backend_imports_builders_from_their_own_package():
-    offenders = []
-    for path in sorted(BACKEND_ROOT.rglob("*.py")):
-        if SKIP_DIRS.intersection(path.relative_to(BACKEND_ROOT).parts):
-            continue
-        for line in _root_imports(path.read_text()):
-            offenders.append(f"{path.relative_to(BACKEND_ROOT)}:{line}")
+    offenders = [
+        f"{name}:{line}" for name, source in backend_sources(with_tests=True) for line in _root_imports(source)
+    ]
     assert offenders == []

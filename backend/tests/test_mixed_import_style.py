@@ -7,10 +7,8 @@ the other.
 """
 
 import ast
-from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[1]
-_SKIP_DIRS = {"venv", ".venv", "node_modules", "__pycache__"}
+from tests.backend_sources import backend_sources
 
 
 def mixed_imports(src: str) -> list[str]:
@@ -44,9 +42,7 @@ def test_ignores_relative_imports():
 
 
 def test_no_mixed_import_style_in_backend():
-    offenders = []
-    for path in sorted(BACKEND.rglob("*.py")):
-        if _SKIP_DIRS.intersection(path.relative_to(BACKEND).parts):
-            continue
-        offenders += [f"{path.relative_to(BACKEND)}: {m}" for m in mixed_imports(path.read_text())]
+    offenders = [
+        f"{name}: {m}" for name, source in backend_sources(with_tests=True) for m in mixed_imports(source)
+    ]
     assert offenders == []
