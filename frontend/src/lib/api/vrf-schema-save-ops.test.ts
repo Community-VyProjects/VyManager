@@ -110,20 +110,19 @@ describe("VRF schema number fields", () => {
 
   it("offers the served values of every leaf with a fixed set", () => {
     const fields = sectionFields(schemas.DHCP_SCHEMA);
-    const picks = fields.filter((f) => f.valuesKey).map((f) => `${f.args?.[0] ?? f.path.join(" ")} ${f.type} ${f.valuesKey}`);
+    const picks = fields.flatMap((f) => (f.type === "select" ? [`${f.args?.[0] ?? f.path.join(" ")} ${f.valuesKey}`] : []));
     assert.deepEqual(picks, [
-      "high-availability mode select ha_mode",
-      "high-availability status select ha_status",
-      "send-updates select ddns_toggle",
-      "conflict-resolution select ddns_toggle",
-      "update-on-renew select ddns_toggle",
-      "replace-client-name select ddns_replace_client_name",
-      "override-client-update select ddns_toggle",
-      "override-no-update select ddns_toggle",
+      "high-availability mode ha_mode",
+      "high-availability status ha_status",
+      "send-updates ddns_toggle",
+      "conflict-resolution ddns_toggle",
+      "update-on-renew ddns_toggle",
+      "replace-client-name ddns_replace_client_name",
+      "override-client-update ddns_toggle",
+      "override-no-update ddns_toggle",
     ]);
-    // A select has no list of its own: each one names the served list it offers.
-    assert.deepEqual(allFields().filter((f) => f.type === "select" && !f.valuesKey).map((f) => f.op), []);
-    assert.deepEqual(allFields().filter((f) => f.valuesKey && f.type !== "select").map((f) => f.op), []);
+    // The type makes every select name a served list; the DHCP settings dialog is the one that gets the lists.
+    assert.deepEqual(allFields().filter((f) => f.type === "select" && !fields.includes(f)).map((f) => f.op), []);
   });
 
   it("takes whole numbers inside the served bounds", () => {
