@@ -1,16 +1,19 @@
 """Hiding the secrets in config paths that are shown or kept for showing.
 
 Used for the pending-changes list and for the history of commits, which show
-operations as they were typed, and for the unsaved changes, which show nodes of
-the running config (``masked_node``).
+operations as they were typed, for the unsaved changes, which show nodes of
+the running config (``masked_node``), and for the error of a commit, in which
+the router can quote both (``without_secrets``).
 """
 
 import re
 import unicodedata
-from typing import Any, List
+from collections import deque
+from typing import Any, Dict, Iterable, List, Tuple
 from urllib.parse import urlsplit
 
-from config_candidate import kinds, tree
+from config_candidate import kinds, restore, tree
+from config_state import node_at
 
 MASK = "********"
 # A staged path holds values as they were typed: a password before the router
@@ -96,6 +99,28 @@ def _without_password(part: str) -> str:
     return MASK
 
 
+def _parts(path: List[str], train: str) -> List[Tuple[str, str, bool]]:
+    """Each part of the path, what ``masked`` shows for it, and whether it is a config node's name."""
+    try:
+        steps, value = tree.split_path(kinds.kinds_of(train), path)
+    except (tree.PathError, ValueError):
+        parts, hidden = [], False
+        for part in path:
+            parts.append((part, MASK if hidden else _without_password(part), False))
+            hidden = hidden or part in SECRET_NODES or part in SECRET_LEAVES
+        return parts
+    parts, hidden = [], False
+    for step in steps:
+        parts.append((step.name, MASK if hidden else _without_password(step.name), step.role != tree.TAG_VALUE))
+        if step.role != tree.TAG_VALUE and (
+            step.name in SECRET_NODES or (step.role == tree.LEAF and step.name in SECRET_LEAVES)
+        ):
+            hidden = True
+    if value is not None:
+        parts.append((value, MASK if hidden else _without_password(value), False))
+    return parts
+
+
 def masked(path: List[str], train: str) -> List[str]:
     """The path with everything after a node that holds a secret hidden.
 
@@ -106,24 +131,7 @@ def masked(path: List[str], train: str) -> List[str]:
     train's tree does not know is hidden after anything that could be one.
     The password inside a URL is hidden wherever the URL stands.
     """
-    try:
-        steps, value = tree.split_path(kinds.kinds_of(train), path)
-    except (tree.PathError, ValueError):
-        shown, hidden = [], False
-        for part in path:
-            shown.append(MASK if hidden else _without_password(part))
-            hidden = hidden or part in SECRET_NODES or part in SECRET_LEAVES
-        return shown
-    shown, hidden = [], False
-    for step in steps:
-        shown.append(MASK if hidden else _without_password(step.name))
-        if step.role != tree.TAG_VALUE and (
-            step.name in SECRET_NODES or (step.role == tree.LEAF and step.name in SECRET_LEAVES)
-        ):
-            hidden = True
-    if value is not None:
-        shown.append(MASK if hidden else _without_password(value))
-    return shown
+    return [shown for _part, shown, _is_name in _parts(path, train)]
 
 
 def masked_node(path: List[str], value: Any, train: str) -> Any:
@@ -142,3 +150,106 @@ def masked_node(path: List[str], value: Any, train: str) -> Any:
     if isinstance(value, list):
         return [masked_node(path, item, train) for item in value]
     return masked([*path, value], train)[-1] if isinstance(value, str) else value
+
+
+# A secret shorter than this is hidden in a text only where it stands as a word of its own:
+# hiding a container variable's ``1`` or a community ``lab`` everywhere would make the text
+# unreadable (``10.0.0.1``, ``label``). So is one that reads as an address: ``10.0.0.1`` is
+# not in ``10.0.0.10``.
+_SHORT_SECRET = 8
+_ADDRESS = re.compile(r"[0-9A-Fa-f./:-]*[.:][0-9A-Fa-f./:-]*")
+_WORD_BEFORE = re.compile(r"\w[./-]?\Z")
+_WORD_AFTER = re.compile(r"[./-]?\w")
+# What an address, a MAC or a pair of ports around it is made of; none is longer than _LONGEST_ADDRESS.
+_ADDRESS_BEFORE = re.compile(r"[\w./:-]*\Z")
+_ADDRESS_AFTER = re.compile(r"[\w./:-]*")
+_LONGEST_ADDRESS = 64
+
+
+def _stands_alone(text: str, start: int, end: int) -> bool:
+    """Whether ``text[start:end]`` is a word of its own, not a part of a longer word or an address."""
+    before, after = text[max(start - _LONGEST_ADDRESS, 0):start], text[end:end + _LONGEST_ADDRESS]
+    if _WORD_BEFORE.search(before) or _WORD_AFTER.match(after):
+        return False
+    if after.startswith("@"):  # the password of a login, whatever the user is called
+        return True
+    left, right = _ADDRESS_BEFORE.search(before), _ADDRESS_AFTER.match(after)
+    beside = [left.group() if left else "", right.group() if right else ""]
+    # Not alone in ``2001:db8::1``, ``00:50:56:aa:bb:01`` or ``8080:80``; alone in ``value:1`` and ``bad:1``.
+    return not (
+        (beside[0].endswith(":") or beside[1].startswith(":"))
+        and re.search(r"\d|::", " ".join(beside))
+        and _ADDRESS.fullmatch(text[start:end].join(beside))
+    )
+
+
+def _secrets_in(paths: Iterable[List[str]], train: str) -> Dict[str, str]:
+    """The values in these paths that are not shown as they are, each with what is shown for it."""
+    found: Dict[str, str] = {}
+    for path in paths:
+        for part, shown, is_name in _parts(path, train):
+            if is_name or shown == part:
+                continue
+            if shown == MASK:
+                found[part] = MASK  # also where the same URL stands elsewhere and is shown but for its password
+            else:
+                found.setdefault(part, shown)
+                found[urlsplit(part).password or part] = MASK  # it can be quoted without the URL
+    return found
+
+
+def without_secrets(
+    text: str, operations: Iterable[tree.Operation], configs: Iterable[tree.Config], train: str,
+) -> str:
+    """The router's error text for these operations with every secret it quotes hidden.
+
+    The router quotes values as they are: the whole path it does not take
+    (``Configuration path: [service snmp community <name> ...] is not valid``),
+    or a value its own check names, which need not be one of the operations'
+    (``Key "<key>" for source-address ... is already used``). So what is hidden
+    is every secret of the operations, and every secret ``configs`` (the
+    router's, as read at different times) hold in the same parts of the
+    config, by the first two names of the operations' paths. The router folds
+    its messages into lines, within a long word too, so a secret is found
+    whatever whitespace is in it. The time this takes grows with the length
+    of the text times the secrets': the caller limits the text.
+    """
+    paths = [[str(part) for part in operation["path"]] for operation in operations]
+    features = {tuple(path[:2]) for path in paths}
+    for config in configs:
+        for feature in features:
+            node = node_at(config, feature)
+            if isinstance(node, dict):
+                paths.extend(operation["path"] for operation in restore.operations_between({}, node, feature))
+
+    at = [index for index, character in enumerate(text) if not character.isspace()]
+    folded = "".join(text[index] for index in at)
+    # (start, end, what is shown, the secret without whitespace)
+    spans: List[Tuple[int, int, str, str]] = []
+    for secret, shown in _secrets_in(paths, train).items():
+        wanted = "".join(secret.split())
+        # The length first: the pattern takes long on a long value of dots.
+        an_address = len(wanted) <= _LONGEST_ADDRESS and _ADDRESS.fullmatch(wanted)
+        anywhere = len(wanted) >= _SHORT_SECRET and not an_address
+        found = folded.find(wanted) if wanted else -1
+        while found >= 0:
+            start, end = at[found], at[found + len(wanted) - 1] + 1
+            if anywhere or _stands_alone(text, start, end):
+                if spans and spans[-1][3] == wanted and start < spans[-1][1]:
+                    # A value that repeats itself (``aaaa``) is found at every character: one span.
+                    spans[-1] = (spans[-1][0], end, MASK, wanted)
+                else:
+                    spans.append((start, end, shown, wanted))
+            found = folded.find(wanted, found + 1)
+
+    out, done = "", 0
+    pending = deque(sorted(spans, key=lambda span: (span[0], -span[1])))
+    while pending:
+        start, end, shown, _secret = pending.popleft()
+        shown_folded = "".join(shown.split())
+        while pending and pending[0][0] < end:  # one in another, or two that overlap
+            _start, other_end, _shown, inner = pending.popleft()
+            if other_end > end or (shown != MASK and inner in shown_folded):
+                end, shown = max(end, other_end), MASK
+        out, done = out + text[done:start] + shown, end
+    return out + text[done:]

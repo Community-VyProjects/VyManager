@@ -52,7 +52,10 @@ def service(answers, host="r-pace.lab", instance_id="inst-pace", sent=None, **co
             raise answer
         return answer
 
-    svc.device = SimpleNamespace(configure_multiple_op=configure_multiple_op, hostname=host)
+    svc.device = SimpleNamespace(
+        configure_multiple_op=configure_multiple_op, hostname=host,
+        show=lambda path=None: ApiResponse(status=200, request={}, result="{}", error=False),
+    )
     svc.sent = sent
     return svc
 

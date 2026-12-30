@@ -48,6 +48,7 @@ def _service(version: str) -> VyOSService:
     service._record_managed_config = lambda instance_id: None
     # A failed commit re-reads the config; nothing changed on this stub router.
     service.get_full_config = lambda refresh=False: {}
+    service._read_router_config = lambda refresh=False: {}
     device_keys.verified("inst-1451")  # its credentials reach the router (device_keys)
     return service
 
