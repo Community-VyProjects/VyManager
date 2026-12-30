@@ -32,7 +32,6 @@
       "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",
       "interfaceIdentifierInvalid": "接口标识符格式必须为 ::h[:h[:h[:h]]]",
       "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用无默认链路本地地址，并移除 IPv6 地址、EUI-64 前缀、SLAAC 和接口标识符",
-      "mirrorSelf": "接口不能将流量镜像到自身",
       "createFailed": "创建 L2TPv3 接口失败",
       "updateFailed": "更新 L2TPv3 接口失败"
     },

@@ -42,8 +42,6 @@
       "pdInterfaceDuplicate": "接口 {name} 在实例 {instance} 中出现了多次",
       "pdAddressRange": "实例 {instance} 中 {name} 的地址必须是 {min} 到 {max} 之间的整数",
       "pdSlaIdRange": "实例 {instance} 中 {name} 的 SLA ID 必须是 {min} 到 {max} 之间的整数",
-      "mirrorSelf": "接口不能将流量镜像到自身",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "createFailed": "创建 PPPoE 接口失败",
       "updateFailed": "更新 PPPoE 接口失败"
     }

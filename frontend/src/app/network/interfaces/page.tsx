@@ -273,8 +273,14 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const [loopbackCapabilities, setLoopbackCapabilities] = useState<LoopbackCapabilities | null>(null);
 
   // Loopback Modal states
-  const [isCreateLoopbackModalOpen, setIsCreateLoopbackModalOpen] = useState(false);
+  const [loopbackModalOpen, setLoopbackModalOpen] = useState(false);
+  const [loopbackModalKey, setLoopbackModalKey] = useState(0);
   const [editingLoopback, setEditingLoopback] = useState<LoopbackInterface | null>(null);
+  const openLoopbackModal = (iface: LoopbackInterface | null) => {
+    setEditingLoopback(iface);
+    setLoopbackModalKey((key) => key + 1);
+    setLoopbackModalOpen(true);
+  };
   const openDeleteLoopback = (iface: LoopbackInterface) =>
     openDelete({ kind: "loopback", name: iface.name });
 
@@ -2293,12 +2299,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                   } else if (selectedType === "l2tpv3") {
                     openL2tpv3Modal(null);
                   } else if (selectedType === "loopback") {
-                    const existingLo = loopbackInterfaces.find((i) => i.name === "lo");
-                    if (existingLo) {
-                      setEditingLoopback(existingLo);
-                    } else {
-                      setIsCreateLoopbackModalOpen(true);
-                    }
+                    // There is one loopback interface: an existing one is edited.
+                    openLoopbackModal(loopbackInterfaces.find((i) => i.name === "lo") ?? null);
                   } else if (selectedType === "macsec") {
                     openMacsecModal(null);
                   } else if (selectedType === "bonding") {
@@ -3090,7 +3092,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWriteType("loopback") && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openLoopbackModal(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
                                     <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteLoopback(lo)} aria-label={tc("delete")} disabled={refreshing}>
@@ -4467,17 +4469,10 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
       />
       {/* Loopback Modals */}
       <LoopbackModal
-        open={isCreateLoopbackModalOpen || !!editingLoopback}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateLoopbackModalOpen(false);
-            setEditingLoopback(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingLoopback(null);
-          loadData();
-        }}
+        key={loopbackModalKey}
+        open={loopbackModalOpen}
+        onOpenChange={setLoopbackModalOpen}
+        onSuccess={loadData}
         capabilities={loopbackCapabilities}
         existing={editingLoopback}
       />

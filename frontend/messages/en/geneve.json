@@ -29,8 +29,6 @@
       "flowlabelInvalid": "Flow label must be 0x-prefixed hex, decimal, or octal with a leading 0, up to {max}",
       "flowlabelNeedsIpv6Remote": "A flow label needs an IPv6 remote address",
       "innerprotoWithNoLinkLocal": "IPv4 as inner protocol cannot be used with No Default Link-Local",
-      "mirrorSelf": "An interface cannot mirror traffic to itself",
-      "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
       "createFailed": "Failed to create GENEVE interface",
       "updateFailed": "Failed to update GENEVE interface"
     }

@@ -16,6 +16,7 @@ from .interfaces.tunnel_versions import get_tunnel_mapper
 from .interfaces.vti_versions import get_vti_mapper
 from .interfaces.vxlan_versions import get_vxlan_mapper
 from .interfaces.l2tpv3_versions import get_l2tpv3_mapper
+from .interfaces.loopback_versions import get_loopback_mapper
 from .interfaces.macsec_versions import get_macsec_mapper
 from .interfaces.openvpn_versions import get_openvpn_mapper
 from .interfaces.pppoe_versions import get_pppoe_mapper
@@ -160,8 +161,8 @@ CommandMapperRegistry.register_feature("interface_geneve", get_geneve_mapper)
 CommandMapperRegistry.register_feature("interface_input", InputInterfaceMapper)
 # L2TPv3 uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_l2tpv3", get_l2tpv3_mapper)
-# Loopback uses the shared class (no version differences)
-CommandMapperRegistry.register_feature("interface_loopback", LoopbackInterfaceMapper)
+# Loopback uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_loopback", get_loopback_mapper)
 # MACsec uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_macsec", get_macsec_mapper)
 # OpenVPN uses factory for version-specific mappers

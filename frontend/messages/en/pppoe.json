@@ -42,8 +42,6 @@
       "pdInterfaceDuplicate": "Interface {name} is listed more than once in instance {instance}",
       "pdAddressRange": "Address of {name} in instance {instance} must be a whole number from {min} to {max}",
       "pdSlaIdRange": "SLA ID of {name} in instance {instance} must be a whole number from {min} to {max}",
-      "mirrorSelf": "An interface cannot mirror traffic to itself",
-      "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
       "createFailed": "Failed to create PPPoE interface",
       "updateFailed": "Failed to update PPPoE interface"
     }

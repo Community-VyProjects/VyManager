@@ -544,6 +544,8 @@ describe("wwanProblem", () => {
     assert.equal(key(create((f) => { f.addresses = ["192.0.2.1"]; })), "addressInvalid");
     assert.equal(create((f) => { f.addresses = ["dhcp", "dhcpv6", "192.0.2.1/24", "2001:db8::1/64"]; }), null);
     assert.equal(key(create((f) => { f.mirror_ingress = "eth2"; f.redirect = "eth3"; })), "mirrorWithRedirect");
+    // The target can be picked before the name is typed.
+    assert.equal(key(create((f) => { f.mirror_egress = "wwan7"; f.name = " wwan7 "; })), "mirrorSelf");
     assert.equal(key(create((f) => { f.ip.adjust_mss = "clamp"; })), "ipAdjustMssInvalid");
     assert.equal(key(create((f) => { f.ip.adjust_mss = "535"; })), "ipAdjustMssInvalid");
     assert.equal(key(create((f) => { f.ipv6.adjust_mss = "65536"; })), "ipv6AdjustMssInvalid");

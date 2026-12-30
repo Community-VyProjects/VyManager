@@ -40,6 +40,7 @@ import {
   type PppoeProblemKey,
 } from "@/lib/api/pppoe-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -162,7 +163,7 @@ export function PppoeModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: PppoeProblem) => {
-    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("ppp.password") });
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");

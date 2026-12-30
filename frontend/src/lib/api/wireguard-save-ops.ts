@@ -47,6 +47,7 @@ import { isFqdn, isIPAddressOrLinkLocal, isIPPrefix } from "../validators/ip-add
 import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withDraftValue } from "../multi-value-drafts";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey, type MirrorLeaves } from "../mirror-redirect";
 import {
   flag,
   isSecretMask,
@@ -275,6 +276,10 @@ interface NormInterface {
   ipv6: InterfaceIpv6Form;
 }
 
+function mirrorLeaves(n: NormInterface): MirrorLeaves {
+  return { mirror_ingress: n.mirrorIngress, mirror_egress: n.mirrorEgress, redirect: n.redirect };
+}
+
 function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
   return {
     name: text(f.name),
@@ -363,20 +368,6 @@ const EMPTY_PEER: NormPeer = {
 
 type Ops = WireGuardBatchOperation[];
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: Ops, before: NormInterface, after: NormInterface, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirrorIngress || before.mirrorEgress);
-  const leavesAfter = Boolean(after.mirrorIngress || after.mirrorEgress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect
-  // (both labs), so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_interface_mirror"));
-    return;
-  }
-  leaf(ops, "set_interface_mirror_ingress", "delete_interface_mirror_ingress", before.mirrorIngress, after.mirrorIngress);
-  leaf(ops, "set_interface_mirror_egress", "delete_interface_mirror_egress", before.mirrorEgress, after.mirrorEgress);
-}
-
 function ipOps(ops: Ops, b: InterfaceIpForm, a: InterfaceIpForm): void {
   leaf(ops, "set_interface_ip_arp_cache_timeout", "delete_interface_ip_arp_cache_timeout",
     b.arpCacheTimeout, a.arpCacheTimeout);
@@ -431,7 +422,7 @@ function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: 
     before.perClientThread, after.perClientThread);
   flag(ops, "set_interface_disable", "delete_interface_disable", before.disabled, after.disabled);
   leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
-  mirrorOps(ops, before, after, mirrorNode);
+  mirrorOps(ops, mirrorLeaves(before), mirrorLeaves(after), mirrorNode, "interface_");
   leaf(ops, "set_interface_redirect", "delete_interface_redirect", before.redirect, after.redirect);
   ipOps(ops, before.ip, after.ip);
   ipv6Ops(ops, before.ipv6, after.ipv6);
@@ -852,8 +843,7 @@ export type WireGuardProblemKey =
   | "fwmarkRange"
   | "ipAdjustMssInvalid"
   | "maxDnsRetryRange"
-  | "mirrorWithRedirect"
-  | "mirrorSelf"
+  | MirrorProblemKey
   | "arpCacheTimeoutRange"
   | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
@@ -1019,9 +1009,8 @@ export function interfaceProblem(
     const range = refusingRange(n.maxDnsRetry, caps, "max_dns_retry");
     if (range) return problem("maxDnsRetryRange", { ...range });
   }
-  if ((n.mirrorIngress || n.mirrorEgress) && n.redirect) return problem("mirrorWithRedirect");
-  // Both labs refuse mirroring an interface's traffic back to itself.
-  if (n.name && (n.mirrorIngress === n.name || n.mirrorEgress === n.name)) return problem("mirrorSelf", { name: n.name });
+  const mirror = mirrorIssue(mirrorLeaves(n), n.name);
+  if (mirror) return problem(mirror.problem, mirror.params);
   const options = ipOptionsProblem(n, stored, caps);
   if (options) return options;
   if (!original && peerRequiredOnCreate(caps) && peerCount === 0) return problem("peerRequired");

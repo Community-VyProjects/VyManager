@@ -14,6 +14,7 @@ import {
   type DummySaveContext,
 } from "./dummy-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import {
   dummyService,
   type DummyBatchOperation,
@@ -422,6 +423,7 @@ describe("dummyProblem", () => {
       ["mtuRange", null, (f) => (f.mtu = "67")],
       ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
       ["macInvalid", null, (f) => (f.mac = "zz")],
+      ["mirrorSelf", null, (f) => (f.mirror_egress = "dum0")],
       ["mirrorWithRedirect", null, (f) => {
         f.mirror_egress = "eth0";
         f.redirect = "eth1";
@@ -444,7 +446,7 @@ describe("dummyProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k) || isMirrorProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (k === "mtuRange") assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }

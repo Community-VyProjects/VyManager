@@ -20,6 +20,7 @@ import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -209,20 +210,6 @@ function normalize(f: L2TPv3Form, caps: Caps): L2TPv3Form {
 // Emit helpers
 // ============================================================================
 
-/** Diff the mirror leaves. */
-function mirrorOps(ops: L2TPv3BatchOperation[], before: L2TPv3Form, after: L2TPv3Form): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` behind, so a mirror that
-  // ends empty is removed as one node.
-  if (leavesBefore && !leavesAfter) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 /**
  * The tunnel leaves. The device cannot change `tunnel-id` or `session-id` of
  * an existing interface (the apply fails), so those two are sent on create only.
@@ -284,7 +271,8 @@ function diffOps(before: L2TPv3Form, after: L2TPv3Form, create: boolean): L2TPv3
   flag(ops, "set_interface_disable", "delete_interface_disable", before.disable, after.disable);
   ipOps(ops, before, after);
   ipv6Ops(ops, before, after);
-  mirrorOps(ops, before, after);
+  // There is no redirect for a bare `mirror {}` to block.
+  mirrorOps(ops, before, after, false);
   return ops;
 }
 
@@ -341,7 +329,7 @@ export type L2TPv3ProblemKey =
   | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
-  | "mirrorSelf";
+  | MirrorProblemKey;
 
 export interface L2TPv3Problem {
   key: L2TPv3ProblemKey;
@@ -526,6 +514,6 @@ export function l2tpv3Problem(
   if (ip) return ip;
 
   // Advanced: mirror
-  if (n.mirror_ingress === ownName || n.mirror_egress === ownName) return problem("mirrorSelf");
-  return null;
+  const mirror = mirrorIssue(n, ownName);
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

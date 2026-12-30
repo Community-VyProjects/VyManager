@@ -33,6 +33,7 @@ import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { mirrorIssue, mirrorOps } from "../mirror-redirect";
 import { flag, leaf, MASKED_SECRET, multi, op, rawText, requiredLeaf, secretMaskProblem, secretText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -1027,20 +1028,6 @@ function ipv6Ops(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     b.ipv6_address_interface_identifier, a.ipv6_address_interface_identifier);
 }
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: Ops, before: OpenvpnForm, after: OpenvpnForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   const ops: Ops = [];
   // `mode` is required and can change on a stored interface, together with
@@ -1467,8 +1454,8 @@ function* problems(
 
   // Mirror / redirect
   if (changed("mirror_ingress", "mirror_egress", "redirect")) {
-    if (n.mirror_ingress === ownName || n.mirror_egress === ownName) yield problem("mirrorSelf");
-    if ((n.mirror_ingress || n.mirror_egress) && n.redirect) yield problem("mirrorWithRedirect");
+    const mirror = mirrorIssue(n, ownName);
+    if (mirror) yield problem(mirror.problem, mirror.params);
   }
 }
 
