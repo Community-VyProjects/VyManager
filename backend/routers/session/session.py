@@ -127,7 +127,7 @@ class SiteResponse(BaseModel):
     id: str
     name: str
     description: Optional[str] = None
-    role: str  # The highest role the user's grants hold in this site
+    role: str  # ADMIN for an administrator of the deployment or of the site's organization, else the highest role of the user's grants in the site
     org_id: Optional[str] = None
     org_name: Optional[str] = None
     created_at: datetime

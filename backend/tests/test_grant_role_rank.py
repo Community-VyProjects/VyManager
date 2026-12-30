@@ -85,12 +85,12 @@ class _GrantConn:
         return [{"id": "i"}] if "FROM instances" in query else []
 
     async def fetchval(self, query, *args):
+        assert "INSERT INTO user_instance_roles" in query
         self.stored.append(args)
         return "grant"
 
     async def execute(self, query, *args):
-        if "INSERT INTO user_instance_roles" in query:
-            self.stored.append(args)
+        assert query.startswith("DELETE FROM")
 
 
 @pytest.mark.parametrize("site_role, instance_role, highest", [
@@ -110,13 +110,38 @@ def test_the_sso_merge_of_a_site_and_an_instance_grant_stores_the_highest_role(s
     assert highest in stored
 
 
-def test_no_query_ranks_the_roles_itself():
-    ranks = re.compile(r"\bWHEN\s+'(?:ADMIN|OPERATOR|EDITOR|VIEWER)'", re.IGNORECASE)
+_ROLE = r"['\"](?:OPERATOR|EDITOR)['\"]"
+# The forms a second ranking of the instance roles takes: a CASE over their names, an order or a
+# MAX of the column (the enum's own order puts EDITOR and OPERATOR elsewhere), a position in a
+# list, and a table of numbers.
+RANKING = re.compile(
+    r"\bWHEN\b[^\n]*" + _ROLE + r"[^\n]*\bTHEN\b"
+    r"|\bORDER\s+BY\s+\(?(?:uir\.)?role\b"
+    r"|\bMAX\(\s*(?:uir\.)?role\b"
+    r"|\barray_position\([^)]*" + _ROLE +
+    r"|" + _ROLE + r"\s*:\s*\d",
+    re.IGNORECASE,
+)
+
+
+@pytest.mark.parametrize("source", [
+    "CASE uir.role WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 END",
+    "CASE WHEN uir.role = 'OPERATOR' THEN 2 END",
+    "ORDER BY uir.role DESC",
+    "MAX(uir.role)",
+    "array_position(ARRAY['VIEWER', 'EDITOR'], uir.role::text)",
+    'RANK = {"ADMIN": 3, "OPERATOR": 2}',
+])
+def test_the_scan_knows_the_forms_of_a_ranking(source):
+    assert RANKING.search(source)
+
+
+def test_only_the_shared_table_ranks_the_roles():
     ranked = [
         str(path.relative_to(BACKEND)) for path in BACKEND.rglob("*.py")
-        if "tests" not in path.relative_to(BACKEND).parts and ranks.search(path.read_text())
+        if "tests" not in path.relative_to(BACKEND).parts and RANKING.search(path.read_text())
     ]
-    assert ranked == []
+    assert ranked == ["rbac_permissions.py"]
 
 
 async def _clear(conn):

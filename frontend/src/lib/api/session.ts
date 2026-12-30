@@ -21,7 +21,7 @@ export interface Site {
   id: string;
   name: string;
   description?: string | null;
-  role: "ADMIN" | "OPERATOR" | "VIEWER";
+  role: "ADMIN" | "OPERATOR" | "EDITOR" | "VIEWER"; // EDITOR: the stored old name of OPERATOR
   org_id?: string | null;
   org_name?: string | null;
   created_at: string;
