@@ -10,17 +10,15 @@ import shlex
 from typing import Any, Dict, List, Tuple
 
 from gql_show import KEY_VARIABLE, op_field
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, op_argument
 
 from ..base import VersionedNodeMapper
 
 BASE = ["service", "pppoe-server"]
 
-# A session username the reset command can name. Whitespace ends the name there,
-# another character than printable ASCII is a syntax error, the op wrapper takes
-# ``NAME=value`` for a variable and walks a ``..`` part of a path, and a leading
-# ``-`` is read as an option. Same on 1.4 and 1.5.
-_RESETTABLE_USERNAME = re.compile(r"(?!-)(?!(?:.*/)?\.\.(?:/|$))(?:(?!=)[\x21-\x7e])+")
+# A username accel-ppp can end the sessions of: whitespace ends the name there, and
+# another character than printable ASCII is a syntax error. Same on 1.4 and 1.5.
+_RESETTABLE_USERNAME = re.compile(r"[\x21-\x7e]+")
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, float]] = {
@@ -681,11 +679,8 @@ class PPPoEServerMapper(VersionedNodeMapper):
         quoted here: ``$(...)`` in a name would run, and ``CORP\\bob`` lose its backslash.
         """
         if not _RESETTABLE_USERNAME.fullmatch(username):
-            raise ValueError(
-                "The router cannot reset this username: it takes printable ASCII without spaces or '=', "
-                "no leading '-' and no '..' path part"
-            )
-        return ["pppoe-server", "username", shlex.quote(username)]
+            raise ValueError("username must be printable ASCII without spaces for the router to reset its sessions")
+        return ["pppoe-server", "username", shlex.quote(op_argument("username", username))]
 
     def sessions_show_path(self) -> List[str]:
         """``show pppoe-server sessions``: the text table read when GraphQL fails."""

@@ -599,7 +599,7 @@ async def reset_pppoe_session(http_request: Request, username: str):
     except HTTPException:
         raise
     except Exception:
-        logger.exception("Unhandled error resetting PPPoE sessions for %s", username)
+        logger.exception("Unhandled error resetting PPPoE sessions for %r", username)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 

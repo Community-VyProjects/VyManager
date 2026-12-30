@@ -415,7 +415,7 @@ def test_reset_names_the_user_as_one_shell_word(monkeypatch, version, username, 
 
 
 @pytest.mark.parametrize("username", [
-    " ", "a b", " bob", "bob ", "a\tb", "a\n", "b\u00f6b", "a=b", "PATH=/tmp", "-h", "..", "../all", "a/../b", "a/..",
+    " ", "a b", " bob", "bob ", "a\tb", "a\n", "b\u00f6b", "a=b", "PATH=/tmp", "-h", ".", "/.", "./.", "..", "../all", "a/../b", "a/..",
 ])
 def test_reset_refuses_a_username_the_router_would_read_as_another(monkeypatch, username):
     service = Service()
@@ -425,7 +425,7 @@ def test_reset_refuses_a_username_the_router_would_read_as_another(monkeypatch, 
         asyncio.run(reset_pppoe_session(cast(Request, None), username))
 
     assert refused.value.status_code == 400
-    assert refused.value.detail.startswith("The router cannot reset this username")
+    assert refused.value.detail.startswith("username must ")
     assert service.reset_paths == []
 
 

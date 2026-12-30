@@ -163,7 +163,7 @@ async def get_ethernet_transceiver(
         try:
             path = catalog.get_ethernet_transceiver_show_path(interface)
         except ValueError as exc:
-            # The lab tag regex takes any text after enp; the mapper refuses what is not one CLI word.
+            # The lab tag regex takes any text after enp; the mapper refuses what is not one plain op argument.
             raise HTTPException(status_code=400, detail=str(exc))
         response = await run_in_threadpool(service.device.show, path=path)
         if response.status != 200 or response.error:
@@ -176,7 +176,7 @@ async def get_ethernet_transceiver(
     except HTTPException:
         raise
     except Exception as e:
-        logger.exception("Unable to read transceiver diagnostics for %s", interface)
+        logger.exception("Unable to read transceiver diagnostics for %r", interface)
         raise HTTPException(status_code=500, detail="Unable to read transceiver diagnostics") from e
 
 

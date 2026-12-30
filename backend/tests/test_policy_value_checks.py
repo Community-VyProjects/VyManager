@@ -375,6 +375,17 @@ def test_interface_name_refuses_what_cannot_be_one_word(value):
         value_checks.interface_name("source-interface", value)
 
 
+@pytest.mark.parametrize("value", ["eth0", "eth0.100", "a..b", ".a", "a.", "a/b", "/a", "CORP\\bob", "$(id)", "a-b"])
+def test_op_argument_takes_a_plain_value(value):
+    assert value_checks.op_argument("username", value) == value
+
+
+@pytest.mark.parametrize("value", ["", "a=b", "enp=$(id)", "-h", ".", "..", "/.", "./a", "../all", "a/../b", "a/..", "a\n/../b", "a\n=b"])
+def test_op_argument_refuses_what_the_op_wrapper_reads_as_more(value):
+    with pytest.raises(ValueError, match="^username must not contain '=', start with '-' or hold"):
+        value_checks.op_argument("username", value)
+
+
 @pytest.mark.parametrize("value", ["192.0.2.1", "0.0.0.0", "255.255.255.255"])
 def test_ipv4_address_takes_a_dotted_address(value):
     assert value_checks.ipv4_address("router-id", value) == value
