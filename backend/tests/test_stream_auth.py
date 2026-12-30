@@ -1,9 +1,7 @@
 import asyncio
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import stream_auth
-from rbac_permissions import FeatureGroup, PermissionLevel
 
 
 def _run(coro):
