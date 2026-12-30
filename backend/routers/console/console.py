@@ -146,25 +146,19 @@ async def websocket_console(websocket: WebSocket):
     # take over. This handles browser refreshes, React Strict Mode double-mount in
     # dev, navigating away and back, etc. — all of which would otherwise hit a
     # race where the previous task hasn't cleaned up yet.
-    # A loop: another new session can take over while this one waits.
+    # Registered before the wait, so a still newer session ends this one, not the other way round.
+    existing = _active_console_sessions.get(user_id)
     this_session = asyncio.current_task()
-
-    while True:
-        existing = _active_console_sessions.get(user_id)
-
-        if existing is None or existing.done():
-            break
-
-        existing.cancel()
-        await asyncio.wait([existing])
-
-    # No await since the check above: a session opened at the same moment finds this one.
     _active_console_sessions[user_id] = this_session
 
     ssh_conn = None
     ssh_process = None
 
     try:
+        if existing is not None and not existing.done():
+            existing.cancel()
+            await asyncio.wait([existing])
+
         # RBAC: require SSH_CONSOLE WRITE permission
         async with ws_org_conn(websocket, user_id, instance_id) as conn:
             has_perm = await check_permission(
@@ -300,6 +294,7 @@ async def websocket_console(websocket: WebSocket):
                 term_type="xterm-256color",
                 term_size=(DEFAULT_COLS, DEFAULT_ROWS),
                 request_pty=True,
+                errors="replace",  # a byte that is not UTF-8 must not end the shell
             )
 
         except asyncssh.Error:
@@ -319,12 +314,9 @@ async def websocket_console(websocket: WebSocket):
         await websocket.send_json({"type": "connected"})
 
         start_time = asyncio.get_event_loop().time()
-        last_activity = start_time
 
         async def stream_output():
             """Forward SSH stdout to WebSocket."""
-            nonlocal last_activity
-
             try:
                 while True:
                     async with asyncio.timeout(IDLE_TIMEOUT_SECONDS):
@@ -332,11 +324,6 @@ async def websocket_console(websocket: WebSocket):
 
                     if not data:
                         break
-
-                    last_activity = asyncio.get_event_loop().time()
-
-                    if isinstance(data, bytes):
-                        data = data.decode("utf-8", errors="replace")
 
                     await websocket.send_json({
                         "type": "output",
@@ -355,8 +342,6 @@ async def websocket_console(websocket: WebSocket):
                 return  # Client disconnected normally; stop forwarding output.
 
         async def forward_input():
-            nonlocal last_activity
-
             while True:
                 try:
                     msg = await websocket.receive_json()
@@ -366,8 +351,6 @@ async def websocket_console(websocket: WebSocket):
 
                 except (KeyError, ValueError):
                     continue  # Not a JSON text frame: drop it, keep the session alive.
-
-                last_activity = asyncio.get_event_loop().time()
 
                 if not isinstance(msg, dict):
                     continue
@@ -409,7 +392,7 @@ async def websocket_console(websocket: WebSocket):
                             min(int(msg.get("rows", DEFAULT_ROWS)), MAX_ROWS),
                         )
 
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         continue
 
                     try:

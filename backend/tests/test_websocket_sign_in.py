@@ -1,6 +1,7 @@
 """One sign-in and one recheck for the console and the monitoring WebSocket (#2335)."""
 
 import asyncio
+import json
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -290,7 +291,7 @@ class _Stdout:
 @pytest.fixture
 def opened(monkeypatch):
     """Both routers with a sign-in, a permission and a fake SSH session; what became of each session."""
-    state = {"busy": False, "ended": [], "sessions": 0, "reason": None}
+    state = {"busy": False, "ended": [], "sessions": 0, "reason": None, "decoding": [], "slow": None}
 
     async def sign_in(websocket):
         return stream_auth.SignedIn(user_id="user-1", instance_id="inst-1")
@@ -316,13 +317,15 @@ def opened(monkeypatch):
             state["ended"].append(("process", self.number))
 
         async def wait_closed(self):
-            return None
+            if state["slow"]:
+                await state["slow"].wait()
 
     class Ssh:
         def __init__(self, number):
             self.number = number
 
         async def create_process(self, *args, **kwargs):
+            state["decoding"].append(kwargs.get("errors"))
             return Process(self.number)
 
         def close(self):
@@ -378,6 +381,7 @@ def test_a_running_stream_ends_with_the_reason_of_the_recheck(opened, router, ha
     asyncio.run(scenario())
     assert opened["asked"] == [("user-1", "inst-1", feature)]
     assert opened["ended"] == [("process", 1), ("connection", 1)]
+    assert opened["decoding"] == ["replace"]
     assert socket.closed is True
     after = socket.sent[socket.sent.index(ending("Active instance removed")) + 1:]
     assert len([frame for frame in after if frame["type"] == "output"]) < 10  # the few on their way, not a stream
@@ -445,6 +449,26 @@ def test_two_consoles_opened_together_leave_one(opened, bus):
     asyncio.run(scenario())
 
 
+def test_the_newest_console_stays_while_the_first_is_still_closing(opened, bus):
+    async def scenario():
+        opened["slow"] = asyncio.Event()
+        first = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["asked"])
+        second = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["ended"])  # the first is closing, the second waits for it
+        newest = asyncio.create_task(console.websocket_console(_Socket()))
+        await _until(lambda: opened["sessions"] == 2 and second.done())
+        opened["slow"].set()
+        await asyncio.wait([first])
+        await asyncio.sleep(0.02)
+        assert not newest.done()
+        assert console._active_console_sessions == {"user-1": newest}
+        newest.cancel()
+        await asyncio.wait([newest])
+
+    asyncio.run(scenario())
+
+
 def test_two_captures_opened_together_leave_the_first(opened, bus):
     async def scenario():
         sockets = [_Socket(), _Socket()]
@@ -477,6 +501,56 @@ def test_the_console_drops_a_malformed_frame_and_ends_when_the_socket_is_closed(
     assert next(frames, None) is None
     assert [frame["type"] for frame in socket.sent] == ["connected", "disconnected"]
     assert opened["ended"] == [("process", 1), ("connection", 1)]
+
+
+def test_the_console_drops_a_size_that_is_no_number(opened):
+    frames = iter([{"type": "resize", "cols": float("inf"), "rows": 1}, None])
+
+    class Socket(_Socket):
+        async def receive_json(self):
+            frame = next(frames)
+            if isinstance(frame, dict):
+                return frame
+            raise RuntimeError("WebSocket is not connected")
+
+    async def scenario():
+        async with asyncio.timeout(5):
+            await console.websocket_console(socket)
+
+    socket = Socket()
+    asyncio.run(scenario())
+    assert next(frames, None) is None
+    assert [frame["type"] for frame in socket.sent] == ["connected", "disconnected"]
+
+
+@pytest.mark.parametrize("frame, refusal", [
+    (ValueError, "Invalid command message"),  # text that is not JSON
+    (KeyError, "Invalid command message"),    # a binary frame
+    (["monitor_log"], "Invalid command message"),
+    ({}, "Invalid command message"),
+    ({"command": "anything", "params": None}, "Invalid command message"),
+    ({"command": "anything", "params": {"iface": 1}}, "Invalid command message"),
+    ({"command": "refused"}, "Unknown command: refused"),
+    (None, "No command received"),
+])
+def test_a_first_frame_that_is_no_command_is_told_and_closed(opened, monkeypatch, frame, refusal):
+    def build(name, params):
+        raise ValueError(f"Unknown command: {name}")
+
+    class Socket(_Socket):
+        async def receive_json(self):
+            if frame is ValueError:
+                return json.loads("{")
+            if frame is KeyError:
+                raise KeyError("text")
+            return frame if frame is not None else await asyncio.Event().wait()
+
+    monkeypatch.setattr(monitoring, "build_command", build)
+    monkeypatch.setattr(monitoring, "COMMAND_TIMEOUT_SECONDS", 0.05)
+    socket = Socket()
+    asyncio.run(monitoring.websocket_monitor(socket))
+    assert socket.sent[:2] == [{"type": "ready"}, {"type": "error", "data": refusal}]
+    assert opened["sessions"] == 0 and socket.closed is True
 
 
 def test_what_the_first_part_raised_is_raised_and_the_rest_ended():

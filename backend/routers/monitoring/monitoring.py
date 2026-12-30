@@ -37,6 +37,7 @@ router = APIRouter(prefix="/vyos/monitoring", tags=["monitoring"])
 _active_sessions: dict[str, asyncio.Task | None] = {}
 
 # Timeouts
+COMMAND_TIMEOUT_SECONDS = 30  # from "ready" to the command
 IDLE_TIMEOUT_SECONDS = 300   # 5 minutes
 MAX_DURATION_SECONDS = 1800  # 30 minutes
 
@@ -73,6 +74,12 @@ class MonitoringStatusResponse(BaseModel):
 
 class CommandsListResponse(BaseModel):
     commands: List[Dict[str, Any]]
+
+
+class MonitorCommand(BaseModel):
+    """The first frame a client sends on the monitoring WebSocket."""
+    command: str
+    params: Dict[str, str] = Field(default_factory=dict)
 
 
 # ============================================================================
@@ -246,22 +253,10 @@ async def websocket_monitor(websocket: WebSocket):
         # Signal ready to receive command
         await websocket.send_json({"type": "ready"})
 
-        async with asyncio.timeout(30):
-            raw = await websocket.receive_json()
-
-        command_name = raw.get("command")
-        command_params = raw.get("params", {})
-
-        if not command_name:
-            await websocket.send_json({"type": "error", "data": "No command specified"})
-            await websocket.close()
-            return
-
-        # Validate and build command
         try:
-            command_str = build_command(command_name, command_params)
-        except ValueError as e:
-            await websocket.send_json({"type": "error", "data": str(e)})
+            command_str = await _receive_command(websocket)
+        except ValueError as refused:
+            await websocket.send_json({"type": "error", "data": str(refused)})
             await websocket.close()
             return
 
@@ -352,6 +347,7 @@ async def websocket_monitor(websocket: WebSocket):
         ssh_process = await ssh_conn.create_process(
             vbash_command,
             stderr=asyncssh.STDOUT,
+            errors="replace",  # a byte that is not UTF-8 must not end the capture
         )
 
         start_time = asyncio.get_event_loop().time()
@@ -448,6 +444,18 @@ async def websocket_monitor(websocket: WebSocket):
 # ============================================================================
 # Helper Functions
 # ============================================================================
+
+async def _receive_command(websocket: WebSocket) -> str:
+    """The validated command line of the client's first frame. Raises ``ValueError`` with what the client is told."""
+    try:
+        async with asyncio.timeout(COMMAND_TIMEOUT_SECONDS):
+            start = MonitorCommand.model_validate(await websocket.receive_json())
+    except TimeoutError as exc:
+        raise ValueError("No command received") from exc
+    except (KeyError, ValueError) as exc:
+        raise ValueError("Invalid command message") from exc
+    return build_command(start.command, start.params)
+
 
 async def _safe_send(websocket: WebSocket, data: dict) -> None:
     try:
