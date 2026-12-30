@@ -33,7 +33,7 @@ class TFTPServerMapper(BaseFeatureMapper):
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     def get_tftp_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ------------------------------------------------------------- directory
     def get_directory(self, value: str) -> List[str]:

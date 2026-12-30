@@ -308,7 +308,7 @@ class PKIMapper(BaseFeatureMapper):
 
     def reveal_kinds(self) -> Dict[str, Tuple[str, ...]]:
         """Item kinds /reveal accepts, each with the masked fields it may return."""
-        return config_parse.REVEAL_FIELDS
+        return dict(config_parse.REVEAL_FIELDS)
 
     def raw_item(self, full_config: Dict[str, Any], kind: str, name: str) -> Optional[Dict[str, Any]]:
         """One parsed item with secrets unmasked, or None when it is absent."""

@@ -110,7 +110,7 @@ class RpkiBatchBuilder(BatchBuilder):
                 },
             },
             "ranges": self.m.ranges(),
-            "defaults": DEFAULTS,
+            "defaults": dict(DEFAULTS),
         }
 
     # ========================================================================
