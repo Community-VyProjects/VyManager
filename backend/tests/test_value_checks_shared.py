@@ -1,8 +1,9 @@
 r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
 
 1. No builder, mapper or router module keeps its own copy of a regex the shared
-   module compiles, or of a regex the number rules were before #2310
-   (``RETIRED_PATTERNS``).
+   module compiles, or of a regex of ``RETIRED_PATTERNS``: the number
+   patterns the module had before #2310 and the time-unit one it builds at
+   run time, which the scan of the module cannot read.
 2. No builder or mapper module keeps a private copy of a shared check under the
    check's name or under a name the removed copies had, or of a shared constant;
    a function named after a shared check binds that check and no other; no
@@ -399,8 +400,8 @@ RETIRED_PATTERNS: Dict[str, str] = {
 
 
 def copies_in(source: str) -> List[Tuple[int, str]]:
-    """Line and pattern of every regex in the source that the shared module compiles too, or compiled
-    before #2310 (``RETIRED_PATTERNS``)."""
+    """Line and pattern of every regex in the source that the shared module compiles too, or that is a
+    row of ``RETIRED_PATTERNS`` (a number pattern of beta, or one the module builds at run time)."""
     shared = shared_patterns() | frozenset(map(normalised, RETIRED_PATTERNS))
     return [(line, pattern) for line, pattern in candidate_patterns(source) if normalised(pattern) in shared]
 
@@ -580,7 +581,9 @@ def test_the_scan_leaves_another_pattern_alone(tmp_path, source):
     assert copies_in(module.read_text()) == []
 
 
-def test_a_retired_pattern_is_one_the_shared_module_no_longer_compiles():
+def test_a_retired_pattern_is_one_the_scan_of_the_shared_module_does_not_find():
+    """A row is a pattern of beta the module no longer has, or one it builds at run time (the time-unit pattern
+    is put together in an f-string), which the scan cannot read: either way only the table makes it refused."""
     shared = shared_patterns()
     for pattern, reason in RETIRED_PATTERNS.items():
         assert normalised(pattern) not in shared, f"{pattern!r} is a shared pattern again: drop the row"

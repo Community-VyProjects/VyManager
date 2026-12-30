@@ -155,8 +155,9 @@ function filterDraft(filter: MplsLdpFilter): MplsFilterDraft {
   return { filter_access_list: text(filter.filter_access_list), neighbor_access_list: text(filter.neighbor_access_list) };
 }
 
+/** Every list is a pick of a stored access list: it is compared and sent in its stored spelling (`010` is not `10`). */
 function normalizeFilter(filter: MplsFilterDraft): MplsFilterSettings {
-  return { filter_access_list: wholeOrNull(filter.filter_access_list), neighbor_access_list: wholeOrNull(filter.neighbor_access_list) };
+  return { filter_access_list: textOrNull(filter.filter_access_list), neighbor_access_list: textOrNull(filter.neighbor_access_list) };
 }
 
 export function mplsLdpFiltersDraft(ldp: MplsLdpConfig): MplsLdpFiltersDraft {
@@ -179,7 +180,7 @@ export function normalizeLdpFiltersDraft(draft: MplsLdpFiltersDraft): MplsLdpFil
     ...normalizeFilter(draft.export[family]),
   });
   return {
-    allocation: { ipv4: wholeOrNull(draft.allocation.ipv4), ipv6: wholeOrNull(draft.allocation.ipv6) },
+    allocation: { ipv4: textOrNull(draft.allocation.ipv4), ipv6: textOrNull(draft.allocation.ipv6) },
     export: { ipv4: exportFamily("ipv4"), ipv6: exportFamily("ipv6") },
     import: { ipv4: normalizeFilter(draft.import.ipv4), ipv6: normalizeFilter(draft.import.ipv6) },
   };

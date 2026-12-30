@@ -558,7 +558,8 @@ STORED_KEYS = {"md5_key_id"}
 )
 def test_numeric_ops_take_the_lab_range_only(key, low, high, op, lead):
     assert OspfBatchBuilder(version="1.5").get_capabilities()["ranges"][key] == {"min": low, "max": high}
-    # An MD5 key id is a tag node and keeps its stored spelling; every other row is a leaf the op writes.
+    # An MD5 key id is a tag node and keeps its stored spelling; every other row is a number the op
+    # writes (a leaf, or the redistribute table tag it creates).
     padded = f"0{high}"
     for value in (str(low), str(high), *([padded] if key in STORED_KEYS else [])):
         assert _run("1.5", op, (*lead, value))[0][1][-1] == value

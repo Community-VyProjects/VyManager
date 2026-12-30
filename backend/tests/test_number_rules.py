@@ -382,20 +382,48 @@ def test_every_caller_of_a_binder_is_listed():
         assert all(BOUND[key].values())
 
 
+def imported_from(module: str, node: ast.ImportFrom) -> str:
+    """The dotted module a ``from ... import`` of ``module`` (a path below the backend root) names,
+    a relative one resolved against the importing module's package."""
+    if not node.level:
+        return node.module or ""
+    package = module.removesuffix(".py").split("/")[:-1]
+    base = package[: len(package) - (node.level - 1)]
+    return ".".join([*base, *(node.module.split(".") if node.module else [])])
+
+
+def binder_imports(module: str, tree: ast.AST, module_level: Set[Tuple[str, str]]) -> List[str]:
+    """``line name`` of each import in the module of a module-level binder, absolute or relative."""
+    return [
+        f"{node.lineno} {alias.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if (imported_from(module, node), alias.name) in module_level
+    ]
+
+
 def test_no_module_imports_a_module_level_binder():
     """The callers of a binder are read in its own module only, so no other module may import one."""
     module_level = {
         (module.removesuffix(".py").replace("/", "."), binder) for module, binder in BOUND if "." not in binder
     }
+    assert ("vyos_mappers.dns_forwarding.dns_forwarding", "_tag") in module_level
     offenders = [
-        f"{module}:{node.lineno} {alias.name}"
-        for module in all_modules()
-        for node in ast.walk(_parsed(module))
-        if isinstance(node, ast.ImportFrom)
-        for alias in node.names
-        if (node.module, alias.name) in module_level
+        f"{module}:{found}" for module in all_modules() for found in binder_imports(module, _parsed(module), module_level)
     ]
     assert offenders == []
+    # An absolute import and each relative spelling of it are read as the same module.
+    importer = "vyos_mappers/dns_forwarding/dns_forwarding_versions/v1_5.py"
+    for source in (
+        "from vyos_mappers.dns_forwarding.dns_forwarding import _tag\n",
+        "from ..dns_forwarding import _tag\n",
+        "from ...dns_forwarding.dns_forwarding import _tag\n",
+        "def late():\n    from ..dns_forwarding import _tag\n    return _tag\n",
+    ):
+        assert [found.split()[1] for found in binder_imports(importer, ast.parse(source), module_level)] == ["_tag"], source
+    for source in ("from ..dns_forwarding import RANGES\n", "from .dns_forwarding import _tag\n", "from ..config_parse import _tag\n"):
+        assert binder_imports(importer, ast.parse(source), module_level) == [], source
 
 
 def test_stored_number_keeps_its_name_and_padded_number_is_gone():
