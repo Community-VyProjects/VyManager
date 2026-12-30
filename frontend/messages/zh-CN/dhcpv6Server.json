@@ -48,7 +48,6 @@
   },
   "problems": {
     "required": "{label}为必填项",
-    "range": "{label}必须是 {min} 到 {max} 之间的整数",
     "comma": "{label}不能包含逗号",
     "invalidName": "{label}：{value} 不是有效的名称",
     "exists": "{value} 已配置",

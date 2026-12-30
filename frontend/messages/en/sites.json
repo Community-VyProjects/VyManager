@@ -13,15 +13,11 @@
   "moveToSite": "Move to Site",
   "validation": {
     "apiKeyRequired": "API Key is required",
-    "commitConfirmMinutesRange": "Confirm window must be between {min} and {max} minutes",
     "hostRequired": "Host is required",
     "httpConfirmRequired": "Confirm the HTTP warning on the Connection tab before saving",
     "instanceNameRequired": "Instance name is required",
-    "portRange": "Port must be between {min} and {max}",
     "siteNameRequired": "Site name is required",
-    "siteRequired": "Site is required",
-    "sshPortRange": "SSH port must be between {min} and {max}",
-    "timeoutRange": "Timeout must be between {min} and {max} seconds"
+    "siteRequired": "Site is required"
   },
   "confirm": {
     "deleteInstanceFailed": "Failed to delete instance",
@@ -66,7 +62,7 @@
     "commitConfirmEnable": "Enable Commit-Confirm",
     "commitConfirmHint": "Each change must be confirmed in time, or the router reverts it (by default VyOS reboots into the saved config)",
     "commitConfirmUnsupported": "Not supported on this version",
-    "confirmWindow": "Confirm window",
+    "confirmWindow": "Confirm window (minutes)",
     "createButton": "Create Instance",
     "createDescription": "Add a new VyOS instance",
     "createDescriptionToSite": "Add a new VyOS instance to {site}",
@@ -76,7 +72,6 @@
     "editTitle": "Edit Instance",
     "hostPlaceholder": "192.168.1.1, 2001:db8::1, or vyos.example.com",
     "isActive": "Instance is active",
-    "minutes": "minutes",
     "nameLabel": "Instance Name",
     "namePlaceholder": "e.g., vyos-router-01",
     "newApiKey": "New API Key",

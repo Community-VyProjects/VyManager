@@ -44,6 +44,7 @@ import {
 import { apiClient } from "./client";
 import { firstFreeName } from "../free-name";
 import { MASKED_SECRET } from "../save-ops";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 // The capabilities both labs answer with (GET /vyos/openvpn/capabilities).
 const CAPS14: OpenvpnCapabilities = {
@@ -721,29 +722,17 @@ const PROBLEM_PLACEHOLDERS: Partial<Record<OpenvpnProblemKey, string[]>> = {
   localAddressDuplicate: ["address"],
   localAddressMaskRequired: ["address"],
   localRemoteSame: ["address"],
-  localPortRange: ["min", "max"],
-  remotePortRange: ["min", "max"],
-  keepAliveIntervalRange: ["min", "max"],
-  keepAliveFailureCountRange: ["min", "max"],
   gcmWithSharedSecret: ["cipher"],
   fingerprintInvalid: ["value"],
   usernameTooLong: ["max"],
   passwordTooLong: ["max"],
   serverSubnetTooSmall: ["subnet", "prefix"],
-  maxConnectionsRange: ["min", "max"],
   pushRouteBlank: ["row"],
   pushRouteDuplicate: ["route"],
   pushRouteMetricRange: ["route", "min", "max"],
   clientNameBlank: ["row"],
   clientNameDuplicate: ["name"],
   clientNameColon: ["name"],
-  mfaDigitsRange: ["min", "max"],
-  mfaDriftRange: ["min", "max"],
-  mfaSlopRange: ["min", "max"],
-  mfaStepRange: ["min", "max"],
-  arpCacheTimeoutRange: ["min", "max"],
-  baseReachableTimeRange: ["min", "max"],
-  dupAddrDetectTransmitsRange: ["min", "max"],
   eui64Invalid: ["value"],
 };
 
@@ -2917,10 +2906,12 @@ describe("source locks", () => {
     // The name, capabilities, mask and description problems reuse the shared common messages, adjust-mss the shared IP section's.
     const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
     const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
-    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !isDescriptionProblem(k));
+    const ranged = rangeLabelKeys(read("../../components/openvpn/OpenvpnFieldControls.tsx"));
+    for (const k of ranged) assert.ok(k in OPENVPN_PROBLEM_TAB, k);
+    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !ranged.has(k) && !isDescriptionProblem(k));
     const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
     for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
-    assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k)).sort(), [...expected].sort());
+    assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k) || ranged.has(k)).sort(), [...expected].sort());
     for (const locale of [en, zh]) {
       for (const [problemKey, placeholders] of Object.entries(PROBLEM_PLACEHOLDERS)) {
         const found = [...String(locale.errors[problemKey]).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();

@@ -52,12 +52,6 @@ interface SstpcModalProps {
 
 const SSTPC_NAME_RE = /^sstpc[0-9]+$/;
 
-const RANGE_MESSAGES = {
-  port: "validation.portRange",
-  default_route_distance: "validation.defaultRouteDistanceRange",
-  mtu: "validation.mtuRange",
-} as const;
-
 export function SstpcModal({
   open,
   onOpenChange,
@@ -68,6 +62,11 @@ export function SstpcModal({
 }: SstpcModalProps) {
   const t = useTranslations("sstpc");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    port: tc("port"),
+    default_route_distance: t("routing.defaultRouteDistance"),
+    mtu: "MTU",
+  };
   const ranges = capabilities?.ranges;
   const isEdit = sstpcModalIsEdit(existing);
   // Basic
@@ -148,7 +147,7 @@ export function SstpcModal({
     if (described) return tc(described.problem, described.params);
     if (!server.trim()) return t("validation.serverRequired");
     const outside = sstpcRangeProblem(typedNumbers, ranges);
-    if (outside) return t(RANGE_MESSAGES[outside.field], outside.params);
+    if (outside) return tc("rangeError", { field: rangeLabels[outside.field], ...outside.params });
     const mask = secretMaskProblem(null, password);
     return mask && tc(mask, { field: tc("password") });
   };

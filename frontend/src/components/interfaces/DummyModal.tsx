@@ -111,6 +111,7 @@ export function DummyModal({
     if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.key === "mtuRange") return tc("rangeError", { field: "MTU", ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

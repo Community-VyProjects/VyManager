@@ -109,7 +109,7 @@
     "nameWhitespace": "{name} is not a valid name: it must not contain spaces or control characters.",
     "nameTaken": "A list named {name} already exists.",
     "ruleNumberRequired": "Enter a rule number.",
-    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}.",
+    "ruleNumberRange": "Rule number {value} must be a whole number from {min} to {max}.",
     "ruleNumberTaken": "Rule {number} already exists in this list.",
     "actionRequired": "Select an action.",
     "actionInvalid": "{value} is not an action this device takes.",

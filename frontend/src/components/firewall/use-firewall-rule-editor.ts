@@ -35,6 +35,7 @@ interface RuleEditorOptions {
 /** State and save of a rule form, shared by the policies modal and the zone panel. Mount it per opening. */
 export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cloned, customChains }: RuleEditorOptions) {
   const t = useTranslations("firewallRuleModal");
+  const tc = useTranslations("common");
   const { problemText } = useRuleMessages();
   const [draft, setDraft] = useState<RuleNodes>(() => existing?.nodes ?? cloned ?? { action: ["accept"] });
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -62,7 +63,11 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
     const number = numberText?.trim() ?? "";
     const numberIssue = existing ? null : ruleNumberProblem(number, rules, capabilities.ranges.rule_number);
     if (numberIssue) {
-      setError(t(`form.${numberIssue.problem}`, numberIssue.params));
+      setError(
+        numberIssue.problem === "ruleNumberRange"
+          ? tc("rangeError", { field: t("form.ruleNumber"), ...numberIssue.params })
+          : t(`form.${numberIssue.problem}`, numberIssue.params),
+      );
       setTab("basic");
       return false;
     }

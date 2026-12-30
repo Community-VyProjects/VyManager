@@ -23,6 +23,7 @@ import { caughtMessage } from "../api-error";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -501,7 +502,7 @@ describe("vtiProblem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.mirror_ingress = "vti1"))), null);
   });
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const loaded = bare();
     const cases: [VtiProblemKey, VtiInterface | null, (f: VtiForm) => void, VtiSaveContext?, (VtiCapabilities | null)?][] = [
       ["capabilitiesMissing", null, () => {}, {}, null],
@@ -526,6 +527,7 @@ describe("vtiProblem", () => {
         f.redirect = "eth1";
       }],
     ];
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/VtiModal.tsx", import.meta.url), "utf8"));
     const seen = new Set<VtiProblemKey>();
     for (const [expected, original, change, ctx, c] of cases) {
       const f = vtiForm(original);
@@ -544,6 +546,7 @@ describe("vtiProblem", () => {
         else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
+        else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
     }

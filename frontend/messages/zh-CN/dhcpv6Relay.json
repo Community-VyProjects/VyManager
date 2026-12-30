@@ -37,7 +37,6 @@
       "listenInvalid": "监听接口 {iface}：“{addr}”不是有效的 IPv6 地址",
       "upstreamInvalid": "上游接口 {iface}：“{addr}”不是有效的 IPv6 地址",
       "duplicateAddress": "{addr} 已在 {iface} 的列表中",
-      "hopCountRange": "最大跳数必须是 {min} 到 {max} 之间的整数",
       "listenRequired": "至少需要一个监听接口",
       "upstreamRequired": "至少需要一个上游接口来转发 DHCPv6 请求",
       "upstreamAddressRequired": "上游接口 {iface} 至少需要一个服务器地址",

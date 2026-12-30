@@ -49,7 +49,6 @@
     "gatewayInvalid": "Gateway \"{gateway}\" is not an IP address.",
     "gatewayFamily": "Use at most one IPv4 and one IPv6 gateway.",
     "gatewayNotInPrefix": "Gateway \"{gateway}\" is not inside a prefix of its address family.",
-    "mtuRange": "MTU must be between {min} and {max}.",
     "macvlanModeRequired": "A MACVLAN network needs a mode.",
     "macvlanParentRequired": "A MACVLAN network needs a parent interface.",
     "macvlanParentInvalid": "The parent must be an ethernet, bonding or bridge interface.",
@@ -94,8 +93,7 @@
     "mirrorExclusive": "Set a mirror address or a host name, not both.",
     "mirrorAddressInvalid": "Mirror address must be an IP address.",
     "mirrorHostNameInvalid": "Mirror host name must start with a letter or digit and contain only letters, digits, dots and hyphens.",
-    "mirrorPathInvalid": "Mirror path must start with /.",
-    "mirrorPortRange": "Mirror port must be between {min} and {max}."
+    "mirrorPathInvalid": "Mirror path must start with /."
   },
   "deleteRegistry": {
     "failed": "Failed to delete registry",

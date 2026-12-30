@@ -39,8 +39,6 @@
     "modeRequired": "Choose a sync mode.",
     "addressRequired": "Enter the secondary router address.",
     "keyRequired": "Enter the API key of the secondary router.",
-    "portRange": "Port must be {min}-{max}.",
-    "timeoutRange": "Timeout must be {min}-{max} seconds.",
     "sectionRequired": "Choose at least one section to sync."
   }
 }

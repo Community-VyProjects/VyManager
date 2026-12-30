@@ -152,8 +152,6 @@
     "removeRemotePrefixList": "要在 {level} 停止为远程 LFA 使用前缀列表 {name} 吗？"
   },
   "errors": {
-    "range": "{label} 必须介于 {min} 和 {max} 之间。",
-    "rowRange": "{name}：{label} 必须介于 {min} 和 {max} 之间。",
     "passwordRequired": "{label}：请输入密码。",
     "interfaceRequired": "请选择接口",
     "excludeDuplicate": "{level}：接口 {name} 被排除了两次。",

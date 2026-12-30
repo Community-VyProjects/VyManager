@@ -55,19 +55,7 @@
     "bitRequired": "比特位为必填项",
     "bitTaken": "管理组 {name} 已使用此比特位",
     "interfaceRequired": "接口为必填项",
-    "interfaceExists": "接口 {name} 已配置流量工程参数",
-    "numberInvalid": {
-      "bit_position": "比特位必须是整数",
-      "max_bandwidth": "最大带宽必须是整数",
-      "max_reservable_bandwidth": "可预留带宽必须是整数",
-      "metric": "度量值必须是整数"
-    },
-    "range": {
-      "bit_position": "比特位必须介于 {min} 到 {max} 之间",
-      "max_bandwidth": "最大带宽必须介于 {min} 到 {max} 之间",
-      "max_reservable_bandwidth": "可预留带宽必须介于 {min} 到 {max} 之间",
-      "metric": "度量值必须介于 {min} 到 {max} 之间"
-    }
+    "interfaceExists": "接口 {name} 已配置流量工程参数"
   },
   "deleteGroup": {
     "title": "删除管理组",

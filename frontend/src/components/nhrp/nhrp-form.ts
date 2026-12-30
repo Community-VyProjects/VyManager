@@ -1,7 +1,7 @@
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { NhrpProblem } from "@/lib/api/nhrp-save-ops";
 
-/** Values for a `validation.*` message; the served keyword list is joined with the catalog separator. */
+/** Values for the text of a problem; the served keyword list is joined with the catalog separator. */
 export function nhrpProblemArgs(
   problem: Omit<NhrpProblem, "key">,
   separator: string,

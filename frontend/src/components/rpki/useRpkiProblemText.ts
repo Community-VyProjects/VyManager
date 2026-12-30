@@ -1,17 +1,32 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { RpkiProblem } from "@/lib/api/rpki-save-ops";
+import type { RpkiProblem, RpkiRangeKey, RpkiTimerKey } from "@/lib/api/rpki-save-ops";
+
+/** Label key of each timer input, shared with its range message. */
+export const RPKI_TIMER_LABELS = {
+  expire_interval: "settings.expireIntervalSeconds",
+  polling_period: "settings.pollingPeriodSeconds",
+  retry_interval: "settings.retryIntervalSeconds",
+} as const satisfies Record<RpkiTimerKey, string>;
 
 /** Translated text for an RPKI save-check problem (cache dialog and timers card). */
 export function useRpkiProblemText(): (problem: RpkiProblem) => string {
   const t = useTranslations("rpki");
+  const tc = useTranslations("common");
+  const labels: Record<RpkiRangeKey, string> = {
+    expire_interval: t(RPKI_TIMER_LABELS.expire_interval),
+    polling_period: t(RPKI_TIMER_LABELS.polling_period),
+    retry_interval: t(RPKI_TIMER_LABELS.retry_interval),
+    port: tc("port"),
+    preference: t("servers.preference"),
+  };
   return (problem) => {
     switch (problem.key) {
       case "range":
-        return t(`validation.range.${problem.field}`, { min: String(problem.min), max: String(problem.max) });
+        return tc("rangeError", { field: labels[problem.field], min: String(problem.min), max: String(problem.max) });
       case "numberInvalid":
-        return t(`validation.numberInvalid.${problem.field}`);
+        return tc("wholeNumber", { field: labels[problem.field] });
       case "addressExists":
       case "preferenceTaken":
         return t(`validation.${problem.key}`, { name: problem.name });

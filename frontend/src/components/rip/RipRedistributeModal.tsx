@@ -79,7 +79,9 @@ export function RipRedistributeModal({
     };
     const issue = ripRedistributeProblem(entry, ranges);
     if (issue) {
-      setError(t(`validation.${issue.problem}`, { min: ranges.metric.min, max: ranges.metric.max }));
+      setError(issue.problem === "metricRange"
+        ? tc("rangeError", { field: t("redistribute.metric"), ...issue.params })
+        : t(`validation.${issue.problem}`));
       return;
     }
 

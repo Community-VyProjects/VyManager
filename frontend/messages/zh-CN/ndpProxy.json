@@ -36,7 +36,6 @@
     "description": "要移除 <mono>{name}</mono> 的 NDP 代理配置吗？"
   },
   "global": {
-    "outOfRange": "路由刷新间隔必须是介于 {min} 和 {max} ms 之间的整数",
     "title": "编辑全局设置",
     "description": "配置全局 NDP 代理服务设置",
     "routeRefresh": "路由刷新间隔 (ms)"
@@ -47,8 +46,6 @@
     "prefixDuplicate": "前缀 {prefix} 已在列表中",
     "fwdInterfaceRequired": "前缀 {prefix} 在 interface 模式下需要指定转发接口",
     "interfaceExists": "接口“{name}”已配置",
-    "timeoutRange": "超时必须是介于 {min} 和 {max} ms 之间的整数",
-    "ttlRange": "TTL 必须是介于 {min} 和 {max} ms 之间的整数",
     "prefixFormOpen": "提交前请先保存或取消当前打开的前缀表单"
   },
   "modal": {

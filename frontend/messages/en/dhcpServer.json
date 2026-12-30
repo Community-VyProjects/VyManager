@@ -1,13 +1,13 @@
 {
   "validation": {
     "startIpRequired": "Start IP address is required",
-    "startIpOctets": "Start IP address octets must be between 0 and 255",
+    "startIpOctets": "Start IP address octets must be whole numbers from 0 to 255",
     "startIpInvalid": "Invalid start IP address format",
     "stopIpRequired": "Stop IP address is required",
-    "stopIpOctets": "Stop IP address octets must be between 0 and 255",
+    "stopIpOctets": "Stop IP address octets must be whole numbers from 0 to 255",
     "stopIpInvalid": "Invalid stop IP address format",
     "selectSubnet": "Please select a subnet",
-    "ipOctets": "IP address octets must be between 0 and 255",
+    "ipOctets": "IP address octets must be whole numbers from 0 to 255",
     "ipInvalid": "Invalid IP address format",
     "macInvalid": "Invalid MAC address format (expected: XX:XX:XX:XX:XX:XX)",
     "mappingNameRequired": "Mapping name is required",

@@ -111,7 +111,6 @@
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "miscellaneous": "Miscellaneous",
-    "ldpSyncHolddown": "LDP Sync Holddown",
     "refreshTimers": "Refresh Timers",
     "aggregationTimer": "Aggregation Timer",
     "capabilityOpaque": "Capability Opaque",
@@ -208,16 +207,12 @@
     "addKey": "Add Key",
     "keyId": "Key ID",
     "selectInterface": "Please select an interface",
-    "costRange": "Cost must be between {min} and {max}",
-    "priorityRange": "Priority must be between {min} and {max}",
-    "ldpSyncHolddownRange": "LDP sync holddown must be between {min} and {max}",
     "helloMultiplier": "Hello Multiplier",
     "passiveDisable": "Not passive",
     "bfdProfile": "BFD Profile",
     "helloMultiplierDeadInterval": "Hello multiplier and dead interval cannot both be set",
     "md5Keys": "MD5 Keys",
-    "md5Key": "MD5 Key",
-    "retransmitWindowRange": "Retransmit window must be between {min} and {max}"
+    "md5Key": "MD5 Key"
   },
   "redistributeModal": {
     "title": "Add Route Redistribution",

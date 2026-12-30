@@ -28,14 +28,14 @@ export type RipNgProblemKey =
   | "selectProtocol"
   | "selectList";
 
-/** A keyed error under ``validation``; min and max fill a range message. */
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
 export interface RipNgProblem {
   key: RipNgProblemKey;
   min?: number;
   max?: number;
 }
 
-/** Values for a ``validation.*`` message; a range key always has min and max. */
+/** Values for the text of a problem; a range key always has min and max. */
 export function ripngProblemArgs(problem: Pick<RipNgProblem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }

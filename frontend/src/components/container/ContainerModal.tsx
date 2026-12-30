@@ -49,13 +49,13 @@ import {
   type ContainerDrafts,
   type ContainerForm,
   type ContainerPortRow,
-  type ContainerProblem,
 } from "@/lib/api/container-save-ops";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { publishedPortsNoteKey, SECTION_LABEL_KEYS } from "./container-form";
-import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { publishedPortsNoteKey } from "./container-form";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useContainerProblemText } from "./useContainerProblemText";
 
 interface Props {
   open: boolean;
@@ -107,6 +107,7 @@ export function ContainerModal({
   const t = useTranslations("containers");
   const tr = useTranslations("containerResources");
   const tc = useTranslations("common");
+  const problemText = useContainerProblemText();
   const isEditMode = !!container;
   const { features, values, ranges } = capabilities;
 
@@ -141,11 +142,6 @@ export function ContainerModal({
     if (!next && saving) return;
     onOpenChange(next);
   };
-
-  const problemText = (p: ContainerProblem) =>
-    isDescriptionProblem(p.key)
-      ? tc(p.key, p.values)
-      : t(`problems.${p.key}`, { ...p.values, section: p.section ? t(SECTION_LABEL_KEYS[p.section]) : "" });
 
   /**
    * Sources a configured volume already uses (this container's stored ones and every other
@@ -526,7 +522,7 @@ export function ContainerModal({
                       {intervalSeconds && (
                         <NumberField
                           id="c-hc-seconds"
-                          label={t("modal.healthIntervalSeconds")}
+                          label={t("modal.healthIntervalCustom")}
                           value={health.interval ?? ""}
                           onChange={(value) => setHealth({ interval: value })}
                           range={ranges.health_check_interval}

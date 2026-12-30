@@ -229,7 +229,7 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInte
 }
 
 // ---------------------------------------------------------------------------
-// Save checks (keys under `validation.` in the routerAdvert catalog)
+// Save checks (a range key is shown with its field label, any other from `validation.` in the routerAdvert catalog)
 // ---------------------------------------------------------------------------
 
 export type RouterAdvertProblemKey =

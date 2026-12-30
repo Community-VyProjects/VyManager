@@ -49,7 +49,6 @@ export function RoutingTableModal({
   ranges,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
-  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => tableFields(existing), [existing]);
@@ -76,7 +75,7 @@ export function RoutingTableModal({
   const problemMessage = (problem: RoutingTableProblem): string => {
     switch (problem.key) {
       case "tableIdRange":
-        return t("validation.tableIdRange", { min: problem.min, max: problem.max });
+        return tc("rangeError", { field: t("routingTableModal.tableId"), min: problem.min, max: problem.max });
       case "tableExists":
         return t("validation.tableExists", { name: problem.name });
       case "descriptionQuote":
@@ -126,11 +125,10 @@ export function RoutingTableModal({
         <div className="space-y-4 py-4">
           <NumberField
             id="table-id"
-            label={t("routingTableModal.tableId", { min: ranges.table.min, max: ranges.table.max })}
+            label={t("routingTableModal.tableId")}
             value={lockedTableId.value}
             onChange={(v) => patch({ tableId: v })}
             range={ranges.table}
-            placeholder={ts("modal.example", { value: "100" })}
             disabled={lockedTableId.disabled}
             inputClassName={lockedTableId.disabled ? "bg-muted" : undefined}
           />

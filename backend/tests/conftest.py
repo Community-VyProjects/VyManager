@@ -1,5 +1,7 @@
 """Shared fixtures for the backend tests."""
 
+import socket
+
 import pytest
 
 import candidate_state
@@ -106,3 +108,33 @@ def _no_router_to_show(monkeypatch):
         return ApiResponse(status=503, request={}, result=None, error="no router in this test")
 
     monkeypatch.setattr(VyDevice, "show", show)
+
+
+@pytest.fixture(autouse=True)
+def _no_name_lookup(request, monkeypatch):
+    """No test asks a name server; a host name does not resolve unless the test stubs an answer.
+
+    An asyncssh test server looks up this machine's own name (its GSS default),
+    so a slow or missing resolver would delay the suite. getaddrinfo stays real
+    for addresses, localhost and address parses (AI_NUMERICHOST), which need no
+    name server; gethostbyaddr is always refused, and getfqdn then returns the
+    name it was given. Database tests are left alone: DATABASE_URL
+    may name its host.
+    """
+    if request.node.get_closest_marker("db"):
+        return
+    real = socket.getaddrinfo
+
+    def getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        if host not in (None, "", b"", "localhost", b"localhost") and not flags & socket.AI_NUMERICHOST:
+            try:
+                real(host, port, family, type, proto, flags | socket.AI_NUMERICHOST)
+            except socket.gaierror:
+                raise socket.gaierror(socket.EAI_NONAME, "no name lookup in this test") from None
+        return real(host, port, family, type, proto, flags)
+
+    def gethostbyaddr(host):
+        raise socket.herror(1, "no name lookup in this test")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(socket, "gethostbyaddr", gethostbyaddr)

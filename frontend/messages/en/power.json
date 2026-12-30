@@ -25,7 +25,6 @@
     "invalidTime": "Enter a time as HH:MM (00:00 to 23:59)",
     "invalidDate": "Enter a valid date",
     "enterMinutes": "Please enter number of minutes",
-    "invalidMinutes": "Enter a whole number of minutes from {min} to {max}",
     "timeLabel": "Time (HH:MM)",
     "dateLabel": "Date (optional)",
     "minutesLabel": "Minutes",

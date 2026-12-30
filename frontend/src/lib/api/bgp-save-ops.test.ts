@@ -145,9 +145,9 @@ describe("bgpAfDistance", () => {
   it("checks ranges and prefixes", () => {
     const trio = { external: "20", internal: "200", local: "200" };
     assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), {
-      key: "content.af.distanceRange", values: { min: 1, max: 255 },
+      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.af.distanceTitle",
     });
-    assert.equal(distance({ ...trio, external: "0" }).problem, "content.af.distanceRange");
+    assert.equal(distance({ ...trio, external: "0" }).problem, "rangeError");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "10.0.0.1/8", distance: "90" }] }).problem, "content.af.distancePrefixInvalid");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "", distance: "90" }] }).problem, "content.af.distancePrefixRequired");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "10.0.0.0/8", distance: "" }] }).problem, "content.af.distancePrefixValueRange");
@@ -652,7 +652,7 @@ describe("parameters", () => {
     );
     assert.equal(key({ cluster_id: "10.0.0.01" }), "form.ipv4Invalid");
     assert.deepEqual(bgpParametersProblem(config, bgpParametersForm(parameters({ tcp_keepalive: { ...tcp, probes: 31 } })), RANGES), {
-      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes",
+      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes", sectionKey: "content.params.tcpKeepalive.title",
     });
     assert.equal(key({ minimum_holdtime: 0 }), "rangeError");
     assert.equal(key({ update_delay_max_delay: 0 }), null);
@@ -806,7 +806,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
     assert.deepEqual(bgpMaximumPathsOps([af(paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_af_maximum_paths", value: AFI }]);
     assert.deepEqual(bgpMaximumPathsOps([addressFamily(AFI, paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_address_family" }]);
     assert.deepEqual(bgpMaximumPathsOps([], AFI, { ebgp: "", ibgp: "" }), []);
-    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { key: "content.af.maximumPathsRange", values: { min: 1, max: 256 } });
+    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { key: "rangeError", values: { min: 1, max: 256 }, fieldKey: "content.af.ebgp", sectionKey: "content.af.maximumPaths" });
   });
 
   it("removes one local-install interface with its delete; the last one takes the flowspec family (all it holds)", () => {

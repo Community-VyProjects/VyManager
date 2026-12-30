@@ -46,7 +46,7 @@ export type BabelProblemKey =
   | "accessList6Invalid"
   | "prefixListInvalid";
 
-/** A keyed error under ``validation``; min and max fill a range message, value names the rejected text. */
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message; value names the rejected text. */
 export interface BabelProblem {
   key: BabelProblemKey;
   min?: number;
@@ -54,7 +54,7 @@ export interface BabelProblem {
   value?: string;
 }
 
-/** Values for a ``validation.*`` message. */
+/** Values for the text of a problem. */
 export function babelProblemArgs(problem: BabelProblem): { min: string; max: string; value: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? ""), value: problem.value ?? "" };
 }

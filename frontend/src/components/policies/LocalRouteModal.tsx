@@ -34,7 +34,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { familyLabel } from "@/lib/rule-list";
-import type { SaveIssue } from "@/lib/save-issue";
+import { isFieldRange, type SaveIssue } from "@/lib/save-issue";
 import { startingRuleForm, targetOptionId, targetOptions } from "./local-route-form";
 
 /** Example addresses per family, shown in the empty add boxes. */
@@ -68,6 +68,12 @@ export function LocalRouteModal({
   const t = useTranslations("localRoute");
   const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    sourcePortRange: t("modal.sourcePort"),
+    destinationPortRange: t("modal.destinationPort"),
+    fwmarkRange: t("page.colFwmark"),
+    tableNumberRange: tr("actions.customTable"),
+  };
   const isEdit = modalIsEdit(existing);
   const type = familyLabel(ruleType);
   const [saving, setSaving] = useState(false);
@@ -110,9 +116,14 @@ export function LocalRouteModal({
     onOpenChange(next);
   };
 
+  const problemText = ({ problem, params }: SaveIssue<LocalRouteProblemKey>) =>
+    isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`errors.${problem}`, params);
+
   const fieldError = (field: (typeof PROBLEM_FIELD)[LocalRouteProblemKey]) => (
     <FormErrorLine
-      message={issue && PROBLEM_FIELD[issue.problem] === field ? t(`errors.${issue.problem}`, issue.params) : null}
+      message={issue && PROBLEM_FIELD[issue.problem] === field ? problemText(issue) : null}
     />
   );
 

@@ -99,18 +99,8 @@
     "nameExists": "已存在同名的域",
     "netRequired": "NET 地址为必填项",
     "netInvalid": "NET 地址格式应类似 49.0001.1921.6800.1001.00",
-    "fabricTierRange": "Fabric 层级必须是 {min} 到 {max} 之间的整数",
-    "lspGenIntervalRange": "LSP 生成间隔必须是 {min} 到 {max} 之间的整数",
-    "lspRefreshIntervalRange": "LSP 刷新间隔必须是 {min} 到 {max} 之间的整数",
-    "maxLspLifetimeRange": "LSP 最大生存时间必须是 {min} 到 {max} 之间的整数",
-    "spfIntervalRange": "SPF 间隔必须是 {min} 到 {max} 之间的整数",
     "interfaceRequired": "请选择接口",
     "addressFamilyRequired": "请至少选择一个地址族；接口需要 IPv4 或 IPv6",
-    "csnpIntervalRange": "CSNP 间隔必须是 {min} 到 {max} 之间的整数",
-    "helloIntervalRange": "Hello 间隔必须是 {min} 到 {max} 之间的整数",
-    "helloMultiplierRange": "Hello 倍数必须是 {min} 到 {max} 之间的整数",
-    "psnpIntervalRange": "PSNP 间隔必须是 {min} 到 {max} 之间的整数",
-    "metricRange": "度量值必须是 {min} 到 {max} 之间的整数",
     "passwordRequired": "请输入密码",
     "domainPasswordRemove": "已保存的域密码不能单独移除。请删除该域以清除密码。"
   }

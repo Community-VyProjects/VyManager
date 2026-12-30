@@ -71,7 +71,11 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     };
     const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
-      setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`general.${issue.problem}`, issue.params));
+      setError(
+        isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params)
+          : issue.problem === "mtuRange" ? tc("rangeError", { field: t("general.mtu"), ...issue.params })
+          : t(`general.${issue.problem}`, issue.params),
+      );
       return;
     }
     setLoading(true);

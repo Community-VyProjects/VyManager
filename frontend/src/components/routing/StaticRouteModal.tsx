@@ -114,10 +114,15 @@ export function StaticRouteModal({
   const problemMessage = (problem: StaticRouteProblem): string => {
     switch (problem.key) {
       case "range":
-        if (problem.field === "tag") return t("validation.rangeTag", { min: problem.min, max: problem.max });
-        return problem.name
-          ? tr("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
-          : tr("validation.distanceRange", { min: problem.min, max: problem.max });
+        // Without a next hop or interface it is of the blackhole or reject section, one of which is on.
+        return tc("rowError", {
+          name: problem.name ?? t(draft.reject ? "modal.rejectRoute" : "modal.blackholeRoute"),
+          error: tc("rangeError", {
+            field: t(problem.field === "tag" ? "modal.tag" : "modal.distanceMetric"),
+            min: problem.min,
+            max: problem.max,
+          }),
+        });
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":

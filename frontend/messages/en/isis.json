@@ -152,8 +152,6 @@
     "removeRemotePrefixList": "Stop using prefix-list {name} for remote LFA at {level}?"
   },
   "errors": {
-    "range": "{label} must be between {min} and {max}.",
-    "rowRange": "{name}: {label} must be between {min} and {max}.",
     "passwordRequired": "{label}: enter a password.",
     "interfaceRequired": "Please select an interface",
     "excludeDuplicate": "{level}: interface {name} is excluded twice.",

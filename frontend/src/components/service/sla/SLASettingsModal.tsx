@@ -112,7 +112,7 @@ export function SLASettingsModal({
                 onChange={(value) => update({ owampPort: value })}
                 disabled={!draft.owampEnabled}
               />
-              <FormErrorLine message={owampProblem && t(`settings.${owampProblem.key}`, owampProblem.values)} />
+              <FormErrorLine message={owampProblem && tc("rangeError", { field: tc("port"), ...owampProblem.values })} />
             </div>
           </div>
 
@@ -145,7 +145,7 @@ export function SLASettingsModal({
                 onChange={(value) => update({ twampPort: value })}
                 disabled={!draft.twampEnabled}
               />
-              <FormErrorLine message={twampProblem && t(`settings.${twampProblem.key}`, twampProblem.values)} />
+              <FormErrorLine message={twampProblem && tc("rangeError", { field: tc("port"), ...twampProblem.values })} />
             </div>
           </div>
         </fieldset>

@@ -24,7 +24,6 @@ import {
   pimInterfaceProblem,
   pimJoinsForGroups,
   pimJoinsWithDrafts,
-  pimProblemArgs,
   pimRange,
   type PimInterfaceDraft,
   type PimProblem,
@@ -34,6 +33,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { text } from "@/lib/save-ops";
+import { usePimProblemText } from "./usePimProblemText";
 
 interface PimInterfaceModalProps {
   open: boolean;
@@ -76,6 +76,7 @@ export function PimInterfaceModal({
 }: PimInterfaceModalProps) {
   const t = useTranslations("pim");
   const tc = useTranslations("common");
+  const problemText = usePimProblemText();
   const isEditMode = !!existingInterface;
   const existing = existingInterface ?? null;
   const igmp = existing?.igmp ?? null;
@@ -117,8 +118,6 @@ export function PimInterfaceModal({
   const igmpVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
     : [];
-
-  const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

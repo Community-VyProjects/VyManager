@@ -29,6 +29,7 @@ import {
 } from "./l2tpv3";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -726,7 +727,7 @@ describe("l2tpv3Problem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.mtu = "1400")), { bridgeMember: true }), null);
   });
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const loaded = bare();
     const sameSource = other({ source_address: "192.0.2.1" });
     const cases: [L2TPv3ProblemKey, L2TPv3Interface | null, (f: L2TPv3Form) => void, L2TPv3SaveContext?][] = [
@@ -767,6 +768,7 @@ describe("l2tpv3Problem", () => {
       ["dadTransmitsRange", null, (f) => (f.ipv6_dup_addr_detect_transmits = "x")],
       ["mirrorSelf", null, (f) => (f.mirror_ingress = "l2tpeth0")],
     ];
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/L2TPv3Modal.tsx", import.meta.url), "utf8"));
     const seen = new Set<L2TPv3ProblemKey>();
     for (const [expected, original, change, ctx] of cases) {
       const f = original ? l2tpv3Form(original) : newForm();
@@ -784,6 +786,7 @@ describe("l2tpv3Problem", () => {
         else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read("ethernet.json").errors[k], "string", `${locale} ${k}`);
+        else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
       // No message is left for a problem the check no longer returns.

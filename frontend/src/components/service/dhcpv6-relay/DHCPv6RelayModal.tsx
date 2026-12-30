@@ -34,6 +34,7 @@ import {
   type DHCPv6UpstreamDraft,
 } from "@/lib/api/dhcpv6-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface DHCPv6RelayModalProps {
   open: boolean;
@@ -48,6 +49,9 @@ const EXAMPLE_ADDRESS = "2001:db8::1";
 export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onSuccess }: DHCPv6RelayModalProps) {
   const t = useTranslations("dhcpv6Relay");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    hopCountRange: t("content.maxHopCount"),
+  };
   const maxHopCount = capabilities.features.max_hop_count;
   const [draft, setDraft] = useState<DHCPv6RelayDraft>(() => dhcpv6RelayDraft(config));
   // Server addresses typed into an upstream row's add box but not added, by interface; saved too.
@@ -79,10 +83,15 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
     onOpenChange(next);
   };
 
+  const problemText = (p: NonNullable<typeof problem | typeof onSave>) =>
+    isFieldRange(rangeLabels, p.key)
+      ? tc("rangeError", { field: rangeLabels[p.key], ...p.values })
+      : t(`modal.errors.${p.key}`, p.values);
+
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
     if (onSave) {
-      setError(t(`modal.errors.${onSave.key}`, onSave.values));
+      setError(problemText(onSave));
       return;
     }
     setSaving(true);
@@ -246,7 +255,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`modal.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
