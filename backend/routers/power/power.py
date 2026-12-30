@@ -19,6 +19,7 @@ import uuid
 from contextlib import AbstractAsyncContextManager
 
 from session_vyos_service import get_live_vyos_service
+from vyos_builders.value_checks import iso_date
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.power import PowerMapper
 from vyos_service import VyOSService
@@ -63,7 +64,6 @@ CANCELLED_NOTICE_WINDOW = timedelta(seconds=30)
 # powerctrl.py parses 'at' with strptime("%H:%M") and hands 'in' to shutdown
 # as a minute count; anything else comes back as a 200 with an error line.
 _AT_TIME = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]?\d", re.ASCII)
-_AT_DATE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 # At most 7 significant digits (under 10 million minutes) once leading zeros
 # are stripped, so int() and the timedelta below cannot fail. The modal uses
 # the same bound.
@@ -294,10 +294,9 @@ def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
     daylight-saving time ends, means the first of the two still ahead; one it
     skips when that time starts fires an hour later by the clock.
     """
-    if not _AT_DATE.fullmatch(day):
-        raise HTTPException(status_code=400, detail=_DATE_DETAIL)
     now = _utcnow()
     try:
+        iso_date("Date", day)
         wanted = datetime.strptime(f"{day} {time}", "%Y-%m-%d %H:%M")
         for fold in (0, 1):
             local = wanted.replace(tzinfo=zone, fold=fold)
