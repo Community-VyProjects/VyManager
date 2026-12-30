@@ -34,7 +34,7 @@ import {
   type S2SPeerDraft,
   type S2STunnelRow,
 } from "@/lib/api/ipsec-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
 import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
@@ -56,7 +56,7 @@ interface SiteToSiteModalProps {
 }
 
 /** A tunnel row with the text typed in its prefix add boxes. */
-type TunnelForm = S2STunnelRow & { pendingLocal: string; pendingRemote: string };
+type TunnelForm = S2STunnelRow & { localDraft: string; remoteDraft: string };
 
 /** A VTI binds `vti` interfaces only. */
 const VTI_PREFIX = "vti";
@@ -80,11 +80,11 @@ export function SiteToSiteModal({
   // Required leaves load as stored; the optional passphrases load as the mask (unchanged keeps them).
   const [draft, setDraft] = useState<S2SPeerDraft>(() => s2sPeerDraft(existingPeer));
   const [tunnels, setTunnels] = useState<TunnelForm[]>(() =>
-    s2sPeerDraft(existingPeer).tunnels.map((row) => ({ ...row, pendingLocal: "", pendingRemote: "" })));
-  const [pendingRemote, setPendingRemote] = useState("");
-  const [pendingVirtual, setPendingVirtual] = useState("");
-  const [pendingTsLocal, setPendingTsLocal] = useState("");
-  const [pendingTsRemote, setPendingTsRemote] = useState("");
+    s2sPeerDraft(existingPeer).tunnels.map((row) => ({ ...row, localDraft: "", remoteDraft: "" })));
+  const [remoteDraft, setRemoteDraft] = useState("");
+  const [virtualDraft, setVirtualDraft] = useState("");
+  const [tsLocalDraft, setTsLocalDraft] = useState("");
+  const [tsRemoteDraft, setTsRemoteDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
@@ -96,7 +96,7 @@ export function SiteToSiteModal({
   const addTunnel = () => {
     const number = nextFreeNumber(tunnels.map((row) => row.number),
       (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), capabilities.ranges.tunnel);
-    setTunnels((rows) => [...rows, { ...emptyTunnelRow(number), pendingLocal: "", pendingRemote: "" }]);
+    setTunnels((rows) => [...rows, { ...emptyTunnelRow(number), localDraft: "", remoteDraft: "" }]);
   };
   const mode = draft.auth_mode.trim();
   const bound = !!draft.vti_bind.trim();
@@ -108,14 +108,14 @@ export function SiteToSiteModal({
   const handleSubmit = async () => {
     const saved: S2SPeerDraft = {
       ...draft,
-      remote_addresses: withPendingValue(draft.remote_addresses, pendingRemote),
-      virtual_addresses: withPendingValue(draft.virtual_addresses, pendingVirtual),
-      vti_local_prefixes: withPendingValue(draft.vti_local_prefixes, pendingTsLocal),
-      vti_remote_prefixes: withPendingValue(draft.vti_remote_prefixes, pendingTsRemote),
-      tunnels: tunnels.map(({ pendingLocal, pendingRemote: typedRemote, ...row }) => ({
+      remote_addresses: withDraftValue(draft.remote_addresses, remoteDraft),
+      virtual_addresses: withDraftValue(draft.virtual_addresses, virtualDraft),
+      vti_local_prefixes: withDraftValue(draft.vti_local_prefixes, tsLocalDraft),
+      vti_remote_prefixes: withDraftValue(draft.vti_remote_prefixes, tsRemoteDraft),
+      tunnels: tunnels.map(({ localDraft, remoteDraft: rowRemoteDraft, ...row }) => ({
         ...row,
-        local_prefixes: withPendingValue(row.local_prefixes, pendingLocal),
-        remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),
+        local_prefixes: withDraftValue(row.local_prefixes, localDraft),
+        remote_prefixes: withDraftValue(row.remote_prefixes, rowRemoteDraft),
       })),
     };
     const issue = s2sPeerProblem(existingPeer, saved, capabilities.ranges, context);
@@ -256,8 +256,8 @@ export function SiteToSiteModal({
                   label={t("s2sModal.remoteAddresses")}
                   values={draft.remote_addresses}
                   onChange={(remote_addresses) => update({ remote_addresses })}
-                  draft={pendingRemote}
-                  onDraftChange={setPendingRemote}
+                  draft={remoteDraft}
+                  onDraftChange={setRemoteDraft}
                   placeholder={t("modal.examplePlaceholder", { example: "203.0.113.1" })}
                   disabled={loading}
                 />
@@ -311,8 +311,8 @@ export function SiteToSiteModal({
                   label={t("s2sModal.virtualAddress")}
                   values={draft.virtual_addresses}
                   onChange={(virtual_addresses) => update({ virtual_addresses })}
-                  draft={pendingVirtual}
-                  onDraftChange={setPendingVirtual}
+                  draft={virtualDraft}
+                  onDraftChange={setVirtualDraft}
                   placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0" })}
                   disabled={loading}
                 />
@@ -532,8 +532,8 @@ export function SiteToSiteModal({
                             label={t("modal.localPrefix")}
                             values={tun.local_prefixes}
                             onChange={(local_prefixes) => updateTunnel(tun.number, { local_prefixes })}
-                            draft={tun.pendingLocal}
-                            onDraftChange={(pendingLocal) => updateTunnel(tun.number, { pendingLocal })}
+                            draft={tun.localDraft}
+                            onDraftChange={(text) => updateTunnel(tun.number, { localDraft: text })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.0.0.0/24" })}
                             disabled={loading}
                           />
@@ -542,8 +542,8 @@ export function SiteToSiteModal({
                             label={t("s2sModal.remotePrefix")}
                             values={tun.remote_prefixes}
                             onChange={(remote_prefixes) => updateTunnel(tun.number, { remote_prefixes })}
-                            draft={tun.pendingRemote}
-                            onDraftChange={(pendingRemote) => updateTunnel(tun.number, { pendingRemote })}
+                            draft={tun.remoteDraft}
+                            onDraftChange={(text) => updateTunnel(tun.number, { remoteDraft: text })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.1.0.0/24" })}
                             disabled={loading}
                           />
@@ -616,8 +616,8 @@ export function SiteToSiteModal({
                     label={t("s2sModal.tsLocalPrefix")}
                     values={draft.vti_local_prefixes}
                     onChange={(vti_local_prefixes) => update({ vti_local_prefixes })}
-                    draft={pendingTsLocal}
-                    onDraftChange={setPendingTsLocal}
+                    draft={tsLocalDraft}
+                    onDraftChange={setTsLocalDraft}
                     placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
                     disabled={loading || !bound}
                   />
@@ -626,8 +626,8 @@ export function SiteToSiteModal({
                     label={t("s2sModal.tsRemotePrefix")}
                     values={draft.vti_remote_prefixes}
                     onChange={(vti_remote_prefixes) => update({ vti_remote_prefixes })}
-                    draft={pendingTsRemote}
-                    onDraftChange={setPendingTsRemote}
+                    draft={tsRemoteDraft}
+                    onDraftChange={setTsRemoteDraft}
                     placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
                     disabled={loading || !bound}
                   />

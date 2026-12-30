@@ -19,7 +19,7 @@ import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { SSHAlgorithmSelect } from "./SSHAlgorithmSelect";
 import { useSSHProblemMessage } from "./ssh-form";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 
 interface SSHAlgorithmsModalProps {
   open: boolean;

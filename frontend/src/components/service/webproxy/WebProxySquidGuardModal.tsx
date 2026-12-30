@@ -26,7 +26,7 @@ import {
   squidGuardProblem,
   type SquidGuardDraft,
 } from "@/lib/api/webproxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -48,7 +48,7 @@ type ListField =
   | "local_ok"
   | "local_ok_url";
 
-const NO_PENDING: Record<ListField, string> = {
+const NO_DRAFTS: Record<ListField, string> = {
   allow_categories: "",
   block_categories: "",
   log: "",
@@ -65,7 +65,7 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<SquidGuardDraft>(() => squidGuardDraft(squidguard));
-  const [pending, setPending] = useState<Record<ListField, string>>(NO_PENDING);
+  const [drafts, setDrafts] = useState<Record<ListField, string>>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,14 +85,14 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
     // Text typed into an add box but not added is saved too.
     const submitted: SquidGuardDraft = {
       ...draft,
-      allow_categories: withPendingValue(draft.allow_categories, pending.allow_categories),
-      block_categories: withPendingValue(draft.block_categories, pending.block_categories),
-      log: withPendingValue(draft.log, pending.log),
-      local_block: withPendingValue(draft.local_block, pending.local_block),
-      local_block_keyword: withPendingValue(draft.local_block_keyword, pending.local_block_keyword),
-      local_block_url: withPendingValue(draft.local_block_url, pending.local_block_url),
-      local_ok: withPendingValue(draft.local_ok, pending.local_ok),
-      local_ok_url: withPendingValue(draft.local_ok_url, pending.local_ok_url),
+      allow_categories: withDraftValue(draft.allow_categories, drafts.allow_categories),
+      block_categories: withDraftValue(draft.block_categories, drafts.block_categories),
+      log: withDraftValue(draft.log, drafts.log),
+      local_block: withDraftValue(draft.local_block, drafts.local_block),
+      local_block_keyword: withDraftValue(draft.local_block_keyword, drafts.local_block_keyword),
+      local_block_url: withDraftValue(draft.local_block_url, drafts.local_block_url),
+      local_ok: withDraftValue(draft.local_ok, drafts.local_ok),
+      local_ok_url: withDraftValue(draft.local_ok_url, drafts.local_ok_url),
     };
     const problem = squidGuardProblem(submitted, caps.ranges);
     if (problem) {
@@ -124,8 +124,8 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
       label={label}
       values={draft[field]}
       onChange={(values) => update({ [field]: values } as Pick<SquidGuardDraft, ListField>)}
-      draft={pending[field]}
-      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
+      draft={drafts[field]}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [field]: text })))}
       placeholder={placeholder}
       disabled={loading}
     />

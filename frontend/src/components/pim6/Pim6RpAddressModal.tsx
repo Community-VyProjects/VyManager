@@ -21,7 +21,7 @@ import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6RpAddress } from "@/lib/api/pim6";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import { pim6RpGroupsWithDraft, pim6RpProblem, type Pim6Problem } from "@/lib/api/pim6-save-ops";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Pim6RpAddressModalProps {
@@ -50,7 +50,7 @@ export function Pim6RpAddressModal({
 
   const [address, setAddress] = useState(existingRp?.address ?? "");
   const [groups, setGroups] = useState<string[]>(existingRp ? [...existingRp.groups] : []);
-  const [pendingGroup, setPendingGroup] = useState("");
+  const [groupDraft, setGroupDraft] = useState("");
   const [prefixList, setPrefixList] = useState(existingRp?.prefix_list6 ?? "");
 
   const [loading, setLoading] = useState(false);
@@ -68,7 +68,7 @@ export function Pim6RpAddressModal({
 
   const handleSubmit = async () => {
     // A group typed but not added with + is saved too, not dropped.
-    const saved = pim6RpGroupsWithDraft(groups, pendingGroup);
+    const saved = pim6RpGroupsWithDraft(groups, groupDraft);
     // Groups are required; the prefix-list6 is an optional extra next to them.
     const rp: Pim6RpAddress = {
       address: address.trim(),
@@ -85,7 +85,7 @@ export function Pim6RpAddressModal({
       setLoading(true);
       setError(null);
       setGroups(saved);
-      setPendingGroup("");
+      setGroupDraft("");
       await onSubmit(rp);
       onOpenChange(false);
     } catch (err) {
@@ -127,8 +127,8 @@ export function Pim6RpAddressModal({
             label={t("rpModal.multicastGroups")}
             values={groups}
             onChange={editList(setGroups)}
-            draft={pendingGroup}
-            onDraftChange={editList(setPendingGroup)}
+            draft={groupDraft}
+            onDraftChange={editList(setGroupDraft)}
             compareKey={canonicalPrefix}
             placeholder={t("rpModal.groupPlaceholder")}
             disabled={loading}

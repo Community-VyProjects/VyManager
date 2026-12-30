@@ -418,8 +418,8 @@ describe("screens", () => {
     assert.doesNotMatch(page, /onRemove/);
     assert.match(page, /const busy = writeBusy;/);
     assert.equal(page.match(/disabled=\{busy\}/g)?.length, 3);
-    assert.match(page, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
-    assert.match(page, /if \(inputValue\.trim\(\) && !busy\)/);
+    assert.match(page, /disabled=\{busy \|\| !draft\.trim\(\)\}/);
+    assert.match(page, /if \(draft\.trim\(\) && !busy\)/);
   });
 
   it("a list commit gates every other write control on the page", () => {

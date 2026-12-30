@@ -428,26 +428,26 @@ export function InterfacesField({
 }
 
 /**
- * A multi-value text leaf: the shared chip editor while editing. `pending` is the text typed but not
- * yet added; the card folds it into the list when it saves (`withPendingValue`).
+ * A multi-value text leaf: the shared chip editor while editing. `draft` is the text typed but not
+ * yet added; the card folds it into the list when it saves (`withDraftValue`).
  */
 export function ValuesField({
   id,
   label,
   values,
-  pending,
+  draft,
   editing,
   onChange,
-  onPendingChange,
+  onDraftChange,
   placeholder,
 }: {
   id: string;
   label: string;
   values: string[];
-  pending: string;
+  draft: string;
   editing: boolean;
   onChange: (values: string[]) => void;
-  onPendingChange: (pending: string) => void;
+  onDraftChange: (draft: string) => void;
   placeholder?: string;
 }) {
   const tc = useTranslations("common");
@@ -458,8 +458,8 @@ export function ValuesField({
         label={label}
         values={values}
         onChange={onChange}
-        draft={pending}
-        onDraftChange={onPendingChange}
+        draft={draft}
+        onDraftChange={onDraftChange}
         placeholder={placeholder}
         addLabel={tc("addValue", { label })}
         removeLabel={(value) => tc("removeValue", { value })}

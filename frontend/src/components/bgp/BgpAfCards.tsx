@@ -254,8 +254,8 @@ export function BgpAfVpnCard({ afi, families, leaves, routeMapNames, vrfs, servi
                 values={shown[key]}
                 editing={editing}
                 disabled={section.saving}
-                draft={shown.pending[key] ?? ""}
-                onDraftChange={(draft) => section.update({ pending: { ...shown.pending, [key]: draft } })}
+                draft={shown.drafts[key] ?? ""}
+                onDraftChange={(draft) => section.update({ drafts: { ...shown.drafts, [key]: draft } })}
                 onChange={(values) => section.update({ [key]: values })}
               />
             ))}

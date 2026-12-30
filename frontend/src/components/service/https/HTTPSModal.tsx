@@ -32,7 +32,7 @@ import {
   httpsForm,
   httpsFormConfig,
   httpsGraphqlAuthTypes,
-  httpsKeysWithTyped,
+  httpsKeysWithDraft,
   httpsNewKeyProblem,
   httpsProblem,
   httpsRanges,
@@ -87,7 +87,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
     setError(null);
   };
 
-  const setPending = (patch: Partial<HttpsDrafts>) => {
+  const updateDrafts = (patch: Partial<HttpsDrafts>) => {
     setDrafts((current) => ({ ...current, ...patch }));
     setError(null);
   };
@@ -103,8 +103,8 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
       setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("modal.secretKey") }) : t(`modal.errors.${problem}`));
       return;
     }
-    update({ keys: httpsKeysWithTyped(form.keys, drafts.keyId, drafts.keySecret) });
-    setPending({ keyId: "", keySecret: "" });
+    update({ keys: httpsKeysWithDraft(form.keys, drafts.keyId, drafts.keySecret) });
+    updateDrafts({ keyId: "", keySecret: "" });
   };
 
   const handleSubmit = async () => {
@@ -198,7 +198,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               values={form.listenAddresses}
               onChange={(listenAddresses) => update({ listenAddresses })}
               draft={drafts.listenAddresses}
-              onDraftChange={(listenAddresses) => setPending({ listenAddresses })}
+              onDraftChange={(listenAddresses) => updateDrafts({ listenAddresses })}
               compareKey={canonicalPrefix}
               placeholder={t("modal.listenPlaceholder")}
               disabled={loading}
@@ -210,7 +210,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               values={form.allowClientAddresses}
               onChange={(allowClientAddresses) => update({ allowClientAddresses })}
               draft={drafts.allowClientAddresses}
-              onDraftChange={(allowClientAddresses) => setPending({ allowClientAddresses })}
+              onDraftChange={(allowClientAddresses) => updateDrafts({ allowClientAddresses })}
               compareKey={canonicalPrefix}
               placeholder={t("modal.allowedClientPlaceholder")}
               disabled={loading}
@@ -344,7 +344,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                   autoComplete="off"
                   value={drafts.keyId}
                   disabled={loading}
-                  onChange={(e) => setPending({ keyId: e.target.value })}
+                  onChange={(e) => updateDrafts({ keyId: e.target.value })}
                   className="font-mono text-sm"
                 />
                 <SecretInput
@@ -352,7 +352,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                   placeholder={t("modal.secretKey")}
                   value={drafts.keySecret}
                   disabled={loading}
-                  onChange={(e) => setPending({ keySecret: e.target.value })}
+                  onChange={(e) => updateDrafts({ keySecret: e.target.value })}
                   className="font-mono text-sm"
                 />
                 <Button
@@ -432,7 +432,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                     ...(corsIndependent ? {} : { corsOrigins: [] }),
                   });
                   // 1.5 CORS goes with the graphql node, so its add-box text goes too.
-                  if (!corsIndependent) setPending({ corsOrigins: "" });
+                  if (!corsIndependent) updateDrafts({ corsOrigins: "" });
                 }}
               />
               <Label htmlFor="graphql-enabled" className="font-medium cursor-pointer">{t("modal.enableGraphql")}</Label>
@@ -478,7 +478,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                 values={form.corsOrigins}
                 onChange={(corsOrigins) => update({ corsOrigins })}
                 draft={drafts.corsOrigins}
-                onDraftChange={(corsOrigins) => setPending({ corsOrigins })}
+                onDraftChange={(corsOrigins) => updateDrafts({ corsOrigins })}
                 placeholder={t("modal.corsOriginPlaceholder")}
                 disabled={loading || !corsOn}
               />

@@ -426,8 +426,8 @@ export function RipngContent() {
     isDropdown?: boolean,
   ) => {
     const inputId = `ripng-list-${kind}`;
-    const inputValue = listDrafts[kind];
-    const onInputChange = (v: string) => {
+    const draft = listDrafts[kind];
+    const onDraftChange = (v: string) => {
       setListDrafts((prev) => ({ ...prev, [kind]: v }));
       setListError(kind, null);
     };
@@ -436,7 +436,7 @@ export function RipngContent() {
     const busy = writeBusy;
     const running = listBusy === kind;
     const add = () => {
-      if (inputValue.trim() && !busy) runListAction(kind, () => addListItem(kind, items));
+      if (draft.trim() && !busy) runListAction(kind, () => addListItem(kind, items));
     };
     return (
     <Card>
@@ -453,8 +453,8 @@ export function RipngContent() {
             {isDropdown ? (
               <InterfaceSelect
                 id={inputId}
-                value={inputValue}
-                onValueChange={onInputChange}
+                value={draft}
+                onValueChange={onDraftChange}
                 disabled={busy}
                 placeholder={inputPlaceholder}
                 className="flex-1"
@@ -465,14 +465,14 @@ export function RipngContent() {
               <Input
                 id={inputId}
                 placeholder={inputPlaceholder}
-                value={inputValue}
+                value={draft}
                 disabled={busy}
-                onChange={(e) => onInputChange(e.target.value)}
+                onChange={(e) => onDraftChange(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
                 className="flex-1 font-mono text-sm"
               />
             )}
-            <Button size="sm" onClick={add} disabled={busy || !inputValue.trim()} aria-label={tc("add")}>
+            <Button size="sm" onClick={add} disabled={busy || !draft.trim()} aria-label={tc("add")}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>
           </div>

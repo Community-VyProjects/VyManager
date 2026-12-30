@@ -7,7 +7,7 @@ import {
   OPTION_LEAVES,
   isMultiOption,
   optionListEdit,
-  optionPendingEdit,
+  optionDraftEdit,
   optionValueEdit,
   scopeOptionLeaves,
   type OptionsDraft,
@@ -53,8 +53,8 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
                 label={label}
                 values={value.lists[name] ?? []}
                 onChange={(next) => onChange(optionListEdit(name, next))}
-                draft={value.pending[name] ?? ""}
-                onDraftChange={(next) => onChange(optionPendingEdit(name, next))}
+                draft={value.drafts[name] ?? ""}
+                onDraftChange={(next) => onChange(optionDraftEdit(name, next))}
                 compareKey={valueKey}
                 addLabel={tc("addValue", { label })}
                 removeLabel={(v) => tc("removeValue", { value: v })}

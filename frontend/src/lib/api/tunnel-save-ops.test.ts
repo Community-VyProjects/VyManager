@@ -1184,7 +1184,7 @@ describe("TunnelModal source", () => {
     assert.doesNotMatch(modal, /getMssMode|mssMode|MssCustom|IsCustom|clamp-mss-to-pmtu/);
   });
 
-  it("checks and saves the form with the pending add-box text merged in", () => {
+  it("checks and saves the form with the add-box text merged in", () => {
     assert.match(modal, /const saved = withDrafts\(form, drafts\);/);
     assert.match(modal, /tunnelProblem\(original, saved, capabilities/);
     assert.match(modal, /tunnelService\.updateInterface\(original, saved\)/);

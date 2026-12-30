@@ -29,7 +29,7 @@ import {
   webProxySettingsProblem,
   withTypedTimes,
 } from "./webproxy-save-ops";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { webProxyService } from "./webproxy";
 import type {
   BatchOperation,
@@ -361,13 +361,13 @@ describe("save checks", () => {
 
   it("checks a safe port typed into the add box but not added", () => {
     const draft = webProxySettingsDraft(config({ safe_ports: ["81"] }));
-    const typed = { ...draft, safePorts: withPendingValue(draft.safePorts, " 80x ") };
+    const typed = { ...draft, safePorts: withDraftValue(draft.safePorts, " 80x ") };
     assert.deepEqual(webProxySettingsProblem(typed, CAPS), {
       key: "listRange",
       field: "safePorts",
       values: { value: "80x", ...RANGES.safe_port },
     });
-    const good = { ...draft, sslSafePorts: withPendingValue(draft.sslSafePorts, " 8443 ") };
+    const good = { ...draft, sslSafePorts: withDraftValue(draft.sslSafePorts, " 8443 ") };
     assert.equal(webProxySettingsProblem(good, CAPS), null);
     assert.deepEqual(settingsOps(config({ safe_ports: ["81"] }), webProxySettingsFromDraft(config({ safe_ports: ["81"] }), good)), [
       { op: "add_ssl_safe_port", value: "8443" },
@@ -480,7 +480,7 @@ describe("lab bounds", () => {
     assert.equal(settings({ sslSafePorts: ["0"] })?.key, "listRange");
     assert.equal(settings({ sslSafePorts: ["65536"] })?.key, "listRange");
     // A typed safe port is checked as merged, the same as a listed one.
-    assert.equal(settings({ sslSafePorts: withPendingValue([], " 443 ") })?.key, "portDefault");
+    assert.equal(settings({ sslSafePorts: withDraftValue([], " 443 ") })?.key, "portDefault");
   });
 
   it("takes a source-group name only in the lab pattern on Add", () => {
@@ -534,12 +534,12 @@ describe("lab text validators", () => {
       ruleProblem(rule({ number: "10", local_block, local_ok }), RANGES, [], false);
     for (const check of [sgCheck, ruleCheck]) {
       assert.equal(check(["192.0.2.1", "ads.example.com"], ["intranet"]), null);
-      assert.deepEqual(check(["ads.example.com", withPendingValue([], " 2001:db8::1 ")[0]]), {
+      assert.deepEqual(check(["ads.example.com", withDraftValue([], " 2001:db8::1 ")[0]]), {
         key: "listIpv4OrFqdn",
         field: "local_block",
         values: { value: "2001:db8::1" },
       });
-      assert.deepEqual(check([], withPendingValue(["ok.example"], "192.0.2.0/24")), {
+      assert.deepEqual(check([], withDraftValue(["ok.example"], "192.0.2.0/24")), {
         key: "listIpv4OrFqdn",
         field: "local_ok",
         values: { value: "192.0.2.0/24" },
@@ -552,7 +552,7 @@ describe("lab text validators", () => {
 
   it("takes an IPv4 address, prefix or range as a source-group address, with the add-box text merged", () => {
     for (const ok of ["192.0.2.1", "192.0.2.0/24", "0.0.0.0/0", "192.0.2.10-192.0.2.20", "192.0.2.5-192.0.2.5"]) {
-      assert.equal(group({ address: withPendingValue([], ` ${ok} `) }), null, ok);
+      assert.equal(group({ address: withDraftValue([], ` ${ok} `) }), null, ok);
     }
     for (const bad of ["192.0.2.1/24", "192.0.2.20-192.0.2.10", "2001:db8::1", "192.0.2.0/33", "lan.example", "192.0.2.1 - 192.0.2.9"]) {
       assert.deepEqual(group({ address: ["192.0.2.1", bad] }), { key: "listIpv4Source", field: "address", values: { value: bad } }, bad);

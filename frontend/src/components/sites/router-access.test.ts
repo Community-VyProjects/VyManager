@@ -908,9 +908,9 @@ describe("the WAN limit", () => {
   });
 
   it("takes the address still in the add box, once", () => {
-    const draft = { interface: "eth0", addresses: ["2001:db8::1"], typed: " 203.0.113.10 " };
+    const draft = { interface: "eth0", addresses: ["2001:db8::1"], addressDraft: " 203.0.113.10 " };
     assert.deepEqual(wanLimitOf(draft), { interface: "eth0", addresses: ["2001:db8::1", "203.0.113.10"] });
-    assert.deepEqual(wanLimitOf({ ...draft, typed: "2001:DB8:0::1" }).addresses, ["2001:db8::1"]);
+    assert.deepEqual(wanLimitOf({ ...draft, addressDraft: "2001:DB8:0::1" }).addresses, ["2001:db8::1"]);
   });
 
   it("is complete with an interface and addresses hosts can have", () => {
@@ -923,19 +923,19 @@ describe("the WAN limit", () => {
   });
 
   it("names a value that is no address, and the one in the add box only once the user has left it", () => {
-    const draft = { interface: "", addresses: ["203.0.113.10"], typed: "" };
+    const draft = { interface: "", addresses: ["203.0.113.10"], addressDraft: "" };
     for (const address of NO_ADDRESSES) {
       assert.equal(wanAddressProblem({ ...draft, addresses: ["203.0.113.10", address] }, false), address);
-      assert.equal(wanAddressProblem({ ...draft, typed: address }, false), null);
-      assert.equal(wanAddressProblem({ ...draft, typed: address }, true), address);
+      assert.equal(wanAddressProblem({ ...draft, addressDraft: address }, false), null);
+      assert.equal(wanAddressProblem({ ...draft, addressDraft: address }, true), address);
     }
-    assert.equal(wanAddressProblem({ ...draft, typed: "2001:db8::1" }, true), null);
+    assert.equal(wanAddressProblem({ ...draft, addressDraft: "2001:db8::1" }, true), null);
   });
 
   it("asks for a limit that is picked and filled in", () => {
     assert.equal(wanAsked(null), null);
-    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203" }), null);
-    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203.0.113.10" }), JSON.stringify(limit));
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], addressDraft: "203" }), null);
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], addressDraft: "203.0.113.10" }), JSON.stringify(limit));
   });
 
   it("takes an answer for the choice on screen and the plan it was made on only", () => {

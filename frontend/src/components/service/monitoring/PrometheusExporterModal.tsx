@@ -28,7 +28,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { rangeIssue } from "@/lib/save-issue";
 import { inRange, parseWhole, wholeText } from "@/lib/validators/number-range";
 
@@ -69,7 +69,7 @@ export function PrometheusExporterModal({
     original?.listen_addresses ?? []
   );
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
-  const [pendingListen, setPendingListen] = useState("");
+  const [listenDraft, setListenDraft] = useState("");
   const [textfileCollector, setTextfileCollector] = useState(
     type === "node" ? ((original as PrometheusNodeExporter)?.textfile_collector ?? false) : false
   );
@@ -77,7 +77,7 @@ export function PrometheusExporterModal({
   const [bgpOptions, setBgpOptions] = useState<string[]>(frrOriginal?.bgp_options ?? []);
   const [peerDescription, setPeerDescription] = useState(frrOriginal?.bgp_peer_description ?? "");
   const [ospfInstances, setOspfInstances] = useState<string[]>(frrOriginal?.ospf_instances ?? []);
-  const [pendingOspf, setPendingOspf] = useState("");
+  const [ospfDraft, setOspfDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,8 +100,8 @@ export function PrometheusExporterModal({
       setError(tc("rangeError", { field: tc("port"), ...badField.params }));
       return;
     }
-    // A pending id is normalized like an added chip; each id must be a whole number in range.
-    const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf), wholeText);
+    // A typed id is normalized like an added chip; each id must be a whole number in range.
+    const ospfIds = withDraftValue(ospfInstances, wholeText(ospfDraft), wholeText);
     const badOspf = ospfRange && ospfIds.find((id) => !inRange(id, ospfRange));
     if (type === "frr" && badOspf !== undefined) {
       setError(t("exporter.ospfInstanceRange", { id: badOspf, ...ospfRange }));
@@ -112,7 +112,7 @@ export function PrometheusExporterModal({
     try {
       const base: PrometheusExporterBase = {
         port: parseWhole(port),
-        listen_addresses: withPendingValue(listenAddresses, pendingListen),
+        listen_addresses: withDraftValue(listenAddresses, listenDraft),
         vrf: vrf || null,
       };
 
@@ -172,8 +172,8 @@ export function PrometheusExporterModal({
             values={listenAddresses}
             placeholder={t("exporter.listenPlaceholder")}
             onChange={setListenAddresses}
-            draft={pendingListen}
-            onDraftChange={setPendingListen}
+            draft={listenDraft}
+            onDraftChange={setListenDraft}
           />
 
           <div className="space-y-2">
@@ -255,8 +255,8 @@ export function PrometheusExporterModal({
                 normalize={wholeText}
                 compareKey={wholeText}
                 onChange={setOspfInstances}
-                draft={pendingOspf}
-                onDraftChange={setPendingOspf}
+                draft={ospfDraft}
+                onDraftChange={setOspfDraft}
               />
             </>
           )}

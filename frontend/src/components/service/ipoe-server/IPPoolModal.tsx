@@ -19,7 +19,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
 import { ipPoolProblem, type IPoEIPPoolDraft } from "@/lib/api/ipoe-server-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface IPPoolModalProps {
@@ -40,7 +40,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   const [name, setName] = useState(existingPool?.name || "");
   const [ranges, setRanges] = useState<string[]>(existingPool?.ranges || []);
   // Text still in the range add box; saved with the list so a typed range is not lost.
-  const [pendingRange, setPendingRange] = useState("");
+  const [rangeDraft, setRangeDraft] = useState("");
   const [nextPool, setNextPool] = useState(existingPool?.next_pool || "");
 
   const [loading, setLoading] = useState(false);
@@ -51,7 +51,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   };
 
   const handleSubmit = async () => {
-    const draft: IPoEIPPoolDraft = { name, ranges: withPendingValue(ranges, pendingRange), next_pool: nextPool };
+    const draft: IPoEIPPoolDraft = { name, ranges: withDraftValue(ranges, rangeDraft), next_pool: nextPool };
     const issue = ipPoolProblem(existingPool, draft, poolNames);
     if (issue) {
       setError(t(`poolChecks.${issue.problem}`, issue.params));
@@ -100,8 +100,8 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
             values={ranges}
             placeholder={t("ipPoolModal.rangePlaceholder")}
             onChange={setRanges}
-            draft={pendingRange}
-            onDraftChange={setPendingRange}
+            draft={rangeDraft}
+            onDraftChange={setRangeDraft}
           />
 
           <div className="space-y-2">

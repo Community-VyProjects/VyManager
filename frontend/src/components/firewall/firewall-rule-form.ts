@@ -2,7 +2,7 @@
 
 import type { FirewallCapabilitiesResponse, RuleNodes } from "@/lib/api/firewall-family";
 import { isOwned, MULTI_LEAVES, withNode, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { splitNegation } from "@/lib/validators/firewall-values";
 
 export const RULE_TABS = ["basic", "source", "destination", "matching", "protocol", "limits", "actions"] as const;
@@ -191,10 +191,10 @@ export function withNegation(value: string, negated: boolean): string {
 }
 
 /** The draft with the text still in its chip boxes. */
-export function withPendingChips(draft: RuleNodes, pending: Record<string, string>): RuleNodes {
+export function withDrafts(draft: RuleNodes, drafts: Record<string, string>): RuleNodes {
   let next = draft;
-  for (const [node, typed] of Object.entries(pending)) {
-    if (typed.trim()) next = withNode(next, node, withPendingValue(next[node] ?? [], typed));
+  for (const [node, nodeDraft] of Object.entries(drafts)) {
+    if (nodeDraft.trim()) next = withNode(next, node, withDraftValue(next[node] ?? [], nodeDraft));
   }
   return next;
 }

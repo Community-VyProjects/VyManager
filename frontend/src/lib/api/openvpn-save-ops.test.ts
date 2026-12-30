@@ -2818,7 +2818,7 @@ describe("source locks", () => {
     assert.equal(serverTab.includes('update(openvpnRowPatch("server_clients", index, patch))'), true);
     assert.equal(serverTab.includes('update(openvpnRowPatch("server_push_routes", index, patch))'), true);
     assert.equal(read(`${dir}OpenvpnNetworkFields.tsx`).includes('update(openvpnRowPatch("local_addresses", index, patch))'), true);
-    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("onDraftChange={(typed) => update(openvpnDraftPatch(list, typed))}"), true);
+    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("onDraftChange={(draft) => update(openvpnDraftPatch(list, draft))}"), true);
   });
 
   it("names a mode as the catalog does wherever one is shown", () => {

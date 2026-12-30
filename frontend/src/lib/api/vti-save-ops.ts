@@ -17,7 +17,7 @@ import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
@@ -132,12 +132,12 @@ export interface VtiDrafts {
 
 export const NO_DRAFTS: VtiDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: VtiForm, drafts: VtiDrafts): VtiForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses, valueKey),
-    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey),
+    addresses: withDraftValue(form.addresses, drafts.addresses, valueKey),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey),
   };
 }
 

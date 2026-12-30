@@ -21,7 +21,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardRule, WebProxyCapabilities } from "@/lib/api/webproxy";
 import { ruleProblem } from "@/lib/api/webproxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -47,7 +47,7 @@ type ListField =
   | "local_ok"
   | "local_ok_url";
 
-const NO_PENDING: Record<ListField, string> = {
+const NO_DRAFTS: Record<ListField, string> = {
   allow_categories: "",
   block_categories: "",
   log: "",
@@ -88,7 +88,7 @@ export function WebProxyRuleModal({
   const tc = useTranslations("common");
   const isEdit = !!rule;
   const [form, setForm] = useState<SquidGuardRule>(() => (rule ? { ...rule } : emptyRule()));
-  const [pending, setPending] = useState<Record<ListField, string>>(NO_PENDING);
+  const [drafts, setDrafts] = useState<Record<ListField, string>>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,14 +109,14 @@ export function WebProxyRuleModal({
     const submitted: SquidGuardRule = {
       ...form,
       number: form.number.trim(),
-      allow_categories: withPendingValue(form.allow_categories, pending.allow_categories),
-      block_categories: withPendingValue(form.block_categories, pending.block_categories),
-      log: withPendingValue(form.log, pending.log),
-      local_block: withPendingValue(form.local_block, pending.local_block),
-      local_block_keyword: withPendingValue(form.local_block_keyword, pending.local_block_keyword),
-      local_block_url: withPendingValue(form.local_block_url, pending.local_block_url),
-      local_ok: withPendingValue(form.local_ok, pending.local_ok),
-      local_ok_url: withPendingValue(form.local_ok_url, pending.local_ok_url),
+      allow_categories: withDraftValue(form.allow_categories, drafts.allow_categories),
+      block_categories: withDraftValue(form.block_categories, drafts.block_categories),
+      log: withDraftValue(form.log, drafts.log),
+      local_block: withDraftValue(form.local_block, drafts.local_block),
+      local_block_keyword: withDraftValue(form.local_block_keyword, drafts.local_block_keyword),
+      local_block_url: withDraftValue(form.local_block_url, drafts.local_block_url),
+      local_ok: withDraftValue(form.local_ok, drafts.local_ok),
+      local_ok_url: withDraftValue(form.local_ok_url, drafts.local_ok_url),
     };
     const problem = ruleProblem(submitted, caps.ranges, existingNumbers, isEdit);
     if (problem) {
@@ -149,8 +149,8 @@ export function WebProxyRuleModal({
       label={label}
       values={form[field]}
       onChange={(values) => update({ [field]: values } as Pick<SquidGuardRule, ListField>)}
-      draft={pending[field]}
-      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
+      draft={drafts[field]}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [field]: text })))}
       placeholder={placeholder}
       disabled={loading}
     />

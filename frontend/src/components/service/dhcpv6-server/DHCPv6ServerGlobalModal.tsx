@@ -103,8 +103,8 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
             label={nameServersLabel}
             values={draft.nameServers}
             onChange={(nameServers) => update({ nameServers })}
-            draft={draft.pendingNameServer}
-            onDraftChange={(pendingNameServer) => update({ pendingNameServer })}
+            draft={draft.nameServerDraft}
+            onDraftChange={(nameServerDraft) => update({ nameServerDraft })}
             compareKey={valueKey}
             addLabel={tc("addValue", { label: nameServersLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}

@@ -26,7 +26,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface TelegrafPrometheusClientModalProps {
@@ -53,7 +53,7 @@ export function TelegrafPrometheusClientModal({
   );
   const [allowFrom, setAllowFrom] = useState<string[]>(original?.allow_from ?? []);
   // Text still in the allow-from add box; saved with the list so a typed network is not lost.
-  const [pendingAllowFrom, setPendingAllowFrom] = useState("");
+  const [allowFromDraft, setAllowFromDraft] = useState("");
   const [username, setUsername] = useState(original?.authentication?.username ?? "");
   // Loads as the mask when set: unchanged keeps it, cleared deletes it.
   const [password, setPassword] = useState(original?.authentication?.password ?? "");
@@ -89,7 +89,7 @@ export function TelegrafPrometheusClientModal({
         port: parseWhole(port),
         listen_address: listenAddress || null,
         metric_version: parseWhole(metricVersion),
-        allow_from: withPendingValue(allowFrom, pendingAllowFrom),
+        allow_from: withDraftValue(allowFrom, allowFromDraft),
         authentication: {
           username: username || null,
           password: secret || null,
@@ -146,8 +146,8 @@ export function TelegrafPrometheusClientModal({
             values={allowFrom}
             placeholder={t("telegraf.promClient.allowFromPlaceholder")}
             onChange={setAllowFrom}
-            draft={pendingAllowFrom}
-            onDraftChange={setPendingAllowFrom}
+            draft={allowFromDraft}
+            onDraftChange={setAllowFromDraft}
           />
           <div className="space-y-2">
             <Label htmlFor="prom-username">{tc("username")}</Label>

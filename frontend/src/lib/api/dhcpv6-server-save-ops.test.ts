@@ -15,7 +15,7 @@ import {
   globalProblem,
   networkCreateDraft,
   optionListEdit,
-  optionPendingEdit,
+  optionDraftEdit,
   optionValueEdit,
   networkCreateOps,
   networkCreateProblem,
@@ -322,7 +322,7 @@ describe("global settings", () => {
   });
 
   it("ignores a typed name server that is a listed one in another spelling", () => {
-    const draft = { ...globalDraftFromConfig(stored), pendingNameServer: " 2001:DB8:0::2 " };
+    const draft = { ...globalDraftFromConfig(stored), nameServerDraft: " 2001:DB8:0::2 " };
     assert.deepEqual(globalOps(stored, draft, V15), []);
     assert.equal(globalProblem(stored, draft, V15), null);
   });
@@ -332,7 +332,7 @@ describe("global settings", () => {
       ...globalDraftFromConfig(stored),
       preference: "",
       nameServers: ["2001:DB8::1"],
-      pendingNameServer: " 2001:db8::3 ",
+      nameServerDraft: " 2001:db8::3 ",
       listenInterfaces: ["eth1"],
       logLevel: "",
       disableRouteAutoinstall: false,
@@ -394,7 +394,7 @@ describe("shared networks", () => {
     draft.subnet.interface = "eth1";
     assert.equal(networkCreateProblem(cfg, draft, V15), null);
     // An option value typed in another spelling of a listed one is not a second value.
-    draft.options.pending["name-server"] = "2001:DB8:0::53";
+    draft.options.drafts["name-server"] = "2001:DB8:0::53";
     assert.equal(networkCreateProblem(cfg, draft, V15), null);
     assert.deepEqual(networkCreateOps(cfg, draft, V15), [
       { op: "set_shared_network", value: "LAN" },
@@ -570,7 +570,7 @@ describe("options", () => {
     assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, nis, V15)?.key, "invalidName");
     const tftp = subnetDraftFromConfig(stored, V14);
     tftp.options.lists["vendor-option cisco tftp-server"] = ["2001:db8::1", "2001:db8::2"];
-    tftp.options.pending["vendor-option cisco tftp-server"] = "2001:db8::3";
+    tftp.options.drafts["vendor-option cisco tftp-server"] = "2001:db8::3";
     assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, tftp, V14)?.key, "tftpMax");
     const two = subnetDraftFromConfig(stored, V14);
     two.options.lists["vendor-option cisco tftp-server"] = ["2001:db8::1", "2001:db8::2"];
@@ -893,18 +893,18 @@ describe("static mappings", () => {
     assert.equal(noId?.where, undefined);
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff" }, V15)?.key, "addressRequired");
     assert.equal(
-      staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff", pendingAddress: "2001:db8::5" }, V15),
+      staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff", addressDraft: "2001:db8::5" }, V15),
       null,
     );
     // A listed address or prefix typed in another spelling is not a second value, so no duplicate is raised.
     const listed = { ...add, mac: "aa:bb:cc:dd:ee:ff", ipv6Addresses: ["2001:db8::5"], ipv6Prefixes: ["2001:db8:1::/64"] };
-    assert.equal(staticMappingProblem(cfg, sub, null, listed, V15), staticMappingProblem(cfg, sub, null, { ...listed, pendingAddress: "2001:DB8:0::5", pendingPrefix: "2001:DB8:1:0::/64" }, V15));
-    assert.notEqual(staticMappingProblem(cfg, sub, null, { ...listed, pendingAddress: "2001:DB8:0::5", pendingPrefix: "2001:DB8:1:0::/64" }, V15)?.key, "duplicate");
+    assert.equal(staticMappingProblem(cfg, sub, null, listed, V15), staticMappingProblem(cfg, sub, null, { ...listed, addressDraft: "2001:DB8:0::5", prefixDraft: "2001:DB8:1:0::/64" }, V15));
+    assert.notEqual(staticMappingProblem(cfg, sub, null, { ...listed, addressDraft: "2001:DB8:0::5", prefixDraft: "2001:DB8:1:0::/64" }, V15)?.key, "duplicate");
     assert.equal(staticMappingProblem({ ...cfg, disabled: true }, sub, null, add, V15), null);
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "host1" }, V15)?.key, "exists");
-    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "Host1", mac: "a", pendingAddress: "2001:db8::5" }, V15), null);
+    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "Host1", mac: "a", addressDraft: "2001:db8::5" }, V15), null);
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "a,b" }, V15)?.key, "comma");
-    const mapping = { ...add, mac: "aa:bb:cc:dd:ee:ff", pendingAddress: "2001:db8::5" };
+    const mapping = { ...add, mac: "aa:bb:cc:dd:ee:ff", addressDraft: "2001:db8::5" };
     mapping.options.values["captive-portal"] = "https://x/y,z";
     assert.deepEqual(names(staticMappingOps("LAN", null, mapping, V15)), [
       "set_static_mapping",
@@ -918,7 +918,7 @@ describe("static mappings", () => {
     const add = {
       ...staticMappingDraftFromConfig("2001:db8::/64", null, V15),
       mac: "aa:bb:cc:dd:ee:ff",
-      pendingAddress: "2001:db8::5",
+      addressDraft: "2001:db8::5",
     };
     const key = (name: string, c: DHCPv6ServerCapabilities) => {
       const p = staticMappingProblem(cfg, sub, null, { ...add, name }, c);
@@ -1002,10 +1002,10 @@ describe("service", () => {
 
 describe("option editor edits", () => {
   it("keep both writes of an add: the new value and the cleared add box, in either order", () => {
-    const options = { values: { "domain-search": "lan" }, lists: { "name-server": ["2001:db8::53"] }, pending: { "name-server": "2001:db8::54" } };
+    const options = { values: { "domain-search": "lan" }, lists: { "name-server": ["2001:db8::53"] }, drafts: { "name-server": "2001:db8::54" } };
     const list = optionListEdit("name-server", ["2001:db8::53", "2001:db8::54"]);
-    const cleared = optionPendingEdit("name-server", "");
-    const expected = { ...options, lists: { "name-server": ["2001:db8::53", "2001:db8::54"] }, pending: { "name-server": "" } };
+    const cleared = optionDraftEdit("name-server", "");
+    const expected = { ...options, lists: { "name-server": ["2001:db8::53", "2001:db8::54"] }, drafts: { "name-server": "" } };
     assert.deepEqual(cleared(list(options)), expected);
     assert.deepEqual(list(cleared(options)), expected);
     assert.deepEqual(optionValueEdit("domain-search", "office")(expected), { ...expected, values: { "domain-search": "office" } });
@@ -1013,7 +1013,7 @@ describe("option editor edits", () => {
     const read = (name: string) => readFileSync(fileURLToPath(new URL(`../../components/service/dhcpv6-server/${name}.tsx`, import.meta.url)), "utf8");
     const editor = read("DHCPv6ServerOptionsEditor");
     assert.ok(editor.includes("onChange={(next) => onChange(optionListEdit(name, next))}"));
-    assert.ok(editor.includes("onDraftChange={(next) => onChange(optionPendingEdit(name, next))}"));
+    assert.ok(editor.includes("onDraftChange={(next) => onChange(optionDraftEdit(name, next))}"));
     assert.ok(!editor.includes("...value,"));
     for (const parent of ["DHCPv6ServerSubnetModal", "DHCPv6ServerStaticMappingModal", "DHCPv6ServerAddressRangeModal", "DHCPv6ServerNetworkModal"]) {
       assert.ok(read(parent).includes("setDraft((prev) => ({ ...prev, options: edit(prev.options) }));"), parent);

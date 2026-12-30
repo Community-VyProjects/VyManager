@@ -36,7 +36,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
@@ -55,8 +55,8 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
 
   const [draft, setDraft] = useState<ConntrackSyncDraft>(() => conntrackSyncDraft(config));
   // Text still in the address add boxes; saved with the lists so a typed value is not lost.
-  const [pendingListen, setPendingListen] = useState("");
-  const [pendingIgnore, setPendingIgnore] = useState("");
+  const [listenDraft, setListenDraft] = useState("");
+  const [ignoreDraft, setIgnoreDraft] = useState("");
 
   function update<K extends keyof ConntrackSyncDraft>(field: K, value: ConntrackSyncDraft[K]) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -91,8 +91,8 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
   async function handleSubmit() {
     const submitted: ConntrackSyncDraft = {
       ...draft,
-      listen_addresses: withPendingValue(draft.listen_addresses, pendingListen),
-      ignore_addresses: withPendingValue(draft.ignore_addresses, pendingIgnore),
+      listen_addresses: withDraftValue(draft.listen_addresses, listenDraft),
+      ignore_addresses: withDraftValue(draft.ignore_addresses, ignoreDraft),
     };
     const problem = conntrackSyncProblem(submitted, capabilities);
     if (problem) {
@@ -319,8 +319,8 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
                   values={draft.listen_addresses}
                   placeholder={t("modal.listenAddressPlaceholder")}
                   onChange={(values) => update("listen_addresses", values)}
-                  draft={pendingListen}
-                  onDraftChange={setPendingListen}
+                  draft={listenDraft}
+                  onDraftChange={setListenDraft}
                 />
 
                 <MultiValueInput
@@ -329,8 +329,8 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
                   values={draft.ignore_addresses}
                   placeholder={t("modal.ignoreAddressPlaceholder")}
                   onChange={(values) => update("ignore_addresses", values)}
-                  draft={pendingIgnore}
-                  onDraftChange={setPendingIgnore}
+                  draft={ignoreDraft}
+                  onDraftChange={setIgnoreDraft}
                 />
 
                 <div className="space-y-3">

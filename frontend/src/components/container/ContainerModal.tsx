@@ -634,8 +634,8 @@ export function ContainerModal({
                           label={t("modal.listenAddresses")}
                           values={row.listen_addresses}
                           onChange={(listen_addresses) => patchPort(index, { listen_addresses })}
-                          draft={row.pendingListen ?? ""}
-                          onDraftChange={(pendingListen) => patchPort(index, { pendingListen })}
+                          draft={row.listenDraft ?? ""}
+                          onDraftChange={(listenDraft) => patchPort(index, { listenDraft })}
                           placeholder={t("modal.addressPlaceholder")}
                         />
                       </div>

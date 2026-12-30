@@ -138,13 +138,13 @@ export function RipContent() {
   // ============================================================
   // Networks tab: inline add state
   // ============================================================
-  const [newNetwork, setNewNetwork] = useState("");
+  const [networkDraft, setNetworkDraft] = useState("");
   const [networksError, setNetworksError] = useState<string | null>(null);
-  const [newNeighbor, setNewNeighbor] = useState("");
+  const [neighborDraft, setNeighborDraft] = useState("");
   const [neighborsError, setNeighborsError] = useState<string | null>(null);
-  const [newRoute, setNewRoute] = useState("");
+  const [routeDraft, setRouteDraft] = useState("");
   const [routesError, setRoutesError] = useState<string | null>(null);
-  const [newPassiveIface, setNewPassiveIface] = useState("");
+  const [passiveInterfaceDraft, setPassiveInterfaceDraft] = useState("");
   const [passiveIfaceError, setPassiveIfaceError] = useState<string | null>(null);
   // Id of the list section whose add commit is running.
   const [listBusy, setListBusy] = useState<string | null>(null);
@@ -283,7 +283,7 @@ export function RipContent() {
   };
 
   const handleAddNetwork = async () => {
-    const network = newNetwork.trim();
+    const network = networkDraft.trim();
     if (!isIPv4Prefix(network)) {
       setNetworksError(t("validation.prefixInvalid"));
       return;
@@ -291,7 +291,7 @@ export function RipContent() {
     try {
       setNetworksError(null);
       await ripService.addNetwork(network);
-      setNewNetwork("");
+      setNetworkDraft("");
       await reload();
     } catch (err) {
       setNetworksError(caughtMessage(err, t("errors.addNetworkFailed")));
@@ -299,7 +299,7 @@ export function RipContent() {
   };
 
   const handleAddNeighbor = async () => {
-    const neighbor = newNeighbor.trim();
+    const neighbor = neighborDraft.trim();
     if (!isIPv4Address(neighbor)) {
       setNeighborsError(t("validation.neighborInvalid"));
       return;
@@ -307,7 +307,7 @@ export function RipContent() {
     try {
       setNeighborsError(null);
       await ripService.addNeighbor(neighbor);
-      setNewNeighbor("");
+      setNeighborDraft("");
       await reload();
     } catch (err) {
       setNeighborsError(caughtMessage(err, t("errors.addNeighborFailed")));
@@ -315,7 +315,7 @@ export function RipContent() {
   };
 
   const handleAddRoute = async () => {
-    const route = newRoute.trim();
+    const route = routeDraft.trim();
     if (!isIPv4Prefix(route)) {
       setRoutesError(t("validation.prefixInvalid"));
       return;
@@ -323,7 +323,7 @@ export function RipContent() {
     try {
       setRoutesError(null);
       await ripService.addRoute(route);
-      setNewRoute("");
+      setRouteDraft("");
       await reload();
     } catch (err) {
       setRoutesError(caughtMessage(err, t("errors.addRouteFailed")));
@@ -333,8 +333,8 @@ export function RipContent() {
   const handleAddPassiveIface = async () => {
     try {
       setPassiveIfaceError(null);
-      await ripService.addPassiveInterface(newPassiveIface.trim());
-      setNewPassiveIface("");
+      await ripService.addPassiveInterface(passiveInterfaceDraft.trim());
+      setPassiveInterfaceDraft("");
       await reload();
     } catch (err) {
       setPassiveIfaceError(caughtMessage(err, t("errors.addPassiveIfaceFailed")));
@@ -495,8 +495,8 @@ export function RipContent() {
     inputId: string,
     kind: RipDeleteKind,
     items: string[],
-    inputValue: string,
-    onInputChange: (v: string) => void,
+    draft: string,
+    onDraftChange: (v: string) => void,
     onAdd: () => Promise<void>,
     err: string | null,
     inputPlaceholder: string,
@@ -506,11 +506,11 @@ export function RipContent() {
     const busy = writeBusy;
     const running = listBusy === inputId;
     const change = (v: string) => {
-      onInputChange(v);
+      onDraftChange(v);
       clearListError(kind);
     };
     const add = () => {
-      if (inputValue.trim() && !busy) runListAction(inputId, onAdd);
+      if (draft.trim() && !busy) runListAction(inputId, onAdd);
     };
     return (
     <Card>
@@ -527,7 +527,7 @@ export function RipContent() {
             {isDropdown ? (
               <InterfaceSelect
                 id={inputId}
-                value={inputValue}
+                value={draft}
                 onValueChange={change}
                 disabled={busy}
                 placeholder={inputPlaceholder}
@@ -539,14 +539,14 @@ export function RipContent() {
               <Input
                 id={inputId}
                 placeholder={inputPlaceholder}
-                value={inputValue}
+                value={draft}
                 disabled={busy}
                 onChange={(e) => change(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
                 className="flex-1 font-mono text-sm"
               />
             )}
-            <Button size="sm" onClick={add} disabled={busy || !inputValue.trim()} aria-label={tc("add")}>
+            <Button size="sm" onClick={add} disabled={busy || !draft.trim()} aria-label={tc("add")}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>
           </div>
@@ -886,8 +886,8 @@ export function RipContent() {
                   "rip-list-ripNetworks",
                   "network",
                   config?.networks ?? [],
-                  newNetwork,
-                  setNewNetwork,
+                  networkDraft,
+                  setNetworkDraft,
                   handleAddNetwork,
                   networksError,
                   t("example", { value: "10.0.0.0/8" })
@@ -897,8 +897,8 @@ export function RipContent() {
                   "rip-list-neighbors",
                   "neighbor",
                   config?.neighbors ?? [],
-                  newNeighbor,
-                  setNewNeighbor,
+                  neighborDraft,
+                  setNeighborDraft,
                   handleAddNeighbor,
                   neighborsError,
                   t("example", { value: "192.168.1.1" })
@@ -908,8 +908,8 @@ export function RipContent() {
                   "rip-list-staticRoutes",
                   "route",
                   config?.routes ?? [],
-                  newRoute,
-                  setNewRoute,
+                  routeDraft,
+                  setRouteDraft,
                   handleAddRoute,
                   routesError,
                   t("example", { value: "10.0.0.0/8" })
@@ -919,8 +919,8 @@ export function RipContent() {
                   "rip-list-passiveInterfaces",
                   "passiveInterface",
                   config?.passive_interfaces ?? [],
-                  newPassiveIface,
-                  setNewPassiveIface,
+                  passiveInterfaceDraft,
+                  setPassiveInterfaceDraft,
                   handleAddPassiveIface,
                   passiveIfaceError,
                   tc("selectInterface"),

@@ -18,7 +18,7 @@ import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-ra
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
@@ -157,12 +157,12 @@ export interface L2TPv3Drafts {
 
 export const NO_DRAFTS: L2TPv3Drafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: L2TPv3Form, drafts: L2TPv3Drafts): L2TPv3Form {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 

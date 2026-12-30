@@ -18,7 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
@@ -46,7 +46,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
   const { hop_count: hopCount, max_size: maxSize, relay_agents_packets: policy } = capabilities.features;
   const [draft, setDraft] = useState<DHCPRelayDraft>(() => dhcpRelayDraft(config));
   // A server typed into the add box but not added is saved too.
-  const [pendingServer, setPendingServer] = useState("");
+  const [serverDraft, setServerDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -57,7 +57,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
   };
 
   // The server still in the add box is saved too; an error only its unfinished text causes waits for Save.
-  const { submitted, onSave, shown: problem } = dhcpRelayTypedCheck(config, draft, pendingServer, capabilities);
+  const { submitted, onSave, shown: problem } = dhcpRelayTypedCheck(config, draft, serverDraft, capabilities);
   const hasChanges = dhcpRelaySaveOps(config, normalizeDhcpRelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -112,8 +112,8 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
             label={t("content.dhcpServers")}
             values={draft.servers}
             onChange={(servers) => update({ servers })}
-            draft={pendingServer}
-            onDraftChange={editList(setPendingServer)}
+            draft={serverDraft}
+            onDraftChange={editList(setServerDraft)}
             placeholder={t("modal.examplePlaceholder", { example: "192.0.2.1" })}
           />
 

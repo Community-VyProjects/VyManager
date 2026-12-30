@@ -30,7 +30,7 @@ import {
   wirelessSubCapabilities,
   wirelessSupports,
   wirelessValues,
-  withWirelessDrafts,
+  wirelessWithDrafts,
   type WirelessDrafts,
   type WirelessForm,
   type WirelessPeer,
@@ -157,7 +157,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const saved = withWirelessDrafts(form, drafts);
+    const saved = wirelessWithDrafts(form, drafts);
     const issue = wirelessProblem(original, saved, capabilities, others);
     if (issue) {
       setTab(problemTab(issue));

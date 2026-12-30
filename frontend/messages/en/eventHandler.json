@@ -28,7 +28,7 @@
     "envNameRequired": "Environment variable name is required.",
     "envNameInvalid": "Environment variable \"{name}\" cannot contain spaces or commas.",
     "envExists": "Environment variable \"{name}\" already exists.",
-    "envPending": "Add or clear the environment variable you are typing before saving.",
+    "envDraft": "Add or clear the environment variable you are typing before saving.",
     "nameRequired": "Name is required.",
     "nameInvalid": "Name cannot contain spaces or commas.",
     "nameExists": "Event \"{name}\" already exists.",

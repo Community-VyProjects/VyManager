@@ -23,7 +23,7 @@ import type {
 import { isInterfaceAddress } from "../validators/interface-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
 import { flag, leaf, multi, op, text, textList } from "../save-ops";
@@ -206,12 +206,12 @@ export interface VppDrafts {
 
 export const NO_DRAFTS: VppDrafts = { addresses: "", vifAddresses: [] };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: VppForm, drafts: VppDrafts): VppForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses, canonicalPrefix),
-    vifs: form.vifs.map((v, i) => ({ ...v, addresses: withPendingValue(v.addresses, drafts.vifAddresses[i] ?? "", canonicalPrefix) })),
+    addresses: withDraftValue(form.addresses, drafts.addresses, canonicalPrefix),
+    vifs: form.vifs.map((v, i) => ({ ...v, addresses: withDraftValue(v.addresses, drafts.vifAddresses[i] ?? "", canonicalPrefix) })),
   };
 }
 

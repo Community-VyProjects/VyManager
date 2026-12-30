@@ -261,7 +261,7 @@ describe("graceful restart", () => {
     ]);
   });
 
-  it("folds a pending helper router ID in, or returns its keyed problem", () => {
+  it("folds a typed helper router ID in, or returns its keyed problem", () => {
     assert.deepEqual(ospfv3RouterIdsWithDraft(["192.0.2.1"], ""), { ids: ["192.0.2.1"], problem: null });
     assert.deepEqual(ospfv3RouterIdsWithDraft(["192.0.2.1"], " 192.0.2.2 "), {
       ids: ["192.0.2.1", "192.0.2.2"], problem: null,
@@ -375,7 +375,7 @@ describe("areas", () => {
     assert.deepEqual(ospfv3AreaOps(area({ configured: true }), area()), []);
   });
 
-  it("folds a pending range prefix in, or returns its keyed problem", () => {
+  it("folds a typed range prefix in, or returns its keyed problem", () => {
     const rows = [{ prefix: "2001:db8::/32", advertise: true, not_advertise: false }];
     assert.deepEqual(ospfv3RangesWithDraft(rows, "  ", "advertise"), { ranges: rows, problem: null });
     assert.deepEqual(ospfv3RangesWithDraft(rows, " 2001:db8:1::/48 ", "not-advertise"), {

@@ -37,7 +37,7 @@ import {
   groupField,
   offeredGroupTypes,
   ruleDraftFrom,
-  withPendingValues,
+  withDrafts,
   type BridgeGroupType,
   type BridgeListField,
   type BridgeRuleDraft,
@@ -186,7 +186,7 @@ export function BridgeRuleModal({
   const [draft, setDraft] = useState<BridgeRuleDraft>(() =>
     existing ? ruleDraftFrom(existing) : { ...ruleDraftFrom(null), action: "accept" },
   );
-  const [pending, setPending] = useState<Partial<Record<BridgeListField, string>>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<BridgeListField, string>>>({});
   const [tab, setTab] = useState<Tab>("basic");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -266,7 +266,7 @@ export function BridgeRuleModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const fields = withPendingValues(draft, pending);
+    const fields = withDrafts(draft, drafts);
     const problem = bridgeRuleProblem(fields, capabilities.ranges, existing ? { excluded, original: existing } : { ruleNumber: nextRuleNumber, excluded });
     if (problem) {
       setError(problemMessage(problem));
@@ -369,8 +369,8 @@ export function BridgeRuleModal({
       label={label}
       values={draft[field]}
       onChange={(values) => set(field, values)}
-      draft={pending[field] ?? ""}
-      onDraftChange={(text) => setPending((current) => ({ ...current, [field]: text }))}
+      draft={drafts[field] ?? ""}
+      onDraftChange={(text) => setDrafts((current) => ({ ...current, [field]: text }))}
       placeholder={rangePlaceholder(field)}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}

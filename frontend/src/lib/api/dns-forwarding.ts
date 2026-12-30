@@ -288,9 +288,9 @@ class DNSForwardingService {
     original: DNSForwardingConfig,
     draft: SettingsDraft,
     capabilities: DNSForwardingCapabilities,
-    pending: Partial<Record<SettingsListKey, string>> = {},
+    drafts: Partial<Record<SettingsListKey, string>> = {},
   ): Promise<VyOSResponse> {
-    return this.batchConfigure(settingsOps(original, draft, capabilities, pending));
+    return this.batchConfigure(settingsOps(original, draft, capabilities, drafts));
   }
 
   async saveNameServer(original: NameServerEntry | null, draft: NameServerDraft): Promise<VyOSResponse> {

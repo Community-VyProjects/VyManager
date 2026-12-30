@@ -23,7 +23,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { mdnsService, type MdnsCapabilities, type MdnsConfig } from "@/lib/api/mdns";
 import { draftFromConfig, mdnsOps, mdnsProblem, type MdnsDraft } from "@/lib/api/mdns-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface MdnsSettingsModalProps {
@@ -47,8 +47,8 @@ export function MdnsSettingsModal({
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<MdnsDraft>(() => draftFromConfig(config));
   // A value typed into an add box but not added is saved too.
-  const [pendingService, setPendingService] = useState("");
-  const [pendingDomain, setPendingDomain] = useState("");
+  const [serviceDraft, setServiceDraft] = useState("");
+  const [domainDraft, setDomainDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -65,8 +65,8 @@ export function MdnsSettingsModal({
 
   const submitted: MdnsDraft = {
     ...draft,
-    allowServices: withPendingValue(draft.allowServices, pendingService),
-    browseDomains: withPendingValue(draft.browseDomains, pendingDomain),
+    allowServices: withDraftValue(draft.allowServices, serviceDraft),
+    browseDomains: withDraftValue(draft.browseDomains, domainDraft),
   };
   const unchanged = mdnsOps(config, submitted).length === 0;
 
@@ -175,8 +175,8 @@ export function MdnsSettingsModal({
             placeholder={t("settings.examplePlaceholder", { example: "_airplay._tcp" })}
             values={draft.allowServices}
             onChange={(allowServices) => update({ allowServices })}
-            draft={pendingService}
-            onDraftChange={editList(setPendingService)}
+            draft={serviceDraft}
+            onDraftChange={editList(setServiceDraft)}
             disabled={submitting}
           />
 
@@ -188,8 +188,8 @@ export function MdnsSettingsModal({
             placeholder={t("settings.examplePlaceholder", { example: "example.com" })}
             values={draft.browseDomains}
             onChange={(browseDomains) => update({ browseDomains })}
-            draft={pendingDomain}
-            onDraftChange={editList(setPendingDomain)}
+            draft={domainDraft}
+            onDraftChange={editList(setDomainDraft)}
             disabled={submitting}
           />
         </fieldset>

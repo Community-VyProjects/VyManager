@@ -19,7 +19,7 @@ import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
@@ -203,13 +203,13 @@ export interface VxlanDrafts {
 
 export const NO_DRAFTS: VxlanDrafts = { remotes: "", addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: VxlanForm, drafts: VxlanDrafts): VxlanForm {
   return {
     ...form,
-    remotes: withPendingValue(form.remotes, drafts.remotes),
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    ipv6: { ...form.ipv6, address_eui64: withPendingValue(form.ipv6.address_eui64, drafts.ipv6_address_eui64) },
+    remotes: withDraftValue(form.remotes, drafts.remotes),
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    ipv6: { ...form.ipv6, address_eui64: withDraftValue(form.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 

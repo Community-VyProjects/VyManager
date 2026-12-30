@@ -1,5 +1,5 @@
 import type { VrfBatchOperation } from "./vrf";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
@@ -61,7 +61,7 @@ export function initialSchemaValue(field: SchemaField<string>, raw: SchemaRaw): 
 }
 
 /** The values with each list field's add-box text (held by field key) merged into its list. */
-export function schemaValuesWithDrafts(
+export function withDrafts(
   fields: SchemaField<string>[],
   values: Record<string, SchemaValue>,
   drafts: Record<string, string>,
@@ -71,7 +71,7 @@ export function schemaValuesWithDrafts(
     if (f.type !== "list") continue;
     const key = schemaFieldKey(f);
     const list = values[key];
-    merged[key] = withPendingValue(Array.isArray(list) ? list : [], drafts[key] ?? "");
+    merged[key] = withDraftValue(Array.isArray(list) ? list : [], drafts[key] ?? "");
   }
   return merged;
 }

@@ -8,7 +8,7 @@ import type {
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPAddress } from "../validators/ip-address";
@@ -406,12 +406,12 @@ export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
 }
 
 /** Adds text typed in a list's add box but never added (trimmed, no repeat). */
-export function withPendingValues(
+export function withDrafts(
   draft: BridgeRuleDraft,
-  pending: Partial<Record<BridgeListField, string>>,
+  drafts: Partial<Record<BridgeListField, string>>,
 ): BridgeRuleDraft {
   const out = { ...draft };
-  for (const field of LIST_FIELDS) out[field] = withPendingValue(out[field], pending[field] ?? "");
+  for (const field of LIST_FIELDS) out[field] = withDraftValue(out[field], drafts[field] ?? "");
   return out;
 }
 

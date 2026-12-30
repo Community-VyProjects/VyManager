@@ -26,12 +26,12 @@ import {
   ZabbixServerActive,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
-  withActiveServer,
+  activeServersWithDraft,
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
@@ -52,16 +52,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const [listenAddresses, setListenAddresses] = useState<string[]>(original?.listen_addresses ?? []);
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
-  const [pendingListen, setPendingListen] = useState("");
+  const [listenDraft, setListenDraft] = useState("");
 
   const [servers, setServers] = useState<string[]>(original?.servers ?? []);
-  const [pendingServer, setPendingServer] = useState("");
+  const [serverDraft, setServerDraft] = useState("");
 
   const [serversActive, setServersActive] = useState<ZabbixServerActive[]>(
     original?.servers_active ?? []
   );
-  const [activeAddrInput, setActiveAddrInput] = useState("");
-  const [activePortInput, setActivePortInput] = useState("");
+  const [activeAddressDraft, setActiveAddressDraft] = useState("");
+  const [activePortDraft, setActivePortDraft] = useState("");
 
   const [authMode, setAuthMode] = useState(original?.authentication?.mode ?? "");
   const [pskId, setPskId] = useState(original?.authentication?.psk_id ?? "");
@@ -91,7 +91,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   /** The active-server port typed in the add row, when it is outside its range. */
   const activePortProblem = () =>
-    rangeIssue("rangeError", activePortInput, caps.ranges.zabbix_server_active_port);
+    rangeIssue("rangeError", activePortDraft, caps.ranges.zabbix_server_active_port);
 
   const addActiveServer = () => {
     const bad = activePortProblem();
@@ -100,9 +100,9 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       return;
     }
     setError(null);
-    setServersActive((prev) => withActiveServer(prev, activeAddrInput, activePortInput));
-    setActiveAddrInput("");
-    setActivePortInput("");
+    setServersActive((prev) => activeServersWithDraft(prev, activeAddressDraft, activePortDraft));
+    setActiveAddressDraft("");
+    setActivePortDraft("");
   };
 
   const removeActiveServer = (addr: string) => {
@@ -115,7 +115,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const handleSubmit = async () => {
     const secret = secretText(pskSecret);
-    const savedServers = withPendingValue(servers, pendingServer);
+    const savedServers = withDraftValue(servers, serverDraft);
     // The lab's verify requires at least one server.
     if (savedServers.length === 0) {
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
@@ -143,7 +143,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       return;
     }
     // A port typed with no address belongs to no server, so it is refused rather than dropped.
-    if (activePortInput.trim() && !activeAddrInput.trim()) {
+    if (activePortDraft.trim() && !activeAddressDraft.trim()) {
       setError(t("common.fieldRequired", { field: t("zabbix.address") }));
       return;
     }
@@ -173,11 +173,11 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
         host_name: hostName || null,
         port: parseWhole(port),
         vrf: vrf || null,
-        listen_addresses: withPendingValue(listenAddresses, pendingListen),
+        listen_addresses: withDraftValue(listenAddresses, listenDraft),
         directory: directory || null,
         timeout: parseWhole(timeout),
         servers: savedServers,
-        servers_active: withActiveServer(serversActive, activeAddrInput, activePortInput),
+        servers_active: activeServersWithDraft(serversActive, activeAddressDraft, activePortDraft),
         authentication: {
           mode: authMode || null,
           psk_id: id || null,
@@ -260,8 +260,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             values={listenAddresses}
             placeholder={t("exporter.listenPlaceholder")}
             onChange={setListenAddresses}
-            draft={pendingListen}
-            onDraftChange={setPendingListen}
+            draft={listenDraft}
+            onDraftChange={setListenDraft}
           />
 
           <Separator />
@@ -272,8 +272,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             values={servers}
             placeholder={t("zabbix.serverPlaceholder")}
             onChange={setServers}
-            draft={pendingServer}
-            onDraftChange={setPendingServer}
+            draft={serverDraft}
+            onDraftChange={setServerDraft}
           />
 
           <Separator />
@@ -285,16 +285,16 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
               <Input
                 aria-label={t("zabbix.address")}
                 placeholder={t("zabbix.address")}
-                value={activeAddrInput}
-                onChange={(e) => setActiveAddrInput(e.target.value)}
+                value={activeAddressDraft}
+                onChange={(e) => setActiveAddressDraft(e.target.value)}
                 className="flex-1"
               />
               <Input
                 aria-label={t("zabbix.portOptional")}
                 placeholder={t("zabbix.portOptional")}
                 inputMode="numeric"
-                value={activePortInput}
-                onChange={(e) => setActivePortInput(e.target.value)}
+                value={activePortDraft}
+                onChange={(e) => setActivePortDraft(e.target.value)}
                 className="w-32"
               />
               <Button
@@ -302,7 +302,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 size="sm"
                 variant="outline"
                 onClick={addActiveServer}
-                disabled={!activeAddrInput.trim()}
+                disabled={!activeAddressDraft.trim()}
                 aria-label={tc("addValue", { label: t("zabbix.activeServers") })}
               >
                 <Plus className="h-4 w-4" />

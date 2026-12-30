@@ -36,7 +36,7 @@ import {
 } from "./ethernet-save-ops";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
@@ -143,12 +143,12 @@ export interface BondingDrafts extends SubDrafts {
 
 export const NO_BONDING_DRAFTS: BondingDrafts = { addresses: "", reject: "", eui64: "", arpTargets: "" };
 
-/** The form with each list's pending add-box text merged in. */
-export function withBondingDrafts(form: BondingForm, drafts: BondingDrafts): BondingForm {
+/** The form with each list's add-box text merged in. */
+export function bondingWithDrafts(form: BondingForm, drafts: BondingDrafts): BondingForm {
   const merged = withDrafts(form, drafts);
   return {
     ...merged,
-    arp_monitor: { ...merged.arp_monitor, targets: withPendingValue(merged.arp_monitor.targets, drafts.arpTargets) },
+    arp_monitor: { ...merged.arp_monitor, targets: withDraftValue(merged.arp_monitor.targets, drafts.arpTargets) },
   };
 }
 

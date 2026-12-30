@@ -16,7 +16,7 @@ import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -87,12 +87,12 @@ export interface DummyDrafts {
 
 export const NO_DRAFTS: DummyDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: DummyForm, drafts: DummyDrafts): DummyForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 

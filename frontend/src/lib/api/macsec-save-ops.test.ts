@@ -1179,7 +1179,7 @@ describe("adjust-mss emit", () => {
 });
 
 describe("drafts and capability lists", () => {
-  it("merges each pending add-box text, trimmed and once", () => {
+  it("merges each add-box text, trimmed and once", () => {
     const d = macsecDraft(null, CAPS15);
     d.addresses = ["192.0.2.1/24"];
     const merged = withDrafts(d, { addresses: " 192.0.2.1/24 ", dhcp_reject: " 198.51.100.1 ", ipv6_address_eui64: "2001:db8::/64" });
@@ -1225,7 +1225,7 @@ describe("screen", () => {
       assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
     }
     assert.equal(modal.includes("const saved = withDrafts(draft, drafts);"), true);
-    assert.equal(modal.includes("withPendingValue"), false);
+    assert.equal(modal.includes("withDraftValue"), false);
     assert.equal(modal.includes("macsecSaveProblem(original, saved, capabilities, existingInterfaces)"), true);
   });
 

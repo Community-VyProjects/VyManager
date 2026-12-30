@@ -76,8 +76,8 @@ export function Ospfv3AreaModal({
   const [ranges, setRanges] = useState<RangeRow[]>(() =>
     (existingArea?.ranges || []).map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })),
   );
-  const [newRangePrefix, setNewRangePrefix] = useState("");
-  const [newRangeMode, setNewRangeMode] = useState<Ospfv3RangeMode>("advertise");
+  const [rangePrefixDraft, setRangePrefixDraft] = useState("");
+  const [rangeModeDraft, setRangeModeDraft] = useState<Ospfv3RangeMode>("advertise");
   const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
   const [importList, setImportList] = useState(existingArea?.import_list ?? "");
 
@@ -95,17 +95,17 @@ export function Ospfv3AreaModal({
   const problemText = (problem: Ospfv3Problem) => t(`validation.${problem.key}`, ospfv3ProblemArgs(problem));
 
   /** The rows plus the typed-but-not-added prefix, or the keyed problem with it. */
-  const rangesWithDraft = () => ospfv3RangesWithDraft(ranges.map(toRange), newRangePrefix, newRangeMode);
+  const rangesWithDraft = () => ospfv3RangesWithDraft(ranges.map(toRange), rangePrefixDraft, rangeModeDraft);
 
   const addRange = () => {
-    const pending = rangesWithDraft();
-    if (pending.problem) {
-      setError(problemText(pending.problem));
+    const merged = rangesWithDraft();
+    if (merged.problem) {
+      setError(problemText(merged.problem));
       return;
     }
-    setRanges(pending.ranges.map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
-    setNewRangePrefix("");
-    setNewRangeMode("advertise");
+    setRanges(merged.ranges.map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
+    setRangePrefixDraft("");
+    setRangeModeDraft("advertise");
     setError(null);
   };
 
@@ -113,9 +113,9 @@ export function Ospfv3AreaModal({
 
   const handleSubmit = async () => {
     // A prefix typed but not added is saved too, or blocks the save.
-    const pending = rangesWithDraft();
-    if (pending.problem) {
-      setError(problemText(pending.problem));
+    const merged = rangesWithDraft();
+    if (merged.problem) {
+      setError(problemText(merged.problem));
       return;
     }
     const area: Ospfv3Area = {
@@ -123,7 +123,7 @@ export function Ospfv3AreaModal({
       area_type: areaType || null,
       area_type_no_summary: subTyped && noSummary,
       nssa_default_information_originate: areaType === "nssa" && nssaDefaultOriginate,
-      ranges: pending.ranges,
+      ranges: merged.ranges,
       export_list: exportList || null,
       import_list: importList || null,
     };
@@ -232,13 +232,13 @@ export function Ospfv3AreaModal({
               <div className="flex gap-2">
                 <Input
                   id="ospfv3-area-range"
-                  value={newRangePrefix}
-                  onChange={(e) => setNewRangePrefix(e.target.value)}
+                  value={rangePrefixDraft}
+                  onChange={(e) => setRangePrefixDraft(e.target.value)}
                   placeholder={t("areaModal.rangePlaceholder")}
                   onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addRange())}
                   className="flex-1"
                 />
-                {modeSelect("ospfv3-area-range-mode", newRangeMode, setNewRangeMode)}
+                {modeSelect("ospfv3-area-range-mode", rangeModeDraft, setRangeModeDraft)}
                 <Button type="button" variant="outline" size="icon" onClick={addRange} aria-label={tc("add")}>
                   <Plus className="h-4 w-4" />
                 </Button>

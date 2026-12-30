@@ -10,7 +10,7 @@ import {
   httpsForm,
   httpsFormConfig,
   httpsGraphqlAuthTypes,
-  httpsKeysWithTyped,
+  httpsKeysWithDraft,
   httpsNewKeyProblem,
   httpsProblem,
   httpsRanges,
@@ -536,9 +536,9 @@ describe("the dialog form", () => {
     assert.equal(httpsNewKeyProblem(keys, "new", "se,cret"), null);
 
     for (const [id, secret] of [["new", ""], ["", "secret"], ["vym", "secret"], ["a,b", "secret"], ["new", MASKED_SECRET]]) {
-      assert.equal(httpsKeysWithTyped(keys, id, secret), keys, `${id}/${secret}`);
+      assert.equal(httpsKeysWithDraft(keys, id, secret), keys, `${id}/${secret}`);
     }
-    assert.equal(httpsKeysWithTyped(keys, "", ""), keys);
+    assert.equal(httpsKeysWithDraft(keys, "", ""), keys);
   });
 
   it("refuses the save while the key boxes hold a key it cannot add", () => {

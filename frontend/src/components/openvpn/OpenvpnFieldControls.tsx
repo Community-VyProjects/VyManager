@@ -128,7 +128,7 @@ export function ChipField({
       values={form[list]}
       onChange={(values) => update({ [list]: values } as Partial<OpenvpnForm>)}
       draft={form.drafts[list]}
-      onDraftChange={(typed) => update(openvpnDraftPatch(list, typed))}
+      onDraftChange={(draft) => update(openvpnDraftPatch(list, draft))}
       compareKey={openvpnListKey(list)}
       placeholder={placeholder}
       addLabel={tc("addValue", { label })}

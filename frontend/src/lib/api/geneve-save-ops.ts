@@ -19,7 +19,7 @@ import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_MAX, FLOWLABEL_RE } from "@/lib/validators/flowlabel";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
@@ -159,12 +159,12 @@ export interface GeneveDrafts {
 
 export const NO_DRAFTS: GeneveDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text merged into its list. */
+/** The form with each add-box text merged into its list. */
 export function withDrafts(form: GeneveForm, drafts: GeneveDrafts): GeneveForm {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 

@@ -72,9 +72,9 @@ export function IsisFrrCard({
 
   const [plPriority, setPlPriority] = useState(priorities[0] ?? "");
   const [plLevel, setPlLevel] = useState<string>(ISIS_SPLIT_LEVELS[0]);
-  const [tbType, setTbType] = useState(tbTypes[0] ?? "");
-  const [tbIndex, setTbIndex] = useState("");
-  const [tbLevel, setTbLevel] = useState<string>(ISIS_SPLIT_LEVELS[0]);
+  const [tiebreakerTypeDraft, setTiebreakerTypeDraft] = useState(tbTypes[0] ?? "");
+  const [tiebreakerIndexDraft, setTiebreakerIndexDraft] = useState("");
+  const [tiebreakerLevelDraft, setTiebreakerLevelDraft] = useState<string>(ISIS_SPLIT_LEVELS[0]);
   const [rplName, setRplName] = useState("");
   const [rplLevel, setRplLevel] = useState<string>(NONE_SENTINEL);
   const [error, setError] = useState<string | null>(null);
@@ -253,7 +253,7 @@ export function IsisFrrCard({
             <div className="flex flex-wrap gap-2 items-end">
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-type" className="text-xs">{t("advanced.type")}</Label>
-                <Select value={tbType} onValueChange={setTbType} disabled={busy}>
+                <Select value={tiebreakerTypeDraft} onValueChange={setTiebreakerTypeDraft} disabled={busy}>
                   <SelectTrigger id="isis-tb-type" className="h-8 w-48">
                     <SelectValue />
                   </SelectTrigger>
@@ -267,8 +267,8 @@ export function IsisFrrCard({
               <NumberField
                 id="isis-tb-index"
                 label={t("advanced.index")}
-                value={tbIndex}
-                onChange={setTbIndex}
+                value={tiebreakerIndexDraft}
+                onChange={setTiebreakerIndexDraft}
                 range={capabilities.ranges.tiebreaker_index}
                 disabled={busy}
                 className="space-y-1"
@@ -277,19 +277,19 @@ export function IsisFrrCard({
               />
               <div className="space-y-1">
                 <Label htmlFor="isis-tb-level" className="text-xs">{t("fields.level")}</Label>
-                {levelSelect("isis-tb-level", tbLevel, setTbLevel, ISIS_SPLIT_LEVELS)}
+                {levelSelect("isis-tb-level", tiebreakerLevelDraft, setTiebreakerLevelDraft, ISIS_SPLIT_LEVELS)}
               </div>
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busy || !tbType}
+                disabled={busy || !tiebreakerTypeDraft}
                 onClick={() => {
-                  const index = isisTiebreakerIndex(frr.lfa_tiebreaker, tbType, tbIndex);
+                  const index = isisTiebreakerIndex(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft);
                   ask(
-                    isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel, capabilities.ranges),
-                    t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
+                    isisTiebreakerProblem(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft, tiebreakerLevelDraft, capabilities.ranges),
+                    t("confirm.addTiebreaker", { name: tiebreakerTypeDraft, index, level: tiebreakerLevelDraft }),
                     tc("apply"),
-                    () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
+                    () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tiebreakerTypeDraft, tiebreakerIndexDraft, tiebreakerLevelDraft),
                   );
                 }}
               >

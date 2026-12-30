@@ -540,12 +540,12 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
     // A helper router ID typed but not added with "+" is saved too, or blocks the save.
     let helperRouterIds = grHelperRouterIds;
     if (grEnabled && grHelperEnable) {
-      const pending = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
-      if (pending.problem) {
-        setGrRouterIdError(t(`advanced.${pending.problem}`));
+      const merged = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
+      if (merged.problem) {
+        setGrRouterIdError(t(`advanced.${merged.problem}`));
         return;
       }
-      helperRouterIds = pending.ids;
+      helperRouterIds = merged.ids;
     }
     const draft = {
       timers: {

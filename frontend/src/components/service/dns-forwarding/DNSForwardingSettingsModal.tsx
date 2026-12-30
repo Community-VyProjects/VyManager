@@ -18,7 +18,7 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { Loader2 } from "lucide-react";
 import {
   dnsForwardingService,
@@ -49,7 +49,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
   const tc = useTranslations("common");
   const problemText = useProblemText();
   const [draft, setDraft] = useState<SettingsDraft>(() => settingsDraftFromConfig(config));
-  const [pending, setPending] = useState<Partial<Record<SettingsListKey, string>>>({});
+  const [drafts, setDrafts] = useState<Partial<Record<SettingsListKey, string>>>({});
   const [tab, setTab] = useState("listener");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = settingsProblem(config, draft, capabilities, pending);
+    const problem = settingsProblem(config, draft, capabilities, drafts);
     if (problem) {
       if (problem.tab) setTab(problem.tab);
       setError(problemText(problem));
@@ -78,7 +78,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
     setSaving(true);
     setError(null);
     try {
-      await dnsForwardingService.saveSettings(config, draft, capabilities, pending);
+      await dnsForwardingService.saveSettings(config, draft, capabilities, drafts);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
@@ -94,8 +94,8 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
       label={t(`labels.${key}`)}
       values={draft[key]}
       onChange={(next) => update({ [key]: next } as Partial<SettingsDraft>)}
-      draft={pending[key] ?? ""}
-      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [key]: text })))}
+      draft={drafts[key] ?? ""}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [key]: text })))}
       compareKey={addressKey}
       addLabel={tc("addValue", { label: t(`labels.${key}`) })}
       removeLabel={(value) => tc("removeValue", { value })}

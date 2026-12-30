@@ -77,14 +77,14 @@ describe("HTTPS screens", () => {
     for (const list of ["listenAddresses", "allowClientAddresses", "corsOrigins"]) {
       assert.ok(modal.includes(`values={form.${list}}`), list);
       assert.ok(modal.includes(`draft={drafts.${list}}`), list);
-      assert.ok(modal.includes(`onDraftChange={(${list}) => setPending({ ${list} })}`), list);
+      assert.ok(modal.includes(`onDraftChange={(${list}) => updateDrafts({ ${list} })}`), list);
       // An address list is merged by its canonical key, so a second spelling of a listed address is not added.
       const key = list === "corsOrigins" ? "" : ", canonicalPrefix";
-      assert.ok(saveOps.includes(`${list}: withPendingValue(form.${list}, drafts.${list}${key}),`), list);
+      assert.ok(saveOps.includes(`${list}: withDraftValue(form.${list}, drafts.${list}${key}),`), list);
     }
     assert.doesNotMatch(modal, /<Badge|Input, set[A-Z]\w*Input|addListenAddress|addAllowClientAddress|addCorsOrigin/);
     // 1.5 CORS goes with the graphql node: turning GraphQL off drops its add-box text too.
-    assert.match(modal, /if \(!corsIndependent\) setPending\(\{ corsOrigins: "" \}\);/);
+    assert.match(modal, /if \(!corsIndependent\) updateDrafts\(\{ corsOrigins: "" \}\);/);
     // Every add box shows a translated example.
     assert.equal(modal.match(/placeholder=\{t\("modal\.\w+Placeholder"\)\}/g)?.length, 3);
     assert.doesNotMatch(modal, /CORS_ORIGIN_EXAMPLE|placeholder="/);
