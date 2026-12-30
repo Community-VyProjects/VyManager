@@ -124,7 +124,7 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
     try:
         service = instance_service(service_instance(inst, row_read), inst["org_id"])
         info = read_system_updates(service)
-        return InstanceUpdateStatus(**info.model_dump(), **base)
+        return InstanceUpdateStatus(**info.model_dump(exclude={"check_url"}), **base)
     except HTTPException:
         raise
     except UpdatesRefused as e:
@@ -284,8 +284,8 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             1 for r in results if r.status == "ok" and not r.update_available
         ),
         not_configured=sum(1 for r in results if r.status == "not_configured"),
-        check_failed=sum(1 for r in results if r.status == "check_failed"),
-        unreachable=sum(1 for r in results if r.status in ("unreachable", "error")),
+        check_failed=sum(1 for r in results if r.status in ("check_failed", "error")),
+        unreachable=sum(1 for r in results if r.status == "unreachable"),
         inactive=sum(1 for r in results if r.status == "inactive"),
         instances=results,
         generated_at=datetime.now(timezone.utc),

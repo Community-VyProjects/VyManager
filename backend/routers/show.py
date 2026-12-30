@@ -380,7 +380,7 @@ async def get_system_updates(request: Request):
     Get available-update info for the active instance via ``show system updates``.
 
     ``status`` says whether ``system update-check url`` is set on the router and
-    whether the router got a version from it.
+    whether the router got a version from it; ``check_url`` is that URL.
 
     The reported URL is for display only — VyManager never fetches it.
     """

@@ -56,6 +56,12 @@ export function SiteUpdatesPanel({
     );
   }, [summary, query]);
 
+  if (error && !summary) {
+    return (
+      <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
+    );
+  }
+
   // Nothing to show until we have a first result (avoid layout jump on empty sites).
   if (!summary && loading) {
     return (
@@ -63,12 +69,6 @@ export function SiteUpdatesPanel({
         <Loader2 className="h-4 w-4 animate-spin" />
         {t("updates.checking")}
       </div>
-    );
-  }
-
-  if (error && !summary) {
-    return (
-      <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
     );
   }
 
@@ -100,6 +100,11 @@ export function SiteUpdatesPanel({
             {summary.unreachable > 0 && (
               <Badge variant="secondary" className="bg-destructive/15 text-destructive">
                 {t("updates.unreachableBadge", { count: summary.unreachable })}
+              </Badge>
+            )}
+            {summary.check_failed > 0 && (
+              <Badge variant="secondary" className="bg-destructive/15 text-destructive">
+                {t("updates.checkFailedCount", { count: summary.check_failed })}
               </Badge>
             )}
           </span>

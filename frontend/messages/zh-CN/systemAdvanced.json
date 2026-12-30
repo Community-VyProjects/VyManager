@@ -134,8 +134,7 @@
     "currentVersion": "当前版本",
     "availableVersion": "可用版本",
     "imageUrl": "镜像 URL",
-    "checkAgain": "重新检查",
-    "readFailed": "检查更新失败"
+    "checkAgain": "重新检查"
   },
   "proxy": {
     "saved": "代理设置已保存",

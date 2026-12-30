@@ -26,14 +26,15 @@ fan-out (routers/site_updates).
 """
 
 import re
-from typing import Literal, Optional, cast
+from typing import Any, Literal, Optional, cast
 
 import requests
 from pydantic import BaseModel
+from pyvyos.core.rest_client import ApiResponse
 
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.updates import SystemUpdatesMapper
-from vyos_service import VyOSService, _transport_failure
+from vyos_service import VyOSService
 
 
 class SystemUpdatesInfo(BaseModel):
@@ -42,6 +43,8 @@ class SystemUpdatesInfo(BaseModel):
     # not_configured: update-check url is unset. check_failed: the router got no
     # version from the URL.
     status: Literal["ok", "not_configured", "check_failed"]
+    # The URL on the router itself, which a staged change does not touch.
+    check_url: Optional[str] = None
     current_version: Optional[str] = None
     update_available: bool = False
     available_version: Optional[str] = None  # the newer version string, when one exists
@@ -50,11 +53,11 @@ class SystemUpdatesInfo(BaseModel):
 
 _NOT_CONFIGURED = "update-check not configured"
 # "Current version: 2026.03", or "current version: 2026.03" when up to date
-_RE_CURRENT = re.compile(r"^\s*Current version:\s*(\S+)", re.MULTILINE | re.IGNORECASE)
+_RE_CURRENT = re.compile(r"^\s*Current version:[ \t]*(\S+)", re.MULTILINE | re.IGNORECASE)
 # "Update available: 2026.06.04-1035-rolling"
-_RE_AVAILABLE = re.compile(r"^\s*Update available:\s*(\S+)", re.MULTILINE)
+_RE_AVAILABLE = re.compile(r"^\s*Update available:[ \t]*(\S*)", re.MULTILINE)
 # "Update URL: https://...iso"
-_RE_URL = re.compile(r"^\s*Update URL:\s*(\S+)", re.MULTILINE)
+_RE_URL = re.compile(r"^\s*Update URL:[ \t]*(\S+)", re.MULTILINE)
 
 
 def parse_system_updates(output: Optional[str]) -> SystemUpdatesInfo:
@@ -66,7 +69,7 @@ def parse_system_updates(output: Optional[str]) -> SystemUpdatesInfo:
     current = _RE_CURRENT.search(text)
     available = _RE_AVAILABLE.search(text)
     # The device prints "None" for a field the version list does not have.
-    if not current or (available and available.group(1) == "None"):
+    if not current or (available and available.group(1) in ("", "None")):
         return SystemUpdatesInfo(
             status="check_failed",
             current_version=current.group(1) if current else None,
@@ -83,25 +86,35 @@ def parse_system_updates(output: Optional[str]) -> SystemUpdatesInfo:
 
 
 class UpdatesRefused(Exception):
-    """The router answered, but not with the command's output. For the log: the text is the device's."""
+    """The router answered, but refused the read. For the log: the text is the device's."""
+
+
+def _answer(response: ApiResponse) -> Any:
+    """What the router answered. pyvyos sets ``error`` on an HTTP 200 the device refused."""
+    if response.status != 200 or response.error:
+        raise UpdatesRefused(f"status {response.status}: {response.error}")
+    return response.result
 
 
 def read_system_updates(service: VyOSService) -> SystemUpdatesInfo:
-    """Blocking: run ``show system updates`` on the instance.
+    """Blocking: the update check of the instance, with the URL its router checks now.
 
     The router fetches the URL while the request waits, with no time limit of
-    its own: a URL that does not answer shows as a reply that never comes.
+    its own. It has just answered the read of the URL, so a reply that then
+    does not come in time is laid to the URL and not to the router.
     """
     mapper = cast(
         SystemUpdatesMapper,
         CommandMapperRegistry.get_mapper("system_updates", service.get_version() or ""),
     )
+    urls = _answer(service.device.retrieve_return_values(path=mapper.get_check_url_path()))
+    if not urls:
+        return SystemUpdatesInfo(status="not_configured")
     try:
-        response = service.device.show(path=mapper.get_updates_show_path())
-    except requests.exceptions.RequestException as exc:
-        if _transport_failure(exc, "show").status == 504:
-            return SystemUpdatesInfo(status="check_failed")
-        raise
-    if response.status != 200 or response.error:
-        raise UpdatesRefused(f"status {response.status}: {response.error}")
-    return parse_system_updates(response.result if isinstance(response.result, str) else "")
+        output = _answer(service.device.show(path=mapper.get_updates_show_path()))
+    except requests.exceptions.Timeout:
+        info = SystemUpdatesInfo(status="check_failed")
+    else:
+        info = parse_system_updates(output if isinstance(output, str) else "")
+    info.check_url = urls[0]
+    return info

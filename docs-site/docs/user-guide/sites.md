@@ -69,7 +69,7 @@ Deleting a site that has such instances offers the same for all of them, ticked 
 
 ## Fleet updates
 
-A rollup panel above the instance list summarizes `show system updates` across the site: how many routers have updates available, which are unreachable. A detail dialog lists per-instance status — up to date, update available with version, not configured, inactive, unreachable — with a re-check button. This is informational only; nothing here installs updates. The reachability dot on each instance card comes from the same poll. A router whose API certificate was refused shows as unreachable here; connecting to it says why.
+A rollup panel above the instance list summarizes `show system updates` across the site: how many routers have updates available, how many are unreachable or failed the check. A detail dialog lists per-instance status — up to date, update available with version, not configured, check failed (the router got no version from its check URL), inactive, unreachable — with a re-check button. This is informational only; nothing here installs updates. The reachability dot on each instance card comes from the same poll. A router whose API certificate was refused shows as unreachable here; connecting to it says why.
 
 ## Backup and restore
 

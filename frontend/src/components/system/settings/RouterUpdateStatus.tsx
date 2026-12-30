@@ -11,13 +11,17 @@ import { answeredMessage } from "@/lib/api-error";
 import { Loads } from "@/lib/overlapping-reads";
 import { cn } from "@/lib/utils";
 
-/** The router's own update check: asked when shown, and again on request. */
-export function RouterUpdateStatus() {
+/**
+ * The router's own update check of `url`: asked when shown, and again on request. Shows nothing for a
+ * URL that is staged: the router still checks another one.
+ */
+export function RouterUpdateStatus({ url }: { url: string }) {
   const t = useTranslations("systemAdvanced");
   const ts = useTranslations("sites");
+  const tm = useTranslations("miscLib");
   const [info, setInfo] = useState<SystemUpdatesInfo | null>(null);
   // The backend's message as-is, or the key of the built-in one, translated on render.
-  const [failure, setFailure] = useState<string | { key: "readFailed" } | null>(null);
+  const [failure, setFailure] = useState<string | { key: "checkFailed" } | null>(null);
   const [checking, setChecking] = useState(true);
   const [loads] = useState(() => new Loads());
 
@@ -31,7 +35,7 @@ export function RouterUpdateStatus() {
     } catch (err) {
       if (overtaken()) return;
       setInfo(null);
-      setFailure(answeredMessage(err, "") || { key: "readFailed" });
+      setFailure(answeredMessage(err, "") || { key: "checkFailed" });
     } finally {
       if (!overtaken()) setChecking(false);
     }
@@ -47,7 +51,7 @@ export function RouterUpdateStatus() {
   };
 
   if (failure) {
-    const message = typeof failure === "string" ? failure : t(`uc.${failure.key}`);
+    const message = typeof failure === "string" ? failure : tm(`siteUpdates.${failure.key}`);
     return <LoadFailedLine message={message} onRetry={checkAgain} busy={checking} />;
   }
   if (!info) {
@@ -58,6 +62,7 @@ export function RouterUpdateStatus() {
       </div>
     );
   }
+  if (info.check_url !== url) return null;
   // The image URL comes from the update server's list: shown, never made a link.
   const details = [
     { label: t("uc.currentVersion"), value: info.current_version },

@@ -41,13 +41,14 @@ export function UpdateStatusBadge({ update }: UpdateStatusBadgeProps) {
         </Badge>
       );
     case "check_failed":
+    case "error":
       return (
         <Badge variant="secondary" className="bg-destructive/15 text-destructive">
           <AlertTriangle className="h-3 w-3" />
           {t("updates.checkFailed")}
         </Badge>
       );
-    default: // unreachable | error
+    case "unreachable":
       return (
         <Badge variant="secondary" className="bg-destructive/15 text-destructive">
           <AlertTriangle className="h-3 w-3" />

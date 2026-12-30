@@ -21,12 +21,13 @@ describe("system updates", () => {
     assert.equal(reachabilityOf(undefined), "unknown");
   });
 
-  it("shows the connected router's check in its settings card, asked again for another URL", () => {
+  it("shows the connected router's check in its settings card, for the URL the router has and not a staged one", () => {
     assert.match(read("system/settings/RouterUpdateStatus.tsx"), /systemUpdatesService\.getActiveInstanceUpdates\(\)/);
     assert.match(
       read("system/settings/AdvancedCards.tsx"),
-      /\{config\.update_check\?\.url && <RouterUpdateStatus key=\{config\.update_check\.url\} \/>\}/,
+      /<RouterUpdateStatus key=\{config\.update_check\.url\} url=\{config\.update_check\.url\} \/>/,
     );
+    assert.match(read("system/settings/RouterUpdateStatus.tsx"), /if \(info\.check_url !== url\) return null;/);
   });
 
   it("calls a site up to date only when every router is", () => {

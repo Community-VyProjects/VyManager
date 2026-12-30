@@ -134,8 +134,7 @@
     "currentVersion": "Current version",
     "availableVersion": "Available version",
     "imageUrl": "Image URL",
-    "checkAgain": "Check again",
-    "readFailed": "Failed to check for updates"
+    "checkAgain": "Check again"
   },
   "proxy": {
     "saved": "Proxy settings saved",

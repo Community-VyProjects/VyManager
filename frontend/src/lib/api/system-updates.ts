@@ -14,6 +14,8 @@ import { apiClient } from "./client";
 export interface SystemUpdatesInfo {
   /** check_failed: the router could not read a version from its update-check url */
   status: "ok" | "not_configured" | "check_failed";
+  /** The URL on the router itself; a staged change of it shows in the config only. */
+  check_url: string | null;
   current_version: string | null;
   update_available: boolean;
   available_version: string | null;
