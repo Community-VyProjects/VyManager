@@ -81,12 +81,15 @@ const COPIES: { helper: string; pattern: RegExp; samples: string[]; others?: str
   },
   {
     helper: "messageText",
-    pattern: /\.split\("\."\)(?:\s*\.reduce\b|\) \w+ = [^;\n]*\[\w+\])/,
+    pattern: /\.split\("\."\)(?:\s*\.reduce\b[^;]*?\(\(?\w+, (\w+)\) =>[^;]*?\[\1\]|\) \w+ = [^;\n]*\[\w+\])/,
     samples: [
       'path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], messages)',
       'for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];',
     ],
-    others: ['source.hrefParams(path ? path.split(".") : [])'],
+    others: [
+      'source.hrefParams(path ? path.split(".") : [])',
+      'value.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0)',
+    ],
   },
   {
     helper: "textValues",
