@@ -64,17 +64,16 @@ export function diffCommands({ added, modified, removed }: Pick<ConfigDiff, "add
   ];
 }
 
-/** A diff value as an indented key tree. */
-export function renderValue(value: unknown, depth = 0): ReactNode {
-  const indent = depth * 16;
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+/** A diff value as a key tree, each level indented under its name. */
+export function renderValue(value: unknown): ReactNode {
+  if (isNode(value)) {
     return (
-      <div style={{ marginLeft: `${indent}px` }}>
+      <div>
         {Object.entries(value).map(([key, val]) => (
           <div key={key} className="my-1">
             <span className="text-blue-600 dark:text-blue-400 font-mono">{key}:</span>
             {typeof val === "object" && val !== null ? (
-              renderValue(val, depth + 1)
+              <div className="ml-4">{renderValue(val)}</div>
             ) : (
               <span className="ml-2 text-foreground font-mono">{String(val)}</span>
             )}
@@ -85,7 +84,7 @@ export function renderValue(value: unknown, depth = 0): ReactNode {
   }
   if (Array.isArray(value)) {
     return (
-      <div style={{ marginLeft: `${indent}px` }} className="text-foreground font-mono">
+      <div className="text-foreground font-mono">
         [{value.map((v) => (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ")}]
       </div>
     );
