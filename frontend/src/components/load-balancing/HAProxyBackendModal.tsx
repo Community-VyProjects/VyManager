@@ -251,6 +251,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
               <NumberField
                 id="haproxy-backend-expect-status"
                 label={t("backendModal.expectStatus")}
+                required
                 value={form.expect_status}
                 onChange={(status) => set("expect_status", status)}
                 range={ranges.rp_expect_status}
@@ -258,7 +259,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
             )}
             {form.expect === "string" && (
               <div className="space-y-2">
-                <Label htmlFor="haproxy-backend-expect-string">{t("backendModal.expectString")}</Label>
+                <Label htmlFor="haproxy-backend-expect-string">{t("backendModal.expectString")} <span className="text-destructive">*</span></Label>
                 <Input
                   id="haproxy-backend-expect-string"
                   value={form.expect_string}

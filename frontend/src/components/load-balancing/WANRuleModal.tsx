@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { usePickLists } from "@/hooks/usePickLists";
 import { lbService, type LBCapabilities, type WANConfig, type WANRule } from "@/lib/api/load-balancing";
 import {
-  emptyOutboundDraft, invertMatch, protocolTakesInvert, WAN_ADDRESS_MATCHES, WAN_PORT_MATCHES, WAN_SIDES, wanRuleDraft, wanRuleIssue, wanTakesPorts,
+  emptyOutboundDraft, invertMatch, protocolTakesInvert, typedMatch, WAN_ADDRESS_MATCHES, WAN_PORT_MATCHES, WAN_SIDES, wanRuleDraft, wanRuleIssue, wanTakesPorts,
   type WanAddressMatch, type WanPortMatch, type WanRuleDraft, type WanSide, type WanSideDraft,
 } from "@/lib/api/load-balancing-wan-ops";
 import { inverted, plain } from "@/lib/api/nat-save-ops";
@@ -313,7 +313,7 @@ function SideFields({ side, value, onChange, groups, groupsSupported, ports, dis
           <Input
             id={`${id}-${match}`}
             value={plain(value[match])}
-            onChange={(e) => onChange({ [match]: invertMatch(e.target.value, inverted(value[match]) || inverted(e.target.value)) })}
+            onChange={(e) => onChange({ [match]: typedMatch(value[match], e.target.value) })}
             placeholder={placeholder}
             className="font-mono"
           />

@@ -141,9 +141,11 @@ def _url_path_or_root(label: str, value: str) -> str:
 
 def _listen_address(label: str, value: str) -> str:
     """HAProxy cannot listen on an IPv6 link-local address, with its interface (``fe80::1%eth0``) or without."""
-    if "%" in value or ipaddress.ip_address(ip_address(label, value)).is_link_local and ":" in value:
+    address, zone, _interface = value.partition("%")
+    parsed = ipaddress.ip_address(ip_address(label, address))
+    if parsed.version == 6 and parsed.is_link_local:
         raise ValueError(f"{label} must not be an IPv6 link-local address")
-    return value
+    return ip_address(label, value) if zone else value
 
 
 def _nexthop(label: str, value: str) -> str:

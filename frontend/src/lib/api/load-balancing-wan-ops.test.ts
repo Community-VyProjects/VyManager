@@ -13,6 +13,7 @@ import {
 } from "./load-balancing";
 import {
   invertMatch,
+  typedMatch,
   newWanTest,
   protocolTakesInvert,
   wanGlobalsDraft,
@@ -341,6 +342,15 @@ describe("WAN rule save", () => {
     assert.deepEqual([invertMatch("", true), invertMatch("!", true), invertMatch("WEB", true), invertMatch("!WEB", false)], ["", "", "!WEB", "WEB"]);
     for (const protocol of ["", "!", "all", "!all"]) assert.equal(protocolTakesInvert(protocol), false, protocol);
     for (const protocol of ["tcp", "!tcp"]) assert.equal(protocolTakesInvert(protocol), true, protocol);
+  });
+
+  it("keeps the inversion of a text while it is typed", () => {
+    const type = (start: string, keys: string) => [...keys].reduce((value, _key, i) => typedMatch(value, keys.slice(0, i + 1)), start);
+    assert.equal(type("", "!10.0.0.0/8"), "!10.0.0.0/8");
+    assert.equal(type("", "10.0.0.0/8"), "10.0.0.0/8");
+    // Cleared and typed again: the input shows the value without its `!`.
+    assert.equal(typedMatch("!10.0.0.0/8", ""), "!");
+    assert.equal(type(typedMatch("!10.0.0.0/8", ""), "192.0.2.0/24"), "!192.0.2.0/24");
   });
 
   it("deletes a rule alone", async () => {

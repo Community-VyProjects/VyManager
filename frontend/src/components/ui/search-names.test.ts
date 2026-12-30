@@ -17,14 +17,29 @@ function searchInputs(source: string): string[] {
     .flatMap((pattern) => [...source.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]));
 }
 
-const isNamed = (attributes: string) => /\baria-label(?:ledby)?=/.test(attributes);
+/** The attributes of every `<Input>` whose placeholder text is a search or filter one, with an icon or without. */
+function filterInputs(source: string): string[] {
+  return [...source.matchAll(/<Input\b((?:(?!\/>)[\s\S])*)\/>/g)]
+    .map((match) => match[1])
+    .filter((attributes) => /placeholder=\{\w+\("[^"]*(?:search|filter)[^"]*"/i.test(attributes));
+}
+
+/** By an aria-label, or by the `id` a `<Label>` names. */
+const isNamed = (attributes: string) => /\b(?:aria-label(?:ledby)?|id)=/.test(attributes);
 
 describe("search boxes", () => {
   it("each have an accessible name", () => {
     const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
-    const found = files.flatMap((file) => searchInputs(readFileSync(join(SRC, file), "utf8")).map((attributes) => ({ file, attributes })));
+    const found = files.flatMap((file) => {
+      const source = readFileSync(join(SRC, file), "utf8");
+      return [...searchInputs(source), ...filterInputs(source)].map((attributes) => ({ file, attributes }));
+    });
     assert.ok(found.length > 40, `only ${found.length} search boxes found`);
     assert.deepEqual(found.filter(({ attributes }) => !isNamed(attributes)).map(({ file }) => file), []);
+  });
+
+  it("are found by their placeholder where they have no icon", () => {
+    assert.deepEqual(filterInputs('<Input placeholder={t("card.filterPlaceholder")} />\n<Input placeholder={t("name")} />').map(isNamed), [false]);
   });
 
   it("are found on either side of the icon, and an unnamed one is told apart", () => {

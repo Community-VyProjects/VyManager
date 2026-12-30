@@ -5,7 +5,7 @@
 import { useTranslations } from "next-intl";
 import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
 import { invertMatch, type WanCommonProblemKey, type WanField, type WanIssue, type WanIssueRow } from "@/lib/api/load-balancing-wan-ops";
-import { inverted, plain } from "@/lib/api/nat-save-ops";
+import { inverted } from "@/lib/api/nat-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
 
 function isCommonProblem(problem: string): problem is WanCommonProblemKey {
@@ -60,7 +60,7 @@ export function InvertField({ id, field, value, onChange, disabled }: {
       label={t("ruleModal.invert", { field })}
       checked={inverted(value)}
       onChange={(on) => onChange(invertMatch(value, on))}
-      disabled={disabled || !plain(value)}
+      disabled={disabled || !value}
     />
   );
 }

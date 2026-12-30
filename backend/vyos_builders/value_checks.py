@@ -356,7 +356,7 @@ def port_list(label: str, value: str) -> str:
     return value
 
 
-# What a firewall and a WAN rule match on: each check takes a leading ``!``, which inverts the match.
+# What a firewall and a WAN rule match on: each ``match_*`` check takes a leading ``!``, which inverts the match.
 
 
 def match_address(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:

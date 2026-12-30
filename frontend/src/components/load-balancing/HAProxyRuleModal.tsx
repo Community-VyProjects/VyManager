@@ -195,7 +195,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
         )}
         {form.action === "redirect" && (
           <div className="space-y-2">
-            <Label htmlFor="haproxy-rule-redirect">{t("ruleModal.redirectPath")}</Label>
+            <Label htmlFor="haproxy-rule-redirect">{t("ruleModal.redirectPath")} <span className="text-destructive">*</span></Label>
             <Input
               id="haproxy-rule-redirect"
               value={form.redirect_location}

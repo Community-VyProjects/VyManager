@@ -381,6 +381,11 @@ export function invertMatch(value: string, on: boolean): string {
   return plain(value) && withInvert(value, on);
 }
 
+/** Text typed for a match value: a `!` typed first or ticked before stays while the text is retyped, also while it is empty. */
+export function typedMatch(value: string, typed: string): string {
+  return withInvert(typed, inverted(value) || inverted(typed));
+}
+
 /** Whether a rule with this protocol commits with a port or a port group. */
 export function wanTakesPorts(protocol: string, caps: LBCapabilities): boolean {
   return caps.values.wan_port_protocols.includes(invertibleText(protocol));

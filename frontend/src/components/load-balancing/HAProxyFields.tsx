@@ -100,7 +100,7 @@ export function HeadersEditor({ id, value, onChange, disabled = false }: {
       {(row, index, update) => (
         <>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-${index}-name`}>{tc("name")}</Label>
+            <Label htmlFor={`${id}-${index}-name`}>{tc("name")} <span className="text-destructive">*</span></Label>
             <Input
               id={`${id}-${index}-name`}
               value={row.name}
@@ -111,7 +111,7 @@ export function HeadersEditor({ id, value, onChange, disabled = false }: {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-${index}-value`}>{t("headers.value")}</Label>
+            <Label htmlFor={`${id}-${index}-value`}>{t("headers.value")} <span className="text-destructive">*</span></Label>
             <Input
               id={`${id}-${index}-value`}
               value={row.value}
