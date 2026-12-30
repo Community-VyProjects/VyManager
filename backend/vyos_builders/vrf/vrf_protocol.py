@@ -495,7 +495,7 @@ def vrf_protocol_ops() -> List[Tuple[str, Optional[Callable[..., Any]], List[str
     for name in sorted(names):
         parsed = parse_vrf_protocol_op(name)
         if parsed is None:
-            raise ValueError(f"{name} is not a VRF protocol op")
+            raise AttributeError(name)
         verb, proto, suffix = parsed
         if any(suffix in suffixes for suffixes in _refused_in_a_vrf(verb, proto).values()):
             continue
