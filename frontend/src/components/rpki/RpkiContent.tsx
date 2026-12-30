@@ -50,13 +50,14 @@ import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
-import { useRpkiProblemText } from "./useRpkiProblemText";
+import { RPKI_TIMER_LABELS, useRpkiProblemText } from "./useRpkiProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { RPKI_TABS } from "@/lib/query-tabs";
 
+/** Labels of the shown timers, whose values carry the unit; the inputs use RPKI_TIMER_LABELS. */
 const TIMER_LABELS: Record<RpkiTimerKey, "settings.expireInterval" | "settings.pollingPeriod" | "settings.retryInterval"> = {
   expire_interval: "settings.expireInterval",
   polling_period: "settings.pollingPeriod",
@@ -307,7 +308,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
         key={key}
         id={`rpki-${key}`}
         className="space-y-1.5"
-        label={t(TIMER_LABELS[key])}
+        label={t(RPKI_TIMER_LABELS[key])}
         value={timers[key]}
         onChange={(value) => setTimers((prev) => ({ ...prev, [key]: value }))}
         range={rpkiRange(capabilities, key)}

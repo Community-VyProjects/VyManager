@@ -38,6 +38,7 @@ import { CGNATInternalPoolDialog } from "./CGNATInternalPoolDialog";
 import { CGNATRuleDialog } from "./CGNATRuleDialog";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { CGNAT_TABS } from "@/lib/query-tabs";
+import { useCgnatProblemText } from "./useCgnatProblemText";
 
 // ==================== Props ====================
 
@@ -64,6 +65,7 @@ const NO_CGNAT: CGNATConfig = { log_allocation: false, external_pools: [], inter
 export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNATViewProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
+  const problemText = useCgnatProblemText();
   const [activeTab, setActiveTab] = useLinkedSection(CGNAT_TABS, { of: { type: "cgnat" } });
 
   // The subject stays set after close, so a dialog does not change while it animates out.
@@ -95,7 +97,7 @@ export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNA
 
   /** A save check the dialog shows instead of sending a commit the lab rejects. */
   const refuse = (problem: CGNATProblem): never => {
-    throw new Error(t(`cgnat.problems.${problem.key}`, problem.values));
+    throw new Error(problemText(problem));
   };
 
   const strong = (chunks: ReactNode) => <span className="font-semibold text-foreground">{chunks}</span>;

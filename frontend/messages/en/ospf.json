@@ -111,7 +111,6 @@
     "enableHelper": "Enable Helper",
     "helperRouterIds": "Helper Router IDs",
     "miscellaneous": "Miscellaneous",
-    "ldpSyncHolddown": "LDP Sync Holddown (s)",
     "refreshTimers": "Refresh Timers",
     "aggregationTimer": "Aggregation Timer",
     "capabilityOpaque": "Capability Opaque",
