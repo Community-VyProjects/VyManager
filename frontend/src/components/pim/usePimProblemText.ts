@@ -17,11 +17,18 @@ export function usePimProblemText(): (problem: PimProblem) => string {
     registerSuppressRange: t("content.registerSuppressTime"),
     rpKeepAliveRange: t("content.rpKeepAliveTimer"),
     watermarkRange: t("content.watermarkWarning"),
+  };
+  /** Fields of the IGMP tab, whose own labels do not name it. */
+  const igmpLabels = {
     queryIntervalRange: t("interfaceModal.queryInterval"),
     queryMaxResponseRange: t("interfaceModal.queryMaxResponseTime"),
   };
   return (problem) => {
     const params = pimProblemArgs(problem);
+    if (isFieldRange(igmpLabels, problem.key)) {
+      const error = tc("rangeError", { field: igmpLabels[problem.key], ...params });
+      return tc("rowError", { name: "IGMP", error });
+    }
     return isFieldRange(rangeLabels, problem.key)
       ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
       : t(`validation.${problem.key}`, params);

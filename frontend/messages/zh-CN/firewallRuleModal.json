@@ -125,7 +125,7 @@
     "add-address-to-group_destination-address_timeout": "目标地址超时"
   },
   "problems": {
-    "range": "{field}：{value} 不是 {min} 到 {max} 之间的数字",
+    "range": "{field}：{value} 必须是 {min} 到 {max} 之间的整数",
     "rangeOrSpan": "{field}：{value} 不是 {min} 到 {max} 之间的数字或范围（a-b）",
     "dateFormat": "{field}：{value} 不是日期（YYYY-MM-DD）",
     "timeFormat": "{field}：{value} 不是时间（hh:mm 或 hh:mm:ss）",

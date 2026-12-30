@@ -14,10 +14,15 @@ export function sourceCode(path: string): string {
 }
 
 /**
- * The problem keys a screen shows with `common.rangeError`: the keys of its `rangeLabels` table and of
- * the tables beside it for one section (`totpLabels`). They have a label instead of a message.
+ * The problem keys a screen shows with `common.rangeError`: the keys of the label tables it passes
+ * to `isFieldRange`. They have a label instead of a message.
  */
 export function rangeLabelKeys(source: string): Set<string> {
-  const tables = [...source.matchAll(/const \w+Labels = \{\n([\s\S]*?)\n {2}\};/g)].map(([, rows]) => rows);
-  return new Set(tables.flatMap((rows) => [...rows.matchAll(/^ {4}(\w+): /gm)].map(([, key]) => key)));
+  const names = new Set([...source.matchAll(/isFieldRange\((\w+),/g)].map(([, name]) => name));
+  return new Set(
+    [...names].flatMap((name) => {
+      const rows = new RegExp(`const ${name} = \\{\\n([\\s\\S]*?)\\n {2}\\};`).exec(source)?.[1] ?? "";
+      return [...rows.matchAll(/^ {4}(\w+): /gm)].map(([, key]) => key);
+    }),
+  );
 }

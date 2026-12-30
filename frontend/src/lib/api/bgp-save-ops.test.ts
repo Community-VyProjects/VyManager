@@ -145,7 +145,7 @@ describe("bgpAfDistance", () => {
   it("checks ranges and prefixes", () => {
     const trio = { external: "20", internal: "200", local: "200" };
     assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "content.af.distanceTitle",
+      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.af.distanceTitle",
     });
     assert.equal(distance({ ...trio, external: "0" }).problem, "rangeError");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "10.0.0.1/8", distance: "90" }] }).problem, "content.af.distancePrefixInvalid");
@@ -806,7 +806,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
     assert.deepEqual(bgpMaximumPathsOps([af(paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_af_maximum_paths", value: AFI }]);
     assert.deepEqual(bgpMaximumPathsOps([addressFamily(AFI, paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_address_family" }]);
     assert.deepEqual(bgpMaximumPathsOps([], AFI, { ebgp: "", ibgp: "" }), []);
-    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { key: "rangeError", values: { min: 1, max: 256 }, fieldKey: "content.af.maximumPaths" });
+    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { key: "rangeError", values: { min: 1, max: 256 }, fieldKey: "content.af.ebgp", sectionKey: "content.af.maximumPaths" });
   });
 
   it("removes one local-install interface with its delete; the last one takes the flowspec family (all it holds)", () => {

@@ -5,7 +5,7 @@ import { isFieldRange } from "@/lib/save-issue";
 import type { SitesFormIssue } from "./sites-form";
 
 /** The text of a site or instance form check. */
-export function useSitesIssueText(): (issue: SitesFormIssue) => string {
+export function useSitesProblemText(): (issue: SitesFormIssue) => string {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
   const rangeLabels = {

@@ -621,7 +621,7 @@ describe("geneveProblem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.description = "x")), { bridgeMember: true }), null);
   });
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const loaded = bare();
     const cases: [GeneveProblemKey, GeneveInterface | null, (f: GeneveForm) => void, GeneveSaveContext?][] = [
       ["nameRequired", null, (f) => (f.name = "")],

@@ -35,7 +35,6 @@
   "scriptBackup": "备份",
   "scriptFault": "故障",
   "scriptStop": "停止",
-  "realServerOutOfRange": "实际服务器 {address}：{field} 必须是 {min} 到 {max} 之间的整数",
   "healthCheckPingAndScript": "请设置 Ping 目标或脚本，不能同时设置",
   "haConfirm": {
     "disableTitle": "禁用高可用",

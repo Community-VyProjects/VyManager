@@ -111,7 +111,7 @@
     "enableHelper": "启用辅助模式",
     "helperRouterIds": "辅助路由器 ID",
     "miscellaneous": "其他",
-    "ldpSyncHolddown": "LDP 同步保持时间",
+    "ldpSyncHolddown": "LDP 同步保持时间（秒）",
     "refreshTimers": "刷新计时器",
     "aggregationTimer": "聚合计时器",
     "capabilityOpaque": "Opaque 能力",

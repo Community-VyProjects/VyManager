@@ -7,7 +7,7 @@
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to add rule",
     "ruleNumberRequired": "Enter a rule number",
-    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}",
+    "ruleNumberRange": "Rule number {value} must be a whole number from {min} to {max}",
     "ruleNumberTaken": "Rule {rule} already exists in this policy",
     "sourceGroupConflict": "Source can use only one of address group, network group and domain group",
     "destinationGroupConflict": "Destination can use only one of address group, network group and domain group",

@@ -734,7 +734,7 @@ describe("save checks", () => {
     ["neighborSuppressNeedsBridge", (f) => { f.parameters.neighbor_suppress = true; }, NOT_MEMBER],
   ];
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/VxlanModal.tsx", import.meta.url), "utf8"));
     const seen = new Set<VxlanProblemKey>();
     for (const [expected, change, ctx] of cases) {

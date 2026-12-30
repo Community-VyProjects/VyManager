@@ -74,7 +74,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
-import { haFieldLabel } from "./ha-field-labels";
+import { haRangeText } from "./ha-field-labels";
 import { GarpFields } from "./HaSectionFields";
 import { VrrpGroupModal } from "./VrrpGroupModal";
 import { SyncGroupModal } from "./SyncGroupModal";
@@ -145,11 +145,7 @@ function GlobalSettingsPanel({
     setError(null);
     const problem = haGlobalsProblem(draft, capabilities.ranges);
     if (problem) {
-      setError(tc("rangeError", {
-        field: haFieldLabel(t, tc, problem.field!),
-        min: problem.min!,
-        max: problem.max!,
-      }));
+      setError(haRangeText(t, tc, problem));
       return;
     }
     setLoading(true);

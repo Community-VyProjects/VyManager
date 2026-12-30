@@ -502,7 +502,7 @@ describe("vtiProblem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.mirror_ingress = "vti1"))), null);
   });
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const loaded = bare();
     const cases: [VtiProblemKey, VtiInterface | null, (f: VtiForm) => void, VtiSaveContext?, (VtiCapabilities | null)?][] = [
       ["capabilitiesMissing", null, () => {}, {}, null],

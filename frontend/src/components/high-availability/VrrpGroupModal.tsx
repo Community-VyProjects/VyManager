@@ -39,7 +39,7 @@ import {
   type VrrpGroupDraft,
   type VrrpGroupProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { haFieldLabel } from "./ha-field-labels";
+import { haRangeText } from "./ha-field-labels";
 import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -104,13 +104,7 @@ export function VrrpGroupModal({
   const editList = listEditor(() => setError(null));
 
   const problemText = (problem: HAProblem<VrrpGroupProblemKey>): string => {
-    if (problem.key === "outOfRange") {
-      return tc("rangeError", {
-        field: haFieldLabel(t, tc, problem.field!),
-        min: problem.min!,
-        max: problem.max!,
-      });
-    }
+    if (problem.key === "outOfRange") return haRangeText(t, tc, problem);
     if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
     if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
     if (isDescriptionProblem(problem.key)) return tc(problem.key, problem.params);

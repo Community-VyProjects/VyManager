@@ -56,6 +56,7 @@ import {
   type SetupDraft,
   type SetupProblem,
 } from "./router-setup";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RouterSetupWizardProps {
   instanceId: string;
@@ -119,10 +120,11 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
       const { key, values } = problem.problem;
       return isSecretMaskProblem(key) ? tc(key, { field: tc("password") }) : tp(`modal.errors.${key}`, values);
     }
-    if (problem.key === "vlan" || problem.key === "prefixLength" || problem.key === "lanPrefix") {
-      return tc("rangeError", { field: rangeLabels[problem.key], ...problem.values });
-    }
-    return t(`problems.${problem.key}`, "values" in problem ? problem.values : undefined);
+    const { key } = problem;
+    const values = "values" in problem ? problem.values : undefined;
+    return isFieldRange(rangeLabels, key)
+      ? tc("rangeError", { field: rangeLabels[key], ...values })
+      : t(`problems.${key}`, values);
   };
 
   /** Run a call with the buttons held; its error stays on screen. */

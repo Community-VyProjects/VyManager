@@ -61,7 +61,7 @@ import { HttpWarning } from "./HttpWarning";
 import { PrepareRouterBlock } from "./PrepareRouterBlock";
 import { RouterAccessPanel } from "./RouterAccessPanel";
 import { sshUserKind, type SshRow } from "./router-access";
-import { useSitesIssueText } from "./useSitesIssueText";
+import { useSitesProblemText } from "./useSitesProblemText";
 
 interface InstanceModalProps {
   open: boolean;
@@ -86,7 +86,7 @@ export function InstanceModal({
 }: InstanceModalProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
-  const issueText = useSitesIssueText();
+  const problemText = useSitesProblemText();
   const { data: session, isPending: sessionPending } = useSession();
   const activeInstanceId = useSessionStore((state) => state.activeSession?.instance_id);
   const isEdit = modalIsEdit(existing);
@@ -155,7 +155,7 @@ export function InstanceModal({
       (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
       httpConfirmProblem(draft, httpConfirmed, existing);
     if (issue) {
-      setError(issueText(issue));
+      setError(problemText(issue));
       return;
     }
 

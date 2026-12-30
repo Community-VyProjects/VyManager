@@ -54,14 +54,14 @@ export type Ospfv3ProblemKey =
   | "instanceIdRange"
   | "protocolRequired";
 
-/** A keyed error under ``validation``; min and max fill a range message. */
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
 export interface Ospfv3Problem {
   key: Ospfv3ProblemKey;
   min?: number;
   max?: number;
 }
 
-/** Values for a ``validation.*`` message; a range key always has min and max. */
+/** Values for the text of a problem; a range key always has min and max. */
 export function ospfv3ProblemArgs(problem: Pick<Ospfv3Problem, "min" | "max">): { min: string; max: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }

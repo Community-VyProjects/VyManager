@@ -47,17 +47,36 @@ const OWN_DEFAULTS: Record<string, string> = {
 };
 
 // A number outside its range has one wording: common.rangeError with the label of
-// the field, inside common.rowError for a field of one row or section. This is a
-// sentence that only names a field and its bounds, however it is put.
-const RANGE_SENTENCE =
-  /^[^{}]*\bmust be (?:an? )?(?:(?:whole )?number |integer )?(?:from |between )?\{\w+\} ?(?:to|and|-|–) ?\{\w+\}(?: (?!or\b)[^{},]+)?\.?$/i;
-// The older ways to say it, in a sentence that also names a row or a value.
-const RANGE_VARIANT = /between \{min\}|must be (?:from )?\{min\} ?(?:to|-|–) ?\{max\}|must be (?:an integer|a number) (?:from|between) \{min\} \w+ \{max\}\.?$/i;
+// the field, inside common.rowError for a field of one row or section. A sentence
+// that also names the row or the value keeps its key and the same words.
+const BOUNDS = String.raw`(?:\{\w+\}|\d+) ?(?:to|and|-|–|到|和|至) ?(?:\{\w+\}|\d+(?!\d))`;
+/** The shared sentence typed out: a fixed subject, or one the caller passes as {field} or {label}. */
+const RANGE_COPY = new RegExp(
+  String.raw`^[^{}]*\bmust be a whole number from ${BOUNDS}(?: (?!or\b)[^{},]+)?\.?$|\{(?:field|label)\} must be a whole number from ${BOUNDS}|^[^{}]*必须[是为] ?${BOUNDS} ?之间的整数。?$|\{(?:field|label)\} ?必须[是为] ?${BOUNDS} ?之间的整数`,
+  "i",
+);
+/** Another way to say it, whatever the sentence names. A length, or a choice beside the number, is another sentence. */
+const RANGE_WORDING = new RegExp(
+  [
+    String.raw`\bbetween ${BOUNDS}`,
+    String.raw`must be (?:from )?${BOUNDS}(?!.* (?:characters|digits|hex|or)\b)`,
+    String.raw`(?:must be|is not) an? (?:integer|number) from ${BOUNDS}(?! (?:or|with)\b)`,
+    String.raw`is not a whole number from ${BOUNDS}(?! per\b)`,
+    String.raw`\benter an? [\w ]*number[\w ]* from ${BOUNDS}`,
+    String.raw`介于 ?${BOUNDS}`,
+    String.raw`必须在 ?${BOUNDS}`,
+    String.raw`必须[是为] ?${BOUNDS} ?之间(?:的(?:数字|数值))?。?$`,
+    String.raw`不是 ?${BOUNDS} ?之间的(?:整数|数字)。?$`,
+    String.raw`请输入 ?${BOUNDS} ?之间的整数`,
+  ].join("|"),
+  "i",
+);
 const OWN_RANGES: Record<string, string> = {
+  "common.rangeError": "the shared wording",
   "common.decimalRangeError": "the shared wording for a field that takes decimals",
-  "l2tp.ppp.peerSecretInvalid": "a length in characters",
-  "pppoeServerSettings.pppOptions.peerSecretInvalid": "a length in characters",
-  "wireless.validation.passphraseLength": "a length in characters",
+  "dhcpServer.validation.ipOctets": "the parts of an address, not a field",
+  "dhcpServer.validation.startIpOctets": "the parts of an address, not a field",
+  "dhcpServer.validation.stopIpOctets": "the parts of an address, not a field",
 };
 
 function flatten(value: unknown, prefix = ""): Record<string, string> {
@@ -452,29 +471,45 @@ describe("message catalogs", () => {
   });
 
   it("words a number outside its range one way", () => {
-    const worded: string[] = [];
-    for (const [file, keys] of catalogs.get("en") ?? []) {
-      for (const [path, value] of Object.entries(keys)) {
-        if (RANGE_SENTENCE.test(value) || RANGE_VARIANT.test(value)) worded.push(file.replace(/json$/, "") + path);
+    const worded = new Set<string>();
+    for (const catalog of catalogs.values()) {
+      for (const [file, keys] of catalog) {
+        for (const [path, value] of Object.entries(keys)) {
+          if (RANGE_COPY.test(value) || RANGE_WORDING.test(value)) worded.add(file.replace(/json$/, "") + path);
+        }
       }
     }
-    assert.deepEqual(worded.sort(), Object.keys(OWN_RANGES).sort());
+    assert.deepEqual([...worded].sort(), Object.keys(OWN_RANGES).sort());
+  });
+
+  it("finds a range error however it is typed", () => {
     for (const copy of [
-      "MTU must be between {min} and {max}", "Port must be a whole number from {min} to {max}.", "TTL must be {min}-{max}",
-      "Hello interval must be between {min} and {max} ms", "Distance must be an integer between {min} and {max}",
-      "Metric must be a number from {low} to {high}",
+      "Port must be a whole number from {min} to {max}.", "Hold time must be a whole number from {min} to {max} seconds",
+      "{label} must be a whole number from {min} to {max}", "{where}: {field} must be a whole number from {min} to {max}",
+      "Port must be a whole number from 1 to 65535", "端口必须是 {min} 到 {max} 之间的整数", "{label} 必须为 {min} 到 {max} 之间的整数",
     ]) {
-      assert.match(copy, RANGE_SENTENCE, copy);
+      assert.match(copy, RANGE_COPY, copy);
     }
-    for (const copy of ["Peer {name}: port must be between {min} and {max}", "The mask of {prefix} must be {min} to {max}"]) {
-      assert.match(copy, RANGE_VARIANT, copy);
+    for (const copy of [
+      "MTU must be between {min} and {max}", "Port must be between 1 and 65535", "Peer {name}: port must be between {low} and {high}",
+      "TTL must be {min}-{max}", "The mask of {prefix} must be {min} to {max}", "Distance must be an integer between {min} and {max}",
+      "{name}: hold time must be a number from {min} to {max} seconds", "{field}: {value} is not a number from {min} to {max}",
+      "GE {value} is not a whole number from {min} to {max}.", "Enter a rule number from {min} to {max}",
+      "Enter a whole number of minutes from {min} to {max}", "{value} is not a rule number: enter a whole number from {min} to {max}.",
+      "端口必须介于 {min} 和 {max} 之间", "端口必须在 {min} 到 {max} 之间", "端口必须是 {min} 到 {max} 之间的数字",
+      "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数。", "{field}：{value} 不是 {min} 到 {max} 之间的数字",
+    ]) {
+      assert.match(copy, RANGE_WORDING, copy);
     }
     for (const fine of [
-      "Peer {name}: port must be a whole number from {min} to {max}", "Table must be main or a number from {min} to {max}",
-      "IGMP version must be {min} or {max}", "Mark must be a number or range from {min} to {max}",
+      "Peer {name}: port must be a whole number from {min} to {max}", "{field}: {value} must be a whole number from {min} to {max}",
+      "Table must be main or a number from {min} to {max}", "The key must be 1 to {max} ASCII characters", "IGMP version must be {min} or {max}",
+      "Mark must be a number or range from {min} to {max}", "Area ID must be a number from {min} to {max} or an IPv4 address",
+      "The SID must be {keywords} or a whole number from {min} to {max}.", "对等体 {name}：端口必须是 {min} 到 {max} 之间的整数",
+      "区域 ID 必须是 {min} 到 {max} 之间的数字或 IPv4 地址", "{min}–{max}",
     ]) {
-      assert.doesNotMatch(fine, RANGE_SENTENCE, fine);
-      assert.doesNotMatch(fine, RANGE_VARIANT, fine);
+      assert.doesNotMatch(fine, RANGE_COPY, fine);
+      assert.doesNotMatch(fine, RANGE_WORDING, fine);
     }
   });
 

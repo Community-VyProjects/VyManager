@@ -77,7 +77,10 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
     };
     const issue = advancedProblem(draft, capabilities.ranges);
     if (issue) {
-      setError(issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advancedModal.shaperFwmark"), ...issue.params }) : t(`advancedModal.${issue.problem}`, issue.params));
+      setError(
+        issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advancedModal.shaperFwmark"), ...issue.params })
+          : t(`advancedModal.${issue.problem}`, issue.params),
+      );
       return;
     }
     setLoading(true);

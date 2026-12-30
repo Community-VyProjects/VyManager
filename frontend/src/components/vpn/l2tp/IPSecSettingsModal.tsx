@@ -97,7 +97,11 @@ export function IPSecSettingsModal({
     const issue = ipsecProblem(currentSettings, draft, capabilities.ranges, outsideAddress);
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t(mode === IPSEC_PSK ? "ipsec.preSharedSecret" : "ipsec.passphrase") }) : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params }) : t(`ipsec.${problem}`, params));
+      setError(
+        isSecretMaskProblem(problem) ? tc(problem, { field: t(mode === IPSEC_PSK ? "ipsec.preSharedSecret" : "ipsec.passphrase") })
+          : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params })
+          : t(`ipsec.${problem}`, params),
+      );
       return;
     }
     setLoading(true);

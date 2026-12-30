@@ -27,7 +27,7 @@ import {
   validateSiteDraft,
   type SiteDraft,
 } from "./sites-form";
-import { useSitesIssueText } from "./useSitesIssueText";
+import { useSitesProblemText } from "./useSitesProblemText";
 
 interface SiteModalProps {
   open: boolean;
@@ -45,7 +45,7 @@ export function SiteModal({
 }: SiteModalProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
-  const issueText = useSitesIssueText();
+  const problemText = useSitesProblemText();
   const isEdit = modalIsEdit(existing);
   const [draft, setDraft] = useState<SiteDraft>(() => (existing ? siteDraftFrom(existing) : emptySiteDraft()));
   const [loading, setLoading] = useState(false);
@@ -65,7 +65,7 @@ export function SiteModal({
 
     const issue = validateSiteDraft(draft);
     if (issue) {
-      setError(issueText(issue));
+      setError(problemText(issue));
       return;
     }
 

@@ -100,7 +100,11 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions,
     });
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") }) : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params }) : t(`ppp.${problem}`, params));
+      setError(
+        isSecretMaskProblem(problem) ? tc(problem, { field: t("ppp.peerInterfaceIdSecret") })
+          : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params })
+          : t(`ppp.${problem}`, params),
+      );
       return;
     }
     setLoading(true);

@@ -175,12 +175,11 @@ export function RouteRuleModal({
     if (issue) {
       const { problem: key, params } = issue;
       setError(
-        isDescriptionProblem(key)
-          ? tc(key, params)
+        isDescriptionProblem(key) ? tc(key, params)
           : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
-          : isFieldRange(setLabels, key)
-            ? tc("rowError", { name: t("tabs.set"), error: tc("rangeError", { field: setLabels[key], ...params }) })
-          : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params) : t(`errors.${key}`, params),
+          : isFieldRange(setLabels, key) ? tc("rowError", { name: t("tabs.set"), error: tc("rangeError", { field: setLabels[key], ...params }) })
+          : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params)
+          : t(`errors.${key}`, params),
       );
       return;
     }

@@ -239,7 +239,7 @@ type NhrpProblemKey =
   | "targetExists";
 
 /**
- * A keyed error under `validation`. A range key carries the served bounds,
+ * A keyed error; useNhrpProblemText has its text. A range key carries the served bounds,
  * `value` the rejected entry and `keywords` the served keyword list.
  */
 export interface NhrpProblem<K extends string = NhrpProblemKey> {

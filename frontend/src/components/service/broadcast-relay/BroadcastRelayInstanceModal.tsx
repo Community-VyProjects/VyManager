@@ -74,7 +74,11 @@ export function BroadcastRelayInstanceModal({
   const handleSubmit = async () => {
     const problem = broadcastRelayProblem(draft, ranges, isEditMode ? [] : existingIds);
     if (problem) {
-      setError(isDescriptionProblem(problem.key) ? tc(problem.key, problem.values) : isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values }) : t(`modal.${problem.key}`, problem.values));
+      setError(
+        isDescriptionProblem(problem.key) ? tc(problem.key, problem.values)
+          : isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
+          : t(`modal.${problem.key}`, problem.values),
+      );
       return;
     }
 

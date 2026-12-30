@@ -70,7 +70,10 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
       .map((entry) => entry.mac);
     const issue = authMacProblem(existingMac, draft, capabilities.ranges, configuredMacs);
     if (issue) {
-      setError(isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params }) : t(`authMacModal.${issue.problem}`, issue.params));
+      setError(
+        isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`authMacModal.${issue.problem}`, issue.params),
+      );
       return;
     }
 

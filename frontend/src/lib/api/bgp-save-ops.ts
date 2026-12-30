@@ -86,6 +86,8 @@ export interface BgpSaveProblem<K extends string, F extends string = never> {
   key: K;
   values?: Record<string, string | number>;
   fieldKey?: F;
+  /** The card of the field, where its own label does not name it. */
+  sectionKey?: F;
   lists?: Record<string, string[]>;
 }
 
@@ -287,11 +289,17 @@ export function bgpAfDistanceProblem(
   afi: string,
   form: BgpAfDistanceForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<BgpAfDistanceProblemKey, "content.af.distanceTitle"> | null {
+): BgpSaveProblem<BgpAfDistanceProblemKey, `content.params.distance.${(typeof TRIO)[number]}` | "content.af.distanceTitle"> | null {
   const distanceRange = bgpRange(ranges, "distance");
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
-  if (trio.some((value) => !inRange(value, distanceRange))) {
-    return { key: "rangeError", values: { ...distanceRange }, fieldKey: "content.af.distanceTitle" };
+  const outside = TRIO.find((_, index) => !inRange(trio[index], distanceRange));
+  if (outside) {
+    return {
+      key: "rangeError",
+      values: { ...distanceRange },
+      fieldKey: `content.params.distance.${outside}`,
+      sectionKey: "content.af.distanceTitle",
+    };
   }
   const setCount = trio.filter(Boolean).length;
   if (setCount > 0 && setCount < trio.length) return { key: "content.af.distanceIncomplete" };
@@ -1647,12 +1655,12 @@ export function bgpMaximumPathsForm(af: Pick<BgpAddressFamily, "maximum_paths_eb
 export function bgpMaximumPathsProblem(
   form: BgpMaximumPathsForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"rangeError", "content.af.maximumPaths"> | null {
-  // One message for both leaves: it names their section.
+): BgpSaveProblem<"rangeError", "content.af.ebgp" | "content.af.ibgp" | "content.af.maximumPaths"> | null {
   const range = bgpRange(ranges, "maximum_paths");
-  return inRange(wholeText(form.ebgp), range) && inRange(wholeText(form.ibgp), range)
-    ? null
-    : { key: "rangeError", values: { ...range }, fieldKey: "content.af.maximumPaths" };
+  const outside = (["ebgp", "ibgp"] as const).find((field) => !inRange(wholeText(form[field]), range));
+  return outside
+    ? { key: "rangeError", values: { ...range }, fieldKey: `content.af.${outside}`, sectionKey: "content.af.maximumPaths" }
+    : null;
 }
 
 export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Ops {

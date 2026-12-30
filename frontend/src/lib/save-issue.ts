@@ -49,8 +49,12 @@ export function firstRangeIssue<F extends string>(
 /**
  * Whether `labels`, a form's range problem keys with the label of the field each is about, has this
  * problem: its text is `common.rangeError` with that label. Every other problem has its own message.
+ * A label for a key the form's check does not return is a type error.
  */
-export function isFieldRange<Labels extends object>(labels: Labels, problem: PropertyKey): problem is keyof Labels {
+export function isFieldRange<Labels extends object, Problem extends PropertyKey>(
+  labels: Labels & { [Key in Exclude<keyof Labels, Problem>]: never },
+  problem: Problem,
+): problem is Problem & keyof Labels {
   return Object.hasOwn(labels, problem);
 }
 

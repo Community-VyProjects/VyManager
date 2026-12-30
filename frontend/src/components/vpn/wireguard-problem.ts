@@ -14,6 +14,7 @@ export function useWireGuardProblemText(): (problem: WireGuardProblem) => string
   const te = useTranslations("ethernet");
   const rangeLabels = {
     portRange: t("shared.listenPort"),
+    serverPortRange: t("generateClient.serverPort"),
     mtuRange: "MTU",
     fwmarkRange: t("importConfig.fwmark"),
     maxDnsRetryRange: t("interfaceModal.maxDnsRetry"),

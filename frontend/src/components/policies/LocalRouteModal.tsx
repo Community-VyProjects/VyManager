@@ -34,9 +34,8 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { familyLabel } from "@/lib/rule-list";
-import type { SaveIssue } from "@/lib/save-issue";
+import { isFieldRange, type SaveIssue } from "@/lib/save-issue";
 import { startingRuleForm, targetOptionId, targetOptions } from "./local-route-form";
-import { isFieldRange } from "@/lib/save-issue";
 
 /** Example addresses per family, shown in the empty add boxes. */
 const EXAMPLES = {

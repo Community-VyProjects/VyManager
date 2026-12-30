@@ -102,7 +102,10 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
     };
     const problem = conntrackSyncProblem(submitted, capabilities);
     if (problem) {
-      setError(isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values }) : t(`validation.${problem.key}`, problem.values));
+      setError(
+        isFieldRange(rangeLabels, problem.key) ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
+          : t(`validation.${problem.key}`, problem.values),
+      );
       return;
     }
     setError(null);

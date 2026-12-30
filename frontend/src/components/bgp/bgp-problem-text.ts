@@ -24,7 +24,8 @@ export function bgpProblemText(t: BgpT, tc: CommonT, problem: BgpProblem): strin
   if (problem.fieldKey) values.field = bgpLabel(t, tc, problem.fieldKey);
   for (const [name, list] of Object.entries(problem.lists ?? {})) values[name] = list.join(t("listSeparator"));
   if (problem.key !== "rangeError") return t(problem.key, values);
-  // A field of one address family is named with that family.
+  // A field of one address family is or card is named with it.
   const error = tc("rangeError", values);
-  return values.afi === undefined ? error : tc("rowError", { name: values.afi, error });
+  const name = problem.sectionKey ? bgpLabel(t, tc, problem.sectionKey) : values.afi;
+  return name === undefined ? error : tc("rowError", { name, error });
 }

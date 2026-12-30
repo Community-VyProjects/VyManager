@@ -23,7 +23,6 @@ export function useProblemText(): (problem: DHCPv6Problem) => string {
       : t(`problems.${problem.key}`, {
           name: "",
           value: "",
-          min: 0,
           max: 0,
           ...problem.values,
           label,

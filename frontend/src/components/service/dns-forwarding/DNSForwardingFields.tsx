@@ -19,8 +19,6 @@ export function useProblemText(): (problem: DNSForwardingProblem) => string {
     return t(`problems.${problem.key}`, {
       name: "",
       value: "",
-      min: 0,
-      max: 0,
       ...problem.values,
       label,
     });

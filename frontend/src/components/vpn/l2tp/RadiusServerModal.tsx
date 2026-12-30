@@ -70,7 +70,11 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
     const issue = radiusServerProblem(existingServer, draft, capabilities.ranges, configuredServers);
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") }) : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params }) : t(`radiusServer.${problem}`, params));
+      setError(
+        isSecretMaskProblem(problem) ? tc(problem, { field: t("radiusServer.sharedKey") })
+          : isFieldRange(rangeLabels, problem) ? tc("rangeError", { field: rangeLabels[problem], ...params })
+          : t(`radiusServer.${problem}`, params),
+      );
       return;
     }
     setLoading(true);

@@ -26,7 +26,6 @@
     "masterServersPlaceholder": "例如 salt-master.example.com 或 10.0.0.1",
     "minionId": "Minion ID",
     "interval": "更新间隔（分钟）",
-    "minutes": "分钟",
     "hash": "哈希算法",
     "masterKeyUrl": "Master 密钥 URL",
     "saveFailed": "保存 Salt Minion 设置失败"

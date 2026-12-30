@@ -92,7 +92,6 @@ export function Ospfv3AreaModal({
     if (!next && !loading) handleClose();
   };
 
-
   /** The rows plus the typed-but-not-added prefix, or the keyed problem with it. */
   const rangesWithDraft = () => ospfv3RangesWithDraft(ranges.map(toRange), rangePrefixDraft, rangeModeDraft);
 

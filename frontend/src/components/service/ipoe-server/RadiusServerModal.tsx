@@ -80,7 +80,8 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, capabilities,
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusServerModal.sharedKey") })
-        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params }) : t(`radiusServerModal.${issue.problem}`, issue.params));
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`radiusServerModal.${issue.problem}`, issue.params));
       return;
     }
 

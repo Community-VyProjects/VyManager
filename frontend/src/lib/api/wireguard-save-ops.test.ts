@@ -1394,7 +1394,7 @@ describe("client config and quick setup", () => {
   it("needs an endpoint port when the interface has none, and a new peer name", () => {
     assert.equal(clientConfigProblem(iface(), input, CAPS15, SERVER), null);
     assert.equal(key(clientConfigProblem(iface({ port: null }), input, CAPS15, SERVER)), "serverPortRequired");
-    assert.equal(key(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "0" }, CAPS15, SERVER)), "portRange");
+    assert.equal(key(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "0" }, CAPS15, SERVER)), "serverPortRange");
     assert.equal(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "443" }, CAPS15, SERVER), null);
     assert.deepEqual(clientConfigProblem(iface(), { ...input, name: "phone" }, CAPS15, SERVER), {
       key: "peerExists",

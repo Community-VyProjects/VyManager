@@ -104,7 +104,7 @@
   },
   "errors": {
     "ruleNumberRequired": "请输入规则编号",
-    "ruleNumberRange": "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数",
+    "ruleNumberRange": "规则编号 {value} 必须是 {min} 到 {max} 之间的整数",
     "ruleNumberTaken": "此路由映射中已存在规则 {rule}",
     "actionRequired": "规则 {rule}：请选择动作",
     "actionInvalid": "规则 {rule}：此设备不接受动作 {value}",

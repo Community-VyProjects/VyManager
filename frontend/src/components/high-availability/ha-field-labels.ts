@@ -1,5 +1,5 @@
 import type { useTranslations } from "next-intl";
-import type { HAField } from "@/lib/api/high-availability-save-ops";
+import type { HAField, HAProblem } from "@/lib/api/high-availability-save-ops";
 
 /** The highAvailability message key that labels each range-checked field; the port label is in `common`. */
 const HA_FIELD_LABELS = {
@@ -22,10 +22,26 @@ const HA_FIELD_LABELS = {
   persistence_timeout: "vsModal.persistenceTimeout",
 } as const satisfies Record<Exclude<HAField, "port">, string>;
 
-export function haFieldLabel(
+/** The section of each field whose label another section of the dialog has too. */
+const HA_FIELD_SECTIONS: Partial<Record<HAField, "garp" | "healthCheck">> = {
+  garp_interval: "garp",
+  health_check_interval: "healthCheck",
+};
+
+/** The text of an out-of-range problem, named by its real server or section. */
+export function haRangeText(
   t: ReturnType<typeof useTranslations<"highAvailability">>,
   tc: ReturnType<typeof useTranslations<"common">>,
-  field: HAField,
+  problem: HAProblem<string>,
 ): string {
-  return field === "port" ? tc("port") : t(HA_FIELD_LABELS[field]);
+  const field = problem.field!;
+  // `garp-interval` is the one decimal leaf.
+  const error = tc(field === "garp_interval" ? "decimalRangeError" : "rangeError", {
+    field: field === "port" ? tc("port") : t(HA_FIELD_LABELS[field]),
+    min: problem.min!,
+    max: problem.max!,
+  });
+  const section = HA_FIELD_SECTIONS[field];
+  const name = problem.address || (section && t(section));
+  return name ? tc("rowError", { name, error }) : error;
 }

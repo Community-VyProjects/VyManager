@@ -119,7 +119,6 @@ export function PimInterfaceModal({
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
     : [];
 
-
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);

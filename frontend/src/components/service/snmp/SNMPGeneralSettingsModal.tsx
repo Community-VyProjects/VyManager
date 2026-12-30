@@ -81,7 +81,8 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
     ? maskText(problem)
     : isDescriptionProblem(problem.key)
       ? tc(problem.key, problem.values)
-      : problem.key === "mibInterfaceMaxRange" ? tc("rangeError", { field: t("content.maxIfMibInterfaces"), ...problem.values }) : t(`general.errors.${problem.key}`, problem.values));
+      : problem.key === "mibInterfaceMaxRange" ? tc("rangeError", { field: t("content.maxIfMibInterfaces"), ...problem.values })
+      : t(`general.errors.${problem.key}`, problem.values));
   const hasChanges = snmpGeneralSaveOps(config, normalized).length > 0;
   const rekeyed = snmpEngineIdRekeyed(config, normalized.engineid);
 

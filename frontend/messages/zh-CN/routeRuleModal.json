@@ -7,7 +7,7 @@
     "updateFailed": "更新规则失败",
     "createFailed": "添加规则失败",
     "ruleNumberRequired": "请输入规则编号",
-    "ruleNumberRange": "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数",
+    "ruleNumberRange": "规则编号 {value} 必须是 {min} 到 {max} 之间的整数",
     "ruleNumberTaken": "此策略中已存在规则 {rule}",
     "sourceGroupConflict": "源只能使用地址组、网络组和域名组中的一个",
     "destinationGroupConflict": "目标只能使用地址组、网络组和域名组中的一个",

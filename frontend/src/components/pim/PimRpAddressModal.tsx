@@ -54,7 +54,6 @@ export function PimRpAddressModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);

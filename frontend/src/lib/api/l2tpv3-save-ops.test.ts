@@ -727,7 +727,7 @@ describe("l2tpv3Problem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.mtu = "1400")), { bridgeMember: true }), null);
   });
 
-  it("returns every keyed problem, each with a message in both locales", () => {
+  it("returns every keyed problem, each with a message in both locales or the label of its range", () => {
     const loaded = bare();
     const sameSource = other({ source_address: "192.0.2.1" });
     const cases: [L2TPv3ProblemKey, L2TPv3Interface | null, (f: L2TPv3Form) => void, L2TPv3SaveContext?][] = [

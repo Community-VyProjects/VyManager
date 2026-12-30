@@ -77,7 +77,11 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     }, capabilities.ranges, threadKeywords);
     if (issue) {
       const { problem: key, params } = issue;
-      setError(isDescriptionProblem(key) ? tc(key, params) : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params }) : t(`generalModal.${key}`, params));
+      setError(
+        isDescriptionProblem(key) ? tc(key, params)
+          : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
+          : t(`generalModal.${key}`, params),
+      );
       return;
     }
     setLoading(true);

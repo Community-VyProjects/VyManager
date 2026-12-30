@@ -223,6 +223,9 @@ describe("the DHCP relay dialogs", () => {
     assert.match(v4, /draft=\{serverDraft\}/);
 
     const v6 = readFileSync("src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx", "utf8");
+    for (const source of [v4, v6]) {
+      assert.match(source, /\? tc\("rangeError", \{ field: rangeLabels\[p\.key\], \.\.\.p\.values \}\)\n\s*: t\(`modal\.errors\.\$\{p\.key\}`, p\.values\);/);
+    }
     assert.match(v6, /const \{ submitted, onSave, shown: problem \} = dhcpv6RelayTypedCheck\(config, draft, serverDrafts, capabilities\);/);
     assert.match(v6, /if \(onSave\) \{\n\s*setError\(problemText\(onSave\)\);\n\s*return;/);
     assert.match(v6, /updateConfig\(config, normalizeDhcpv6RelayDraft\(submitted\)\)/);

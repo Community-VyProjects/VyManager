@@ -81,8 +81,8 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("radiusSettings.daeKey") })
         : issue.problem === "multiplierRange" ? tc("decimalRangeError", { field: t("radiusSettings.multiplier"), ...issue.params })
-          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
-          : t(`radiusSettings.${issue.problem}`, issue.params));
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+        : t(`radiusSettings.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
