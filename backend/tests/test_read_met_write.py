@@ -285,7 +285,7 @@ def test_a_write_that_began_and_ended_during_the_read_is_met_too():
         in_another_thread(write)
         return SAVED  # the answer left the router before the commit
 
-    router = SimpleNamespace(get_full_config=read)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=read)
 
     with pytest.raises(config_state.ReadMetWrite):
         saved_config.banner_trees(router, ROW, during_a_write="raise")
@@ -353,7 +353,7 @@ def test_what_only_the_boot_file_gave_stays_masked_in_what_is_shown_during_a_wri
     secret = {"vpn": {"ipsec": {"psk": {"peer": {"secret": "saved-and-then-changed"}}}}}
     running = {"vpn": {"ipsec": {"psk": {"peer": {"secret": "changed"}}}}}
     config_state.set_baseline(ROW, secret, running, [("vpn", "ipsec", "psk", "peer", "secret")])
-    router = SimpleNamespace(get_full_config=lambda refresh=False: running)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: running)
 
     with Writer():
         live, baseline = saved_config.banner_trees(router, ROW, during_a_write="known")
@@ -372,7 +372,7 @@ def test_a_router_seen_first_during_a_write_is_seeded_from_a_read_made_after_it(
         reads.append(device_keys.write_lock(ROW)._is_owned())
         return HALF if len(reads) == 1 else COMMITTED
 
-    router = SimpleNamespace(get_full_config=read)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=read)
     out = {}
     page = threading.Thread(
         target=lambda: out.update(trees=saved_config.banner_trees(router, ROW, during_a_write="known")))
@@ -396,6 +396,7 @@ def test_seeding_reads_again_when_the_callers_own_read_met_a_write():
         pass
     reads = []
     router = SimpleNamespace(
+        get_version=lambda: "1.5",
         get_full_config=lambda refresh=False: reads.append(device_keys.write_lock(ROW)._is_owned()) or COMMITTED,
         device=SimpleNamespace(show=lambda path=None: SimpleNamespace(status=400, error="no", result="")),
     )
@@ -569,8 +570,11 @@ def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_rout
     assert found <= only_read, found - only_read
 
 
-def test_every_reconcile_outside_the_tests_says_when_its_config_was_read():
-    """A call without ``read`` is reconciled whatever was going on: only a test may do that."""
+def test_every_reconcile_outside_the_tests_says_when_its_config_was_read_and_of_which_version():
+    """Without ``read`` a call is reconciled whatever was going on, without ``version`` a tag node is not known as one.
+
+    Only a test may leave them out.
+    """
     unmarked = []
     for path in BACKEND.rglob("*.py"):
         relative = path.relative_to(BACKEND)
@@ -582,8 +586,10 @@ def test_every_reconcile_outside_the_tests_says_when_its_config_was_read():
             name = getattr(node.func, "attr", getattr(node.func, "id", None))
             if name not in ("reconcile_baseline", "shown_baseline"):
                 continue
-            read = [kw.value for kw in node.keywords if kw.arg == "read"]
-            if not read or (isinstance(read[0], ast.Constant) and read[0].value is None):
+            given = {
+                kw.arg for kw in node.keywords if not (isinstance(kw.value, ast.Constant) and kw.value.value is None)
+            }
+            if not {"read", "version"} <= given:
                 unmarked.append(f"{relative}:{node.lineno}")
 
     assert unmarked == []

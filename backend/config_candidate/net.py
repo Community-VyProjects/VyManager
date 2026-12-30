@@ -352,10 +352,6 @@ def _code(kinds_node: Optional[Kinds]) -> str:
     return kinds_node.get(KINDS_KEY, "N") if isinstance(kinds_node, dict) else ""
 
 
-def _values(leaf: Any) -> List[str]:
-    return [str(item) for item in leaf] if isinstance(leaf, list) else [str(leaf)]
-
-
 def _keys(live: Any, view: Any) -> List[str]:
     """Names in the live order, then the ones only the view has."""
     first = list(live) if isinstance(live, dict) else []
@@ -398,7 +394,7 @@ class _Writer:
                 self.whole(status, content, kinds_node, here, depth + 1)
         else:
             multi = "m" in code if code else isinstance(content, list)
-            for value in _values(content):
+            for value in tree.leaf_values(content):
                 self.line(depth, status, here + [value], 2, tuple(here) + ((value,) if multi else ()))
 
     def compare(self, live: Dict[str, Any], view: Dict[str, Any], kinds_node: Optional[Kinds], path: List[str], depth: int) -> None:
@@ -455,7 +451,7 @@ class _Writer:
             self.entry(REMOVED, name, live, kinds_node, path, depth)
             self.entry(ADDED, name, view, kinds_node, path, depth)
             return 0
-        having, wanting = _values(live), _values(view)
+        having, wanting = tree.leaf_values(live), tree.leaf_values(view)
         multi = "m" in code if code else (isinstance(live, list) or isinstance(view, list))
         if not multi and len(having) == 1 and len(wanting) == 1:
             self.line(depth, CHANGED, here + wanting, 2, tuple(here), old=here + having)
@@ -572,7 +568,7 @@ def diff_lines(
             # A value that only moved: the changes that deleted the leaf or a value it had, or set
             # again a value it had, moved it (adding or deleting a value it did not have moves nothing).
             leaf = line.moved_in
-            had = _values(lookup(live, leaf))
+            had = tree.leaf_values(lookup(live, leaf))
             for change_id, op, operation_node, _decides in applied_ops:
                 if change_id in line.changes or operation_node[: len(leaf)] != leaf:
                     continue

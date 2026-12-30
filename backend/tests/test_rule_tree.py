@@ -48,10 +48,6 @@ EXEMPT: Dict[str, Dict[str, str]] = {
         "_set_all": "set operations of a config-to-config restore; a leaf or a multi leaf may be the root",
         "operations_between": "the delete and set operations between two whole configs",
     },
-    "routers/config/config.py": {
-        "_expand_set_ops": "set operations that undo a saved-config diff value (#1738)",
-        "_expand_delete_ops": "delete operations that undo a saved-config diff value",
-    },
 }
 
 BASE = ["policy", "route-map", "RM", "rule", "10"]
