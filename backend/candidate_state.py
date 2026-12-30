@@ -15,7 +15,8 @@ A row takes part only once its own credentials have worked against the router
 stage, so a row cannot read or add to another organization's pending changes
 by typing that router's address.
 
-Callers pass an instance id; it is mapped to the router here. Whoever adds to
+Callers pass an instance id; it is mapped to the router here. The functions
+ending in ``_on`` take the router ``router_of`` gave. Whoever adds to
 a router's candidate holds that router's write lock (``device_keys.write_lock``).
 
 A change keeps the instance id it was staged from in memory; the table drops
@@ -327,19 +328,14 @@ def pending_on(key: str) -> Tuple[StagedChange, ...]:
         return tuple(_candidates.get(key, ()))
 
 
-def remove(instance_id: str, change_ids: Sequence[str]) -> List[str]:
-    """Take these changes out of the candidate of this row's router; returns the ids removed."""
-    key = _router(instance_id)
-    if key is None:
-        return []
-    return remove_on(key, change_ids)
-
-
 def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
     """Take these changes out of this router's candidate; returns the ids removed.
 
-    For a caller that looked the router up once and must not lose it in
-    between (a commit: the row can stop being verified while it runs).
+    By router, not by row: the caller looks the router up once (``router_of``)
+    and must not lose it in between, and a row can stop being verified
+    meanwhile. Nothing is noted in the history here: a caller that takes out
+    changes of other users without committing them notes that itself
+    (``routers.config.pending``).
     """
     wanted = set(change_ids)
     with _lock:
@@ -361,15 +357,6 @@ def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
     _writes.warn(not_queued)
     _tell(key)
     return removed
-
-
-def clear(instance_id: str) -> int:
-    """Empty the candidate of this row's router; returns how many changes it held.
-
-    Only the changes that are in the candidate now are deleted from the table,
-    by id, so a change staged right after is not caught by this delete.
-    """
-    return len(remove(instance_id, [change.id for change in pending(instance_id)]))
 
 
 # ============================================================================

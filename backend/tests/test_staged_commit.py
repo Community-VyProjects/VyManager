@@ -153,7 +153,7 @@ def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeyp
             assert outcome.confirm_until == timer.expires_at  # a lost answer may have armed it too
         finally:
             commit_confirm_state.clear("inst-stage")
-            candidate_state.clear("inst-stage")
+            candidate_state.remove_on(ROUTER, [change.id])
 
 
 def test_a_timer_that_has_run_out_when_the_commit_is_done_is_still_the_commits(stored, monkeypatch):
@@ -488,14 +488,17 @@ def test_the_write_lock_is_held_from_the_read_to_the_removal(stored, monkeypatch
     change = stage(svc, HOST_NAME)
     lock = device_keys.write_lock("inst-stage")
     held = []
-    show, send, remove = svc.device.show, svc.device.configure_multiple_op, candidate_state.remove
-    svc.device.show = lambda path=None: (held.append(lock._is_owned()), show(path))[1]
-    svc.device.configure_multiple_op = lambda op_path=None: (held.append(lock._is_owned()), send(op_path))[1]
-    monkeypatch.setattr(candidate_state, "remove", lambda *args: (held.append(lock._is_owned()), remove(*args))[1])
+    show, send, remove = svc.device.show, svc.device.configure_multiple_op, candidate_state.remove_on
+    svc.device.show = lambda path=None: (held.append(("read", lock._is_owned())), show(path))[1]
+    svc.device.configure_multiple_op = lambda op_path=None: (held.append(("send", lock._is_owned())), send(op_path))[1]
+    monkeypatch.setattr(
+        candidate_state, "remove_on", lambda *args: (held.append(("remove", lock._is_owned())), remove(*args))[1],
+    )
 
     svc.commit_staged([change.id])
 
-    assert held and all(held) and len(held) >= 3
+    assert {step for step, _ in held} == {"read", "send", "remove"}
+    assert all(owned for _, owned in held), held
     assert not lock._is_owned()
 
 
