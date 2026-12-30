@@ -222,7 +222,7 @@ class SuricataMapperV1_5(SuricataMapper):
         if not body or body.startswith("!"):
             raise ValueError("Invalid port or port range")
         if _PORT_RANGE.match(body):
-            start, end = (int(check("port", end, PORT)) for end in body.split("-", 1))
+            start, end = (int(check("port", part, PORT)) for part in body.split("-", 1))
             if start > end:
                 raise ValueError("Port range start must not exceed the end")
         elif body.isascii() and body.isdigit():
