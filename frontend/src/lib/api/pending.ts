@@ -4,7 +4,7 @@ import { apiClient } from "./client";
 // backend/routers/config/pending.py.
 
 export interface PendingAuthor {
-  /** Null unless the user is known to be in the caller's organization, and when no user was recorded. */
+  /** Given for the caller, and for a user known to be in the caller's organization; else null. */
   name: string | null;
   mine: boolean;
   /** Only when both organizations are known and differ. */

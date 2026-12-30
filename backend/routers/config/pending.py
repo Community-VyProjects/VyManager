@@ -39,7 +39,7 @@ from session_vyos_service import get_live_vyos_service, require_session_instance
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
 
 class PendingAuthor(BaseModel):
-    # None unless the user is known to be in the caller's organization, and when no user was recorded.
+    # Given for the caller, and for a user known to be in the caller's organization; else None.
     name: Optional[str] = None
     mine: bool = False
     # Only when both organizations are known and differ.

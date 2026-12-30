@@ -160,6 +160,12 @@ def test_an_organization_known_on_one_side_only_is_not_called_another_one(client
     assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": False}
 
 
+def test_ones_own_change_staged_in_another_organization_is_still_ones_own(client):
+    staged(ALICE, org="org-2", row="inst-2")
+
+    assert listed(client)[0]["author"] == {"name": "Alice", "mine": True, "other_organization": False}
+
+
 def test_a_change_staged_with_no_user_is_nobodys(client):
     candidate_state.stage("inst-1", (operation("system", "host-name", "edge"),), "rolling", "system")
 
