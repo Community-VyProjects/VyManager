@@ -148,11 +148,11 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
     # ========================================================================
 
     def get_prometheus_delete(self) -> List[str]:
-        return PROMETHEUS
+        return list(PROMETHEUS)
 
     # Node exporter
     def get_prometheus_node_exporter(self) -> List[str]:
-        return NODE_EXPORTER
+        return list(NODE_EXPORTER)
 
     def get_prometheus_node_exporter_port(self, port: str) -> List[str]:
         return NODE_EXPORTER + ["port", port]
@@ -177,7 +177,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # FRR exporter
     def get_prometheus_frr_exporter(self) -> List[str]:
-        return FRR_EXPORTER
+        return list(FRR_EXPORTER)
 
     def get_prometheus_frr_exporter_port(self, port: str) -> List[str]:
         return FRR_EXPORTER + ["port", port]
@@ -220,7 +220,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
 
     # Blackbox exporter
     def get_prometheus_blackbox_exporter(self) -> List[str]:
-        return BLACKBOX
+        return list(BLACKBOX)
 
     def get_prometheus_blackbox_exporter_port(self, port: str) -> List[str]:
         return BLACKBOX + ["port", port]
@@ -276,7 +276,7 @@ class ServiceMonitoringMapperV1_5(ServiceMonitoringMapper):
     # ========================================================================
 
     def get_network_event(self) -> List[str]:
-        return NETWORK_EVENT
+        return list(NETWORK_EVENT)
 
     def get_network_event_log_level(self, level: str) -> List[str]:
         return NETWORK_EVENT + ["log-level", level]

@@ -39,7 +39,7 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         return BASE + ["disable"]
 
     def get_broadcast_relay_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Instance paths

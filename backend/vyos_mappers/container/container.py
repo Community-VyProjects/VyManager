@@ -202,7 +202,7 @@ class ContainerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_container_root(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Container name paths

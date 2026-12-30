@@ -243,7 +243,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
 
     def base_chains(self) -> Mapping[str, Tuple[str, ...]]:
         """Base chain name -> its CLI path below the family."""
-        return _BASE_CHAINS
+        return dict(_BASE_CHAINS)
 
     def _rule_nodes(self) -> FrozenSet[str]:
         """Rule nodes of this family on some chain of this version."""
