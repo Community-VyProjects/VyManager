@@ -89,7 +89,6 @@
     "description": "从共享网络 <mono>{network}</mono> 的子网 <mono>{subnet}</mono> 删除静态映射 <mono>{name}</mono>？此操作无法撤销。",
     "confirm": "删除映射"
   },
-  "unset": "未设置",
   "failover": {
     "saveFailed": "保存高可用配置失败",
     "title": "DHCP 高可用",
@@ -121,11 +120,13 @@
     "tsigKeys": "TSIG 密钥",
     "keyName": "密钥名称",
     "base64Secret": "base64 密钥",
+    "secretKeep": "留空以保留当前密钥",
     "forwardDomains": "正向域",
     "reverseDomains": "反向域",
     "dnsServerId": "DNS 服务器 ID",
     "dnsServerAddress": "DNS 服务器地址",
     "tsigAlgorithm": "TSIG 算法",
+    "selectAlgorithm": "选择 TSIG 算法",
     "tsigSecret": "TSIG 密钥值",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",

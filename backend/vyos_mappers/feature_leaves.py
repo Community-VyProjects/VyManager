@@ -63,9 +63,6 @@ class DhcpExtraLeaves:
     def get_ddns_domain_dns_server_address_delete(self, kind, domain, server_id) -> List[str]:
         return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update domain list", kind, DDNS_DOMAIN_KINDS), domain, 'dns-server', server_id, 'address']
 
-    def get_ddns_field_delete(self, field) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS)]
-
     def get_shared_network_ddns_field_delete(self, network_name, field) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', network_name, 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS)]
 
@@ -311,9 +308,6 @@ class DhcpExtraLeaves:
 
     def get_client_class_relay_agent_information_remote_id(self, client_class, value) -> List[str]:
         return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'remote-id', value]
-
-    def get_ddns_field(self, field, value) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS), value]
 
     def get_shared_network_ddns_field(self, network_name, field, value) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', network_name, 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS), value]

@@ -89,7 +89,6 @@
     "description": "Delete static mapping <mono>{name}</mono> from subnet <mono>{subnet}</mono> in shared network <mono>{network}</mono>? This cannot be undone.",
     "confirm": "Delete Mapping"
   },
-  "unset": "Unset",
   "failover": {
     "saveFailed": "Failed to save high availability",
     "title": "DHCP high availability",
@@ -121,11 +120,13 @@
     "tsigKeys": "TSIG keys",
     "keyName": "key name",
     "base64Secret": "base64 secret",
+    "secretKeep": "Leave blank to keep the current secret",
     "forwardDomains": "Forward domains",
     "reverseDomains": "Reverse domains",
     "dnsServerId": "DNS server ID",
     "dnsServerAddress": "DNS server address",
     "tsigAlgorithm": "TSIG algorithm",
+    "selectAlgorithm": "Select TSIG algorithm",
     "tsigSecret": "TSIG secret",
     "errors": {
       "tsigKeyIncomplete": "Each TSIG key needs an algorithm, and a new key needs a secret",
