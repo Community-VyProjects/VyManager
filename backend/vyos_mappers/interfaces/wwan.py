@@ -11,18 +11,18 @@ methods on ``wwan_versions.v1_5.WwanMapper_v1_5``; capabilities and the
 builder read ``versioned_nodes()`` instead of the version string.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces wwan`` tag syntax on both labs (node.def validate-value regex).
 WWAN_NAME_PATTERN = r"wwan[0-9]+"
 
 
-class WwanInterfaceMapper(BaseFeatureMapper):
+class WwanInterfaceMapper(VersionedNodeMapper):
     """WWAN interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "wwan"
@@ -41,18 +41,7 @@ class WwanInterfaceMapper(BaseFeatureMapper):
             "get_ipv6_address_interface_identifier_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only wwan nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"wwan {node} is not supported on this device")
+    _NODE_LABEL = "wwan {node}"
 
     # ========================================================================
     # Value lists, ranges, defaults and limits (lab ``allowed:`` / ``val_help``)

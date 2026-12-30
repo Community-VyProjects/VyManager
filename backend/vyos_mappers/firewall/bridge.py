@@ -12,7 +12,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
 from vyos_builders.value_checks import interface_names, supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .family import RULE_NUMBER, RULE_RANGES
 
 # Every base chain name on any version. A name outside this set is a named
@@ -43,7 +43,7 @@ RANGES: Dict[str, Mapping[str, int]] = {
 }
 
 
-class BridgeFirewallMapper(BaseFeatureMapper):
+class BridgeFirewallMapper(VersionedNodeMapper):
     """Mapper for bridge firewall operations.
 
     This class is the 1.4 tree: the chain and rule paths both labs have.
@@ -233,23 +233,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
             "get_rule_set_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Rule nodes only one VyOS version has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"Bridge firewall rule {node} is not supported on this device")
+    _NODE_LABEL = "Bridge firewall rule {node}"
 
     def excluded_rule_nodes(self, chain: str) -> FrozenSet[str]:
         """Rule-relative paths ``chain`` lacks, space-joined (``"set connection-mark"``).

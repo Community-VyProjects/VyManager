@@ -20,12 +20,12 @@ from __future__ import annotations
 import base64
 import binascii
 import re
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, interface_name, number
 from vyos_builders.value_checks import description as description_value
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..interfaces.ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 BASE = ["interfaces", "wireguard"]
@@ -105,7 +105,7 @@ def _peer(name: str) -> str:
     return name
 
 
-class WireGuardMapper(BaseFeatureMapper):
+class WireGuardMapper(VersionedNodeMapper):
     """Shared WireGuard commands. 1.5-only path methods live on the subclass."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -119,27 +119,11 @@ class WireGuardMapper(BaseFeatureMapper):
             "get_interface_max_dns_retry_delete",
         ),
     }
+    _NODE_LABEL = "wireguard {node}"
 
     # ========================================================================
     # Version allowlist and lab rules
     # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """WireGuard nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"wireguard {node} is not supported on this device")
 
     def requires_peer(self) -> bool:
         """1.4 verify rejects an interface with no peer; 1.5 commits one."""

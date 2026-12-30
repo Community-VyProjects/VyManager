@@ -13,9 +13,9 @@ op-mode show paths and the GraphQL mutation documents the router sends are
 here too.
 """
 
-from typing import Any, Dict, FrozenSet, List, NamedTuple
+from typing import Any, Dict, List, NamedTuple, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["container"]
 
@@ -49,11 +49,11 @@ def _mutation(field: str) -> GraphQLMutation:
     )
 
 
-class ContainerMapper(BaseFeatureMapper):
+class ContainerMapper(VersionedNodeMapper):
     """Shared container commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "allow_host_cgroups": ("get_name_allow_host_cgroups",),
         "health_check": (
             "get_name_health_check",
@@ -100,27 +100,7 @@ class ContainerMapper(BaseFeatureMapper):
             "get_registry_mirror_port_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"container {node} is not supported on this device")
+    _NODE_LABEL = "container {node}"
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` lists) and numeric bounds

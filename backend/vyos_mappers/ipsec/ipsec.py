@@ -5,11 +5,11 @@ Handles command path generation for IPSec VPN configuration.
 Version-specific logic is in version-specific files.
 """
 
-from typing import List, Dict, Any, FrozenSet, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
 
 # Numeric bounds from the lab validators.
@@ -36,7 +36,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class IPSecMapper(BaseFeatureMapper):
+class IPSecMapper(VersionedNodeMapper):
     """Base mapper with common IPSec operations."""
 
     # Version-only node -> every path method under it (on the subclass).
@@ -81,23 +81,7 @@ class IPSecMapper(BaseFeatureMapper):
             "get_ra_pool_range_stop_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """IPsec nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ipsec {node} is not supported on this device")
+    _NODE_LABEL = "ipsec {node}"
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

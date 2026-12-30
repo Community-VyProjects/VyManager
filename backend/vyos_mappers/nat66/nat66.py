@@ -32,11 +32,11 @@ Common command tree (VyOS 1.4 and 1.5):
 The ``source group`` and ``destination group`` subtrees on both rule types
 exist only on 1.5; their paths live on the 1.5 subclass.
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 # Numeric bounds from the lab validators.
@@ -46,32 +46,26 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class NAT66Mapper(BaseFeatureMapper):
+class NAT66Mapper(VersionedNodeMapper):
     """Shared nat66 source and destination rule commands (VyOS 1.4 and 1.5)."""
 
-    # node -> path method that only the version subclass defines
-    _VERSIONED_NODES = {
-        "source_rule_source_group": "get_source_rule_source_group",
-        "source_rule_destination_group": "get_source_rule_destination_group",
-        "destination_rule_source_group": "get_destination_rule_source_group",
-        "destination_rule_destination_group": "get_destination_rule_destination_group",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "source rule source group": ("get_source_rule_source_group", "get_source_rule_source_group_path"),
+        "source rule destination group": (
+            "get_source_rule_destination_group",
+            "get_source_rule_destination_group_path",
+        ),
+        "destination rule source group": (
+            "get_destination_rule_source_group",
+            "get_destination_rule_source_group_path",
+        ),
+        "destination rule destination group": (
+            "get_destination_rule_destination_group",
+            "get_destination_rule_destination_group_path",
+        ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only subtrees this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"nat66 {node.replace('_', ' ')} is not supported on this device")
+    _NODE_LABEL = "nat66 {node}"
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_nat66_config

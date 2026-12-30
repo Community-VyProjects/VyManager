@@ -39,11 +39,11 @@ Config tree (1.5-only leaves are on RouterAdvertMapperV1_5):
       source-address <ipv6>         (multi)
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "router-advert"]
 
@@ -88,7 +88,7 @@ NAT64_PREFIX_LENGTHS = [32, 40, 48, 56, 64, 96]
 MAX_NAME_SERVERS = 3
 
 
-class RouterAdvertMapper(BaseFeatureMapper):
+class RouterAdvertMapper(VersionedNodeMapper):
     """Router advertisement commands both labs share.
 
     The 1.5-only leaves live on ``RouterAdvertMapperV1_5``. ``versioned_nodes``
@@ -106,18 +106,7 @@ class RouterAdvertMapper(BaseFeatureMapper):
             "get_prefix_base_interface_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"router-advert {node} is not supported on this device")
+    _NODE_LABEL = "router-advert {node}"
 
     # ========================================================================
     # Allowed values and ranges (lab templates)

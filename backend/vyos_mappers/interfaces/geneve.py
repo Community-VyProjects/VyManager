@@ -5,11 +5,11 @@ Handles GENEVE (Generic Network Virtualization Encapsulation) interface commands
 Command paths live here; the config walk is ``geneve_config_parse``.
 """
 
-from typing import FrozenSet, List, Dict, Any, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces geneve <name>` (same on 1.4 and 1.5).
@@ -29,7 +29,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class GeneveInterfaceMapper(BaseFeatureMapper):
+class GeneveInterfaceMapper(VersionedNodeMapper):
     """GENEVE interface mapper with all geneve interface operations."""
 
     # Version-only node -> every path method under it (on the subclass).
@@ -39,27 +39,11 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
             "get_ipv6_address_interface_identifier_path",
         ),
     }
+    _NODE_LABEL = "geneve {node}"
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "geneve"
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only geneve leaves this device has.
-
-        A leaf counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"geneve {node} is not supported on this device")
 
     # ========================================================================
     # Internal helpers

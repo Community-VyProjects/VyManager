@@ -263,7 +263,7 @@ def test_factory_returns_the_shared_class_on_1_4_only():
 
 
 def test_v15_paths_are_not_on_the_shared_class():
-    for method in ServiceMonitoringMapper._VERSIONED_NODES.values():
+    for method in (m for methods in ServiceMonitoringMapper._VERSIONED_NODES.values() for m in methods):
         assert not hasattr(ServiceMonitoringMapper, method)
         assert callable(getattr(ServiceMonitoringMapperV1_5, method))
 

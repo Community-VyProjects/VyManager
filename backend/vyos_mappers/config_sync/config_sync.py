@@ -4,11 +4,11 @@ One class holds the commands both VyOS versions have. ``section system
 login`` exists only on 1.5; those path methods live on
 ``config_sync_versions.v1_5.ConfigSyncMapperV1_5``.
 """
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import choice
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "config-sync"]
 
@@ -55,32 +55,12 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class ConfigSyncMapper(BaseFeatureMapper):
+class ConfigSyncMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "system_login": ("get_section_system_login", "get_section_system_login_delete"),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Config-sync nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"config-sync {node} is not supported on this device")
+    _NODE_LABEL = "config-sync {node}"
 
     # ========================================================================
     # Value lists

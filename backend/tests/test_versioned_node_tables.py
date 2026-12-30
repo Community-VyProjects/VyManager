@@ -1,9 +1,10 @@
 """Version allowlists are tables of path methods, never a hand-written set.
 
-A mapper that gates version-only nodes keeps ``_VERSIONED_NODES`` (node ->
-the path methods under it) on the shared class, ``versioned_nodes()`` reports
-a node only when those methods are on the mapper, and the builder calls the
-public ``require_node`` before it reads one. An allowlist written by hand on
+A mapper that gates version-only nodes extends ``VersionedNodeMapper`` and
+keeps ``_VERSIONED_NODES`` (node -> the path methods under it) on the shared
+class. The base's ``versioned_nodes()`` reports a node only when those methods
+are on the mapper, and the builder calls its ``require_node`` before it reads
+one. An allowlist written by hand on
 a subclass, or one that checks only the set getter, still reports a node
 whose delete getter is missing, and the op then fails with ``AttributeError``
 (a 500) instead of the ``ValueError`` the routers turn into a 400.
@@ -26,7 +27,7 @@ from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuild
 from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuilder
 from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
 from vyos_builders.ipsec.ipsec_batch_builder import IPSecBatchBuilder
-from vyos_mappers.base import BaseFeatureMapper
+from vyos_mappers.base import BaseFeatureMapper, VersionedNodeMapper
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
@@ -50,6 +51,7 @@ ROUTERS = BACKEND / "routers"
 ALLOWLIST = "versioned_nodes"
 GATE = "require_node"
 TABLE = "_VERSIONED_NODES"
+LABEL = "_NODE_LABEL"
 ALLOWLIST_NAMES = re.compile(r"_?versioned_\w*nodes")
 GATE_NAMES = re.compile(r"_?require_\w*node")
 BUILDER_GATE = "_versioned_path"
@@ -63,53 +65,13 @@ EXEMPT = {
     ("vrf/vrf_versions/v1_5.py", "VrfMapperV1_5"),
 }
 
+# The one table owner that still has its own copy of the two gate methods. Issue
+# #1336 rewrites that file; it moves onto ``VersionedNodeMapper`` there.
+OWN_GATE = {("load_balancing/load_balancing.py", "LoadBalancingMapper")}
+
 # Public methods a version subclass has, the shared class lacks and the table
 # does not name (#2321). Remove a name when its row, or the shared class, has it.
 INCOMPLETE_TABLES: Dict[str, Tuple[str, ...]] = {
-    "BgpMapperV1_5": (
-        "get_bmp_target_source_interface_delete",
-        "get_neighbor_bfd_strict_hold_time_delete",
-        "get_parameters_as_notation_delete",
-        "get_parameters_input_queue_limit_delete",
-        "get_parameters_output_queue_limit_delete",
-        "get_parameters_update_delay_establish_wait_delete",
-        "get_parameters_update_delay_max_delay_delete",
-        "get_peer_group_bfd_strict_hold_time_delete",
-    ),
-    "DHCPServerMapperV1_4": (
-        "get_host_decl_name_path",
-        "get_subnet_enable_failover_path",
-    ),
-    "DHCPServerMapperV1_5": (
-        "get_client_class_circuit_id",
-        "get_client_class_circuit_id_path",
-        "get_client_class_disable",
-        "get_client_class_disable_path",
-        "get_client_class_path",
-        "get_client_class_remote_id",
-        "get_client_class_remote_id_path",
-        "get_ddns_domain_dns_server_address",
-        "get_ddns_domain_dns_server_path",
-        "get_ddns_domain_dns_server_port",
-        "get_ddns_domain_dns_server_port_path",
-        "get_ddns_domain_key_name",
-        "get_ddns_domain_key_name_path",
-        "get_ddns_domain_path",
-        "get_ddns_scalar_path",
-        "get_ddns_send_updates_path",
-        "get_ddns_tsig_key_algorithm",
-        "get_ddns_tsig_key_path",
-        "get_ddns_tsig_key_secret",
-        "get_failover_ca_certificate_path",
-        "get_failover_certificate_path",
-        "get_listen_interface_path",
-        "get_static_mapping_description_path",
-        "get_static_mapping_duid_path",
-        "get_subnet_disable_path",
-    ),
-    "L2TPMapperV1_5": (
-        "get_ppp_ipv6_peer_interface_id_secret_delete_path",
-    ),
     "LoadBalancingMapperV1_5": (
         "get_rp_backend_server_check_port_delete_path",
         "get_rp_service_http_compression_algorithm_delete_path",
@@ -134,85 +96,6 @@ INCOMPLETE_TABLES: Dict[str, Tuple[str, ...]] = {
         "get_wan_rule_source_group_domain_path",
         "get_wan_rule_source_group_network_path",
         "get_wan_rule_source_group_port_path",
-    ),
-    "NAT66MapperV1_5": (
-        "get_destination_rule_destination_group_path",
-        "get_destination_rule_source_group_path",
-        "get_source_rule_destination_group_path",
-        "get_source_rule_source_group_path",
-    ),
-    "OspfMapperV1_5": (
-        "get_area_virtual_link_retransmit_window_delete",
-        "get_interface_retransmit_window_delete",
-    ),
-    "RouteMapMapperV1_5": (
-        "get_match_rpki_extcommunity",
-        "get_match_source_peer",
-    ),
-    "ServiceMonitoringMapperV1_5": (
-        "get_network_event_all_events_delete",
-        "get_network_event_event",
-        "get_network_event_log_level",
-        "get_network_event_log_level_delete",
-        "get_network_event_queue_size",
-        "get_network_event_queue_size_delete",
-        "get_prometheus_blackbox_dns_query_name",
-        "get_prometheus_blackbox_dns_query_name_delete",
-        "get_prometheus_blackbox_dns_query_type",
-        "get_prometheus_blackbox_dns_query_type_delete",
-        "get_prometheus_blackbox_exporter",
-        "get_prometheus_blackbox_exporter_all_listen_addresses_delete",
-        "get_prometheus_blackbox_exporter_listen_address",
-        "get_prometheus_blackbox_exporter_port",
-        "get_prometheus_blackbox_exporter_port_delete",
-        "get_prometheus_blackbox_exporter_vrf",
-        "get_prometheus_blackbox_exporter_vrf_delete",
-        "get_prometheus_blackbox_module",
-        "get_prometheus_blackbox_module_ip_protocol_fallback",
-        "get_prometheus_blackbox_module_preferred_ip_protocol",
-        "get_prometheus_blackbox_module_preferred_ip_protocol_delete",
-        "get_prometheus_blackbox_module_timeout",
-        "get_prometheus_blackbox_module_timeout_delete",
-        "get_prometheus_frr_exporter",
-        "get_prometheus_frr_exporter_all_listen_addresses_delete",
-        "get_prometheus_frr_exporter_all_ospf_instances_delete",
-        "get_prometheus_frr_exporter_bgp_option",
-        "get_prometheus_frr_exporter_bgp_peer_description",
-        "get_prometheus_frr_exporter_bgp_peer_description_delete",
-        "get_prometheus_frr_exporter_collector",
-        "get_prometheus_frr_exporter_listen_address",
-        "get_prometheus_frr_exporter_ospf_instance",
-        "get_prometheus_frr_exporter_port",
-        "get_prometheus_frr_exporter_port_delete",
-        "get_prometheus_frr_exporter_vrf",
-        "get_prometheus_frr_exporter_vrf_delete",
-        "get_prometheus_node_exporter",
-        "get_prometheus_node_exporter_all_listen_addresses_delete",
-        "get_prometheus_node_exporter_listen_address",
-        "get_prometheus_node_exporter_port",
-        "get_prometheus_node_exporter_port_delete",
-        "get_prometheus_node_exporter_textfile_collector",
-        "get_prometheus_node_exporter_vrf",
-        "get_prometheus_node_exporter_vrf_delete",
-        "get_telegraf_all_global_tags_delete",
-        "get_telegraf_global_tag",
-        "get_zabbix_auth_mode",
-        "get_zabbix_auth_mode_delete",
-        "get_zabbix_auth_psk_id",
-        "get_zabbix_auth_psk_id_delete",
-        "get_zabbix_auth_psk_secret",
-        "get_zabbix_auth_psk_secret_delete",
-        "get_zabbix_vrf",
-    ),
-    "StaticRoutesMapperV1_4": (
-        "get_route_next_hop_bfd_multi_hop_source_profile_delete",
-    ),
-    "StaticRoutesMapperV1_5": (
-        "get_mroute_interface_disable",
-        "get_mroute_next_hop_disable",
-        "get_route_interface_segments",
-        "get_route_interface_segments_delete",
-        "get_route_next_hop_segments_delete",
     ),
 }
 
@@ -246,11 +129,9 @@ def _mapper_classes() -> Iterator[Tuple[str, str, Set[str]]]:
                 yield path.relative_to(MAPPERS).as_posix(), node.name, _class_members(node)
 
 
-def test_every_allowlist_method_reads_a_table():
-    hand_written = sorted(
-        (path, name) for path, name, members in _mapper_classes() if ALLOWLIST in members and TABLE not in members
-    )
-    assert hand_written == sorted(EXEMPT)
+def test_only_the_base_class_defines_the_allowlist_and_the_gate():
+    own = {(path, name) for path, name, members in _mapper_classes() if members & {ALLOWLIST, GATE}}
+    assert own == {("base.py", "VersionedNodeMapper")} | OWN_GATE | EXEMPT
 
 
 def test_the_allowlist_has_one_set_of_names():
@@ -335,16 +216,92 @@ def test_the_walk_finds_the_mapper_families():
         assert cls.__name__ in names
 
 
+def test_every_table_owner_extends_the_base_and_every_child_of_the_base_owns_a_table():
+    owners = {owner for owner, _subs in FAMILIES if owner.__name__ not in {name for _path, name in OWN_GATE}}
+    assert owners == set(VersionedNodeMapper.__subclasses__())
+
+
 @pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
-def test_only_the_shared_class_defines_the_allowlist(owner, subclasses):
-    assert ALLOWLIST in vars(owner)
-    assert GATE in vars(owner)
+def test_only_the_shared_class_has_the_table_and_the_label(owner, subclasses):
     for entry in getattr(owner, TABLE).values():
         for method in _methods(entry):
-            assert method not in vars(owner), f"{method} is on the shared class: its node is not version-only"
+            assert not hasattr(owner, method), f"{method} is on the shared class: its node is not version-only"
     for sub in subclasses:
-        for name in (ALLOWLIST, GATE, TABLE):
+        for name in (TABLE, LABEL):
             assert name not in vars(sub), (sub.__name__, name)
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_every_row_is_a_tuple_of_methods(owner, subclasses):
+    if owner.__name__ in {name for _path, name in OWN_GATE}:
+        return
+    for node, methods in getattr(owner, TABLE).items():
+        assert isinstance(methods, tuple) and methods, node
+        assert len(set(methods)) == len(methods), node
+
+
+# The words before each node in a refusal. A feature without a row names the node alone.
+LABELS: Dict[str, str] = {
+    "BondingInterfaceMapper": "bonding {node}",
+    "BridgeFirewallMapper": "Bridge firewall rule {node}",
+    "BridgeInterfaceMapper": "bridge {node}",
+    "ConfigSyncMapper": "config-sync {node}",
+    "ConntrackSyncMapper": "conntrack-sync {node}",
+    "ContainerMapper": "container {node}",
+    "DHCPv6ServerMapper": "dhcpv6-server {node}",
+    "DNSForwardingMapper": "dns forwarding {node}",
+    "DummyInterfaceMapper": "dummy {node}",
+    "EthernetInterfaceMapper": "ethernet {node}",
+    "FailoverMapper": "failover {node}",
+    "FirewallGlobalOptionsMapper": "firewall global-options {node}",
+    "FirewallGroupsMapper": "firewall group {node}",
+    "FirewallZonesMapper": "firewall zone {node}",
+    "GeneveInterfaceMapper": "geneve {node}",
+    "IPSecMapper": "ipsec {node}",
+    "IPoEServerMapper": "ipoe-server {node}",
+    "InterfaceCatalogMapper": "show interfaces {node}",
+    "L2TPMapper": "l2tp {node}",
+    "L2TPv3InterfaceMapper": "l2tpv3 {node}",
+    "LLDPMapper": "lldp {node}",
+    "LocalRouteMapper": "policy local-route/local-route6 rule {node}",
+    "MacsecInterfaceMapper": "macsec {node}",
+    "NAT66Mapper": "nat66 {node}",
+    "NTPMapper": "ntp {node}",
+    "NhrpMapper": "nhrp {node}",
+    "OpenfabricMapper": "OpenFabric",
+    "OpenvpnInterfaceMapper": "openvpn {node}",
+    "PPPoEServerMapper": "pppoe-server {node}",
+    "PppoeInterfaceMapper": "pppoe {node}",
+    "PseudoEthernetInterfaceMapper": "pseudo-ethernet {node}",
+    "QoSMapper": "qos {node}",
+    "RouteMapMapper": "route-map rule {node}",
+    "RouteMapper": "policy route {node}",
+    "RouterAdvertMapper": "router-advert {node}",
+    "RpkiMapper": "rpki cache {node}",
+    "SSHMapper": "ssh {node}",
+    "SaltMinionMapper": "Salt Minion",
+    "ServiceMonitoringMapper": "service monitoring {node}",
+    "StaticRoutesMapper": "protocols static {node}",
+    "SuricataMapper": "Suricata",
+    "SystemMapper": "system {node}",
+    "TrafficEngineeringMapper": "Traffic Engineering",
+    "VirtualEthernetInterfaceMapper": "virtual-ethernet {node}",
+    "VppInterfaceMapper": "VPP",
+    "VxlanInterfaceMapper": "vxlan {node}",
+    "WireGuardMapper": "wireguard {node}",
+    "WirelessInterfaceMapper": "wireless {node}",
+    "WwanInterfaceMapper": "wwan {node}",
+}
+
+
+@pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
+def test_a_refused_node_is_named_by_the_feature_label(owner, subclasses):
+    label = LABELS.get(owner.__name__, "{node}")
+    mapper = next(cls for cls in (owner, *subclasses) if not inspect.isabstract(cls))("1.4")
+    absent = "a {node} no version has"
+    with pytest.raises(ValueError) as refused:
+        mapper.require_node(absent)
+    assert str(refused.value) == f"{label.replace('{node}', absent)} is not supported on this device"
 
 
 @pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
@@ -420,15 +377,6 @@ COMPUTED_GATES: Dict[str, Tuple[str, ...]] = {
         )
     ),
 }
-
-# Gated reads of a shared method the table does not name (#2324), beside the #2321 names.
-UNLISTED_GATED: Dict[str, Tuple[Tuple[str, str], ...]] = {
-    "high_availability/high_availability_batch_builder.py": (
-        ("vrrp group health-check timeout", "get_vrrp_group_health_check_path"),
-        ("vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_path"),
-    ),
-}
-
 
 Source = Tuple[str, Any]  # ("value", text) or ("parameter", position in a call)
 
@@ -536,14 +484,13 @@ def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
     owner = _table_owner(builder_file)
     table = getattr(owner, TABLE)
     listed = {(node, method) for node, entry in table.items() for method in _methods(entry)}
-    known = set(UNLISTED_GATED.get(builder_file, ()))
+    known: Set[Tuple[str, str]] = set()
     for sub in _subclasses(owner):
         known |= {(node, method) for node in table for method in INCOMPLETE_TABLES.get(sub.__name__, ())}
     gated, computed = _gated_reads(builder_file)
     assert computed == sorted(COMPUTED_GATES.get(builder_file, ())), builder_file
     assert {node for node, _method in gated} <= set(table)
     assert sorted(gated - listed - known) == []
-    assert set(UNLISTED_GATED.get(builder_file, ())) <= gated - listed
 
 
 def test_every_builder_gates_through_versioned_path():

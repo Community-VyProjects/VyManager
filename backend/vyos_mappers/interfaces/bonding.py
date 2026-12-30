@@ -11,18 +11,18 @@ interface-identifier``) are path methods on
 read ``versioned_nodes()`` instead of the version string.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces bonding`` tag syntax on both labs (node.def validate-value regex).
 BONDING_NAME_PATTERN = r"bond[0-9]+"
 
 
-class BondingInterfaceMapper(BaseFeatureMapper):
+class BondingInterfaceMapper(VersionedNodeMapper):
     """Bonding interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "bonding"
@@ -61,18 +61,7 @@ class BondingInterfaceMapper(BaseFeatureMapper):
             "get_eapol_passphrase_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only bonding nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"bonding {node} is not supported on this device")
+    _NODE_LABEL = "bonding {node}"
 
     # ========================================================================
     # Value lists and ranges (lab ``allowed:`` / ``val_help``)

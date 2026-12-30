@@ -4,11 +4,11 @@ Shared ``service ipoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ``idle-timeout`` and ``interface <x> vlan-mon`` leaves live on the 1.5
 subclass in ``ipoe_server_versions``.
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "ipoe-server"]
 
@@ -39,35 +39,15 @@ RANGES: Dict[str, Dict[str, float]] = {
 }
 
 
-class IPoEServerMapper(BaseFeatureMapper):
+class IPoEServerMapper(VersionedNodeMapper):
     """Shared IPoE server commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "idle_timeout": ("get_idle_timeout", "get_idle_timeout_delete"),
         "vlan_mon": ("get_interface_vlan_mon",),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ipoe-server {node} is not supported on this device")
+    _NODE_LABEL = "ipoe-server {node}"
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` / ``val_help`` lists)

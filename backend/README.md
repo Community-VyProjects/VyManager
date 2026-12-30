@@ -183,7 +183,7 @@ backend/
 │
 └── vyos_mappers/                       # VyOS command mappers
     ├── __init__.py                     # Registers every mapper
-    ├── base.py                         # BaseFeatureMapper, CommandMapperRegistry
+    ├── base.py                         # BaseFeatureMapper, VersionedNodeMapper, CommandMapperRegistry
     ├── interfaces/
     │   ├── dummy.py                    # Commands both versions have
     │   ├── dummy_config_parse.py       # GET /config walk
@@ -226,7 +226,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class DummyInterfaceMapper(BaseFeatureMapper):
+class DummyInterfaceMapper(VersionedNodeMapper):
     """Dummy interface mapper with all dummy interface operations."""
 
     # Version-only node -> every path method under it (on the subclass).
@@ -237,19 +237,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
         ),
         # ...
     }
-
-    # ...
-    def versioned_nodes(self) -> FrozenSet[str]:
-        # ...
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"dummy {node} is not supported on this device")
+    _NODE_LABEL = "dummy {node}"
 
     # ...
     def ranges(self) -> Dict[str, Dict[str, int]]:
@@ -273,7 +261,7 @@ class DummyInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["description"]
 ```
 
-`_VERSIONED_NODES`, `versioned_nodes` and `require_node` are only needed when the versions differ (step 2). A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
+`VersionedNodeMapper`, `_VERSIONED_NODES` and `_NODE_LABEL` are only needed when the versions differ (step 2); a mapper without version-only commands extends `BaseFeatureMapper`. `VersionedNodeMapper` has the two methods that read the table: `versioned_nodes` returns the nodes this device has, and `require_node` raises `ValueError` for one it does not have (`dummy mac is not supported on this device`). A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
 
 The walk that turns the VyOS config into the `GET /config` answer has a file of its own and returns plain dicts:
 

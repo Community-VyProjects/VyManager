@@ -11,7 +11,7 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 
 from vyos_builders.value_checks import bfd_profile_name, choice, interface_name, route_map_name, supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["protocols", "isis"]
 # The address families of ``redistribute`` and ``default-information originate`` (1.4 and 1.5).
@@ -46,7 +46,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class IsisMapper(BaseFeatureMapper):
+class IsisMapper(VersionedNodeMapper):
     """Mapper for the IS-IS paths both VyOS 1.4 and 1.5 have."""
 
     # ``redistribute <af> <protocol>`` both labs have.
@@ -96,23 +96,6 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
     # Core
     # -----------------------------------------------------------------------
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_isis_config

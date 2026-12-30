@@ -25,9 +25,9 @@ Config tree (1.5-only leaves are on ``SSHMapperV1_5``):
     vrf <default|name>                      (multi)
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "ssh"]
 
@@ -109,7 +109,7 @@ DEFAULTS: Dict[str, str] = {
 }
 
 
-class SSHMapper(BaseFeatureMapper):
+class SSHMapper(VersionedNodeMapper):
     """SSH commands both labs share; returned as-is on 1.4.
 
     ``fido`` and ``trusted-user-ca`` live on ``SSHMapperV1_5``. ``versioned_nodes``
@@ -122,18 +122,7 @@ class SSHMapper(BaseFeatureMapper):
         FIDO: ("get_fido", "get_fido_pin_required", "get_fido_touch_required"),
         TRUSTED_USER_CA: ("get_trusted_user_ca", "get_trusted_user_ca_delete"),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ssh {node} is not supported on this device")
+    _NODE_LABEL = "ssh {node}"
 
     def cipher_node(self) -> str:
         """The cipher leaf: ``ciphers`` on 1.4."""

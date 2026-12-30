@@ -18,11 +18,11 @@ Config tree (version-only leaves are on the subclasses):
     snmp                            (valueless, needs service snmp)
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "lldp"]
 
@@ -34,7 +34,7 @@ LEGACY_PROTOCOLS = ["cdp", "edp", "fdp", "sonmp"]
 DATUM_VALUES = ["WGS84", "NAD83", "MLLW"]
 
 
-class LLDPMapper(BaseFeatureMapper):
+class LLDPMapper(VersionedNodeMapper):
     """LLDP commands both labs share.
 
     ``interface disable`` lives on ``LLDPMapperV1_4`` and ``interface mode`` on
@@ -47,18 +47,7 @@ class LLDPMapper(BaseFeatureMapper):
         INTERFACE_DISABLE: ("get_interface_disable",),
         INTERFACE_MODE: ("get_interface_mode", "get_interface_mode_delete"),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"lldp {node} is not supported on this device")
+    _NODE_LABEL = "lldp {node}"
 
     # ========================================================================
     # Allowed values (lab templates)

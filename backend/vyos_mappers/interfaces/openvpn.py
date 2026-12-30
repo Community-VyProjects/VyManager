@@ -11,20 +11,20 @@ builder read ``versioned_nodes()`` instead of the version string.
 The config walk is ``openvpn_config_parse``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from gql_show import EnumValue
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces openvpn`` tag syntax on both labs (node.def validate-value regex).
 OPENVPN_NAME_PATTERN = r"vtun[0-9]+"
 
 
-class OpenvpnInterfaceMapper(BaseFeatureMapper):
+class OpenvpnInterfaceMapper(VersionedNodeMapper):
     """OpenVPN interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "openvpn"
@@ -53,18 +53,7 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
             "get_ip_version_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only openvpn nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"openvpn {node} is not supported on this device")
+    _NODE_LABEL = "openvpn {node}"
 
     # ========================================================================
     # Internal helpers

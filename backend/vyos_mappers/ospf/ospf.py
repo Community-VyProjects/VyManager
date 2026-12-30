@@ -11,11 +11,11 @@ The shared class holds the commands both labs have. 1.5-only path methods live
 on the subclass in ``ospf_versions``.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name, supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 # Lab syntax bounds (protocols ospf, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -54,7 +54,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class OspfMapper(BaseFeatureMapper):
+class OspfMapper(VersionedNodeMapper):
     """Shared OSPF commands. 1.5-only path methods live on the subclass."""
 
     # protocols ospf redistribute (both labs). nhrp is 1.5-only.
@@ -62,29 +62,16 @@ class OspfMapper(BaseFeatureMapper):
         "connected", "static", "bgp", "kernel", "rip", "isis", "babel",
     )
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "interface retransmit-window": "get_interface_retransmit_window",
-        "virtual-link retransmit-window": "get_area_virtual_link_retransmit_window",
-        "interface authentication null": "get_interface_authentication_null",
-        "virtual-link authentication null": "get_area_virtual_link_authentication_null",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "interface retransmit-window": ("get_interface_retransmit_window", "get_interface_retransmit_window_delete"),
+        "virtual-link retransmit-window": (
+            "get_area_virtual_link_retransmit_window",
+            "get_area_virtual_link_retransmit_window_delete",
+        ),
+        "interface authentication null": ("get_interface_authentication_null",),
+        "virtual-link authentication null": ("get_area_virtual_link_authentication_null",),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_ospf_config
