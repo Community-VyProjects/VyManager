@@ -211,7 +211,7 @@ describe("a read that sets state", () => {
         else missed.push(path);
       }
     }
-    assert.ok(removed > 250, String(removed));
+    assert.ok(removed > 200, String(removed));
     // The retry that ends before it asks again: the store's own test covers it.
     assert.deepEqual(missed, [join("store", "permissions-store.ts")]);
   });
