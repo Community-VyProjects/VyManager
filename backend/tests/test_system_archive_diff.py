@@ -135,26 +135,55 @@ def test_the_diff_hides_every_secret_of_the_backup_and_of_the_running_config(cli
     assert "discard_keeps" not in body
 
 
-@pytest.mark.parametrize("limit, fault", [
-    ("MAX_ARCHIVE_DIFF_PATH_PARTS", "it has too many nodes"),
-    ("MAX_ARCHIVE_DIFF_NAME_CHARS", "a name is too long"),
+SMALL = "system {\n    host-name r0\n    login {\n        user bob {\n        }\n    }\n}\n"
+# Thirty values of one leaf, three blocks down: each is a path of four parts.
+REPEATED = "a {\n    b {\n" + "".join(f"        c {n}\n" for n in range(30)) + "    }\n}\n"
+# Five leaves under a name of a hundred characters: the name is in the path of each, and of each value.
+LONG_NAMED = f"{'x' * 100} {{\n" + "".join(f"    leaf{n} v\n" for n in range(5)) + "}\n"
+
+
+def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
+    from routers.system import system as router
+    from utils.vyos_config_parser import parse_vyos_config
+
+    # system; host-name, login under it; the value r0; user; bob.
+    assert router._tree_size(parse_vyos_config(SMALL, strict=True)) == (5, 1 + 2 + 2 + 3 + 3 + 4, 6 + 15 + 11 + 17 + 15 + 18)
+    assert router._tree_size(parse_vyos_config(REPEATED, strict=True)) == (3, 1 + 2 + 3 + 30 * 4, 1 + 2 + 3 + 10 * 4 + 20 * 5)
+    assert router._tree_size(parse_vyos_config(LONG_NAMED, strict=True)) == (2, 1 + 5 * 2 + 5 * 3, 100 + 5 * 105 + 5 * 106)
+    assert router._tree_size({}) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("content, limit, most, fault", [
+    (SMALL, "MAX_ARCHIVE_DIFF_PATH_PARTS", 15, "it has too many nodes"),
+    (SMALL, "MAX_ARCHIVE_DIFF_PATH_CHARS", 82, "its names and values are too long"),
+    # Few nodes, many values of one leaf.
+    (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 126, "it has too many nodes"),
+    # Few parts, one long name above every leaf.
+    (LONG_NAMED, "MAX_ARCHIVE_DIFF_PATH_CHARS", 1155, "its names and values are too long"),
 ])
-def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetched, monkeypatch, limit, fault):
-    """Hiding the secrets looks up every node's whole path: the work is bounded before it starts."""
+def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetched, monkeypatch, content, limit, most, fault):
+    """Hiding the secrets looks up the whole path of every node and value: the work is bounded before it starts."""
     from routers.system import system as router
 
     calls = []
-    monkeypatch.setattr(router, "shown_changes", lambda *args: calls.append(args))
-    fetched["content"] = "system {\n    host-name r0\n    login {\n        user bob {\n        }\n    }\n}\n"
-    # The tree above: five dicts deep; 1 + 2 * 2 + 3 + 4 = 12 path parts; "host-name" has nine characters.
-    assert router._tree_size({"system": {"host-name": "r0", "login": {"user": {"bob": {}}}}}) == (5, 12, 9)
 
-    monkeypatch.setattr(router, limit, 8)
+    def diff(*args):
+        calls.append(args)
+        return {"has_changes": False}
+
+    monkeypatch.setattr(router, "shown_changes", diff)
+    fetched["content"] = content
+
+    monkeypatch.setattr(router, limit, most)
+    assert client.get("/vyos/system/config/archive-diff", params=PARAMS).status_code == 200
+    assert len(calls) == 1
+
+    monkeypatch.setattr(router, limit, most - 1)
     response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
 
     assert response.status_code == 400
     assert response.json()["detail"] == f"Backup file is not a valid VyOS config: {fault}"
-    assert calls == []
+    assert len(calls) == 1
 
 
 def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):

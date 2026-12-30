@@ -20,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, Tuple, cast
+from urllib.parse import quote
 import logging
 
 from routers.config.config import shown_changes
@@ -54,33 +55,62 @@ MAX_ARCHIVE_DIFF_BYTES = 16 * 1024 * 1024
 # No VyOS config nests anywhere near this deep; a deeper backup is refused
 # before the diff and the response encoder walk it recursively.
 MAX_ARCHIVE_DIFF_DEPTH = 64
-# The diff hides secrets by looking up every node's whole path, so its work is
-# the sum of the depths of all nodes, and the length of each name. A backup is
-# not our own data: a config with fifty thousand leaves has about half a
-# million path parts, and no node or tag is named in more than a few hundred
-# characters.
+# The diff hides secrets by looking up the whole path of every node and of
+# every value, each part of it and each character. A backup is not our own
+# data, so that work is bounded before it starts. A config with fifty thousand
+# leaves has about half a million path parts and a few million characters in
+# its paths and values.
 MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
-MAX_ARCHIVE_DIFF_NAME_CHARS = 1024
+MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
+# What a router answers when it cannot load a backup may quote the URL it was
+# told to load, with the login in it.
+RESTORE_FAILED_AT_THE_ARCHIVE = "The router could not load the backup from its archive location"
 
 
 def _tree_size(tree: Any) -> Tuple[int, int, int]:
-    """(deepest nesting, path parts of all nodes together, longest name) of a config tree.
+    """(deepest nesting, path parts, path characters) of a config tree.
 
-    Iterative, so any depth is safe.
+    The parts and the characters are those of the full path of every node and
+    of every value, added up: a name is counted once for each node and value
+    under it, a value of a multi leaf like any other. Iterative, so any depth
+    is safe.
     """
-    deepest = parts = longest = 0
-    stack = [(tree, 1)]
+    deepest = parts = chars = 0
+    # A node with the number of parts and of characters of the path to it.
+    stack = [(tree, 0, 0)]
     while stack:
-        node, depth = stack.pop()
+        node, depth, length = stack.pop()
         if isinstance(node, dict):
-            deepest = max(deepest, depth)
-            parts += depth * len(node)
+            deepest = max(deepest, depth + 1)
             for name, child in node.items():
-                longest = max(longest, len(str(name)))
-                stack.append((child, depth + 1))
+                here = length + len(str(name))
+                parts += depth + 1
+                chars += here
+                stack.append((child, depth + 1, here))
         elif isinstance(node, list):
-            stack.extend((child, depth) for child in node)
-    return deepest, parts, longest
+            stack.extend((item, depth, length) for item in node)
+        else:
+            parts += depth + 1
+            chars += length + len(str(node))
+    return deepest, parts, chars
+
+
+def _load_error(error: str, load_url: str) -> str:
+    """A router's error of a failed load as clients are shown it.
+
+    VyOS 1.4 quotes the URL it could not load, and an HTTP error quotes the
+    URL that was asked for in the end: after a redirect, with the path
+    normalized and the login percent-encoded, and cut where the reply was.
+    No rewriting finds every form, so an error naming a URL, or holding the
+    password in any spelling, is replaced; one that names none (a config the
+    router refuses, a connection it cannot open) is shown.
+    """
+    userinfo = load_url.partition("://")[2].rpartition("@")[0]
+    password = userinfo.partition(":")[2]
+    spellings = {password, quote(password), quote(password, safe="")} if password else set()
+    if "://" in error or any(spelling in error for spelling in spellings):
+        return RESTORE_FAILED_AT_THE_ARCHIVE
+    return error
 
 
 def _diff_backup_against_running(content: str, full_config: Dict[str, Any], version: str) -> Dict[str, Any]:
@@ -88,20 +118,20 @@ def _diff_backup_against_running(content: str, full_config: Dict[str, Any], vers
 
     CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
     that is not well formed, and for a tree no VyOS config has: blocks nested
-    deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or longer names than the
-    diff is given time for.
+    deeper than ``MAX_ARCHIVE_DIFF_DEPTH``, more nodes or more text in their
+    paths than the diff is given time for.
     """
     try:
         backup_config = parse_vyos_config(content, strict=True)
     except RecursionError:
         raise ValueError("blocks are nested too deeply") from None
-    deepest, parts, longest = _tree_size(backup_config)
+    deepest, parts, chars = _tree_size(backup_config)
     if deepest > MAX_ARCHIVE_DIFF_DEPTH:
         raise ValueError("blocks are nested too deeply")
     if parts > MAX_ARCHIVE_DIFF_PATH_PARTS:
         raise ValueError("it has too many nodes")
-    if longest > MAX_ARCHIVE_DIFF_NAME_CHARS:
-        raise ValueError("a name is too long")
+    if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
+        raise ValueError("its names and values are too long")
     return shown_changes(backup_config, full_config, version)
 
 
@@ -778,8 +808,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
         return VyOSResponse(
             success=response.status == 200,
             data=response.result if isinstance(response.result, dict) else None,
-            # VyOS 1.4 quotes the URL it could not load, with the password in it.
-            error=response.error.replace(load_url, mask_archive_location(load_url)) if response.error else None,
+            error=_load_error(response.error, load_url) if response.error else None,
         )
     except HTTPException:
         raise

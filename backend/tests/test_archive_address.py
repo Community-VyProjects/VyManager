@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fastapi import FastAPI
 
+import routers.system.system as system_router
 import utils.archive_url as archive_url
 import utils.ssh as ssh
 from tests.system_router_client import SystemService, system_client
@@ -1729,7 +1730,7 @@ def test_a_location_that_does_not_parse_is_a_400_that_does_not_quote_the_passwor
     assert [r.getMessage() for r in caplog.records if r.name != "httpx" and "Sup3r" in r.getMessage()] == []
 
 
-def test_a_failed_restore_does_not_show_the_password_of_the_url_the_router_loaded(client, service):
+def test_a_failed_restore_does_not_show_the_url_the_router_quotes(client, service):
     response = client.post(
         "/vyos/system/config/restore", json={"archive_location": SECRET_LOCATION, "filename": "config.boot"},
     )
@@ -1738,10 +1739,37 @@ def test_a_failed_restore_does_not_show_the_password_of_the_url_the_router_loade
     # The router was told the real URL, and quoted it back twice.
     assert service.loaded == ["sftp://vyos:Sup3rSecret@backup.lab/cfg/config.boot"]
     assert response.json() == {
-        "success": False,
-        "data": None,
-        "error": (
-            'Unable to download "sftp://vyos:***@backup.lab/cfg/config.boot": [Errno 111] Connection refused\n'
-            "No such config file at 'sftp://vyos:***@backup.lab/cfg/config.boot'"
-        ),
+        "success": False, "data": None, "error": "The router could not load the backup from its archive location",
     }
+
+
+LOAD_URL = 'http://arch:Su%per^1@archive.example/cfg/../cfg/config.boot'
+SHOWN = [
+    "[Errno 111] Connection refused",
+    "HTTPConnectionPool(host='archive.example', port=80): Max retries exceeded with url: /cfg/config.boot",
+    "Set failed\n\n  Invalid value for interface eth9",
+]
+HIDDEN = [
+    # As given, as VyOS 1.4 quotes it.
+    f'Unable to download "{LOAD_URL}": [Errno 111] Connection refused',
+    # As requests reports the URL it asked for in the end: after a redirect, normalized, the login percent-encoded.
+    "404 Client Error: Not Found for url: http://arch:Su%25per%5E1@archive.example/gone/config.boot",
+    "404 Client Error: Not Found for url: http://arch:Su%per^1@archive.example/cfg/config.boot",
+    # Cut where pyvyos cuts a reply that is not JSON.
+    "404 Client Error: Not Found for url: http://arch:Su%25pe",
+    "404 Client Error: Not Found for url: http://ar",
+    # The password in any spelling, with no URL around it.
+    "login failed for arch with Su%per^1",
+    "login failed for arch with Su%25per%5E1",
+]
+
+
+@pytest.mark.parametrize("error", SHOWN)
+def test_a_load_error_that_names_no_url_is_shown(error):
+    assert system_router._load_error(error, LOAD_URL) == error
+    assert system_router._load_error(error, "tftp://archive.example/cfg/config.boot") == error
+
+
+@pytest.mark.parametrize("error", HIDDEN)
+def test_a_load_error_that_names_a_url_or_holds_the_password_is_replaced(error):
+    assert system_router._load_error(error, LOAD_URL) == "The router could not load the backup from its archive location"
