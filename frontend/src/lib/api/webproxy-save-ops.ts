@@ -1,7 +1,7 @@
 import { firstRangeIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { isFqdn, isIPAddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
+import { isIPAddressOrFqdn, isIPv4AddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import type {
   BatchOperation,
@@ -261,11 +261,6 @@ function descriptionProblem(
 ): WebProxyProblem<"description", DescriptionProblemKey> | null {
   const issue = descriptionIssue(text(description));
   return issue && problem(issue.problem, "description", issue.params);
-}
-
-/** `local-block` / `local-ok`: an IPv4 address or FQDN. */
-function isLocalSite(value: string): boolean {
-  return isIPv4Address(value) || isFqdn(value);
 }
 
 /** The first listed value the lab validator refuses, as a keyed problem naming it. */
@@ -628,8 +623,8 @@ export type LocalSiteField = "local_block" | "local_ok";
 /** Pass the lists with the add-box text merged, as the save sends them. */
 function localSitesProblem(lists: Pick<SquidGuard, LocalSiteField>): WebProxyProblem<LocalSiteField, "listIpv4OrFqdn"> | null {
   return (
-    listValueProblem("listIpv4OrFqdn", "local_block" as LocalSiteField, lists.local_block, isLocalSite) ??
-    listValueProblem("listIpv4OrFqdn", "local_ok" as LocalSiteField, lists.local_ok, isLocalSite)
+    listValueProblem("listIpv4OrFqdn", "local_block" as LocalSiteField, lists.local_block, isIPv4AddressOrFqdn) ??
+    listValueProblem("listIpv4OrFqdn", "local_ok" as LocalSiteField, lists.local_ok, isIPv4AddressOrFqdn)
   );
 }
 

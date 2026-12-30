@@ -1458,6 +1458,7 @@ export function DHCPServerContent() {
                 onOpenChange={(open) => !open && setAddingLeaseToStatic(null)}
                 lease={addingLeaseToStatic}
                 network={currentNetwork}
+                capabilities={capabilities}
                 onSuccess={() => {
                   reloadAll();
                   // Switch to Static Mappings tab to show the new mapping

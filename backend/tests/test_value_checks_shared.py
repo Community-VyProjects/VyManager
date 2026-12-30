@@ -121,6 +121,12 @@ _parsed = functools.cache(ast.parse)
 # (path relative to backend/, pattern as written, why the module keeps it)
 REGEX_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
+        "vyos_mappers/dhcp_server/dhcp_server_versions/v1_5.py",
+        "[A-Za-z0-9][-.A-Za-z0-9]*",
+        "MAPPING_PATTERN is the per-version static-mapping name regex capabilities serve to the screen "
+        "(1.4 has another); on 1.5 the lab regex is spelled like the fqdn one",
+    ),
+    (
         "vyos_mappers/dhcpv6_server/dhcpv6_server_versions/v1_5.py",
         "[A-Za-z0-9][-.A-Za-z0-9]*",
         "MAPPING_PATTERN is the per-version static-mapping name regex capabilities serve to the screen "

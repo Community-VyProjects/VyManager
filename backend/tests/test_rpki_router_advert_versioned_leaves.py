@@ -217,7 +217,7 @@ def test_vrf_rpki_cache_op_rejects_an_empty_cache_name(method):
 @pytest.mark.parametrize(
     "method, value",
     [
-        ("delete_vrf_dhcp_global_parameters", ""),
+        ("delete_vrf_dhcpv6_global_name_server", ""),
         ("delete_vrf_bgp_neighbor", ""),
         ("set_vrf_rpki_cache_port", f"{CACHE},"),
         ("set_vrf_rpki_cache_port", ",3323"),

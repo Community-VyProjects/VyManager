@@ -74,6 +74,11 @@ export function isFqdn(value: string): boolean {
   return FQDN.test(value);
 }
 
+/** A value the lab `ipv4-address` or `fqdn` validator takes. A surrounding space is refused. */
+export function isIPv4AddressOrFqdn(value: string): boolean {
+  return isIPv4Address(value) || isFqdn(value);
+}
+
 /** A value the lab `ip-address` or `fqdn` validator takes. A surrounding space is refused. */
 export function isIPAddressOrFqdn(value: string): boolean {
   return isIPAddress(value) || isFqdn(value);

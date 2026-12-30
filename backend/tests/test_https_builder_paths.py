@@ -77,6 +77,18 @@ V15_ONLY_CASES = [
     ('set_api_debug', (), 'set', ['service', 'https', 'api', 'rest', 'debug']),
     ('set_api_rest', (), 'set', ['service', 'https', 'api', 'rest']),
     ('set_api_strict', (), 'set', ['service', 'https', 'api', 'rest', 'strict']),
+    ('delete_certificates_verify_client', (), 'delete', ['service', 'https', 'certificates', 'verify-client']),
+    ('set_certificates_verify_client', ('optional',), 'set', ['service', 'https', 'certificates', 'verify-client', 'optional']),
+    ('delete_api_rest_auth_expiration', (), 'delete', ['service', 'https', 'api', 'rest', 'authentication', 'expiration']),
+    ('set_api_rest_auth_expiration', ('600',), 'set', ['service', 'https', 'api', 'rest', 'authentication', 'expiration', '600']),
+    ('delete_api_rest_auth_secret_length', (), 'delete', ['service', 'https', 'api', 'rest', 'authentication', 'secret-length']),
+    ('set_api_rest_auth_secret_length', ('64',), 'set', ['service', 'https', 'api', 'rest', 'authentication', 'secret-length', '64']),
+    ('delete_api_rest_auth_oidc_issuer', (), 'delete', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'issuer']),
+    ('set_api_rest_auth_oidc_issuer', ('https://idp.example/realms/vyos',), 'set', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'issuer', 'https://idp.example/realms/vyos']),
+    ('delete_api_rest_auth_oidc_audience', (), 'delete', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'audience']),
+    ('set_api_rest_auth_oidc_audience', ('vyos-api',), 'set', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'audience', 'vyos-api']),
+    ('delete_api_rest_auth_oidc_jwks_url', (), 'delete', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'jwks-url']),
+    ('set_api_rest_auth_oidc_jwks_url', ('https://idp.example/certs',), 'set', ['service', 'https', 'api', 'rest', 'authentication', 'oidc', 'jwks-url', 'https://idp.example/certs']),
 ]
 
 
@@ -100,11 +112,23 @@ def test_https_v1_4_only_paths(method, args, op, expected_path):
     _run("1.4", method, args, op, expected_path)
 
 
-@pytest.mark.parametrize("method", ["set_api_rest", "delete_api_rest"])
-def test_https_api_rest_is_rejected_on_1_4(method):
+def _gate(method):
+    """The version-only node a 1.5 op names in its refusal on 1.4."""
+    if "_verify_client" in method:
+        return "certificates verify-client"
+    return "api rest authentication" if "_rest_auth_" in method else "api rest"
+
+
+V14_METHODS = {row[0] for row in V14_ONLY_CASES}
+
+
+@pytest.mark.parametrize(
+    "method, args", [(row[0], row[1]) for row in V15_ONLY_CASES if row[0] not in V14_METHODS]
+)
+def test_1_5_only_ops_are_rejected_on_1_4(method, args):
     builder = HTTPSBatchBuilder("1.4")
-    with pytest.raises(ValueError, match="api rest is not supported on this device"):
-        getattr(builder, method)()
+    with pytest.raises(ValueError, match=f"^{_gate(method)} is not supported on this device$"):
+        getattr(builder, method)(*args)
     assert builder.get_operations() == []
 
 
@@ -132,6 +156,12 @@ def test_https_capability_flags_follow_the_mapper(monkeypatch):
     assert "version_info" not in caps_15
     assert caps_14["features"]["api_rest"]["supported"] is False
     assert caps_15["features"]["api_rest"]["supported"] is True
+    assert caps_14["features"]["api_rest_auth"]["supported"] is False
+    assert caps_15["features"]["api_rest_auth"]["supported"] is True
+    assert caps_14["features"]["verify_client"]["supported"] is False
+    assert caps_14["features"]["verify_client"]["modes"] == []
+    assert caps_15["features"]["verify_client"]["supported"] is True
+    assert caps_15["features"]["verify_client"]["modes"] == ["optional", "required"]
     assert caps_14["features"]["api_cors"]["cors_scope"] == "api"
     assert caps_15["features"]["api_cors"]["cors_scope"] == "graphql"
     for caps in (caps_14, caps_15):
@@ -153,5 +183,8 @@ def test_https_capability_flags_follow_the_mapper(monkeypatch):
     monkeypatch.setattr(HTTPSMapper, "_TLS_VERSIONS", ("1.3",))
     caps = HTTPSBatchBuilder("1.5").get_capabilities()["features"]
     assert caps["api_rest"]["supported"] is False
+    assert caps["api_rest_auth"]["supported"] is False
+    assert caps["verify_client"]["supported"] is False
+    assert caps["verify_client"]["modes"] == []
     assert caps["tls_version"]["options"] == ["1.3"]
 

@@ -9,6 +9,7 @@ import ast
 import asyncio
 import threading
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -51,6 +52,7 @@ def test_paths_match_the_op_tree(version):
     assert power.get_now_path() == ["now"]
     assert power.get_cancel_path() == ["cancel"]
     assert power.get_at_path("19:30") == ["at", "19:30"]
+    assert power.get_at_path("9:05", date(2030, 7, 1)) == ["at", "9:05", "date", "01/07/2030"]
     assert power.get_in_path("5") == ["in", "5"]
     assert power.get_status_show_path() == ["reboot"]
     assert SystemUpdatesMapper(version).get_updates_show_path() == ["system", "updates"]

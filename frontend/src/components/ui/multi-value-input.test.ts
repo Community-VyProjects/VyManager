@@ -444,6 +444,9 @@ const KEYED_MERGES: KeyedMerge[] = [
     "src/components/service/dhcpv6-server/DHCPv6ServerStaticMappingModal.tsx", "draft.ipv6Addresses", "valueKey"],
   ["src/lib/api/dhcpv6-server-save-ops.ts", "withDraftValue(values, draft, valueKey)",
     "src/components/service/dhcpv6-server/DHCPv6ServerStaticMappingModal.tsx", "draft.ipv6Prefixes", "valueKey"],
+  // Every list of the VRF schema dialogs.
+  ["src/lib/api/vrf-schema-save-ops.ts", "withDraftValue(Array.isArray(list) ? list : [], drafts[key] ?? \"\", schemaListKey)",
+    "src/components/vrf/schema/SchemaEditor.tsx", "(value as string[]) || []", "schemaListKey"],
   // Helpers that take the list's key: each list is named by the helper call that passes it.
   ["src/lib/api/dns-forwarding-save-ops.ts", "withDraftValue(values, draft, key)",
     "src/components/service/dns-forwarding/DNSForwardingSettingsModal.tsx", "draft[key]", "addressKey",

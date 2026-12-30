@@ -14,7 +14,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Plus, Pencil, Trash2, Layers } from "lucide-react";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { vrfService } from "@/lib/api/vrf";
+import { vrfService, type VrfDhcpValues } from "@/lib/api/vrf";
+import { schemaDeleteOps } from "@/lib/api/vrf-schema-save-ops";
 import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
@@ -31,6 +32,8 @@ interface EntityListEditorProps<K extends string> {
   group: EntityGroupSpec<K>;
   /** The served bounds the number fields name. */
   ranges: Record<K, NumberRange>;
+  /** The served value lists the `valuesKey` fields offer. */
+  valueLists?: VrfDhcpValues;
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
   /** The server's client classes, for the fields that name one. */
@@ -58,6 +61,7 @@ export function EntityListEditor<K extends string>({
   contextArgs = [],
   group,
   ranges,
+  valueLists,
   rawParent,
   clientClasses,
   canWrite,
@@ -110,9 +114,7 @@ export function EntityListEditor<K extends string>({
   const deleteEntity = async (id: string) => {
     markBusy(true);
     try {
-      await vrfService.batchConfigure([
-        { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
-      ]);
+      await vrfService.batchConfigure(schemaDeleteOps(group, prefix, id, ids));
     } catch (e) {
       throw new Error(caughtMessage(e, tc("deleteFailed")));
     } finally {
@@ -213,6 +215,7 @@ export function EntityListEditor<K extends string>({
           vrfName={vrfName}
           sections={group.schema}
           ranges={ranges}
+          valueLists={valueLists}
           scope={groupScope(group)}
           rawConfig={Object.hasOwn(entities, editId) ? entities[editId] : undefined}
           contextArgs={[...contextArgs, editId]}
@@ -245,6 +248,7 @@ export function EntityListEditor<K extends string>({
               contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
               ranges={ranges}
+              valueLists={valueLists}
               rawParent={entities[childCtx.id]}
               clientClasses={clientClasses}
               canWrite={canWrite}

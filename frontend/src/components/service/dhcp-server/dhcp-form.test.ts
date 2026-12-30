@@ -18,6 +18,7 @@ import {
   submitMappingUpdate,
   submitRangeCreate,
   submitRangeUpdate,
+  type MappingRules,
   validateMappingCreate,
   validateMappingShared,
   validateRangeCreate,
@@ -181,24 +182,47 @@ describe("validateRangeCreate", () => {
     const draft = emptyRangeDraft();
     draft.startIp = "192.168.1.10";
     draft.stopIp = "192.168.1.20";
-    assert.equal(validateRangeCreate(draft), "validation.selectSubnet");
-    assert.equal(validateRangeShared(draft), null);
+    assert.equal(validateRangeCreate(draft, network), "validation.selectSubnet");
+    assert.equal(validateRangeCreate({ ...draft, subnet: "192.168.1.0/24" }, network), null);
   });
 
   it("requires start and stop on both modes", () => {
     const draft = emptyRangeDraft();
     draft.subnet = "192.168.1.0/24";
-    assert.equal(validateRangeCreate(draft), "validation.startIpRequired");
-    assert.equal(validateRangeShared(draft), "validation.startIpRequired");
+    assert.equal(validateRangeCreate(draft, network), "validation.startIpRequired");
+    assert.equal(validateRangeShared(draft, network), "validation.startIpRequired");
   });
 
   it("names the octets only for an octet above 255; a leading zero is invalid", () => {
     const draft = { subnet: "10.0.0.0/24", startIp: "10.0.0.300", stopIp: "10.0.0.20" };
-    assert.equal(validateRangeShared(draft), "validation.startIpOctets");
-    assert.equal(validateRangeShared({ ...draft, startIp: "010.0.0.1" }), "validation.startIpInvalid");
-    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.256" }), "validation.stopIpOctets");
-    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.020" }), "validation.stopIpInvalid");
-    assert.equal(validateRangeShared({ ...draft, startIp: " 10.0.0.1 ", stopIp: "10.0.0.20" }), null);
+    assert.equal(validateRangeShared(draft, network), "validation.startIpOctets");
+    assert.equal(validateRangeShared({ ...draft, startIp: "010.0.0.1" }, network), "validation.startIpInvalid");
+    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.256" }, network), "validation.stopIpOctets");
+    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.020" }, network), "validation.stopIpInvalid");
+    assert.equal(validateRangeShared({ ...draft, startIp: " 10.0.0.1 ", stopIp: "10.0.0.20" }, network), null);
+  });
+});
+
+describe("a range beside the others of its subnet", () => {
+  const range = (startIp: string, stopIp: string) => ({ subnet: "192.168.1.0/24", startIp, stopIp });
+  const key = (startIp: string, stopIp: string, id?: string) => {
+    const found = validateRangeShared(range(startIp, stopIp), network, id);
+    return found && (typeof found === "string" ? found : found.key.replace("subnetForm.errors.", ""));
+  };
+
+  it("lies in the subnet, start first", () => {
+    assert.equal(key("192.168.1.10", "192.168.1.10"), null);
+    assert.equal(key("192.168.1.20", "192.168.1.10"), "rangeInvalid");
+    assert.equal(key("192.168.2.10", "192.168.2.20"), "rangeInvalid");
+  });
+
+  it("overlaps none of them, itself aside (stored: 100 to 200)", () => {
+    for (const [start, stop] of [["90", "100"], ["200", "210"], ["120", "130"], ["50", "250"]]) {
+      assert.equal(key(`192.168.1.${start}`, `192.168.1.${stop}`), "rangeOverlap");
+      assert.equal(key(`192.168.1.${start}`, `192.168.1.${stop}`, "2"), null);
+    }
+    assert.equal(key("192.168.1.90", "192.168.1.99"), null);
+    assert.equal(key("192.168.1.201", "192.168.1.210"), null);
   });
 });
 
@@ -351,14 +375,26 @@ describe("range update", () => {
   });
 });
 
+const RULES: MappingRules = { duid: true, namePattern: "[A-Za-z0-9][-.A-Za-z0-9]*" };
+const NO_DUID: MappingRules = { duid: false, namePattern: "[-_a-zA-Z0-9.]+" };
+
 describe("validateMappingCreate", () => {
+  it("checks the name with the version's syntax", () => {
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", ipAddress: "192.168.1.50", macAddress: "AA:BB:CC:DD:EE:FF" };
+    const named = (name: string, rules: MappingRules) => validateMappingCreate({ ...draft, name }, network, rules);
+    assert.equal(named("pc.lan", RULES), null);
+    assert.equal(named("pc.lan", NO_DUID), null);
+    assert.equal(named("my_pc", NO_DUID), null);
+    for (const name of ["my_pc", "-pc", "a b"]) assert.equal(named(name, RULES), "validation.mappingNameInvalid");
+  });
+
   it("rejects a missing name on create only", () => {
     const draft = emptyMappingDraft();
     draft.subnet = "192.168.1.0/24";
     draft.ipAddress = "192.168.1.50";
     draft.macAddress = "AA:BB:CC:DD:EE:FF";
-    assert.equal(validateMappingCreate(draft, false), "validation.mappingNameRequired");
-    assert.equal(validateMappingShared(draft), null);
+    assert.equal(validateMappingCreate(draft, network, NO_DUID), "validation.mappingNameRequired");
+    assert.equal(validateMappingShared(draft, network, NO_DUID), null);
   });
 
   it("requires an IP on create only", () => {
@@ -366,21 +402,21 @@ describe("validateMappingCreate", () => {
     draft.subnet = "192.168.1.0/24";
     draft.name = "printer";
     draft.macAddress = "AA:BB:CC:DD:EE:FF";
-    assert.equal(validateMappingCreate(draft, false), "validation.ipRequired");
-    assert.equal(validateMappingShared(draft), null);
+    assert.equal(validateMappingCreate(draft, network, NO_DUID), "validation.ipRequired");
+    assert.equal(validateMappingShared(draft, network, NO_DUID), null);
   });
 
   it("names the octets only for an octet above 255; a leading zero is invalid", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", macAddress: "AA:BB:CC:DD:EE:FF" };
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.256" }), "validation.ipOctets");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "010.0.0.1" }), "validation.ipInvalid");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.050" }), "validation.ipInvalid");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }), null);
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.256" }, network, NO_DUID), "validation.ipOctets");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "010.0.0.1" }, network, NO_DUID), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.050" }, network, NO_DUID), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }, network, NO_DUID), null);
   });
 
   it("takes a description of one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50", macAddress: "AA:BB:CC:DD:EE:FF" };
-    for (const check of [validateMappingShared, (d: typeof draft) => validateMappingCreate(d, false)]) {
+    for (const check of [validateMappingShared, validateMappingCreate].map((f) => (d: typeof draft) => f(d, network, NO_DUID))) {
       assert.equal(check({ ...draft, description: ` ${"中".repeat(85)} ` }), null);
       assert.deepEqual(check({ ...draft, description: "中".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
       assert.deepEqual(check({ ...draft, description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
@@ -388,11 +424,49 @@ describe("validateMappingCreate", () => {
     }
   });
 
+  it("wants one identifier for an address and never two, on create and edit", () => {
+    const mac = "AA:BB:CC:DD:EE:FF";
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
+    for (const check of [validateMappingShared, validateMappingCreate]) {
+      assert.equal(check(draft, network, RULES), "validation.macOrDuidRequired");
+      assert.equal(check(draft, network, NO_DUID), "validation.macRequired");
+      assert.equal(check({ ...draft, duid: "00:01" }, network, RULES), null);
+      assert.equal(check({ ...draft, macAddress: mac }, network, RULES), null);
+      assert.equal(check({ ...draft, macAddress: mac, duid: "00:01" }, network, RULES), "validation.macAndDuid");
+    }
+    // A stored mapping without an address commits with one identifier or none.
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "" }, network, RULES), null);
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "", macAddress: mac, duid: "00:01" }, network, RULES), "validation.macAndDuid");
+  });
+
+  it("shares no value with another enabled mapping of the subnet", () => {
+    const other: DHCPStaticMapping = { name: "nas", ip_address: "192.168.1.60", mac_address: "aa:bb:cc:00:00:01", disable: false };
+    const twin: DHCPStaticMapping = { name: "cam", ip_address: "192.168.1.61", duid: "00:01:aa", disable: false };
+    const holding = (...static_mappings: DHCPStaticMapping[]) => ({ ...network, subnets: [{ ...network.subnets[0], static_mappings }] });
+    const net = holding(other, twin);
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "new", ipAddress: "192.168.1.70", macAddress: "aa:bb:cc:00:00:02" };
+    const byDuid = { ...draft, macAddress: "", duid: "00:01:AA" };
+    assert.equal(validateMappingCreate(draft, net, RULES), null);
+    assert.equal(validateMappingCreate({ ...draft, name: " nas " }, net, RULES), "validation.mappingNameTaken");
+    for (const check of [validateMappingCreate, validateMappingShared]) {
+      assert.equal(check({ ...draft, ipAddress: "192.168.2.70" }, net, RULES), "validation.ipOutside");
+      assert.equal(check({ ...draft, ipAddress: "192.168.1.60" }, net, RULES), "validation.ipTaken");
+      assert.equal(check({ ...draft, macAddress: "AA:BB:CC:00:00:01" }, net, RULES), "validation.macTaken");
+      assert.equal(check(byDuid, net, RULES), "validation.duidTaken");
+      assert.equal(check({ ...byDuid, duid: "zz" }, net, RULES), "validation.duidInvalid");
+      assert.equal(check({ ...draft, ipAddress: "192.168.1.60" }, holding({ ...other, disable: true }), RULES), null);
+    }
+    // An edit is not compared with itself, and a disabled mapping with none.
+    const same = { ...draft, name: "nas", ipAddress: "192.168.1.60", macAddress: "aa:bb:cc:00:00:01" };
+    assert.equal(validateMappingShared(same, net, RULES, "nas"), null);
+    assert.equal(validateMappingShared({ ...same, name: "x", disabled: true }, net, RULES, "x"), null);
+  });
+
   it("takes a colon-separated MAC only (the lab mac-address leaf)", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
-    assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }), "validation.macInvalid");
-    assert.equal(validateMappingShared({ ...draft, macAddress: "0011.2233.4455" }), "validation.macInvalid");
-    assert.equal(validateMappingShared({ ...draft, macAddress: " 00:11:22:33:44:55 " }), null);
+    assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }, network, NO_DUID), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: "0011.2233.4455" }, network, NO_DUID), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: " 00:11:22:33:44:55 " }, network, NO_DUID), null);
   });
 });
 

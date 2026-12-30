@@ -3,7 +3,10 @@ import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { isIPAddress } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
+import { isTagName } from "../validators/tag-name";
 import {
   firstDuplicate,
   flag,
@@ -205,6 +208,8 @@ interface DHCPFieldCapability {
 interface DHCPFailoverCapability extends DHCPFieldCapability {
   modes: string[];
   statuses: string[];
+  /** What the peer and source address leaves take. */
+  address_families: ("ipv4" | "ipv6")[];
 }
 
 interface DHCPDdnsKeaCapability extends DHCPFieldCapability {
@@ -225,6 +230,40 @@ export function rangeAddressOps(
   return ops;
 }
 
+/** The leaves high availability is refused without, once any of its leaves but the mode is set (both versions). */
+const FAILOVER_REQUIRED = ["name", "remote", "source_address", "status"] as const;
+
+export type FailoverRequiredField = (typeof FAILOVER_REQUIRED)[number];
+
+export type FailoverProblem = SaveIssue<"required" | "certificatePair"> & {
+  /** The empty field of `required`. */
+  field?: FailoverRequiredField;
+};
+
+/** Why the commit would refuse the high-availability settings, or null. All of them cleared turns it off. */
+export function failoverProblem(updated: Omit<DHCPFailoverConfig, "mode">): FailoverProblem | null {
+  const certificate = text(updated.certificate);
+  const caCertificate = text(updated.ca_certificate);
+  if (!certificate && !caCertificate && FAILOVER_REQUIRED.every((field) => !text(updated[field]))) return null;
+  const field = FAILOVER_REQUIRED.find((name) => !text(updated[name]));
+  if (field) return { ...saveIssue("required"), field };
+  return Boolean(certificate) === Boolean(caCertificate) ? null : saveIssue("certificatePair");
+}
+
+/** The first high-availability value the device refuses, or null; `families` are the served address families. */
+export function failoverValueProblem(
+  updated: Omit<DHCPFailoverConfig, "mode">,
+  families: ("ipv4" | "ipv6")[],
+): { field: "name" | "remote" | "source_address"; value: string } | null {
+  const isAddress = families.includes("ipv6") ? isIPAddress : isIPv4Address;
+  const checks = { name: isTagName, remote: isAddress, source_address: isAddress };
+  for (const field of ["name", "remote", "source_address"] as const) {
+    const value = text(updated[field]);
+    if (value && !checks[field](value)) return { field, value };
+  }
+  return null;
+}
+
 /** A TSIG key as the form holds it. */
 export interface DdnsTsigKeyForm extends DHCPDdnsTsigKey {
   /** The name of the stored key the row was filled from; null for a new row. */
@@ -239,7 +278,7 @@ export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsig
  */
 export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
 
-export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | "nothingSet" | SecretMaskProblem;
 
 /** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
 export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm, ranges: DHCPServerRanges): SaveIssue<DdnsProblem> | null {
@@ -348,6 +387,8 @@ export interface DHCPCapabilitiesResponse {
   };
   catalog?: DhcpCatalog;
   ranges: DHCPServerRanges;
+  /** The lab's full-match syntax of the names. */
+  patterns: { static_mapping_name: string };
   instance_name?: string;
   instance_id?: string;
 }
@@ -1232,6 +1273,10 @@ export class DHCPServerService {
         diffDomains("forward-domain", original.forward_domains, updated.forward_domains);
         diffDomains("reverse-domain", original.reverse_domains, updated.reverse_domains);
       }
+    }
+    // The builder has no op for the bare node, so a save with nothing filled in would turn nothing on.
+    if (operations.length === 0 && kea && updated.present && !original.present) {
+      throw new Error(problemText(saveIssue("nothingSet")));
     }
     if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });

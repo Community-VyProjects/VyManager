@@ -34,15 +34,17 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
   emptyMappingDraft,
   mappingDraftFrom,
   submitMappingCreate,
   submitMappingUpdate,
+  mappingRules,
   validateMappingCreate,
   validateMappingShared,
   type MappingDraft,
@@ -55,7 +57,7 @@ interface StaticMappingModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   network: DHCPSharedNetwork;
-  capabilities?: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existing?: {
     network: string;
     subnet: string;
@@ -73,8 +75,9 @@ export function StaticMappingModal({
 }: StaticMappingModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
-  const mappingLeaves = capabilities?.catalog?.static_mapping ?? NO_LEAVES;
+  const mappingLeaves = capabilities.catalog?.static_mapping ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored mapping.
   const [draft, setDraft] = useState<MappingDraft>(() => {
     if (existing) return mappingDraftFrom(existing.subnet, existing.mapping);
@@ -101,17 +104,17 @@ export function StaticMappingModal({
   };
 
   const handleSubmit = async () => {
-    const canDuid = capabilities?.fields.static_mapping_duid?.supported ?? false;
-    const validationError = isEdit
-      ? validateMappingShared(draft)
-      : validateMappingCreate(draft, canDuid);
+    const rules = mappingRules(capabilities);
+    const validationError = existing
+      ? validateMappingShared(draft, network, rules, existing.mapping.name)
+      : validateMappingCreate(draft, network, rules);
     if (validationError) {
       setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;
     }
-    const badOption = catalogRangeProblem(mappingLeaves, catalogDraft);
+    const badOption = catalogProblem(mappingLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 
@@ -257,7 +260,7 @@ export function StaticMappingModal({
             </p>
           </div>
 
-          {capabilities?.fields.static_mapping_duid?.supported && (
+          {capabilities.fields.static_mapping_duid.supported && (
             <div className="space-y-2">
               <Label htmlFor="duid">DUID</Label>
               <Input
@@ -267,11 +270,6 @@ export function StaticMappingModal({
                 onChange={(e) => patch({ duid: e.target.value })}
                 className="font-mono"
               />
-              {!isEdit && (
-                <p className="text-xs text-muted-foreground">
-                  {t("mapping.duidHelp")}
-                </p>
-              )}
             </div>
           )}
 
@@ -295,7 +293,7 @@ export function StaticMappingModal({
             </div>
           )}
 
-          {capabilities?.fields.static_mapping_description?.supported && (
+          {capabilities.fields.static_mapping_description.supported && (
             <div className="space-y-2">
               <Label htmlFor="mapping-description">{tc("description")}</Label>
               <Input

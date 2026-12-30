@@ -28,10 +28,11 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
@@ -41,6 +42,7 @@ import {
   serverFieldSupport,
   submitServerCreate,
   submitServerUpdate,
+  serverClash,
   validateServerCreate,
   validateServerShared,
   type ServerDraft,
@@ -72,12 +74,15 @@ export function DHCPServerModal({
 }: DHCPServerModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const subnetLeaves = capabilities.catalog?.subnet ?? NO_LEAVES;
   const support = serverFieldSupport(capabilities);
+  // The commit wants a range or a static mapping.
+  const rangeOptional = (existing?.subnet.static_mappings.length ?? 0) > 0;
 
   // The page remounts this dialog on every open, so the form starts from the stored subnet (edit),
   // or empty with the network the page asked to add to.
@@ -177,7 +182,7 @@ export function DHCPServerModal({
   const handleSubmit = async () => {
     const draft = readDraft();
     const validationError = isEdit && existing
-      ? validateServerShared(draft, existing.subnet.subnet, capabilities.ranges)
+      ? validateServerShared(draft, existing.subnet, capabilities.ranges)
       : validateServerCreate(draft, capabilities.ranges);
     if (validationError) {
       if (validationError.key === "rangeError") {
@@ -185,14 +190,18 @@ export function DHCPServerModal({
         setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
         return;
       }
+      if (validationError.key === "catalog.valueInvalid") {
+        setError(problemText(validationError));
+        return;
+      }
       const { key } = validationError;
       const values = "values" in validationError ? validationError.values : undefined;
       setError(isDescriptionProblem(key) ? tc(key, values) : t(key, values));
       return;
     }
-    const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);
+    const badOption = catalogProblem(subnetLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 
@@ -216,10 +225,14 @@ export function DHCPServerModal({
           dhcpServerService,
         );
       } else {
+        const config = await dhcpServerService.getConfig();
+        const clash = serverClash(draft, config);
+        if (clash) {
+          setError(t(clash.key, clash.values));
+          return;
+        }
         const idRange = capabilities.ranges.subnet_id;
-        const subnetId = support.hasSubnetId && idRange
-          ? nextSubnetId(await dhcpServerService.getConfig(), idRange)
-          : undefined;
+        const subnetId = support.hasSubnetId && idRange ? nextSubnetId(config, idRange) : undefined;
         await submitServerCreate(
           draft,
           support,
@@ -450,7 +463,7 @@ export function DHCPServerModal({
                 )}
 
                 <div>
-                  <Label htmlFor="defaultRouter" className="required">
+                  <Label htmlFor="defaultRouter" className={isEdit ? undefined : "required"}>
                     {t("subnetForm.defaultRouter")}
                   </Label>
                   <Input
@@ -462,7 +475,7 @@ export function DHCPServerModal({
                 </div>
 
                 <div>
-                  <Label htmlFor="domainName" className="required">
+                  <Label htmlFor="domainName" className={isEdit ? undefined : "required"}>
                     {t("catalog.labels.domain-name")}
                   </Label>
                   <Input
@@ -476,7 +489,7 @@ export function DHCPServerModal({
                 <div>
                   <NumberField
                     className=""
-                    labelClassName="required"
+                    labelClassName={isEdit ? undefined : "required"}
                     id="lease"
                     label={t("subnetForm.leaseTime")}
                     value={lease}
@@ -494,7 +507,7 @@ export function DHCPServerModal({
             {/* DNS Tab */}
             <TabsContent value="dns" className="space-y-4 mt-4">
               <div>
-                <Label id="dhcp-nameServers-label" className="required">{t("subnetForm.nameServers")}</Label>
+                <Label id="dhcp-nameServers-label" className={isEdit ? undefined : "required"}>{t("subnetForm.nameServers")}</Label>
                 <div role="group" aria-labelledby="dhcp-nameServers-label" className="space-y-2 mt-2">
                   {nameServers.map((ns, index) => (
                     <div key={index} className="flex gap-2">
@@ -569,7 +582,7 @@ export function DHCPServerModal({
             {/* DHCP Pool Tab */}
             <TabsContent value="pool" className="space-y-4 mt-4">
               <div>
-                <Label id="dhcp-ipRanges-label" className="required">{t("subnetForm.ipRanges")}</Label>
+                <Label id="dhcp-ipRanges-label" className={rangeOptional ? undefined : "required"}>{t("subnetForm.ipRanges")}</Label>
                 <div role="group" aria-labelledby="dhcp-ipRanges-label" className="space-y-3 mt-2">
                   {ranges.map((range, index) => (
                     <div key={index} className="flex gap-2 items-start">
@@ -591,13 +604,13 @@ export function DHCPServerModal({
                           />
                         </div>
                       </div>
-                      {ranges.length > 1 && (
+                      {(ranges.length > 1 || rangeOptional) && (
                         <Button
                           type="button"
                           variant="outline"
                           size="icon"
                           onClick={() => removeRange(index)}
-                          aria-label={tc("removeValue", { value: range.start || range.stop ? `${range.start}-${range.stop}` : t("subnetForm.ipRanges") })}
+                          aria-label={tc("removeValue", { value: [range.start, range.stop].filter(Boolean).join("-") || t("subnetForm.ipRanges") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />

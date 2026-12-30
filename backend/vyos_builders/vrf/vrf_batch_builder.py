@@ -13,6 +13,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
+from vyos_mappers.system.time_zones import TIME_ZONES
 from vyos_mappers.vrf import VrfMapper
 from .vrf_protocol import (
     ArityError,
@@ -317,6 +318,7 @@ class VrfBatchBuilder(BatchBuilder):
                         "ha_status": dhcp_mapper.failover_statuses(),
                         "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
                         "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
+                        "time_zone": list(TIME_ZONES),
                     },
                 }
                 if vrf_mapper.supports_feature("dhcp")

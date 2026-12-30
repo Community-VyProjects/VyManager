@@ -112,10 +112,12 @@ def _option_rows(op_prefix, args, container, leaves):
 OPTION_CASES_14 = (
     _option_rows("network", N, LAN + ["common-options"], OPTIONS_14_NETWORK)
     + _option_rows("subnet", S, SUB, OPTIONS_14_SUBNET)
+    + [("delete_subnet_vendor_option", S, "delete", SUB + ["vendor-option"])]
 )
 OPTION_CASES_15 = (
     _option_rows("network", N, LAN + ["option"], OPTIONS)
     + _option_rows("subnet", S, SUB + ["option"], OPTIONS)
+    + [("delete_subnet_vendor_option", S, "delete", SUB + ["option", "vendor-option"])]
     + _option_rows("subnet_range", R, RNG + ["option"], OPTIONS)
     + _option_rows("static_mapping", M, MAP + ["option"], OPTIONS)
 )
@@ -564,3 +566,13 @@ def test_parse_reaches_the_router_model():
 ])
 def test_a_padded_leaf_is_refused(method, args, plain, refusal):
     check_padded_leaf_is_refused(lambda: DHCPv6ServerBatchBuilder(version="1.5"), method, args, plain, refusal)
+
+
+@pytest.mark.parametrize("version, container", [("1.4", []), ("1.5", ["option"])])
+def test_vendor_option_delete_stays_below_a_network_of_that_name(version, container):
+    builder = DHCPv6ServerBatchBuilder(version=version)
+    builder.delete_subnet_vendor_option("vendor-option", "2001:db8::/64")
+    network = BASE + ["shared-network-name", "vendor-option"]
+    assert builder.get_operations() == [
+        {"op": "delete", "path": network + ["subnet", "2001:db8::/64", *container, "vendor-option"]}
+    ]

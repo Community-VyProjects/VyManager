@@ -17,22 +17,37 @@
     "certificate": "Certificate",
     "caCertificate": "CA Certificate",
     "dhParameters": "DH Parameters",
+    "verifyClient": "Client Certificate Check",
     "apiKeys": "API Keys",
     "keysConfigured": "{count} configured",
     "debug": "Debug",
     "strict": "Strict",
+    "oidcIssuer": "OIDC Issuer",
     "introspection": "Introspection"
   },
   "modal": {
     "errors": {
       "keyIdUnique": "API key ID must be unique.",
       "keyIdComma": "API key ID cannot contain a comma.",
+      "keyQuote": "An API key ID or secret key cannot contain a quote character.",
       "keyIncomplete": "Enter both a key ID and a secret key, or clear both.",
       "listenAddressInvalid": "Listen address {address} is not a valid IPv4 or IPv6 address.",
       "allowClientInvalid": "Allowed client {address} is not a valid IPv4/IPv6 address or prefix.",
+      "verifyClientNeedsCa": "Pick a CA certificate, or set the client certificate check to None.",
+      "jwksNeedsIssuer": "The OIDC JWKS URL needs an OIDC issuer.",
+      "oidcIssuerInvalid": "OIDC issuer {value} is not a valid http or https URL.",
+      "oidcAudienceQuote": "The OIDC audience cannot contain a quote character.",
+      "oidcJwksUrlInvalid": "OIDC JWKS URL {value} is not a valid http or https URL.",
+      "corsOriginQuote": "CORS origin {value} contains a quote character, which a config value cannot hold.",
       "configurationFailed": "Configuration failed"
     },
     "description": "Configure the HTTPS management interface, certificates, and API access.",
+    "cutOff": {
+      "title": "Cut VyManager off from this router?",
+      "clientCertificate": "VyManager sends no client certificate, so the router refuses all its requests once this is committed. VyManager cannot undo it.",
+      "restOff": "VyManager uses the REST API, so it cannot reach the router once this is committed. VyManager cannot undo it.",
+      "noApiKey": "VyManager signs in with an API key, so the router refuses all its requests once this is committed. VyManager cannot undo it."
+    },
     "tabs": {
       "general": "General"
     },
@@ -47,11 +62,18 @@
     "enableRest": "Enable REST API",
     "debugLogging": "Debug Logging",
     "strictPath": "Strict Path Checking",
+    "restTokenExpiration": "REST Token Expiration (seconds)",
+    "restSecretLength": "REST Secret Length (bytes)",
+    "oidcIssuerPlaceholder": "e.g. https://idp.example.com/realms/vyos",
+    "oidcAudience": "OIDC Audience",
+    "oidcAudiencePlaceholder": "e.g. vyos-api",
+    "oidcJwksUrl": "OIDC JWKS URL",
+    "oidcJwksUrlPlaceholder": "e.g. https://idp.example.com/realms/vyos/certs",
     "enableGraphql": "Enable GraphQL",
     "schemaIntrospection": "Schema Introspection",
     "authType": "Authentication Type",
-    "tokenExpiration": "Token Expiration (seconds)",
-    "secretLength": "Secret Length (bytes)",
+    "tokenExpiration": "GraphQL Token Expiration (seconds)",
+    "secretLength": "GraphQL Secret Length (bytes)",
     "corsOrigins": "CORS Allow Origins",
     "corsOriginPlaceholder": "e.g. https://app.example.com"
   }

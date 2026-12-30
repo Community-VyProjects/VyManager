@@ -147,6 +147,13 @@ describe("DHCP server dialogs", () => {
     assert.match(read("DHCPDdnsModal.tsx"), /range=\{capabilities\.ranges\.ddns_ttl_percent\}/);
   });
 
+  it("server settings refuse listen addresses beside listen interfaces before the save", () => {
+    const source = read("DHCPServerSettingsModal.tsx");
+    const check = source.indexOf("if (addresses.length > 0 && interfaces.length > 0) {\n      setError(t(\"settings.listenBoth\"));\n      return;");
+    assert.ok(check > 0 && check < source.indexOf("listen_addresses: addresses,"));
+    assert.match(source, /listen_interfaces: interfaces,/);
+  });
+
   it("existing-network pick uses the shared select", () => {
     const source = read("DHCPServerModal.tsx");
     assert.doesNotMatch(source, /<select|type="radio"/);

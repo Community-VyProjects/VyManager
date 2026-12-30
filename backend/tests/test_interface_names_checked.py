@@ -22,6 +22,7 @@ word of the path (``eth0.10`` built from two) is not an interface name here; a
 path a builder writes without a mapper is not read.
 """
 
+import datetime
 import functools
 import inspect
 import itertools
@@ -180,6 +181,16 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("ConfigSyncMapper", "get_section_sub"): {"section_name": "service", "sub_name": "lldp"},
     ("DHCPServerMapper", "catalog_delete"): {"token": "pop-server", "scope": "subnet", "anchors": ("T", "10"), "values": ("10",)},
     ("DHCPServerMapper", "catalog_set"): {"token": "pop-server", "scope": "subnet", "anchors": ("T", "10"), "values": ("10",)},
+    ("DHCPServerMapperV1_5", "get_ddns_domain"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_dns_server_address"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_dns_server_path"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_dns_server_port"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_dns_server_port_path"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_key_name"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_key_name_path"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_domain_path"): {"kind": "forward-domain"},
+    ("DHCPServerMapperV1_5", "get_ddns_scalar"): {"field": "ttl-percent"},
+    ("DHCPServerMapperV1_5", "get_ddns_scalar_path"): {"field": "ttl-percent"},
     ("DHCPv6ServerMapper", "option_path"): {"scope": "shared_network", "anchors": ("T",), "leaf": "domain-search"},
     ("DNSForwardingMapper", "get_auth_record_delete"): {"kind": "a"},
     ("DNSForwardingMapper", "get_auth_record_disable"): {"kind": "a"},
@@ -212,6 +223,7 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("QoSMapper", "get_class_field_delete"): {"ptype": "shaper", "leaf": "bandwidth"},
     ("QoSMapper", "get_class_match_field"): {"ptype": "shaper", "leaf": "interface"},
     ("QoSMapper", "get_class_match_field_delete"): {"ptype": "shaper", "leaf": "interface"},
+    ("PowerMapper", "get_at_path"): {"time": "19:30", "on": datetime.date(2030, 1, 31)},
     ("QoSMapper", "get_class_match_flag"): {"ptype": "shaper", "leaf": "ip/tcp/ack"},
     ("QoSMapper", "get_policy_field"): {"ptype": "shaper", "leaf": "bandwidth"},
     ("QoSMapper", "get_policy_field_delete"): {"ptype": "shaper", "leaf": "bandwidth"},

@@ -7,6 +7,8 @@ export interface HTTPSCertificates {
   certificate?: string | null;
   ca_certificate?: string | null;
   dh_params?: string | null;
+  /** 1.5 only. */
+  verify_client?: string | null;
 }
 
 export interface HTTPSApiKey {
@@ -27,10 +29,24 @@ export interface HTTPSGraphQL {
   cors_allow_origins: string[];
 }
 
+export interface HTTPSRestOidc {
+  issuer?: string | null;
+  audience?: string | null;
+  jwks_url?: string | null;
+}
+
+/** 1.5 only: every leaf is unset on 1.4. */
+export interface HTTPSRestAuth {
+  expiration?: number | null;
+  secret_length?: number | null;
+  oidc: HTTPSRestOidc;
+}
+
 export interface HTTPSRestAPI {
   enabled: boolean;
   debug: boolean;
   strict: boolean;
+  authentication: HTTPSRestAuth;
 }
 
 export interface HTTPSApi {
