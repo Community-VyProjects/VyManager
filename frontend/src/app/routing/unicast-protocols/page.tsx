@@ -20,23 +20,13 @@ import { Separator } from "@/components/ui/separator";
 import { Network, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
+import { PAGE_FEATURES, UNICAST_PROTOCOL_FEATURES, readableTabs } from "@/lib/page-features";
 import { shownSection } from "@/lib/query-tabs";
 import { useSectionPick } from "@/hooks/useSectionPick";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type ProtocolType = "bgp" | "ospf" | "ospfv3" | "isis" | "openfabric" | "rip" | "ripng" | "babel";
-
-const allProtocols = [
-  { id: "bgp" as ProtocolType, permission: FeatureGroup.BGP },
-  { id: "ospf" as ProtocolType, permission: FeatureGroup.OSPF },
-  { id: "ospfv3" as ProtocolType, permission: FeatureGroup.OSPFV3 },
-  { id: "isis" as ProtocolType, permission: FeatureGroup.ISIS },
-  { id: "openfabric" as ProtocolType, permission: FeatureGroup.OPENFABRIC },
-  { id: "rip" as ProtocolType, permission: FeatureGroup.RIP },
-  { id: "ripng" as ProtocolType, permission: FeatureGroup.RIPNG },
-  { id: "babel" as ProtocolType, permission: FeatureGroup.BABEL },
-];
+type ProtocolType = keyof typeof UNICAST_PROTOCOL_FEATURES;
 
 function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
@@ -45,10 +35,10 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
   // The whole link: a click holds until any of it changes, not only the protocol it names.
   const link = searchParams.toString();
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
-  const protocols = allProtocols.filter((protocol) => canRead(protocol.permission));
+  const protocols = readableTabs(UNICAST_PROTOCOL_FEATURES, canRead);
   // A click picks a protocol until the link changes.
   const [pick, setPick] = useSectionPick<ProtocolType>(link);
-  const selectedProtocol = shownSection(protocols.map((protocol) => protocol.id), asked, link, pick);
+  const selectedProtocol = shownSection(protocols, asked, link, pick);
 
   return (
     <AppLayout>
@@ -74,11 +64,11 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
             <div className="space-y-1 py-3">
               {protocols.map((protocol) => (
                 <button
-                  key={protocol.id}
-                  onClick={() => setPick({ link, id: protocol.id })}
+                  key={protocol}
+                  onClick={() => setPick({ link, id: protocol })}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
-                    selectedProtocol === protocol.id
+                    selectedProtocol === protocol
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
                   )}
@@ -86,27 +76,27 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
                   <div className="flex items-start gap-3">
                     <div className={cn(
                       "mt-0.5 rounded-md p-1.5",
-                      selectedProtocol === protocol.id ? "bg-primary/10" : "bg-muted"
+                      selectedProtocol === protocol ? "bg-primary/10" : "bg-muted"
                     )}>
                       <Network className={cn(
                         "h-4 w-4",
-                        selectedProtocol === protocol.id ? "text-primary" : "text-muted-foreground"
+                        selectedProtocol === protocol ? "text-primary" : "text-muted-foreground"
                       )} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <span className={cn(
                           "font-medium text-sm",
-                          selectedProtocol === protocol.id ? "text-foreground" : "text-foreground"
+                          selectedProtocol === protocol ? "text-foreground" : "text-foreground"
                         )}>
-                          {t(`unicast.items.${protocol.id}.name`)}
+                          {t(`unicast.items.${protocol}.name`)}
                         </span>
-                        {selectedProtocol === protocol.id && (
+                        {selectedProtocol === protocol && (
                           <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                         )}
                       </div>
                       <span className="text-xs text-muted-foreground">
-                        {t(`unicast.items.${protocol.id}.description`)}
+                        {t(`unicast.items.${protocol}.description`)}
                       </span>
                     </div>
                   </div>
@@ -144,7 +134,7 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
 function UnicastProtocolsPageInner() {
   const navTitle = useNavTitle();
   return (
-    <ReadGate feature={allProtocols.map((protocol) => protocol.permission)} page={navTitle("Unicast Protocols")}>
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.UNICAST_PROTOCOLS]} page={navTitle("Unicast Protocols")}>
       {({ canRead }) => <UnicastProtocolsScreen canRead={canRead} />}
     </ReadGate>
   );

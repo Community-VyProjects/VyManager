@@ -2,6 +2,7 @@ import { Settings } from "lucide-react";
 import { navTitleKey } from "@/i18n/nav-title";
 import type { SYSTEM_SETTINGS_TABS } from "@/lib/query-tabs";
 import { buildHref, createSearchResult } from "./utils";
+import { FeatureGroup } from "@/lib/api/user-management";
 import type { SearchResult } from "./types";
 import { englishSearchI18n, type SearchI18n, type SearchIndexKey } from "./i18n";
 
@@ -22,10 +23,11 @@ const CONTROL_TYPE_LABEL: Record<UiFieldControlType, SearchIndexKey> = {
 /** `tab` is the tab of the System page whose card (`sectionTitle`) holds the field. */
 const systemField = (
   tab: (typeof SYSTEM_SETTINGS_TABS)[number],
-  field: Omit<UiFieldDefinition, "feature" | "pageTitle" | "href">
+  field: Omit<UiFieldDefinition, "feature" | "permission" | "pageTitle" | "href">
 ): UiFieldDefinition => ({
   ...field,
   feature: "System",
+  permission: FeatureGroup.SYSTEM,
   pageTitle: "System Settings",
   href: "/system/settings",
   searchParams: { tab },
@@ -39,6 +41,7 @@ export interface UiFieldDefinition {
   sectionTitle: string;
   pageTitle: string;
   feature: string;
+  permission: FeatureGroup;
   href: string;
   searchParams?: Record<string, string>;
   aliases?: string[];
@@ -72,6 +75,7 @@ function fieldToResult(field: UiFieldDefinition, i18n: SearchI18n): SearchResult
     subcategory,
     href: buildHref(field.href, field.searchParams),
     icon: Settings,
+    openedBy: [[field.permission]],
     keywords: [
       label,
       section,
@@ -84,10 +88,11 @@ function fieldToResult(field: UiFieldDefinition, i18n: SearchI18n): SearchResult
 }
 
 const fwGlobal = (
-  field: Omit<UiFieldDefinition, "feature" | "pageTitle" | "href">
+  field: Omit<UiFieldDefinition, "feature" | "permission" | "pageTitle" | "href">
 ): UiFieldDefinition => ({
   ...field,
   feature: "Firewall",
+  permission: FeatureGroup.FIREWALL_GLOBAL_OPTIONS,
   pageTitle: "Global Options",
   href: "/firewall/global-options",
   searchParams: { section: field.sectionId, field: field.id.replace(/^ui-fw-global-/, "") },

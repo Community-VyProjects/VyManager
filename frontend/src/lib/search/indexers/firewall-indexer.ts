@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api/client";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { firewallService, type FirewallConfigResponse, type FirewallFamily } from "@/lib/api/firewall-family";
 import { nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
@@ -204,24 +205,24 @@ function indexBridge(
 
 export const firewallIndexer: SearchIndexer = {
   id: "firewall",
-  index: async (i18n) => {
+  index: async (i18n, canRead) => {
     const family = (which: FirewallFamily) =>
-      safeIndex(`firewall-${which}`, async () => {
+      safeIndex(`firewall-${which}`, canRead(FeatureGroup.FIREWALL_POLICIES), async () => {
         const config = await apiClient.whenFree(() => firewallService(which).getConfig());
         return buildLocalized(i18n, (l) => indexFamilyRules(which, config, l));
       });
     const [ipv4, ipv6, groups, zones, bridge] = await Promise.all([
       family("ipv4"),
       family("ipv6"),
-      safeIndex("firewall-groups", async () => {
+      safeIndex("firewall-groups", canRead(FeatureGroup.FIREWALL_GROUPS), async () => {
         const config = await apiClient.whenFree(() => firewallGroupsService.getConfig());
         return buildLocalized(i18n, (l) => indexGroups(config, l));
       }),
-      safeIndex("firewall-zones", async () => {
+      safeIndex("firewall-zones", canRead(FeatureGroup.FIREWALL_ZONES), async () => {
         const config = await apiClient.whenFree(() => firewallZonesService.getConfig());
         return buildLocalized(i18n, (l) => indexZones(config, l));
       }),
-      safeIndex("firewall-bridge", async () => {
+      safeIndex("firewall-bridge", canRead(FeatureGroup.FIREWALL_BRIDGE), async () => {
         const config = await apiClient.whenFree(() => bridgeFirewallService.getConfig());
         return buildLocalized(i18n, (l) => indexBridge(config, l));
       }),

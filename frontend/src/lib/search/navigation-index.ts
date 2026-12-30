@@ -1,7 +1,8 @@
-import { navigation, type NavItem, type NavSection } from "@/lib/navigation";
+import { navigation, type NavChild, type NavItem, type NavSection } from "@/lib/navigation";
 import { navTitleKey } from "@/i18n/nav-title";
 import { createSearchResult, buildHref, buildLocalized } from "./utils";
-import type { SearchResult } from "./types";
+import { pageFeatures } from "@/lib/page-features";
+import type { CanRead, SearchResult } from "./types";
 import type { ComponentType } from "react";
 import { dedupeSearchResults } from "./dedupe";
 import { buildUiFieldsSearchIndex } from "./ui-fields-registry";
@@ -33,11 +34,15 @@ function sectionDescription(section: NavSection, parentTitle: string, i18n: Sear
   return i18n.text(`sections.${navTitleKey(parentTitle)}.${navTitleKey(section.id)}`, section.description);
 }
 
+/** What opens a menu entry's page: nothing asked when it opens for everyone. */
+const pageOpenedBy = ({ requiredPermission }: NavItem | NavChild) => (requiredPermission ? [pageFeatures(requiredPermission)] : []);
+
 const sectionToResult = (
   section: NavSection,
   parentTitle: string,
   parentIcon: ComponentType<{ className?: string }>,
   contextPath: string,
+  page: NavItem | NavChild,
   i18n: SearchI18n
 ): SearchResult => {
   // contextPath stays English for the id; display strings are translated
@@ -63,6 +68,7 @@ const sectionToResult = (
     subcategory: fullContext,
     href: buildHref(section.href, section.searchParams),
     icon: parentIcon,
+    openedBy: section.features ? [...pageOpenedBy(page), section.features] : pageOpenedBy(page),
     keywords: [localContext, parent, section.id, "navigation", "page", "tab", "section"],
   });
 };
@@ -84,6 +90,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
         category: feature,
         href: item.href,
         icon: item.icon,
+        openedBy: pageOpenedBy(item),
         keywords: ["navigation", "page"],
       })
     );
@@ -92,7 +99,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
   if (item.sections) {
     for (const s of item.sections) {
       if (isRedundantSection(s, item.title)) continue;
-      results.push(sectionToResult(s, item.title, item.icon, item.title, i18n));
+      results.push(sectionToResult(s, item.title, item.icon, item.title, item, i18n));
     }
   }
 
@@ -111,6 +118,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
             category: item.title,
             href: child.href,
             icon: childIcon,
+            openedBy: pageOpenedBy(child),
             keywords: ["navigation", "page", title],
           })
         );
@@ -119,7 +127,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
         for (const s of child.sections) {
           if (isRedundantSection(s, child.title)) continue;
           results.push(
-            sectionToResult(s, child.title, childIcon, `${item.title} · ${child.title}`, i18n)
+            sectionToResult(s, child.title, childIcon, `${item.title} · ${child.title}`, child, i18n)
           );
         }
       }
@@ -140,4 +148,9 @@ export function buildNavigationIndex(i18n: SearchI18n = englishSearchI18n): Sear
       ...buildUiFieldsSearchIndex(l),
     ])
   );
+}
+
+/** The entries whose place the user may open, by the rule of the menu and the pages' own tab lists. */
+export function openable(index: SearchResult[], canRead: CanRead): SearchResult[] {
+  return index.filter(({ openedBy = [] }) => openedBy.every((features) => features.some(canRead)));
 }
