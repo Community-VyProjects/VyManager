@@ -196,7 +196,7 @@ export const NO_DRAFTS: HttpsDrafts = {
   keySecret: "",
 };
 
-export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | SecretMaskProblem;
+export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "keyQuote" | SecretMaskProblem;
 
 /**
  * Why the key in the add boxes cannot join the list; two blank boxes are no key. The batch joins
@@ -209,6 +209,7 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
   if (!newId || !newSecret) return "keyIncomplete";
   if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
   if (newId.includes(",")) return "keyIdComma";
+  if (quoteIn(newId) || quoteIn(newSecret)) return "keyQuote";
   return secretMaskProblem(null, newSecret);
 }
 
@@ -243,7 +244,9 @@ function httpsNumbers(form: HttpsForm): Record<HttpsNumberField, string> {
 
 export type HttpsAddressProblem = "listenAddressInvalid" | "allowClientInvalid";
 
-export type HttpsAuthProblem = "verifyClientNeedsCa" | "jwksNeedsIssuer" | "oidcIssuerInvalid" | "oidcJwksUrlInvalid";
+export type HttpsAuthProblem =
+  | "verifyClientNeedsCa" | "jwksNeedsIssuer" | "oidcIssuerInvalid" | "oidcAudienceQuote" | "oidcJwksUrlInvalid"
+  | "corsOriginQuote";
 
 /** The OpenID Connect leaves as the save reads them: unset while the REST API is off. */
 function httpsOidc(form: HttpsForm): HTTPSRestOidc {
@@ -255,13 +258,13 @@ function httpsOidc(form: HttpsForm): HTTPSRestOidc {
   };
 }
 
-/** Whether an edit gives an OIDC URL a value the router would commit but could not fetch keys from. */
+/** The URL an edit gives an OIDC leaf when it is not a web URL, which the router itself does not check; else null. */
 function badOidcUrl(before: string | null | undefined, after: string | null | undefined): string | null {
   const url = changedValue(before, after);
   return url && (!isWebUrl(url) || quoteIn(url) || hasWhitespaceOrControl(url)) ? url : null;
 }
 
-/** The two rules the 1.5 commit checks, then the OIDC URLs the edit changed, which it does not. */
+/** What the API access leaves cannot hold: the two rules the 1.5 commit checks, a changed URL that is none, a quote. */
 function httpsAuthProblem(form: HttpsForm, original: HTTPSConfig): SaveIssue<HttpsAuthProblem> | null {
   if (form.verifyClient && !form.caCertificate) return saveIssue("verifyClientNeedsCa");
   const stored = original.api.rest.authentication.oidc;
@@ -269,8 +272,11 @@ function httpsAuthProblem(form: HttpsForm, original: HTTPSConfig): SaveIssue<Htt
   if (typed.jwks_url && !typed.issuer) return saveIssue("jwksNeedsIssuer");
   const issuer = badOidcUrl(stored.issuer, typed.issuer);
   if (issuer) return saveIssue("oidcIssuerInvalid", { value: issuer });
+  if (typed.audience && quoteIn(typed.audience)) return saveIssue("oidcAudienceQuote");
   const jwksUrl = badOidcUrl(stored.jwks_url, typed.jwks_url);
-  return jwksUrl ? saveIssue("oidcJwksUrlInvalid", { value: jwksUrl }) : null;
+  if (jwksUrl) return saveIssue("oidcJwksUrlInvalid", { value: jwksUrl });
+  const origin = firstRefused(form.corsOrigins, (value) => quoteIn(value) === null);
+  return origin === undefined ? null : saveIssue("corsOriginQuote", { value: origin });
 }
 
 /** The first filled value of a list the lab validator of its leaf refuses. */
@@ -296,7 +302,7 @@ export function httpsProblem(
   if (listen !== undefined) return saveIssue("listenAddressInvalid", { address: listen });
   const client = firstRefused(typed.allowClientAddresses, isIPAddressOrCidr);
   if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
-  const auth = httpsAuthProblem(form, original);
+  const auth = httpsAuthProblem(typed, original);
   if (auth) return auth;
   // The save diffs the keys through a map by id.
   const ids = form.keys.map((key) => key.id);
@@ -348,12 +354,19 @@ export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
   };
 }
 
+export type HttpsCutOff = "clientCertificate" | "restOff" | "noApiKey";
+
 /**
- * Whether the edit makes the router require a client certificate. VyManager sends none, so the
- * router answers its requests with 400 from that commit on (seen on 1.5).
+ * Why no request of VyManager gets through once the edit is committed; null when nothing in it says so.
+ * VyManager sends no client certificate (a router that requires one answers 400), talks to the REST
+ * API, which 1.5 only runs with an `api rest` node, and signs in with an API key.
  */
-export function httpsCutsOffVyManager(original: HTTPSConfig, updated: HTTPSConfig): boolean {
-  return changedValue(original.certificates.verify_client, updated.certificates.verify_client) === "required";
+export function httpsCutOff(original: HTTPSConfig, updated: HTTPSConfig, restContainer: boolean): HttpsCutOff | null {
+  if (changedValue(original.certificates.verify_client, updated.certificates.verify_client) === "required") {
+    return "clientCertificate";
+  }
+  if (restContainer && original.api.rest.enabled && !updated.api.rest.enabled) return "restOff";
+  return original.api.keys.length > 0 && updated.api.keys.length === 0 ? "noApiKey" : null;
 }
 
 /** Trim every field the save diffs, so the loaded and edited configs compare. */

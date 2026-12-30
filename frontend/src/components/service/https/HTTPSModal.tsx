@@ -29,7 +29,7 @@ import {
   EMPTY_HTTPS_CONFIG,
   NO_DRAFTS,
   httpsCorsIndependent,
-  httpsCutsOffVyManager,
+  httpsCutOff,
   httpsDefault,
   httpsForm,
   httpsFormConfig,
@@ -43,6 +43,7 @@ import {
   httpsTlsVersions,
   httpsVerifyClientModes,
   withDrafts,
+  type HttpsCutOff,
   type HttpsDrafts,
   type HttpsForm,
   type HttpsNumberField,
@@ -78,6 +79,8 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
   const [drafts, setDrafts] = useState<HttpsDrafts>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Stays set after close, so the text does not change while the dialog animates out.
+  const [cutOff, setCutOff] = useState<HttpsCutOff | null>(null);
   const [cutOffOpen, setCutOffOpen] = useState(false);
   const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
 
@@ -134,7 +137,9 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
       return;
     }
     setError(null);
-    if (httpsCutsOffVyManager(original, updated)) {
+    const reason = httpsCutOff(original, updated, restContainer);
+    if (reason) {
+      setCutOff(reason);
       setCutOffOpen(true);
       return;
     }
@@ -493,6 +498,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                     update({
                       graphqlEnabled: false,
                       graphqlIntrospection: false,
+                      graphqlAuthType: "",
                       expiration: "",
                       secretLength: "",
                       ...(corsIndependent ? {} : { corsOrigins: [] }),
@@ -568,9 +574,9 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
       <PageConfirmDialog
         open={cutOffOpen}
         onOpenChange={setCutOffOpen}
-        action={{
+        action={cutOff && {
           title: t("modal.cutOff.title"),
-          description: t("modal.cutOff.description"),
+          description: t(`modal.cutOff.${cutOff}`),
           confirmLabel: tc("save"),
           failedMessage: t("modal.errors.configurationFailed"),
           destructive: true,

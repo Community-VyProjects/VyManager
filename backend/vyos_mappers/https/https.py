@@ -1,8 +1,8 @@
 """HTTPS Service Command Mapper.
 
 The shared class holds the 1.4 command tree. The 1.5 subclass moves debug and
-strict under ``api rest`` and CORS under ``api graphql cors``, and adds client
-certificates and REST authentication.
+strict under ``api rest`` and CORS under ``api graphql cors``, and adds
+``certificates verify-client`` and ``api rest authentication``.
 """
 from typing import Any, Dict, List, Tuple
 from ..base import VersionedNodeMapper

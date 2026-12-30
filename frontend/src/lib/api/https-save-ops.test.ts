@@ -6,7 +6,7 @@ import {
   buildHttpsSaveOps,
   httpsConfigured,
   httpsCorsIndependent,
-  httpsCutsOffVyManager,
+  httpsCutOff,
   httpsDefault,
   httpsForm,
   httpsFormConfig,
@@ -683,14 +683,37 @@ describe("client certificate check and REST authentication", () => {
     assert.equal(httpsProblem({ ...httpsForm(odd), port: "443" }, NO_DRAFTS, RANGES, odd), null);
   });
 
-  it("knows the edit that makes the router refuse VyManager", () => {
+  it("knows the edits that cut VyManager off", () => {
+    const cutOff = (original: HTTPSConfig, form: HttpsForm, restContainer = true) =>
+      httpsCutOff(original, httpsFormConfig(form), restContainer);
     const required = httpsFormConfig(secured({ verifyClient: "required" }));
-    assert.equal(httpsCutsOffVyManager(SECURED, required), true);
-    assert.equal(httpsCutsOffVyManager(LOADED, required), true);
-    // Already required, optional and cleared are no new cut-off.
-    assert.equal(httpsCutsOffVyManager(required, required), false);
-    assert.equal(httpsCutsOffVyManager(LOADED, SECURED), false);
-    assert.equal(httpsCutsOffVyManager(required, LOADED), false);
+    assert.equal(cutOff(SECURED, secured({ verifyClient: "required" })), "clientCertificate");
+    assert.equal(cutOff(LOADED, secured({ verifyClient: "required" })), "clientCertificate");
+    assert.equal(cutOff(SECURED, secured({ restEnabled: false })), "restOff");
+    assert.equal(cutOff(SECURED, secured({ keys: [] })), "noApiKey");
+    assert.equal(cutOff(SECURED, httpsForm(EMPTY_HTTPS_CONFIG)), "restOff");
+    // 1.4 has no REST node to turn off.
+    assert.equal(cutOff(config({ api: api({ keys: LOADED.api.keys }) }), httpsForm(EMPTY_HTTPS_CONFIG), false), "noApiKey");
+
+    assert.equal(cutOff(SECURED, secured()), null);
+    assert.equal(cutOff(SECURED, secured({ keys: LOADED.api.keys.slice(0, 1), port: "443" })), null);
+    assert.equal(cutOff(LOADED, secured()), null);
+    // Already required, already without REST and already without keys are no new cut-off.
+    assert.equal(cutOff(required, httpsForm(required)), null);
+    assert.equal(cutOff(required, httpsForm(LOADED)), null);
+    assert.equal(cutOff(config({ port: 443 }), httpsForm(EMPTY_HTTPS_CONFIG)), null);
+  });
+
+  it("refuses a quote character, which no config value can hold", () => {
+    const problem = (form: HttpsForm, drafts = NO_DRAFTS) => httpsProblem(form, drafts, RANGES, SECURED);
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(problem(secured({ oidcAudience: `a${quote}b` })), { problem: "oidcAudienceQuote", params: {} });
+      const value = `https://a.example/${quote}`;
+      assert.deepEqual(problem(secured({ corsOrigins: [value] })), { problem: "corsOriginQuote", params: { value } });
+      assert.deepEqual(problem(secured(), { ...NO_DRAFTS, corsOrigins: value }), { problem: "corsOriginQuote", params: { value } });
+      assert.equal(httpsNewKeyProblem(LOADED.api.keys, `n${quote}`, "secret"), "keyQuote");
+      assert.equal(httpsNewKeyProblem(LOADED.api.keys, "new", `se${quote}cret`), "keyQuote");
+    }
   });
 
   it("counts a client certificate check as configured", () => {

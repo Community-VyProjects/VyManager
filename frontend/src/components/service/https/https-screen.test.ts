@@ -131,7 +131,7 @@ describe("HTTPS screens", () => {
     assert.doesNotMatch(content, /setModalOpen\(true\)\}/);
   });
 
-  it("picks PKI objects and the auth type from the shared select and shows a failed PKI read", () => {
+  it("picks PKI objects, the auth type and the client certificate check from the shared select and shows a failed PKI read", () => {
     assert.equal(modal.match(/<NamedListSelect\n/g)?.length, 5);
     assert.doesNotMatch(modal, /<Select\b|SelectItem|\.catch\(/);
     // The PKI read is the shared hook, not a copy of it.
@@ -162,15 +162,17 @@ describe("HTTPS screens", () => {
     assert.match(modal, /names=\{verifyClientModes\}/);
     assert.match(modal, /\{restAuth && form\.restEnabled && \(/);
     assert.match(content, /\{hasVerifyClient && \(/);
+    assert.match(modal, /graphqlEnabled: false,\n\s*graphqlIntrospection: false,\n\s*graphqlAuthType: "",/);
     // Turning REST off drops what the hidden fields hold.
     assert.match(modal, /restExpiration: "",\n\s*restSecretLength: "",\n\s*oidcIssuer: "",\n\s*oidcAudience: "",\n\s*oidcJwksUrl: "",/);
   });
 
-  it("asks before a save that makes the router refuse VyManager, and sends nothing until then", () => {
+  it("asks before a save that cuts VyManager off, and sends nothing until then", () => {
     assert.match(
       modal,
-      /if \(httpsCutsOffVyManager\(original, updated\)\) \{\n\s*setCutOffOpen\(true\);\n\s*return;\n\s*\}\n\s*setLoading\(true\);\n\s*try \{\n\s*await save\(\);/,
+      /const reason = httpsCutOff\(original, updated, restContainer\);\n\s*if \(reason\) \{\n\s*setCutOff\(reason\);\n\s*setCutOffOpen\(true\);\n\s*return;\n\s*\}\n\s*setLoading\(true\);\n\s*try \{\n\s*await save\(\);/,
     );
+    assert.match(modal, /description: t\(`modal\.cutOff\.\$\{cutOff\}`\),/);
     assert.match(modal, /<PageConfirmDialog\n\s*open=\{cutOffOpen\}\n(?:(?!\/>)[\s\S])*destructive: true,\n\s*run: save,\n\s*onSuccess,/);
   });
 
@@ -187,21 +189,24 @@ describe("HTTPS screens", () => {
 
   it("has every error key in both locales and none the screens stopped reading", () => {
     const keys = [
-      "keyIdUnique", "keyIdComma", "keyIncomplete",
+      "keyIdUnique", "keyIdComma", "keyQuote", "keyIncomplete",
       "listenAddressInvalid", "allowClientInvalid",
-      "verifyClientNeedsCa", "jwksNeedsIssuer", "oidcIssuerInvalid", "oidcJwksUrlInvalid", "configurationFailed",
+      "verifyClientNeedsCa", "jwksNeedsIssuer", "oidcIssuerInvalid", "oidcAudienceQuote", "oidcJwksUrlInvalid", "corsOriginQuote",
+      "configurationFailed",
     ];
     const en = leafKeys(messages("en"));
     assert.deepEqual(leafKeys(messages("zh-CN")), en);
     assert.deepEqual(en.filter((key) => key.startsWith("modal.errors.")), keys.map((key) => `modal.errors.${key}`));
 
-    // A key or address problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
+    // A key, address or authentication problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
     const problems = ["HttpsKeyProblem", "HttpsAddressProblem", "HttpsAuthProblem"].flatMap(
-      (type) => new RegExp(`export type ${type} = ([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
+      (type) => new RegExp(`export type ${type} =\\s+([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
     ).filter((name) => name !== "SecretMaskProblem");
     assert.deepEqual([...problems].sort(), keys.filter((key) => key !== "configurationFailed").sort());
     const read = new Set([...(modal + content).matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]));
     for (const problem of problems) read.add(`modal.errors.${problem}`);
+    const cutOffs = /export type HttpsCutOff = ([^;]+);/.exec(saveOps)?.[1].match(/\w+/g) ?? [];
+    for (const reason of cutOffs) read.add(`modal.cutOff.${reason}`);
     assert.deepEqual([...read].sort(), [...en].sort());
 
     // Shared strings come from common.json, not a copy here.
