@@ -103,12 +103,6 @@
     "groupPlaceholder": "例如 224.0.0.0/4"
   },
   "validation": {
-    "packetsRange": "数据包数必须是 {min} 到 {max} 之间的整数",
-    "watermarkRange": "水位告警必须是 {min} 到 {max} 之间的整数",
-    "drPriorityRange": "DR 优先级必须是 {min} 到 {max} 之间的整数",
-    "helloRange": "Hello 间隔必须是 {min} 到 {max} 之间的整数",
-    "queryIntervalRange": "IGMP 查询间隔必须是 {min} 到 {max} 之间的整数",
-    "queryMaxResponseRange": "IGMP 查询最大响应时间必须是 {min} 到 {max} 之间的整数",
     "igmpVersionRange": "IGMP 版本必须是 {min} 或 {max}",
     "sourceAddressInvalid": "源地址必须是有效的 IPv4 地址",
     "selectInterface": "请选择接口",
@@ -126,10 +120,6 @@
     "interfaceRequired": "请先添加 PIM 接口：PIM 至少需要一个接口",
     "lastInterface": "这是最后一个 PIM 接口。请先移除其他 PIM 设置，或删除 PIM",
     "rpRequired": "请先添加 RP 地址：保活计时器需要至少一个 RP 地址",
-    "joinPruneRange": "Join/Prune 间隔必须是 {min} 到 {max} 之间的整数",
-    "keepAliveRange": "保活计时器必须是 {min} 到 {max} 之间的整数",
-    "registerSuppressRange": "注册抑制时间必须是 {min} 到 {max} 之间的整数",
-    "rpKeepAliveRange": "RP 保活计时器必须是 {min} 到 {max} 之间的整数",
     "joinGroupReserved": "224.0.0.0/24 内的组为保留地址，无法加入",
     "groupLast": "RP 地址至少需要一个组。要移除最后一个组，请删除该 RP 地址"
   }

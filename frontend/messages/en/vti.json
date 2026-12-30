@@ -14,13 +14,9 @@
     "errors": {
       "namePattern": "Name must be vti0, vti1, etc.",
       "nameExists": "Interface {name} already exists",
-      "mtuRange": "MTU must be between {min} and {max}",
       "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",
       "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No Default Link-Local and remove IPv6 addresses, EUI-64 prefixes and SLAAC",
-      "arpCacheTimeoutRange": "ARP cache timeout must be between {min} and {max}",
-      "baseReachableTimeRange": "Base reachable time must be between {min} and {max}",
-      "dadTransmitsRange": "DAD transmit count must be between {min} and {max}",
       "mirrorSelf": "An interface cannot mirror traffic to itself",
       "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
       "createFailed": "Failed to create VTI interface",

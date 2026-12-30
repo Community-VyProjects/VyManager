@@ -69,7 +69,7 @@ export type CGNATProblemKey =
   | "poolInUse"
   | "lastRule";
 
-/** A save the lab commit would reject, as a message key under `cgnat.problems` and its values. */
+/** A save the lab commit would reject; useCgnatProblemText has the text of each key. */
 export interface CGNATProblem {
   key: CGNATProblemKey;
   values?: Record<string, string | number>;

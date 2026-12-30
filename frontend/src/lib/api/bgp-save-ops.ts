@@ -52,7 +52,7 @@ import {
   type PeerGroupRangeField,
   type BmpTargetRangeField,
 } from "./bgp-ranges";
-import { firstRangeIssue } from "../save-issue";
+import { firstRangeIssue, isFieldRange } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -86,6 +86,8 @@ export interface BgpSaveProblem<K extends string, F extends string = never> {
   key: K;
   values?: Record<string, string | number>;
   fieldKey?: F;
+  /** The card of the field, where its own label does not name it. */
+  sectionKey?: F;
   lists?: Record<string, string[]>;
 }
 
@@ -273,7 +275,7 @@ function trioPart(setPrefix: string, target: string | undefined, was: Record<(ty
 }
 
 export type BgpAfDistanceProblemKey =
-  | "content.af.distanceRange"
+  | "rangeError"
   | "content.af.distanceIncomplete"
   | BgpDistancePrefixProblemKey
   | "content.af.distancePrefixNeedsTrio";
@@ -287,11 +289,17 @@ export function bgpAfDistanceProblem(
   afi: string,
   form: BgpAfDistanceForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<BgpAfDistanceProblemKey> | null {
+): BgpSaveProblem<BgpAfDistanceProblemKey, `content.params.distance.${(typeof TRIO)[number]}` | "content.af.distanceTitle"> | null {
   const distanceRange = bgpRange(ranges, "distance");
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
-  if (trio.some((value) => !inRange(value, distanceRange))) {
-    return { key: "content.af.distanceRange", values: { ...distanceRange } };
+  const outside = TRIO.find((_, index) => !inRange(trio[index], distanceRange));
+  if (outside) {
+    return {
+      key: "rangeError",
+      values: { ...distanceRange },
+      fieldKey: `content.params.distance.${outside}`,
+      sectionKey: "content.af.distanceTitle",
+    };
   }
   const setCount = trio.filter(Boolean).length;
   if (setCount > 0 && setCount < trio.length) return { key: "content.af.distanceIncomplete" };
@@ -821,7 +829,7 @@ export const AF_RANGE_LABEL_KEYS = {
 } as const satisfies Record<NeighborAfRangeField, string>;
 
 export type BgpPeerAfProblemKey =
-  | "form.afRangeInvalid"
+  | "rangeError"
   | "form.conditionalAdvertiseNeedsAdvertiseMap"
   | "form.conditionalAdvertiseNeedsOneCondition"
   | "form.addpathPerAsNeedsDeterministicMed"
@@ -854,7 +862,7 @@ export function bgpPeerAfProblem(
     for (const field of Object.keys(afRanges) as NeighborAfRangeField[]) {
       const range = afRanges[field];
       if (!inRange(wholeText(ranges[field]), range)) {
-        return { key: "form.afRangeInvalid", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
+        return { key: "rangeError", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
       }
     }
     const advertise = text(af.conditionally_advertise_advertise_map);
@@ -1243,6 +1251,20 @@ export const PARAMETERS_RANGE_LABEL_KEYS = {
   confederationIdentifier: "content.params.confederationIdentifier",
 } as const satisfies Record<ParametersRangeField, string>;
 
+/** Heading of the group of each parameter whose own label does not name it. */
+const PARAMETERS_SECTION_KEYS = {
+  distanceExternal: "content.params.distanceTitle",
+  distanceInternal: "content.params.distanceTitle",
+  distanceLocal: "content.params.distanceTitle",
+  tcpKeepaliveIdle: "content.params.tcpKeepalive.title",
+  tcpKeepaliveInterval: "content.params.tcpKeepalive.title",
+  tcpKeepaliveProbes: "content.params.tcpKeepalive.title",
+  dampeningHalfLife: "content.params.dampening.title",
+  dampeningReUse: "content.params.dampening.title",
+  dampeningStartSuppressTime: "content.params.dampening.title",
+  dampeningMaxSuppressTime: "content.params.dampening.title",
+} as const satisfies Partial<Record<ParametersRangeField, string>>;
+
 export type BgpParametersProblemKey =
   | "rangeError"
   | "form.ipv4Invalid"
@@ -1255,7 +1277,10 @@ export type BgpParametersProblemKey =
   | "content.params.confederationPeerInvalid"
   | BgpDistancePrefixProblemKey;
 
-type ParametersLabelKey = (typeof PARAMETERS_RANGE_LABEL_KEYS)[ParametersRangeField] | "content.params.clusterId";
+type ParametersLabelKey =
+  | (typeof PARAMETERS_RANGE_LABEL_KEYS)[ParametersRangeField]
+  | (typeof PARAMETERS_SECTION_KEYS)[keyof typeof PARAMETERS_SECTION_KEYS]
+  | "content.params.clusterId";
 
 /**
  * First save problem of the parameters form. Lab rules: the distance trio and
@@ -1294,7 +1319,12 @@ export function bgpParametersProblem(
     },
     bgpFieldRanges(ranges, PARAMETERS_RANGE_KEYS),
   );
-  if (range) return { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
+  if (range) {
+    const problem = { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] } as const;
+    return isFieldRange(PARAMETERS_SECTION_KEYS, range.field)
+      ? { ...problem, sectionKey: PARAMETERS_SECTION_KEYS[range.field] }
+      : problem;
+  }
   if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { key: "form.ipv4Invalid", fieldKey: "content.params.clusterId" };
   const med = deterministicMedOffProblem(config, config.parameters.deterministic_med, now.flags.deterministic_med);
   if (med) return med;
@@ -1647,12 +1677,12 @@ export function bgpMaximumPathsForm(af: Pick<BgpAddressFamily, "maximum_paths_eb
 export function bgpMaximumPathsProblem(
   form: BgpMaximumPathsForm,
   ranges: BgpRanges | null | undefined,
-): BgpSaveProblem<"content.af.maximumPathsRange"> | null {
-  // One message for both leaves: it names neither field.
+): BgpSaveProblem<"rangeError", "content.af.ebgp" | "content.af.ibgp" | "content.af.maximumPaths"> | null {
   const range = bgpRange(ranges, "maximum_paths");
-  return inRange(wholeText(form.ebgp), range) && inRange(wholeText(form.ibgp), range)
-    ? null
-    : { key: "content.af.maximumPathsRange", values: { ...range } };
+  const outside = (["ebgp", "ibgp"] as const).find((field) => !inRange(wholeText(form[field]), range));
+  return outside
+    ? { key: "rangeError", values: { ...range }, fieldKey: `content.af.${outside}`, sectionKey: "content.af.maximumPaths" }
+    : null;
 }
 
 export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Ops {

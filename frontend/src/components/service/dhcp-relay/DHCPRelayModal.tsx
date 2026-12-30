@@ -31,6 +31,7 @@ import {
   type DHCPRelayDraft,
 } from "@/lib/api/dhcp-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface DHCPRelayModalProps {
   open: boolean;
@@ -43,6 +44,10 @@ interface DHCPRelayModalProps {
 export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuccess }: DHCPRelayModalProps) {
   const t = useTranslations("dhcpRelay");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    hopCountRange: t("content.hopCount"),
+    maxSizeRange: t("content.maxPacketSize"),
+  };
   const { hop_count: hopCount, max_size: maxSize, relay_agents_packets: policy } = capabilities.features;
   const [draft, setDraft] = useState<DHCPRelayDraft>(() => dhcpRelayDraft(config));
   // A server typed into the add box but not added is saved too.
@@ -65,10 +70,15 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
     onOpenChange(next);
   };
 
+  const problemText = (p: NonNullable<typeof problem | typeof onSave>) =>
+    isFieldRange(rangeLabels, p.key)
+      ? tc("rangeError", { field: rangeLabels[p.key], ...p.values })
+      : t(`modal.errors.${p.key}`, p.values);
+
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
     if (onSave) {
-      setError(t(`modal.errors.${onSave.key}`, onSave.values));
+      setError(problemText(onSave));
       return;
     }
     setSaving(true);
@@ -190,7 +200,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`modal.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

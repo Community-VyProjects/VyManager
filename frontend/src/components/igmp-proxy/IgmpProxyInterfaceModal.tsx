@@ -101,7 +101,7 @@ export function IgmpProxyInterfaceModal({
     }
 
     if (threshold.trim() && igmpThreshold(threshold, ranges.threshold) === null) {
-      return t("interfaceModal.thresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
+      return tc("rangeError", { field: t("ttlThreshold"), ...ranges.threshold });
     }
 
     for (const subnet of alt) {

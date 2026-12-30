@@ -169,6 +169,12 @@ export function VppModal({
         return tc("rangeError", { field: t("form.key"), ...p.values });
       case "vniRange":
         return tc("rangeError", { field: t("form.vni"), ...p.values });
+      case "vifIdRange":
+      case "vifMtuRange": {
+        const field = p.key === "vifIdRange" ? t("vif.vlanId") : t("form.mtu");
+        const name = t("vif.row", { vlan: p.values?.vlan ?? "" });
+        return tc("rowError", { name, error: tc("rangeError", { field, ...p.values }) });
+      }
       default:
         return t(`validation.${p.key}`, p.values);
     }

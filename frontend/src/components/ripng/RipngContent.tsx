@@ -69,6 +69,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { RIPNG_TABS } from "@/lib/query-tabs";
+import { useRipngProblemText } from "./useRipngProblemText";
 
 /** The label of each overview field a range error names. */
 const OVERVIEW_LABELS = {
@@ -100,6 +101,7 @@ const PICKS = ["routeMaps", "accessLists", "prefixLists"] as const;
 export function RipngContent() {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
+  const problemText = useRipngProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.RIPNG);
 
@@ -273,7 +275,7 @@ export function RipngContent() {
     // The typed value is checked and folded in the same way a save would.
     const { items: next, problem } = ripngListWithDraft(kind, items, listDrafts[kind]);
     if (problem) {
-      setListError(kind, t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setListError(kind, problemText(problem));
       return;
     }
     try {

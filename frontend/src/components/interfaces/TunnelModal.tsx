@@ -51,6 +51,7 @@ import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel"
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isFieldRange } from "@/lib/save-issue";
 
 type TunnelTab = "general" | "addresses" | "parameters" | "ip" | "ipv6" | "advanced";
 
@@ -115,6 +116,21 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
   const t = useTranslations("tunnel");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    mtuRange: "MTU",
+    tosRange: "TOS",
+    ttlRange: "TTL",
+    keyRange: t("parameters.key"),
+    hoplimitRange: t("parameters.hopLimit"),
+    arpCacheTimeoutRange: t("ip.arpCacheTimeout"),
+    baseReachableTimeRange: t("ipv6.baseReachableTime"),
+    dadTransmitsRange: t("ipv6.dadTransmitCount"),
+  };
+  /** Fields of the ERSPAN section, whose own labels do not name it. */
+  const erspanLabels = {
+    erspanIndexRange: t("parameters.index"),
+    erspanHwIdRange: t("parameters.hardwareId"),
+  };
   const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
@@ -149,6 +165,11 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(erspanLabels, p.key)) {
+      const error = tc("rangeError", { field: erspanLabels[p.key], ...p.values });
+      return tc("rowError", { name: t("parameters.erspan"), error });
+    }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

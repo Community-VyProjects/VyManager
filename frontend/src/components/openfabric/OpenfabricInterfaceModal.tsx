@@ -29,10 +29,9 @@ import {
   type OpenfabricInterfaceDraft,
 } from "@/lib/api/openfabric-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import { isSecretMaskProblem } from "@/lib/save-ops";
 import { OpenfabricInterfacePick, OpenfabricPasswordFields } from "./OpenfabricFormFields";
 import { interfaceProblemTab, type InterfaceTab } from "./openfabric-form";
+import { useOpenfabricProblemText } from "./useOpenfabricProblemText";
 
 interface OpenfabricInterfaceModalProps {
   open: boolean;
@@ -57,6 +56,7 @@ export function OpenfabricInterfaceModal({
 }: OpenfabricInterfaceModalProps) {
   const t = useTranslations("openfabric");
   const tc = useTranslations("common");
+  const problemText = useOpenfabricProblemText();
   const isEdit = existing !== null;
   const ranges = capabilities.ranges;
 
@@ -82,9 +82,7 @@ export function OpenfabricInterfaceModal({
     const problem = openfabricInterfaceProblem(existing, draft, capabilities);
     if (problem) {
       setTab(interfaceProblemTab(problem.key));
-      setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: tc("password") })
-        : t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     setSubmitting(true);

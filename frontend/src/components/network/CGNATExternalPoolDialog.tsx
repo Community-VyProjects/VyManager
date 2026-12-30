@@ -23,6 +23,7 @@ import {
   type CGNATExternalPoolFields,
   type CGNATExternalRangeRow,
 } from "@/lib/api/cgnat-save-ops";
+import { useCgnatProblemText } from "./useCgnatProblemText";
 
 interface CGNATExternalPoolDialogProps {
   open: boolean;
@@ -60,6 +61,7 @@ export function CGNATExternalPoolDialog({
 }: CGNATExternalPoolDialogProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
+  const problemText = useCgnatProblemText();
   const [fields, setFields] = useState<CGNATExternalPoolFields>(() => initialFields(pool));
   // A stable id per range row, so removing a row does not hand its inputs to the next one.
   const [rowIds, setRowIds] = useState<number[]>(() => fields.ranges.map((_, i) => i));
@@ -79,7 +81,7 @@ export function CGNATExternalPoolDialog({
     event.preventDefault();
     const problem = externalPoolProblem(fields, ranges, pool ? null : existingNames);
     if (problem) {
-      setError(t(`cgnat.problems.${problem.key}`, problem.values));
+      setError(problemText(problem));
       return;
     }
     setSaving(true);

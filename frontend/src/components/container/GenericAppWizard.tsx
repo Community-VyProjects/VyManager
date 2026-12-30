@@ -36,11 +36,14 @@ import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalo
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import {
-  appFieldValues, appNumberProblem, appNumberRange, publishedPortsNoteKey, SECTION_LABEL_KEYS,
+  appFieldValues,
+  appNumberProblem,
+  appNumberRange,
+  publishedPortsNoteKey,
 } from "./container-form";
-import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useContainerProblemText, useNetworkProblemText } from "./useContainerProblemText";
 
 type NetworkMode = "host" | "existing" | "new";
 type TaskStatus = "pending" | "running" | "done" | "error";
@@ -99,6 +102,8 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   const t = useTranslations("containerResources");
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
+  const containerProblemText = useContainerProblemText();
+  const networkProblemText = useNetworkProblemText();
   const ic = useLocalizedInstallConfig(app);
   const appName = useAppsCatalogText().appName(app);
   const netCfg = ic.network;
@@ -191,7 +196,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
 
   const step1Error = (): string | null => {
     const nameIssue = containerNameProblem(containerName, existingContainerNames);
-    if (nameIssue) return tm(`problems.${nameIssue.key}`, nameIssue.values);
+    if (nameIssue) return containerProblemText(nameIssue);
     for (const f of ic.fields ?? []) {
       if (f.required && !fieldValues[f.name]?.trim()) return t("wizard.fieldRequired", { label: f.label });
     }
@@ -203,7 +208,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
     if (networkMode === "existing" && !existingNetwork) return t("wizard.selectNetwork");
     if (networkMode === "new") {
       const nameIssue = networkNameProblem(newNetName, existingNetNames);
-      if (nameIssue) return t(`networkProblems.${nameIssue.key}`, nameIssue.values);
+      if (nameIssue) return networkProblemText(nameIssue);
       if (!newNetPrefix.trim()) return t("wizard.subnetRequired");
     }
     return null;
@@ -327,7 +332,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         containers: config.containers,
       });
       if (netIssue) {
-        setDeployError(isDescriptionProblem(netIssue.key) ? tc(netIssue.key, netIssue.values) : t(`networkProblems.${netIssue.key}`, netIssue.values));
+        setDeployError(networkProblemText(netIssue));
         return;
       }
     }
@@ -341,10 +346,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       containers: config.containers,
     });
     if (issue) {
-      setDeployError(isDescriptionProblem(issue.key) ? tc(issue.key, issue.values) : tm(`problems.${issue.key}`, {
-        ...issue.values,
-        section: issue.section ? tm(SECTION_LABEL_KEYS[issue.section]) : "",
-      }));
+      setDeployError(containerProblemText(issue));
       return;
     }
 

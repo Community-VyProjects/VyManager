@@ -22,6 +22,7 @@ import {
   ruleProblem,
   type CGNATRuleFields,
 } from "@/lib/api/cgnat-save-ops";
+import { useCgnatProblemText } from "./useCgnatProblemText";
 
 interface CGNATRuleDialogProps {
   open: boolean;
@@ -38,6 +39,7 @@ interface CGNATRuleDialogProps {
 export function CGNATRuleDialog({ open, onOpenChange, rule, config, ranges, onSuccess }: CGNATRuleDialogProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
+  const problemText = useCgnatProblemText();
   const [fields, setFields] = useState<CGNATRuleFields>({
     sourcePool: rule?.source_pool ?? "",
     translationPool: rule?.translation_pool ?? "",
@@ -60,7 +62,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, ranges, onSu
     event.preventDefault();
     const problem = ruleProblem(fields, ranges, ruleNumber);
     if (problem || ruleNumber === null) {
-      if (problem) setError(t(`cgnat.problems.${problem.key}`, problem.values));
+      if (problem) setError(problemText(problem));
       return;
     }
     setSaving(true);

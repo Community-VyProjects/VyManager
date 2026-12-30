@@ -28,6 +28,7 @@ import {
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { MASKED_SECRET } from "../save-ops";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 const K128 = "0123456789abcdef0123456789abcdef";
 const K128B = "fedcba9876543210fedcba9876543210";
@@ -955,6 +956,7 @@ describe("save checks", () => {
   });
 
   it("returns every keyed problem", () => {
+    const ranged = rangeLabelKeys(readFileSync(new URL("../../components/interfaces/MacsecModal.tsx", import.meta.url), "utf8"));
     const seen = new Set<MacsecProblemKey>();
     for (const [key, patch, existing] of cases) {
       const d = structuredClone(validCreate());
@@ -971,6 +973,7 @@ describe("save checks", () => {
       if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
       else if (key === "secretIsMask" || isDescriptionProblem(key)) assert.equal(typeof read("common.json")[key], "string");
       else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
+      else if (ranged.has(key)) assert.equal(catalog.modal.errors[key], undefined, key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);
     }
     assert.equal(seen.size, new Set(cases.map(([key]) => key)).size);

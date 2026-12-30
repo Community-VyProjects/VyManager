@@ -19,7 +19,6 @@
     "failed": "Failed to remove the SLA service"
   },
   "settings": {
-    "portRange": "Port must be a whole number between {min} and {max}",
     "title": "SLA Settings",
     "description": "Configure OWAMP and TWAMP measurement server settings",
     "enableOwamp": "Enable OWAMP Server",

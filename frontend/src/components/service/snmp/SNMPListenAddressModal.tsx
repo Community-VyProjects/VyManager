@@ -52,6 +52,8 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
   };
 
   const problem = snmpListenAddressProblem(entry, draft, existingAddresses, capabilities);
+  const problemText = ({ key, values }: NonNullable<typeof problem>) =>
+    key === "portRange" ? tc("rangeError", { field: tc("port"), ...values }) : t(`listen.errors.${key}`, values);
   const hasChanges = snmpListenAddressSaveOps(entry, normalizeListenAddressDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -105,7 +107,7 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`listen.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

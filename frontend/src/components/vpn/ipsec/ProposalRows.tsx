@@ -105,9 +105,10 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, range, v
 /** The message of a proposal-row save check. */
 export function useProposalMessage(): (problem: ProposalProblem, params: Record<string, string | number>) => string {
   const t = useTranslations("ipsecSettings");
+  const tc = useTranslations("common");
   return (problem, params) => {
     switch (problem) {
-      case "proposalRange": return t("shared.proposalRange", params);
+      case "proposalRange": return tc("rangeError", { field: t("shared.proposalNumber"), ...params });
     }
   };
 }

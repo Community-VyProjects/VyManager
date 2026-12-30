@@ -17,9 +17,6 @@
   },
   "validation": {
     "serverRequired": "Server address is required.",
-    "portRange": "Port must be an integer between {min} and {max}.",
-    "defaultRouteDistanceRange": "Default route distance must be between {min} and {max}.",
-    "mtuRange": "MTU must be between {min} and {max}.",
     "nameFormat": "Interface name must be in the format 'sstpcN' (e.g. sstpc0).",
     "nameExists": "Interface ''{name}'' already exists."
   },

@@ -1088,17 +1088,4 @@ describe("numeric fields of the screens", () => {
       for (const text of [advanced.srBlockPair, advanced.srBlockOrder]) assert.match(text, /\{low\}.*\{high\}/, locale);
     }
   });
-
-  it("have the bounds in the text of each range error, in both locales", () => {
-    for (const locale of ["en", "zh-CN"]) {
-      const { interfaceModal } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
-      for (const text of [
-        interfaceModal.costRange, interfaceModal.priorityRange, interfaceModal.ldpSyncHolddownRange,
-        interfaceModal.retransmitWindowRange,
-      ]) {
-        assert.match(text, /\{min\}.*\{max\}/, locale);
-        assert.doesNotMatch(text, /\d/, locale);
-      }
-    }
-  });
 });

@@ -42,6 +42,7 @@ import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/de
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isFieldRange } from "@/lib/save-issue";
 
 type L2TPv3Tab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
@@ -111,6 +112,18 @@ export function L2TPv3Modal({
   const t = useTranslations("l2tpv3");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    tunnelIdRange: t("modal.general.tunnelId"),
+    peerTunnelIdRange: t("modal.general.peerTunnelId"),
+    sessionIdRange: t("modal.general.sessionId"),
+    peerSessionIdRange: t("modal.general.peerSessionId"),
+    destinationPortRange: t("modal.general.destinationPort"),
+    sourcePortRange: t("modal.general.sourcePort"),
+    mtuRange: "MTU",
+    arpCacheTimeoutRange: t("modal.ip.arpCacheTimeout"),
+    baseReachableTimeRange: t("modal.ipv6.baseReachableTime"),
+    dadTransmitsRange: t("modal.ipv6.dadTransmits"),
+  };
   const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
@@ -144,6 +157,7 @@ export function L2TPv3Modal({
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

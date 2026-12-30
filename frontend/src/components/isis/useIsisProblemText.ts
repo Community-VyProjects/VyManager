@@ -48,6 +48,10 @@ export function useIsisProblemText(): (problem: IsisProblem) => string {
     if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     const label = problem.label ? t(LABEL_KEYS[problem.label]) : "";
     if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: label });
+    if (problem.key === "range" || problem.key === "rowRange") {
+      const error = tc("rangeError", { field: label, min: problem.min ?? 0, max: problem.max ?? 0 });
+      return problem.name ? tc("rowError", { name: problem.name, error }) : error;
+    }
     return t(`errors.${problem.key}`, {
       label,
       name: problem.name ?? "",

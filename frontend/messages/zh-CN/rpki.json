@@ -16,21 +16,7 @@
     "preferenceTaken": "缓存服务器 {name} 已使用此首选项",
     "sourceAddressInvalid": "源地址必须是 IPv4 地址",
     "sshIncomplete": "SSH 传输需要同时填写密钥和用户名",
-    "usernameInvalid": "SSH 用户名必须是 1 到 128 个 ASCII 字符",
-    "range": {
-      "expire_interval": "过期间隔必须介于 {min} 到 {max} 秒之间",
-      "polling_period": "轮询周期必须介于 {min} 到 {max} 秒之间",
-      "retry_interval": "重试间隔必须介于 {min} 到 {max} 秒之间",
-      "port": "端口必须介于 {min} 到 {max} 之间",
-      "preference": "首选项必须介于 {min} 到 {max} 之间"
-    },
-    "numberInvalid": {
-      "expire_interval": "过期间隔必须是整数秒",
-      "polling_period": "轮询周期必须是整数秒",
-      "retry_interval": "重试间隔必须是整数秒",
-      "port": "端口必须是整数",
-      "preference": "首选项必须是整数"
-    }
+    "usernameInvalid": "SSH 用户名必须是 1 到 128 个 ASCII 字符"
   },
   "header": {
     "subtitle": "资源公钥基础设施"
@@ -54,7 +40,10 @@
     "globalTimers": "全局定时器",
     "expireInterval": "过期间隔",
     "pollingPeriod": "轮询周期",
-    "retryInterval": "重试间隔"
+    "retryInterval": "重试间隔",
+    "expireIntervalSeconds": "过期间隔（秒）",
+    "pollingPeriodSeconds": "轮询周期（秒）",
+    "retryIntervalSeconds": "重试间隔（秒）"
   },
   "modal": {
     "editTitle": "编辑缓存服务器",

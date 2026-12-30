@@ -43,8 +43,6 @@
       "serverRequired": "At least one DHCP server address is required",
       "listenUpstreamPair": "Listen and upstream interfaces must be set together",
       "broadcastExclusive": "Broadcast interfaces cannot be combined with listen or upstream interfaces",
-      "hopCountRange": "Hop count must be an integer between {min} and {max}",
-      "maxSizeRange": "Max packet size must be an integer between {min} and {max}",
       "updateFailed": "Failed to save the DHCP relay configuration"
     },
     "editTitle": "Edit DHCP Relay Configuration",

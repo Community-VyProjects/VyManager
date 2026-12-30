@@ -36,7 +36,6 @@
     "description": "Remove NDP proxy configuration for <mono>{name}</mono>?"
   },
   "global": {
-    "outOfRange": "Route refresh must be a whole number between {min} and {max} ms",
     "title": "Edit Global Settings",
     "description": "Configure global NDP proxy service settings",
     "routeRefresh": "Route Refresh Interval (ms)"
@@ -47,8 +46,6 @@
     "prefixDuplicate": "Prefix {prefix} is already in the list",
     "fwdInterfaceRequired": "Prefix {prefix} needs a forwarding interface in interface mode",
     "interfaceExists": "Interface \"{name}\" is already configured",
-    "timeoutRange": "Timeout must be a whole number between {min} and {max} ms",
-    "ttlRange": "TTL must be a whole number between {min} and {max} ms",
     "prefixFormOpen": "Save or cancel the open prefix form before submitting"
   },
   "modal": {

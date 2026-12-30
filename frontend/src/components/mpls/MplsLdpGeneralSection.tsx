@@ -19,10 +19,12 @@ import {
   mplsLdpGeneralSaveOps,
   normalizeLdpGeneralDraft,
   type MplsLdpGeneralDraft,
+  type MplsLdpGeneralProblem,
 } from "@/lib/api/mpls-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { MplsEditFooter } from "./MplsFields";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface Props {
   ldp: MplsLdpConfig;
@@ -40,6 +42,18 @@ const TITLE = "text-sm font-medium text-muted-foreground uppercase tracking-wide
 export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingChange, onSaved }: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    helloIpv4HoldtimeRange: t("general.timers.hello_ipv4_holdtime"),
+    helloIpv4IntervalRange: t("general.timers.hello_ipv4_interval"),
+    helloIpv6HoldtimeRange: t("general.timers.hello_ipv6_holdtime"),
+    helloIpv6IntervalRange: t("general.timers.hello_ipv6_interval"),
+    sessionIpv4HoldtimeRange: t("general.timers.session_ipv4_holdtime"),
+    sessionIpv6HoldtimeRange: t("general.timers.session_ipv6_holdtime"),
+  };
+  const problemText = (p: MplsLdpGeneralProblem) =>
+    isFieldRange(rangeLabels, p.key)
+      ? tc("rangeError", { field: rangeLabels[p.key], ...p.values })
+      : t(`problems.${p.key}`, p.values);
   const [draft, setDraft] = useState<MplsLdpGeneralDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +233,7 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
 
       {draft && (
         <MplsEditFooter
-          message={problem ? t(`problems.${problem.key}`, problem.values) : error}
+          message={problem ? problemText(problem) : error}
           saving={saving}
           canSave={!busy && !problem && hasChanges}
           onSave={handleSave}

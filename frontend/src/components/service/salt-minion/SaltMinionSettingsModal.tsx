@@ -79,7 +79,10 @@ export function SaltMinionSettingsModal({
     };
     const problem = saltMinionProblem(submitted, intervalRange);
     if (problem) {
-      setError(t(`problem.${problem.key}`, problem.values));
+      setError(
+        problem.key === "intervalRange" ? tc("rangeError", { field: t("settings.interval"), ...problem.values })
+          : t(`problem.${problem.key}`, problem.values),
+      );
       return;
     }
     setSubmitting(true);
@@ -131,21 +134,18 @@ export function SaltMinionSettingsModal({
 
           <Separator />
 
-          <div className="flex items-end gap-2">
-            <NumberField
-              id="sm-interval"
-              className="space-y-1.5"
-              label={t("settings.interval")}
-              range={intervalRange}
-              placeholder={tc("defaultPlaceholder", {
-                value: String(capabilities.features.interval.default),
-              })}
-              value={draft.interval}
-              onChange={(interval) => update({ interval })}
-              inputClassName="w-40"
-            />
-            <span className="pb-2 text-sm text-muted-foreground">{t("settings.minutes")}</span>
-          </div>
+          <NumberField
+            id="sm-interval"
+            className="space-y-1.5"
+            label={t("settings.interval")}
+            range={intervalRange}
+            placeholder={tc("defaultPlaceholder", {
+              value: String(capabilities.features.interval.default),
+            })}
+            value={draft.interval}
+            onChange={(interval) => update({ interval })}
+            inputClassName="w-40"
+          />
 
           <Separator />
 

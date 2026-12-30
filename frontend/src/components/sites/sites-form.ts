@@ -43,9 +43,9 @@ export function isSystemAdministrator(user: unknown): boolean {
 }
 
 /**
- * Validation failures are returned as message keys (messages/<locale>/sites.json
- * under "validation") with the values their text names, so each form can show them in the
- * user's language.
+ * Validation failures are returned as keys with the values their text names, so each form can
+ * show them in the user's language: useSitesProblemText has the label of each range and reads
+ * every other key under "validation" in messages/<locale>/sites.json.
  */
 export type SitesFormError =
   | "siteNameRequired"

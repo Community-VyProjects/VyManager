@@ -66,7 +66,9 @@ export function RipNetworkDistanceModal({
     };
     const issue = ripNetworkDistanceProblem(existingEntry ?? null, entry, ranges, existingPrefixes);
     if (issue) {
-      setError(t(`validation.${issue.problem}`, { min: ranges.distance.min, max: ranges.distance.max }));
+      setError(issue.problem === "distanceRange"
+        ? tc("rangeError", { field: t("filters.distance"), ...issue.params })
+        : t(`validation.${issue.problem}`));
       return;
     }
 

@@ -28,6 +28,7 @@ import {
 } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { isFieldRange } from "@/lib/save-issue";
 
 /** The lab takes four colon-separated decimal digit groups for both interface ids. */
 const INTERFACE_ID_EXAMPLE = "1:2:3:4";
@@ -55,6 +56,11 @@ export function mppeModeLabels(
 export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabilities }: PPPOptionsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    minMtuRange: t("pppOptions.minMtu"),
+    mruRange: t("pppOptions.mru"),
+    interfaceCacheRange: t("pppOptions.interfaceCache"),
+  };
   // The optional peer-id secret loads as the mask: the mask keeps it, blank deletes it.
   const [draft, setDraft] = useState<PPPoEPppOptionsDraft>(() => ({
     ipv4: current.ipv4 || "",
@@ -95,6 +101,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
     if (issue) {
       setError(isSecretMaskProblem(issue.problem)
         ? tc(issue.problem, { field: t("pppOptions.peerInterfaceIdSecret") })
+        : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
         : t(`pppOptions.${issue.problem}`, issue.params));
       return;
     }

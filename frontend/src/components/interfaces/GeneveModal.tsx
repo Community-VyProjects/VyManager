@@ -42,6 +42,7 @@ import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/de
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isFieldRange } from "@/lib/save-issue";
 
 type GeneveTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
@@ -106,6 +107,16 @@ export function GeneveModal({
   const t = useTranslations("geneve");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    vniRange: "VNI",
+    portRange: tc("port"),
+    mtuRange: "MTU",
+    tosRange: "TOS",
+    ttlRange: "TTL",
+    arpCacheTimeoutRange: t("ip.arpCacheTimeout"),
+    baseReachableTimeRange: t("ipv6.baseReachableTime"),
+    dadTransmitsRange: t("ipv6.dadTransmitCount"),
+  };
   const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
@@ -136,6 +147,7 @@ export function GeneveModal({
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

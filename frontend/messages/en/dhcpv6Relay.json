@@ -37,7 +37,6 @@
       "listenInvalid": "Listen interface {iface}: \"{addr}\" is not a valid IPv6 address",
       "upstreamInvalid": "Upstream interface {iface}: \"{addr}\" is not a valid IPv6 address",
       "duplicateAddress": "{addr} is already listed for {iface}",
-      "hopCountRange": "Max hop count must be an integer between {min} and {max}",
       "listenRequired": "At least one listen interface is required",
       "upstreamRequired": "At least one upstream interface is required to forward DHCPv6 requests",
       "upstreamAddressRequired": "Upstream interface {iface} needs at least one server address",

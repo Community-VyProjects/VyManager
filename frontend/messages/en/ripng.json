@@ -87,7 +87,6 @@
     "selectInterface": "Please select an interface",
     "selectProtocol": "Please select a protocol",
     "selectList": "Select at least one access list or prefix list",
-    "metricRange": "Metric must be between {min} and {max}",
     "prefixInvalid": "Enter an IPv6 prefix with no host bits set, such as 2001:db8::/32",
     "prefixExists": "This prefix is already configured",
     "interfaceExists": "This interface is already configured"

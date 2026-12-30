@@ -1,13 +1,13 @@
 {
   "validation": {
     "startIpRequired": "起始 IP 地址为必填项",
-    "startIpOctets": "起始 IP 地址的每段必须介于 0 到 255 之间",
+    "startIpOctets": "起始 IP 地址的每段必须是 0 到 255 之间的整数",
     "startIpInvalid": "起始 IP 地址格式无效",
     "stopIpRequired": "结束 IP 地址为必填项",
-    "stopIpOctets": "结束 IP 地址的每段必须介于 0 到 255 之间",
+    "stopIpOctets": "结束 IP 地址的每段必须是 0 到 255 之间的整数",
     "stopIpInvalid": "结束 IP 地址格式无效",
     "selectSubnet": "请选择子网",
-    "ipOctets": "IP 地址的每段必须介于 0 到 255 之间",
+    "ipOctets": "IP 地址的每段必须是 0 到 255 之间的整数",
     "ipInvalid": "IP 地址格式无效",
     "macInvalid": "MAC 地址格式无效（应为 XX:XX:XX:XX:XX:XX）",
     "mappingNameRequired": "映射名称为必填项",
