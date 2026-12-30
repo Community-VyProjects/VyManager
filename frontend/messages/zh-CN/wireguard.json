@@ -36,8 +36,6 @@
     "portInUse": "端口 {port} 已被 {name} 使用",
     "mtuBelowIpv6Min": "启用 IPv6 链路本地地址时，MTU 至少为 {min}",
     "mtuIpv6Address": "IPv6 寻址（IPv6 地址、SLAAC 或 EUI-64）要求 MTU 至少为 {min}",
-    "mirrorWithRedirect": "镜像和重定向不能同时启用",
-    "mirrorSelf": "接口 {name} 不能镜像到自身",
     "eui64Invalid": "EUI-64 前缀 {value} 必须是不含接口位的 IPv6 /64 前缀",
     "peerRequired": "此设备要求在创建接口的同一次提交中至少包含一个对等体",
     "peerNameRequired": "对等体名称为必填项",

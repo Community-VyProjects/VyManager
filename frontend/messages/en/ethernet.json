@@ -144,7 +144,6 @@
     "mtuBelowVlan": "The MTU cannot be lower than the MTU of {vlan} ({mtu}).",
     "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes, SLAAC and the interface identifier.",
     "speedDuplexMismatch": "Speed and duplex must both be auto or both be set.",
-    "mirrorWithRedirect": "Mirroring and redirect cannot be used together.",
     "clientIdInvalid": "The client ID may hold letters, digits, spaces, '.', '-' and '_', or colon-separated hex bytes.",
     "hostNameInvalid": "The host name may hold letters, digits, '.' and '-' and must start and end with a letter or digit.",
     "userClassInvalid": "The user class may hold letters, digits, spaces, '.', '-' and '_', or colon-separated hex bytes.",

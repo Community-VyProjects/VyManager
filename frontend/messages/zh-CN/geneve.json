@@ -29,8 +29,6 @@
       "flowlabelInvalid": "流标签必须为带 0x 前缀的十六进制、十进制或以 0 开头的八进制值，且不大于 {max}",
       "flowlabelNeedsIpv6Remote": "流标签需要 IPv6 远端地址",
       "innerprotoWithNoLinkLocal": "使用 IPv4 作为内层协议时不能启用无默认链路本地地址",
-      "mirrorSelf": "接口不能将流量镜像到自身",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "createFailed": "创建 GENEVE 接口失败",
       "updateFailed": "更新 GENEVE 接口失败"
     }

@@ -33,7 +33,6 @@
       "groupNeedsSourceInterface": "A multicast group requires a source interface",
       "groupWithRemote": "A multicast group and remote addresses cannot be used together",
       "addressFamilyMixed": "Source address and remote addresses must be the same IP family",
-      "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
       "vlanToVniNeedsBridge": "VLAN-to-VNI mappings require the interface to be a bridge member",
       "neighborSuppressNeedsBridge": "Neighbor Suppress requires the interface to be a bridge member",
       "bridgeMemberVrf": "A bridge member cannot have a VRF",

@@ -36,8 +36,6 @@
     "portInUse": "Port {port} is already used by {name}",
     "mtuBelowIpv6Min": "MTU must be at least {min} while IPv6 link-local addressing is on",
     "mtuIpv6Address": "IPv6 addressing (an IPv6 address, SLAAC or EUI-64) needs an MTU of at least {min}",
-    "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
-    "mirrorSelf": "Interface {name} cannot mirror its own traffic",
     "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no interface bits",
     "peerRequired": "This device needs at least one peer in the same commit as the interface",
     "peerNameRequired": "Peer name is required",
