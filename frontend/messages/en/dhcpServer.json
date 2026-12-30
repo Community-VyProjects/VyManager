@@ -14,7 +14,8 @@
     "mappingNameInvalid": "Mapping name can only contain letters, numbers, hyphens, and underscores",
     "ipRequired": "IP address is required",
     "macOrDuidRequired": "MAC address or DUID is required",
-    "macRequired": "MAC address is required"
+    "macRequired": "MAC address is required",
+    "macAndDuid": "A static mapping takes a MAC address or a DUID, not both"
   },
   "networkLabel": "Network:",
   "subnet": "Subnet",
@@ -55,7 +56,6 @@
     "ipHelp": "The IP address to assign to this device",
     "macAddress": "MAC Address",
     "macHelp": "The hardware MAC address of the device",
-    "duidHelp": "Client DUID. Use this instead of or with a MAC address.",
     "disable": "Disable Mapping",
     "disableHelp": "When disabled, this mapping will not assign the IP to the device",
     "create": "Create Mapping"

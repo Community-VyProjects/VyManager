@@ -263,8 +263,7 @@ class DHCPv6ServerMapper(VersionedNodeMapper):
         server alone leaves an empty container both labs fail to commit, so that
         delete is this one.
         """
-        path = self.option_path(SUBNET, (name, subnet), "vendor-option cisco tftp-server")
-        return path[: path.index("vendor-option") + 1]
+        return self.option_path(SUBNET, (name, subnet), "vendor-option cisco tftp-server")[:-2]
 
     # ========================================================================
     # Static mappings

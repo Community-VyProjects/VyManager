@@ -1,12 +1,12 @@
 import { failoverProblem } from "./dhcp-server";
 import { CISCO_TFTP_MAX, mappingShapeProblem, namedRangeShapeProblem, type DHCPv6Problem } from "./dhcpv6-server-save-ops";
-import type { SchemaCheck, SchemaCheckIssue } from "./vrf-schema-save-ops";
+import type { SchemaCheck, SchemaCheckIssue, SchemaProblemKey } from "./vrf-schema-save-ops";
 import { saveIssue } from "../save-issue";
 
 // The leaves the 1.5 DHCP and DHCPv6 verify wants together, per dialog of the VRF tabs. A leaf it always
 // wants is `required` on its field instead.
 
-const shapeIssue = (found: DHCPv6Problem | null): SchemaCheckIssue | null =>
+const shapeIssue = (found: DHCPv6Problem<Exclude<SchemaProblemKey, "certificatePair">> | null): SchemaCheckIssue | null =>
   found && saveIssue(found.key, found.values);
 
 export const highAvailabilityCheck: SchemaCheck = (read) => {

@@ -9,9 +9,9 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 """
 from typing import Any, Dict, List, Tuple
 
-from vyos_builders.value_checks import interface_name, route_map_name
+from vyos_builders.value_checks import choice, interface_name, route_map_name
 
-from ..dhcp_server import DHCPServerMapper
+from ..dhcp_server import DDNS_DOMAIN_KINDS, DHCPServerMapper
 from ..dhcp_server_catalog import LEAF_RANGES
 
 # Lab validators of the 1.5-only leaves.
@@ -143,10 +143,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return self.get_ddns_tsig_key(name) + ["secret", secret]
 
     def get_ddns_domain(self, kind: str, domain: str) -> List[str]:
-        return self._ddns() + [kind, domain]
+        return self._ddns() + [choice("dynamic-dns-update domain list", kind, DDNS_DOMAIN_KINDS), domain]
 
     def get_ddns_domain_path(self, kind: str, domain: str) -> List[str]:
-        return self._ddns() + [kind, domain]
+        return self.get_ddns_domain(kind, domain)
 
     def get_ddns_domain_key_name(self, kind: str, domain: str, key_name: str) -> List[str]:
         return self.get_ddns_domain(kind, domain) + ["key-name", key_name]

@@ -110,8 +110,8 @@ export type DHCPv6ProblemKey =
   | "mappingIdentity"
   | "tftpMax";
 
-export interface DHCPv6Problem {
-  key: DHCPv6ProblemKey;
+export interface DHCPv6Problem<K extends DHCPv6ProblemKey = DHCPv6ProblemKey> {
+  key: K;
   label?: DHCPv6Label;
   values: Record<string, string | number>;
   /** The modal tab holding the field. */
@@ -120,12 +120,12 @@ export interface DHCPv6Problem {
   where?: string;
 }
 
-function problem(
-  key: DHCPv6ProblemKey,
+function problem<K extends DHCPv6ProblemKey>(
+  key: K,
   label?: DHCPv6Label,
   values: Record<string, string | number> = {},
   tab?: DHCPv6Problem["tab"],
-): DHCPv6Problem {
+): DHCPv6Problem<K> {
   return { key, label, values, tab };
 }
 
@@ -804,7 +804,11 @@ function classicRanges(capabilities: DHCPv6ServerCapabilities): boolean {
 }
 
 /** A 1.5 named range the lab commits: start with stop, or a prefix (a stop beside a prefix is accepted). */
-export function namedRangeShapeProblem(start: string, stop: string, prefix: string): DHCPv6Problem | null {
+export function namedRangeShapeProblem(
+  start: string,
+  stop: string,
+  prefix: string,
+): DHCPv6Problem<"startNeedsStop" | "stopNeedsStart" | "rangeEmpty"> | null {
   if (start && !stop) return problem("startNeedsStop", undefined, {}, "basic");
   if (stop && !start && !prefix) return problem("stopNeedsStart", undefined, {}, "basic");
   if (!start && !prefix) return problem("rangeEmpty", undefined, {}, "basic");
@@ -1063,7 +1067,11 @@ function mappingNeedsIdentity(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "static_mapping_mac") && supported(capabilities, "static_mapping_multi_ipv6");
 }
 
-export function mappingShapeProblem(mac: string, duid: string, addresses: number): DHCPv6Problem | null {
+export function mappingShapeProblem(
+  mac: string,
+  duid: string,
+  addresses: number,
+): DHCPv6Problem<"mappingIdentity" | "addressRequired"> | null {
   if (Boolean(mac) === Boolean(duid)) return problem("mappingIdentity", undefined, {}, "basic");
   if (addresses === 0) return problem("addressRequired", undefined, {}, "basic");
   return null;

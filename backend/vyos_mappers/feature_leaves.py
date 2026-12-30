@@ -8,6 +8,7 @@ signature.
 from typing import List, Tuple
 
 from vyos_builders.value_checks import choice
+from vyos_mappers.dhcp_server.dhcp_server import DDNS_DOMAIN_KINDS
 
 # Lab-checked 1.5 nodes. A caller-supplied name is not a path segment.
 DHCP_OPTIONS: Tuple[str, ...] = (
@@ -60,22 +61,10 @@ class DhcpExtraLeaves:
         return ['service', 'dhcp-server', 'client-class', client_class, 'relay-agent-information', 'remote-id']
 
     def get_ddns_domain_dns_server_address_delete(self, kind, domain, server_id) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', kind, domain, 'dns-server', server_id, 'address']
-
-    def get_ddns_domain_dns_server_port_delete(self, kind, domain, server_id) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', kind, domain, 'dns-server', server_id, 'port']
+        return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update domain list", kind, DDNS_DOMAIN_KINDS), domain, 'dns-server', server_id, 'address']
 
     def get_ddns_field_delete(self, field) -> List[str]:
         return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS)]
-
-    def get_dynamic_dns_update_dns_server_delete(self) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', 'dns-server']
-
-    def get_dynamic_dns_update_domain_name_delete(self) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', 'domain-name']
-
-    def get_global_parameters_delete(self, value) -> List[str]:
-        return ['service', 'dhcp-server', 'global-parameters', value]
 
     def get_shared_network_ddns_field_delete(self, network_name, field) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', network_name, 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS)]
@@ -325,15 +314,6 @@ class DhcpExtraLeaves:
 
     def get_ddns_field(self, field, value) -> List[str]:
         return ['service', 'dhcp-server', 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS), value]
-
-    def get_dynamic_dns_update_dns_server(self, value) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', 'dns-server', value]
-
-    def get_dynamic_dns_update_domain_name(self, value) -> List[str]:
-        return ['service', 'dhcp-server', 'dynamic-dns-update', 'domain-name', value]
-
-    def get_global_parameters(self, value) -> List[str]:
-        return ['service', 'dhcp-server', 'global-parameters', value]
 
     def get_shared_network_ddns_field(self, network_name, field, value) -> List[str]:
         return ['service', 'dhcp-server', 'shared-network-name', network_name, 'dynamic-dns-update', choice("dynamic-dns-update field", field, DDNS_FIELDS), value]
@@ -657,9 +637,6 @@ class Dhcpv6ExtraLeaves:
 
     def get_root(self) -> List[str]:
         return ['service', 'dhcpv6-server']
-
-    def get_global_parameters(self, value) -> List[str]:
-        return ['service', 'dhcpv6-server', 'global-parameters', value]
 
     def get_shared_network_option(self, network_name, option, value) -> List[str]:
         return ['service', 'dhcpv6-server', 'shared-network-name', network_name, 'option', choice("option", option, DHCPV6_OPTIONS), value]

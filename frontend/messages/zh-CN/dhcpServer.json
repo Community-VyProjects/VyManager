@@ -14,7 +14,8 @@
     "mappingNameInvalid": "映射名称只能包含字母、数字、连字符和下划线",
     "ipRequired": "IP 地址为必填项",
     "macOrDuidRequired": "MAC 地址或 DUID 为必填项",
-    "macRequired": "MAC 地址为必填项"
+    "macRequired": "MAC 地址为必填项",
+    "macAndDuid": "静态映射只能设置 MAC 地址或 DUID 其中之一，不能同时设置"
   },
   "networkLabel": "网络：",
   "subnet": "子网",
@@ -55,7 +56,6 @@
     "ipHelp": "分配给此设备的 IP 地址",
     "macAddress": "MAC 地址",
     "macHelp": "设备的硬件 MAC 地址",
-    "duidHelp": "客户端 DUID。可代替 MAC 地址或与其一起使用。",
     "disable": "禁用映射",
     "disableHelp": "禁用后，此映射不会为设备分配该 IP",
     "create": "创建映射"

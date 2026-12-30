@@ -78,7 +78,7 @@ const PD_PREFIX_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
   rawKey: ["prefix-delegation", "prefix"],
   createOp: "vrf_dhcpv6_subnet_pd_prefix",
   lastDeleteOp: "delete_vrf_dhcpv6_subnet_prefix_delegation",
-  idPlaceholder: "2001:db8::/48",
+  idPlaceholder: "2001:db8::",
   schema: [
     {
       title: "Prefix Delegation",

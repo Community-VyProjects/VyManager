@@ -27,6 +27,7 @@ import {
   schemaFieldKey,
   schemaDescriptionProblem,
   schemaLeavesProblem,
+  schemaListKey,
   schemaNumberProblem,
   withDrafts,
   type SchemaRaw,
@@ -252,6 +253,7 @@ function FieldControl({
           onChange={onChange}
           draft={draft}
           onDraftChange={onDraftChange}
+          compareKey={schemaListKey}
           disabled={disabled}
           placeholder={t("schemaEditor.addListItem", {
             // Lower-casing only suits English labels.

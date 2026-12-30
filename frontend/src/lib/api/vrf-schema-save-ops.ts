@@ -1,5 +1,5 @@
 import type { VrfBatchOperation } from "./vrf";
-import type { DHCPv6ProblemKey } from "./dhcpv6-server-save-ops";
+import { valueKey, type DHCPv6ProblemKey } from "./dhcpv6-server-save-ops";
 import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -30,7 +30,19 @@ export type SchemaField<K extends string> = SchemaFieldKind<K> & {
 };
 
 /** What a schema's save check found: a key of `dhcpv6Server.problems`, or the certificate pair of `dhcpServer.failover`. */
-export type SchemaProblemKey = DHCPv6ProblemKey | "certificatePair";
+export type SchemaProblemKey =
+  | Extract<
+      DHCPv6ProblemKey,
+      | "required"
+      | "startNeedsStop"
+      | "stopNeedsStart"
+      | "rangeEmpty"
+      | "excludedPair"
+      | "addressRequired"
+      | "mappingIdentity"
+      | "tftpMax"
+    >
+  | "certificatePair";
 
 export type SchemaCheckIssue = SaveIssue<SchemaProblemKey> & {
   /** The config path of the field the text names. */
@@ -82,6 +94,9 @@ export function initialSchemaValue(field: SchemaField<string>, raw: SchemaRaw): 
   return "";
 }
 
+/** The compare key of every list field: another spelling of a listed address or domain is the same value. */
+export const schemaListKey = valueKey;
+
 /** The values with each list field's add-box text (held by field key) merged into its list. */
 export function withDrafts(
   fields: SchemaField<string>[],
@@ -93,7 +108,7 @@ export function withDrafts(
     if (f.type !== "list") continue;
     const key = schemaFieldKey(f);
     const list = values[key];
-    merged[key] = withDraftValue(Array.isArray(list) ? list : [], drafts[key] ?? "");
+    merged[key] = withDraftValue(Array.isArray(list) ? list : [], drafts[key] ?? "", schemaListKey);
   }
   return merged;
 }

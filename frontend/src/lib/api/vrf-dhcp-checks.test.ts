@@ -12,6 +12,7 @@ import {
   schemaDeleteOps,
   schemaFieldKey,
   schemaLeavesProblem,
+  withDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "./vrf-schema-save-ops";
@@ -169,6 +170,17 @@ describe("VRF DHCPv6 leaves the commit needs", () => {
     assert.deepEqual(ops(DHCPV6_SHARED_NETWORK_GROUP.schema, servers(1), none), [
       "delete_vrf_dhcpv6_shared_network_option_vendor_cisco_tftp_server B,N,S,E",
     ]);
+  });
+});
+
+describe("the lists of the VRF DHCP dialogs", () => {
+  it("do not take another spelling of a listed value, which Kea refuses as a duplicate", () => {
+    const { fields, after } = form(child(SUBNET6, "Static Mapping").schema, { "ipv6-address": "2001:db8::50" });
+    const key = "vrf_dhcpv6_subnet_static_mapping_ipv6_address";
+    assert.deepEqual(withDrafts(fields, after, { [key]: "2001:DB8:0::50" })[key], ["2001:db8::50"]);
+    assert.deepEqual(withDrafts(fields, after, { [key]: "2001:db8::51" })[key], ["2001:db8::50", "2001:db8::51"]);
+    const editor = readFileSync(new URL("../../components/vrf/schema/SchemaEditor.tsx", import.meta.url), "utf8");
+    assert.match(editor, /<MultiValueInput[^>]*compareKey=\{schemaListKey\}/);
   });
 });
 

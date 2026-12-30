@@ -155,6 +155,27 @@ def test_ddns_domain_rejects_unknown_kind():
         builder.set_ddns_domain("sideways-domain", "example.com")
 
 
+@pytest.mark.parametrize(
+    "op, args",
+    [
+        ("set_ddns_domain", ()),
+        ("delete_ddns_domain", ()),
+        ("set_ddns_domain_key_name", ("k1",)),
+        ("delete_ddns_domain_key_name", ()),
+        ("set_ddns_domain_dns_server_address", ("1", "192.0.2.1")),
+        ("set_ddns_domain_dns_server_port", ("1", "53")),
+        ("delete_ddns_domain_dns_server", ("1",)),
+        ("delete_ddns_domain_dns_server_port", ("1",)),
+    ],
+)
+def test_ddns_domain_ops_refuse_a_tsig_key(op, args):
+    """``tsig-key`` sits beside the domain lists and has none of their children."""
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="dynamic-dns-update domain list"):
+        getattr(builder, op)("tsig-key", "example.com", *args)
+    assert builder.get_operations() == []
+
+
 @pytest.mark.parametrize("field", DDNS_SCALAR_FIELDS)
 def test_v15_builder_ddns_scalar_set_delete(field):
     builder = DHCPServerBatchBuilder(version="1.5")

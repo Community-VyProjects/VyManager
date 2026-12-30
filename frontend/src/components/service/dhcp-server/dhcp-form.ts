@@ -47,7 +47,8 @@ export type DhcpFormError =
   | "validation.mappingNameInvalid"
   | "validation.ipRequired"
   | "validation.macOrDuidRequired"
-  | "validation.macRequired";
+  | "validation.macRequired"
+  | "validation.macAndDuid";
 
 export interface RangeDraft {
   subnet: string;
@@ -181,7 +182,10 @@ export function mappingDraftFrom(
 /** A mapping description the lab refuses; the modals word it from `common`. */
 export type MappingDescriptionIssue = SaveIssue<DescriptionProblemKey>;
 
-export function validateMappingShared(draft: MappingDraft): DhcpFormError | MappingDescriptionIssue | null {
+export function validateMappingShared(
+  draft: MappingDraft,
+  canDuid: boolean,
+): DhcpFormError | MappingDescriptionIssue | null {
   const ip = draft.ipAddress.trim();
   if (ip && !isIPv4Address(ip)) {
     return octetAbove255(ip) ? "validation.ipOctets" : "validation.ipInvalid";
@@ -191,6 +195,11 @@ export function validateMappingShared(draft: MappingDraft): DhcpFormError | Mapp
   if (mac && !isMacAddress(mac)) {
     return "validation.macInvalid";
   }
+
+  // The commit refuses an address with no identifier, and Kea takes one identifier at most.
+  const duid = draft.duid.trim();
+  if (mac && duid) return "validation.macAndDuid";
+  if (ip && !mac && !duid) return canDuid ? "validation.macOrDuidRequired" : "validation.macRequired";
 
   return descriptionIssue(draft.description.trim());
 }
@@ -212,14 +221,7 @@ export function validateMappingCreate(
     return "validation.ipRequired";
   }
 
-  const shared = validateMappingShared(draft);
-  if (shared) return shared;
-
-  if (!draft.macAddress.trim() && !(canDuid && draft.duid.trim())) {
-    return canDuid ? "validation.macOrDuidRequired" : "validation.macRequired";
-  }
-
-  return null;
+  return validateMappingShared(draft, canDuid);
 }
 
 export interface MappingUpdateConfig {

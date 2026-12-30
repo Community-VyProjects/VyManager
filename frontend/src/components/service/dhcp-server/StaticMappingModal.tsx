@@ -103,7 +103,7 @@ export function StaticMappingModal({
   const handleSubmit = async () => {
     const canDuid = capabilities?.fields.static_mapping_duid?.supported ?? false;
     const validationError = isEdit
-      ? validateMappingShared(draft)
+      ? validateMappingShared(draft, canDuid)
       : validateMappingCreate(draft, canDuid);
     if (validationError) {
       setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
@@ -267,11 +267,6 @@ export function StaticMappingModal({
                 onChange={(e) => patch({ duid: e.target.value })}
                 className="font-mono"
               />
-              {!isEdit && (
-                <p className="text-xs text-muted-foreground">
-                  {t("mapping.duidHelp")}
-                </p>
-              )}
             </div>
           )}
 

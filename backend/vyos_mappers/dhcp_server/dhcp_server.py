@@ -31,7 +31,10 @@ DDNS_SCALAR_FIELDS: Tuple[str, ...] = (
 )
 
 
-# Path methods under each dynamic DNS domain list (``forward-domain`` and ``reverse-domain``).
+# The dynamic DNS domain lists. ``tsig-key`` beside them has none of their children.
+DDNS_DOMAIN_KINDS: Tuple[str, ...] = ("forward-domain", "reverse-domain")
+
+# Path methods under each of them.
 _DDNS_DOMAIN_METHODS: Tuple[str, ...] = (
     "get_ddns_domain",
     "get_ddns_domain_path",

@@ -358,7 +358,7 @@ describe("validateMappingCreate", () => {
     draft.ipAddress = "192.168.1.50";
     draft.macAddress = "AA:BB:CC:DD:EE:FF";
     assert.equal(validateMappingCreate(draft, false), "validation.mappingNameRequired");
-    assert.equal(validateMappingShared(draft), null);
+    assert.equal(validateMappingShared(draft, false), null);
   });
 
   it("requires an IP on create only", () => {
@@ -367,20 +367,20 @@ describe("validateMappingCreate", () => {
     draft.name = "printer";
     draft.macAddress = "AA:BB:CC:DD:EE:FF";
     assert.equal(validateMappingCreate(draft, false), "validation.ipRequired");
-    assert.equal(validateMappingShared(draft), null);
+    assert.equal(validateMappingShared(draft, false), null);
   });
 
   it("names the octets only for an octet above 255; a leading zero is invalid", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", macAddress: "AA:BB:CC:DD:EE:FF" };
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.256" }), "validation.ipOctets");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "010.0.0.1" }), "validation.ipInvalid");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.050" }), "validation.ipInvalid");
-    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }), null);
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.256" }, false), "validation.ipOctets");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "010.0.0.1" }, false), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.050" }, false), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }, false), null);
   });
 
   it("takes a description of one line without quotes, up to 255 UTF-8 bytes after trimming", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50", macAddress: "AA:BB:CC:DD:EE:FF" };
-    for (const check of [validateMappingShared, (d: typeof draft) => validateMappingCreate(d, false)]) {
+    for (const check of [validateMappingShared, validateMappingCreate].map((f) => (d: typeof draft) => f(d, false))) {
       assert.equal(check({ ...draft, description: ` ${"中".repeat(85)} ` }), null);
       assert.deepEqual(check({ ...draft, description: "中".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
       assert.deepEqual(check({ ...draft, description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
@@ -388,11 +388,26 @@ describe("validateMappingCreate", () => {
     }
   });
 
+  it("wants one identifier for an address and never two, on create and edit", () => {
+    const mac = "AA:BB:CC:DD:EE:FF";
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
+    for (const check of [validateMappingShared, validateMappingCreate]) {
+      assert.equal(check(draft, true), "validation.macOrDuidRequired");
+      assert.equal(check(draft, false), "validation.macRequired");
+      assert.equal(check({ ...draft, duid: "00:01" }, true), null);
+      assert.equal(check({ ...draft, macAddress: mac }, true), null);
+      assert.equal(check({ ...draft, macAddress: mac, duid: "00:01" }, true), "validation.macAndDuid");
+    }
+    // A stored mapping without an address commits with one identifier or none.
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "" }, true), null);
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "", macAddress: mac, duid: "00:01" }, true), "validation.macAndDuid");
+  });
+
   it("takes a colon-separated MAC only (the lab mac-address leaf)", () => {
     const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
-    assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }), "validation.macInvalid");
-    assert.equal(validateMappingShared({ ...draft, macAddress: "0011.2233.4455" }), "validation.macInvalid");
-    assert.equal(validateMappingShared({ ...draft, macAddress: " 00:11:22:33:44:55 " }), null);
+    assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }, false), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: "0011.2233.4455" }, false), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: " 00:11:22:33:44:55 " }, false), null);
   });
 });
 

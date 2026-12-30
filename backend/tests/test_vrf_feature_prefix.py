@@ -40,6 +40,12 @@ def test_legacy_op_names_still_resolve():
                 "subnet_static_mapping_identifier_duid",
             )
         ),
+        "set_vrf_dhcpv6_global_parameters",
+        *(
+            f"{verb}_vrf_dhcp_{leaf}"
+            for verb in ("set", "delete")
+            for leaf in ("dynamic_dns_update_dns_server", "dynamic_dns_update_domain_name", "global_parameters")
+        ),
     ):
         with pytest.raises(AttributeError):
             getattr(builder, gone)
@@ -426,6 +432,26 @@ def test_the_last_entry_of_a_subnet_container_goes_with_it(op, container):
     assert builder.get_operations() == [
         {"op": "delete", "path": ["vrf", "name", "blue", "service", "dhcpv6-server", *subnet, *container]}
     ]
+
+
+def test_ddns_server_address_delete_takes_a_domain_list_only():
+    builder = VrfBatchBuilder("1.5")
+    op = "delete_vrf_dhcp_ddns_domain_dns_server_address"
+    with pytest.raises(ValueError, match="dynamic-dns-update domain list"):
+        call_comma_batch_op(builder, op, "blue,forward,example.com,1")
+    assert builder.get_operations() == []
+    call_comma_batch_op(builder, op, "blue,forward-domain,example.com,1")
+    assert builder.get_operations()[0]["path"][3:] == [
+        "service", "dhcp-server", "dynamic-dns-update", "forward-domain", "example.com", "dns-server", "1", "address",
+    ]
+
+
+def test_dhcpv6_global_name_server_uses_the_global_builder():
+    builder = VrfBatchBuilder("1.5")
+    leaf = ["vrf", "name", "blue", "service", "dhcpv6-server", "global-parameters", "name-server", "2001:db8::1"]
+    for verb in ("set", "delete"):
+        call_comma_batch_op(builder, f"{verb}_vrf_dhcpv6_global_name_server", "blue,2001:db8::1")
+    assert builder.get_operations() == [{"op": "set", "path": leaf}, {"op": "delete", "path": leaf}]
 
 
 def test_short_value_is_rejected_on_every_path():
