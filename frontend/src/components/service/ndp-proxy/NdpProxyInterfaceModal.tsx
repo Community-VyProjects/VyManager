@@ -104,7 +104,7 @@ export function NdpProxyInterfaceModal({
     setEditingPrefixForm(next);
     setPrefixError(null);
   };
-  const changeNewPrefix = (next: PrefixDraft) => {
+  const changeAddedPrefixDraft = (next: PrefixDraft) => {
     setAddedPrefixDraft(next);
     setPrefixError(null);
   };
@@ -349,7 +349,7 @@ export function NdpProxyInterfaceModal({
               {addingPrefix && (
                 <PrefixInlineForm
                   form={addedPrefixDraft}
-                  onChange={changeNewPrefix}
+                  onChange={changeAddedPrefixDraft}
                   onSave={confirmAddPrefix}
                   onCancel={cancelAddPrefix}
                   error={prefixError}

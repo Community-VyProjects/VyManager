@@ -524,7 +524,7 @@ describe("client", () => {
 });
 
 describe("NTP address add boxes", () => {
-  const NONE = { listenAddresses: "", allowClients: "", sourceAddresses: "" };
+  const NO_DRAFTS = { listenAddresses: "", allowClients: "", sourceAddresses: "" };
 
   it("merges each typed address once, trimmed, and the source addresses only where the device has them", () => {
     const draft = settings({ listenAddresses: ["192.0.2.1"], allowClients: [], sourceAddresses: [] });
@@ -535,7 +535,7 @@ describe("NTP address add boxes", () => {
     assert.deepEqual(merged.sourceAddresses, V15.features.source_address.supported ? ["192.0.2.9"] : []);
     assert.deepEqual(withDrafts(draft, drafts, V14).sourceAddresses, V14.features.source_address.supported ? ["192.0.2.9"] : []);
     assert.notEqual(V14.features.source_address.supported, V15.features.source_address.supported);
-    assert.deepEqual(withDrafts(draft, NONE, V15), draft);
+    assert.deepEqual(withDrafts(draft, NO_DRAFTS, V15), draft);
   });
 
   it("adds nothing for a listed address typed in another spelling, so Save sees no duplicate", () => {

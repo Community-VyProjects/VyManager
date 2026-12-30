@@ -495,8 +495,8 @@ export function RipContent() {
     inputId: string,
     kind: RipDeleteKind,
     items: string[],
-    inputValue: string,
-    onInputChange: (v: string) => void,
+    draft: string,
+    onDraftChange: (v: string) => void,
     onAdd: () => Promise<void>,
     err: string | null,
     inputPlaceholder: string,
@@ -506,11 +506,11 @@ export function RipContent() {
     const busy = writeBusy;
     const running = listBusy === inputId;
     const change = (v: string) => {
-      onInputChange(v);
+      onDraftChange(v);
       clearListError(kind);
     };
     const add = () => {
-      if (inputValue.trim() && !busy) runListAction(inputId, onAdd);
+      if (draft.trim() && !busy) runListAction(inputId, onAdd);
     };
     return (
     <Card>
@@ -527,7 +527,7 @@ export function RipContent() {
             {isDropdown ? (
               <InterfaceSelect
                 id={inputId}
-                value={inputValue}
+                value={draft}
                 onValueChange={change}
                 disabled={busy}
                 placeholder={inputPlaceholder}
@@ -539,14 +539,14 @@ export function RipContent() {
               <Input
                 id={inputId}
                 placeholder={inputPlaceholder}
-                value={inputValue}
+                value={draft}
                 disabled={busy}
                 onChange={(e) => change(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") add(); }}
                 className="flex-1 font-mono text-sm"
               />
             )}
-            <Button size="sm" onClick={add} disabled={busy || !inputValue.trim()} aria-label={tc("add")}>
+            <Button size="sm" onClick={add} disabled={busy || !draft.trim()} aria-label={tc("add")}>
               {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             </Button>
           </div>

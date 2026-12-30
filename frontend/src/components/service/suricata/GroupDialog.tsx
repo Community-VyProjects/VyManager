@@ -49,7 +49,7 @@ export function GroupDialog({
   const [members, setMembers] = useState<SuricataMember[]>(initial?.members ?? []);
   const [refs, setRefs] = useState<SuricataMember[]>(initial?.groups ?? []);
   const [entryDraft, setEntryDraft] = useState("");
-  const [excludeEntry, setExcludeEntry] = useState(false);
+  const [excludeEntryDraft, setExcludeEntryDraft] = useState(false);
   const [refName, setRefName] = useState("");
   const [excludeRef, setExcludeRef] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,13 +64,13 @@ export function GroupDialog({
       setError(kind === "address" ? t("addressEntryError") : t("portEntryError"));
       return;
     }
-    if (members.some((item) => item.value === value && item.exclude === excludeEntry)) {
+    if (members.some((item) => item.value === value && item.exclude === excludeEntryDraft)) {
       setError(t("entryAlreadyInGroup"));
       return;
     }
-    setMembers([...members, { value, exclude: excludeEntry }]);
+    setMembers([...members, { value, exclude: excludeEntryDraft }]);
     setEntryDraft("");
-    setExcludeEntry(false);
+    setExcludeEntryDraft(false);
     setError(null);
   }
 
@@ -162,7 +162,7 @@ export function GroupDialog({
               </Button>
             </div>
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={excludeEntry} onCheckedChange={(checked) => setExcludeEntry(checked === true)} />
+              <Checkbox checked={excludeEntryDraft} onCheckedChange={(checked) => setExcludeEntryDraft(checked === true)} />
               {kind === "address" ? t("excludeThisAddress") : t("excludeThisPort")}
             </label>
           </div>
