@@ -6,6 +6,7 @@ A rejected discard must not overwrite the saved baseline. Discard leaves
 
 import asyncio
 import copy
+import functools
 import time
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ import config_state
 import device_keys
 from pyvyos.core.rest_client import ApiResponse
 from routers import events
+from config_candidate import kinds, restore, tree
 from config_candidate.masking import MASK
 from routers.config import config as config_router
 
@@ -67,10 +69,15 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
 
 ROW = "inst-discard"
 API = {"api": {"keys": {"id": {"vym": {"key": "k1"}}}}}
+# The host name back from "edited" to "lab".
+HOST_NAME_BACK = [
+    {"op": "delete", "path": ["system", "host-name", "edited"]},
+    {"op": "set", "path": ["system", "host-name", "lab"]},
+]
 
 
 class Router:
-    """A router that applies set and delete operations to its running config."""
+    """A router that applies set and delete operations to its running config as VyOS does."""
 
     def __init__(self, running, reread_fails=False):
         self.running = copy.deepcopy(running)
@@ -86,19 +93,12 @@ class Router:
         return copy.deepcopy(self.running)
 
     def commit_operations(self, operations, history=None):
+        assert operations, "pyvyos raises for an empty list"
         self.committed.extend(operations)
-        for operation in operations:
-            *parents, last = operation["path"]
-            if operation["op"] == "delete":
-                node = self.running
-                for name in parents:
-                    node = node[name]
-                del node[last]
-            else:  # a set: the last word is the value of the leaf before it
-                node = self.running
-                for name in parents[:-1]:
-                    node = node.setdefault(name, {})
-                node[parents[-1]] = last
+        try:
+            self.running = tree.apply_operations(self.running, kinds.kinds_for(self.get_version()), operations)
+        except tree.PathError as refused:
+            return SimpleNamespace(status=400, error=str(refused))
         return SimpleNamespace(status=200, error="")
 
 
@@ -132,8 +132,8 @@ def test_discard_does_not_delete_an_api_that_was_never_saved(row):
 
     assert response.status == 200
     assert router.committed == [
+        *HOST_NAME_BACK,
         {"op": "delete", "path": ["service", "ssh"]},
-        {"op": "set", "path": ["system", "host-name", "lab"]},
     ]
     assert router.running == {"system": {"host-name": "lab"}, "service": {"https": API}}
 
@@ -166,7 +166,7 @@ def test_discard_sends_nothing_under_the_https_service(row, saved_https, running
 
     config_router._discard_unsaved(router, ROW)
 
-    assert router.committed == [{"op": "set", "path": ["system", "host-name", "lab"]}]
+    assert router.committed == HOST_NAME_BACK
     assert config_state.get_saved_config(ROW) == saved
 
 
@@ -240,9 +240,9 @@ def test_discard_leaves_the_objects_the_https_service_names(row):
 
     # What nothing under service https names goes, beside what it names.
     assert router.committed == [
+        *HOST_NAME_BACK,
         {"op": "delete", "path": ["pki", "certificate", "vpn"]},
         {"op": "delete", "path": ["vrf", "name", "guest"]},
-        {"op": "set", "path": ["system", "host-name", "lab"]},
     ]
     # All that was left is still unsaved, and the baseline got no empty parents for it.
     assert config_state.get_saved_config(ROW) == saved
@@ -259,12 +259,12 @@ def test_discard_leaves_the_objects_the_https_service_names(row):
 def test_discard_leaves_the_certificate_the_api_presents_as_it_is(row):
     """Reverted, the router would present another certificate than the pinned one."""
     https = {**API, "certificates": {"certificate": "api"}}
-    saved = {"service": {"https": https}, "pki": {"certificate": {"api": {"certificate": "old"}}}, "a": {"b": "1"}}
-    router = unsaved(saved, {**saved, "pki": {"certificate": {"api": {"certificate": "new"}}}, "a": {"b": "2"}})
+    saved = {"service": {"https": https}, "pki": {"certificate": {"api": {"certificate": "old"}}}, "system": {"host-name": "lab"}}
+    router = unsaved(saved, {**saved, "pki": {"certificate": {"api": {"certificate": "new"}}}, "system": {"host-name": "edited"}})
 
     config_router._discard_unsaved(router, ROW)
 
-    assert router.committed == [{"op": "set", "path": ["a", "b", "1"]}]
+    assert router.committed == HOST_NAME_BACK
     assert config_state.get_saved_config(ROW) == saved
 
 
@@ -402,6 +402,14 @@ def test_with_node_as_in_gives_the_baseline_itself_when_the_node_is_the_same():
     assert target is baseline and differs is False
 
 
+def test_one_value_as_a_string_or_a_list_is_nothing_that_a_discard_keeps():
+    baseline = {"service": {"https": {**API, "listen-address": "192.0.2.1"}}}
+    running = {"service": {"https": {**API, "listen-address": ["192.0.2.1"]}}, "system": {"host-name": "lab"}}
+
+    assert config_state.with_node_as_in(baseline, running, KEPT) == (baseline, False)
+    assert config_router.unsaved_changes(running, baseline, "1.5")["discard_keeps"] is False
+
+
 @pytest.mark.parametrize(
     "baseline,current,expected",
     [
@@ -507,7 +515,7 @@ HOSTS = {"system": {"static-host-mapping": {"host-name": {"a.example.com": {"ine
 
 
 def discard_ops(current, baseline):
-    return config_router._discard_operations(*config_router._diff_by_path(current, baseline))
+    return restore.operations_between(current, baseline)
 
 
 def test_an_added_route_is_deleted_by_its_whole_prefix():
@@ -531,6 +539,7 @@ def test_a_changed_leaf_under_a_dotted_name_is_set_back_under_that_name():
     saved["system"]["static-host-mapping"]["host-name"]["a.example.com"]["alias"] = "old.example.com"
 
     assert discard_ops(now, saved) == [
+        {"op": "delete", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "alias", "www.example.com"]},
         {"op": "set", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "alias", "old.example.com"]},
     ]
 
@@ -562,6 +571,7 @@ def test_a_dotted_name_and_the_same_words_as_nested_nodes_are_two_paths():
 
 def test_a_value_with_dots_is_still_one_word():
     assert discard_ops({"system": {"domain-name": "new.example.com"}}, {"system": {"domain-name": "old.example.com"}}) == [
+        {"op": "delete", "path": ["system", "domain-name", "new.example.com"]},
         {"op": "set", "path": ["system", "domain-name", "old.example.com"]},
     ]
 
@@ -589,3 +599,132 @@ def test_discard_takes_the_router_back_to_the_saved_config_through_dotted_names(
     assert config_router._discard_unsaved(router, ROW).status == 200
     assert router.running == saved
     assert banner(router) == events._no_config_changes()
+
+
+# ---------------------------------------------------------------------------
+# A leaf without a value, an empty node and the order of a multi leaf (#1738, #1748)
+# ---------------------------------------------------------------------------
+
+DUMMY = {"address": ["192.0.2.1/32", "192.0.2.2/32"], "description": "uplink", "disable": {}}
+
+
+def with_dummy(**changed):
+    """A config with one dummy interface: ``DUMMY`` with these leaves changed, None for a leaf it does not have."""
+    leaves = {name: value for name, value in {**DUMMY, **changed}.items() if value is not None}
+    return {"interfaces": {"dummy": {"dum0": leaves}}, "service": {"https": API}}
+
+
+@pytest.mark.parametrize("saved,running,expected", [
+    (with_dummy(), with_dummy(disable=None), [("set", "disable")]),
+    (with_dummy(disable=None), with_dummy(), [("delete", "disable")]),
+    # The router keeps the values in the order they were set.
+    (with_dummy(), with_dummy(address=["192.0.2.2/32", "192.0.2.1/32"]), [
+        ("delete", "address", "192.0.2.2/32"), ("delete", "address", "192.0.2.1/32"),
+        ("set", "address", "192.0.2.1/32"), ("set", "address", "192.0.2.2/32"),
+    ]),
+    (with_dummy(), with_dummy(address=["192.0.2.2/32"]), [
+        ("delete", "address", "192.0.2.2/32"), ("set", "address", "192.0.2.1/32"), ("set", "address", "192.0.2.2/32"),
+    ]),
+], ids=["removed-flag", "added-flag", "reordered-values", "first-value-removed"])
+def test_a_change_that_is_the_only_one_is_taken_back(row, saved, running, expected):
+    router = unsaved(saved, running)
+
+    assert config_router._discard_unsaved(router, ROW).status == 200
+
+    assert router.committed == [
+        {"op": op, "path": ["interfaces", "dummy", "dum0", *path]} for op, *path in expected
+    ]
+    assert router.running == saved
+    assert banner(router) == events._no_config_changes()
+
+
+@pytest.mark.parametrize("saved,running,path", [
+    ({"interfaces": {"dummy": {"dum0": {}, "dum1": {}}}}, {"interfaces": {"dummy": {"dum1": {}}}},
+     ["interfaces", "dummy", "dum0"]),  # a tag value with nothing in it
+    ({"service": {"ssh": {}, "https": API}}, {"service": {"https": API}}, ["service", "ssh"]),  # a plain node
+], ids=["tag-value", "plain-node"])
+def test_a_removed_node_with_nothing_in_it_is_set_back(row, saved, running, path):
+    router = unsaved(saved, running)
+
+    assert config_router._discard_unsaved(router, ROW).status == 200
+
+    assert router.committed == [{"op": "set", "path": path}]
+    assert router.running == saved
+
+
+def test_a_removed_flag_deep_in_a_removed_node_is_set_back_with_it(row):
+    saved = {"service": {"https": API}, "protocols": {"static": {"route": {"10.0.0.0/8": {"blackhole": {}}}}}}
+    router = unsaved(saved, {"service": {"https": API}})
+
+    assert config_router._discard_unsaved(router, ROW).status == 200
+
+    assert router.committed == [{"op": "set", "path": ["protocols", "static", "route", "10.0.0.0/8", "blackhole"]}]
+    assert router.running == saved
+
+
+# What a router holds before and after each case, and the node VyManager deletes last. In both, the only saved
+# value of a tag node was deleted outside VyManager after VyManager had added one of its own there.
+EMPTIED = {
+    # The tag node goes with its last value: nothing is left to take back.
+    "the-value-added": (
+        ["interfaces", "dummy"], {"dum0": {}}, {"dum1": {}}, ["interfaces", "dummy", "dum1"], None,
+    ),
+    # The object the tag node was in is to be set back, without it.
+    "the-object-it-is-in": (
+        ["firewall", "ipv4", "name", "FOO", "rule"], {"10": {"action": "accept"}}, {"20": {"action": "drop"}},
+        ["firewall", "ipv4", "name", "FOO"], ["firewall", "ipv4", "name", "FOO"],
+    ),
+}
+
+
+@pytest.mark.parametrize("edited", [True, False], ids=["beside-a-change", "alone"])
+@pytest.mark.parametrize("node,by_hand,by_vymanager,deleted,set_back", EMPTIED.values(), ids=EMPTIED.keys())
+def test_a_tag_node_that_reconciling_emptied_is_no_change(row, node, by_hand, by_vymanager, deleted, set_back, edited):
+    known = kinds.kinds_for("1.5")
+
+    def after(config, *operations):
+        return tree.apply_operations(config, known, [{"op": op, "path": path} for op, path in operations])
+
+    def leaves(values):
+        return restore.operations_between({}, functools.reduce(lambda below, name: {name: below}, reversed(node), values))
+
+    system = {"system": {"host-name": "lab"}, "service": {"https": API}}
+    saved = tree.apply_operations(system, known, leaves(by_hand))
+    running = tree.apply_operations(saved, known, leaves(by_vymanager))
+    if edited:
+        running["system"]["host-name"] = "edited"
+    router = unsaved(saved, running)
+    router.running = after(router.running, *(("delete", [*node, value]) for value in by_hand))
+    banner(router)  # absorbs what was deleted by hand
+    router.running = after(router.running, ("delete", deleted))
+    config_state.set_managed_config(ROW, router.running)
+    assert config_state.node_at(config_state.get_saved_config(ROW), tuple(node)) is None
+
+    shown = banner(router)
+    response = config_router._discard_unsaved(router, ROW)
+
+    expected = [*(HOST_NAME_BACK if edited else []), *([{"op": "set", "path": set_back}] if set_back else [])]
+    assert shown["summary"] == {"added": 0, "removed": int(bool(set_back)), "modified": int(edited)}
+    assert shown["removed"] == ({"firewall.ipv4.name": {"FOO": {}}} if set_back else {})
+    assert sorted(router.committed, key=str) == sorted(expected, key=str)
+    assert response is None if not expected else response.status == 200
+    assert banner(router) == events._no_config_changes()
+    if set_back:
+        assert config_state.node_at(router.running, tuple(set_back)) == {}
+
+
+def test_what_is_added_by_hand_where_reconciling_emptied_a_tag_node_is_not_reverted(row):
+    def dummies(*names):
+        return {"service": {"https": API}, "interfaces": {"dummy": {name: {} for name in names}} if names else {}}
+
+    router = unsaved(dummies("dum0"), dummies("dum0", "dum1"))
+    router.running = dummies("dum1")  # dum0 deleted by hand
+    banner(router)
+    router.running = dummies()  # dum1 deleted by VyManager
+    config_state.set_managed_config(ROW, router.running)
+    banner(router)
+    router.running = dummies("dum5")  # added by hand
+
+    assert banner(router) == events._no_config_changes()
+    assert config_router._discard_unsaved(router, ROW) is None
+    assert router.committed == []

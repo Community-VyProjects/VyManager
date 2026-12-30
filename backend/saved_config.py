@@ -36,6 +36,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 import candidate_state
 import config_state
 import device_keys
+from config_candidate.tree import leaf_values
 from utils.vyos_config_parser import parse_vyos_config
 
 logger = logging.getLogger(__name__)
@@ -87,11 +88,6 @@ def _masked(value: Any) -> bool:
     return isinstance(value, str) and value != "" and set(value) == {"*"}
 
 
-def _values(leaf: Any) -> List[str]:
-    """A leaf's values: the text has one value of a multi leaf as a string, the JSON as a list of one."""
-    return [str(item) for item in (leaf if isinstance(leaf, list) else [leaf])]
-
-
 def _disagreement(running: Any, live: Any, path: Path = ()) -> Optional[Path]:
     """The first node where the parsed running text is not the running JSON, or None."""
     if isinstance(running, dict) or isinstance(live, dict):
@@ -104,7 +100,7 @@ def _disagreement(running: Any, live: Any, path: Path = ()) -> Optional[Path]:
             if found is not None:
                 return found
         return None
-    if _masked(running) or _values(running) == _values(live):
+    if _masked(running) or leaf_values(running) == leaf_values(live):
         return None
     return path
 
@@ -135,7 +131,7 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
         # boot file's values to say which of them is a secret.
         boot_only.append(path)
         return deepcopy(boot)
-    if _values(boot) == _values(live):
+    if leaf_values(boot) == leaf_values(live):
         return live  # a secret that was not changed: masked in the text, the same in the JSON
     if _masked(running):
         boot_only.append(path)  # a secret that was changed
@@ -189,15 +185,6 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
         return None
 
 
-def same(one: Any, other: Any) -> bool:
-    """Whether two configs are the same. The order of a multi leaf's values counts; one value as a list does not."""
-    if isinstance(one, dict) and isinstance(other, dict):
-        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
-    if isinstance(one, dict) or isinstance(other, dict):
-        return False
-    return _values(one) == _values(other)
-
-
 def seed_baseline(
     service: Any, instance_id: str, earlier_read: Optional[Dict[str, Any]] = None,
     earlier_mark: Optional[device_keys.ReadMark] = None,
@@ -223,12 +210,14 @@ def seed_baseline(
         # An earlier read that met a write is not used: it is read again here,
         # under the lock, where no write runs but this thread's own.
         if earlier_read is not None and earlier_mark is not None and device_keys.undisturbed(earlier_mark):
-            baseline = config_state.reconcile_baseline(instance_id, earlier_read, read=earlier_mark)
+            baseline = config_state.reconcile_baseline(
+                instance_id, earlier_read, read=earlier_mark, version=service.get_version(),
+            )
             if baseline is not None:
                 return earlier_read, baseline  # another request seeded it meanwhile
         mark = device_keys.read_mark(instance_id)
         running = service.get_full_config(refresh=True)
-        baseline = config_state.reconcile_baseline(instance_id, running, read=mark)
+        baseline = config_state.reconcile_baseline(instance_id, running, read=mark, version=service.get_version())
         if baseline is not None:
             return running, baseline
         saved = read_saved_config(service, running)
@@ -267,7 +256,7 @@ def banner_trees(
             raise
         return known
     try:
-        baseline = config_state.shown_baseline(instance_id, current, read=mark)
+        baseline = config_state.shown_baseline(instance_id, current, read=mark, version=service.get_version())
     except config_state.ReadMetWrite:
         if during_a_write != "known":
             raise
@@ -289,7 +278,9 @@ def seed_shown_baseline(
         running, _baseline = seed_baseline(service, instance_id, earlier_read, earlier_mark)
         # Under the write lock no save or discard replaces the baseline in between,
         # and ``running`` was read with no write running (seed_baseline saw to it).
-        shown = config_state.shown_baseline(instance_id, running, read=device_keys.read_mark(instance_id))
+        shown = config_state.shown_baseline(
+            instance_id, running, read=device_keys.read_mark(instance_id), version=service.get_version(),
+        )
         # None when the row stopped naming this router meanwhile (its key was
         # refused, the instance was edited). Never the real baseline then: it
         # may hold what only the boot file gave. No changes are shown instead,

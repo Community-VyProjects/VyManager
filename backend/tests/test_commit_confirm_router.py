@@ -657,6 +657,15 @@ def test_the_session_says_whether_unsaved_changes_were_already_live(router):
     assert _active(ROW_A).unsaved_before is True
 
 
+def test_one_value_the_baseline_holds_as_a_string_is_no_unsaved_change(router):
+    service = _service(ROW_A, confirm=True, config={"system": {"name-server": ["192.0.2.53"]}})
+    config_state.set_saved_config(ROW_A, {"system": {"name-server": "192.0.2.53"}})
+
+    service.execute_batch(_Batch())
+
+    assert _active(ROW_A).unsaved_before is False
+
+
 def test_with_nothing_pending_the_status_says_what_the_next_save_arms():
     service = _service(ROW_A, confirm=True, config=RELOAD)
     plain = _service(ROW_B)
