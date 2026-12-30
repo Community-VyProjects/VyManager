@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, Tuple, cast
 import re
 import unicodedata
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote
 import logging
 
 from routers.config.config import shown_changes
@@ -98,8 +98,9 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
     under it, a value of a multi leaf like any other. The characters are
     counted as the masking reads them. The counting stops where the parts or
     the characters pass their limit: what it returns is then over that limit,
-    not the size. Iterative, so any depth is safe; only blocks and lists wait
-    on the stack, values are counted where they are met.
+    not the size. Iterative, so any depth is safe; only blocks and lists that
+    hold something wait on the stack, values and valueless nodes are counted
+    where they are met.
     """
     deepest = parts = chars = 0
     # A block or a list with the number of parts and of characters of the path to it.
@@ -121,13 +122,22 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
                 parts += below
                 chars += here
             if isinstance(child, (dict, list)):
-                stack.append((child, below, here))
+                if child:
+                    stack.append((child, below, here))
+                elif isinstance(child, dict):
+                    deepest = max(deepest, below + 1)
             else:
                 parts += below + 1
                 chars += here + _read_length(str(child), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
             if not within():
                 break
     return deepest, parts, chars
+
+
+# What a login is written in when every reader of a URL ends it at the same
+# place: RFC 3986's userinfo. Anything else ("/", a backslash, "?", "#", "@",
+# a space, a character that is not ASCII) is cut or respelled by one of them.
+_PLAIN_LOGIN = re.compile(r"[A-Za-z0-9\-._~!$&'()*+,;=%]*(:[A-Za-z0-9\-._~!$&'()*+,;=%:]*)?", re.ASCII)
 
 
 def _load_error(error: str, location: str) -> str:
@@ -141,22 +151,19 @@ def _load_error(error: str, location: str) -> str:
     withheld. The secret is the password, or the user name when the login is
     a token alone (``mask_archive_location``).
 
-    A login ends at the last ``@`` for the masking and inside the host part
-    for the router. Where the two differ (a secret holding ``/``, ``?`` or
-    ``#``, or a path holding ``@``), parts of the secret are the host, the
-    port and the path the router asks for, and every error is withheld.
+    The login is what the masking hides: everything up to the last ``@``.
+    The router's readers of a URL end it elsewhere when it holds more than a
+    plain login does, and parts of the secret are then the host, the port
+    and the path they ask for. Every error of such a location is withheld.
     """
     rest = location.partition("://")[2]
     if "@" not in rest:
         return error
-    host_part = re.split(r"[/?#]", rest, maxsplit=1)[0]
-    if "@" in rest[len(host_part):]:
+    login = rest.rpartition("@")[0]
+    if not _PLAIN_LOGIN.fullmatch(login):
         return RESTORE_ERROR_WITHHELD
-    try:
-        login = urlsplit(location)
-        secret = login.username if login.password is None else login.password
-    except ValueError:
-        return RESTORE_ERROR_WITHHELD
+    username, colon, password = login.partition(":")
+    secret = password if colon else username
     spellings = {secret, unquote(secret), quote(secret), quote(secret, safe="")} if secret else set()
     if "://" in error or any(spelling in text for spelling in spellings for text in (error, unquote(error))):
         return RESTORE_ERROR_WITHHELD

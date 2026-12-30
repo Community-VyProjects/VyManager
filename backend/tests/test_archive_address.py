@@ -1744,7 +1744,7 @@ def test_a_failed_restore_does_not_show_the_url_the_router_quotes(client, servic
     }
 
 
-LOCATION = "http://arch:Su%per^1@archive.example/cfg/../cfg/"
+LOCATION = "http://arch:Su%per!1@archive.example/cfg/../cfg/"
 LOAD_URL = f"{LOCATION}config.boot"
 SHOWN = [
     "[Errno 111] Connection refused",
@@ -1755,21 +1755,28 @@ HIDDEN = [
     # As given, as VyOS 1.4 quotes it.
     f'Unable to download "{LOAD_URL}": [Errno 111] Connection refused',
     # As requests reports the URL it asked for in the end: after a redirect, normalized, the login percent-encoded.
-    "404 Client Error: Not Found for url: http://arch:Su%25per%5E1@archive.example/gone/config.boot",
-    "404 Client Error: Not Found for url: http://arch:Su%per^1@archive.example/cfg/config.boot",
+    "404 Client Error: Not Found for url: http://arch:Su%25per%211@archive.example/gone/config.boot",
+    "404 Client Error: Not Found for url: http://arch:Su%per!1@archive.example/cfg/config.boot",
     # Cut where pyvyos cuts a reply that is not JSON.
     "404 Client Error: Not Found for url: http://arch:Su%25pe",
     "404 Client Error: Not Found for url: http://ar",
     # The password in any spelling, with no URL around it.
-    "login failed for arch with Su%per^1",
-    "login failed for arch with Su%25per%5E1",
-    "login failed for arch with Su%25per^1",
-    "login failed for arch with Su%25per%5e1",
+    "login failed for arch with Su%per!1",
+    "login failed for arch with Su%25per%211",
+    "login failed for arch with Su%25per!1",
 ]
 TOKEN_LOCATION = "http://tok123@archive.example/cfg/"
 NO_LOGIN = ["tftp://archive.example/cfg/", "https://archive.example/cfg", "sftp://[2001:db8::7]:2222/cfg/"]
-# The masking takes the login up to the last "@", the router takes it from the host part: here they differ.
+# The masking takes the login up to the last "@". A login that holds more than a plain one does is ended
+# elsewhere, or spelled otherwise, by the router's readers of a URL.
 CUT_LOGINS = [
+    "http://arch:12\\S3cret@files.example/cfg/",
+    "http://tok\\S3cret@files.example/cfg/",
+    "http://arch:pw\\x@files.example/cfg/",
+    "http://arch:S3c^ret@files.example/cfg/",
+    "http://arch:S3c ret@files.example/cfg/",
+    "http://arch:S\u00e9cret@files.example/cfg/",
+    "http://[arch]:S3cret@files.example/cfg/",
     "http://tok/en99@files.example/cfg/",
     "http://arch:12/S!p3^r@files.example/cfg/",
     "http://arch:12/en%2D99@files.example/cfg/",
@@ -1790,6 +1797,19 @@ def test_a_load_error_that_names_no_url_is_shown(error, location):
 @pytest.mark.parametrize("error", HIDDEN)
 def test_a_load_error_that_names_a_url_or_holds_the_password_is_withheld(error):
     assert system_router._load_error(error, LOCATION) == system_router.RESTORE_ERROR_WITHHELD
+
+
+@pytest.mark.parametrize("login", [
+    "arch:pw77", "tok123", "arch:", ":pw77", "a.b-c_d~e:p!$&'()*+,;=%41:x", "arch:pw:77",
+])
+def test_a_plain_login_is_judged_by_its_secret(login):
+    location = f"sftp://{login}@archive.example/cfg/"
+    user, colon, password = login.partition(":")
+    secret = password if colon else user
+
+    assert system_router._load_error("[Errno 111] Connection refused", location) == "[Errno 111] Connection refused"
+    if secret:
+        assert system_router._load_error(f"denied: {secret}", location) == system_router.RESTORE_ERROR_WITHHELD
 
 
 def test_a_token_as_the_user_name_alone_is_the_secret_and_a_user_name_beside_a_password_is_not():
@@ -1814,6 +1834,9 @@ def test_a_location_without_a_login_has_nothing_to_withhold(location):
     "Max retries exceeded with url: /S3cret@files.example/cfg/config.boot",
     "Max retries exceeded with url: /S3c/config.boot",
     "Unable to connect to port 12 on arch",
+    # urllib3 also ends the host part at a backslash.
+    "HTTPConnectionPool(host='arch', port=12): Max retries exceeded with url: /%5CS3cret@files.example/cfg/config.boot",
+    "Failed to parse: 'arch:pw' is not a valid host or port",
 ])
 def test_every_error_is_withheld_where_the_login_does_not_end_in_the_host_part(location, error):
     assert system_router._load_error(error, location) == system_router.RESTORE_ERROR_WITHHELD

@@ -224,6 +224,27 @@ def test_the_size_check_stops_reading_where_the_limit_is_passed(client, fetched,
     assert sum(read) < 12_000
 
 
+def test_the_size_check_keeps_no_valueless_node_waiting():
+    """The parser gives a valueless node as an empty block: it is counted where it is met, depth included."""
+    import tracemalloc
+
+    from routers.system import system as router
+
+    assert router._tree_size({"a": {"n1": {}, "n2": {}}, "empty": []})[:2] == (3, 1 + 2 + 2 + 1)
+
+    tree = {"a": {f"n{number}": {} for number in range(200_000)}}
+    tracemalloc.start()
+    try:
+        size = router._tree_size(tree)
+        _now, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert size[:2] == (3, 1 + 200_000 * 2)
+    # An entry on the stack for each name would be more than ten megabytes.
+    assert peak < 1_000_000
+
+
 def test_the_size_check_keeps_no_value_waiting():
     """Only blocks and lists wait to be counted: a leaf with a million values is refused without a million entries."""
     from routers.system import system as router
