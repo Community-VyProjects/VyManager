@@ -12,7 +12,7 @@ import type {
 } from "./qos";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeText } from "../validators/number-range";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { deletesFirst, flag, leaf, multi, op, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -765,13 +765,9 @@ function leafProblem(
     }
     if (range === null) continue;
     const names = qosNameList(leaf, caps);
-    if (names) {
-      if (!names.includes(value) && !inRange(value, range)) {
-        return problem("leafNameOrNumber", where, { min: range.min, max: range.max }, leaf);
-      }
-    } else if (!inRange(value, range)) {
-      return problem("leafRange", where, { min: range.min, max: range.max }, leaf);
-    }
+    if (names?.includes(value)) continue;
+    const outside = rangeIssue(names ? "leafNameOrNumber" : "leafRange", value, range);
+    if (outside) return { ...outside, where, field: leaf };
   }
   return null;
 }
@@ -881,7 +877,8 @@ export function qosPolicyProblem(
     const seen = new Set<string>();
     for (const p of after.precedences) {
       if (!p.id) return problem("precedenceRequired", []);
-      if (!inRange(p.id, range)) return problem("precedenceInvalid", [], { id: p.id, min: range.min, max: range.max });
+      const outside = rangeIssue("precedenceInvalid", p.id, range, { id: p.id });
+      if (outside) return { ...outside, where: [] };
       if (seen.has(p.id)) return problem("precedenceDuplicate", [], { id: p.id });
       seen.add(p.id);
     }

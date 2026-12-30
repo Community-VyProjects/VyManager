@@ -17,7 +17,6 @@ import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
@@ -665,10 +664,8 @@ export function tunnelProblem(
     touched("parameters_ip_tos") ? rangeIssue("tosRange", n.parameters_ip_tos, ranges.parameters_ip_tos) : null,
     touched("parameters_ip_ttl") ? rangeIssue("ttlRange", n.parameters_ip_ttl, ranges.parameters_ip_ttl) : null,
     touched("parameters_ip_key") ? rangeIssue("keyRange", n.parameters_ip_key, ranges.parameters_ip_key) : null,
-    touched("parameters_ipv6_encaplimit") &&
-      n.parameters_ipv6_encaplimit !== ENCAPLIMIT_NONE &&
-      !inRange(n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit)
-      ? saveIssue("encaplimitInvalid", { min: ranges.parameters_ipv6_encaplimit.min, max: ranges.parameters_ipv6_encaplimit.max, keyword: ENCAPLIMIT_NONE })
+    touched("parameters_ipv6_encaplimit") && n.parameters_ipv6_encaplimit !== ENCAPLIMIT_NONE
+      ? rangeIssue("encaplimitInvalid", n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit, { keyword: ENCAPLIMIT_NONE })
       : null,
     touched("parameters_ipv6_hoplimit") ? rangeIssue("hoplimitRange", n.parameters_ipv6_hoplimit, ranges.parameters_ipv6_hoplimit) : null,
     touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel)

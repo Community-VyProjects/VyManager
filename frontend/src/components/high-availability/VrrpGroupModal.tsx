@@ -110,11 +110,7 @@ export function VrrpGroupModal({
     if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
     if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: tc("password") });
     if (isDescriptionProblem(issue.problem)) return tc(issue.problem, issue.params);
-    return t(`vrrpModal.${issue.problem}`, {
-      address: issue.params.address ?? "",
-      name: issue.params.name ?? "",
-      max: issue.params.max ?? 0,
-    });
+    return t(`vrrpModal.${issue.problem}`, issue.params);
   };
 
   const close = (open: boolean) => {

@@ -80,7 +80,7 @@ export function CreateNeighborProxyModal({
       case "invalidIpv6Address":
         return t("neighborProxyModal.invalidIpv6");
       default:
-        return t("neighborProxyModal.exists", { name: issue.params.name });
+        return t("neighborProxyModal.exists", issue.params);
     }
   };
 

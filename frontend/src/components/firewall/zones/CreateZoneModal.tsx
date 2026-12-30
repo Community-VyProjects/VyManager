@@ -74,10 +74,10 @@ export function CreateZoneModal({
 
   const handleSubmit = async () => {
     setError(null);
-    const check = zoneProblem(null, draft, existingZones);
-    if (check) {
-      const { problem: key, name, params } = check;
-      setError(isDescriptionProblem(key) ? tc(key, params) : t(`zoneForm.${key}`, { name: name ?? draft.name }));
+    const issue = zoneProblem(null, draft, existingZones);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(isDescriptionProblem(problem) ? tc(problem, params) : t(`zoneForm.${problem}`, { name: draft.name, ...params }));
       return;
     }
     setLoading(true);

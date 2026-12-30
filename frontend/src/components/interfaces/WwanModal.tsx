@@ -96,7 +96,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
       return isSecretMaskProblem(p.problem) ? tc(p.problem, { field: tc("password") }) : tp(`modal.errors.${p.problem}`, p.params);
     }
     if (p.problem === "nameRequired") return tc("interfaceNameRequired");
-    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", p.params);
     return t(`validation.${p.problem}`, p.params);
   };
 

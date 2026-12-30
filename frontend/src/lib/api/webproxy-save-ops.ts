@@ -1,6 +1,6 @@
 import { firstRangeIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole, type NumberRange } from "../validators/number-range";
 import { isIPAddressOrFqdn, isIPv4AddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import type {
@@ -281,7 +281,7 @@ function rangeProblem<F extends string>(
   ranges: Record<F, NumberRange>,
 ): WebProxyProblem<F, "range"> | null {
   const out = firstRangeIssue(values, ranges);
-  return out && problem("range", out.field, out.params);
+  return out && { ...saveIssue("range", out.params), field: out.field };
 }
 
 /** The first listed port outside its range or one of the ports the validator refuses as a default. */
@@ -292,7 +292,8 @@ function portListProblem<F extends string>(
   defaults: readonly number[],
 ): WebProxyProblem<F> | null {
   for (const port of textList([...ports])) {
-    if (!inRange(port, range)) return problem("listRange", field, { value: port, ...range });
+    const outside = rangeIssue("listRange", port, range, { value: port });
+    if (outside) return { ...outside, field };
     if (defaults.includes(Number(port))) return problem("portDefault", field, { value: port });
   }
   return null;

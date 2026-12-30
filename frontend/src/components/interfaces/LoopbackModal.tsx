@@ -92,7 +92,7 @@ export function LoopbackModal({
   };
 
   const problemText = (p: LoopbackProblem) =>
-    p.problem === "addressInvalid" ? te("errors.addressInvalid", { value: p.params.value ?? "" }) : tc(p.problem, p.params);
+    p.problem === "addressInvalid" ? te("errors.addressInvalid", p.params) : tc(p.problem, p.params);
 
   const handleSubmit = async () => {
     const saved = withDrafts(form, drafts);

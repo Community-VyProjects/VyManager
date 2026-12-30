@@ -148,9 +148,9 @@ export function BridgeModal({
 
   const problemText = (p: BridgeProblem) => {
     if (!isOwnProblem(p)) return sharedProblemText(p);
-    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", p.params);
     if (p.problem === "range" && p.field) {
-      return tc("rangeError", { field: rangeLabel(p.field), min: p.params.min ?? "", max: p.params.max ?? "" });
+      return tc("rangeError", { field: rangeLabel(p.field), ...p.params });
     }
     return t(`validation.${p.problem as Exclude<BridgeOwnProblemKey, "alreadyConfigured" | "range">}`, p.params);
   };

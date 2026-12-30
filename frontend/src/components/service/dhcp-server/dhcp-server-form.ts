@@ -284,7 +284,7 @@ export function validateServerShared(
   }
 
   const described = descriptionIssue(draft.description.trim());
-  return described ? described : null;
+  return described;
 }
 
 export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {

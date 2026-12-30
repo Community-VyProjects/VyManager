@@ -4,8 +4,8 @@ import type {
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
 
 /** The settings modal's raw field values. */
@@ -62,10 +62,7 @@ export function generalProblem(
 ): TFTPServerGeneralProblem | null {
   const general = normalizeGeneralDraft(draft);
   if (!general.directory) return saveIssue("directoryRequired");
-  if (general.port !== null && !inRange(general.port, range)) {
-    return saveIssue("portRange", { min: range.min, max: range.max });
-  }
-  return null;
+  return rangeIssue("portRange", general.port, range);
 }
 
 export type TFTPServerListenProblem = SaveIssue<"addressRequired" | "addressInvalid" | "addressExists">;

@@ -18,13 +18,13 @@ export function useTeProblemText(): (problem: TeProblem) => string {
   return (issue) => {
     switch (issue.problem) {
       case "range":
-        return tc("rangeError", { field: t(TE_NUMBER_LABELS[issue.field]), min: String(issue.params.min), max: String(issue.params.max) });
+        return tc("rangeError", { field: t(TE_NUMBER_LABELS[issue.field]), ...issue.params });
       case "numberInvalid":
         return tc("wholeNumber", { field: t(TE_NUMBER_LABELS[issue.field]) });
       case "groupExists":
       case "bitTaken":
       case "interfaceExists":
-        return t(`validation.${issue.problem}`, { name: issue.params.name });
+        return t(`validation.${issue.problem}`, issue.params);
       default:
         return t(`validation.${issue.problem}`);
     }

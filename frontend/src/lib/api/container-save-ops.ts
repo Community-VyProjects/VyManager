@@ -735,8 +735,8 @@ export function containerProblem(
   if (outside) return outside;
   if (c.gid && !c.uid) return saveIssue("gidNeedsUid");
   if (c.hostName && !isHostName(c.hostName)) return saveIssue("hostNameInvalid");
-  const stopRange = ranges.stop_timeout;
-  if (features.stop_timeout && stopRange && !inRange(c.stopTimeout, stopRange)) return saveIssue("stopTimeoutRange", { ...stopRange });
+  const stopTimeout = features.stop_timeout ? rangeIssue("stopTimeoutRange", c.stopTimeout, ranges.stop_timeout) : null;
+  if (stopTimeout) return stopTimeout;
 
   if (!c.network && !c.allowHostNetworks) return saveIssue("networkRequired");
   if (c.network && c.allowHostNetworks) return saveIssue("networkAndHost");
@@ -783,8 +783,8 @@ export function containerProblem(
   if (features.health_check && c.health) {
     const h = c.health;
     const keyword = !context.intervalInSeconds && intervalKeywords.includes(h.interval);
-    if (interval && !keyword && !inRange(h.interval, interval)) return saveIssue("healthIntervalRange", { ...interval });
-    const outside = rangeIssue("healthRetryRange", h.retry, retry)
+    const outside = (keyword ? null : rangeIssue("healthIntervalRange", h.interval, interval))
+      ?? rangeIssue("healthRetryRange", h.retry, retry)
       ?? rangeIssue("healthTimeoutRange", h.timeout, timeout);
     if (outside) return outside;
   }
@@ -1010,8 +1010,8 @@ export function networkProblem(
       if (!prefix || !prefixContains(prefix, ip)) return saveIssue("gatewayNotInPrefix", { gateway });
     }
   }
-  const mtu = context.ranges.network_mtu;
-  if (features.network_mtu && mtu && !inRange(net.mtu, mtu)) return saveIssue("mtuRange", { ...mtu });
+  const mtu = features.network_mtu ? rangeIssue("mtuRange", net.mtu, context.ranges.network_mtu) : null;
+  if (mtu) return mtu;
   if (features.network_type && net.type === "macvlan") {
     if (!net.macvlanMode) return saveIssue("macvlanModeRequired");
     if (!net.macvlanParent) return saveIssue("macvlanParentRequired");

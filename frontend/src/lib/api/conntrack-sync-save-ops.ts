@@ -3,7 +3,7 @@ import type {
   ConntrackSyncCapabilities,
   ConntrackSyncConfig,
 } from "./conntrack-sync";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { byKey, flag, leaf, multi, requiredLeaf, text, textList, type Scalar, wholeLeaf } from "../save-ops";
 
@@ -101,11 +101,8 @@ export function conntrackSyncProblem(
     if (!name) return saveIssue("interfaceNameRequired");
     if (seen.includes(name)) return saveIssue("duplicateInterface", { name });
     seen.push(name);
-    const port = wholeText(row.port);
-    if (!inRange(port, ranges.interface_port)) {
-      const { min, max } = ranges.interface_port;
-      return saveIssue("portRange", { name, min, max });
-    }
+    const port = rangeIssue("portRange", wholeText(row.port), ranges.interface_port, { name });
+    if (port) return port;
     const peer = text(row.peer);
     if (peer) {
       const family = addressFamily(peer);

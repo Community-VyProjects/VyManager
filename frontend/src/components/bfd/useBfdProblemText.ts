@@ -21,12 +21,11 @@ export function useBfdProblemText(): (problem: BfdProblem) => string {
       case "range":
         return tc("rangeError", {
           field: t(BFD_NUMBER_LABELS[issue.field]),
-          min: String(issue.params.min),
-          max: String(issue.params.max),
+          ...issue.params,
         });
       case "addressExists":
       case "nameExists":
-        return tc("alreadyConfigured", { name: issue.params.name });
+        return tc("alreadyConfigured", issue.params);
       default:
         return t(`validation.${issue.problem}`);
     }

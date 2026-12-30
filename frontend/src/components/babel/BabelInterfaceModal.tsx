@@ -111,7 +111,7 @@ export function BabelInterfaceModal({
     };
     // "Channel number" picked with an empty box is a missing number, not a cleared channel.
     if (channelChoice === CHANNEL_NUMBER && !channelNumber.trim() && channelRange) {
-      setError(problemText(saveIssue("channelRange", { ...channelRange })));
+      setError(problemText(saveIssue("channelRange", channelRange)));
       return;
     }
     const problem = babelInterfaceProblem(existingInterface ?? null, draft, capabilities, configuredInterfaces);

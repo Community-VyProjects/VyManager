@@ -38,8 +38,7 @@ export function haRangeText(
   // `garp-interval` is the one decimal leaf.
   const error = tc(field === "garp_interval" ? "decimalRangeError" : "rangeError", {
     field: field === "port" ? tc("port") : t(HA_FIELD_LABELS[field]),
-    min: issue.params.min!,
-    max: issue.params.max!,
+    ...issue.params,
   });
   const section = HA_FIELD_SECTIONS[field];
   const name = issue.params.address || (section && t(section));

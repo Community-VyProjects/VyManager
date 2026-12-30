@@ -84,8 +84,7 @@ export function NTPGlobalSettingsModal({
       case "range":
         return tc("rangeError", {
           field: issue.field === "localStratum" ? t("field.localStratum") : t("field.ptpPort"),
-          min: issue.params.min,
-          max: issue.params.max,
+          ...issue.params,
         });
       case "ptpInUse":
         return t("settings.ptpInUse", { servers: issue.servers.join(t("listSeparator")) });

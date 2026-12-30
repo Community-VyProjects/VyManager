@@ -1,6 +1,6 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddressOrLinkLocal, isIPAddressOrPrefix } from "../validators/ip-address";
-import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
 
@@ -129,7 +129,8 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
     [c.rekey.time, ranges.rekey_time, "rekeyTimeRange"],
   ];
   for (const [value, range, key] of numbers) {
-    if (value && !inRange(value, range)) return saveIssue(key, { ...range });
+    const issue = rangeIssue(key, value, range);
+    if (issue) return issue;
   }
   // verify: `rekey` needs `data`.
   if (c.rekey.time && !c.rekey.data) return saveIssue("rekeyDataRequired");

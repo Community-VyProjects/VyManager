@@ -8,7 +8,7 @@ import type {
   NATCapabilities,
 } from "./nat";
 import { isIPv4Range } from "../validators/ipv4-address";
-import { firstFreeNumber, inRange } from "../validators/number-range";
+import { firstFreeNumber } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
@@ -134,8 +134,10 @@ export function externalPoolProblem(
   if (orphan) return saveIssue("seqWithoutRange", { seq: orphan.seq });
   const badRange = rangeListProblem(rows.map((row) => row.range));
   if (badRange) return badRange;
-  const badSeq = rows.find((row) => !inRange(row.seq, ranges.cgnat_range_seq));
-  if (badSeq) return saveIssue("seqInvalid", { range: badSeq.range, ...ranges.cgnat_range_seq });
+  for (const row of rows) {
+    const badSeq = rangeIssue("seqInvalid", row.seq, ranges.cgnat_range_seq, { range: row.range });
+    if (badSeq) return badSeq;
+  }
   return null;
 }
 

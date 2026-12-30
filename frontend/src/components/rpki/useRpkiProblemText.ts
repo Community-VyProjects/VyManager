@@ -24,12 +24,12 @@ export function useRpkiProblemText(): (problem: RpkiProblem) => string {
   return (issue) => {
     switch (issue.problem) {
       case "range":
-        return tc("rangeError", { field: labels[issue.field], min: String(issue.params.min), max: String(issue.params.max) });
+        return tc("rangeError", { field: labels[issue.field], ...issue.params });
       case "numberInvalid":
         return tc("wholeNumber", { field: labels[issue.field] });
       case "addressExists":
       case "preferenceTaken":
-        return t(`validation.${issue.problem}`, { name: issue.params.name });
+        return t(`validation.${issue.problem}`, issue.params);
       default:
         return t(`validation.${issue.problem}`);
     }

@@ -119,8 +119,7 @@ export function StaticRouteModal({
           name: issue.params.name ?? t(draft.reject ? "modal.rejectRoute" : "modal.blackholeRoute"),
           error: tc("rangeError", {
             field: t(issue.field === "tag" ? "modal.tag" : "modal.distanceMetric"),
-            min: issue.params.min,
-            max: issue.params.max,
+            ...issue.params,
           }),
         });
       case "descriptionQuote":
@@ -131,13 +130,13 @@ export function StaticRouteModal({
         return tr("validation.nextHopAddressRequired");
       case "nextHopDuplicate":
       case "interfaceDuplicate":
-        return tr(`validation.${issue.problem}`, { name: issue.params.name });
+        return tr(`validation.${issue.problem}`, issue.params);
       case "destinationExists":
       case "nextHopAddressInvalid":
       case "sourceRequired":
       case "sourceInvalid":
       case "sourceDuplicate":
-        return t(`validation.${issue.problem}`, { name: issue.params.name });
+        return t(`validation.${issue.problem}`, issue.params);
       default:
         return t(`validation.${issue.problem}`);
     }

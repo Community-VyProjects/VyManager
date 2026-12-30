@@ -80,7 +80,7 @@ export function ArpEntryModal({
   const problemMessage = (issue: ArpProblem): string => {
     switch (issue.problem) {
       case "arpEntryExists":
-        return t("validation.arpEntryExists", { name: issue.params.name });
+        return t("validation.arpEntryExists", issue.params);
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":

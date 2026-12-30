@@ -134,7 +134,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
     // The username texts are the ones the PPPoE dialog shows.
     if (p.source === "authentication") return tp(`modal.errors.${p.problem}`, p.params);
     if (p.problem === "range") {
-      const line = tc("rangeError", { field: rangeLabel(p.field), min: p.params.min, max: p.params.max });
+      const line = tc("rangeError", { field: rangeLabel(p.field), ...p.params });
       // A field two sections have is named with its section.
       return p.section ? tc("rowError", { name: sectionTitle(p.section), error: line }) : line;
     }
@@ -148,7 +148,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
         ? tc("rowError", { name: server, error: tc(p.problem, { field: t("security.sharedSecret") }) })
         : tc(p.problem, { field: te("modal.passphrase") });
     }
-    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", p.params);
     return t(`validation.${p.problem}`, p.params);
   };
 

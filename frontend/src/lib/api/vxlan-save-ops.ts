@@ -472,10 +472,6 @@ export interface VxlanProblem extends SaveIssue<VxlanProblemKey> {
   lists?: Record<string, readonly string[]>;
 }
 
-function bounds(range: NumberRange): Record<string, number> {
-  return { min: range.min, max: range.max };
-}
-
 /** A single id or an `a-b` range with a <= b, inside the range. */
 function idOrRange(value: string, range: NumberRange): [number, number] | null {
   if (value && inRange(value, range)) return [Number(value), Number(value)];
@@ -514,7 +510,7 @@ function vlanProblem(form: VxlanForm, caps: VxlanCapabilities): VxlanProblem | n
   for (const row of vlanRows(form.vlan_to_vni, caps)) {
     if (!row.vlan) return saveIssue("vlanIdRequired", { n: row.index + 1 });
     const vlans = idOrRange(row.vlan, ranges.vlan_id);
-    if (!vlans) return saveIssue("vlanIdInvalid", { vlan: row.vlan, ...bounds(ranges.vlan_id) });
+    if (!vlans) return saveIssue("vlanIdInvalid", { vlan: row.vlan, ...ranges.vlan_id });
     for (const used of usedVlans) {
       const shared = sharedId(used, vlans);
       if (shared !== null) return saveIssue("vlanIdOverlap", { vlan: String(shared) });
@@ -522,7 +518,7 @@ function vlanProblem(form: VxlanForm, caps: VxlanCapabilities): VxlanProblem | n
     usedVlans.push(vlans);
     if (!row.vni) return saveIssue("vlanVniRequired", { vlan: row.vlan });
     const vnis = idOrRange(row.vni, ranges.vni);
-    if (!vnis) return saveIssue("vlanVniInvalid", { vlan: row.vlan, ...bounds(ranges.vni) });
+    if (!vnis) return saveIssue("vlanVniInvalid", { vlan: row.vlan, ...ranges.vni });
     if (vnis[1] - vnis[0] !== vlans[1] - vlans[0]) return saveIssue("vlanVniRangeLength", { vlan: row.vlan });
     for (const used of usedVnis) {
       const shared = sharedId(used, vnis);

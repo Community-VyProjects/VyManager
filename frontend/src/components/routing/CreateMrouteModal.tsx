@@ -88,17 +88,17 @@ export function CreateMrouteModal({
   const problemMessage = (issue: MrouteProblem): string => {
     switch (issue.problem) {
       case "range": {
-        const error = tc("rangeError", { field: t("shared.distance"), min: issue.params.min, max: issue.params.max });
+        const error = tc("rangeError", { field: t("shared.distance"), ...issue.params });
         return tc("rowError", { name: issue.params.name, error });
       }
       case "nextHopDuplicate":
       case "interfaceDuplicate":
-        return t(`validation.${issue.problem}`, { name: issue.params.name });
+        return t(`validation.${issue.problem}`, issue.params);
       case "nextHopAddressRequired":
         return t("validation.nextHopAddressRequired");
       case "mrouteExists":
       case "nextHopAddressInvalid":
-        return t(`mrouteModal.${issue.problem}`, { name: issue.params.name });
+        return t(`mrouteModal.${issue.problem}`, issue.params);
       case "prefixRequired":
         return t("mrouteModal.prefixRequired");
       case "prefixInvalid":

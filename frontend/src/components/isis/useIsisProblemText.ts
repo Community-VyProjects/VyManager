@@ -49,15 +49,9 @@ export function useIsisProblemText(): (problem: IsisProblem) => string {
     const label = issue.label ? t(LABEL_KEYS[issue.label]) : "";
     if (isSecretMaskProblem(issue.problem)) return tc(issue.problem, { field: label });
     if (issue.problem === "range" || issue.problem === "rowRange") {
-      const error = tc("rangeError", { field: label, min: issue.params.min ?? 0, max: issue.params.max ?? 0 });
+      const error = tc("rangeError", { field: label, ...issue.params });
       return issue.params.name ? tc("rowError", { name: issue.params.name, error }) : error;
     }
-    return t(`errors.${issue.problem}`, {
-      label,
-      name: issue.params.name ?? "",
-      level: issue.params.level ?? "",
-      min: issue.params.min ?? 0,
-      max: issue.params.max ?? 0,
-    });
+    return t(`errors.${issue.problem}`, { label, ...issue.params });
   };
 }

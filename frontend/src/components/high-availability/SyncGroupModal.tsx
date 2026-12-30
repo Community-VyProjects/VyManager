@@ -74,7 +74,7 @@ export function SyncGroupModal({
   const problemText = (issue: HAProblem<VrrpSyncGroupProblemKey>): string => {
     if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
     if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
-    return t(`syncModal.${issue.problem}`, { name: issue.params.name ?? "" });
+    return t(`syncModal.${issue.problem}`, issue.params);
   };
 
   const close = (open: boolean) => {

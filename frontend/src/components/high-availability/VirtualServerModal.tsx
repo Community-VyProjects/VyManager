@@ -73,7 +73,7 @@ export function VirtualServerModal({
 
   const problemText = (issue: HAProblem<VirtualServerProblemKey>): string => {
     if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
-    return t(`vsModal.${issue.problem}`, { address: issue.params.address ?? "" });
+    return t(`vsModal.${issue.problem}`, issue.params);
   };
 
   const close = (open: boolean) => {

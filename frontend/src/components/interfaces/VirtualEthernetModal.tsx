@@ -180,7 +180,7 @@ export function VirtualEthernetModal({
 
   const problemText = (p: VirtualEthernetProblem) => {
     if (!isOwnProblem(p)) return sharedProblemText(p);
-    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", p.params);
     return t(`validation.${p.problem}`, p.params);
   };
 

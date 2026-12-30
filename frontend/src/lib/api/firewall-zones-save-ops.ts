@@ -5,6 +5,7 @@ import type {
   ZoneIntraFiltering,
   ZonesCapabilities,
 } from "./types/firewall-zones";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isRulesetName } from "../validators/tag-name";
 import { addedValues, flag, leaf, multi, text, textList } from "../save-ops";
@@ -141,35 +142,35 @@ function normalizeIntra(draft: IntraZoneDraft) {
 
 /**
  * The first reason the lab would reject this create (original null) or edit,
- * or null. `name` is the offending member for `memberInUse`, `params` the values of a description text.
+ * or null; `memberInUse` names the offending member.
  */
 export function zoneProblem(
   original: FirewallZone | null,
   draft: ZoneDraft,
   zones: FirewallZone[]
-): { problem: ZoneProblem; name?: string; params?: Record<string, string | number> } | null {
+): SaveIssue<ZoneProblem> | null {
   const next = normalizeZoneDraft(draft);
   if (!original) {
-    if (!next.name.trim()) return { problem: "nameRequired" };
-    if (!isRulesetName(next.name)) return { problem: "nameInvalid" };
-    if (zones.some((zone) => zone.name === next.name)) return { problem: "nameExists" };
-    if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return { problem: "nameExists" };
+    if (!next.name.trim()) return saveIssue("nameRequired");
+    if (!isRulesetName(next.name)) return saveIssue("nameInvalid");
+    if (zones.some((zone) => zone.name === next.name)) return saveIssue("nameExists");
+    if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return saveIssue("nameExists");
   }
   if (next.description !== text(original?.description)) {
     const description = descriptionIssue(next.description);
     if (description) return description;
   }
   if (original?.local_zone) return null;
-  if (next.interfaces.length + next.vrfs.length === 0) return { problem: "memberRequired" };
+  if (next.interfaces.length + next.vrfs.length === 0) return saveIssue("memberRequired");
   const self = original?.name ?? next.name;
   const others = zones.filter((zone) => zone.name !== self);
   const addedInterfaces = addedValues(original?.interfaces, next.interfaces);
   const addedVrfs = addedValues(original?.vrfs, next.vrfs);
   for (const member of addedInterfaces) {
-    if (others.some((zone) => zone.interfaces.includes(member))) return { problem: "memberInUse", name: member };
+    if (others.some((zone) => zone.interfaces.includes(member))) return saveIssue("memberInUse", { name: member });
   }
   for (const member of addedVrfs) {
-    if (others.some((zone) => zone.vrfs.includes(member))) return { problem: "memberInUse", name: member };
+    if (others.some((zone) => zone.vrfs.includes(member))) return saveIssue("memberInUse", { name: member });
   }
   return null;
 }

@@ -23,7 +23,7 @@ import type {
   L2TPRanges,
 } from "./l2tp";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPAddress } from "../validators/ip-address";
@@ -166,11 +166,9 @@ export function generalProblem(
     return saveIssue("maxSessionsRange", { ...ranges.max_concurrent_sessions });
   }
   const threads = changedValue(current.thread_count, draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, ranges.thread_count)) {
-    return saveIssue("threadCountInvalid", {
-      keywords: threadCountKeywords.join(KEYWORD_SEPARATOR),
-      ...ranges.thread_count,
-    });
+  if (threads && !threadCountKeywords.includes(threads)) {
+    const outside = rangeIssue("threadCountInvalid", threads, ranges.thread_count, { keywords: threadCountKeywords.join(KEYWORD_SEPARATOR) });
+    if (outside) return outside;
   }
   const servers = textList(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {

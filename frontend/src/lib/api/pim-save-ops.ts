@@ -11,7 +11,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { withDraftValue } from "../multi-value-drafts";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = PimBatchOperation;
@@ -77,11 +77,6 @@ export function rangeProblem<K extends string, P extends string>(
   const range = pimRange<K>(caps, key);
   if (inRange(wholeText(value), range ?? ANY_WHOLE)) return null;
   return saveIssue(problem, { min: range?.min ?? "", max: range?.max ?? "" });
-}
-
-/** The first problem that is set, in check order. */
-export function first<A extends (object | null)[]>(...problems: A): NonNullable<A[number]> | null {
-  return (problems.find((p) => p !== null) ?? null) as NonNullable<A[number]> | null;
 }
 
 /** 224.0.0.0/24 is reserved: both labs reject an `igmp join` group inside it. */

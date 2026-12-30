@@ -237,9 +237,8 @@ function accountProblem({ username, password }: SetupDraft, limits: RouterSetupO
 function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | null {
   const { ranges, limits } = offer;
   if (draft.wanPort === "") return saveIssue("wanPort");
-  if (draft.vlan.trim() !== "" && ranges.vlan && !inRange(wholeText(draft.vlan), ranges.vlan)) {
-    return saveIssue("vlan", ranges.vlan);
-  }
+  const vlan = rangeIssue("vlan", wholeText(draft.vlan), ranges.vlan);
+  if (vlan) return vlan;
   if (draft.mode === "static") {
     const network = hostNetwork(draft.wanAddress);
     if (!network) return saveIssue("wanAddress");

@@ -170,7 +170,7 @@ export function DHCPDdnsModal({
   };
 
   const valueText = (found: DdnsValueProblem) => {
-    if (found.problem === "ddns.errors.secretInvalid") return t(found.problem, { name: found.params.name });
+    if (found.problem === "ddns.errors.secretInvalid") return t(found.problem, found.params);
     return "label" in found ? t(found.problem, { field: t(found.label), value: found.params.value }) : optionText(found);
   };
 

@@ -37,7 +37,7 @@ import type {
   WireGuardPeer,
 } from "./wireguard";
 import { firstFreeName } from "../free-name";
-import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, wholeText, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -48,7 +48,7 @@ import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withDraftValue } from "../multi-value-drafts";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey, type MirrorLeaves } from "../mirror-redirect";
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   isSecretMask,
@@ -896,12 +896,6 @@ function keyOk(value: string, caps: WireGuardCapabilities): boolean {
   return isWireGuardKey(value, caps.limits.key_bytes);
 }
 
-/** The capability range a numeric leaf is outside of, or null (also for a leaf this device does not have). */
-function refusingRange(value: string, caps: WireGuardCapabilities, key: RangeKey): NumberRange | null {
-  const range = wireguardRange(caps, key);
-  return range && !inRange(value, range) ? range : null;
-}
-
 function nameProblem(name: string, existingNames: string[]): WireGuardProblem | null {
   if (!name) return saveIssue("interfaceNameRequired");
   if (!INTERFACE_NAME_RE.test(name)) return saveIssue("interfaceNameFormat");
@@ -911,8 +905,8 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 
 /** Listen port range, and a port another WireGuard interface already listens on. */
 function listenPortProblem(port: string, caps: WireGuardCapabilities, others: WireGuardInterface[]): WireGuardProblem | null {
-  const range = refusingRange(port, caps, "port");
-  if (range) return saveIssue("portRange", { ...range });
+  const range = rangeIssue("portRange", port, wireguardRange(caps, "port"));
+  if (range) return range;
   const owner = port ? others.find((o) => wholeText(o.port) === port) : undefined;
   if (owner) return saveIssue("portInUse", { port, name: owner.name });
   return null;
@@ -982,8 +976,8 @@ export function interfaceProblem(
   }
   // An MTU the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.mtu !== stored.mtu) {
-    const range = refusingRange(n.mtu, caps, "mtu");
-    if (range) return saveIssue("mtuRange", { ...range });
+    const range = rangeIssue("mtuRange", n.mtu, wireguardRange(caps, "mtu"));
+    if (range) return range;
   }
   // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
   // is no default link-local and no IPv6 address, SLAAC or EUI-64 prefix.
@@ -993,16 +987,16 @@ export function interfaceProblem(
     return saveIssue(noDefaultLinkLocal ? "mtuIpv6Address" : "mtuBelowIpv6Min", { min: IPV6_MIN_MTU });
   }
   if (n.fwmark !== stored.fwmark) {
-    const range = refusingRange(n.fwmark, caps, "fwmark");
-    if (range) return saveIssue("fwmarkRange", { ...range });
+    const range = rangeIssue("fwmarkRange", n.fwmark, wireguardRange(caps, "fwmark"));
+    if (range) return range;
   }
   if (n.mss !== stored.mss) {
     const mss = adjustMssProblem(n.mss, "ipAdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords);
     if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
-    const range = refusingRange(n.maxDnsRetry, caps, "max_dns_retry");
-    if (range) return saveIssue("maxDnsRetryRange", { ...range });
+    const range = rangeIssue("maxDnsRetryRange", n.maxDnsRetry, wireguardRange(caps, "max_dns_retry"));
+    if (range) return range;
   }
   const mirror = mirrorIssue(mirrorLeaves(n), n.name);
   if (mirror) return mirror;
@@ -1016,8 +1010,8 @@ export function interfaceProblem(
 function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: WireGuardCapabilities): WireGuardProblem | null {
   // A value the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
-    const arp = refusingRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
-    if (arp) return saveIssue("arpCacheTimeoutRange", { ...arp });
+    const arp = rangeIssue("arpCacheTimeoutRange", n.ip.arpCacheTimeout, wireguardRange(caps, "arp_cache_timeout"));
+    if (arp) return arp;
   }
   const v6 = n.ipv6;
   if (v6.mss !== stored.ipv6.mss) {
@@ -1025,12 +1019,12 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: WireGua
     if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
-    const reachable = refusingRange(v6.baseReachableTime, caps, "base_reachable_time");
-    if (reachable) return saveIssue("baseReachableTimeRange", { ...reachable });
+    const reachable = rangeIssue("baseReachableTimeRange", v6.baseReachableTime, wireguardRange(caps, "base_reachable_time"));
+    if (reachable) return reachable;
   }
   if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
-    const dad = refusingRange(v6.dadTransmits, caps, "dup_addr_detect_transmits");
-    if (dad) return saveIssue("dadTransmitsRange", { ...dad });
+    const dad = rangeIssue("dadTransmitsRange", v6.dadTransmits, wireguardRange(caps, "dup_addr_detect_transmits"));
+    if (dad) return dad;
   }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
   // added prefix is checked.
@@ -1088,10 +1082,10 @@ export function peerProblem(
   }
   const described = descriptionIssue(n.description, caps.limits.description_max);
   if (described) return saveIssue(described.problem, { ...described.params, name });
-  const port = refusingRange(n.port, caps, "peer_port");
-  if (port) return saveIssue("peerPortRange", { name, ...port });
-  const keepalive = refusingRange(n.persistentKeepalive, caps, "persistent_keepalive");
-  if (keepalive) return saveIssue("keepaliveRange", { name, ...keepalive });
+  const port = rangeIssue("peerPortRange", n.port, wireguardRange(caps, "peer_port"), { name });
+  if (port) return port;
+  const keepalive = rangeIssue("keepaliveRange", n.persistentKeepalive, wireguardRange(caps, "persistent_keepalive"), { name });
+  if (keepalive) return keepalive;
   // A host name on a device without `peer host-name` (an import) would be dropped.
   if (text(form.hostName) && !hostNameSupported(caps)) return saveIssue("hostNameUnsupported", { name });
   // `ip-address` or `ipv6-link-local` (fe80::1%eth0) on both labs.
@@ -1167,8 +1161,8 @@ export function clientConfigProblem(
   if (!text(iface.port)) {
     const port = wholeText(input.endpointPort);
     if (!port) return saveIssue("serverPortRequired");
-    const range = refusingRange(port, caps, "port");
-    if (range) return saveIssue("serverPortRange", { ...range });
+    const range = rangeIssue("serverPortRange", port, wireguardRange(caps, "port"));
+    if (range) return range;
   }
   if (!text(input.address)) return saveIssue("clientAddressRequired");
   // The dialog fills both keys from one generated keypair.

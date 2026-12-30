@@ -9,7 +9,7 @@ import type {
 } from "./route-map";
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -885,7 +885,7 @@ export function routeMapRuleProblem(
     checkRange("set_tag", "tag", "setTagRange"),
   ];
 
-  return [...flow, ...match, ...asPath, ...communities, ...sets].find((p) => p !== null) ?? null;
+  return first(...flow, ...match, ...asPath, ...communities, ...sets);
 }
 
 /**

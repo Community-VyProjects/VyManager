@@ -76,9 +76,9 @@ export function RoutingTableModal({
   const problemMessage = (issue: RoutingTableProblem): string => {
     switch (issue.problem) {
       case "tableIdRange":
-        return tc("rangeError", { field: t("routingTableModal.tableId"), min: issue.params.min, max: issue.params.max });
+        return tc("rangeError", { field: t("routingTableModal.tableId"), ...issue.params });
       case "tableExists":
-        return t("validation.tableExists", { name: issue.params.name });
+        return t("validation.tableExists", issue.params);
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":
