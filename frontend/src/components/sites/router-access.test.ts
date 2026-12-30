@@ -13,6 +13,7 @@ import type {
   RouterAccessSave,
   RouterAccessStep,
 } from "@/lib/api/session";
+import { sourceCode, withoutComments } from "@/lib/test-source";
 import {
   INITIAL_CHOICES,
   MANAGED_SSH_USER,
@@ -576,9 +577,9 @@ describe("taking the key off the router before a delete", () => {
   });
 
   it("reloads the list when a delete stopped after a removal may have cleared a key", () => {
-    const page = readFileSync("src/app/sites/page.tsx", "utf8");
+    const page = sourceCode("app/sites/page.tsx");
     assert.match(page, /if \(stop\.at === "delete" \|\| "unsaved" in stop\.stop\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
-    assert.match(page, /if \(!stop\) return;\n\s*setSaveFor\(stop\.at === "removal" && stoppedUnsaved\(stop\) \? stop\.instanceId : null\);\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(!stop\) return;\n\s*setSaveFor\(stop\.at === "removal" && stoppedUnsaved\(stop\) \? stop\.instanceId : null\);\s*reloadInstances\(\);\n\s*throw new Error\(/);
     // Only keys this delete took off a router are told as removed.
     assert.match(page, /keyRemoved: t\("routerAccess\.keysRemovedSiteKept", \{ count: stop\.removed \}\),/);
   });
@@ -1260,10 +1261,10 @@ describe("the router setup panel's source", () => {
   });
 
   it("follows the instance dialog's add with the setup, and re-reads the list when the dialog closes after a run", () => {
-    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    const modal = sourceCode("components/sites/InstanceModal.tsx");
     assert.match(modal, /created = await submitInstanceCreate\(draft, site\.id\);/);
     // Not for an instance created inactive: the setup's routes refuse it.
-    assert.match(modal, /onSuccess\(\);\n(?:\s*\/\/[^\n]*\n)+\s*if \(created\?\.is_active\) setAdded\(created\);\n\s*else onOpenChange\(false\);/);
+    assert.match(modal, /onSuccess\(\);\s*if \(created\?\.is_active\) setAdded\(created\);\n\s*else onOpenChange\(false\);/);
     assert.match(modal, /\{added \? \(\n\s*<RouterAccessPanel\n\s*instanceId=\{added\.id\}/);
     assert.match(modal, /if \(!next && routerChanged\) onSuccess\(\);\n\s*onOpenChange\(next\);/);
     const panels = tags("src/components/sites/InstanceModal.tsx").filter((tag) => tag.name === "RouterAccessPanel");
@@ -1272,7 +1273,7 @@ describe("the router setup panel's source", () => {
       assert.equal(panel.attributes.get("onBusyChange"), "{setRouterBusy}");
     }
     // A saved instance's panel is for a System Administrator, as its routes are.
-    assert.match(modal, /\{isAdmin && current && !sessionPending && \(\n[^\n]*\n\s*<fieldset disabled=\{keyBusy\}[^>]*>\n[^\n]*\n\s*<RouterAccessPanel\n/);
+    assert.match(modal, /\{isAdmin && current && !sessionPending && \(\s*<fieldset disabled=\{keyBusy\}[^>]*>\n[^\n]*\n\s*<RouterAccessPanel\n/);
   });
 
   it("keeps the SSH fields the setup writes in the dialog, and saves against the row as it is now", () => {
@@ -1330,8 +1331,8 @@ describe("the router setup panel's source", () => {
     assert.deepEqual(rowAfterRun(result(idle, true, "ops")), { ssh_username: "ops", ssh_key_configured: true });
     // No step is read for it: an answer that says "managed" under a skipped login is taken at its word.
     assert.equal(sshUserKind(rowAfterRun(result(idle, false, "vymanager"))), "managed");
-    const panel = readFileSync(PANEL, "utf8");
-    assert.match(panel, /setResult\(ran\);\n[^\n]*\n\s*onRowChange\?\.\(rowAfterRun\(ran\)\);/);
+    const panel = withoutComments(readFileSync(PANEL, "utf8"));
+    assert.match(panel, /setResult\(ran\);\s*onRowChange\?\.\(rowAfterRun\(ran\)\);/);
   });
 
   it("follows a key the manual setup marked, generated or deleted", () => {
@@ -1455,11 +1456,11 @@ describe("the router setup panel's source", () => {
   });
 
   it("tells the dialog around it while the apply call runs, and shows a failed call through the backend's text", () => {
-    const panel = readFileSync(PANEL, "utf8");
+    const panel = withoutComments(readFileSync(PANEL, "utf8"));
     assert.ok(panel.includes("    onBusyChange?.(true);\n    try {\n      setApplying(true);"));
     assert.ok(panel.includes("    } finally {\n      setApplying(false);\n      onBusyChange?.(false);\n"));
     // Also after a call that failed, the plan is read again and the dialog is told the row may have changed.
-    assert.match(panel, /onBusyChange\?\.\(false\);\n(?:\s*\/\/[^\n]*\n)+\s*readPlan\(\);\n\s*onChanged\?\.\(\);\n\s*\}\n\s*\};/);
+    assert.match(panel, /onBusyChange\?\.\(false\);\s*readPlan\(\);\n\s*onChanged\?\.\(\);\n\s*\}\n\s*\};/);
     assert.match(panel, /setApplyError\(answeredMessage\(err, t\("routerAccess\.applyFailed"\)\)\);/);
     assert.match(panel, /error: answeredMessage\(err, t\("routerAccess\.loadFailed"\)\)/);
     assert.doesNotMatch(panel, /\.message\b|caughtMessage/);

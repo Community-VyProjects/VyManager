@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { withoutComments } from "@/lib/test-source";
 import { listEditor, withDraftValue } from "../../lib/multi-value-drafts";
 import { canonicalAddress, canonicalPrefix } from "../../lib/validators/ip-address";
 import { wholeText } from "../../lib/validators/number-range";
@@ -11,7 +12,13 @@ import { wholeText } from "../../lib/validators/number-range";
 // growing its own copy again, or the control moving back into a feature folder.
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
-const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
+// The code of each file, read once: a commented-out line is no use of an editor or a merge.
+const codeOf = new Map<string, string>();
+function read(file: string): string {
+  const code = codeOf.get(file) ?? withoutComments(readFileSync(join(FRONTEND, file), "utf8"), file);
+  codeOf.set(file, code);
+  return code;
+}
 
 const SHARED = "src/components/ui/multi-value-input.tsx";
 const OLD_PATH = "src/components/service/webproxy/MultiValueInput.tsx";
@@ -214,12 +221,12 @@ const PASSED_ON = new RegExp(String.raw`\b\w+=\{\s*(?:${ACCESS}|\{\s*(?:\w+:\s*$
  */
 function addBoxTextUnread(file: string, expr: string, source?: string, depth = 0): string | null {
   const src = source ?? read(file);
-  // What may read the text: the code outside the editors, without comments, import paths and
+  // What may read the text: the code outside the editors, without import paths and
   // JSX attributes that only pass a value on. Such an attribute is no read: the editor in the
   // section that receives it is followed back to this file, where something else must read the text.
   const outside = editors(src)
     .reduce((rest, element) => rest.replace(element, ""), src)
-    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$|\bfrom "[^"]*";$/gm, "")
+    .replace(/\bfrom "[^"]*";$/gm, "")
     .replace(PASSED_ON, "");
   const text = expr.replace(/\s*\?\?\s*""\s*$/, "").trim();
   const [, root, rest] = text.match(/^([A-Za-z_]\w*)([\s\S]*)$/) ?? [];
@@ -962,8 +969,8 @@ describe("chip editor structure", () => {
     const shared = read(SHARED);
     assert.ok(shared.includes("  draft: string;\n  onDraftChange: (draft: string) => void;"));
     assert.ok(!/useState/.test(shared));
-    // The contract a caller's handlers have to keep is written where the props are.
-    assert.ok(shared.includes("An add calls `onChange` and then `onDraftChange(\"\")` in one event."));
+    // The contract a caller's handlers have to keep is written where the props are, as a comment.
+    assert.ok(readFileSync(join(FRONTEND, SHARED), "utf8").includes("An add calls `onChange` and then `onDraftChange(\"\")` in one event."));
   });
 
   it("names the add-box text one way: draft, drafts and withDrafts", () => {
@@ -1009,7 +1016,7 @@ describe("chip editor structure", () => {
         const expr = attribute(element, "draft") ?? "";
         if (!named(expr)) found.push(`${file}: draft={${expr}}`);
       }
-      const code = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|"[^"\n]*"/gm, "");
+      const code = src.replace(/"[^"\n]*"/g, "");
       const helpers = new Set([...code.matchAll(/\b(\w+WithDrafts?|withDrafts|withDraftValue)\(/g)].map(([, name]) => name));
       for (const helper of helpers) {
         for (const args of callArguments(code, helper)) {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ import {
   rawList, rawText, requiredLeaf, requiredSecretLeaf, rowMaskProblem, secretLeaf, secretMaskProblem, secretText, text, textList, textOrNull, texts, wholeLeaf,
   type SaveOp,
 } from "./save-ops";
+import { sourceCode, withoutComments } from "./test-source";
 import { canonicalPrefix } from "./validators/ip-address";
 
 const ops = (build: (out: SaveOp[]) => void): SaveOp[] => {
@@ -214,7 +215,7 @@ const SHAPES: Record<string, Shape> = {
     exempt: {},
   },
   "the mask of a stored secret": {
-    pattern: /^(?!\s*\*)(?:(?!\/\/|\/\*)[^\n])*?(["'`])\*\*\*\1|\bMASKED_SECRET(?:: string)? = |export \{[^}]*\bMASKED_SECRET\b[^}]*\} from|[!=]== MASKED_SECRET|\bMASKED_SECRET [!=]==|\.(?:includes|startsWith|endsWith|indexOf)\(MASKED_SECRET\)/m,
+    pattern: /(["'`])\*\*\*\1|\bMASKED_SECRET(?:: string)? = |export \{[^}]*\bMASKED_SECRET\b[^}]*\} from|[!=]== MASKED_SECRET|\bMASKED_SECRET [!=]==|\.(?:includes|startsWith|endsWith|indexOf)\(MASKED_SECRET\)/,
     copies: [
       "export const MASKED_SECRET = \"***\";",
       "const MASK: string = \"***\";",
@@ -436,7 +437,7 @@ function sources(dir: string): string[] {
 
 describe("save-ops copies", () => {
   const files = sources(".").map((file) => file.slice(2)).filter((file) => file !== HOME);
-  const source = new Map(files.map((file) => [file, readFileSync(join(SRC, file), "utf8")]));
+  const source = new Map(files.map((file) => [file, sourceCode(file)]));
 
   for (const [name, shape] of Object.entries(SHAPES)) {
     it(`no file writes out ${name}`, () => {
@@ -448,7 +449,7 @@ describe("save-ops copies", () => {
 
     it(`the scan tells ${name} from its lookalikes`, () => {
       for (const copy of shape.copies) assert.match(copy, shape.pattern);
-      for (const other of shape.others) assert.doesNotMatch(other, shape.pattern);
+      for (const other of shape.others) assert.doesNotMatch(withoutComments(other), shape.pattern);
     });
   }
 });
