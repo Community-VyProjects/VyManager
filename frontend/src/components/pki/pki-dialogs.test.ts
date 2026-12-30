@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (file: string) => readFileSync(join(here, file), "utf8");
@@ -111,10 +112,10 @@ describe("the PKI catalog", () => {
   it("has a text for every kind and every key the screens name", () => {
     const sources = [...components, PAGE].map(read).join("\n");
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = JSON.parse(read(`../../../messages/${locale}/pki.json`)) as Record<string, Record<string, string>>;
+      const catalog = messageCatalog(locale, "pki");
       assert.deepEqual(Object.keys(catalog.itemTypes).sort(), Object.values(ITEM_DIALOGS).sort(), locale);
       const used = new Set([...sources.matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]));
-      const kept = Object.entries(catalog).flatMap(([group, texts]) => Object.keys(texts).map((key) => `${group}.${key}`));
+      const kept = messageKeys(catalog);
       const dynamic = /^(?:problem|itemTypes)\./;
       assert.deepEqual(kept.filter((key) => !used.has(key) && !dynamic.test(key)), [], locale);
       const reported = [...read("../../lib/api/pki-save-ops.ts").matchAll(/saveIssue\("(\w+)"/g)].map((match) => match[1]);

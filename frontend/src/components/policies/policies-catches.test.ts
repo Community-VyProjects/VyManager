@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The prefix-list, access-list, route-map, policy route and local route screens: the same habits the
 // policy list screens are held to in policy-list-catches.test.ts, over every component and the five pages.
@@ -114,7 +115,7 @@ describe("a create whose first rule is refused", () => {
       const modal = read(`${DIR}/${file}.tsx`);
       assert.match(modal, /setError\(\w+Created \? `\$\{t\("create\.ruleFailed", \{ name \}\)\}\\n\$\{reason\}` : reason\);/, file);
       for (const locale of ["en", "zh-CN"]) {
-        const text: string = JSON.parse(read(`messages/${locale}/${catalog}.json`)).create.ruleFailed;
+        const text: string = messageCatalog(locale, catalog).create.ruleFailed;
         assert.ok(text.includes("{name}"), `${locale} ${catalog}`);
       }
     }

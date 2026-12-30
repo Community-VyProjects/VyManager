@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { isMirrorProblem, mirrorIssue, mirrorOps, type MirrorLeaves } from "./mirror-redirect";
 import type { SaveOp } from "./save-ops";
+import { messageCatalog } from "./test-messages";
 import { sourceCode } from "./test-source";
 
 const leaves = (mirror_ingress = "", mirror_egress = "", redirect = ""): MirrorLeaves => ({ mirror_ingress, mirror_egress, redirect });
@@ -60,7 +61,7 @@ describe("mirrorIssue", () => {
 
   it("has a text for each problem in both locales", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
+      const common = messageCatalog(locale, "common");
       assert.match(common.mirrorSelf, /\{name\}/, locale);
       assert.equal(typeof common.mirrorWithRedirect, "string", locale);
     }

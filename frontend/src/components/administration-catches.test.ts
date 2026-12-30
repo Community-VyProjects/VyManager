@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
+import { messageCatalog, messageText } from "@/lib/test-messages";
 
 // The administration panels (users, authentication, API tokens, organizations) show a failure with
 // the backend's own text or their translated fallback, through the shared error line, and keep
@@ -245,7 +246,7 @@ describe("the administration panels' catches", () => {
     }
     assert.match(read("src/components/ui/optional-text.tsx"), /return tc\.rich\("optionalField", \{ label, muted \}\);/);
     for (const locale of ["en", "zh-CN"]) {
-      const text: string = JSON.parse(read(`messages/${locale}/common.json`)).optionalField;
+      const text: string = messageCatalog(locale, "common").optionalField;
       assert.match(text, /^\{label\} ?<muted>[(（][^()（）]+[)）]<\/muted>$/, locale);
     }
   });
@@ -449,7 +450,7 @@ describe("the grant editor", () => {
     assert.doesNotMatch(mapping, /choiceApplied/);
     assert.match(mapping, /for \(const grant of bulk\) \{\n\s*await oauthConfigService\.updateMapping\(providerId, grant\.id, \{/);
     for (const locale of ["en", "zh-CN"]) {
-      assert.ok(JSON.parse(read(`messages/${locale}/authentication.json`)).grant.partApplied, locale);
+      assert.ok(messageCatalog(locale, "authentication").grant.partApplied, locale);
     }
   });
 
@@ -464,7 +465,7 @@ describe("the grant editor", () => {
     }
     assert.match(form, /patch\(\{ scopes: event\.target\.value \}\)\}\n\s*placeholder=\{provider\.defaultScopes\}/);
     for (const locale of ["en", "zh-CN"]) {
-      const keys = JSON.parse(read(`messages/${locale}/authentication.json`)).form;
+      const keys = messageCatalog(locale, "authentication").form;
       for (const key of ["discoveryRequired", "authorizationUrlRequired", "tokenUrlRequired"]) assert.ok(keys[key], `${locale} ${key}`);
     }
   });
@@ -486,7 +487,7 @@ describe("the administration panels' names for assistive technology", () => {
     for (const key of ["viewNamed", "editNamed", "allowNamed"]) {
       assert.match(read(path), new RegExp(`aria-label=\\{t\\("tree\\.${key}", \\{ feature \\}\\)\\}`), key);
       for (const locale of ["en", "zh-CN"]) {
-        assert.match(JSON.parse(read(`messages/${locale}/authentication.json`)).tree[key], /\{feature\}/, `${locale} ${key}`);
+        assert.match(messageCatalog(locale, "authentication").tree[key], /\{feature\}/, `${locale} ${key}`);
       }
     }
   });
@@ -821,9 +822,9 @@ describe("the System Administrator screens", () => {
     assert.match(users, /const ts = useTranslations\("sites"\);/);
     assert.match(users, /aria-label=\{ts\("actionsFor", \{ name: user\.name \|\| user\.email \}\)\}/);
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = JSON.parse(read(`messages/${locale}/userManagement.json`));
+      const catalog = messageCatalog(locale, "userManagement");
       assert.equal("actionsFor" in catalog.users, false, locale);
-      assert.match(JSON.parse(read(`messages/${locale}/sites.json`)).actionsFor, /\{name\}/, locale);
+      assert.match(messageCatalog(locale, "sites").actionsFor, /\{name\}/, locale);
       // The create dialog's line names who is assigned.
       assert.doesNotMatch(catalog.form.createDescription, /\bthem\b|其/, locale);
     }
@@ -869,14 +870,12 @@ describe("the System Administrator screens", () => {
 });
 
 describe("the administration panels' catalogs", () => {
-  const catalog = (locale: string, name: string) => JSON.parse(read(`messages/${locale}/${name}.json`));
-
   it("have one key for what the panels share", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const admin = catalog(locale, "admin");
-      const users = catalog(locale, "userManagement");
-      const auth = catalog(locale, "authentication");
-      const common = catalog(locale, "common");
+      const admin = messageCatalog(locale, "admin");
+      const users = messageCatalog(locale, "userManagement");
+      const auth = messageCatalog(locale, "authentication");
+      const common = messageCatalog(locale, "common");
       // #2143: one "Loading" for the panels, the common one.
       assert.equal("loading" in admin.orgs, false, locale);
       assert.equal("loading" in admin.tokens, false, locale);
@@ -899,8 +898,8 @@ describe("the administration panels' catalogs", () => {
 
   it("carry no key of a control or a message that cannot show", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const admin = catalog(locale, "admin");
-      const users = catalog(locale, "userManagement");
+      const admin = messageCatalog(locale, "admin");
+      const users = messageCatalog(locale, "userManagement");
       // An edit has no password fields; the delete asks one question for every user.
       for (const gone of ["newPassword", "confirmNewPassword", "keepCurrent"]) assert.equal(gone in users.form, false, `${locale} ${gone}`);
       assert.equal("deleteWithAccessConfirm" in users.users, false, locale);
@@ -931,15 +930,14 @@ describe("the administration panels' catalogs", () => {
     ];
     for (const locale of ["en", "zh-CN"]) {
       for (const [name, key, subjects] of QUESTIONS) {
-        const text: string = key.split(".").reduce((node, part) => node[part], catalog(locale, name));
-        assert.equal(typeof text, "string", `${locale} ${key}`);
+        const text = messageText(messageCatalog(locale, name), key) ?? assert.fail(`${locale} ${key}`);
         for (const subject of subjects) assert.ok(text.includes(`<strong>{${subject}}</strong>`), `${locale} ${key} ${subject}`);
         // One question, no second sentence: the only stops are question marks, one per plural branch.
         assert.doesNotMatch(text, /[.。!！]/, `${locale} ${key}`);
         const branches = text.match(/\b(?:one|other) \{/g)?.length ?? 1;
         assert.equal(text.match(/[?？]/g)?.length, branches, `${locale} ${key}`);
       }
-      const selected: string = catalog(locale, "authentication").grant.deleteSelectedConfirm;
+      const selected: string = messageCatalog(locale, "authentication").grant.deleteSelectedConfirm;
       assert.match(selected, /^\{count, plural, one \{.*#.*\} other \{.*#.*\}\}$/, locale);
     }
   });
@@ -958,7 +956,7 @@ describe("the administration panels' catalogs", () => {
       }
     };
     for (const name of ["admin", "authentication", "userManagement"]) {
-      walk(catalog("en", name), catalog("zh-CN", name), `${name}:`);
+      walk(messageCatalog("en", name), messageCatalog("zh-CN", name), `${name}:`);
     }
   });
 });

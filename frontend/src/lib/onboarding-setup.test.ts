@@ -9,6 +9,7 @@ import {
   type SetupProgress,
   type SetupSteps,
 } from "./onboarding-setup";
+import { messageCatalog } from "@/lib/test-messages";
 
 /** Steps that all work and note the order they ran in; `change` replaces some. */
 function recordingSteps(change: Partial<SetupSteps> = {}): { steps: SetupSteps; ran: string[] } {
@@ -202,7 +203,7 @@ describe("the first-run setup", () => {
       "tooManyAttempts",
     ];
     for (const locale of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${locale}/onboarding.json`, "utf8"));
+      const words = messageCatalog(locale, "onboarding");
       for (const key of keys) assert.equal(typeof words.errors[key], "string", `${locale} ${key}`);
       assert.match(words.errors.passwordTooShort, /\{min\}/, locale);
       assert.match(words.errors.passwordTooLong, /\{max\}/, locale);

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { listedNames } from "../../../lib/named-list-select-options";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = join(HERE, "..", "..", "..", "..");
@@ -11,19 +12,6 @@ const modal = readFileSync(join(HERE, "HTTPSModal.tsx"), "utf8");
 const content = readFileSync(join(HERE, "HTTPSContent.tsx"), "utf8");
 const saveOps = readFileSync(join(FRONTEND, "src/lib/api/https-save-ops.ts"), "utf8");
 const pickLists = readFileSync(join(FRONTEND, "src/lib/pick-lists.ts"), "utf8");
-
-type Catalog = { [key: string]: string | Catalog };
-
-function messages(locale: string, namespace = "https"): Catalog {
-  return JSON.parse(readFileSync(join(FRONTEND, "messages", locale, `${namespace}.json`), "utf8"));
-}
-
-/** Every leaf of a catalog as a dotted path, in file order. */
-function leafKeys(catalog: Catalog, prefix = ""): string[] {
-  return Object.entries(catalog).flatMap(([key, value]) =>
-    typeof value === "string" ? [`${prefix}${key}`] : leafKeys(value, `${prefix}${key}.`),
-  );
-}
 
 describe("HTTPS screens", () => {
   it("keeps no range check or number parse of its own", () => {
@@ -63,7 +51,7 @@ describe("HTTPS screens", () => {
     assert.match(modal, /<NumberField\n(?:(?!\/>)[\s\S])*label=\{numberLabels\[field\]\}/);
     assert.match(modal, /placeholder=\{preset === null \? undefined : tc\("defaultPlaceholder", \{ value: String\(preset\) \}\)\}/);
     for (const locale of ["en", "zh-CN"]) {
-      const labels = messages(locale).modal as Catalog;
+      const labels = messageCatalog(locale, "https").modal;
       assert.match(String(labels.bodySizeLimitMb), /MB/, locale);
       // The REST and GraphQL token leaves sit on two tabs: the label says which one a refusal means.
       for (const [api, expiration, secretLength] of [
@@ -194,8 +182,8 @@ describe("HTTPS screens", () => {
       "verifyClientNeedsCa", "jwksNeedsIssuer", "oidcIssuerInvalid", "oidcAudienceQuote", "oidcJwksUrlInvalid", "corsOriginQuote",
       "configurationFailed",
     ];
-    const en = leafKeys(messages("en"));
-    assert.deepEqual(leafKeys(messages("zh-CN")), en);
+    const en = messageKeys(messageCatalog("en", "https"));
+    assert.deepEqual(messageKeys(messageCatalog("zh-CN", "https")), en);
     assert.deepEqual(en.filter((key) => key.startsWith("modal.errors.")), keys.map((key) => `modal.errors.${key}`));
 
     // A key, address or authentication problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
@@ -211,7 +199,7 @@ describe("HTTPS screens", () => {
 
     // Shared strings come from common.json, not a copy here.
     for (const locale of ["en", "zh-CN"]) {
-      const common = messages(locale, "common");
+      const common = messageCatalog(locale, "common");
       for (const shared of ["port", "rangeError", "defaultPlaceholder"]) {
         assert.equal(typeof common[shared], "string", `${locale} ${shared}`);
       }

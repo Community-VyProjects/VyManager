@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 // `descriptionIssue` is the one check of a `description` leaf and `common.json` holds its three
 // texts. This reads every source file and both catalogs and fails on a second check, a second
@@ -110,11 +111,6 @@ const sources = new Map(
     .map((file) => [file, readFileSync(join(SRC, file), "utf8")]),
 );
 
-function keysOf(value: unknown, prefix = ""): string[] {
-  if (!value || typeof value !== "object") return [prefix];
-  return Object.entries(value).flatMap(([key, child]) => keysOf(child, prefix ? `${prefix}.${key}` : key));
-}
-
 describe("description check", () => {
   it("is written only in its home", () => {
     const found = [...sources].filter(([, text]) => HAND_CHECK.test(text)).map(([file]) => file);
@@ -134,8 +130,7 @@ describe("description check", () => {
       .sort();
     for (const locale of locales) {
       for (const file of readdirSync(join(MESSAGES, locale)).filter((name) => name.endsWith(".json"))) {
-        const keys = keysOf(JSON.parse(readFileSync(join(MESSAGES, locale, file), "utf8")));
-        for (const key of keys) {
+        for (const key of messageKeys(messageCatalog(locale, file.replace(/\.json$/, "")))) {
           if (/description(?:TooLong|Quote|Multiline|OneLine)$/i.test(key)) worded.push(`${locale}/${file}:${key}`);
         }
       }
