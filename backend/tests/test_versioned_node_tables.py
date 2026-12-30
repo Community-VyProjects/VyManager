@@ -170,7 +170,7 @@ WITHOUT_TABLE = {
 
 def test_every_mapper_with_a_version_subclass_has_a_table_or_a_reason():
     without = {
-        sub.__base__.__name__
+        sub.__mro__[1].__name__
         for shared in BaseFeatureMapper.__subclasses__()
         if shared is not VersionedNodeMapper
         for sub in _subclasses(shared)
