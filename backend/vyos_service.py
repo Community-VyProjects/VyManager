@@ -73,6 +73,10 @@ ERROR_WITHHELD = (
     "The router answered this change with an error. The message may quote a secret and is not shown, "
     "because the router's configuration could not be read."
 )
+# The longest error of the router that is passed on. Only one that quotes a huge value is longer; hiding the
+# secrets in it would take long, and nobody reads it.
+LONGEST_ERROR = 5_000
+ERROR_TOO_LONG = "The router answered this change with an error. The message is too long to show."
 
 # The least a commit that asks for a rollback timer waits for the router's answer,
 # whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
@@ -612,6 +616,9 @@ class VyOSService:
         in front of it, and after what is told from the router's own words.
         """
         if not response.error:
+            return
+        if len(str(response.error)) > LONGEST_ERROR:
+            response.error = ERROR_TOO_LONG
             return
         configs: List[Dict[str, Any]] = []
         if response.status == 400:  # only a rejection quotes the config

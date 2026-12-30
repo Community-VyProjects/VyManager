@@ -149,13 +149,24 @@ def test_secrets_that_overlap_are_hidden_as_one():
     assert shown("[abcdefghijklmno] [cdefghij]", *names) == f"[{MASK}] [{MASK}]"
 
 
-@pytest.mark.parametrize("name", ["." * 40_000 + "x", "a" * 40_000, "1:" * 20_000], ids=["dots", "letters", "colons"])
-def test_a_long_value_takes_no_long_time(name):
+LONG = vyos_service.LONGEST_ERROR - 100
+
+
+@pytest.mark.parametrize(
+    "name, others",
+    [
+        ("." * LONG + "x", [f"{'.' * length}x" for length in range(2000, 2100)]),
+        ("a" * LONG, ["a" * length for length in (*range(1, 65), *range(2000, 2100))]),
+        ("1:" * (LONG // 2), [("1:" * length)[:length] for length in (*range(1, 65), *range(2000, 2100))]),
+    ],
+    ids=["dots", "letters", "colons"],
+)
+def test_the_longest_error_full_of_values_that_repeat_themselves_takes_no_long_time(name, others):
     community = ("set", "service", "snmp", "community")
     began = time.monotonic()
-    text = shown(f"Configuration path: [{name}] is not valid", (*community, name), (*community, "aaaaaaaa"), (*community, "1"))
+    text = shown(f"Configuration path: [{name}] is not valid", *((*community, one) for one in (name, *others)))
     assert text == f"Configuration path: [{MASK}] is not valid"
-    assert time.monotonic() - began < 3  # a pattern that tries every start took 12 seconds
+    assert time.monotonic() - began < 10  # a second or two; far more when each hit is copied or tried at every start
 
 
 def test_a_text_with_no_secret_in_it_is_the_routers_own():
@@ -229,6 +240,15 @@ def test_the_error_is_withheld_when_the_routers_secrets_cannot_be_read(stored):
     response = svc.commit_operations(ops(MOVED))
 
     assert (response.status, response.error) == (400, vyos_service.ERROR_WITHHELD)
+
+
+def test_an_error_too_long_to_look_through_is_not_passed_on(stored):
+    name = "s3cret" * 5000
+    svc = service([reply(NOT_VALID.replace("s3cretname", name))])
+
+    response = svc.commit_operations(ops(("set", "service", "snmp", "community", name, "bogus")))
+
+    assert (response.status, response.error, svc.reads) == (400, vyos_service.ERROR_TOO_LONG, [])
 
 
 def test_the_last_read_serves_when_the_router_cannot_be_read_again(stored):

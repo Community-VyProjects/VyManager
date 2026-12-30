@@ -211,7 +211,8 @@ def without_secrets(
     router's, as read at different times) hold in the same parts of the
     config, by the first two names of the operations' paths. The router folds
     its messages into lines, within a long word too, so a secret is found
-    whatever whitespace is in it.
+    whatever whitespace is in it. The time this takes grows with the length
+    of the text times the secrets': the caller limits the text.
     """
     paths = [[str(part) for part in operation["path"]] for operation in operations]
     features = {tuple(path[:2]) for path in paths}
@@ -223,7 +224,8 @@ def without_secrets(
 
     at = [index for index, character in enumerate(text) if not character.isspace()]
     folded = "".join(text[index] for index in at)
-    spans: List[Tuple[int, int, str]] = []
+    # (start, end, what is shown, the secret without whitespace)
+    spans: List[Tuple[int, int, str, str]] = []
     for secret, shown in _secrets_in(paths, train).items():
         wanted = "".join(secret.split())
         # The length first: the pattern takes long on a long value of dots.
@@ -233,17 +235,21 @@ def without_secrets(
         while found >= 0:
             start, end = at[found], at[found + len(wanted) - 1] + 1
             if anywhere or _stands_alone(text, start, end):
-                spans.append((start, end, shown))
+                if spans and spans[-1][3] == wanted and start < spans[-1][1]:
+                    # A value that repeats itself (``aaaa``) is found at every character: one span.
+                    spans[-1] = (spans[-1][0], end, MASK, wanted)
+                else:
+                    spans.append((start, end, shown, wanted))
             found = folded.find(wanted, found + 1)
 
     out, done = "", 0
     pending = deque(sorted(spans, key=lambda span: (span[0], -span[1])))
     while pending:
-        start, end, shown = pending.popleft()
+        start, end, shown, _secret = pending.popleft()
+        shown_folded = "".join(shown.split())
         while pending and pending[0][0] < end:  # one in another, or two that overlap
-            other_start, other_end, _shown = pending.popleft()
-            inner = "".join(text[other_start:other_end].split())
-            if other_end > end or inner in "".join(shown.split()):
+            _start, other_end, _shown, inner = pending.popleft()
+            if other_end > end or (shown != MASK and inner in shown_folded):
                 end, shown = max(end, other_end), MASK
         out, done = out + text[done:start] + shown, end
     return out + text[done:]
