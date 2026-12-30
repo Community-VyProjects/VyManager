@@ -1,16 +1,49 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 
 const SRC = join(import.meta.dirname, "..");
 
+function lineEnd(text: string, from: number): number {
+  const end = text.indexOf("\n", from);
+  return end < 0 ? text.length : end;
+}
+
+/** The deepest node around a position, the white space and comments before a node counted as its own. */
+function nodeAt(node: ts.Node, at: number): ts.Node {
+  const child = ts.forEachChild(node, (inner) => (inner.pos <= at && at < inner.end ? inner : undefined));
+  return child ? nodeAt(child, at) : node;
+}
+
 /**
- * For tests that read a source file under `src`: its code without block comments and without
- * lines that are only a `//` comment. A `//` comment after code on the same line stays.
+ * Source text without its comments, a JSX comment's braces included. A `//` or `/*` in a string, a
+ * regex or JSX text is no comment and stays. Every line break stays, so line numbers are the file's.
+ * `path` tells TypeScript from TSX.
  */
+export function withoutComments(text: string, path = "source.tsx"): string {
+  const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+  let code = "";
+  let kept = 0;
+  for (const { index } of text.matchAll(/\/[/*]/g)) {
+    if (index < kept) continue;
+    const node = nodeAt(file, index);
+    const jsx = ts.isJsxExpression(node) && !node.expression;
+    // Inside a node without children (a string, a regex, JSX text) it is the node's own text.
+    if (node.getChildCount(file) === 0 && index >= node.getStart(file)) continue;
+    const start = jsx ? node.getStart(file) : index;
+    const end = jsx ? node.end : text[index + 1] === "/" ? lineEnd(text, index) : text.indexOf("*/", index) + 2;
+    const before = text.slice(kept, start);
+    // A comment that ends its line goes with the spaces before it.
+    code += text.slice(end, lineEnd(text, end)).trim() ? before : before.replace(/[ \t]+$/, "");
+    code += text.slice(start, end).replace(/[^\r\n]/g, "");
+    kept = end;
+  }
+  return code + text.slice(kept);
+}
+
+/** For tests that read a source file under `src`: its code, without comments. */
 export function sourceCode(path: string): string {
-  return readFileSync(join(SRC, path), "utf8")
-    .replace(/\{?\/\*[\s\S]*?\*\/\}?/g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  return withoutComments(readFileSync(join(SRC, path), "utf8"), path);
 }
 
 /**

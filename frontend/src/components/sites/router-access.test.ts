@@ -13,6 +13,7 @@ import type {
   RouterAccessSave,
   RouterAccessStep,
 } from "@/lib/api/session";
+import { sourceCode, withoutComments } from "@/lib/test-source";
 import {
   INITIAL_CHOICES,
   MANAGED_SSH_USER,
@@ -1260,10 +1261,10 @@ describe("the router setup panel's source", () => {
   });
 
   it("follows the instance dialog's add with the setup, and re-reads the list when the dialog closes after a run", () => {
-    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    const modal = sourceCode("components/sites/InstanceModal.tsx");
     assert.match(modal, /created = await submitInstanceCreate\(draft, site\.id\);/);
     // Not for an instance created inactive: the setup's routes refuse it.
-    assert.match(modal, /onSuccess\(\);\n(?:\s*\/\/[^\n]*\n)+\s*if \(created\?\.is_active\) setAdded\(created\);\n\s*else onOpenChange\(false\);/);
+    assert.match(modal, /onSuccess\(\);\s*if \(created\?\.is_active\) setAdded\(created\);\n\s*else onOpenChange\(false\);/);
     assert.match(modal, /\{added \? \(\n\s*<RouterAccessPanel\n\s*instanceId=\{added\.id\}/);
     assert.match(modal, /if \(!next && routerChanged\) onSuccess\(\);\n\s*onOpenChange\(next\);/);
     const panels = tags("src/components/sites/InstanceModal.tsx").filter((tag) => tag.name === "RouterAccessPanel");
@@ -1455,11 +1456,11 @@ describe("the router setup panel's source", () => {
   });
 
   it("tells the dialog around it while the apply call runs, and shows a failed call through the backend's text", () => {
-    const panel = readFileSync(PANEL, "utf8");
+    const panel = withoutComments(readFileSync(PANEL, "utf8"));
     assert.ok(panel.includes("    onBusyChange?.(true);\n    try {\n      setApplying(true);"));
     assert.ok(panel.includes("    } finally {\n      setApplying(false);\n      onBusyChange?.(false);\n"));
     // Also after a call that failed, the plan is read again and the dialog is told the row may have changed.
-    assert.match(panel, /onBusyChange\?\.\(false\);\n(?:\s*\/\/[^\n]*\n)+\s*readPlan\(\);\n\s*onChanged\?\.\(\);\n\s*\}\n\s*\};/);
+    assert.match(panel, /onBusyChange\?\.\(false\);\s*readPlan\(\);\n\s*onChanged\?\.\(\);\n\s*\}\n\s*\};/);
     assert.match(panel, /setApplyError\(answeredMessage\(err, t\("routerAccess\.applyFailed"\)\)\);/);
     assert.match(panel, /error: answeredMessage\(err, t\("routerAccess\.loadFailed"\)\)/);
     assert.doesNotMatch(panel, /\.message\b|caughtMessage/);

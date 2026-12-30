@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { withoutComments } from "../test-source";
 
 // The whole-number range check (`inRange`) and the range type (`NumberRange`) live in
 // number-range.ts. This reads every source file of the project and fails on a file that
@@ -15,7 +16,7 @@ import { fileURLToPath } from "node:url";
 // - a helper imported or declared under a name other than the ones in `check`.
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
-const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
+const read = (file: string) => withoutComments(readFileSync(join(FRONTEND, file), "utf8"), file);
 
 /** The one home of the check and the type. */
 const HOME = "src/lib/validators/number-range.ts";
@@ -56,12 +57,10 @@ const JOINED = String.raw`\s*(?:\|\||&&)`;
 const PARSE = String.raw`\b(?:Number|parseInt|parseFloat|parseWhole)\(`;
 const PARSED = String.raw`${PARSE}(?:[^()]|\([^()]*\))*\)`;
 
-/** The members of an object type are split by white space and comments (a line comment read up to its line end, so it is read one way only). */
-const GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*`;
 /** One member of the range type, with its own `;` or `,`. */
 const member = (name: "min" | "max") => String.raw`(?:readonly\s+)?${name}\s*:\s*number\s*[;,]?`;
 /** An object type of exactly the members given, in that order. */
-const objectType = (...names: ("min" | "max")[]) => String.raw`\{${GAP}${names.map(member).join(GAP)}${GAP}\}`;
+const objectType = (...names: ("min" | "max")[]) => String.raw`\{\s*${names.map(member).join(String.raw`\s*`)}\s*\}`;
 /** A quoted key of a `Record`. */
 const key = (name: "min" | "max") => String.raw`["']${name}["']`;
 
@@ -377,7 +376,7 @@ describe("shared whole-number range check and range type", () => {
       ["typeJoined", "type Bounds = { readonly max: number; } & { readonly min: number; };"],
     ];
     for (const [shapes, copy] of copies) {
-      assert.equal([...new Set(copiesIn(copy).map((found) => found.shape))].join(" "), shapes, copy);
+      assert.equal([...new Set(copiesIn(withoutComments(copy)).map((found) => found.shape))].join(" "), shapes, copy);
     }
   });
 

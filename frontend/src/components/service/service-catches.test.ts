@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
+import { sourceCode } from "@/lib/test-source";
 
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure; these service screens use caughtMessage instead. Their
@@ -167,13 +168,13 @@ describe("the dynamic DNS, mDNS, Salt minion, SNMP and web proxy dialogs", () =>
   });
 
   it("save the time typed into each web proxy time-period day row", () => {
-    const period = readFileSync("src/components/service/webproxy/WebProxyTimePeriodModal.tsx", "utf8");
+    const period = sourceCode("components/service/webproxy/WebProxyTimePeriodModal.tsx");
     // Keyed by day and read with Object.hasOwn: the day token is served text.
     assert.match(period, /const \[typedTimes, setTypedTimes\] = useState<Record<string, string>>\(\{\}\);/);
     assert.match(period, /Object\.hasOwn\(typedTimes, d\.day\) \? typedTimes\[d\.day\] : d\.time \?\? ""/);
     assert.match(period, /days: withTypedTimes\(days, typedTimes\),\n\s*\};\n\s*const issue = timePeriodProblem\(period, existingNames, isEdit\);/);
     // A removed day drops its typed time.
-    assert.match(period, /setDays\(days\.filter\(\(d\) => d\.day !== day\)\);\n(\s*\/\/[^\n]*\n)?\s*setTypedTimes\(\(prev\) => \{\n\s*const next = \{ \.\.\.prev \};\n\s*delete next\[day\];/);
+    assert.match(period, /setDays\(days\.filter\(\(d\) => d\.day !== day\)\);\s*setTypedTimes\(\(prev\) => \{\n\s*const next = \{ \.\.\.prev \};\n\s*delete next\[day\];/);
     assert.doesNotMatch(period, /newTime/);
   });
 

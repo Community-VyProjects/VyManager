@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { messageCatalog } from "@/lib/test-messages";
+import { sourceCode } from "@/lib/test-source";
 
 // Every screen that lets the user drag rows shows an unsaved rule order through the one
 // RuleReorderBanner. The scan takes every screen with a drag context: it either renders the shared
@@ -213,8 +214,8 @@ describe("the rule reorder banner", () => {
       "components/system/settings/ConntrackPanel.tsx": /setReordered\(moved\);\n\s*setReorderKind\(kind\);\n\s*setReorderError\(null\);/,
     };
     for (const path of hosts) {
-      const pattern = clears[path] ?? /resetReorder\(\);\n\s*else set\w+\([^\n]*\);\n\s*\/\/[^\n]*\n\s*setReorderError\(null\);/;
-      assert.match(read(path), pattern, path);
+      const pattern = clears[path] ?? /resetReorder\(\);\n\s*else set\w+\([^\n]*\);\s*setReorderError\(null\);/;
+      assert.match(sourceCode(path), pattern, path);
     }
     assert.equal(Object.keys(clears).every((path) => hosts.includes(path)), true);
   });
