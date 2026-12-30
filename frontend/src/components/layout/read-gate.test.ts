@@ -1674,7 +1674,7 @@ describe("a failed read", () => {
       // The retry counts up, and the count is what the effect that loads depends on.
       assert.deepEqual(attributesOf(jsxElements(parsed[path]).filter((element) => tagOf(element) === "PageLoadFailed")[0]), { message: "loadError", onRetry: "() => setAttempt((count) => count + 1)" }, path);
       assert.match(text, /const \[attempt, setAttempt\] = useState\(0\);/, path);
-      assert.match(text, /const load = async \(\) => \{\s*try \{\s*setLoading\(true\);\s*setLoadError\(null\);[\s\S]*?\n    load\(\);\n[^\n]*\n  \}, \[attempt\]\);/, path);
+      assert.match(text, /const load = async \(\) => \{\s*try \{\s*setLoading\(true\);\s*setLoadError\(null\);[\s\S]*?\n    load\(\);\n    return \(\) => \{\n      stale = true;\n    \};\n[^\n]*\n  \}, \[attempt\]\);/, path);
       assert.equal(text.match(/\battempt\b/g)?.length, 2, path);
     }
   });

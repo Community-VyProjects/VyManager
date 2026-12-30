@@ -5,7 +5,7 @@ import type { CommittedChange, HistoryConfirmation, HistoryEntry, PendingAuthor 
 import { hearEvent, onStreamEvent } from "@/lib/commit-signal";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
-  AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, unreadableOf, historyEvents, historyShown, latestOnly,
+  AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, unreadableOf, historyEvents, historyShown,
   operationCount, outcomeOf, reloadIn, scopeOf, settingsTab,
 } from "./commit-history";
 
@@ -245,17 +245,6 @@ describe("keeping the list current", () => {
     assert.equal(reloadIn([running("2026-12-02T12:00:00.001+00:00")], now), ASK_AGAIN);
     assert.ok(LONGEST_WAIT >= 60 * 60 * 1_000 && LONGEST_WAIT + AFTER_THE_END < 2 ** 31);
     assert.equal(reloadIn([running("not a time")], now), null);
-  });
-
-  it("drops an older answer that comes in after a newer request began", () => {
-    const begin = latestOnly();
-    const first = begin();
-    assert.equal(first(), true);
-    const second = begin();
-    assert.deepEqual([first(), second()], [false, true]);
-
-    const other = latestOnly()(); // another list's requests are its own
-    assert.deepEqual([other(), second()], [true, true]);
   });
 
   it("asks for as many entries as the backend gives", () => {

@@ -60,6 +60,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** A delete the page confirms; the accordion hands up its table and table-route deletes. */
@@ -111,20 +112,23 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
+  const [loads] = useState(() => new Loads());
   /** Read config and capabilities; state is only set after the await. */
   const fetchConfig = async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, caps] = await Promise.all([
         staticRoutesService.getConfig(refresh),
         staticRoutesService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("errors.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
   };
 

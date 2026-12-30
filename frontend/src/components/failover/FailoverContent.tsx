@@ -37,6 +37,7 @@ import { failoverEffectiveCheckType, failoverSupports } from "@/lib/api/failover
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FailoverRouteModal } from "./FailoverRouteModal";
@@ -89,22 +90,25 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<{ destination: string } | null>(null);
 
+  const [loads] = useState(() => new Loads());
   /** Read config and capabilities; state is only set after the await. */
   const fetchData = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capData] = await Promise.all([
         failoverService.getConfig(refresh),
         failoverService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capData);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("errors.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     if (!scoped) void fetchData(false);
@@ -115,11 +119,13 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
     await fetchData(true);
   };
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save without swapping the page (and its dialogs) for the spinner. */
   const reload = async () => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
     await (scope ? scope.reload() : fetchData(true));
-    setRefreshing(false);
+    if (!overtaken()) setRefreshing(false);
   };
 
   // Writes need the capability lists the route dialog reads.

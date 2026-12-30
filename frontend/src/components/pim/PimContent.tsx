@@ -50,6 +50,7 @@ import { text } from "@/lib/save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { emptyPickLists, readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
+import { Loads } from "@/lib/overlapping-reads";
 
 type PimDeleteKind = "interface" | "rpAddress" | "pim";
 
@@ -120,41 +121,43 @@ export function PimContent() {
   // Load data
   // -------------------------------------------------------------------------
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capsData] = await Promise.all([
-      pimService.getConfig(refresh),
-      pimService.getCapabilities(),
-    ]);
-    const picks = await readPickLists(PICKS, pickListText);
-    setConfig(configData);
-    setCapabilities(capsData);
-    setLists(picks.lists);
-    setListErrors(picks.errors);
-    setError(null);
-  }, [pickListText]);
+    const overtaken = loads.begin();
+    try {
+      const [configData, capsData] = await Promise.all([
+        pimService.getConfig(refresh),
+        pimService.getCapabilities(),
+      ]);
+      const picks = await readPickLists(PICKS, pickListText);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capsData);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [pickListText, t, loads]);
 
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError(caughtMessage(err, t("content.loadFailed"))))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError(caughtMessage(err, t("content.loadFailed")));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   const problemText = (problem: PimProblem) => t(`validation.${problem.key}`, pimProblemArgs(problem));

@@ -23,6 +23,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import { useSessionStore } from "@/store/session-store";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** The router's text when the instance has no SSH key; it opens the set-up screen. */
@@ -47,34 +48,39 @@ export function ContainerContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   // State is set only after the requests return, so the mount effect sets none synchronously.
   const load = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capsData, baseDirData] = await Promise.all([
         containerService.getConfig(refresh),
         containerService.getCapabilities(),
         containerService.checkBaseDir(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
       setBaseDirExists(baseDirData.exists);
       setError(null);
     } catch (err: unknown) {
-      setError(caughtMessage(err, t("content.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void load(false);
   }, [load]);
 
   /** Re-read the device config after a save without swapping the page for the spinner. */
-  const reload = useCallback(async () => {
+  const reload = useCallback(() => {
     setRefreshing(true);
-    await load(true);
-    setRefreshing(false);
+    return load(true);
   }, [load]);
 
   const retry = () => {

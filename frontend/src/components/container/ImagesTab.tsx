@@ -22,6 +22,7 @@ import { SshOutputModal } from "./SshOutputModal";
 import { AddImageModal } from "./AddImageModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
@@ -73,18 +74,23 @@ export function ImagesTab({ config, hasWritePermission, refreshing, onReload }: 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [ssh, setSsh] = useState<SshState>({ open: false, title: "", loading: false, success: null });
 
+  const [loads] = useState(() => new Loads());
   // State is set only after the request returns, so the mount effect sets none synchronously.
   const fetchImages = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
-      setPulledImages(await containerService.getImages());
+      const images = await containerService.getImages();
+      if (overtaken()) return;
+      setPulledImages(images);
       setImagesError(null);
     } catch (err: unknown) {
+      if (overtaken()) return;
       setPulledImages([]);
       setImagesError(caughtMessage(err, t("images.loadFailed")));
     } finally {
-      setImagesLoading(false);
+      if (!overtaken()) setImagesLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void fetchImages();

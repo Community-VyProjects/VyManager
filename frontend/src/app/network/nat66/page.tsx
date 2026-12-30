@@ -51,6 +51,7 @@ import { answeredMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
@@ -78,28 +79,32 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const pickListText = usePickListText();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const fetchConfig = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       // Capabilities come with every (re)load so a failed first read is retried too.
       const [data, caps] = await Promise.all([
         nat66Service.getConfig(refresh),
         nat66Service.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
     // Without firewall-group read access the group pickers list no names (stored values still show).
     if (!canReadGroups) return;
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    if (overtaken()) return;
     // A failed re-read keeps the groups on screen.
     if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
     setGroupsError(errors.join("\n") || null);
-  }, [t, canReadGroups, pickListText]);
+  }, [t, canReadGroups, pickListText, loads]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {

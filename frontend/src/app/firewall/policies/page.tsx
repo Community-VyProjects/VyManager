@@ -83,6 +83,7 @@ import {
   withSeparators,
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
+import { Loads } from "@/lib/overlapping-reads";
 import { isRefused } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
@@ -174,7 +175,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const { separators, setSeparators, load: loadSeparators, move, renumber, deleteAction } =
+  const { separators, save: saveSeparator, load: loadSeparators, move, renumber, deleteAction } =
     useFirewallSeparators(setNotice);
 
   // Dialogs keep their subject after close, so the text does not change while they animate out.
@@ -235,31 +236,41 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   // Loading
   // ------------------------------------------------------------------------
 
+  const [familyLoads] = useState<Record<FirewallFamily, Loads>>(() => ({ ipv4: new Loads(), ipv6: new Loads() }));
   const loadFamily = useCallback(async (which: FirewallFamily, refresh: boolean) => {
+    const overtaken = familyLoads[which].begin();
     const service = firewallService(which);
     try {
       const [config, capabilities] = await Promise.all([service.getConfig(refresh), service.getCapabilities()]);
+      if (overtaken()) return;
       setData((current) => ({ ...current, [which]: { config, capabilities } }));
       setLoadErrors((current) => ({ ...current, [which]: undefined }));
     } catch (err) {
+      if (overtaken()) return;
       setLoadErrors((current) => ({ ...current, [which]: caughtMessage(err, t("page.loadFailed")) }));
     }
-  }, [t]);
+  }, [t, familyLoads]);
 
+  const [counterLoads] = useState(() => new Loads());
   const loadCounters = useCallback(async () => {
+    const overtaken = counterLoads.begin();
     try {
-      setRuleCounters((await showService.getFirewallStatistics()).rules);
+      const { rules } = await showService.getFirewallStatistics();
+      if (!overtaken()) setRuleCounters(rules);
     } catch (err) {
-      if (!isRefused(err)) setNotice(caughtMessage(err, t("page.countersFailed")));
+      if (!overtaken() && !isRefused(err)) setNotice(caughtMessage(err, t("page.countersFailed")));
     }
-  }, [t]);
+  }, [t, counterLoads]);
 
+  const [groupLoads] = useState(() => new Loads());
   const loadGroups = useCallback(async () => {
+    const overtaken = groupLoads.begin();
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    if (overtaken()) return;
     // A failed re-read keeps the groups on screen.
     if (lists.firewallGroups) setGroups(allFirewallGroups(lists.firewallGroups));
     if (errors.length > 0) setNotice(errors.join("\n"));
-  }, [pickListText]);
+  }, [pickListText, groupLoads]);
 
   useEffect(() => {
     void Promise.all([...FAMILIES.map((which) => loadFamily(which, false)), loadGroups(), loadSeparators()]);
@@ -274,16 +285,16 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     setReorderError(null);
   };
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save; the page stays on screen while the Refresh icon spins. */
   const reload = async (which: FirewallFamily) => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
     setNotice(null);
-    try {
-      await Promise.all([loadFamily(which, true), loadGroups(), loadSeparators(), countersVisible && loadCounters()]);
-      clearReorder();
-    } finally {
-      setRefreshing(false);
-    }
+    await Promise.all([loadFamily(which, true), loadGroups(), loadSeparators(), countersVisible && loadCounters()]);
+    if (overtaken()) return;
+    clearReorder();
+    setRefreshing(false);
   };
 
   // ------------------------------------------------------------------------
@@ -827,7 +838,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
           chainLabel={label}
           editing={separatorEditor.editing}
           defaultPosition={separatorEditor.position}
-          onSaved={setSeparators}
+          onSave={saveSeparator}
         />
       )}
 

@@ -64,6 +64,7 @@ import {
 } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   IKEGroupModal,
   ESPGroupModal,
@@ -155,25 +156,30 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
+  const [configLoads] = useState(() => new Loads());
   /** Read config and capabilities; state is set only after the await. */
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = configLoads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           ipsecService.getConfig(refresh),
           ipsecService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("page.loadConfigFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("page.loadConfigFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, configLoads],
   );
 
   /** Re-reads the device after a save or on Refresh; the page stays on screen meanwhile. */
@@ -196,19 +202,23 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   // The status re-read after a reset; cleared on unmount.
   const recheckTimer = useRef<number | null>(null);
 
+  const [statusLoads] = useState(() => new Loads());
   /** Reads the live status. State is set only after the await, so the mount effect may call it. */
   const loadStatus = useCallback(async () => {
+    const overtaken = statusLoads.begin();
     try {
       const status = await ipsecService.getStatus();
-      setTunnelStatus(status);
-      setStatusError(null);
+      if (!overtaken()) {
+        setTunnelStatus(status);
+        setStatusError(null);
+      }
     } catch (err) {
       // The last snapshot stays on screen; the failure shows on the site-to-site tab.
-      setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
+      if (!overtaken()) setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
     } finally {
-      setStatusLoading(false);
+      if (!overtaken()) setStatusLoading(false);
     }
-  }, [t]);
+  }, [t, statusLoads]);
 
   /** The Refresh Status button and the re-read after a reset. */
   const refreshStatus = () => {

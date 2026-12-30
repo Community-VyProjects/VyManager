@@ -67,7 +67,7 @@ import {
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { pkiTabFromSearch, type PkiTab } from "@/lib/query-tabs";
-import { Loads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
 import { cn } from "@/lib/utils";
 
 /** The open dialog and what it edits (null for Add); kept after close so its text does not flip while it animates out. */

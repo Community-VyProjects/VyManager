@@ -30,7 +30,7 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
-  // Counts the reads: the certificate offer below can move the pin.
+  // Counts the reads: the certificate offer below can move the pin, and a read begun before a reset is about the old one.
   const [reads, setReads] = useState(0);
   // Counts the resets: what the offer below said was of the certificate pinned before.
   const [resets, setResets] = useState(0);
@@ -95,6 +95,7 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
           onSuccess: () => {
             setError(null);
             setFingerprint(null);
+            setReads((count) => count + 1);
             setResets((count) => count + 1);
           },
         }}

@@ -46,6 +46,7 @@ import { ipoeServerService, type IPoEConfigResponse, type IPoECapabilities, type
 import { luaUsernameInUse } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   GeneralSettingsModal,
   AuthSettingsModal,
@@ -134,24 +135,29 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           ipoeServerService.getConfig(refresh),
           ipoeServerService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("errors.loadIpoeConfig")));
+        if (!overtaken()) setError(caughtMessage(err, t("errors.loadIpoeConfig")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

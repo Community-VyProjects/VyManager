@@ -26,7 +26,7 @@ describe("the firewall groups screen", () => {
   it("shows every caught failure through caughtMessage, in the shared error line", () => {
     for (const [path, source, count] of [[PAGE, page, 2], [MODAL, modal, 1]] as const) {
       assert.equal(source.match(/\bcatch\b/g)?.length, count, path);
-      assert.equal(source.match(/\} catch \(err\) \{\n\s*set\w+\(caughtMessage\(err, /g)?.length, count, path);
+      assert.equal(source.match(/\} catch \(err\) \{\n\s*(?:if \(!overtaken\(\)\) )?set\w+\(caughtMessage\(err, /g)?.length, count, path);
       assert.doesNotMatch(source, /\binstanceof\s+Error\b|as ApiError|result\.error|console\./, path);
       assert.doesNotMatch(source, /bg-destructive\/10|<(?:p|span|div)\b[^>]*\btext-destructive\b/, path);
       assert.doesNotMatch(source, /type="number"/, path);

@@ -10,6 +10,7 @@ import { ActiveSession, sessionService } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import { ApiError } from "@/lib/types/api";
 import { isApplianceMode } from "@/lib/appliance";
+import { Answers, type AnswerRead } from "@/lib/overlapping-reads";
 
 interface SessionState {
   // Current active session (null if not connected)
@@ -26,12 +27,16 @@ interface SessionState {
 
   appliance: boolean;
 
+  // Whether the backend ever said which mode it runs in; until then `appliance` is a guess.
+  modeKnown: boolean;
+
   // Actions
   loadSession: () => Promise<void>;
   connectToInstance: (instanceId: string) => Promise<void>;
-  connectLocal: () => Promise<void>;
   disconnectFromInstance: () => Promise<void>;
   clearError: () => void;
+  /** Forget the session: the login is gone, and the next one may be another user's. The mode is the backend's own. */
+  reset: () => void;
 }
 
 export type SessionErrorKey =
@@ -50,12 +55,17 @@ function apiStatus(error: unknown): number | undefined {
   return (error as ApiError).status;
 }
 
-export const useSessionStore = create<SessionState>((set) => ({
+// The session is read by several parts of the frame at once, and changed by connecting: an answer
+// from before a newer one, or from before the router was changed, is dropped.
+const answers = new Answers();
+
+export const useSessionStore = create<SessionState>((set, get) => ({
   activeSession: null,
   isLoading: false,
   error: null,
   errorKey: null,
   appliance: false,
+  modeKnown: false,
 
   /**
    * Load the current active session from the backend.
@@ -64,46 +74,51 @@ export const useSessionStore = create<SessionState>((set) => ({
    * (404 means not appliance).
    */
   loadSession: async () => {
+    const read = answers.begin();
     set({ isLoading: true, error: null, errorKey: null });
-    try {
-      const [statusResult, sessionResult] = await Promise.allSettled([
-        sessionService.getOnboardingStatus(),
-        sessionService.getCurrentSession(),
-      ]);
+    const [statusResult, sessionResult] = await Promise.allSettled([
+      sessionService.getOnboardingStatus(),
+      sessionService.getCurrentSession(),
+    ]);
+    // What was answered: null for a mode nobody answered, undefined for a session nobody answered.
+    let mode = statusResult.status === "fulfilled" ? isApplianceMode(statusResult.value) : null;
+    let session = sessionResult.status === "fulfilled" ? sessionResult.value : undefined;
+    let failure = sessionResult.status === "rejected" ? sessionError(sessionResult.reason, "session.loadFailed") : null;
+    let connectFailed = false;
 
-      let appliance =
-        statusResult.status === "fulfilled" && isApplianceMode(statusResult.value);
-      let session =
-        sessionResult.status === "fulfilled" ? sessionResult.value : null;
-
-      const statusFailed = statusResult.status === "rejected";
-      if (!session && (appliance || statusFailed)) {
-        try {
-          await sessionService.connectLocal();
-          session = await sessionService.getCurrentSession();
-          appliance = true;
-        } catch (error) {
-          if (apiStatus(error) === 404 && !appliance) {
-            appliance = false;
-          } else {
-            set({
-              activeSession: null,
-              isLoading: false,
-              ...sessionError(error, "session.connectRouterFailed"),
-              appliance: true,
-            });
-            return;
-          }
+    if (!session && mode !== false) {
+      try {
+        await sessionService.connectLocal();
+        mode = true;
+        session = undefined; // the answer from before connecting is old
+        session = await sessionService.getCurrentSession();
+        failure = null;
+      } catch (error) {
+        if (apiStatus(error) === 404 && mode === null) {
+          mode = false;
+        } else {
+          failure = sessionError(error, "session.connectRouterFailed");
+          connectFailed = true;
         }
       }
-
-      set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
-    } catch (error) {
-      set({
-        ...sessionError(error, "session.loadFailed"),
-        isLoading: false,
-      });
     }
+
+    if (failure === null) {
+      if (!read.answered()) return;
+    } else if (read.overtaken()) return;
+    // What was not answered stays as it was known. With nothing known, a router that cannot be
+    // reached is taken for the appliance's own.
+    const known = get();
+    const appliance = mode ?? (known.modeKnown || known.activeSession ? known.appliance : connectFailed);
+    set({
+      activeSession: session === undefined ? known.activeSession : session,
+      isLoading: false,
+      appliance,
+      modeKnown: known.modeKnown || mode !== null,
+      error: failure?.error ?? null,
+      // Without a router of its own there was none to connect to.
+      errorKey: failure?.errorKey && !appliance ? "session.loadFailed" : failure?.errorKey ?? null,
+    });
   },
 
   /**
@@ -111,28 +126,19 @@ export const useSessionStore = create<SessionState>((set) => ({
    */
   connectToInstance: async (instanceId: string) => {
     set({ isLoading: true, error: null, errorKey: null });
+    let read: AnswerRead | null = null;
     try {
       await sessionService.connect(instanceId);
+      answers.supersede();
+      read = answers.begin();
       const session = await sessionService.getCurrentSession();
+      if (!read.answered()) return;
       set({ activeSession: session, isLoading: false });
     } catch (error) {
+      // Connected, and a session read since has said to what.
+      if (read?.overtaken()) return;
       set({
         ...sessionError(error, "session.connectInstanceFailed"),
-        isLoading: false,
-      });
-      throw error;
-    }
-  },
-
-  connectLocal: async () => {
-    set({ isLoading: true, error: null, errorKey: null });
-    try {
-      await sessionService.connectLocal();
-      const session = await sessionService.getCurrentSession();
-      set({ activeSession: session, isLoading: false, appliance: true });
-    } catch (error) {
-      set({
-        ...sessionError(error, "session.connectRouterFailed"),
         isLoading: false,
       });
       throw error;
@@ -146,6 +152,7 @@ export const useSessionStore = create<SessionState>((set) => ({
     set({ isLoading: true, error: null, errorKey: null });
     try {
       await sessionService.disconnect();
+      answers.supersede();
       set({ activeSession: null, isLoading: false });
     } catch (error) {
       set({
@@ -161,5 +168,10 @@ export const useSessionStore = create<SessionState>((set) => ({
    */
   clearError: () => {
     set({ error: null, errorKey: null });
+  },
+
+  reset: () => {
+    answers.supersede();
+    set({ activeSession: null, isLoading: false, error: null, errorKey: null });
   },
 }));

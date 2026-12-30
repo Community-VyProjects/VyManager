@@ -30,15 +30,16 @@ import { caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 
 interface UnsavedChangesBannerProps {
+  /** From the banner stream alone: every save, confirm and commit signals it to read the diff again. */
   configDiff: ConfigDiff | null;
   commitConfirm: CommitConfirmStatus | null;
+  /** The timer was confirmed here: this is its state until the stream says more. */
+  onConfirmed: (status: CommitConfirmStatus) => void;
 }
 
-export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChangesBannerProps) {
+export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onConfirmed }: UnsavedChangesBannerProps) {
   const t = useTranslations("configChanges");
   const tc = useTranslations("common");
-  const [diff, setDiff] = useState<ConfigDiff | null>(null);
-  const [cc, setCc] = useState<CommitConfirmStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [showDiscardDialog, setShowDiscardDialog] = useState(false);
@@ -54,15 +55,6 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
   const { canWrite } = usePermissions();
   const canChange = canWrite(FeatureGroup.CONFIGURATION);
 
-  // Sync SSE-driven props into local state
-  useEffect(() => {
-    if (configDiff !== null) setDiff(configDiff);
-  }, [configDiff]);
-
-  useEffect(() => {
-    if (commitConfirm !== null) setCc(commitConfirm);
-  }, [commitConfirm]);
-
   // Whether this user may confirm the pending one. A reply of the status route says; the stream's
   // pushes do not, so what was learned about a timer is kept for it, and asked once when nothing says.
   const pendingConfirm = commitConfirmIdentity(cc);
@@ -77,19 +69,19 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     if (!asksConfirm) {
       return;
     }
-    let current = true;
+    let stale = false;
     apiClient
       .background(() => configService.getCommitConfirmStatus())
       .then((status) => {
         // Kept under the timer the reply itself is about, which may not be the one that asked.
         const about = commitConfirmIdentity(status);
-        if (current && about !== null) {
+        if (!stale && about !== null) {
           setKnownConfirm({ of: about, may: status.can_confirm ?? null });
         }
       })
       .catch(() => undefined);
     return () => {
-      current = false;
+      stale = true;
     };
   }, [asksConfirm, pendingConfirm]);
   const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm, refusedConfirm));
@@ -116,10 +108,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       await configService.confirmCommit();
       toast.success(t("banner.confirmedTitle"), t("banner.confirmedMessage"));
       // Keep this row's settings: the unsaved-changes banner warns before the next arm.
-      setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
+      onConfirmed({ active: false, enabled: cc?.enabled, action: cc?.action });
     } catch (err) {
       if (isRefused(err)) {
         // Refused: the status says whether that was for not being theirs to confirm. Then say so in
@@ -146,9 +135,6 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     try {
       await configService.saveConfig();
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       const msg = caughtMessage(err, t("banner.saveFailed"));
       setError(msg);

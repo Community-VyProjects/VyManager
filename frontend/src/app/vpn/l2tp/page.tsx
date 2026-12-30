@@ -42,6 +42,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { MASKED_SECRET } from "@/lib/save-ops";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   GeneralSettingsModal,
   LocalUserModal,
@@ -147,25 +148,30 @@ function L2TPScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
+  const [loads] = useState(() => new Loads());
   /** Read config and capabilities; state is set only after the await. */
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           l2tpService.getConfig(refresh),
           l2tpService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("page.loadConfigFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("page.loadConfigFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   /** Re-reads the device after a save or on Refresh; the page stays on screen meanwhile. */

@@ -64,7 +64,7 @@ describe("the policies screens' catches", () => {
   it("show every caught failure through caughtMessage", () => {
     // The route-map page's picker loads and the rule modal's group load name their own failure.
     const catches = lines(/\bcatch \((?:err|error)\) \{/g);
-    const shown = lines(/\bcatch \((?:err|error)\) \{\n(?:\s*\/\/[^\n]*\n)*\s*(?:const reason = |(?:set\w+|fail)\((?:\(\w+\) => [^\n]*)?)caughtMessage\((?:err|error), /g);
+    const shown = lines(/\bcatch \((?:err|error)\) \{\n(?:\s*\/\/[^\n]*\n)*\s*(?:if \(!overtaken\(\)\) )?(?:const reason = |(?:set\w+|fail)\((?:\(\w+\) => [^\n]*)?)caughtMessage\((?:err|error), /g);
     assert.deepEqual(catches.filter((line) => !shown.includes(line)), []);
     assert.ok(catches.length >= 16, String(catches.length));
   });

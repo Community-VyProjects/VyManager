@@ -65,6 +65,7 @@ import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 const RULE_TYPES: ReorderNATType[] = ["source", "destination", "static", "cgnat"];
@@ -142,17 +143,23 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
+  const [loads] = useState(() => new Loads());
   /** Config, capabilities and (when readable) firewall groups; Refresh and Retry read all three again. */
   const fetchConfig = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     const capabilitiesLoad = natService.getCapabilities().then(
       (caps) => {
+        if (overtaken()) return;
         setCapabilities(caps);
         setCapabilitiesError(null);
       },
-      (err) => setCapabilitiesError(answeredMessage(err, t("page.capabilitiesLoadFailed"))),
+      (err) => {
+        if (!overtaken()) setCapabilitiesError(answeredMessage(err, t("page.capabilitiesLoadFailed")));
+      },
     );
     const groupsLoad = canReadGroups
       ? readPickLists(["firewallGroups"], pickListText).then(({ lists, errors }) => {
+          if (overtaken()) return;
           // A failed re-read keeps the groups on screen.
           if (lists.firewallGroups) setGroupsConfig(lists.firewallGroups);
           setGroupsError(errors.join("\n") || null);
@@ -160,17 +167,18 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
       : Promise.resolve();
     try {
       const data = await natService.getConfig(refresh);
+      if (overtaken()) return;
       setConfig(data);
       setError(null);
       // A new config drops an unsaved order.
       setReorder(null);
     } catch (err) {
-      setError(answeredMessage(err, t("page.failedToLoadConfig")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.failedToLoadConfig")));
     } finally {
       await Promise.all([capabilitiesLoad, groupsLoad]);
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t, canReadGroups, pickListText]);
+  }, [t, canReadGroups, pickListText, loads]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {

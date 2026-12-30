@@ -80,7 +80,8 @@ import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDi
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { answeredMessage } from "@/lib/api-error";
-import { Loads, RefusedReads } from "@/lib/refused-reads";
+import { Loads } from "@/lib/overlapping-reads";
+import { RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
 import type { SectionPick } from "@/lib/query-tabs";

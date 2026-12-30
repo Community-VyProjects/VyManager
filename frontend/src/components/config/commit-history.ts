@@ -188,16 +188,3 @@ export function reloadIn(entries: HistoryEntry[], now: number): number | null {
   const wait = first - now;
   return wait > 0 && wait <= LONGEST_WAIT ? wait + AFTER_THE_END : ASK_AGAIN;
 }
-
-/**
- * For requests that can overlap: `begin()` gives a function that says whether its request is
- * still the last one begun. An older answer that comes in late is dropped, and only the last
- * one ends the "loading" state.
- */
-export function latestOnly(): () => () => boolean {
-  let begun = 0;
-  return () => {
-    const mine = (begun += 1);
-    return () => mine === begun;
-  };
-}

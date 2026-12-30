@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus, Save, Edit3, X } from "lucide-react";
@@ -27,6 +27,7 @@ import {
   ROW_UNIT,
 } from "@/lib/dashboard-layout";
 import { versionService, VersionCheckResponse } from "@/lib/api/version";
+import { Loads } from "@/lib/overlapping-reads";
 import { InterfaceStatisticsCard } from "@/components/dashboard/InterfaceStatisticsCard";
 import { SystemInfoCard } from "@/components/dashboard/SystemInfoCard";
 import { WireGuardPeersCard } from "@/components/dashboard/WireGuardPeersCard";
@@ -157,6 +158,7 @@ export default function Home() {
   const [versionInfo, setVersionInfo] = useState<VersionCheckResponse | null>(null);
 
   useEffect(() => {
+    let stale = false;
     const checkAndRedirect = async () => {
       if (isPending) {
         return;
@@ -170,6 +172,7 @@ export default function Home() {
       }
 
       await loadSession();
+      if (stale) return;
 
       const currentSession = useSessionStore.getState().activeSession;
       const appliance = useSessionStore.getState().appliance;
@@ -191,6 +194,7 @@ export default function Home() {
             );
             instanceCount = instanceLists.reduce((sum, list) => sum + list.length, 0);
           }
+          if (stale) return;
           if (instanceCount === 0) {
             setNoInstances(true);
           } else if (shouldRedirectToSites(appliance, false)) {
@@ -198,6 +202,7 @@ export default function Home() {
             router.push("/sites");
           }
         } catch {
+          if (stale) return;
           // Cannot determine - fall back to the site manager as before
           setNoInstances(false);
           if (shouldRedirectToSites(appliance, false)) {
@@ -209,12 +214,17 @@ export default function Home() {
       }
 
       // Check for version updates
-      versionService.checkVersion().then(setVersionInfo).catch(() => {});
+      versionService.checkVersion().then((info) => {
+        if (!stale) setVersionInfo(info);
+      }).catch(() => {});
 
       setIsChecking(false);
     };
 
     checkAndRedirect();
+    return () => {
+      stale = true;
+    };
   }, [router, userId, isPending, loadSession]);
 
   if (isPending || isChecking) {
@@ -279,7 +289,7 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
   // An unread layout is not an empty one: nothing may be edited, or saved over it.
   const [layoutLoaded, setLayoutLoaded] = useState(false);
   // Only the newest read of the layout answers.
-  const layoutRead = useRef(0);
+  const [layoutLoads] = useState(() => new Loads());
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
@@ -309,11 +319,10 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
 
   // Load dashboard layout
   const loadDashboard = useCallback(async (): Promise<void> => {
-    layoutRead.current += 1;
-    const mine = layoutRead.current;
+    const overtaken = layoutLoads.begin();
     try {
       const response = await dashboardService.getLayout();
-      if (mine !== layoutRead.current) return;
+      if (overtaken()) return;
       if (response.exists && response.layout) {
         // Backfill span/height for cards saved before those fields existed,
         // then compact so legacy row-index positions reflow into the row-unit grid.
@@ -334,10 +343,10 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
       setLayoutLoaded(true);
       setLayoutError(null);
     } catch (err) {
-      if (mine !== layoutRead.current) return;
+      if (overtaken()) return;
       setLayoutError({ failed: "load", text: answeredMessage(err, "") });
     }
-  }, []);
+  }, [layoutLoads]);
 
   // The layout is read when the dashboard opens. One that failed while the router session was being
   // made again (an appliance reconnecting) is asked for once more when that session is there; a

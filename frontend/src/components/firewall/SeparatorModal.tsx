@@ -16,11 +16,7 @@ import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
-import {
-  firewallSeparatorsService,
-  type FirewallSeparator,
-  type SeparatorFamily,
-} from "@/lib/api/firewall-separators";
+import type { FirewallSeparator, SeparatorFamily, SeparatorUpsert } from "@/lib/api/firewall-separators";
 
 // A small preset palette. 6-digit hex so SeparatorBar's alpha tint works.
 // `name` is a message key under separatorModal.colors.
@@ -51,8 +47,8 @@ interface SeparatorModalProps {
    * top of the chain. Ignored when editing (drag the bar to move it instead).
    */
   defaultPosition?: number | null;
-  /** Called with the instance's refreshed separator list after a save. */
-  onSaved: (separators: FirewallSeparator[]) => void;
+  /** Saves and shows the separator, in the order of the page's other separator writes. */
+  onSave: (separator: SeparatorUpsert) => Promise<void>;
 }
 
 /** Mount with a new key per opening: the form seeds once. */
@@ -64,7 +60,7 @@ export function SeparatorModal({
   chainLabel,
   editing,
   defaultPosition,
-  onSaved,
+  onSave,
 }: SeparatorModalProps) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
@@ -85,7 +81,7 @@ export function SeparatorModal({
       // Keep the existing position when editing; for a new separator use the
       // clicked gap (defaultPosition), falling back to the top of the chain.
       const position = editing ? editing.position : defaultPosition ?? 0;
-      const separators = await firewallSeparatorsService.save({
+      await onSave({
         id: editing?.id,
         family,
         chain,
@@ -93,7 +89,6 @@ export function SeparatorModal({
         label: trimmed,
         color,
       });
-      onSaved(separators);
       onOpenChange(false);
     } catch (err) {
       setError(caughtMessage(err, t("separatorModal.saveFailed")));

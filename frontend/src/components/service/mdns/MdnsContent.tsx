@@ -15,6 +15,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { MdnsSettingsModal } from "./MdnsSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function MdnsContent() {
@@ -36,13 +37,16 @@ export function MdnsContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [cfg, caps] = await Promise.all([
           mdnsService.getConfig(refreshData),
           mdnsService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         const range = mdnsCacheEntriesRange(caps);
         if (!range) {
           setError(t("content.loadFailed"));
@@ -53,13 +57,15 @@ export function MdnsContent() {
         setCacheEntriesRange(range);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

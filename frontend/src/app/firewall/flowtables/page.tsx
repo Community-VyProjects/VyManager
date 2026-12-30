@@ -47,6 +47,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
 function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallFlowtables");
@@ -67,32 +68,37 @@ function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmSubject, setConfirmSubject] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   /** Config and offload values load together; either failing shows the error. */
   const loadData = useCallback(async (refresh: boolean) => {
+    const overtaken = loads.begin();
     try {
       const [data, caps] = await Promise.all([
         flowtablesService.getConfig(refresh),
         flowtablesService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
 
   /** Re-read from the device without swapping the list for the spinner. */
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    await loadData(true);
-    setRefreshing(false);
+    return loadData(true);
   };
 
   const flowtables = config?.flowtables || [];

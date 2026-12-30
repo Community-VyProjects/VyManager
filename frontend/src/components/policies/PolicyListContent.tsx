@@ -34,6 +34,7 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/overlapping-reads";
 import { CreatePolicyListModal } from "./CreatePolicyListModal";
 import { EditPolicyListModal } from "./EditPolicyListModal";
 import { PolicyListRuleModal } from "./PolicyListRuleModal";
@@ -96,9 +97,11 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
+  const [loads] = useState(() => new Loads());
   const applyConfig = useCallback(
-    async (refresh: boolean) => {
+    async (refresh: boolean, overtaken: () => boolean) => {
       const [loaded, caps] = await Promise.all([service.getLists(refresh), service.getCapabilities()]);
+      if (overtaken()) return;
       setLists(loaded);
       setCapabilities(caps);
       setReorderedRules([]);
@@ -108,28 +111,36 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   );
 
   const loadData = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
-      await applyConfig(false);
-      setLoadError(null);
+      await applyConfig(false, overtaken);
+      if (!overtaken()) setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
+      if (!overtaken()) setLoadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, family, tc]);
+  }, [applyConfig, family, tc, loads]);
 
   /** Re-read from the device without swapping the screen (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
+    const overtaken = loads.begin();
     try {
-      await applyConfig(true);
-      setReloadError(null);
+      await applyConfig(true, overtaken);
+      if (!overtaken()) setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
+      if (!overtaken()) setReloadError(caughtMessage(err, tc(`pickLists.${family}Lists`)));
     } finally {
-      setRefreshing(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, family, tc]);
+  }, [applyConfig, family, tc, loads]);
 
   useEffect(() => {
     void loadData();

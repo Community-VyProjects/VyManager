@@ -84,47 +84,47 @@ export function ArchiveRestoreModal({
   useEffect(() => {
     if (!location) return;
     // A list that answers after the modal closed must not land.
-    const token = { cancelled: false };
+    let stale = false;
     systemSettingsService
       .listArchiveFiles(location)
       .then((r) => {
-        if (token.cancelled) return;
+        if (stale) return;
         setFiles(r.files);
         if (r.files.length === 0) {
           setFilesError("archive.noFiles");
         }
       })
       .catch((err: unknown) => {
-        if (token.cancelled) return;
+        if (stale) return;
         setFilesError("archive.listFailed");
         setFilesErrorDetail(caughtMessage(err, "") || null);
       })
       .finally(() => {
-        if (!token.cancelled) setFilesLoading(false);
+        if (!stale) setFilesLoading(false);
       });
     return () => {
-      token.cancelled = true;
+      stale = true;
     };
   }, [location]);
 
   // Fetch the diff of the active file.
   useEffect(() => {
     if (!location || !diffFilename) return;
-    const token = { cancelled: false };
+    let stale = false;
     systemSettingsService
       .getArchiveDiff(location, diffFilename)
       .then((d) => {
-        if (!token.cancelled) setDiffResult({ filename: diffFilename, diff: d, error: null });
+        if (!stale) setDiffResult({ filename: diffFilename, diff: d, error: null });
       })
       .catch((err: unknown) => {
-        if (!token.cancelled) {
+        if (!stale) {
           // The backend's reason, or the fallback for a transport failure.
           setDiffResult({ filename: diffFilename, diff: null, error: caughtMessage(err, DIFF_LOAD_FAILED) });
         }
       });
 
     return () => {
-      token.cancelled = true;
+      stale = true;
     };
   }, [location, diffFilename]);
 

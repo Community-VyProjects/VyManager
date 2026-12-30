@@ -25,6 +25,7 @@ import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { SSHConnectionModal } from "./SSHConnectionModal";
 import { SSHAuthenticationModal } from "./SSHAuthenticationModal";
 import { SSHAlgorithmsModal } from "./SSHAlgorithmsModal";
@@ -57,13 +58,16 @@ export function SSHContent() {
   const [confirmAction, setConfirmAction] = useState<ServiceAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [cfg, caps] = await Promise.all([
           sshService.getConfig(refreshData),
           sshService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         const bounds = sshRanges(caps);
         if (!bounds) {
           setError(t("content.loadFailed"));
@@ -74,13 +78,15 @@ export function SSHContent() {
         setRanges(bounds);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

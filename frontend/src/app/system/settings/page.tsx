@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/system-settings";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { GeneralSettingsCard } from "@/components/system/settings/GeneralSettingsCard";
 import { UserManagementPanel } from "@/components/system/settings/UserManagementPanel";
 import { SyslogPanel } from "@/components/system/settings/SyslogPanel";
@@ -55,23 +56,25 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
   // mounted. A save waits for the returned reload before its controls are enabled again. Only the
   // newest reload's answer is shown, and every caller waits until that one landed, so an older
   // answer arriving last never replaces newer config.
-  const loadSeq = useRef(0);
+  const [loads] = useState(() => new Loads());
   const newestLoad = useRef<Promise<void>>(Promise.resolve());
   const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
+    const overtaken = loads.begin();
     const own = Promise.all([systemSettingsService.getConfig(true), systemSettingsService.getCapabilities()])
       .then(
         ([cfg, caps]) => {
-          if (seq !== loadSeq.current) return;
+          if (overtaken()) return;
           setConfig(cfg);
           setCapabilities(caps);
           setError(null);
         },
         (err: unknown) => {
-          if (seq === loadSeq.current) setError(caughtMessage(err, t("page.loadFailed")));
+          if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
         },
       )
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!overtaken()) setLoading(false);
+      });
     newestLoad.current = own;
     let awaited = own;
     await awaited;
@@ -79,7 +82,7 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
       awaited = newestLoad.current;
       await awaited;
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void load();

@@ -104,11 +104,13 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // Load page data
   useEffect(() => {
+    let stale = false;
     const load = async () => {
       try {
         setLoading(true);
         setLoadError(null);
         const currentSession = await sessionService.getCurrentSession();
+        if (stale) return;
         setSession(currentSession);
         if (!currentSession) return;
 
@@ -116,18 +118,22 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
           monitoringService.getMonitoringStatus(),
           monitoringService.getCommands(),
         ]);
+        if (stale) return;
         setSSHStatus(statusData);
         setCommands(commandsData.commands);
         if (commandsData.commands.length > 0) {
           setSelectedCommand(commandsData.commands[0].name);
         }
       } catch (err: unknown) {
-        setLoadError(answeredMessage(err, t("page.loadFailed")));
+        if (!stale) setLoadError(answeredMessage(err, t("page.loadFailed")));
       } finally {
-        setLoading(false);
+        if (!stale) setLoading(false);
       }
     };
     load();
+    return () => {
+      stale = true;
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load on mount and on a retry; a language switch re-renders via router.refresh()
   }, [attempt]);
 

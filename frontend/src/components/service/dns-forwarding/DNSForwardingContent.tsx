@@ -34,6 +34,7 @@ import { DNSForwardingZoneCacheModal } from "./DNSForwardingZoneCacheModal";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type DeleteKind = "nameServer" | "domain" | "zone" | "zoneCache";
@@ -131,24 +132,29 @@ export function DNSForwardingContent() {
   // changes it closes the dialog.
   const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           dnsForwardingService.getConfig(refreshData),
           dnsForwardingService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

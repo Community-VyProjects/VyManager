@@ -43,6 +43,7 @@ import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
 /**
  * A page action waiting for Cancel / Apply. For a toggle, `value` is the state it turns the
@@ -78,32 +79,37 @@ export function IgmpProxyContent() {
   const [interfaceModalKey, setInterfaceModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<IgmpProxyInterface | null>(null);
 
+  const [loads] = useState(() => new Loads());
   // Every state update comes after the request, so the mount effect sets no state synchronously.
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       const [configData, capabilitiesData] = await Promise.all([
         igmpProxyService.getConfig(refresh),
         igmpProxyService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capabilitiesData);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("content.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   /** Re-reads the device config without swapping the page (and any open dialog) for the spinner. */
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    await loadData(true);
-    setRefreshing(false);
+    return loadData(true);
   };
 
   const retryLoad = () => {

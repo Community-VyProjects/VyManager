@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { authClient, useSession } from "@/lib/auth-client";
 import { onLoginQuestioned, pageHeld } from "@/lib/login-signal";
+import { forgetLogin, readOtherLogin } from "@/lib/login-state";
 import { isPublicRoute } from "@/lib/public-routes";
 import { askLogin, SESSION_CHECK_MS, SIGNED_OUT_LOGIN } from "@/lib/session-ready";
 
@@ -23,6 +24,22 @@ export function SessionWatch() {
   const needsLogin = !isPublicRoute(pathname);
   // The hook hears of a sign-out in this tab or another, and reads again on return to the tab.
   const hookEmpty = !isPending && !data?.user;
+  const userId = data?.user?.id ?? "";
+  const lastUser = useRef("");
+
+  // What the stores know belongs to a login: it goes when the page to sign in opens, and when a
+  // tab that slept through a sign-out finds another user signed in.
+  useEffect(() => {
+    if (needsLogin) return;
+    lastUser.current = "";
+    forgetLogin();
+  }, [needsLogin]);
+  useEffect(() => {
+    if (!needsLogin || userId === "") return;
+    const other = lastUser.current !== "" && lastUser.current !== userId;
+    lastUser.current = userId;
+    if (other) readOtherLogin();
+  }, [needsLogin, userId]);
 
   // Asks the server itself, not through the hook: the hook's answer is a new object each
   // time, and every page that reads it would load again. Only the server's "no" leaves: the
