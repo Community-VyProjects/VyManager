@@ -1707,8 +1707,30 @@ def test_the_socket_is_closed_when_the_ssh_handshake_fails_or_times_out(monkeypa
         assert str(raised.value) == error
         assert left.fileno() == -1
         assert seen["tunnel"].sock is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
+        assert seen["compression_algs"] == ["none"]
     finally:
         right.close()
+
+
+def test_a_server_that_only_speaks_compressed_ssh_is_refused(monkeypatch):
+    """What a server sends is counted as it comes, packed: no compression is agreed to, or the count would say little."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_GenerousSFTPServer, compression_algs=["zlib@openssh.com"])
+        location = f"sftp://vyos:pw@backup.example:{port}/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            listed = await archive_url.list_archive_files(location, **kwargs)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return listed, str(raised.value)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    assert _run(scenario()) == ([], "SFTP connection failed")
 
 
 def test_the_checked_addresses_are_tried_in_turn(monkeypatch):

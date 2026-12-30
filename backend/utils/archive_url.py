@@ -298,7 +298,9 @@ class _BoundedInput(asyncio.Protocol):
 
     asyncssh limits a packet, not their number or their use: a server may
     answer a read of 32 KiB with 4 MiB, name files in megabytes, or send
-    packets that carry nothing. Counted here, none of it goes on.
+    packets that carry nothing. Counted here, none of it goes on. The count
+    is what asyncssh handles only because ``_connect_sftp`` agrees to no
+    compression.
     """
 
     def __init__(self, conn: Any, most: int) -> None:
@@ -371,7 +373,8 @@ async def _connect_sftp(
     if open_conn is None or instance_id is None:
         raise ValueError("SFTP archive connections require an active instance")
     port = location.port or 22
-    connect_kwargs: Dict[str, Any] = {}
+    # No compression: _BoundedInput counts what arrives, and a few packed megabytes unpack to gigabytes.
+    connect_kwargs: Dict[str, Any] = {"compression_algs": ["none"]}
     if location.password:
         connect_kwargs["password"] = location.password
 
@@ -412,8 +415,8 @@ async def _over_sftp(
     """
     Run ``work`` on an SFTP session of the archive server, which may send ``most`` bytes in all.
 
-    One packet is limited by asyncssh (2.25 and later): 256 KiB for SSH,
-    packed or unpacked, and 4 MiB for SFTP, from the first byte on.
+    One packet is limited by asyncssh (2.25 and later): 256 KiB for SSH and
+    4 MiB for SFTP, from the first byte on.
 
     Paths and names are bytes (``path_encoding=None``): a name that is not
     text does not fail a listing.

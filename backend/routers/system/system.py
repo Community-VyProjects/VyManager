@@ -99,12 +99,11 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
     The parts and the characters are those of the full path of every node and
     of every value, added up: a name is counted once for each node and value
     under it, a value of a multi leaf like any other. Each node and value adds
-    ``_ENTRY_PARTS`` for itself. The characters are
-    counted as the masking reads them. The counting stops where the parts or
-    the characters pass their limit: what it returns is then over that limit,
-    not the size. Iterative, so any depth is safe; only blocks and lists that
-    hold something wait on the stack, values and valueless nodes are counted
-    where they are met.
+    ``_ENTRY_PARTS`` for itself. The characters are counted as the masking
+    reads them. The counting stops where the parts or the characters pass their
+    limit: what it returns is then over that limit, not the size. Iterative, so
+    any depth is safe; only blocks and lists that hold something wait on the
+    stack, values and valueless nodes are counted where they are met.
     """
     deepest = parts = chars = 0
     # A block or a list with the number of parts and of characters of the path to it.
