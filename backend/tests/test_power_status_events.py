@@ -3,7 +3,7 @@
 Both paths check the stored row against `show reboot` off the event loop, keep
 the row when the device or the service lookup fails, delete only the row they
 read while it is still not cancelled, and report a recent cancel without asking
-the device. The SSE push sends power status only with POWER read; the poller
+the device. Who is sent it is tested in test_banner_event_access.py. The poller
 sends the refetch signal for power status (each client re-reads through the
 POWER-gated GET /status) and wraps config_diff and commit_confirm under the
 key useBannerEvents.ts reads.
@@ -20,7 +20,6 @@ import pytest
 from fastapi import HTTPException, Request
 
 import routers.events as events
-from rbac_permissions import FeatureGroup, PermissionLevel
 
 INSTANCE = "i1"
 
@@ -133,34 +132,18 @@ def sse(monkeypatch, db, service, loop_thread):
             raise lookup["service"]
         return lookup["service"]
 
-    perm = {"allowed": True, "checks": []}
-
-    async def has_permission(_request, feature, level):
-        perm["checks"].append((feature, level))
-        return perm["allowed"]
-
     monkeypatch.setattr(events, "request_scoped_conn", _conn_factory(db))
     monkeypatch.setattr(events, "get_live_vyos_service", get_service)
-    monkeypatch.setattr(events, "has_permission", has_permission)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": INSTANCE})))
 
     def call():
         return _run(events._get_power_status_state(request), loop_thread)
 
-    return SimpleNamespace(call=call, lookup=lookup, perm=perm)
+    return SimpleNamespace(call=call, lookup=lookup)
 
 
 def test_sse_without_a_row_skips_the_device(sse, device):
     assert sse.call()["scheduled"] is False
-    assert device["calls"] == []
-    assert sse.perm["checks"] == [(FeatureGroup.POWER, PermissionLevel.READ)]
-
-
-def test_sse_without_power_read_sends_nothing(sse, device, db):
-    db["row"] = _row()
-    sse.perm["allowed"] = False
-    assert sse.call() == {"scheduled": False}
-    assert db["executed"] == []
     assert device["calls"] == []
 
 
@@ -243,8 +226,9 @@ def poller(monkeypatch, db, service, loop_thread):
         events,
         "event_manager",
         SimpleNamespace(
-            update_last_state=lambda _iid, kind, value: states.update({kind: value}) or True,
-            emit_to_instance=lambda instance_id, kind, data: emitted.append((instance_id, kind, data)),
+            hears=lambda _iid, _kind: True,
+            emit_change=lambda instance_id, kind, state, data: (
+                states.update({kind: state}), emitted.append((instance_id, kind, data))),
         ),
     )
     import config_state

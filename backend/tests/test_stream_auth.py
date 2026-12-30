@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 from types import SimpleNamespace
 
 import pytest
@@ -6,11 +7,15 @@ import pytest
 import stream_auth
 
 
+async def hears_all(conn, request):
+    return frozenset({"config_diff", "commit_confirm", "power_status", "pending_changes", "config_committed"})
+
+
 def _run(coro):
     return asyncio.run(coro)
 
 
-def test_no_session_denies_configuration_read(monkeypatch):
+def test_no_session_ends_the_banner_stream(monkeypatch):
     from routers import events
 
     async def no_session(*args):
@@ -20,10 +25,10 @@ def test_no_session_denies_configuration_read(monkeypatch):
         raise AssertionError("permission checked without a session")
 
     monkeypatch.setattr(events, "still_acts_on", no_session)
-    monkeypatch.setattr(events, "check_permission", should_not_run)
+    monkeypatch.setattr(events, "instance_permissions", should_not_run)
 
     request = SimpleNamespace(state=SimpleNamespace())
-    assert _run(events.configuration_read_allowed(object(), request, "user", "inst")) is False
+    assert _run(events.stream_access_holds(object(), request, "user", "inst", frozenset())) is False
 
 
 def test_banner_closes_when_the_recheck_fails():
@@ -54,7 +59,7 @@ def test_dashboard_closes_when_the_session_check_raises(monkeypatch):
     assert _run(show.dashboard_session_closed(SimpleNamespace(state=SimpleNamespace()), "user", "inst")) is True
 
 
-def test_banner_stays_open_only_when_read_holds():
+def test_banner_stays_open_only_when_its_access_holds():
     from routers import events
 
     async def allowed():
@@ -163,11 +168,7 @@ def test_banner_stream_ends_when_recheck_raises(monkeypatch):
             await asyncio.sleep(0)
             return False
 
-    async def allow(*args, **kwargs):
-        await asyncio.sleep(0)
-        return None
-
-    async def empty_state(request):
+    async def empty_state(request, hears):
         await asyncio.sleep(0)
         return {}
 
@@ -186,16 +187,16 @@ def test_banner_stream_ends_when_recheck_raises(monkeypatch):
         await asyncio.sleep(0)
         return set(), set()
 
-    monkeypatch.setattr("routers.events.require_read_permission", allow)
+    monkeypatch.setattr("routers.events.heard_events", hears_all)
     monkeypatch.setattr("routers.events._gather_banner_state", empty_state)
-    monkeypatch.setattr("routers.events.event_manager.subscribe", lambda instance_id: asyncio.Queue())
+    monkeypatch.setattr("routers.events.event_manager.subscribe", lambda instance_id, hears: asyncio.Queue())
     monkeypatch.setattr("routers.events.event_manager.unsubscribe", lambda instance_id, queue: None)
     monkeypatch.setattr("routers.events.revocation_bus.subscribe", lambda: asyncio.Queue())
     monkeypatch.setattr("routers.events.revocation_bus.unsubscribe", lambda queue: None)
     monkeypatch.setattr("routers.events.asyncio.wait", timeout_wait)
     monkeypatch.setattr("routers.events.RecheckClock", _DueClock)
     monkeypatch.setattr("routers.events.request_scoped_conn", lambda request: Connection())
-    monkeypatch.setattr("routers.events.configuration_read_allowed", boom)
+    monkeypatch.setattr("routers.events.stream_access_holds", boom)
 
     async def scenario():
         response = await banner_events(Request())
@@ -232,7 +233,6 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
 
     events = ExplodingQueue()
     revocations = ExplodingQueue()
-    revocations.put_nowait("user:user")
 
     class Request:
         def __init__(self):
@@ -250,11 +250,7 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
             await asyncio.sleep(0)
             return False
 
-    async def allow(*args, **kwargs):
-        await asyncio.sleep(0)
-        return None
-
-    async def empty_state(request):
+    async def empty_state(request, hears):
         await asyncio.sleep(0)
         return {}
 
@@ -262,14 +258,14 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
         await asyncio.sleep(0)
         raise RuntimeError("database unavailable")
 
-    monkeypatch.setattr("routers.events.require_read_permission", allow)
+    monkeypatch.setattr("routers.events.heard_events", hears_all)
     monkeypatch.setattr("routers.events._gather_banner_state", empty_state)
-    monkeypatch.setattr("routers.events.event_manager.subscribe", lambda instance_id: events)
+    monkeypatch.setattr("routers.events.event_manager.subscribe", lambda instance_id, hears: events)
     monkeypatch.setattr("routers.events.event_manager.unsubscribe", lambda instance_id, queue: None)
     monkeypatch.setattr("routers.events.revocation_bus.subscribe", lambda: revocations)
     monkeypatch.setattr("routers.events.revocation_bus.unsubscribe", lambda queue: None)
     monkeypatch.setattr("routers.events.request_scoped_conn", lambda request: Connection())
-    monkeypatch.setattr("routers.events.configuration_read_allowed", boom)
+    monkeypatch.setattr("routers.events.stream_access_holds", boom)
 
     async def scenario():
         response = await banner_events(Request())
@@ -278,6 +274,8 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
         async def read():
             async for chunk in response.body_iterator:
                 chunks.append(chunk)
+                if len(chunks) == 1:  # after the first frame: one before it is looked at there
+                    revocations.put_nowait("user:user")
 
         try:
             await asyncio.wait_for(read(), timeout=1)
@@ -387,10 +385,7 @@ def test_a_banner_that_keeps_sending_is_still_rechecked(monkeypatch):
     for n in range(50):
         queue.put_nowait(f"event-{n}")
 
-    async def allow(*args, **kwargs):
-        return None
-
-    async def empty_state(request):
+    async def empty_state(request, hears):
         return {}
 
     rechecks = []
@@ -399,9 +394,10 @@ def test_a_banner_that_keeps_sending_is_still_rechecked(monkeypatch):
         rechecks.append(1)
         return True
 
-    monkeypatch.setattr(events, "require_read_permission", allow)
+    monkeypatch.setattr(events, "heard_events", hears_all)
+    monkeypatch.setattr(events, "request_scoped_conn", lambda request: contextlib.nullcontext())
     monkeypatch.setattr(events, "_gather_banner_state", empty_state)
-    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id: queue)
+    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id, hears: queue)
     monkeypatch.setattr(events.event_manager, "unsubscribe", lambda instance_id, queue: None)
     monkeypatch.setattr(events, "RecheckClock", _busy_stream_clock())
     monkeypatch.setattr(events, "banner_access_revoked", revoked)
@@ -433,12 +429,8 @@ def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, a
     revocations = asyncio.Queue()
     queue.put_nowait("event-0")
     queue.put_nowait("event-1")
-    revocations.put_nowait(notice)
 
-    async def allow(*args, **kwargs):
-        return None
-
-    async def empty_state(request):
+    async def empty_state(request, hears):
         return {}
 
     asked = []
@@ -455,9 +447,10 @@ def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, a
         finished.append(len(done))
         return done, pending
 
-    monkeypatch.setattr(events, "require_read_permission", allow)
+    monkeypatch.setattr(events, "heard_events", hears_all)
+    monkeypatch.setattr(events, "request_scoped_conn", lambda request: contextlib.nullcontext())
     monkeypatch.setattr(events, "_gather_banner_state", empty_state)
-    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id: queue)
+    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id, hears: queue)
     monkeypatch.setattr(events.event_manager, "unsubscribe", lambda instance_id, queue: None)
     monkeypatch.setattr(events.revocation_bus, "subscribe", lambda: revocations)
     monkeypatch.setattr(events.revocation_bus, "unsubscribe", lambda queue: None)
@@ -472,6 +465,8 @@ def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, a
             async with asyncio.timeout(5):
                 async for chunk in stream:
                     chunks.append(chunk.strip())
+                    if len(chunks) == 1:
+                        revocations.put_nowait(notice)
                     if chunk.strip() == "data: event-1":
                         break
         finally:
