@@ -13,6 +13,7 @@ describe("source text without its comments", () => {
       ["const rows = {\n  /** The id. */\n  id: 1, // first\n};", "const rows = {\n\n  id: 1,\n};"],
       ["if (row) { /* nothing */ }", "if (row) {  }"],
       ["// only", ""],
+      ["save();/* one *//* two *///three\nconst a = /b//* c */;", "save();\nconst a = /b/;"],
       ["save();\r\n// next\r\nclose();", "save();\r\n\r\nclose();"],
       ["<div>\n  {/* <Save /> */}\n  <Close // it\n    now /* or later */\n  />\n</div>;", "<div>\n\n  <Close\n    now\n  />\n</div>;"],
       ["<>{/* a */ /* b */}{/* c */ row}</>;", "<>{ row}</>;"],

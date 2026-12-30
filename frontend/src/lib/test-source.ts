@@ -24,7 +24,7 @@ export function withoutComments(text: string, path = "source.tsx"): string {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   let code = "";
   let kept = 0;
-  for (const { index } of text.matchAll(/\/[/*]/g)) {
+  for (const { index } of text.matchAll(/\/(?=[/*])/g)) {
     if (index < kept) continue;
     const node = nodeAt(file, index);
     const jsx = ts.isJsxExpression(node) && !node.expression;
