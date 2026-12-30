@@ -214,7 +214,7 @@ export function pseudoEthernetProblem(
   }
   if (!n.source_interface) return own("sourceInterfaceRequired");
 
-  const shared = subProblem(stored, n, sub, INTERFACE_RULES);
+  const shared = subProblem(stored, n, original?.name ?? n.name, sub, INTERFACE_RULES);
   if (shared) return shared;
 
   // A lower MTU must still hold every stored VLAN; an unrelated edit is not held up by a stored state.

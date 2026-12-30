@@ -159,6 +159,7 @@ WITHOUT_TABLE = {
     "DNSDynamicMapper": SAME_NODES,
     "FirewallFamilyMapper": NODE_ARGUMENT,
     "LargeCommunityListMapper": SAME_NODES,
+    "LoopbackInterfaceMapper": SAME_NODES,
     "PKIMapper": SAME_NODES,
     "RipMapper": NODE_ARGUMENT,
     "SegmentRoutingMapper": SAME_NODES,

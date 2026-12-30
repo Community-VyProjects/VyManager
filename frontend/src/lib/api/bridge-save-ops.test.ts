@@ -588,6 +588,8 @@ describe("bridgeProblem", () => {
     assert.equal(key(create((f) => { f.addresses = ["2001:db8:5::/64"]; }, CAPS14)), "addressInvalid");
     assert.equal(create((f) => { f.addresses = ["2001:db8:5::/64"]; }), null);
     assert.equal(key(create((f) => { f.mirror_ingress = "eth2"; f.redirect = "eth3"; })), "mirrorWithRedirect");
+    // The target can be picked before the name is typed.
+    assert.equal(key(create((f) => { f.mirror_egress = "br77"; f.name = " br77 "; })), "mirrorSelf");
     assert.equal(key(create((f) => { f.dhcpv6_options.temporary = true; f.dhcpv6_options.parameters_only = true; })), "temporaryWithParametersOnly");
     assert.equal(key(create((f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; })), "pdInterfaceRequired");
     assert.equal(

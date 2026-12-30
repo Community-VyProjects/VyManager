@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -16,16 +16,40 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { Textarea } from "@/components/ui/textarea";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Repeat, Loader2 } from "lucide-react";
 import { loopbackService, type LoopbackInterface, type LoopbackCapabilities } from "@/lib/api/loopback";
+import {
+  LOOPBACK_NAME,
+  NO_DRAFTS,
+  loopbackForm,
+  loopbackProblem,
+  withDrafts,
+  type LoopbackDrafts,
+  type LoopbackForm,
+  type LoopbackProblem,
+  type LoopbackProblemKey,
+} from "@/lib/api/loopback-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
-import { descriptionIssue } from "@/lib/validators/description";
-import { textList, textOrNull } from "@/lib/save-ops";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 
 const PICKS = ["interfaces"] as const;
+
+type LoopbackTab = "general" | "advanced";
+
+/** The tab holding the field a save problem names. */
+const PROBLEM_TAB: Record<LoopbackProblemKey, LoopbackTab> = {
+  capabilitiesMissing: "general",
+  descriptionQuote: "general",
+  descriptionTooLong: "general",
+  descriptionMultiline: "general",
+  addressInvalid: "general",
+  mirrorSelf: "advanced",
+  mirrorWithRedirect: "advanced",
+};
 
 interface LoopbackModalProps {
   open: boolean;
@@ -35,6 +59,7 @@ interface LoopbackModalProps {
   existing?: LoopbackInterface | null;
 }
 
+/** The page passes a `key` that changes per open, so the form is seeded from props here. */
 export function LoopbackModal({
   open,
   onOpenChange,
@@ -43,115 +68,49 @@ export function LoopbackModal({
   existing,
 }: LoopbackModalProps) {
   const t = useTranslations("loopback");
+  const te = useTranslations("ethernet");
   const tc = useTranslations("common");
   const isEdit = !!existing;
-  const [description, setDescription] = useState("");
-  const [addresses, setAddresses] = useState("");
-  const [ipSourceValidation, setIpSourceValidation] = useState("");
-  const [mirrorIngress, setMirrorIngress] = useState("");
-  const [mirrorEgress, setMirrorEgress] = useState("");
-  const [redirect, setRedirect] = useState("");
+  const original = existing ?? null;
 
+  const [form, setForm] = useState<LoopbackForm>(() => loopbackForm(original));
+  const [drafts, setDrafts] = useState<LoopbackDrafts>(NO_DRAFTS);
+  const [tab, setTab] = useState<LoopbackTab>("general");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const resetForm = () => {
-    setDescription("");
-    setAddresses("");
-    setIpSourceValidation("");
-    setMirrorIngress("");
-    setMirrorEgress("");
-    setRedirect("");
-    setError(null);
-  };
-
   const { lists: { interfaces: availableInterfaces }, error: listError } = usePickLists(PICKS, open);
+  // An interface cannot mirror to itself.
+  const notSelf = (iface: { name: string }) => iface.name !== LOOPBACK_NAME;
+  const none = { label: tc("none"), value: "" };
 
-  const populateForm = (interfaceData: LoopbackInterface) => {
-    setDescription(interfaceData.description ?? "");
-    setAddresses(interfaceData.addresses.join("\n"));
-    setIpSourceValidation(interfaceData.ip_source_validation ?? "");
-    setMirrorIngress(interfaceData.mirror_ingress ?? "");
-    setMirrorEgress(interfaceData.mirror_egress ?? "");
-    setRedirect(interfaceData.redirect ?? "");
-    setError(null);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      populateForm(existing);
-    } else {
-      resetForm();
-    }
-  }, [open, existing]);
+  const update = (patch: Partial<LoopbackForm>) => setForm((f) => ({ ...f, ...patch }));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
   };
 
-  const submitUpdate = async () => {
-    if (!existing) return;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const addrList = textList(addresses.split(/[\n,]/));
-
-      await loopbackService.updateInterface(existing.name, existing, {
-        description: textOrNull(description),
-        addresses: addrList,
-        ip_source_validation: ipSourceValidation || null,
-        mirror_ingress: textOrNull(mirrorIngress),
-        mirror_egress: textOrNull(mirrorEgress),
-        redirect: textOrNull(redirect),
-      });
-
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(caughtMessage(err, t("modal.errors.updateFailed")));
-    } finally {
-      setLoading(false);
-    }
-  };
+  const problemText = (p: LoopbackProblem) =>
+    p.key === "addressInvalid" ? te("errors.addressInvalid", { value: p.values?.value ?? "" }) : tc(p.key, p.values);
 
   const handleSubmit = async () => {
-    const described = descriptionIssue(description.trim());
-    if (described) {
-      setError(tc(described.problem, described.params));
+    const saved = withDrafts(form, drafts);
+    const issue = loopbackProblem(original, saved, capabilities);
+    if (issue) {
+      setTab(PROBLEM_TAB[issue.key]);
+      setError(problemText(issue));
       return;
     }
-    if (isEdit) {
-      await submitUpdate();
-      return;
-    }
-
     setLoading(true);
     setError(null);
-
     try {
-      const addrList = textList(addresses.split(/[\n,]/));
-
-      const config: Parameters<typeof loopbackService.createInterface>[0] = {
-        name: "lo",
-      };
-
-      if (description.trim()) config.description = description.trim();
-      if (addrList.length > 0) config.addresses = addrList;
-      if (ipSourceValidation) config.ip_source_validation = ipSourceValidation;
-      if (mirrorIngress.trim()) config.mirror_ingress = mirrorIngress.trim();
-      if (mirrorEgress.trim()) config.mirror_egress = mirrorEgress.trim();
-      if (redirect.trim()) config.redirect = redirect.trim();
-
-      await loopbackService.createInterface(config);
-
+      if (original) await loopbackService.updateInterface(original, saved);
+      else await loopbackService.createInterface(saved);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(caughtMessage(err, t("modal.errors.configureFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.configureFailed")));
     } finally {
       setLoading(false);
     }
@@ -186,7 +145,7 @@ export function LoopbackModal({
         <FormErrorLine message={listError} />
 
         <fieldset disabled={loading} className="min-w-0">
-          <Tabs defaultValue="general" className="mt-2">
+          <Tabs value={tab} onValueChange={(v) => setTab(v as LoopbackTab)} className="mt-2">
             <TabsList className="grid w-full grid-cols-2">
               <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
               <TabsTrigger value="advanced">{t("modal.tabs.advanced")}</TabsTrigger>
@@ -195,32 +154,34 @@ export function LoopbackModal({
             {/* General Tab */}
             <TabsContent value="general" className="space-y-4 mt-4">
               <div className="space-y-2">
-                <Label>{t("modal.interfaceName")}</Label>
-                <code className="block rounded bg-muted px-3 py-2 font-mono text-sm text-foreground">
-                  {isEdit ? existing.name : "lo"}
-                </code>
+                <Label htmlFor="loopback-name">{t("modal.interfaceName")}</Label>
+                <Input id="loopback-name" value={LOOPBACK_NAME} disabled className="bg-muted" />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="description">{tc("description")}</Label>
                 <Input
                   id="description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  value={form.description}
+                  onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="addresses">{t("modal.ipAddresses")}</Label>
-                <Textarea
-                  id="addresses"
-                  value={addresses}
-                  onChange={(e) => setAddresses(e.target.value)}
-                  placeholder={"192.0.2.1/32\n2001:db8::1/128"}
-                  rows={4}
-                />
-              </div>
+              <MultiValueInput
+                id="addresses"
+                label={t("modal.ipAddresses")}
+                values={form.addresses}
+                onChange={(addresses) => update({ addresses })}
+                draft={drafts.addresses}
+                onDraftChange={(addresses) => setDrafts({ addresses })}
+                compareKey={canonicalPrefix}
+                placeholder="192.0.2.1/32"
+                addLabel={tc("addValue", { label: t("modal.ipAddresses") })}
+                removeLabel={(value) => tc("removeValue", { value })}
+                disabled={loading}
+              />
             </TabsContent>
 
             {/* Advanced Tab */}
@@ -232,14 +193,14 @@ export function LoopbackModal({
                   <NamedListSelect
                     disabled={loading}
                     id="sourceValidation"
-                    value={ipSourceValidation}
+                    value={form.ip_source_validation}
                     names={capabilities?.values.source_validation ?? []}
                     labels={{
                       strict: t("modal.sourceValidationStrict"),
                       loose: t("modal.sourceValidationLoose"),
                       disable: t("modal.sourceValidationDisable"),
                     }}
-                    onValueChange={setIpSourceValidation}
+                    onValueChange={(ip_source_validation) => update({ ip_source_validation })}
                   />
                 </div>
               </div>
@@ -251,10 +212,11 @@ export function LoopbackModal({
                   <InterfaceSelect
                     disabled={loading}
                     id="mirrorIngress"
-                    value={mirrorIngress || "none"}
-                    onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
+                    value={form.mirror_ingress}
+                    onValueChange={(mirror_ingress) => update({ mirror_ingress })}
                     interfaces={availableInterfaces}
-                    noneOption={{ label: tc("none"), value: "none" }}
+                    filter={notSelf}
+                    noneOption={none}
                     placeholder={tc("none")}
                   />
                 </div>
@@ -263,10 +225,11 @@ export function LoopbackModal({
                   <InterfaceSelect
                     disabled={loading}
                     id="mirrorEgress"
-                    value={mirrorEgress || "none"}
-                    onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
+                    value={form.mirror_egress}
+                    onValueChange={(mirror_egress) => update({ mirror_egress })}
                     interfaces={availableInterfaces}
-                    noneOption={{ label: tc("none"), value: "none" }}
+                    filter={notSelf}
+                    noneOption={none}
                     placeholder={tc("none")}
                   />
                 </div>
@@ -275,10 +238,10 @@ export function LoopbackModal({
                   <InterfaceSelect
                     disabled={loading}
                     id="redirect"
-                    value={redirect || "none"}
-                    onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
+                    value={form.redirect}
+                    onValueChange={(redirect) => update({ redirect })}
                     interfaces={availableInterfaces}
-                    noneOption={{ label: tc("none"), value: "none" }}
+                    noneOption={none}
                     placeholder={tc("none")}
                   />
                 </div>

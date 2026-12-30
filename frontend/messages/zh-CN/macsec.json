@@ -52,8 +52,7 @@
       "pdInterfaceRequired": "前缀委派 {id} 中有接口未选择名称",
       "pdInterfaceDuplicate": "接口 {name} 在前缀委派 {id} 中重复列出",
       "pdAddressRange": "前缀委派 {id} 中 {name} 的地址必须是 {min} 到 {max} 之间的整数",
-      "pdSlaIdRange": "前缀委派 {id} 中 {name} 的 SLA ID 必须是 {min} 到 {max} 之间的整数",
-      "mirrorRedirect": "镜像与重定向不能同时启用"
+      "pdSlaIdRange": "前缀委派 {id} 中 {name} 的 SLA ID 必须是 {min} 到 {max} 之间的整数"
     },
     "basic": {
       "interfaceName": "接口名称",

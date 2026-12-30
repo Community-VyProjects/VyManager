@@ -30,6 +30,7 @@ import {
   type OpenvpnSaveContext,
 } from "./openvpn-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import {
   openvpnService,
@@ -2900,12 +2901,12 @@ describe("source locks", () => {
     const en = messageCatalog("en", "openvpn");
     const zh = messageCatalog("zh-CN", "openvpn");
     assert.deepEqual(messageKeys(zh), messageKeys(en));
-    // The name, capabilities, mask and description problems reuse the shared common messages, adjust-mss the shared IP section's.
+    // The name, capabilities, mask, description and mirror problems reuse the shared common messages, adjust-mss the shared IP section's.
     const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
     const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
     const ranged = rangeLabelKeys(read("../../components/openvpn/OpenvpnFieldControls.tsx"));
     for (const k of ranged) assert.ok(k in OPENVPN_PROBLEM_TAB, k);
-    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !ranged.has(k) && !isDescriptionProblem(k));
+    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !ranged.has(k) && !isDescriptionProblem(k) && !isMirrorProblem(k));
     const ethernet = messageCatalog("en", "ethernet");
     for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
     assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k) || ranged.has(k)).sort(), [...expected].sort());

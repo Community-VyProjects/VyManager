@@ -211,5 +211,5 @@ export function wwanProblem(
   });
   if (authentication) return { area: "connection", source: "authentication", ...authentication };
 
-  return subProblem(stored, n, sub, INTERFACE_RULES) ?? mtuNeedsIpv6OffProblem(stored, n);
+  return subProblem(stored, n, original?.name ?? n.name, sub, INTERFACE_RULES) ?? mtuNeedsIpv6OffProblem(stored, n);
 }

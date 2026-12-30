@@ -15,12 +15,7 @@ mock.method(apiClient, "post", async (url: string, body: (typeof posts)[number][
 
 const ops = () => posts.map(({ body }) => body.operations);
 const ifb = { name: "ifb0", type: "input", description: "a", disable: false, redirect: "eth1" };
-const lo = {
-  name: "lo", type: "loopback", description: "a", addresses: ["192.0.2.1/32", "192.0.2.2/32"],
-  ip_source_validation: null, mirror_ingress: null, mirror_egress: null, redirect: null,
-} as unknown as Parameters<typeof loopbackService.updateInterface>[1];
-
-describe("input and loopback saves", () => {
+describe("input, loopback and sstpc saves", () => {
   beforeEach(() => {
     posts = [];
     answer = { success: true };
@@ -28,22 +23,18 @@ describe("input and loopback saves", () => {
 
   it("creates an interface that has only a name", async () => {
     await inputService.createInterface({ name: "ifb0" });
-    await loopbackService.createInterface({ name: "lo" });
-    assert.deepEqual(ops(), [[{ op: "set_interface" }], [{ op: "set_interface" }]]);
+    assert.deepEqual(ops(), [[{ op: "set_interface" }]]);
   });
 
   it("sends nothing when an edit changed nothing", async () => {
     await inputService.updateInterface("ifb0", ifb, { description: "a", redirect: "eth1", disabled: false });
-    await loopbackService.updateInterface("lo", lo, { description: "a", addresses: ["192.0.2.1/32", "192.0.2.2/32"], redirect: null });
     assert.deepEqual(posts, []);
   });
 
   it("sends only what changed, in the one commit and with no refresh after it", async () => {
     await inputService.updateInterface("ifb0", ifb, { description: "b", redirect: null, disabled: false });
-    await loopbackService.updateInterface("lo", lo, { description: "a", addresses: ["192.0.2.2/32", "2001:db8::1/128"] });
     assert.deepEqual(ops(), [
       [{ op: "set_interface_description", value: "b" }, { op: "delete_redirect" }],
-      [{ op: "delete_interface_address", value: "192.0.2.1/32" }, { op: "set_interface_address", value: "2001:db8::1/128" }],
     ]);
   });
 

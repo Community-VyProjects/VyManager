@@ -39,7 +39,6 @@
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为 IPv6 /64 前缀",
       "macInvalid": "MAC 地址无效",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "bridgeMemberVrf": "网桥成员不能设置 VRF",
       "bridgeMemberAddress": "网桥成员不能设置 IP 地址",
       "updateFailed": "更新虚拟接口失败",

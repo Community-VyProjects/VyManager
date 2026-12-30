@@ -833,7 +833,7 @@ export function wirelessProblem(
     }
   }
 
-  const shared = subProblem(stored, n, sub, MIRROR_ONLY_SUB_RULES);
+  const shared = subProblem(stored, n, original?.name ?? n.name, sub, MIRROR_ONLY_SUB_RULES);
   if (shared) return shared;
 
   // Access point

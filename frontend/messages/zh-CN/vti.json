@@ -17,8 +17,6 @@
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
       "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",
       "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用无默认链路本地地址，并移除 IPv6 地址、EUI-64 前缀和 SLAAC",
-      "mirrorSelf": "接口不能将流量镜像到自身",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "createFailed": "创建 VTI 接口失败",
       "updateFailed": "更新 VTI 接口失败"
     }

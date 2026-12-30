@@ -19,6 +19,7 @@ import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
 import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -179,20 +180,6 @@ function normalize(f: VtiForm): VtiForm {
 // Emit helpers
 // ============================================================================
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: VtiBatchOperation[], before: VtiForm, after: VtiForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node (before a redirect set).
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function ipOps(ops: VtiBatchOperation[], b: VtiForm, a: VtiForm): void {
   leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", b.ip_adjust_mss, a.ip_adjust_mss);
   leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", b.ip_arp_cache_timeout, a.ip_arp_cache_timeout);
@@ -279,8 +266,7 @@ export type VtiProblemKey =
   | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
-  | "mirrorSelf"
-  | "mirrorWithRedirect";
+  | MirrorProblemKey;
 
 export interface VtiProblem {
   key: VtiProblemKey;
@@ -394,11 +380,6 @@ export function vtiProblem(
   if (ip) return ip;
 
   // Advanced: mirror / redirect
-  if (touched("mirror_ingress", "mirror_egress") && (n.mirror_ingress === ownName || n.mirror_egress === ownName)) {
-    return problem("mirrorSelf");
-  }
-  if (touched("mirror_ingress", "mirror_egress", "redirect") && (n.mirror_ingress || n.mirror_egress) && n.redirect) {
-    return problem("mirrorWithRedirect");
-  }
-  return null;
+  const mirror = touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

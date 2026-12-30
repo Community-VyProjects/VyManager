@@ -587,6 +587,11 @@ describe("ethernetProblem", () => {
 
   it("refuses mirror together with redirect", () => {
     assert.equal(key(check((f) => { f.mirror_ingress = "eth3"; f.redirect = "eth4"; })), "mirrorWithRedirect");
+    assert.deepEqual(check((f) => { f.mirror_egress = eth().name; }), {
+      key: "mirrorSelf",
+      area: "advanced",
+      values: { name: eth().name },
+    });
   });
 
   it("counts the description in UTF-8 bytes", () => {

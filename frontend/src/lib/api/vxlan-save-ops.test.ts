@@ -17,6 +17,7 @@ import {
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import { firstFreeName } from "../free-name";
 import {
   vxlanService,
@@ -728,6 +729,7 @@ describe("save checks", () => {
     ["externalOthersNeedVniFilter", (f) => { f.vni = ""; f.parameters.external = true; f.parameters.vni_filter = true; }],
     ["vniFilterNeedsExternal", (f) => { f.parameters.vni_filter = true; }],
     ["externalPortInUse", () => {}, { ...CTX, others: [bare({ parameters: { ...bare().parameters, external: true } })] }],
+    ["mirrorSelf", (f) => { f.mirror_egress = ` ${f.name} `; }],
     ["mirrorWithRedirect", (f) => { f.mirror_ingress = "eth1"; f.redirect = "eth2"; }],
     ["bridgeMemberVrf", (f) => { f.vrf = "red"; }],
     ["bridgeMemberAddress", (f) => { f.addresses = ["10.0.0.1/24"]; }],
@@ -750,7 +752,7 @@ describe("save checks", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof messageCatalog(locale, "common").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k) || isMirrorProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof messageCatalog(locale, "ethernet").errors[k], "string", `${locale} ${k}`);
         else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);

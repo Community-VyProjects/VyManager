@@ -17,6 +17,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { inRange } from "../validators/number-range";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withDraftValue } from "../multi-value-drafts";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -123,20 +124,6 @@ function normalize(f: DummyForm, caps: Caps): DummyForm {
 // Emit helpers
 // ============================================================================
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: DummyBatchOperation[], before: DummyForm, after: DummyForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function diffOps(before: DummyForm, after: DummyForm, mirrorNode: boolean): DummyBatchOperation[] {
   const ops: DummyBatchOperation[] = [];
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
@@ -188,7 +175,7 @@ export type DummyProblemKey =
   | "mtuRange"
   | "eui64Invalid"
   | "macInvalid"
-  | "mirrorWithRedirect"
+  | MirrorProblemKey
   | "bridgeMemberVrf"
   | "bridgeMemberAddress";
 
@@ -248,7 +235,8 @@ export function dummyProblem(
     if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
   }
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
-  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
+  const mirror = mirrorIssue(n, original ? original.name : n.name);
+  if (mirror) return problem(mirror.problem, mirror.params);
   if (ctx.bridgeMember) {
     if (n.vrf) return problem("bridgeMemberVrf");
     if (n.addresses.length > 0) return problem("bridgeMemberAddress");

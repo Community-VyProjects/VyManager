@@ -233,8 +233,6 @@
     "clientNameDuplicate": "客户端 {name} 重复",
     "clientNameColon": "客户端名称 {name} 不能包含冒号",
     "eui64Invalid": "EUI-64 前缀 {value} 必须是 IPv6 /64 前缀",
-    "interfaceIdentifierInvalid": "接口标识符必须是地址的后 64 位，例如 ::1",
-    "mirrorSelf": "接口不能将流量镜像到自身",
-    "mirrorWithRedirect": "镜像与重定向不能同时启用"
+    "interfaceIdentifierInvalid": "接口标识符必须是地址的后 64 位，例如 ::1"
   }
 }

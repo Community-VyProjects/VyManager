@@ -35,6 +35,7 @@ import {
   type DummyProblemKey,
 } from "@/lib/api/dummy-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
@@ -55,6 +56,7 @@ const PROBLEM_TAB: Record<DummyProblemKey, DummyTab> = {
   eui64Invalid: "addresses",
   bridgeMemberAddress: "addresses",
   macInvalid: "advanced",
+  mirrorSelf: "advanced",
   mirrorWithRedirect: "advanced",
 };
 
@@ -108,7 +110,7 @@ export function DummyModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: DummyProblem) => {
-    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "mtuRange") return tc("rangeError", { field: "MTU", ...p.values });

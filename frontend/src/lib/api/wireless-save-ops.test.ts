@@ -1248,6 +1248,7 @@ describe("wirelessProblem", () => {
     assert.equal(wirelessProblemTab(of((f) => { f.addresses = ["192.0.2.1"]; })!), "addresses");
     assert.equal(key(of((f) => { f.mac = "02:00"; })), "macInvalid");
     assert.equal(key(of((f) => { f.mirror_ingress = "eth1"; f.redirect = "eth2"; })), "mirrorWithRedirect");
+    assert.equal(key(of((f) => { f.mirror_ingress = wlan().name; })), "mirrorSelf");
     assert.equal(key(of((f) => { f.ip.arp_cache_timeout = "0"; })), "range");
     assert.equal(key(of((f) => { f.dhcp_options.reject = ["192.0.2.300"]; })), "rejectInvalid");
     // An IPv6 network address only where the device takes one.

@@ -22,6 +22,7 @@ import { FLOWLABEL_BOUNDS, FLOWLABEL_MAX, FLOWLABEL_RE } from "@/lib/validators/
 import { withDraftValue } from "../multi-value-drafts";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -211,20 +212,6 @@ function normalize(f: GeneveForm, caps: Caps): GeneveForm {
 // Emit helpers
 // ============================================================================
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: GeneveBatchOperation[], before: GeneveForm, after: GeneveForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function parameterOps(ops: GeneveBatchOperation[], b: GeneveForm, a: GeneveForm): void {
   leaf(ops, "set_parameters_ip_df", "delete_parameters_ip_df", b.parameters_ip_df, a.parameters_ip_df);
   leaf(ops, "set_parameters_ip_tos", "delete_parameters_ip_tos", b.parameters_ip_tos, a.parameters_ip_tos);
@@ -336,8 +323,7 @@ export type GeneveProblemKey =
   | "flowlabelInvalid"
   | "flowlabelNeedsIpv6Remote"
   | "innerprotoWithNoLinkLocal"
-  | "mirrorSelf"
-  | "mirrorWithRedirect";
+  | MirrorProblemKey;
 
 export interface GeneveProblem {
   key: GeneveProblemKey;
@@ -486,7 +472,6 @@ export function geneveProblem(
   if (n.parameters_ip_innerproto && n.ipv6_address_no_default_link_local) return problem("innerprotoWithNoLinkLocal");
 
   // Advanced: mirror / redirect
-  if (n.mirror_ingress === ownName || n.mirror_egress === ownName) return problem("mirrorSelf");
-  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
-  return null;
+  const mirror = mirrorIssue(n, ownName);
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

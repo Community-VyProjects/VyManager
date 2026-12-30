@@ -33,7 +33,6 @@
       "groupNeedsSourceInterface": "组播组需要源接口",
       "groupWithRemote": "组播组与远端地址不能同时使用",
       "addressFamilyMixed": "源地址与远端地址必须属于同一 IP 协议族",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "vlanToVniNeedsBridge": "VLAN 到 VNI 映射要求此接口为网桥成员",
       "neighborSuppressNeedsBridge": "邻居抑制要求此接口为网桥成员",
       "bridgeMemberVrf": "网桥成员不能设置 VRF",

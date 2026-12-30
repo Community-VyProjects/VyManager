@@ -20,6 +20,7 @@ import {
   type OpenvpnProblem,
 } from "@/lib/api/openvpn-save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import type { NumberRange } from "@/lib/validators/number-range";
 import type { PkiNames } from "@/lib/pick-lists";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -89,7 +90,7 @@ export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
     if (problem.key === "nameRequired") return tc("interfaceNameRequired");
     if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: tc("password") });
-    if (isDescriptionProblem(problem.key)) return tc(problem.key, problem.values);
+    if (isDescriptionProblem(problem.key) || isMirrorProblem(problem.key)) return tc(problem.key, problem.values);
     if (problem.key === "protocolForbidden") {
       return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });
     }

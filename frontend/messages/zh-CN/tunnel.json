@@ -35,8 +35,6 @@
       "erspanVersion2NeedsDirection": "ERSPAN 版本 2 需要方向",
       "sixrdPrefixInvalid": "6rd 前缀必须为不含主机位的 IPv6 前缀",
       "sixrdRelayPrefixInvalid": "6rd 中继前缀必须为不含主机位的 IPv4 前缀",
-      "mirrorSelf": "接口不能将流量镜像到自身",
-      "mirrorWithRedirect": "镜像与重定向不能同时启用",
       "createFailed": "创建隧道接口失败",
       "updateFailed": "更新隧道接口失败"
     }
