@@ -331,7 +331,21 @@ describe("distribute lists", () => {
     assert.deepEqual(babelDistributeListInterfaceOps("ipv4", null, { interface: "eth1", access_list_in: "020" }), [
       { op: "set_distribute_list_ipv4_iface_access_list_in", value: "eth1,020" },
     ]);
-    // The other spelling is a changed value, so it is range-checked.
+    // The other spelling is a changed value, so it is range-checked: with a served range that leaves 7 out,
+    // the stored `007` passes untouched and the typed `7` does not.
+    const narrow = { ...CAPS, ranges: { ...CAPS.ranges, access_list: { min: 100, max: 199 } } };
+    assert.equal(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "007" }, narrow), null);
+    assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "7" }, narrow), {
+      key: "accessListInvalid", value: "7", min: 100, max: 199,
+    });
+    assert.deepEqual(
+      babelDistributeListGlobalsProblem({ ipv4: { access_list_in: "007" }, ipv6: {} }, { ipv4: { access_list_in: "7" }, ipv6: {} }, narrow)?.key,
+      "accessListInvalid",
+    );
+    assert.equal(
+      babelDistributeListGlobalsProblem({ ipv4: { access_list_in: "007" }, ipv6: {} }, { ipv4: { access_list_in: "007" }, ipv6: {} }, narrow),
+      null,
+    );
     assert.equal(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "7" }, CAPS), null);
   });
 

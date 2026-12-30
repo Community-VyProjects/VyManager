@@ -66,7 +66,7 @@ export function SuricataSetup({
       includeStandardVariables: standard,
       logAlerts: logging,
     });
-    const reasons = blockers(config, eve);
+    const reasons = blockers(config, eve, null);
     if (reasons.length > 0) {
       setLocalError(reasons[0]);
       return;

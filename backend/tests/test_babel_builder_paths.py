@@ -221,7 +221,6 @@ STORED_ROWS = padded_argument_rows(
 )
 
 
-
 @pytest.mark.parametrize(
     "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
 )

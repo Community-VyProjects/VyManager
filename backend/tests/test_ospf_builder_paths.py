@@ -503,6 +503,7 @@ RANGED_OPS = [
     ("metric", 0, 16777214, ["set_default_metric", "set_default_information_originate_metric"], ()),
     ("metric", 0, 16777214, ["set_redistribute_metric"], ("bgp",)),
     ("metric", 0, 16777214, ["set_redistribute_table_metric"], ("100",)),
+    ("redistribute_table", 1, 200, ["set_redistribute_table"], ()),
     ("maximum_paths", 1, 64, ["set_maximum_paths"], ()),
     ("distance", 1, 255, [
         "set_distance_global", "set_distance_ospf_external", "set_distance_ospf_inter_area", "set_distance_ospf_intra_area",
@@ -581,6 +582,51 @@ def test_md5_key_ops_check_the_key_id_and_keep_the_stored_spelling(op, lead):
     assert builder.is_empty()
 
 
+# (op, arguments after the table, the path after the table)
+TABLE_OPS = [
+    ("set_redistribute_table_metric", ("10",), ["metric", "10"]),
+    ("set_redistribute_table_metric_type", ("2",), ["metric-type", "2"]),
+    ("set_redistribute_table_route_map", ("RM",), ["route-map", "RM"]),
+    ("delete_redistribute_table_metric", (), ["metric"]),
+    ("delete_redistribute_table_metric_type", (), ["metric-type"]),
+    ("delete_redistribute_table_route_map", (), ["route-map"]),
+    ("delete_redistribute_table", (), []),
+]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("op, rest, tail", TABLE_OPS, ids=[row[0] for row in TABLE_OPS])
+def test_a_stored_redistribute_table_keeps_its_spelling_below_the_tag_and_in_deletes(version, op, rest, tail):
+    """Lab, both versions: the tag has val_help `u32:1-200` and no validator, and the CLI stores
+    `010` as its own tag beside `10`. A set below the tag takes a number of the range in any
+    padding; a delete takes whatever one word the device holds."""
+    for table in ("1", "200", "010", " 0200 "):
+        path = _run(version, op, (table, *rest))[0][1]
+        assert path == BASE + ["redistribute", "table", table.strip(), *tail]
+    out_of_range = ("abc", "0", "000", "201", "0201", "-1", "1.5")
+    if op.startswith("delete_"):
+        for stored in out_of_range:
+            assert _run(version, op, (stored, *rest))[0][1] == BASE + ["redistribute", "table", stored, *tail]
+        refused, refusal = ("", "10 0", "10\t0"), "^redistribute table "
+    else:
+        refused, refusal = ("", "１０", "10 0", *out_of_range), "^redistribute_table must be a number from 1 to 200$"
+    for bad in refused:
+        builder = OspfBatchBuilder(version=version)
+        with pytest.raises(ValueError, match=refusal):
+            getattr(builder, op)(bad, *rest)
+        assert builder.is_empty()
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_new_redistribute_table_is_a_plain_number_in_the_lab_range(version):
+    assert _run(version, "set_redistribute_table", (" 200 ",)) == [("set", BASE + ["redistribute", "table", "200"])]
+    for bad in ("", "abc", "0", "201", "010", "0200", "-1", "1.5", "１０"):
+        builder = OspfBatchBuilder(version=version)
+        with pytest.raises(ValueError, match="^redistribute_table must be a number from 1 to 200$"):
+            builder.set_redistribute_table(bad)
+        assert builder.is_empty()
+
+
 def _area_ops():
     """(op, leading arguments, trailing arguments) of every set op that names an area."""
     for name, method in inspect.getmembers(OspfBatchBuilder, inspect.isfunction):
@@ -605,6 +651,7 @@ def test_area_id_is_a_number_in_range_or_an_ipv4_address(op, lead, rest):
 def test_capabilities_serve_every_range_on_both_versions():
     v14, v15 = (OspfBatchBuilder(version=version).get_capabilities()["ranges"] for version in ("1.4", "1.5"))
     assert {key for key, *_ in RANGED_OPS} | {"area_id", "access_list"} == set(v15)
+    assert RANGES["redistribute_table"] == {"min": 1, "max": 200}
     assert RANGES["area_id"] == RANGES["access_list"] == {"min": 0, "max": 4294967295}
     # retransmit-window is a 1.5 leaf, and so is its bound.
     assert v14 == RANGES

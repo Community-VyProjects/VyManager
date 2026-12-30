@@ -228,7 +228,8 @@ const AS_PATH_KEYS: SingleKey[] = ["set_as_path_exclude", "set_as_path_prepend"]
 
 /**
  * Whole-number leaves and the number of a new rule: read as the number they spell (`010` is `10`).
- * The bandwidth also takes a keyword, which stays as typed. An access-list pick is not one of them:
+ * The bandwidth also takes a keyword, which stays as typed, and so does a metric that is not a plain
+ * number (`rtt`, `+rtt`, `-5`, `+010`). An access-list pick is not one of them:
  * it names a stored list and keeps that list's spelling.
  */
 const WHOLE_KEYS: SingleKey[] = [
@@ -246,6 +247,7 @@ const WHOLE_KEYS: SingleKey[] = [
   "set_extcommunity_bandwidth",
   "set_aggregator_as",
   "set_local_preference",
+  "set_metric",
   "set_weight",
   "set_distance",
   "set_table",

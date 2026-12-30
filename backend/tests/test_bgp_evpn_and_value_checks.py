@@ -232,6 +232,51 @@ def test_a_stored_redistribute_table_takes_leaf_sets_in_its_spelling(version):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("kind, owner", [("neighbor", "192.0.2.1"), ("peer_group", "PG")])
+@pytest.mark.parametrize("direction", ["export", "import"])
+def test_a_distribute_list_picks_an_access_list_in_its_stored_spelling(version, kind, owner, direction):
+    """Lab, both versions: the leaf lists the `policy access-list` tags, and `010` is a tag beside `10`."""
+    op = f"set_{kind}_af_distribute_list_{direction}"
+    path = getattr(BgpBatchBuilder(version), op)(owner, "ipv4-unicast", "010").get_operations()[0]["path"]
+    assert path[-3:] == ["distribute-list", direction, "010"]
+    for value in ("0", "000", "65536", "065536", "x", "", " 10", "１０"):
+        with pytest.raises(ValueError, match=f"^distribute-list {direction} must be a number from 1 to 65535$"):
+            getattr(BgpBatchBuilder(version), op)(owner, "ipv4-unicast", value)
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("kind, owner, base", [
+    ("neighbor", "192.0.2.1", ["protocols", "bgp", "neighbor", "192.0.2.1"]),
+    ("peer_group", "PG", ["protocols", "bgp", "peer-group", "PG"]),
+])
+def test_a_stored_local_as_keeps_its_spelling_below_the_tag(version, kind, owner, base):
+    """The ops below the `local-as` tag name the stored one; only the op that creates it writes a number."""
+    builder = BgpBatchBuilder(version)
+    getattr(builder, f"set_{kind}_local_as_no_prepend")(owner, "065010")
+    getattr(builder, f"set_{kind}_local_as_no_prepend_replace_as")(owner, "065010")
+    getattr(builder, f"delete_{kind}_local_as_no_prepend_replace_as")(owner, "065010")
+    getattr(builder, f"delete_{kind}_local_as_no_prepend")(owner, "065010")
+    tag = base + ["local-as", "065010"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("set", tag + ["no-prepend"]),
+        ("set", tag + ["no-prepend", "replace-as"]),
+        ("delete", tag + ["no-prepend", "replace-as"]),
+        ("delete", tag + ["no-prepend"]),
+    ]
+    with pytest.raises(ValueError, match="^local-as must be a number from 1 to 4294967294$"):
+        getattr(BgpBatchBuilder(version), f"set_{kind}_local_as")(owner, "065010")
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("kind, owner", [("neighbor", "192.0.2.1"), ("peer_group", "PG")])
+def test_a_stored_discard_value_can_be_deleted_and_is_not_written(version, kind, owner):
+    deleted = getattr(BgpBatchBuilder(version), f"delete_{kind}_path_attribute_discard")(owner, "010")
+    assert deleted.get_operations()[0]["path"][-3:] == ["path-attribute", "discard", "010"]
+    with pytest.raises(ValueError, match="^path-attribute discard must be a number from 1 to 255$"):
+        getattr(BgpBatchBuilder(version), f"set_{kind}_path_attribute_discard")(owner, "010")
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_every_vni_path_checks_the_vni(version):
     mapper = get_bgp_mapper(version)
     for method, args in [

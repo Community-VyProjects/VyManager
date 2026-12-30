@@ -18,9 +18,9 @@ from vyos_builders.value_checks import (
     ip_address,
     ipv4_address,
     number,
-    stored_number,
     prefix as prefix_value,
     secret,
+    stored_number,
     supported,
     word,
 )
@@ -218,7 +218,7 @@ class BgpMapper(BaseFeatureMapper):
         return number(label, value, self.ranges()[key])
 
     def _stored_number(self, key: str, label: str, value: str) -> str:
-        """A numeric tag that may already exist, or a stored value a delete names, in its stored spelling.
+        """A numeric tag that may already exist, a leaf that picks one, or a stored value a delete names.
 
         The CLI stores ``0100`` as its own tag, so a path that names an
         existing tag takes leading zeros.
@@ -943,11 +943,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_neighbor_af_distribute_list_export(self, neighbor: str, afi: str, value: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
-        return self._neighbor_af(neighbor, afi) + ["distribute-list", "export", self._number("distribute_list", "distribute-list export", value)]
+        return self._neighbor_af(neighbor, afi) + ["distribute-list", "export", self._stored_number("distribute_list", "distribute-list export", value)]
 
     def get_neighbor_af_distribute_list_import(self, neighbor: str, afi: str, value: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
-        return self._neighbor_af(neighbor, afi) + ["distribute-list", "import", self._number("distribute_list", "distribute-list import", value)]
+        return self._neighbor_af(neighbor, afi) + ["distribute-list", "import", self._stored_number("distribute_list", "distribute-list import", value)]
 
     def get_neighbor_af_distribute_list_delete(self, neighbor: str, afi: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
@@ -1477,11 +1477,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_peer_group_af_distribute_list_export(self, name: str, afi: str, value: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")
-        return self._peer_group_af(name, afi) + ["distribute-list", "export", self._number("distribute_list", "distribute-list export", value)]
+        return self._peer_group_af(name, afi) + ["distribute-list", "export", self._stored_number("distribute_list", "distribute-list export", value)]
 
     def get_peer_group_af_distribute_list_import(self, name: str, afi: str, value: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")
-        return self._peer_group_af(name, afi) + ["distribute-list", "import", self._number("distribute_list", "distribute-list import", value)]
+        return self._peer_group_af(name, afi) + ["distribute-list", "import", self._stored_number("distribute_list", "distribute-list import", value)]
 
     def get_peer_group_af_distribute_list_delete(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")

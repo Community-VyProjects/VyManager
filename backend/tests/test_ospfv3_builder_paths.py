@@ -10,7 +10,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows, named, check_trimmed_value_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, check_trimmed_value_reaches_the_path, named, number_refusal, padded_argument_rows
 from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
 from vyos_mappers.ospfv3.ospfv3 import RANGES
 from vyos_mappers import CommandMapperRegistry
@@ -371,7 +371,6 @@ def test_a_padded_leaf_is_refused(method, args, plain, refusal):
 STORED_ROWS = padded_argument_rows(Ospfv3BatchBuilder, CASES, named("area_id"), ("1.4", "1.5")) + [
     (version, "set_interface_area", ("eth0", "00"), "00") for version in ("1.4", "1.5")
 ]
-
 
 
 @pytest.mark.parametrize(

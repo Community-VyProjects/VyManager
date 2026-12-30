@@ -19,7 +19,7 @@ RANGES: Dict[str, Dict[str, float]] = {
     "ppp_min_mtu": {"min": 68, "max": 65535},
     "ppp_mru": {"min": 68, "max": 65535},
     # lcp-echo-failure, -interval and -timeout: ``numeric --positive``, no upper bound on the
-    # lab, so the most the shared number check reads (ten digits).
+    # lab; the bound here is ten digits, since the shared number check needs one.
     "lcp_echo": {"min": 1, "max": 9999999999},
     "shaper_fwmark": {"min": 1, "max": 2147483647},
     # ipsec-settings ike-lifetime and lifetime.

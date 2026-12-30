@@ -209,6 +209,16 @@ def test_remote_interval_the_lab_refuses(value):
         _set("1.5", "set_remote_group_interval", "G1", value)
 
 
+@pytest.mark.parametrize("value", ["04h", "1d02h", "03600", "00001d012h", "060", "060s"])
+def test_remote_interval_writes_no_padded_count(value):
+    """Each is inside the bounds as a number; a count is a written number, a plain decimal (#2310)."""
+    with pytest.raises(ValueError) as error:
+        _set("1.5", "set_remote_group_interval", "G1", value)
+    assert str(error.value) == (
+        "interval must be from 60 to 2419200 seconds, as a number or with the units s, m, h, d and w (4h, 1d12h)"
+    )
+
+
 @pytest.mark.parametrize("value", ["ftp://a.example/x", "a.example/x", "http:///x", "https://user@/x", "https://:8080/x", "http://a.example/x y", "", "https://u:***@a.example/x", "https://***@a.example"])
 def test_remote_url_the_lab_refuses(value):
     with pytest.raises(ValueError, match="url"):

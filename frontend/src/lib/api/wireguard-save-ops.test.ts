@@ -31,6 +31,7 @@ import {
   peerWithDraft,
   quickSetupClientProblem,
   quickSetupForms,
+  quickSetupResult,
   quickSetupServerProblem,
   type InterfaceForm,
   type PeerForm,
@@ -1865,6 +1866,30 @@ PersistentKeepalive = 025`);
     const { iface: form, peers } = quickSetupForms(input, K1, null);
     const batch = interfaceCreateBatch(form, CAPS15, peers);
     assert.deepEqual(batch.operations.find((o) => o.op === "set_interface_port"), { op: "set_interface_port", value: "51821" });
+  });
+
+  it("the quick setup summary and its client config name the listen port the save sent", () => {
+    const input: QuickSetupInput = {
+      interfaceName: " wg1 ", serverAddress: " 10.10.0.1/24 ", listenPort: " 051821 ", publicEndpoint: "vpn.example.com",
+      createClient: true, clientName: " phone ", clientAddress: "10.10.0.2/32",
+    };
+    const result = quickSetupResult(input, K3, K1);
+    assert.equal(result.port, "51821");
+    assert.equal(result.clientConfig, clientConfigText({
+      privateKey: K1, address: "10.10.0.2/32", serverPublicKey: K3, endpoint: "vpn.example.com", port: "51821",
+    }));
+    assert.match(result.clientConfig ?? "", /^Endpoint = vpn\.example\.com:51821$/m);
+    assert.deepEqual(
+      [result.interfaceName, result.interfaceAddress, result.serverPublicKey, result.clientName],
+      ["wg1", "10.10.0.1/24", K3, "phone"],
+    );
+    // No client: the summary has no config and no client name.
+    assert.deepEqual(quickSetupResult({ ...input, createClient: false }, K3, null), {
+      interfaceName: "wg1", interfaceAddress: "10.10.0.1/24", port: "51821", serverPublicKey: K3,
+    });
+    const wizard = readFileSync(fileURLToPath(new URL("../../components/vpn/QuickSetupWizard.tsx", import.meta.url)), "utf8");
+    assert.match(wizard, /setResult\(quickSetupResult\(input, /);
+    assert.doesNotMatch(wizard, /clientConfigText|input\.listenPort\.trim\(\)/);
   });
 
   it("the client config names the listen port as a plain number", () => {

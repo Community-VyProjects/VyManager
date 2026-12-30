@@ -191,7 +191,7 @@ export function isGroupName(name: string): boolean {
 
 /**
  * A port-group member a save adds: a service name, or a port or `a-b` range whose numbers have no
- * leading zero. The device takes `080`; the router writes no padded number.
+ * leading zero. The device takes `080`; the backend refuses it, since a save writes no padded number.
  */
 export function isNewPortValue(value: string): boolean {
   return isPortOrRange(value) || (/[a-z]/.test(value) && isPortRangeValue(value));
@@ -264,10 +264,11 @@ function missingRefs(groups: SuricataGroup[]): string[] {
 }
 
 /**
- * The issues of a draft. `stored` is the loaded config: a port member it already holds in the same
- * group is on the device, so its padded number (`080`) is not refused; every other one is new.
+ * The issues of a draft. `stored` is the loaded config (null when the router has none, as in the
+ * setup): a port member it already holds in the same group is on the device, so its padded number
+ * (`080`) is not refused; every other one is new.
  */
-export function reviewConfig(config: SuricataConfig, eve: EveValues, stored?: SuricataConfig | null): SuricataIssue[] {
+export function reviewConfig(config: SuricataConfig, eve: EveValues, stored: SuricataConfig | null): SuricataIssue[] {
   const issues: SuricataIssue[] = [];
   const block = (key: SuricataIssueKey, values?: Record<string, string>) =>
     issues.push({ level: "block", key, values });
@@ -339,7 +340,7 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues, stored?: Su
   return issues;
 }
 
-export function blockers(config: SuricataConfig, eve: EveValues, stored?: SuricataConfig | null): SuricataIssue[] {
+export function blockers(config: SuricataConfig, eve: EveValues, stored: SuricataConfig | null): SuricataIssue[] {
   return reviewConfig(config, eve, stored).filter((issue) => issue.level === "block");
 }
 

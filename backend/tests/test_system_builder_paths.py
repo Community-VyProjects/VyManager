@@ -996,7 +996,7 @@ def test_a_set_checks_its_range(version, method, args, key, only):
     low, high = LAB_RANGES[lab][key]
     for value in (low, high):
         assert _run(version, method, tuple(a.format(value) for a in args))
-    # A leaf is written, so the upper bound with a leading zero is refused like a value outside the range.
+    # A leaf is written, so either bound with a leading zero is refused like a value outside the range.
     for value in (str(low - 1) if low else "-1", str(high + 1), "ten", f"0{high}", f"0{low}"):
         builder = SystemBatchBuilder(version)
         with pytest.raises(ValueError, match=f"^[^:()]+ must be a number from {low} to {high}$"):

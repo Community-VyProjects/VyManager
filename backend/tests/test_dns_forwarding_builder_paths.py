@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from routers.dns_forwarding.dns_forwarding import DNSForwardingConfig
-from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows, named
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, named, number_refusal, padded_argument_rows
 from vyos_builders.dns_forwarding.dns_forwarding_batch_builder import (
     DNSForwardingBatchBuilder,
 )
@@ -507,7 +507,6 @@ def test_a_padded_leaf_is_refused(method, args, plain, refusal):
 
 # A NAPTR rule and an SRV entry are tag nodes: every op below one names it as the device stores it.
 STORED_ROWS = padded_argument_rows(DNSForwardingBatchBuilder, CASES, named("rule", "entry"), ("1.4", "1.5"))
-
 
 
 @pytest.mark.parametrize(

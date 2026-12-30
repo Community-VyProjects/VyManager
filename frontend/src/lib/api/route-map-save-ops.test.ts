@@ -753,6 +753,7 @@ describe("whole numbers", () => {
     ["set_extcommunity_bandwidth", "set_extcommunity_bandwidth"],
     ["set_aggregator_as", "set_aggregator_as"],
     ["set_local_preference", "set_local_preference"],
+    ["set_metric", "set_metric"],
     ["set_weight", "set_weight"],
     ["set_distance", "set_distance"],
     ["set_table", "set_table"],
@@ -833,11 +834,22 @@ describe("whole numbers", () => {
       [{ set_as_path_prepend: "65001 065002" }, "asPathPrependInvalid"],
       [{ set_as_path_exclude: "065001" }, "asPathExcludeInvalid"],
       [{ set_metric: "+010" }, "metricInvalid"],
-      [{ set_metric: "010" }, "metricInvalid"],
+      [{ set_metric: "-010" }, "metricInvalid"],
     ];
     for (const [change, problem] of refused) {
       assert.equal(routeMapRuleProblem(null, first(change), CAPS15, [])?.problem, problem, JSON.stringify(change));
     }
+  });
+
+  it("a plain metric is sent without its leading zeros; a signed one and rtt stay as typed", () => {
+    const sent = (typed: string) => ruleSaveOps(null, first({ set_metric: typed }), CAPS15).at(-1);
+    assert.deepEqual(sent(" 010 "), { op: "set_metric", value: "10" });
+    assert.equal(routeMapRuleProblem(null, first({ set_metric: "010" }), CAPS15, []), null);
+    for (const kept of ["rtt", "+rtt", "-rtt", "-5", "+5"]) {
+      assert.deepEqual(sent(kept), { op: "set_metric", value: kept }, kept);
+      assert.equal(routeMapRuleProblem(null, first({ set_metric: kept }), CAPS15, []), null, kept);
+    }
+    assert.equal(normalizeRuleForm(first({ set_metric: "+010" })).set_metric, "+010");
   });
 
   it("the delete of a stored padded list value names it as stored", () => {

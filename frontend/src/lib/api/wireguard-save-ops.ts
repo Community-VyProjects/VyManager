@@ -788,6 +788,46 @@ export function quickSetupForms(
   return { iface, peers };
 }
 
+/** What the quick setup shows once the interface is committed. */
+export interface QuickSetupResult {
+  interfaceName: string;
+  interfaceAddress: string;
+  port: string;
+  serverPublicKey: string;
+  clientConfig?: string;
+  clientName?: string;
+}
+
+/**
+ * The summary of a finished quick setup. The listen port is the plain number the save sent, here
+ * and in the client config (`clientEndpointPort` does the same for a generated client).
+ */
+export function quickSetupResult(
+  input: QuickSetupInput,
+  serverPublicKey: string,
+  clientPrivateKey: string | null,
+): QuickSetupResult {
+  const port = wholeText(input.listenPort);
+  return {
+    interfaceName: input.interfaceName.trim(),
+    interfaceAddress: input.serverAddress.trim(),
+    port,
+    serverPublicKey,
+    ...(clientPrivateKey
+      ? {
+          clientConfig: clientConfigText({
+            privateKey: clientPrivateKey,
+            address: input.clientAddress,
+            serverPublicKey,
+            endpoint: input.publicEndpoint,
+            port,
+          }),
+          clientName: input.clientName.trim(),
+        }
+      : {}),
+  };
+}
+
 // ============================================================================
 // Save checks
 // ============================================================================

@@ -224,6 +224,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_rule_continue(self, name: str, rule: str, continue_rule: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
+        # A written value, not a pick of a rule tag: FRR reads the rule's number as a number.
         return self.add_set(mapper.get_rule_continue(name, rule, _ranged_number("continue", "continue", continue_rule)))
 
     def delete_rule_continue(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -231,6 +232,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_rule_on_match_goto(self, name: str, rule: str, goto_rule: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
+        # A written value, not a pick of a rule tag: FRR reads the rule's number as a number.
         value = _ranged_number("on_match_goto", "on-match goto", goto_rule)
         return self.add_set(mapper.get_rule_on_match_goto(name, rule, value))
 

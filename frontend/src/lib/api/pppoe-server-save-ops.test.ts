@@ -956,9 +956,8 @@ describe("the shared range checks", () => {
     assert.equal(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483647" }), RANGES), null);
     assert.deepEqual(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483648" }), RANGES),
       { problem: "fwmarkRange", params: { min: 1, max: 2147483647 } });
-    // Leading zeros past 10 digits are refused, as the lab range would be.
-    assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: "00000000001" }), RANGES, THREAD_KEYWORDS)?.problem,
-      "maxSessionsRange");
+    // Leading zeros do not count as digits: the number is read.
+    assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: "00000000001" }), RANGES, THREAD_KEYWORDS), null);
     assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: " 10 " }), RANGES, THREAD_KEYWORDS), null);
     assert.equal(generalProblem(off, generalDraft(off, { thread_count: "512" }), RANGES, THREAD_KEYWORDS), null);
     assert.equal(generalProblem(off, generalDraft(off, { thread_count: "513" }), RANGES, THREAD_KEYWORDS)?.problem, "threadCountInvalid");

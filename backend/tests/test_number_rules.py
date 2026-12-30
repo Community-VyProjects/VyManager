@@ -17,7 +17,18 @@ decision per value, so the lenient one is locked by hand-kept tables.
 2. Dynamic. No ``delete_*`` op of any builder puts an argument through
    ``number``: a delete names what is stored, so it must take ``010``.
 3. ``number`` and ``stored_number`` are the only number rules of the shared
-   module beside ``number_or_span``.
+   module beside ``number_or_span``, and every function of the shared module
+   that reads digits (``int(``, ``\\d``, ``isdigit``, ``isdecimal``, or a
+   compiled regex with ``\\d``) is a row of ``DIGIT_READERS`` with what it
+   reads; the ones that write a number with parts (a span, a port range, a
+   time with units) refuse a padded part.
+
+The blind spot of 1 and 2 together: a stored tag, or a leaf that picks one, put
+through ``number`` in a ``set_*`` op is seen by neither scan. The static scan
+lists the callers of ``stored_number`` only, and the dynamic test calls the
+``delete_*`` ops only, so a set op below a tag that refuses the tag's stored
+spelling (``010``) passes both. Which rule a set op gives a value is read in
+review and held by the behaviour tests of the feature.
 
 What the static scan reads: every ``*.py`` below the two packages, the shared
 module and the config readers included (``project_modules`` of
@@ -57,6 +68,7 @@ import ast
 import importlib
 import inspect
 import pkgutil
+import re
 import sys
 import types
 from typing import Callable, Dict, Iterator, List, Set, Tuple
@@ -99,6 +111,9 @@ STORED: Dict[Tuple[str, str], str] = {
     ("vyos_builders/ospf/ospf_batch_builder.py", "_access_list"): (
         "binder: access-list number, a tag of `protocols ospf access-list` and what export-list / import-list pick"
     ),
+    ("vyos_builders/ospf/ospf_batch_builder.py", "_table"): (
+        "binder: the `redistribute table` tag a set works below (the deletes take any stored word)"
+    ),
     ("vyos_builders/policy_list/policy_list_batch_builder.py", "PolicyListBatchBuilder._rule"): (
         "binder: rule number of an as-path, community, extcommunity or large-community list, a tag"
     ),
@@ -112,7 +127,8 @@ STORED: Dict[Tuple[str, str], str] = {
         "`distribute-list ipv4 ... access-list`: a leaf that picks an access-list by its number (a tag)"
     ),
     ("vyos_mappers/bgp/bgp.py", "BgpMapper._stored_number"): (
-        "binder: a tag an op works below (vni, redistribute table, local-as) or a stored value a delete names"
+        "binder: a tag an op works below (vni, redistribute table, local-as), a leaf that picks an access-list by "
+        "its number, or a stored value a delete names"
     ),
     ("vyos_mappers/dns_forwarding/dns_forwarding.py", "_tag"): "binder: NAPTR rule and SRV entry numbers, both tags",
     ("vyos_mappers/qos/qos.py", "QoSMapper._class_table"): "QoS class number: a tag",
@@ -139,6 +155,11 @@ BOUND: Dict[Tuple[str, str], Dict[str, str]] = {
         "OspfBatchBuilder.set_area_export_list": "export-list: picks an access-list by its number",
         "OspfBatchBuilder.set_area_import_list": "import-list: picks an access-list by its number",
     },
+    ("vyos_builders/ospf/ospf_batch_builder.py", "_table"): {
+        "OspfBatchBuilder.set_redistribute_table_metric": "a leaf below the redistribute table tag",
+        "OspfBatchBuilder.set_redistribute_table_metric_type": "a leaf below the redistribute table tag",
+        "OspfBatchBuilder.set_redistribute_table_route_map": "a leaf below the redistribute table tag",
+    },
     ("vyos_builders/policy_list/policy_list_batch_builder.py", "PolicyListBatchBuilder._rule"): {
         "PolicyListBatchBuilder.set_rule": "rule number: a tag",
         "PolicyListBatchBuilder.delete_rule": "rule number: a tag",
@@ -161,6 +182,10 @@ BOUND: Dict[Tuple[str, str], Dict[str, str]] = {
         "BgpMapper.get_peer_group_local_as_no_prepend": "a leaf below the peer-group local-as tag",
         "BgpMapper.get_neighbor_path_attribute_discard_delete": "the value a delete of the `multi:` discard list names",
         "BgpMapper.get_peer_group_path_attribute_discard_delete": "the value a delete of the `multi:` discard list names",
+        "BgpMapper.get_neighbor_af_distribute_list_export": "distribute-list export: picks an access-list by its number",
+        "BgpMapper.get_neighbor_af_distribute_list_import": "distribute-list import: picks an access-list by its number",
+        "BgpMapper.get_peer_group_af_distribute_list_export": "distribute-list export: picks an access-list by its number",
+        "BgpMapper.get_peer_group_af_distribute_list_import": "distribute-list import: picks an access-list by its number",
     },
     ("vyos_mappers/dns_forwarding/dns_forwarding.py", "_tag"): {
         "DNSForwardingMapper.get_auth_naptr_rule": "NAPTR rule number: a tag",
@@ -389,15 +414,20 @@ def _spied(label, value, bounds):
     return _number_rule_as_written(label, value, bounds)
 
 
-@pytest.fixture
-def seen(monkeypatch) -> List[str]:
-    """Every value ``number`` is called with, whoever holds the reference to it."""
+def spy_on_number(monkeypatch: pytest.MonkeyPatch) -> List[str]:
+    """Swap the code of ``number`` for the spy until the patch is undone; the list takes every value it is called with."""
     values: List[str] = []
     as_written = types.FunctionType(number.__code__, number.__globals__, "number")
     monkeypatch.setattr(value_checks, "_number_rule_seen", values, raising=False)
     monkeypatch.setattr(value_checks, "_number_rule_as_written", as_written, raising=False)
     monkeypatch.setattr(number, "__code__", _spied.__code__)
     return values
+
+
+@pytest.fixture
+def seen(monkeypatch) -> List[str]:
+    """Every value ``number`` is called with, whoever holds the reference to it."""
+    return spy_on_number(monkeypatch)
 
 
 def builder_classes() -> List[type]:
@@ -506,10 +536,21 @@ def test_the_spy_sees_number_in_a_project_builder_and_is_taken_off_again(seen):
 
 
 def test_number_is_itself_again_after_the_spy():
-    assert number.__code__ is not _spied.__code__
+    bounds = {"min": 1, "max": 65535}
+    as_written = number.__code__
+    assert as_written is not _spied.__code__
+    with pytest.MonkeyPatch.context() as patch:
+        values = spy_on_number(patch)
+        assert number.__code__ is _spied.__code__
+        assert number("rule", "10", bounds) == "10"
+        assert values == ["10"]
+    # Undone: the code is the one the module was written with, the spy's two names are gone from the
+    # shared module, and a call reaches the list no more.
+    assert number.__code__ is as_written
     assert not hasattr(value_checks, "_number_rule_seen")
-    assert number("rule", "10", {"min": 1, "max": 65535}) == "10"
-    assert _number_rule_seen == []
+    assert not hasattr(value_checks, "_number_rule_as_written")
+    assert number("rule", "11", bounds) == "11"
+    assert values == ["10"]
 
 
 def test_every_builder_is_built_for_both_versions():
@@ -541,10 +582,94 @@ def test_no_delete_op_puts_its_argument_through_the_written_number_rule(seen):
 # ---------------------------------------------------------------------------
 
 
+def _own_functions() -> Dict[str, Callable[..., object]]:
+    return {
+        name: value
+        for name, value in vars(value_checks).items()
+        if inspect.isfunction(value) and value.__module__ == value_checks.__name__
+    }
+
+
 def test_the_shared_module_has_two_number_rules():
-    named = {
+    named = {name for name in _own_functions() if "number" in name}
+    assert named == {"number", "stored_number", "number_or_span"}
+
+
+# Every function of the shared module that reads digits -> what it reads, and through what.
+DIGIT_READERS: Dict[str, str] = {
+    "number": "the rule of a written number: `_PLAIN_DECIMAL`, then `_in_bounds`",
+    "stored_number": "the rule of a stored number: ASCII digits with leading zeros, then `_in_bounds` of the number",
+    "_in_bounds": "the bounds compare of both rules; no other function calls it",
+    "number_or_span": "each end through `number`; `int()` only orders the two ends it has checked",
+    "port_or_range": "`_PLAIN_DECIMAL` tells two numbers from a service name; each number goes through `number`",
+    "seconds_or_units": "a count before a time unit is `_PLAIN_DECIMAL` (via `_TIME_PART`); bare seconds go through `number`",
+    "address_or_prefix": "prefix length: `_PREFIX_LENGTH`, a plain decimal of three digits at most; the address library bounds it",
+    "address_or_range": "`int()` of two parsed addresses, to order them: no digits of the value are read",
+    "vrf_name": "`isdecimal` of the first character: a name must not start with a digit",
+    "iso_date": "a `YYYY-MM-DD` date: fixed-width fields, padded by the format",
+    "clock_time": "an `HH:MM[:SS]` time: fixed-width fields, padded by the format",
+}
+DIGIT_MARKS = ("int(", "\\d", "isdigit", "isdecimal")
+
+
+def digit_readers() -> Set[str]:
+    """Each function of the shared module whose source holds a digit mark or reads a compiled regex with ``\\d``."""
+    patterns = {
         name
         for name, value in vars(value_checks).items()
-        if "number" in name and inspect.isfunction(value) and value.__module__ == value_checks.__name__
+        if isinstance(value, re.Pattern) and "\\d" in value.pattern
     }
-    assert named == {"number", "stored_number", "number_or_span"}
+    found = set()
+    for name, function in _own_functions().items():
+        source = inspect.getsource(function)
+        names = {node.id for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Name)}
+        if any(mark in source for mark in DIGIT_MARKS) or names & patterns:
+            found.add(name)
+    return found
+
+
+def test_every_digit_reader_of_the_shared_module_is_listed():
+    found = digit_readers()
+    assert sorted(found - set(DIGIT_READERS)) == [], (
+        "a function of value_checks reads digits: a number goes through number or stored_number; if this one "
+        "reads something else, add the row with what it reads"
+    )
+    assert sorted(set(DIGIT_READERS) - found) == [], "rows of DIGIT_READERS that match nothing"
+    assert all(DIGIT_READERS.values())
+    # The regexes the scan follows: the plain decimal, and the two built on the same rule.
+    assert {"_PLAIN_DECIMAL", "_PREFIX_LENGTH", "_TIME_PART"} <= {
+        name for name, value in vars(value_checks).items() if isinstance(value, re.Pattern) and "\\d" in value.pattern
+    }
+    assert value_checks._PLAIN_DECIMAL.pattern in value_checks._TIME_PART.pattern
+    # Only the two rules compare a number with its bounds.
+    callers = {
+        name
+        for name, function in _own_functions().items()
+        if "_in_bounds" in {node.id for node in ast.walk(ast.parse(inspect.getsource(function))) if isinstance(node, ast.Name)}
+    }
+    assert callers == {"number", "stored_number"}
+
+
+WIDE = {"min": 0, "max": 4294967295}
+
+
+@pytest.mark.parametrize(
+    "check, padded, plain",
+    [
+        (lambda value: value_checks.number_or_span("span", value, WIDE), ["010", "010-20", "10-020", "00"], ["10", "10-20", "0"]),
+        (lambda value: value_checks.port_or_range("port", value), ["080", "080-90", "80-090"], ["80", "80-90", "http"]),
+        (lambda value: value_checks.port_list("port", value), ["80,0443", "080-90,443"], ["80,443", "80-90,http"]),
+        (
+            lambda value: value_checks.seconds_or_units("interval", value, WIDE),
+            ["060", "04h", "1d02h", "03600", "00001d012h", "00s"],
+            ["60", "4h", "1d2h", "0s", "10m30s"],
+        ),
+    ],
+    ids=["number_or_span", "port_or_range", "port_list", "seconds_or_units"],
+)
+def test_a_written_number_with_parts_refuses_a_padded_part(check, padded, plain):
+    for value in plain:
+        assert check(value) == value
+    for value in padded:
+        with pytest.raises(ValueError):
+            check(value)

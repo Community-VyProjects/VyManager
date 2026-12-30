@@ -11,7 +11,7 @@ import re
 from typing import Any, Dict, Self, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, stored_number, prefix_list_name, unquoted, word
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, prefix_list_name, stored_number, unquoted, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, RANGES, PolicyListMapper

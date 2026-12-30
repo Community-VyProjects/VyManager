@@ -1,7 +1,8 @@
 r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
 
 1. No builder, mapper or router module keeps its own copy of a regex the shared
-   module compiles.
+   module compiles, or of a regex the number rules were before #2310
+   (``RETIRED_PATTERNS``).
 2. No builder or mapper module keeps a private copy of a shared check under the
    check's name or under a name the removed copies had, or of a shared constant;
    a function named after a shared check binds that check and no other; no
@@ -13,7 +14,8 @@ r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_ch
    name that cannot be one CLI word, with the shared ``interface_name`` text.
 
 The tests enumerate the project; the only hand-kept lists are the exemptions
-(each with its reason), the private names of removed copies, the sample
+(each with its reason), the retired number patterns (each with its reason),
+the private names of removed copies, the sample
 arguments by parameter name, and the routing features the enumeration must at
 least find (``ROUTING_FEATURES``, with ``ONLY_1_5``): a floor, not the list of
 what is checked.
@@ -381,9 +383,19 @@ def shared_patterns() -> FrozenSet[str]:
     return frozenset(map(normalised, patterns))
 
 
+# Regexes the shared module compiled on beta and no longer does, with what each was. A private copy of one
+# would bring a third number rule back, so the scan reads them as it reads a shared pattern.
+RETIRED_PATTERNS: Dict[str, str] = {
+    r"\d{1,10}": "padded_number on beta: ASCII digits with leading zeros, ten at most; stored_number has no digit cap (#2310)",
+    "[0-9]{1,10}": "the same rule as the copies on beta spelled it (#2310)",
+    r"0|[1-9]\d{0,9}": "number on beta: a plain decimal of ten digits at most; the bounds decide the length now (#2310)",
+}
+
+
 def copies_in(source: str) -> List[Tuple[int, str]]:
-    """Line and pattern of every regex in the source that the shared module compiles too."""
-    shared = shared_patterns()
+    """Line and pattern of every regex in the source that the shared module compiles too, or compiled
+    before #2310 (``RETIRED_PATTERNS``)."""
+    shared = shared_patterns() | frozenset(map(normalised, RETIRED_PATTERNS))
     return [(line, pattern) for line, pattern in candidate_patterns(source) if normalised(pattern) in shared]
 
 
@@ -435,8 +447,17 @@ def test_normalised_reads_every_spelling_as_one():
     assert normalised(r"[)]\)(a)") == r"[)]\)(a)"
 
 
-# The copies this branch removed, in the spellings they had on beta.
+# The copies the shared module replaced, in the spellings they had on beta. The decimal rows come twice: in
+# the spellings the number rules had on beta (``RETIRED_PATTERNS``, which stay refused) and in the pattern
+# the shared module compiles since #2310.
 REMOVED_COPIES = [
+    ('import re\nX = re.compile(r"\\d{1,10}", re.ASCII)\n', r"\d{1,10}"),
+    ('import re\nX = re.compile(r"[0-9]{1,10}")\n', "[0-9]{1,10}"),
+    ('import re\n\ndef check(v):\n    return re.match(r"(?:0|[1-9][0-9]{0,9})$", v)\n', "(?:0|[1-9][0-9]{0,9})$"),
+    ('import re\nX = re.compile(pattern=r"\\d{1,10}")\n', r"\d{1,10}"),
+    ('NAMES = {"x+", r"\\d{1,10}"}\n', r"\d{1,10}"),
+    ('async def pattern():\n    if FLAG:\n        return "x+"\n    return r"\\d{1,10}", "y+"\n', r"\d{1,10}"),
+    ('class M:\n    if FLAG:\n        NAME = r"\\d{1,10}"\n', r"\d{1,10}"),
     ('import re\nX = re.compile(r"0|[1-9]\\d*", re.ASCII)\n', r"0|[1-9]\d*"),
     ('import re\nX = re.compile(r"0|[1-9][0-9]*")\n', "0|[1-9][0-9]*"),
     ('import re\nX = re.compile(r"[-_a-zA-Z0-9]+\\Z")\n', r"[-_a-zA-Z0-9]+\Z"),
@@ -549,6 +570,16 @@ def test_the_scan_leaves_another_pattern_alone(tmp_path, source):
     module = tmp_path / "other.py"
     module.write_text(source)
     assert copies_in(module.read_text()) == []
+
+
+def test_a_retired_pattern_is_one_the_shared_module_no_longer_compiles():
+    shared = shared_patterns()
+    for pattern, reason in RETIRED_PATTERNS.items():
+        assert normalised(pattern) not in shared, f"{pattern!r} is a shared pattern again: drop the row"
+        assert "#2310" in reason
+        assert copies_in(f'import re\nX = re.compile(r"{pattern}")\n') == [(2, pattern)]
+    # The pattern the rules have now is found as a shared one, not as a retired one.
+    assert normalised(r"0|[1-9]\d*") in shared
 
 
 def test_shared_module_patterns_and_names_are_found():

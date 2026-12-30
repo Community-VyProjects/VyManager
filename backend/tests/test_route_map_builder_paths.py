@@ -834,7 +834,6 @@ STORED_ROWS = padded_argument_rows(
 ) + [("1.5", "restore_rule", (N, "020", {"action": "permit"}), "020")]
 
 
-
 @pytest.mark.parametrize(
     "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
 )

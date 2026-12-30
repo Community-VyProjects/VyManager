@@ -31,7 +31,7 @@ export function optionalAutoOrRange(text: string, bounds: NumberRange): boolean 
  * Blank, or a comma list of CPUs (``3``) and ranges (``1-3``), each in the bounds, each range
  * ascending, and the CPUs the list names rising strictly (no repeat, no overlap), as the lab ``cpu``
  * validator checks (val_help: "1", "4-7", "1,2-5,7"). A CPU number with a leading zero is refused:
- * the router writes none.
+ * the device takes it, and the backend refuses it, since a save writes no padded number.
  */
 export function optionalCpuSet(text: string, bounds: NumberRange): boolean {
   const value = text.trim();

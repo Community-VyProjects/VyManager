@@ -48,11 +48,11 @@ describe("ports", () => {
     assert.equal(portProblem(false, "junk", RANGE), null);
   });
 
-  it("takes a port at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
-    for (const typed of ["", "  ", "1", "65535", " 862 ", "0862"]) {
+  it("takes a port at both bounds and refuses a sign, exponent or fraction", () => {
+    for (const typed of ["", "  ", "1", "65535", " 862 ", "0862", "00000000862"]) {
       assert.equal(portProblem(true, typed, RANGE), null, typed);
     }
-    for (const typed of ["0", "65536", "-862", "+862", "1e3", "86.1", "00000000862", "8 62"]) {
+    for (const typed of ["0", "65536", "-862", "+862", "1e3", "86.1", "00000065536", "8 62"]) {
       assert.deepEqual(portProblem(true, typed, RANGE), { key: "portRange", values: RANGE }, typed);
       assert.equal(portProblem(false, typed, RANGE), null, typed);
     }

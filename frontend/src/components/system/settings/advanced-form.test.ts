@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   lcdProblem,
   optionalAutoOrRange,
@@ -73,7 +75,7 @@ describe("advanced settings save checks", () => {
 });
 
 describe("a CPU list is written without leading zeros", () => {
-  it("refuses a padded CPU number, alone or in a range, as the router does on a set", () => {
+  it("refuses a padded CPU number, alone or in a range: a save writes no padded number", () => {
     for (const bad of ["01", "00", "1,02", "01-3", "1-03", "1,2-05,7"]) assert.equal(optionalCpuSet(bad, KERNEL_CPU), false, bad);
     for (const good of ["0", "0-3", "10", "100-200"]) assert.equal(optionalCpuSet(good, KERNEL_CPU), true, good);
   });
@@ -88,5 +90,20 @@ describe("a CPU list is written without leading zeros", () => {
 
   it("takes a padded resource limit: the save sends it without the zeros", () => {
     assert.equal(optionalAutoOrRange("08589934592", SHMMAX), true);
+  });
+});
+
+describe("screen wiring", () => {
+  it("the kernel card checks each CPU list against its own loaded value", () => {
+    const cards = readFileSync(fileURLToPath(new URL("./SystemOptionCards.tsx", import.meta.url)), "utf8");
+    const start = cards.indexOf("export function KernelOptionsCard(");
+    const card = cards.slice(start, cards.indexOf("\nexport function ", start + 1));
+    assert.match(card, /const loaded = kernelValues\(config\);/);
+    for (const field of ["isolateCpus", "nohzFull", "rcuNoCbs"]) {
+      assert.ok(card.includes(`[draft.${field}, loaded.${field}, `), field);
+    }
+    assert.match(card, /for \(const \[cpus, stored, field\] of cpuFields\) \{\s+if \(cpuRange && !cpuSetAllowed\(cpus, stored, cpuRange\)\)/);
+    // No CPU list is checked without its stored value.
+    assert.doesNotMatch(card, /optionalCpuSet\(/);
   });
 });

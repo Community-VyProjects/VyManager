@@ -207,9 +207,12 @@ def stored_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     """A number that names what may already be on the router: leading zeros are taken.
 
     The rule of a numeric tag in a path (a rule, an access-list, a key id), of
-    a leaf that picks such a tag, and of the value a delete names. The CLI
-    stores ``010`` as its own tag beside ``10``, so the op has to take the
-    spelling the device holds; ``number`` is the rule of everything written new.
+    a leaf that picks such a tag by its spelling (an access-list number), and
+    of the value a delete names. The CLI stores ``010`` as its own tag beside
+    ``10``, so the op has to take the spelling the device holds; ``number`` is
+    the rule of everything written new. A route-map ``continue`` or ``on-match
+    goto`` is not a pick: it holds a rule's number as a number (FRR reads it as
+    one), so it is a written value and takes ``number``.
     """
     # ASCII digits only: ``isdigit`` alone takes every digit of Unicode.
     if not (value.isascii() and value.isdigit()):
@@ -361,7 +364,8 @@ def http_url(label: str, value: str) -> str:
 
 
 _TIME_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-_TIME_PART = re.compile(r"(\d+)([smhdw])", re.ASCII)
+# The count is a written number: a plain decimal, as in ``number``.
+_TIME_PART = re.compile(f"({_PLAIN_DECIMAL.pattern})([smhdw])", re.ASCII)
 
 
 def seconds_or_units(label: str, value: str, bounds: Mapping[str, int]) -> str:
