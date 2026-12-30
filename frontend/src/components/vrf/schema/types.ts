@@ -7,18 +7,11 @@
 import type { VrfDhcpValues } from "@/lib/api/vrf";
 import type { SchemaField } from "@/lib/api/vrf-schema-save-ops";
 
-export interface SelectOption {
-  value: string;
-  label: string;
-}
-
 /** A field with its control. `K` is the service's range keys: a `number` field names the one that bounds it. */
 export type FieldSpec<K extends string> = SchemaField<K> & {
   /** Display label. */
   label: string;
-  /** Options for `select`. */
-  options?: SelectOption[];
-  /** The served value list a `select` offers instead of `options`; the items are the CLI values. */
+  /** The served value list a `select` offers; the items are the CLI values. */
   valuesKey?: keyof VrfDhcpValues;
   /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;

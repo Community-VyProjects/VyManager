@@ -24,12 +24,8 @@ export const DHCP_SCHEMA: SectionSpec<VrfDhcpRangeKey>[] = [
   {
     title: "High availability",
     fields: [
-      { op: "vrf_dhcp_ha_mode", label: "Mode", type: "select", path: ["high-availability", "mode"], options: [
-        { value: "active-active", label: "Active-active" }, { value: "active-passive", label: "Active-passive" },
-      ] },
-      { op: "vrf_dhcp_ha_status", label: "Status", type: "select", path: ["high-availability", "status"], options: [
-        { value: "primary", label: "Primary" }, { value: "secondary", label: "Secondary" },
-      ] },
+      { op: "vrf_dhcp_ha_mode", label: "Mode", type: "select", valuesKey: "ha_mode", path: ["high-availability", "mode"] },
+      { op: "vrf_dhcp_ha_status", label: "Status", type: "select", valuesKey: "ha_status", path: ["high-availability", "status"] },
       { op: "vrf_dhcp_ha_name", label: "Name", type: "text", path: ["high-availability", "name"] },
       { op: "vrf_dhcp_ha_remote", label: "Remote", type: "text", path: ["high-availability", "remote"] },
       { op: "vrf_dhcp_ha_source_address", label: "Source address", type: "text", path: ["high-availability", "source-address"] },

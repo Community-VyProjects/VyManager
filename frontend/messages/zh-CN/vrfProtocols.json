@@ -313,12 +313,6 @@
       "server": "服务器",
       "subnet": "子网"
     },
-    "options": {
-      "activeActive": "主-主",
-      "activePassive": "主-备",
-      "primary": "主",
-      "secondary": "备"
-    },
     "dhcpClientClass": {
       "group": {
         "label": "客户端类",
