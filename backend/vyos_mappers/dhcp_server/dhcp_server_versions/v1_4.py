@@ -15,6 +15,7 @@ class DHCPServerMapperV1_4(DHCPServerMapper):
 
     OPTION_PREFIX = ()
     MAC_LEAF = "mac-address"
+    MAPPING_PATTERN = r"[-_a-zA-Z0-9.]+"
     CATALOG_KEY = "1.4"
     # 1.4 GraphQL ClearReleaseLeaseDhcp only releases active leases.
     CLEARS_INACTIVE_LEASES = False

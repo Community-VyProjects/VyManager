@@ -1278,4 +1278,5 @@ class DHCPServerBatchBuilder(BatchBuilder):
             },
             "catalog": mapper.catalog(),
             "ranges": mapper.ranges(),
+            "patterns": {"static_mapping_name": mapper.MAPPING_PATTERN},
         }

@@ -495,3 +495,15 @@ def _batch_op(monkeypatch, op, value):
     )
     asyncio.run(router_module.dhcp_batch_configure(SimpleNamespace(), request))  # type: ignore[arg-type]
     return queued
+
+
+@pytest.mark.parametrize(
+    "version, taken, refused",
+    [
+        ("1.4", ["pc.lan", "-pc", "my_pc", "1pc", "pc-"], ["", "a b", "a|b"]),
+        ("1.5", ["pc.lan", "1pc", "pc-"], ["", "-pc", "my_pc", "a b", "a|b"]),
+    ],
+)
+def test_the_served_mapping_name_pattern_is_the_tag_syntax_of_the_lab(version, taken, refused):
+    pattern = DHCPServerBatchBuilder(version).get_capabilities()["patterns"]["static_mapping_name"]
+    assert [name for name in taken + refused if re.fullmatch(pattern, name)] == taken

@@ -11,7 +11,7 @@
     "ipInvalid": "Invalid IP address format",
     "macInvalid": "Invalid MAC address format (expected: XX:XX:XX:XX:XX:XX)",
     "mappingNameRequired": "Mapping name is required",
-    "mappingNameInvalid": "Mapping name can only contain letters, numbers, hyphens, and underscores",
+    "mappingNameInvalid": "Mapping name can only contain letters, numbers, dots, and hyphens, and must start with a letter or number",
     "ipRequired": "IP address is required",
     "macOrDuidRequired": "MAC address or DUID is required",
     "macRequired": "MAC address is required",
@@ -137,9 +137,11 @@
   "subnetForm": {
     "errors": {
       "networkNameRequired": "Network name is required",
+      "networkNameTaken": "A shared network named {network} already exists",
       "selectExistingNetwork": "Please select an existing network",
       "subnetRequired": "Subnet is required",
       "subnetInvalid": "Invalid subnet CIDR format. Use format like 192.168.1.0/24",
+      "subnetOverlap": "The subnet overlaps {subnet} in shared network {network}",
       "defaultRouterRequired": "Default router (gateway) is required",
       "defaultRouterInvalid": "Invalid default router IP address",
       "defaultRouterOutside": "Default router must be within the subnet",

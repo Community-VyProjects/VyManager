@@ -231,35 +231,31 @@ function serverError(
   return { key };
 }
 
+/**
+ * The checks of create and edit. `stored` is the subnet the save writes to; the gateway, name servers,
+ * domain name and lease are optional on the device, so only create asks for them.
+ */
 export function validateServerShared(
   draft: ServerDraft,
-  subnetCidr: string,
+  stored: Pick<DHCPSubnet, "subnet" | "ranges" | "static_mappings">,
   ranges: DHCPServerRanges,
 ): ServerFormError | null {
-  if (!draft.defaultRouter.trim()) {
-    return serverError("subnetForm.errors.defaultRouterRequired");
-  }
-  if (!isIPv4Address(draft.defaultRouter.trim())) {
+  const subnetCidr = stored.subnet;
+  const router = draft.defaultRouter.trim();
+  if (router && !isIPv4Address(router)) {
     return serverError("subnetForm.errors.defaultRouterInvalid");
   }
-  if (!isIPInSubnet(draft.defaultRouter.trim(), subnetCidr)) {
+  if (router && !isIPInSubnet(router, subnetCidr)) {
     return serverError("subnetForm.errors.defaultRouterOutside");
   }
 
-  const nameServers = texts(draft.nameServers);
-  if (nameServers.length === 0) {
-    return serverError("subnetForm.errors.nameServerRequired");
-  }
-  for (const ns of nameServers) {
+  for (const ns of texts(draft.nameServers)) {
     if (!isIPv4Address(ns)) {
       return { key: "subnetForm.errors.nameServerInvalid", values: { value: ns } };
     }
   }
 
-  if (!draft.domainName.trim()) {
-    return serverError("subnetForm.errors.domainNameRequired");
-  }
-  if (!isFqdn(draft.domainName.trim())) {
+  if (draft.domainName.trim() && !isFqdn(draft.domainName.trim())) {
     return serverError("subnetForm.errors.domainNameInvalid");
   }
 
@@ -269,17 +265,17 @@ export function validateServerShared(
     }
   }
 
-  if (!draft.lease.trim()) {
-    return serverError("subnetForm.errors.leaseRequired");
-  }
   const badNumber = firstRangeIssue(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
     { lease: ranges.lease, clientPrefixLength: ranges.client_prefix_length },
   );
   if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
 
-  const pools = filledRanges(draft.ranges);
-  if (pools.length === 0) {
+  // A blank row is one the user added and never filled; a stored range is removed with its row's button.
+  const storedIds = new Set(stored.ranges.map((range) => range.range_id));
+  const pools = draft.ranges.filter((range) => text(range.start) || text(range.stop) || storedIds.has(range.range_id));
+  // The commit wants a range or a static mapping.
+  if (pools.length === 0 && stored.static_mappings.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
   for (const [index, range] of pools.entries()) {
@@ -331,7 +327,46 @@ export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRange
   if (!isIPv4Prefix(draft.subnet.trim())) {
     return serverError("subnetForm.errors.subnetInvalid");
   }
-  return validateServerShared(draft, draft.subnet.trim(), ranges);
+  if (!draft.defaultRouter.trim()) {
+    return serverError("subnetForm.errors.defaultRouterRequired");
+  }
+  if (texts(draft.nameServers).length === 0) {
+    return serverError("subnetForm.errors.nameServerRequired");
+  }
+  if (!draft.domainName.trim()) {
+    return serverError("subnetForm.errors.domainNameRequired");
+  }
+  if (!draft.lease.trim()) {
+    return serverError("subnetForm.errors.leaseRequired");
+  }
+  return validateServerShared(draft, { subnet: draft.subnet.trim(), ranges: [], static_mappings: [] }, ranges);
+}
+
+/**
+ * Why a new subnet clashes with what is configured, or null. The commit refuses a subnet that overlaps
+ * any other, in a disabled network too; a new network of a stored name would write onto that one.
+ */
+export function serverClash(
+  draft: ServerDraft,
+  config: DHCPConfigResponse,
+):
+  | { key: "subnetForm.errors.networkNameTaken"; values: { network: string } }
+  | { key: "subnetForm.errors.subnetOverlap"; values: { subnet: string; network: string } }
+  | null {
+  const name = draft.networkName.trim();
+  if (draft.mode === "new" && config.shared_networks.some((network) => network.name === name)) {
+    return { key: "subnetForm.errors.networkNameTaken", values: { network: name } };
+  }
+  const added = draft.subnet.trim();
+  const base = (cidr: string) => cidr.split("/")[0];
+  for (const network of config.shared_networks) {
+    // Two prefixes overlap when one holds the other's network address.
+    const other = network.subnets.find(
+      ({ subnet }) => isIPInSubnet(base(added), subnet) || isIPInSubnet(base(subnet), added),
+    );
+    if (other) return { key: "subnetForm.errors.subnetOverlap", values: { subnet: other.subnet, network: network.name } };
+  }
+  return null;
 }
 
 function filledRanges(ranges: DHCPRange[]): Required<Pick<DHCPRange, "range_id" | "start" | "stop">>[] {
@@ -358,8 +393,8 @@ function sameRanges(draft: DHCPRange[], stored: DHCPRange[]): boolean {
     next.every(
       (range, index) =>
         range.range_id === prev[index].range_id &&
-        range.start === (prev[index].start ?? "") &&
-        range.stop === (prev[index].stop ?? ""),
+        range.start === prev[index].start &&
+        range.stop === prev[index].stop,
     )
   );
 }
@@ -380,8 +415,11 @@ function assignText(
   supported: boolean,
   draft: string,
   stored: string | null | undefined,
-  setKey: "bootfile_name" | "bootfile_server" | "tftp_server_name" | "time_offset" | "client_prefix_length" | "wpad_url",
+  setKey: "default_router" | "domain_name" | "lease" | "bootfile_name" | "bootfile_server" | "tftp_server_name" | "time_offset" | "client_prefix_length" | "wpad_url",
   deleteKey:
+    | "delete_default_router"
+    | "delete_domain_name"
+    | "delete_lease"
     | "delete_bootfile_name"
     | "delete_bootfile_server"
     | "delete_tftp_server_name"
@@ -463,18 +501,9 @@ export function buildServerUpdate(
     subnet: stored.subnet,
   };
 
-  const router = draft.defaultRouter.trim();
-  if (router && router !== (stored.default_router || "")) {
-    payload.default_router = router;
-  }
-  const domain = draft.domainName.trim();
-  if (domain && domain !== (stored.domain_name || "")) {
-    payload.domain_name = domain;
-  }
-  const lease = wholeText(draft.lease);
-  if (lease && lease !== wholeText(stored.lease)) {
-    payload.lease = lease;
-  }
+  assignText(payload, true, draft.defaultRouter, stored.default_router, "default_router", "delete_default_router");
+  assignText(payload, true, draft.domainName, stored.domain_name, "domain_name", "delete_domain_name");
+  assignText(payload, true, wholeText(draft.lease), wholeText(stored.lease), "lease", "delete_lease");
   if (!sameList(draft.nameServers, stored.name_servers)) {
     payload.name_servers = texts(draft.nameServers);
   }

@@ -55,6 +55,8 @@ class DHCPServerMapper(VersionedNodeMapper):
     OPTION_PREFIX: Tuple[str, ...]
     # Static-mapping hardware address leaf name.
     MAC_LEAF: str
+    # Lab regex of the static-mapping tag (a full match).
+    MAPPING_PATTERN: str
     # Key into the dhcp_server_catalog path tables.
     CATALOG_KEY: str
     # Whether the operational lease clear also clears non-active leases.

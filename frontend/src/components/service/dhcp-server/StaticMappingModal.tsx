@@ -43,6 +43,7 @@ import {
   mappingDraftFrom,
   submitMappingCreate,
   submitMappingUpdate,
+  mappingRules,
   validateMappingCreate,
   validateMappingShared,
   type MappingDraft,
@@ -101,10 +102,10 @@ export function StaticMappingModal({
   };
 
   const handleSubmit = async () => {
-    const canDuid = capabilities?.fields.static_mapping_duid?.supported ?? false;
+    const rules = mappingRules(capabilities);
     const validationError = existing
-      ? validateMappingShared(draft, network, canDuid, existing.mapping.name)
-      : validateMappingCreate(draft, network, canDuid);
+      ? validateMappingShared(draft, network, rules, existing.mapping.name)
+      : validateMappingCreate(draft, network, rules);
     if (validationError) {
       setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;

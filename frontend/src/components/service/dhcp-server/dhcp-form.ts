@@ -12,6 +12,7 @@ import {
   DHCPServerService,
   rangeAddressOps,
   type DHCPBatchOperation,
+  type DHCPCapabilitiesResponse,
   type DHCPRange,
   type DHCPSharedNetwork,
   type DHCPStaticMapping,
@@ -23,7 +24,6 @@ import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/d
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isDuid } from "@/lib/validators/dhcp-option";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { isPlainName } from "@/lib/validators/tag-name";
 import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
 import { isIPInSubnet, rangeError, type ServerPoolError } from "./dhcp-server-form";
 
@@ -204,11 +204,25 @@ export function mappingDraftFrom(
 /** A mapping description the lab refuses; the modals word it from `common`. */
 export type MappingDescriptionIssue = SaveIssue<DescriptionProblemKey>;
 
+/** What a version takes on a static mapping. */
+export interface MappingRules {
+  duid: boolean;
+  /** The lab's full-match syntax of the name; null while the capabilities are not loaded. */
+  namePattern: string | null;
+}
+
+export function mappingRules(capabilities: DHCPCapabilitiesResponse | null | undefined): MappingRules {
+  return {
+    duid: capabilities?.fields.static_mapping_duid.supported ?? false,
+    namePattern: capabilities?.patterns.static_mapping_name ?? null,
+  };
+}
+
 /** The checks of create and edit; `mappingName` is the stored mapping an edit writes to. */
 export function validateMappingShared(
   draft: MappingDraft,
   network: DHCPSharedNetwork,
-  canDuid: boolean,
+  rules: MappingRules,
   mappingName?: string,
 ): DhcpFormError | MappingDescriptionIssue | null {
   const ip = draft.ipAddress.trim();
@@ -226,7 +240,7 @@ export function validateMappingShared(
   const duid = draft.duid.trim();
   if (duid && !isDuid(duid)) return "validation.duidInvalid";
   if (mac && duid) return "validation.macAndDuid";
-  if (ip && !mac && !duid) return canDuid ? "validation.macOrDuidRequired" : "validation.macRequired";
+  if (ip && !mac && !duid) return rules.duid ? "validation.macOrDuidRequired" : "validation.macRequired";
 
   // Only enabled mappings of one subnet may not share a value; Kea reads an identifier in any case.
   if (!draft.disabled) {
@@ -246,7 +260,7 @@ export function validateMappingShared(
 export function validateMappingCreate(
   draft: MappingDraft,
   network: DHCPSharedNetwork,
-  canDuid: boolean,
+  rules: MappingRules,
 ): DhcpFormError | MappingDescriptionIssue | null {
   if (!draft.subnet) {
     return "validation.selectSubnet";
@@ -254,7 +268,7 @@ export function validateMappingCreate(
   if (!draft.name.trim()) {
     return "validation.mappingNameRequired";
   }
-  if (!isPlainName(draft.name.trim())) {
+  if (rules.namePattern !== null && !new RegExp(`^(?:${rules.namePattern})$`).test(draft.name.trim())) {
     return "validation.mappingNameInvalid";
   }
   if (subnetOf(network, draft.subnet)?.static_mappings.some((mapping) => mapping.name === draft.name.trim())) {
@@ -264,7 +278,7 @@ export function validateMappingCreate(
     return "validation.ipRequired";
   }
 
-  return validateMappingShared(draft, network, canDuid);
+  return validateMappingShared(draft, network, rules);
 }
 
 export interface MappingUpdateConfig {

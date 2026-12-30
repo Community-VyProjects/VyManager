@@ -22,11 +22,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Network, Plus } from "lucide-react";
-import type { DHCPLease, DHCPSharedNetwork } from "@/lib/api/dhcp-server";
+import type { DHCPCapabilitiesResponse, DHCPLease, DHCPSharedNetwork } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   emptyMappingDraft,
+  mappingRules,
   submitMappingCreate,
   validateMappingCreate,
   type MappingDraft,
@@ -39,6 +40,7 @@ interface AddLeaseToStaticMappingModalProps {
   onSuccess: () => void;
   lease: DHCPLease;
   network: DHCPSharedNetwork;
+  capabilities: DHCPCapabilitiesResponse | null;
 }
 
 export function AddLeaseToStaticMappingModal({
@@ -47,6 +49,7 @@ export function AddLeaseToStaticMappingModal({
   onSuccess,
   lease,
   network,
+  capabilities,
 }: AddLeaseToStaticMappingModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -81,7 +84,7 @@ export function AddLeaseToStaticMappingModal({
 
   const handleSubmit = async () => {
     const next = draft();
-    const validationError = validateMappingCreate(next, network, false);
+    const validationError = validateMappingCreate(next, network, { ...mappingRules(capabilities), duid: false });
     if (validationError) {
       setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;

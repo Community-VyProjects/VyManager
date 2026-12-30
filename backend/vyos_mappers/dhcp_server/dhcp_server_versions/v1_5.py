@@ -28,6 +28,8 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
 
     OPTION_PREFIX = ("option",)
     MAC_LEAF = "mac"
+    # The tag's fqdn validator.
+    MAPPING_PATTERN = r"[A-Za-z0-9][-.A-Za-z0-9]*"
     CATALOG_KEY = "1.5"
     # 1.5 GraphQL ClearDhcpServerLeaseDhcp clears any lease state.
     CLEARS_INACTIVE_LEASES = True

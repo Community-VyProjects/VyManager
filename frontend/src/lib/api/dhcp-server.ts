@@ -368,6 +368,8 @@ export interface DHCPCapabilitiesResponse {
   };
   catalog?: DhcpCatalog;
   ranges: DHCPServerRanges;
+  /** The lab's full-match syntax of the names. */
+  patterns: { static_mapping_name: string };
   instance_name?: string;
   instance_id?: string;
 }

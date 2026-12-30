@@ -11,7 +11,7 @@
     "ipInvalid": "IP 地址格式无效",
     "macInvalid": "MAC 地址格式无效（应为 XX:XX:XX:XX:XX:XX）",
     "mappingNameRequired": "映射名称为必填项",
-    "mappingNameInvalid": "映射名称只能包含字母、数字、连字符和下划线",
+    "mappingNameInvalid": "映射名称只能包含字母、数字、点和连字符，且必须以字母或数字开头",
     "ipRequired": "IP 地址为必填项",
     "macOrDuidRequired": "MAC 地址或 DUID 为必填项",
     "macRequired": "MAC 地址为必填项",
@@ -137,9 +137,11 @@
   "subnetForm": {
     "errors": {
       "networkNameRequired": "网络名称为必填项",
+      "networkNameTaken": "名为 {network} 的共享网络已存在",
       "selectExistingNetwork": "请选择现有网络",
       "subnetRequired": "子网为必填项",
       "subnetInvalid": "子网 CIDR 格式无效。请使用类似 192.168.1.0/24 的格式",
+      "subnetOverlap": "该子网与共享网络 {network} 中的 {subnet} 重叠",
       "defaultRouterRequired": "默认网关为必填项",
       "defaultRouterInvalid": "默认网关 IP 地址无效",
       "defaultRouterOutside": "默认网关必须位于子网内",
