@@ -46,6 +46,7 @@ import {
   type BfdPeerFields,
   type BfdProfileFields,
 } from "@/lib/api/bfd-save-ops";
+import { Loads } from "@/lib/refused-reads";
 import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
@@ -104,18 +105,21 @@ export function BfdContent() {
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
+  const [liveLoads] = useState(() => new Loads());
   /** Reads the live sessions; the caller sets `liveLoading` first (the mount state already has it set). */
   const fetchLiveSessions = useCallback(async () => {
+    const overtaken = liveLoads.begin();
     try {
       const status = await bfdService.getStatus();
+      if (overtaken()) return;
       setLiveSessions(status.peers);
       setLiveError(null);
     } catch (err) {
-      setLiveError(caughtMessage(err, t("content.loadLiveFailed")));
+      if (!overtaken()) setLiveError(caughtMessage(err, t("content.loadLiveFailed")));
     } finally {
-      setLiveLoading(false);
+      if (!overtaken()) setLiveLoading(false);
     }
-  }, [t]);
+  }, [t, liveLoads]);
 
   const loadLiveSessions = () => {
     setLiveLoading(true);

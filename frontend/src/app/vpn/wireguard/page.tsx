@@ -59,6 +59,7 @@ import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/
 import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
@@ -204,9 +205,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // Fetch interface status (handshake times, transfer). A reply for an
   // interface that is no longer selected, or for an older request, is dropped.
-  const statusRequest = useRef(0);
+  const [statusLoads] = useState(() => new Loads());
   const fetchStatus = useCallback(async () => {
-    const request = ++statusRequest.current;
+    const overtaken = statusLoads.begin();
     if (!selectedInterface) {
       setInterfaceStatus(null);
       setStatusError(null);
@@ -218,16 +219,16 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
     setStatusError(null);
     try {
       const result = await wireguardService.getInterfaceStatus(selectedInterface);
-      if (request !== statusRequest.current) return;
+      if (overtaken()) return;
       setInterfaceStatus(result);
     } catch (err) {
-      if (request !== statusRequest.current) return;
+      if (overtaken()) return;
       setInterfaceStatus(null);
       setStatusError(caughtMessage(err, t("page.statusLoadFailed")));
     } finally {
-      if (request === statusRequest.current) setLoadingStatus(false);
+      if (!overtaken()) setLoadingStatus(false);
     }
-  }, [selectedInterface, t]);
+  }, [selectedInterface, t, statusLoads]);
 
   useEffect(() => {
     fetchStatus();

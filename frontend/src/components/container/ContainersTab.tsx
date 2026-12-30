@@ -38,6 +38,7 @@ import { APP_CATALOG } from "@/lib/apps-catalog";
 import { isProtectedStackContainer } from "@/lib/appliance";
 import { caughtMessage, isDisconnectError, stackRestartOrder, waitForBackend, waitForUi } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
+import { Loads } from "@/lib/refused-reads";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ContainerModal } from "./ContainerModal";
 import { ContainerFilesModal } from "./ContainerFilesModal";
@@ -105,19 +106,23 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     );
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
+  const [imageLoads] = useState(() => new Loads());
   const openModal = async (container: ContainerInstance | null) => {
+    const overtaken = imageLoads.begin();
     setEditingContainer(container);
     setModalKey((k) => k + 1);
     setModalOpen(true);
     setImagesLoading(true);
     setImagesError(null);
     try {
-      setPulledImages(await containerService.getImages());
+      const images = await containerService.getImages();
+      if (!overtaken()) setPulledImages(images);
     } catch (err: unknown) {
+      if (overtaken()) return;
       setPulledImages([]);
       setImagesError(caughtMessage(err, tr("images.loadFailed")));
     } finally {
-      setImagesLoading(false);
+      if (!overtaken()) setImagesLoading(false);
     }
   };
 

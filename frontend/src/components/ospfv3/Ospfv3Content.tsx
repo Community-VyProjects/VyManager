@@ -74,6 +74,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import { useTranslations } from "next-intl";
 
 /** The label of each distance field a range error names. */
@@ -185,7 +186,9 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const [grHelperPlannedOnly, setGrHelperPlannedOnly] = useState(false);
   const [grHelperGraceTime, setGrHelperGraceTime] = useState("");
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -195,19 +198,21 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
           ospfv3Service.getConfig(refresh),
           ospfv3Service.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capData);
       }
 
       const picks = await readPickLists(PICKS, pickListText);
+      if (overtaken()) return;
       setLists(picks.lists);
       setListErrors(picks.errors);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t, scoped, pickListText]);
+  }, [t, scoped, pickListText, loads]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {

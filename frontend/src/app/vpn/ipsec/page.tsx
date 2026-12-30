@@ -64,6 +64,7 @@ import {
 } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import {
   IKEGroupModal,
   ESPGroupModal,
@@ -196,19 +197,23 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   // The status re-read after a reset; cleared on unmount.
   const recheckTimer = useRef<number | null>(null);
 
+  const [statusLoads] = useState(() => new Loads());
   /** Reads the live status. State is set only after the await, so the mount effect may call it. */
   const loadStatus = useCallback(async () => {
+    const overtaken = statusLoads.begin();
     try {
       const status = await ipsecService.getStatus();
-      setTunnelStatus(status);
-      setStatusError(null);
+      if (!overtaken()) {
+        setTunnelStatus(status);
+        setStatusError(null);
+      }
     } catch (err) {
       // The last snapshot stays on screen; the failure shows on the site-to-site tab.
-      setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
+      if (!overtaken()) setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
     } finally {
-      setStatusLoading(false);
+      if (!overtaken()) setStatusLoading(false);
     }
-  }, [t]);
+  }, [t, statusLoads]);
 
   /** The Refresh Status button and the re-read after a reset. */
   const refreshStatus = () => {

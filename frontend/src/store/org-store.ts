@@ -11,6 +11,7 @@
 import { create } from "zustand";
 import { sessionService, OrganizationMembership } from "@/lib/api/session";
 import { setActiveOrgId } from "@/lib/api/org-context";
+import { Answers } from "@/lib/refused-reads";
 
 const STORAGE_KEY = "vymgr.activeOrgId";
 
@@ -43,6 +44,9 @@ interface OrgState {
   setActiveOrg: (id: string) => void;
 }
 
+// Memberships are read by several screens at once: an older answer never replaces a newer one.
+const answers = new Answers();
+
 export const useOrgStore = create<OrgState>((set, get) => ({
   organizations: [],
   orgUiVisible: false,
@@ -50,8 +54,10 @@ export const useOrgStore = create<OrgState>((set, get) => ({
   loaded: false,
 
   loadOrganizations: async () => {
+    const counts = answers.begin();
     try {
       const res = await sessionService.listOrganizations();
+      if (!counts()) return;
       const persisted = loadPersisted();
       const valid = res.organizations.some((o) => o.id === persisted);
       // Prefer the persisted choice; otherwise the first org (stable, sorted

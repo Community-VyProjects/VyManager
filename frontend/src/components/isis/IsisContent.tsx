@@ -76,6 +76,7 @@ import { useIsisSection } from "./useIsisSection";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import { useTranslations } from "next-intl";
 
 // ============================================================================
@@ -187,7 +188,9 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   // Load data
   // -------------------------------------------------------------------------
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -197,18 +200,20 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           isisService.getConfig(refresh),
           isisService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
       }
       const picks = await readPickLists(PICKS, pickListText);
+      if (overtaken()) return;
       setLists(picks.lists);
       setListErrors(picks.errors);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t, scoped, pickListText]);
+  }, [t, scoped, pickListText, loads]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, History, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -12,8 +12,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api/pending";
 import { onStreamEvent } from "@/lib/commit-signal";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/refused-reads";
 import {
-  MOST_SHOWN, confirmationOf, detailOf, historyEvents, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf, unreadableOf,
+  MOST_SHOWN, confirmationOf, detailOf, historyEvents, operationCount, outcomeOf, reloadIn, scopeOf, unreadableOf,
   type Tone,
 } from "./commit-history";
 import { authorLabel } from "./pending-changes";
@@ -43,27 +44,27 @@ export function CommitHistoryPanel() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
-  const begin = useRef(latestOnly());
+  const [loads] = useState(() => new Loads());
 
   const load = useCallback(async () => {
-    const latest = begin.current();
+    const overtaken = loads.begin();
     setLoading(true);
     try {
       const fetched = await pendingService.history(MOST_SHOWN);
-      if (latest()) {
+      if (!overtaken()) {
         setEntries(fetched);
         setError(null);
       }
     } catch (err) {
-      if (latest()) {
+      if (!overtaken()) {
         setError(answeredMessage(err, t("loadFailed")));
       }
     } finally {
-      if (latest()) {
+      if (!overtaken()) {
         setLoading(false);
       }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     void load();

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, CheckCircle2, CircleAlert, Loader2, RefreshCw } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -12,6 +12,7 @@ import { ethernetService } from "@/lib/api/ethernet";
 import type { TransceiverStatus } from "@/lib/api/types/ethernet";
 import { opticSeverity } from "@/lib/optic-status";
 import { answeredMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/refused-reads";
 
 const measurementKeys = ["temperature", "voltage", "laser_bias", "tx_power", "rx_power"] as const;
 type MeasurementKey = (typeof measurementKeys)[number];
@@ -33,49 +34,38 @@ export function TransceiverDiagnosticsDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = async () => {
+  const [loads] = useState(() => new Loads());
+
+  /** Reads one interface; `loading` is set by the caller. "" is a failure the backend gave no text for. */
+  const read = useCallback(async (name: string) => {
+    const overtaken = loads.begin();
+    try {
+      const result = await ethernetService.getTransceiver(name);
+      if (!overtaken()) setStatus(result);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, ""));
+    } finally {
+      if (!overtaken()) setLoading(false);
+    }
+  }, [loads]);
+
+  const refresh = () => {
     if (!interfaceName) return;
     setLoading(true);
     setError(null);
-    try {
-      setStatus(await ethernetService.getTransceiver(interfaceName));
-    } catch (err) {
-      setError(answeredMessage(err, t("transceiver.loadFailed")));
-    } finally {
-      setLoading(false);
-    }
+    void read(interfaceName);
   };
 
   useEffect(() => {
-    if (!open || !interfaceName) {
-      setStatus(null);
-      setError(null);
-      return;
-    }
-
-    let cancelled = false;
     setStatus(null);
     setError(null);
+    if (!open || !interfaceName) return;
     setLoading(true);
-
-    void ethernetService.getTransceiver(interfaceName)
-      .then((result) => {
-        if (!cancelled) setStatus(result);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          // "" = no backend message; the translated fallback is resolved at render time
-          setError(answeredMessage(err, ""));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
+    void read(interfaceName);
     return () => {
-      cancelled = true;
+      loads.begin(); // an answer still on its way is for an interface no longer shown
     };
-  }, [open, interfaceName]);
+  }, [open, interfaceName, read, loads]);
 
   const currentSeverity = opticSeverity(status);
   return (
@@ -87,7 +77,7 @@ export function TransceiverDiagnosticsDialog({
               <DialogTitle className="font-mono">{t("transceiver.title", { name: interfaceName ?? "" })}</DialogTitle>
               <DialogDescription>{t("transceiver.description")}</DialogDescription>
             </div>
-            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
               <RefreshCw className={loading ? "animate-spin" : ""} /> {tc("refresh")}
             </Button>
           </div>

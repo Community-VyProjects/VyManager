@@ -63,6 +63,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
+import { Loads } from "@/lib/refused-reads";
 import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -171,18 +172,22 @@ export function DHCPServerContent() {
     openConfirm({ kind: "globalToggle", disable: !(config?.global_config.disable ?? false) });
 
   // The reads set state only after they answer; the reload handlers below mark the reload first.
+  const [leaseLoads] = useState(() => new Loads());
   const fetchLeases = useCallback(async () => {
+    const overtaken = leaseLoads.begin();
     try {
       const leasesData = await dhcpServerService.getLeases();
+      if (overtaken()) return;
       setLeases(leasesData.leases);
       setLeasesError(null);
     } catch (err) {
+      if (overtaken()) return;
       setLeases([]);
       setLeasesError(caughtMessage(err, t("page.errors.loadLeasesFailed")));
     } finally {
-      setLeasesLoading(false);
+      if (!overtaken()) setLeasesLoading(false);
     }
-  }, [t]);
+  }, [t, leaseLoads]);
 
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
     try {

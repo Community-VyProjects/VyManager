@@ -83,7 +83,7 @@ import {
   withSeparators,
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
-import { isRefused } from "@/lib/refused-reads";
+import { isRefused, Loads } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -246,20 +246,26 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     }
   }, [t]);
 
+  const [counterLoads] = useState(() => new Loads());
   const loadCounters = useCallback(async () => {
+    const overtaken = counterLoads.begin();
     try {
-      setRuleCounters((await showService.getFirewallStatistics()).rules);
+      const { rules } = await showService.getFirewallStatistics();
+      if (!overtaken()) setRuleCounters(rules);
     } catch (err) {
-      if (!isRefused(err)) setNotice(caughtMessage(err, t("page.countersFailed")));
+      if (!overtaken() && !isRefused(err)) setNotice(caughtMessage(err, t("page.countersFailed")));
     }
-  }, [t]);
+  }, [t, counterLoads]);
 
+  const [groupLoads] = useState(() => new Loads());
   const loadGroups = useCallback(async () => {
+    const overtaken = groupLoads.begin();
     const { lists, errors } = await readPickLists(["firewallGroups"], pickListText);
+    if (overtaken()) return;
     // A failed re-read keeps the groups on screen.
     if (lists.firewallGroups) setGroups(allFirewallGroups(lists.firewallGroups));
     if (errors.length > 0) setNotice(errors.join("\n"));
-  }, [pickListText]);
+  }, [pickListText, groupLoads]);
 
   useEffect(() => {
     void Promise.all([...FAMILIES.map((which) => loadFamily(which, false)), loadGroups(), loadSeparators()]);

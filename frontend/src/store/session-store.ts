@@ -10,6 +10,7 @@ import { ActiveSession, sessionService } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import { ApiError } from "@/lib/types/api";
 import { isApplianceMode } from "@/lib/appliance";
+import { Answers } from "@/lib/refused-reads";
 
 interface SessionState {
   // Current active session (null if not connected)
@@ -50,6 +51,10 @@ function apiStatus(error: unknown): number | undefined {
   return (error as ApiError).status;
 }
 
+// The session is read by several parts of the frame at once, and changed by connecting: an answer
+// from before a newer one, or from before the router was changed, is dropped.
+const answers = new Answers();
+
 export const useSessionStore = create<SessionState>((set) => ({
   activeSession: null,
   isLoading: false,
@@ -64,6 +69,7 @@ export const useSessionStore = create<SessionState>((set) => ({
    * (404 means not appliance).
    */
   loadSession: async () => {
+    const counts = answers.begin();
     set({ isLoading: true, error: null, errorKey: null });
     try {
       const [statusResult, sessionResult] = await Promise.allSettled([
@@ -86,6 +92,7 @@ export const useSessionStore = create<SessionState>((set) => ({
           if (apiStatus(error) === 404 && !appliance) {
             appliance = false;
           } else {
+            if (!counts()) return;
             set({
               activeSession: null,
               isLoading: false,
@@ -97,8 +104,10 @@ export const useSessionStore = create<SessionState>((set) => ({
         }
       }
 
+      if (!counts()) return;
       set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
     } catch (error) {
+      if (!counts()) return;
       set({
         ...sessionError(error, "session.loadFailed"),
         isLoading: false,
@@ -113,7 +122,10 @@ export const useSessionStore = create<SessionState>((set) => ({
     set({ isLoading: true, error: null, errorKey: null });
     try {
       await sessionService.connect(instanceId);
+      answers.supersede();
+      const counts = answers.begin();
       const session = await sessionService.getCurrentSession();
+      if (!counts()) return;
       set({ activeSession: session, isLoading: false });
     } catch (error) {
       set({
@@ -128,7 +140,10 @@ export const useSessionStore = create<SessionState>((set) => ({
     set({ isLoading: true, error: null, errorKey: null });
     try {
       await sessionService.connectLocal();
+      answers.supersede();
+      const counts = answers.begin();
       const session = await sessionService.getCurrentSession();
+      if (!counts()) return;
       set({ activeSession: session, isLoading: false, appliance: true });
     } catch (error) {
       set({
@@ -146,6 +161,7 @@ export const useSessionStore = create<SessionState>((set) => ({
     set({ isLoading: true, error: null, errorKey: null });
     try {
       await sessionService.disconnect();
+      answers.supersede();
       set({ activeSession: null, isLoading: false });
     } catch (error) {
       set({

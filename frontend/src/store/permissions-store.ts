@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { userManagementService } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { NO_PERMISSIONS, permissionsAfterFailure, type PermissionsState } from "@/hooks/permissions-state";
+import { Loads } from "@/lib/refused-reads";
 import { useSessionStore } from "./session-store";
 
 interface PermissionsStore {
@@ -30,7 +31,7 @@ interface PermissionsStore {
 
 // Only the newest asking may answer: one for an instance that is no longer active, one a page
 // opened since has replaced, or one from before a reset, is dropped.
-let asked = 0;
+const asks = new Loads();
 // The user the kept answer was asked as.
 let askedAs = "";
 
@@ -39,15 +40,14 @@ export const usePermissionsStore = create<PermissionsStore>((set, get) => ({
   asking: false,
 
   read: async (instanceKey, userId = "") => {
-    asked += 1;
-    const mine = asked;
+    const overtaken = asks.begin();
     // Another login in the same frame (a tab that slept through a sign-out): the last user's answer is not its own.
     const otherUser = userId !== "" && askedAs !== "" && userId !== askedAs;
     if (userId !== "") askedAs = userId;
     set(otherUser ? { answer: NO_PERMISSIONS, asking: true } : { asking: true });
     try {
       const response = await userManagementService.getMyPermissions();
-      if (mine !== asked) return;
+      if (overtaken()) return;
       // The backend answers for the router its own session is on. When that is another one than
       // the session held here (another tab connected elsewhere), the answer is kept for the router
       // it is for, so it opens nothing under this one's name, and the session is read again.
@@ -66,7 +66,7 @@ export const usePermissionsStore = create<PermissionsStore>((set, get) => ({
       });
       if (elsewhere) void useSessionStore.getState().loadSession();
     } catch (err) {
-      if (mine !== asked) return;
+      if (overtaken()) return;
       // The last answer stays only when it was for this instance.
       set((state) => ({
         answer: permissionsAfterFailure(state.answer, instanceKey, answeredMessage(err, "") || { key: "fetchFailed" }),
@@ -77,8 +77,7 @@ export const usePermissionsStore = create<PermissionsStore>((set, get) => ({
 
   retry: async () => {
     if (get().asking) return;
-    asked += 1;
-    const mine = asked;
+    const overtaken = asks.begin();
     set({ asking: true });
     // Without a router session, here or in the backend's last answer, there is nothing to ask for:
     // the session is looked for again first.
@@ -86,12 +85,12 @@ export const usePermissionsStore = create<PermissionsStore>((set, get) => ({
     const answeredWithoutSession = answer.answeredFor !== null && answer.error === null && !answer.hasActiveSession;
     if (!useSessionStore.getState().activeSession || answeredWithoutSession) await useSessionStore.getState().loadSession();
     // A reset ended this retry, or the frame already asked for the session that was found.
-    if (mine !== asked) return;
+    if (overtaken()) return;
     await get().read(useSessionStore.getState().activeSession?.instance_id ?? "");
   },
 
   reset: () => {
-    asked += 1;
+    asks.begin();
     askedAs = "";
     set({ answer: NO_PERMISSIONS, asking: false });
   },

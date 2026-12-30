@@ -101,6 +101,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { afiFamily, bgpRange, neighborSession, peerGroupMembersOf, type BgpRangeKey } from "@/lib/api/bgp-ranges";
 import { wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { Loads } from "@/lib/refused-reads";
 
 const DASH = <span className="text-muted-foreground">—</span>;
 
@@ -247,44 +248,46 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [pageConfirm, setPageConfirm] = useState<PageConfirmAction | null>(null);
   const [pageConfirmOpen, setPageConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    // A host passes its own config and capabilities; only the pick lists load here.
-    const own = scoped ? null : Promise.all([bgpService.getConfig(refresh), bgpService.getCapabilities()]);
-    const [loaded, picks] = await Promise.all([own, readPickLists(PICKS, pickListText)]);
-    if (loaded) {
-      setConfig(loaded[0]);
-      setCapabilities(loaded[1]);
+    const overtaken = loads.begin();
+    try {
+      // A host passes its own config and capabilities; only the pick lists load here.
+      const own = scoped ? null : Promise.all([bgpService.getConfig(refresh), bgpService.getCapabilities()]);
+      const [loaded, picks] = await Promise.all([own, readPickLists(PICKS, pickListText)]);
+      if (overtaken()) return;
+      if (loaded) {
+        setConfig(loaded[0]);
+        setCapabilities(loaded[1]);
+      }
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, t("content.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-    setLists(picks.lists);
-    setListErrors(picks.errors);
-    setError(null);
-  }, [scoped, pickListText]);
+  }, [scoped, pickListText, t, loads]);
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError(answeredMessage(err, t("content.loadFailed"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t, scopeConfig]);
+    void fetchData(false);
+  }, [fetchData, scopeConfig]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError(answeredMessage(err, t("content.loadFailed"))))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
   /** Re-reads the device after a save: the host's own read in a host. */
-  const reload = async () => {
+  const reload = () => {
     if (scope) return scope.reload();
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError(answeredMessage(err, t("content.loadFailed")));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   const firstAfi = capabilities?.address_family_types.global[0];

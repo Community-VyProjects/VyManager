@@ -30,14 +30,14 @@ import { caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 
 interface UnsavedChangesBannerProps {
+  /** From the banner stream alone: every save, confirm and commit signals it to read the diff again. */
   configDiff: ConfigDiff | null;
   commitConfirm: CommitConfirmStatus | null;
 }
 
-export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChangesBannerProps) {
+export function UnsavedChangesBanner({ configDiff: diff, commitConfirm }: UnsavedChangesBannerProps) {
   const t = useTranslations("configChanges");
   const tc = useTranslations("common");
-  const [diff, setDiff] = useState<ConfigDiff | null>(null);
   const [cc, setCc] = useState<CommitConfirmStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -54,11 +54,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
   const { canWrite } = usePermissions();
   const canChange = canWrite(FeatureGroup.CONFIGURATION);
 
-  // Sync SSE-driven props into local state
-  useEffect(() => {
-    if (configDiff !== null) setDiff(configDiff);
-  }, [configDiff]);
-
+  // The stream's answer becomes the one shown; a confirm that worked ends it here before the stream says so.
   useEffect(() => {
     if (commitConfirm !== null) setCc(commitConfirm);
   }, [commitConfirm]);
@@ -117,9 +113,6 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       toast.success(t("banner.confirmedTitle"), t("banner.confirmedMessage"));
       // Keep this row's settings: the unsaved-changes banner warns before the next arm.
       setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       if (isRefused(err)) {
         // Refused: the status says whether that was for not being theirs to confirm. Then say so in
@@ -146,9 +139,6 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     try {
       await configService.saveConfig();
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
-      // SSE will push the updated diff shortly; the eager fetch is best
-      // effort, so its failure never reads as a failed confirm or save.
-      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       const msg = caughtMessage(err, t("banner.saveFailed"));
       setError(msg);

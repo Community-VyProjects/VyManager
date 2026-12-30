@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, useCallback, useRef, Suspense, useMemo, type ReactNode } from "react";
+import { useState, useEffect, useCallback, Suspense, useMemo, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -106,6 +106,7 @@ import {
   type SessionWithRates,
 } from "@/lib/pppoe/sessionLabels";
 import { sessionFilterProblem, sessionInNumberFilters, type SessionNumberFilters } from "@/lib/pppoe/sessionFilters";
+import { Loads } from "@/lib/refused-reads";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -253,7 +254,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     fetchErrorSeq: 0,
     fetchStartSeq: 0,
   });
-  const fetchToken = useRef(0);
+  const [sessionLoads] = useState(() => new Loads());
   const [selectedStatsKey, setSelectedStatsKey] = useState<string | null>(null);
   const [sessionPaused, setSessionPaused] = useState(false);
   const [sessionSearch, setSessionSearch] = useState("");
@@ -381,7 +382,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const fetchSessions = async () => {
     // Only the newest request applies its result: an older response that lands
     // later (a refresh overlapping the reset dialog's re-read) is dropped.
-    const token = ++fetchToken.current;
+    const overtaken = sessionLoads.begin();
     // Stamp the result with the sequence at request start (read from state, not
     // a closure that may be stale): a stream payload or error that arrives while
     // the request runs is newer than its result.
@@ -389,7 +390,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     setSessionRefreshing(true);
     try {
       const response = await pppoeServerService.getSessions();
-      if (token !== fetchToken.current) return;
+      if (overtaken()) return;
       const now = Date.now();
       // A stream payload that landed while the request ran is newer: its counters stay, and
       // the fetched sessions are dropped (older counters would clamp rates and dip the chart).
@@ -400,11 +401,11 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
         fetchedSeq: feed.fetchStartSeq,
       }));
     } catch (err) {
-      if (token !== fetchToken.current) return;
+      if (overtaken()) return;
       const message = caughtMessage(err, t("errors.loadSessions"));
       setSessionFeed((feed) => ({ ...feed, fetchError: message, fetchErrorSeq: feed.fetchStartSeq }));
     } finally {
-      if (token === fetchToken.current) setSessionRefreshing(false);
+      if (!overtaken()) setSessionRefreshing(false);
     }
   };
 

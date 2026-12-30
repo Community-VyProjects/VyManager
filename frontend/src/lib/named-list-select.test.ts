@@ -183,7 +183,7 @@ describe("named list select", () => {
       const body = page.slice(page.indexOf(`const ${handler}`), page.indexOf("};", page.indexOf(`const ${handler}`)));
       assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
-    assert.match(page, /\}, \[scoped, pickListText\]\);/);
+    assert.match(page, /\}, \[scoped, pickListText, t, loads\]\);/);
     assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], networkDraft, ranges\)/);
     assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
     assert.match(page, /names=\{lists\.routingTables\.filter\(/);

@@ -38,6 +38,7 @@ import { DNSDynamicGlobalModal } from "./DNSDynamicGlobalModal";
 import { DNSDynamicEntryModal } from "./DNSDynamicEntryModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** What the page confirm deletes: one entry by name, or the whole service. */
@@ -89,9 +90,12 @@ export function DNSDynamicContent() {
     [t],
   );
 
+  const [statusLoads] = useState(() => new Loads());
   const loadStatus = useCallback(async () => {
+    const overtaken = statusLoads.begin();
     try {
       const status = await dnsDynamicService.getStatus();
+      if (overtaken()) return;
       if (!status.available) {
         if (!statusSeen.current) setStatusUnavailable(true);
         return;
@@ -100,11 +104,11 @@ export function DNSDynamicContent() {
       setHosts(status.hosts);
       setStatusUnavailable(false);
     } catch {
-      if (!statusSeen.current) setStatusUnavailable(true);
+      if (!overtaken() && !statusSeen.current) setStatusUnavailable(true);
     } finally {
-      setStatusPending(false);
+      if (!overtaken()) setStatusPending(false);
     }
-  }, []);
+  }, [statusLoads]);
 
   useEffect(() => {
     void loadData(false);

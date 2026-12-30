@@ -10,28 +10,37 @@ import {
   type RuleRenumber,
   type SeparatorFamily,
 } from "@/lib/api/firewall-separators";
-import { isRefused } from "@/lib/refused-reads";
+import { Answers, isRefused } from "@/lib/refused-reads";
 
 /** Separators of the instance, with the writes the policies and zones pages share. */
 export function useFirewallSeparators(onError: (message: string) => void) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
-  const [separators, setSeparators] = useState<FirewallSeparator[]>([]);
+  const [separators, setShown] = useState<FirewallSeparator[]>([]);
+  const [answers] = useState(() => new Answers());
+
+  /** The list a write answered with: a read begun before it is older. */
+  const setSeparators = useCallback((list: FirewallSeparator[]) => {
+    answers.supersede();
+    setShown(list);
+  }, [answers]);
 
   const load = useCallback(async () => {
+    const counts = answers.begin();
     try {
-      setSeparators(await firewallSeparatorsService.list());
+      const list = await firewallSeparatorsService.list();
+      if (counts()) setShown(list);
     } catch (err) {
-      if (!isRefused(err)) onError(caughtMessage(err, t("separators.loadFailed")));
+      if (!isRefused(err) && counts()) onError(caughtMessage(err, t("separators.loadFailed")));
     }
-  }, [onError, t]);
+  }, [onError, t, answers]);
 
   /** Shows the new place at once; a refused move puts the bar back. */
   const move = async (id: string, position: number) => {
     const separator = separators.find((entry) => entry.id === id);
     if (!separator || separator.position === position) return;
     const place = (at: number) =>
-      setSeparators((current) => current.map((entry) => (entry.id === id ? { ...entry, position: at } : entry)));
+      setShown((current) => current.map((entry) => (entry.id === id ? { ...entry, position: at } : entry)));
     place(position);
     try {
       setSeparators(await firewallSeparatorsService.save({ ...separator, position }));

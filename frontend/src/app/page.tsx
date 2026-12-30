@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus, Save, Edit3, X } from "lucide-react";
@@ -27,6 +27,7 @@ import {
   ROW_UNIT,
 } from "@/lib/dashboard-layout";
 import { versionService, VersionCheckResponse } from "@/lib/api/version";
+import { Loads } from "@/lib/refused-reads";
 import { InterfaceStatisticsCard } from "@/components/dashboard/InterfaceStatisticsCard";
 import { SystemInfoCard } from "@/components/dashboard/SystemInfoCard";
 import { WireGuardPeersCard } from "@/components/dashboard/WireGuardPeersCard";
@@ -279,7 +280,7 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
   // An unread layout is not an empty one: nothing may be edited, or saved over it.
   const [layoutLoaded, setLayoutLoaded] = useState(false);
   // Only the newest read of the layout answers.
-  const layoutRead = useRef(0);
+  const [layoutLoads] = useState(() => new Loads());
   // `text` is the backend's own, "" when it gave none. Translated where it is shown: a language
   // switch must not read the layout again over unsaved cards.
   const [layoutError, setLayoutError] = useState<{ failed: "load" | "save"; text: string } | null>(null);
@@ -309,11 +310,10 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
 
   // Load dashboard layout
   const loadDashboard = useCallback(async (): Promise<void> => {
-    layoutRead.current += 1;
-    const mine = layoutRead.current;
+    const overtaken = layoutLoads.begin();
     try {
       const response = await dashboardService.getLayout();
-      if (mine !== layoutRead.current) return;
+      if (overtaken()) return;
       if (response.exists && response.layout) {
         // Backfill span/height for cards saved before those fields existed,
         // then compact so legacy row-index positions reflow into the row-unit grid.
@@ -334,10 +334,10 @@ function Dashboard({ instanceId, sessionSince, versionInfo }: DashboardProps) {
       setLayoutLoaded(true);
       setLayoutError(null);
     } catch (err) {
-      if (mine !== layoutRead.current) return;
+      if (overtaken()) return;
       setLayoutError({ failed: "load", text: answeredMessage(err, "") });
     }
-  }, []);
+  }, [layoutLoads]);
 
   // The layout is read when the dashboard opens. One that failed while the router session was being
   // made again (an appliance reconnecting) is asked for once more when that session is there; a

@@ -30,6 +30,7 @@ import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
+import { Answers, Loads } from "@/lib/refused-reads";
 import {
   authorLabel,
   commitArmsTimer,
@@ -85,8 +86,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const shown = useRef<PendingChange[]>([]);
   // Fetches can answer out of order (signals, focus, this dialog's own): an answer older than
   // the one on screen is dropped.
-  const fetches = useRef(0);
-  const applied = useRef(0);
+  const [answers] = useState(() => new Answers());
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
   // The comparison with the router, fetched while the review is open (again whenever the list
@@ -95,43 +95,42 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const [diff, setDiff] = useState<PendingDiff | null>(null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
-  const diffFetches = useRef(0);
+  const [diffLoads] = useState(() => new Loads());
   const reviewOpen = useRef(false);
   const { toast } = useToast();
   const { canWrite, isLoading: permissionsLoading } = usePermissions();
 
   const loadDiff = useCallback(async () => {
-    const fetch = ++diffFetches.current;
+    const overtaken = diffLoads.begin();
     setDiffLoading(true);
     try {
       const fetched = await apiClient.background(() => pendingService.diff());
-      if (fetch === diffFetches.current) {
+      if (!overtaken()) {
         setDiff(fetched);
         setDiffError(null);
       }
     } catch {
       // The backend's reason is a fixed English text that says no more than this one.
-      if (fetch === diffFetches.current) {
+      if (!overtaken()) {
         setDiff(null);
         setDiffError(t("diffFailed"));
       }
     } finally {
-      if (fetch === diffFetches.current) {
+      if (!overtaken()) {
         setDiffLoading(false);
       }
     }
-  }, [t]);
+  }, [t, diffLoads]);
 
   // ``withDiff``: also fetch the comparison again when the list changed while the review is open
   // (false for a caller that fetches it itself next).
   const fetchList = useCallback(async (withDiff: boolean) => {
-    const fetch = ++fetches.current;
+    const counts = answers.begin();
     try {
       const fetched = await apiClient.background(() => pendingService.list());
-      if (fetch < applied.current) {
+      if (!counts()) {
         return; // a later fetch already answered
       }
-      applied.current = fetch;
       if (!sameChanges(shown.current, fetched)) {
         // What a failed commit reported was about the list as it was (see failureAfter).
         const before = shown.current;
@@ -149,7 +148,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     } catch {
       // No instance yet, or the list could not be fetched: the next signal tries again.
     }
-  }, [loadDiff]);
+  }, [loadDiff, answers]);
 
   const load = useCallback(() => fetchList(true), [fetchList]);
 
@@ -174,7 +173,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const closeReview = () => {
     if (busy) return;
     reviewOpen.current = false;
-    diffFetches.current += 1; // an answer still on its way is for a review that is gone
+    diffLoads.begin(); // an answer still on its way is for a review that is gone
     setDiff(null);
     setDiffError(null);
     setDiffLoading(false);

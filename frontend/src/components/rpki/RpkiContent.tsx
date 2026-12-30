@@ -53,6 +53,7 @@ import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
 import { useRpkiProblemText } from "./useRpkiProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 
 const TIMER_LABELS: Record<RpkiTimerKey, "settings.expireInterval" | "settings.pollingPeriod" | "settings.retryInterval"> = {
   expire_interval: "settings.expireInterval",
@@ -138,12 +139,15 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
 
   // Only the cache dialog reads the key names, and only a writer opens it.
   // Permissions load after mount, so this read has its own effect.
+  const [keyLoads] = useState(() => new Loads());
   const loadSshKeys = useCallback(async () => {
     if (!hasWritePermission) return;
+    const overtaken = keyLoads.begin();
     const { lists, errors } = await readPickLists(["pki"], pickListText);
+    if (overtaken()) return;
     setSshKeyNames(lists.pki.openssh);
     setListErrors(errors);
-  }, [hasWritePermission, pickListText]);
+  }, [hasWritePermission, pickListText, keyLoads]);
 
   /** Full-page load: the spinner shows until the first read settles. */
   const load = useCallback((refresh: boolean) => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { sessionService } from "@/lib/api/session";
+import { sessionService, type ActiveSession } from "@/lib/api/session";
 import { useSessionStore } from "./session-store";
 
 // The store keeps what the backend said about a failed call, or the key of a translated text:
@@ -25,6 +25,71 @@ const ACTIONS = [
   ["connectLocal", () => useSessionStore.getState().connectLocal(), "session.connectRouterFailed"],
   ["disconnect", () => useSessionStore.getState().disconnectFromInstance(), "session.disconnectFailed"],
 ] as const;
+
+/** Answers of one service call, given by the test in its own order. */
+function held<T>() {
+  const open: ((value: T) => void)[] = [];
+  return { open, call: () => new Promise<T>((resolve) => { open.push(resolve); }) };
+}
+
+const on = (instance_id: string) => ({ instance_id }) as ActiveSession;
+const shown = () => useSessionStore.getState().activeSession?.instance_id ?? null;
+
+describe("session answers that overlap", () => {
+  it("shows an older read until a newer one answered, and never after it", async () => {
+    const session = held<ActiveSession | null>();
+    sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
+    sessionService.getCurrentSession = session.call;
+    const { loadSession } = useSessionStore.getState();
+    const reads = [loadSession(), loadSession(), loadSession()];
+    session.open[0](on("first"));
+    await reads[0];
+    assert.equal(shown(), "first"); // who waited for it finds a session
+    session.open[2](on("third"));
+    await reads[2];
+    session.open[1](on("second"));
+    await reads[1];
+    assert.equal(shown(), "third");
+    assert.equal(useSessionStore.getState().isLoading, false);
+  });
+
+  for (const [name, change, after] of [
+    ["connecting", () => useSessionStore.getState().connectToInstance("new"), "new"],
+    ["connecting to the local router", () => useSessionStore.getState().connectLocal(), "new"],
+    ["disconnecting", () => useSessionStore.getState().disconnectFromInstance(), null],
+  ] as const) {
+    it(`drops a read begun before ${name}`, async () => {
+      const session = held<ActiveSession | null>();
+      sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
+      sessionService.getCurrentSession = session.call;
+      sessionService.connect = async () => ({ success: true });
+      sessionService.connectLocal = async () => ({ success: true });
+      sessionService.disconnect = async () => ({ success: true });
+      const before = useSessionStore.getState().loadSession();
+      sessionService.getCurrentSession = async () => on("new");
+      await change();
+      session.open[0](on("old"));
+      await before;
+      assert.equal(shown(), after);
+    });
+  }
+
+  it("keeps the router connected to last when the first connect's session answers last", async () => {
+    const session = held<ActiveSession | null>();
+    sessionService.connect = async () => ({ success: true });
+    sessionService.getCurrentSession = session.call;
+    const { connectToInstance } = useSessionStore.getState();
+    const first = connectToInstance("one");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const second = connectToInstance("two");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    session.open[1](on("two"));
+    await second;
+    session.open[0](on("one"));
+    await first;
+    assert.equal(shown(), "two");
+  });
+});
 
 describe("a failed session call", () => {
   for (const [method, act, key] of ACTIONS) {

@@ -31,23 +31,30 @@ export function UnifiedView({ isOpen, onClose, type, data }: UnifiedViewProps) {
 
   // Fetch additional data when dialog opens
   useEffect(() => {
+    // The dialog may close, or show another entry, before an answer comes.
+    let stale = false;
     if (isOpen && config?.dataFetcher) {
       const fetchData = async () => {
         setIsLoading(true);
         try {
           const result = await config.dataFetcher!(data);
-          setFetchedData(result);
+          if (!stale) setFetchedData(result);
         } catch (error) {
+          if (stale) return;
           console.error("Failed to fetch data:", error);
           setFetchedData(null);
         } finally {
-          setIsLoading(false);
+          if (!stale) setIsLoading(false);
         }
       };
       fetchData();
     } else {
       setFetchedData(null);
+      setIsLoading(false);
     }
+    return () => {
+      stale = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch when the dialog opens; data changes alone must not refetch
   }, [isOpen, type, config]);
 

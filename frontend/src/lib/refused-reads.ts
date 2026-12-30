@@ -40,3 +40,28 @@ export class Loads {
     return () => mine !== this.begun;
   }
 }
+
+/**
+ * For reads that signals start (an event, a window focus): each answer is shown unless a newer
+ * one already is. Unlike `Loads`, an older answer still counts while the newer read runs, so it
+ * is not lost when that one fails.
+ */
+export class Answers {
+  private begun = 0;
+  private shown = 0;
+
+  /** Begins a read; call the function returned when it answered: false says to drop the answer. */
+  begin(): () => boolean {
+    const mine = ++this.begun;
+    return () => {
+      if (mine < this.shown) return false;
+      this.shown = mine;
+      return true;
+    };
+  }
+
+  /** The state came without a read (pushed, or set by a write): every read begun before is older. */
+  supersede(): void {
+    this.shown = ++this.begun;
+  }
+}

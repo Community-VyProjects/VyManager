@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -51,6 +51,7 @@ import {
 import { MODE_CLIENT, MODE_SERVER, MODE_SITE_TO_SITE, openvpnValues } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/refused-reads";
 import { OpenvpnDetailsDrawer } from "@/components/openvpn/OpenvpnDetailsDrawer";
 import { OpenvpnWizard } from "@/components/openvpn/OpenvpnWizard";
 import { OpenvpnModal } from "@/components/openvpn/OpenvpnModal";
@@ -105,7 +106,7 @@ function OpenvpnScreen({ hasWrite }: { hasWrite: boolean }) {
   const [config, setConfig] = useState<OpenvpnConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<OpenvpnCapabilities | null>(null);
   // Only the load begun last may set the config, the error, loading and refreshing.
-  const loadToken = useRef(0);
+  const [loads] = useState(() => new Loads());
 
   const [searchQuery, setSearchQuery] = useState("");
   const [modeFilter, setModeFilter] = useState(ALL_MODES);
@@ -125,20 +126,20 @@ function OpenvpnScreen({ hasWrite }: { hasWrite: boolean }) {
   const [exportingInterface, setExportingInterface] = useState<OpenvpnInterface | null>(null);
 
   const loadData = async (refresh: boolean) => {
-    const token = ++loadToken.current;
+    const overtaken = loads.begin();
     try {
       const [configData, capsData] = await Promise.all([
         openvpnService.getConfig(refresh),
         openvpnService.getCapabilities(),
       ]);
-      if (token !== loadToken.current) return;
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
       setError(null);
     } catch (err) {
-      if (token === loadToken.current) setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      if (token === loadToken.current) {
+      if (!overtaken()) {
         setLoading(false);
         setRefreshing(false);
       }
