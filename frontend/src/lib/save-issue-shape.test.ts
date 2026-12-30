@@ -72,13 +72,14 @@ const SHAPES: Record<string, { found: (node: ts.Node) => boolean; copies: string
     found: (node) => {
       if (!ts.isObjectLiteralExpression(node)) return false;
       const names = node.properties.map(nameOf);
-      return names.includes("key") && names.includes("values") && names.every((name) => name !== "label" && name !== "options");
+      return names.includes("key") && names.includes("values");
     },
     copies: [
       'const a = () => ({ key: "nameTaken", values: { name } });',
       "function problem(key: K, values?: V) { return values ? { key, values } : { key }; }",
+      "function problem(key: K, label: L, values: V, tab: T) { return { key, label, values, tab }; }",
     ],
-    others: ['const a = saveIssue("nameTaken", { name });', 'const row = { key: "mode", label: "Mode", values: modes };'],
+    others: ['const a = saveIssue("nameTaken", { name });', 'const row = { key: "mode", label: "Mode", options: modes };'],
   },
   "a problem read by `key` or `values`": {
     found: (node) =>
@@ -91,12 +92,15 @@ const SHAPES: Record<string, { found: (node: ts.Node) => boolean; copies: string
   },
   "a problem without `params`": {
     found: (node) =>
-      ts.isReturnStatement(node) &&
-      !!node.expression &&
-      ts.isObjectLiteralExpression(node.expression) &&
-      node.expression.properties.some((p) => ts.isPropertyAssignment(p) && nameOf(p) === "problem" && ts.isStringLiteral(p.initializer)) &&
-      node.expression.properties.every((p) => nameOf(p) === "problem" || nameOf(p) === "name"),
-    copies: ['function f() { return { problem: "nameRequired" }; }', 'function f() { return { problem: "memberInUse", name: member }; }'],
+      ts.isObjectLiteralExpression(node) &&
+      node.properties.some((p) => ts.isPropertyAssignment(p) && nameOf(p) === "problem" && ts.isStringLiteral(p.initializer)) &&
+      node.properties.every((p) => nameOf(p) === "problem" || nameOf(p) === "name"),
+    copies: [
+      'function f() { return { problem: "nameRequired" }; }',
+      'function f() { return { problem: "memberInUse", name: member }; }',
+      'function f() { return taken ? { problem: "nameExists" } : null; }',
+      'const f = () => ({ problem: "nameRequired" });',
+    ],
     others: [
       'function f() { return saveIssue("nameRequired"); }',
       'function f() { return { networks, problem: "networkExists" }; }',
