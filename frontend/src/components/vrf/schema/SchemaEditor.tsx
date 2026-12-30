@@ -26,6 +26,7 @@ import {
   schemaCreateOps,
   schemaFieldKey,
   schemaDescriptionProblem,
+  schemaLeavesProblem,
   schemaNumberProblem,
   withDrafts,
   type SchemaRaw,
@@ -36,6 +37,7 @@ import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { usePickLists } from "@/hooks/usePickLists";
 import { FieldSpec, SectionSpec } from "./types";
+import { useSchemaProblemText } from "./useSchemaProblemText";
 import { useSchemaText } from "./useSchemaText";
 
 const PICKS = ["pki"] as const;
@@ -81,6 +83,7 @@ export function SchemaEditor<K extends string>({
 }: SchemaEditorProps<K>) {
   const tc = useTranslations("common");
   const st = useSchemaText();
+  const problemText = useSchemaProblemText(scope, sections);
   const loadedValues = () =>
     Object.fromEntries(
       sections.flatMap((s) => s.fields).map((f) => [schemaFieldKey(f), initialSchemaValue(f, rawConfig)]),
@@ -117,6 +120,12 @@ export function SchemaEditor<K extends string>({
       setError(tc(badNumber.problem, { field: st.field(scope, badNumber.field), ...badNumber.params }));
       return;
     }
+    const edited = withDrafts(allFields, values, drafts);
+    const badLeaves = schemaLeavesProblem(sections, edited);
+    if (badLeaves) {
+      setError(problemText(badLeaves));
+      return;
+    }
     const badDescription = schemaDescriptionProblem(allFields, values);
     if (badDescription) {
       setError(tc(badDescription.problem, badDescription.params));
@@ -124,7 +133,7 @@ export function SchemaEditor<K extends string>({
     }
     const ops = [
       ...schemaCreateOps(createOp, prefix),
-      ...buildSchemaOps(allFields, prefix, initial, withDrafts(allFields, values, drafts)),
+      ...buildSchemaOps(allFields, prefix, initial, edited),
     ];
     if (ops.length === 0) {
       onOpenChange(false);

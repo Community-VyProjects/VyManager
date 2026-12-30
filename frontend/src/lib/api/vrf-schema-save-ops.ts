@@ -1,9 +1,10 @@
 import type { VrfBatchOperation } from "./vrf";
+import type { DHCPv6ProblemKey } from "./dhcpv6-server-save-ops";
 import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { deletesFirst, flag, leaf, multi, op, text, texts } from "../save-ops";
+import { deletesFirst, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 /** What a field holds. `K` names the served bounds of the schema's service. */
 export type SchemaFieldKind<K extends string> =
@@ -22,7 +23,28 @@ export type SchemaField<K extends string> = SchemaFieldKind<K> & {
   path: string[];
   /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
+  /** The commit refuses the entity without this leaf: the save asks for a value and never deletes it. */
+  required?: true;
+  /** The whole op that clears a `list`, where the device refuses the empty parent its own delete would leave. */
+  clearOp?: string;
 };
+
+/** What a schema's save check found: a key of `dhcpv6Server.problems`, or the certificate pair of `dhcpServer.failover`. */
+export type SchemaProblemKey = DHCPv6ProblemKey | "certificatePair";
+
+export type SchemaCheckIssue = SaveIssue<SchemaProblemKey> & {
+  /** The config path of the field the text names. */
+  path?: string[];
+};
+
+/** Which leaves the commit wants together. `read` gives the values an edit leaves at a config path, none when unset. */
+export type SchemaCheck = (read: (...path: string[]) => string[]) => SchemaCheckIssue | null;
+
+/** The parts of a schema section (components/vrf/schema SectionSpec) the save reads. */
+export interface SchemaSection<K extends string> {
+  fields: SchemaField<K>[];
+  check?: SchemaCheck;
+}
 
 export type SchemaRaw = Record<string, unknown> | null | undefined;
 export type SchemaValue = string | boolean | string[];
@@ -120,12 +142,47 @@ function schemaList(value: SchemaValue | undefined): string[] {
   return Array.isArray(value) ? texts(value) : [];
 }
 
+/** The values the save leaves a value or list field with, as the emit reads them. */
+function fieldValues(f: SchemaField<string>, value: SchemaValue | undefined): string[] {
+  return f.type === "list" ? schemaList(value) : texts([schemaText(f, value)]);
+}
+
+/** The first leaf the commit would miss, or the first set of leaves it refuses together; null when all pass. */
+export function schemaLeavesProblem(
+  sections: SchemaSection<string>[],
+  values: Record<string, SchemaValue>,
+): SchemaCheckIssue | null {
+  for (const { fields, check } of sections) {
+    const empty = fields.find((f) => f.required && fieldValues(f, values[schemaFieldKey(f)]).length === 0);
+    if (empty) return { ...saveIssue("required"), path: empty.path };
+    const issue = check?.((...path) => {
+      const field = fields.find((f) => f.path.join(" ") === path.join(" "));
+      if (!field) throw new Error(`no field for ${path.join(" ")}`);
+      return fieldValues(field, values[schemaFieldKey(field)]);
+    });
+    if (issue) return issue;
+  }
+  return null;
+}
+
 /**
  * The op that creates an entity the device does not have yet (`target` ends in its id), so one saved
  * with no field filled is created too; none for a loaded entity.
  */
 export function schemaCreateOps(createOp: string | undefined, target: string[]): VrfBatchOperation[] {
   return createOp ? [{ op: `set_${createOp}`, value: target.join(",") }] : [];
+}
+
+/** The op that deletes one of the stored entities (`ids`) under `prefix`. */
+export function schemaDeleteOps(
+  group: { createOp: string; lastDeleteOp?: string },
+  prefix: string[],
+  id: string,
+  ids: string[],
+): VrfBatchOperation[] {
+  return group.lastDeleteOp && ids.every((stored) => stored === id)
+    ? [op(group.lastDeleteOp, prefix)]
+    : [op(`delete_${group.createOp}`, [...prefix, id])];
 }
 
 /**
@@ -150,8 +207,10 @@ export function buildSchemaOps(
       const stored = schemaList(orig);
       const wanted = schemaList(cur);
       if (stored.length === wanted.length && wanted.every((v, i) => v === stored[i])) continue;
-      if (stored.length > 0) ops.push(op(`delete_${f.op}`, target));
+      if (stored.length > 0) ops.push(op(f.clearOp ?? `delete_${f.op}`, target));
       multi(ops, `set_${f.op}`, `delete_${f.op}`, [], wanted, { target });
+    } else if (f.required) {
+      requiredLeaf(ops, `set_${f.op}`, schemaText(f, orig), schemaText(f, cur), target);
     } else {
       leaf(ops, `set_${f.op}`, `delete_${f.op}`, schemaText(f, orig), schemaText(f, cur), target);
     }

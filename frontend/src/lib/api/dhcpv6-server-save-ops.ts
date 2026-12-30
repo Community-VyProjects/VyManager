@@ -42,7 +42,7 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
 }
 
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
-const CISCO_TFTP_MAX = 2;
+export const CISCO_TFTP_MAX = 2;
 
 // ============================================================================
 // Save checks
@@ -330,8 +330,10 @@ function optionOps(
   for (const name of scopeOptionLeaves(capabilities, scope)) {
     const { field, op } = OPTION_LEAVES[name];
     if (name in updated.lists) {
+      // Its last server's own delete leaves an empty `vendor-option`, which a subnet does not commit with.
+      const clearOp = scope === "subnet" && field === "cisco_tftp_servers" ? "delete_subnet_vendor_option" : null;
       multi(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`,
-        storedList(before, field), updated.lists[name], { key: valueKey, target: parts });
+        storedList(before, field), updated.lists[name], { clearOp, key: valueKey, target: parts });
     } else if (name in updated.values) {
       leaf(ops, `set_${prefix}_${op}`, `delete_${prefix}_${op}`, storedValue(before, field), updated.values[name], parts);
     }
@@ -802,7 +804,7 @@ function classicRanges(capabilities: DHCPv6ServerCapabilities): boolean {
 }
 
 /** A 1.5 named range the lab commits: start with stop, or a prefix (a stop beside a prefix is accepted). */
-function namedRangeShapeProblem(start: string, stop: string, prefix: string): DHCPv6Problem | null {
+export function namedRangeShapeProblem(start: string, stop: string, prefix: string): DHCPv6Problem | null {
   if (start && !stop) return problem("startNeedsStop", undefined, {}, "basic");
   if (stop && !start && !prefix) return problem("stopNeedsStart", undefined, {}, "basic");
   if (!start && !prefix) return problem("rangeEmpty", undefined, {}, "basic");
@@ -1061,7 +1063,7 @@ function mappingNeedsIdentity(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "static_mapping_mac") && supported(capabilities, "static_mapping_multi_ipv6");
 }
 
-function mappingShapeProblem(mac: string, duid: string, addresses: number): DHCPv6Problem | null {
+export function mappingShapeProblem(mac: string, duid: string, addresses: number): DHCPv6Problem | null {
   if (Boolean(mac) === Boolean(duid)) return problem("mappingIdentity", undefined, {}, "basic");
   if (addresses === 0) return problem("addressRequired", undefined, {}, "basic");
   return null;
