@@ -373,6 +373,28 @@ def test_a_state_is_told_again_after_a_signal(signal):
     assert _told(scenario) == ["one", None, "one"]
 
 
+def test_a_state_and_a_signal_are_queued_in_the_order_they_are_noted(monkeypatch):
+    """Else a page takes the older state last, and the poller takes it for told: both are done under one lock."""
+    manager = hub.EventManager()
+    held = []
+    dumps = hub.json.dumps
+
+    def payload(value, **kwargs):
+        if isinstance(value, dict) and "type" in value:  # an event on its way to the queues
+            held.append(manager._lock.locked())
+        return dumps(value, **kwargs)
+
+    monkeypatch.setattr(hub, "json", SimpleNamespace(dumps=payload))
+
+    async def scenario():
+        queue = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
+        manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
+        manager.emit_to_instance("a", hub.EVENT_CONFIG_DIFF, None)
+        return queue.qsize()
+
+    assert (asyncio.run(scenario()), held) == (2, [True, True])
+
+
 def test_a_state_is_told_again_once_someone_else_listens():
     """The newcomer's first frame can hold a state the poller never told: back at the one it did, it says so."""
     manager = hub.EventManager()
