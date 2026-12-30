@@ -94,8 +94,12 @@ export function IKEGroupModal({
         case "nameRequired": setError(t("shared.nameRequired")); break;
         case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
         case "lifetimeRange": setError(tc("rangeError", { field: t("shared.lifetimeSeconds"), ...params })); break;
-        case "dpdIntervalRange": setError(tc("rangeError", { field: t("ike.dpdInterval"), ...params })); break;
-        case "dpdTimeoutRange": setError(tc("rangeError", { field: tc("timeoutSeconds"), ...params })); break;
+        case "dpdIntervalRange":
+          setError(tc("rowError", { name: t("ike.dpd"), error: tc("rangeError", { field: t("ike.dpdInterval"), ...params }) }));
+          break;
+        case "dpdTimeoutRange":
+          setError(tc("rowError", { name: t("ike.dpd"), error: tc("rangeError", { field: tc("timeoutSeconds"), ...params }) }));
+          break;
         case "ikev2InUse": setError(tm("modal.ikev2InUse", params)); break;
         default: setError(proposalMessage(problem, params));
       }

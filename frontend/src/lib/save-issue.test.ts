@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { changedNumberIssue, firstIssue, firstRangeIssue, rangeIssue, saveIssue } from "./save-issue.ts";
+import { changedNumberIssue, firstIssue, firstRangeIssue, isFieldRange, rangeIssue, saveIssue } from "./save-issue.ts";
 
 const PORT = { min: 1, max: 65535 };
 
@@ -85,5 +85,14 @@ describe("firstIssue", () => {
     assert.equal(firstIssue(check("a", null), check("b", "bad"), check("c", "worse")), "bad");
     assert.deepEqual(ran, ["a", "b"]);
     assert.equal(firstIssue(check("a", null)), null);
+  });
+});
+
+describe("isFieldRange", () => {
+  it("knows the problems the form has a label for, and no inherited name", () => {
+    const labels = { portRange: "Port" };
+    assert.equal(isFieldRange(labels, "portRange" as "portRange" | "nameRequired"), true);
+    assert.equal(isFieldRange(labels, "nameRequired" as "portRange" | "nameRequired"), false);
+    assert.equal(isFieldRange(labels, "toString" as "portRange" | "toString"), false);
   });
 });

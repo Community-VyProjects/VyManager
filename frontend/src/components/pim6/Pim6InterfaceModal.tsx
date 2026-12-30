@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6Capabilities, Pim6Interface, Pim6MldJoin, Pim6RangeKey } from "@/lib/api/pim6";
-import { pimProblemArgs, pimRange } from "@/lib/api/pim-save-ops";
+import { pimRange } from "@/lib/api/pim-save-ops";
 import {
   pim6InterfaceProblem,
   pim6JoinsForGroups,
@@ -33,6 +33,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { text } from "@/lib/save-ops";
+import { usePim6ProblemText } from "./usePim6ProblemText";
 
 interface Pim6InterfaceModalProps {
   open: boolean;
@@ -71,6 +72,7 @@ export function Pim6InterfaceModal({
 }: Pim6InterfaceModalProps) {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
+  const problemText = usePim6ProblemText();
   const isEditMode = !!existingInterface;
   const existing = existingInterface ?? null;
   const mld = existing?.mld ?? null;
@@ -110,8 +112,6 @@ export function Pim6InterfaceModal({
   const mldVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
     : [];
-
-  const problemText = (problem: Pim6Problem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

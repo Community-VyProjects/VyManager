@@ -99,10 +99,6 @@
   "validation": {
     "tunnelRequired": "Select a tunnel interface",
     "passPhraseInvalid": "Pass phrase must be 1 to {max} bytes ({max} ASCII characters) without whitespace",
-    "holdingTimeRange": "Holding time must be a whole number from {min} to {max}",
-    "holdingTimeInvalid": "Holding time must be a whole number",
-    "mtuRange": "MTU must be a whole number from {min} to {max}",
-    "networkIdRange": "Network ID must be a whole number from {min} to {max}",
     "multicastAddressInvalid": "Multicast value {value} must be an IPv4 or IPv6 address, or one of: {keywords}",
     "tunnelIpRequired": "Tunnel IP is required",
     "mapTunnelIpInvalid": "Tunnel IP must be an IPv4 address",

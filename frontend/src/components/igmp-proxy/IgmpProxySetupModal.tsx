@@ -84,12 +84,13 @@ export function IgmpProxySetupModal({
       return t("setupModal.downstreamRequired");
     }
 
+    const thresholdError = tc("rangeError", { field: t("ttlThreshold"), ...ranges.threshold });
     if (upstreamThreshold.trim() && igmpThreshold(upstreamThreshold, ranges.threshold) === null) {
-      return t("setupModal.upstreamThresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
+      return tc("rowError", { name: t("upstream"), error: thresholdError });
     }
 
     if (downstreamThreshold.trim() && igmpThreshold(downstreamThreshold, ranges.threshold) === null) {
-      return t("setupModal.downstreamThresholdRange", { min: ranges.threshold.min, max: ranges.threshold.max });
+      return tc("rowError", { name: t("downstream"), error: thresholdError });
     }
 
     for (const subnet of upAlt) {

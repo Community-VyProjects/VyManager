@@ -23,9 +23,10 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import type { RipNgCapabilities, RipNgRedistribute } from "@/lib/api/ripng";
-import { ripngProblemArgs, ripngRange, ripngRedistributeProblem } from "@/lib/api/ripng-save-ops";
+import { ripngRange, ripngRedistributeProblem } from "@/lib/api/ripng-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useRipngProblemText } from "./useRipngProblemText";
 
 interface RipngRedistributeModalProps {
   open: boolean;
@@ -52,6 +53,7 @@ export function RipngRedistributeModal({
 }: RipngRedistributeModalProps) {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
+  const problemText = useRipngProblemText();
   const isEditMode = !!existingEntry;
 
   const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
@@ -79,7 +81,7 @@ export function RipngRedistributeModal({
     };
     const problem = ripngRedistributeProblem(entry, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     try {

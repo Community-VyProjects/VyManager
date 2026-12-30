@@ -16,6 +16,7 @@ import {
   type LocalRouteRuleForm,
 } from "./local-route-save-ops";
 import { ruleSearchText, startingRuleForm, targetOptionId, targetOptions } from "../../components/policies/local-route-form";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -202,12 +203,17 @@ describe("local route save check", () => {
     const errors = ["en", "zh-CN"].map(
       (locale) => JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8")).errors as Record<string, string>,
     );
+    const ranged = rangeLabelKeys(readFileSync(`${FRONTEND}/src/components/policies/LocalRouteModal.tsx`, "utf8"));
     for (const [patch, key, field] of cases) {
       const found = problem(patch);
       assert.equal(found?.problem, key, JSON.stringify(patch));
       assert.equal(PROBLEM_FIELD[found!.problem], field);
       // Both texts name every value the check passes.
       const params = Object.keys(found!.params).sort();
+      if (ranged.has(key)) {
+        assert.deepEqual(params, ["max", "min"], key);
+        continue;
+      }
       for (const texts of errors) {
         assert.deepEqual([...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort(), params, key);
       }
@@ -222,10 +228,12 @@ describe("local route save check", () => {
     assert.equal(problem({ protocol: "", source_addresses: [] }, { original: stored })?.problem, "matchRequired");
   });
 
-  it("has a text for every problem in both catalogs", () => {
+  it("has a text for every problem in both catalogs, or the label of its range", () => {
+    const ranged = rangeLabelKeys(readFileSync(`${FRONTEND}/src/components/policies/LocalRouteModal.tsx`, "utf8"));
+    assert.equal(ranged.size, 4);
     for (const locale of ["en", "zh-CN"]) {
       const { errors } = JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8"));
-      assert.deepEqual(Object.keys(errors).sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
+      assert.deepEqual([...Object.keys(errors), ...ranged].sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
     }
   });
 });

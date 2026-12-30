@@ -173,7 +173,7 @@ export type OpenfabricProblemKey =
   | "passwordRequired"
   | "domainPasswordRemove";
 
-/** A keyed error under `validation`; a range key carries the served min and max. */
+/** A keyed error: a range key carries the served min and max, any other is a `validation` message. */
 export interface OpenfabricProblem<K extends string = OpenfabricProblemKey> {
   key: K;
   min?: number;

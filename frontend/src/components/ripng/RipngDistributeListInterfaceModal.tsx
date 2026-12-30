@@ -16,9 +16,10 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import type { RipNgDistributeListInterface } from "@/lib/api/ripng";
-import { ripngDistributeListInterfaceProblem, ripngProblemArgs } from "@/lib/api/ripng-save-ops";
+import { ripngDistributeListInterfaceProblem } from "@/lib/api/ripng-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useRipngProblemText } from "./useRipngProblemText";
 
 interface RipngDistributeListInterfaceModalProps {
   open: boolean;
@@ -42,6 +43,7 @@ export function RipngDistributeListInterfaceModal({
 }: RipngDistributeListInterfaceModalProps) {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
+  const problemText = useRipngProblemText();
   const isEditMode = !!existingEntry;
 
   const [iface, setIface] = useState(existingEntry?.interface ?? "");
@@ -68,7 +70,7 @@ export function RipngDistributeListInterfaceModal({
     };
     const problem = ripngDistributeListInterfaceProblem(existingEntry ?? null, entry, existingInterfaces);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     try {

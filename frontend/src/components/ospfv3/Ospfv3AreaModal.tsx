@@ -27,14 +27,13 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Area, Ospfv3AreaRange, Ospfv3Capabilities } from "@/lib/api/ospfv3";
 import {
   ospfv3AreaProblem,
-  ospfv3ProblemArgs,
   ospfv3RangeMode,
   ospfv3RangesWithDraft,
-  type Ospfv3Problem,
   type Ospfv3RangeMode,
 } from "@/lib/api/ospfv3-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
 interface Ospfv3AreaModalProps {
   open: boolean;
@@ -67,6 +66,7 @@ export function Ospfv3AreaModal({
 }: Ospfv3AreaModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const isEditMode = !!existingArea;
 
   const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
@@ -91,8 +91,6 @@ export function Ospfv3AreaModal({
   const handleOpenChange = (next: boolean) => {
     if (!next && !loading) handleClose();
   };
-
-  const problemText = (problem: Ospfv3Problem) => t(`validation.${problem.key}`, ospfv3ProblemArgs(problem));
 
   /** The rows plus the typed-but-not-added prefix, or the keyed problem with it. */
   const rangesWithDraft = () => ospfv3RangesWithDraft(ranges.map(toRange), rangePrefixDraft, rangeModeDraft);

@@ -48,7 +48,6 @@
   },
   "problems": {
     "required": "{label} is required",
-    "range": "{label} must be a whole number from {min} to {max}",
     "comma": "{label} cannot contain a comma",
     "invalidName": "{label}: {value} is not a valid name",
     "exists": "{value} is already configured",

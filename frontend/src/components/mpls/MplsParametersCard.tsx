@@ -111,7 +111,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
               </Label>
             </div>
             <MplsEditFooter
-              message={problem ? t(`problems.${problem.key}`, problem.values) : error}
+              message={problem ? tc("rangeError", { field: t("overview.maximumTtl"), ...problem.values }) : error}
               saving={saving}
               canSave={!busy && !problem && hasChanges}
               onSave={handleSave}

@@ -19,7 +19,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpNhsEntry, type NhrpTunnel } from "@/lib/api/nhrp";
 import { nhrpNhsDraft, nhrpNhsProblem, type NhrpNhsDraft } from "@/lib/api/nhrp-save-ops";
 import { NhrpTextField } from "./NhrpFormFields";
-import { nhrpProblemArgs } from "./nhrp-form";
+import { useNhrpProblemText } from "./useNhrpProblemText";
 
 interface NhrpNhsModalProps {
   open: boolean;
@@ -35,6 +35,7 @@ interface NhrpNhsModalProps {
 export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilities, onSuccess }: NhrpNhsModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
+  const problemText = useNhrpProblemText();
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<NhrpNhsDraft>(() => nhrpNhsDraft(existing));
@@ -55,7 +56,7 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
     event.preventDefault();
     const problem = nhrpNhsProblem(tunnel, existing, draft, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(problemText(problem));
       return;
     }
     setSubmitting(true);

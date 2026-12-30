@@ -24,6 +24,7 @@ import { generalProblem, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-s
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface GeneralSettingsModalProps {
   open: boolean;
@@ -48,6 +49,10 @@ export function sessionControlLabels(
 export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    maxSessionsRange: t("general.maxSessions"),
+    mtuRange: t("general.mtu"),
+  };
   const [draft, setDraft] = useState<PPPoEGeneralDraft>(() => ({
     description: config.description || "",
     access_concentrator: config.access_concentrator || "",
@@ -91,7 +96,11 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     };
     const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
-      setError(isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params) : t(`general.${issue.problem}`, issue.params));
+      setError(
+        isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params)
+          : isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`general.${issue.problem}`, issue.params),
+      );
       return;
     }
     setLoading(true);

@@ -110,9 +110,7 @@
     "neighborInvalid": "请输入不含前导零的 IPv4 地址，例如 192.168.1.1",
     "prefixExists": "该前缀已配置",
     "distanceRequired": "距离为必填项",
-    "distanceRange": "距离必须在 {min} 到 {max} 之间",
-    "selectProtocol": "请选择一个协议",
-    "metricRange": "度量值必须在 {min} 到 {max} 之间"
+    "selectProtocol": "请选择一个协议"
   },
   "interfaceModal": {
     "editTitle": "编辑 RIP 接口",

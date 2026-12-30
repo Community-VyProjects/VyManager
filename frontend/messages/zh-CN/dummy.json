@@ -34,7 +34,6 @@
     "networkNamespace": "网络命名空间",
     "createInterface": "创建接口",
     "errors": {
-      "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
       "namePattern": "名称必须为 dum0、dum1 等",
       "nameExists": "接口 {name} 已存在",
       "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",

@@ -158,7 +158,9 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   };
   const problemText = ({ problem: key, params }: SaveIssue<GlobalOptionsProblemKey>) =>
     isSecretMaskProblem(key) ? tc(key, { field: t("geoip.licenseKey") }) :
-    t(`errors.${key}`, key === "timeoutRange" ? { ...params, name: timeoutName(params.timeout as TimeoutKey) } : params);
+    key === "resolverIntervalRange" ? tc("rangeError", { field: t("dns.resolverInterval"), ...params }) :
+    key === "timeoutRange" ? tc("rangeError", { field: timeoutName(params.timeout as TimeoutKey), ...params }) :
+    t(`errors.${key}`, params);
 
   const handleSave = async () => {
     if (!hasWrite || !original || !draft) return;

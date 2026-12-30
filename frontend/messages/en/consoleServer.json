@@ -29,7 +29,6 @@
     "aliasInvalid": "Alias may contain only letters, digits, dot, underscore, and hyphen.",
     "aliasInUse": "Another device already uses this alias.",
     "speedRequired": "Speed is required.",
-    "sshPortRange": "SSH port must be a whole number from {min} to {max}.",
     "sshPortInUse": "Another device already uses this SSH port.",
     "editTitle": "Edit Console Device",
     "addTitle": "Add Console Device",

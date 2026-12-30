@@ -45,6 +45,7 @@ import {
 } from "@/lib/api/ndp-proxy-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface NdpProxyInterfaceModalProps {
   open: boolean;
@@ -65,6 +66,10 @@ export function NdpProxyInterfaceModal({
 }: NdpProxyInterfaceModalProps) {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    timeoutRange: t("modal.timeout"),
+    ttlRange: t("modal.ttl"),
+  };
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<InterfaceDraft>(() => interfaceDraft(existing));
@@ -169,7 +174,9 @@ export function NdpProxyInterfaceModal({
       setError(
         problem.key === "interfaceRequired"
           ? tc("interfaceNameRequired")
-          : t(`validation.${problem.key}`, problem.values)
+          : isFieldRange(rangeLabels, problem.key)
+            ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
+            : t(`validation.${problem.key}`, problem.values)
       );
       return;
     }

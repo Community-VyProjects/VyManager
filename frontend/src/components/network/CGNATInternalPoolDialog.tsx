@@ -18,6 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { natService, type CGNATInternalPool } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import { internalPoolProblem, internalPoolWithDraft } from "@/lib/api/cgnat-save-ops";
+import { useCgnatProblemText } from "./useCgnatProblemText";
 
 interface CGNATInternalPoolDialogProps {
   open: boolean;
@@ -39,6 +40,7 @@ export function CGNATInternalPoolDialog({
 }: CGNATInternalPoolDialogProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
+  const problemText = useCgnatProblemText();
   const [name, setName] = useState(pool?.name ?? "");
   const [ranges, setRanges] = useState<string[]>(() => [...(pool?.ranges ?? [])]);
   // Text typed in the add box but not added yet is saved too.
@@ -56,7 +58,7 @@ export function CGNATInternalPoolDialog({
     const fields = internalPoolWithDraft({ name, ranges }, draft);
     const problem = internalPoolProblem(fields, pool ? null : existingNames);
     if (problem) {
-      setError(t(`cgnat.problems.${problem.key}`, problem.values));
+      setError(problemText(problem));
       return;
     }
     setSaving(true);

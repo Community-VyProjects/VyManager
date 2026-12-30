@@ -34,7 +34,6 @@
     "descriptionPlaceholder": "IPv6 to IPv4 translation",
     "disableRule": "Disable rule",
     "sourcePrefixRequired": "Source prefix is required",
-    "matchMarkRange": "Match mark must be a number from {min} to {max}",
     "sourcePrefixInvalid": "Source prefix must be an IPv6 prefix"
   },
   "poolDialog": {

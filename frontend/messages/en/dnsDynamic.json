@@ -62,9 +62,6 @@
       "keyRequired": "nsupdate requires a key file",
       "keyInvalid": "Key file {value} must be a file path under /config/auth/",
       "zoneInvalid": "Zone {value} must be a domain name (letters, digits, - and .)",
-      "ttlRange": "TTL must be between {min} and {max}",
-      "expiryTimeRange": "Expiry time must be between {min} and {max} seconds",
-      "waitTimeRange": "Wait time must be between {min} and {max} seconds",
       "expiryBeforeWait": "Expiry time must not be less than the wait time",
       "saveFailed": "Failed to save the DDNS entry"
     }
@@ -75,7 +72,6 @@
     "interval": "Check Interval (seconds)",
     "vrfOptional": "VRF (optional)",
     "errors": {
-      "intervalRange": "Interval must be between {min} and {max} seconds",
       "saveFailed": "Failed to save the global settings"
     }
   }

@@ -75,7 +75,7 @@
     "description": "Listening ports, bind addresses, VRFs, and session behaviour",
     "listenPlaceholder": "e.g. 192.0.2.1 or 2001:db8::1",
     "selectVrf": "Select a VRF to add",
-    "keepaliveInterval": "Client Keepalive Interval",
+    "keepaliveInterval": "Client Keepalive Interval (seconds)",
     "rekeyLimits": "Session Rekey Limits",
     "dataMb": "Data (MB)",
     "timeMinutes": "Time (minutes)",
@@ -91,18 +91,12 @@
     "saveFailed": "Failed to save the SSH protection settings"
   },
   "problem": {
-    "portInvalid": "Port {port} must be a number from {min} to {max}",
+    "portInvalid": "Port {port} must be a whole number from {min} to {max}",
     "listenAddressInvalid": "{address} is not a valid listen address",
     "userInvalid": "{name} is not a valid user name",
     "groupInvalid": "{name} is not a valid group name",
     "allowFromInvalid": "{value} is not a valid address or network",
     "duplicate": "{value} is listed twice",
-    "keepaliveRange": "Client keepalive interval must be from {min} to {max} seconds",
-    "blockTimeRange": "Block time must be from {min} to {max} seconds",
-    "detectTimeRange": "Detect time must be from {min} to {max} seconds",
-    "thresholdRange": "Threshold must be from {min} to {max}",
-    "rekeyDataRange": "Rekey data must be from {min} to {max} MB",
-    "rekeyTimeRange": "Rekey time must be from {min} to {max} minutes",
     "rekeyDataRequired": "A rekey time needs a rekey data limit"
   }
 }

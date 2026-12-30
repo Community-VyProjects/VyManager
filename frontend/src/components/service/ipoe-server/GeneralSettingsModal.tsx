@@ -23,6 +23,7 @@ import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface GeneralSettingsModalProps {
   open: boolean;
@@ -36,6 +37,10 @@ interface GeneralSettingsModalProps {
 export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    maxSessionsRange: t("generalModal.maxConcurrentSessions"),
+    idleTimeoutRange: t("generalModal.idleTimeout"),
+  };
   const [description, setDescription] = useState(config.description || "");
   const [defaultPool, setDefaultPool] = useState(config.default_pool || "");
   const [defaultIpv6Pool, setDefaultIpv6Pool] = useState(config.default_ipv6_pool || "");
@@ -72,7 +77,11 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     }, capabilities.ranges, threadKeywords);
     if (issue) {
       const { problem: key, params } = issue;
-      setError(isDescriptionProblem(key) ? tc(key, params) : t(`generalModal.${key}`, params));
+      setError(
+        isDescriptionProblem(key) ? tc(key, params)
+          : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
+          : t(`generalModal.${key}`, params),
+      );
       return;
     }
     setLoading(true);

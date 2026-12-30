@@ -55,6 +55,7 @@ import {
 } from "@/lib/api/router-advert-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { problemTab, type RouterAdvertTab } from "./router-advert-form";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface RouterAdvertInterfaceModalProps {
   open: boolean;
@@ -79,6 +80,15 @@ export function RouterAdvertInterfaceModal({
 }: RouterAdvertInterfaceModalProps) {
   const t = useTranslations("routerAdvert");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    hopLimitRange: t("modal.hopLimit"),
+    intervalMaxRange: t("modal.intervalMax"),
+    intervalMinRange: t("modal.intervalMin"),
+    linkMtuRange: t("modal.linkMtu"),
+    reachableTimeRange: t("modal.reachableTime"),
+    retransTimerRange: t("modal.retransTimer"),
+    nameServerLifetimeRange: t("modal.nameServerLifetime"),
+  };
   const isEdit = existing !== null;
   const { features, values, ranges, defaults } = capabilities;
 
@@ -104,8 +114,12 @@ export function RouterAdvertInterfaceModal({
   };
   const editList = listEditor(() => setError(null));
   const separator = t("shared.separator");
-  const problemText = (problem: RouterAdvertProblem) =>
-    t(`validation.${problem.key}`, problemValues(problem, separator));
+  const problemText = (problem: RouterAdvertProblem) => {
+    const params = problemValues(problem, separator);
+    return isFieldRange(rangeLabels, problem.key)
+      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
+      : t(`validation.${problem.key}`, params);
+  };
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

@@ -39,9 +39,7 @@
     "gatewayAddressInvalid": "网关地址 {value} 必须是 IPv4 地址",
     "nameServerInvalid": "DNS 服务器 {value} 必须是 IPv4 或 IPv6 地址",
     "winsServerInvalid": "WINS 服务器 {value} 必须是 IPv4 地址",
-    "maxSessionsRange": "最大会话数必须介于 {min} 和 {max} 之间",
-    "mtuRange": "MTU 必须介于 {min} 和 {max} 之间",
-    "threadCountInvalid": "线程数必须介于 {min} 和 {max} 之间，或为列出的关键字之一",
+    "threadCountInvalid": "线程数必须是 {min} 到 {max} 之间的整数，或为列出的关键字之一",
     "tooManyIpv4NameServers": "最多可配置 {max} 个 IPv4 DNS 服务器",
     "tooManyIpv6NameServers": "最多可配置 {max} 个 IPv6 DNS 服务器",
     "tooManyWinsServers": "最多可配置 {max} 个 WINS 服务器"
@@ -76,14 +74,13 @@
     "onPreUp": "建立前",
     "onUp": "建立时",
     "padoDelayRequired": "每个 PADO 延迟行都需要填写延迟",
-    "padoDelayInvalid": "PADO 延迟 {delay} 必须介于 {min} 和 {max} 之间，或为 disable",
-    "padoSessionsRange": "PADO 延迟 {delay}：会话数必须介于 {min} 和 {max} 之间",
+    "padoDelayInvalid": "PADO 延迟 {delay} 必须是 {min} 到 {max} 之间的整数，或为 disable",
+    "padoSessionsRange": "PADO 延迟 {delay}：会话数必须是 {min} 到 {max} 之间的整数",
     "duplicatePadoDelay": "PADO 延迟 {delay} 重复",
     "padoDisableNeedsSessions": "PADO 延迟 disable 需要会话数",
     "padoOneWithoutSessions": "只能有一个 PADO 延迟不设置会话数",
     "padoAfterDisable": "PADO 延迟 {delay} 的会话数大于 disable",
-    "connectionLimitFormat": "连接限制 {value} 必须是数字后跟 /min 或 /sec（例如 60/sec）",
-    "fwmarkRange": "FWMark 必须介于 {min} 和 {max} 之间"
+    "connectionLimitFormat": "连接限制 {value} 必须是数字后跟 /min 或 /sec（例如 60/sec）"
   },
   "auth": {
     "title": "认证设置",
@@ -123,9 +120,6 @@
     "peerInterfaceId": "对端接口 ID",
     "acceptPeerInterfaceId": "接受对端接口 ID",
     "peerInterfaceIdSecret": "对端接口 ID 密钥",
-    "minMtuRange": "最小 MTU 必须介于 {min} 和 {max} 之间",
-    "mruRange": "MRU 必须介于 {min} 和 {max} 之间",
-    "interfaceCacheRange": "接口缓存必须介于 {min} 和 {max} 之间",
     "lcpEchoFailureMin": "LCP Echo 失败次数必须是不小于 {min} 的整数",
     "lcpEchoIntervalMin": "LCP Echo 间隔必须是不小于 {min} 的整数",
     "lcpEchoTimeoutMin": "LCP Echo 超时必须是不小于 {min} 的整数",
@@ -162,15 +156,8 @@
     "sourceAddressInvalid": "源地址 {value} 必须是 IPv4 地址",
     "nasIpAddressInvalid": "NAS IP 地址 {value} 必须是 IPv4 地址",
     "daeServerInvalid": "DAE 服务器 {value} 必须是 IPv4 地址",
-    "timeoutRange": "超时必须介于 {min} 和 {max} 之间",
-    "maxTryRange": "最大尝试次数必须介于 {min} 和 {max} 之间",
-    "interimIntervalRange": "中间计费间隔必须介于 {min} 和 {max} 之间",
-    "interimJitterRange": "中间计费抖动必须介于 {min} 和 {max} 之间",
-    "acctTimeoutRange": "计费超时必须介于 {min} 和 {max} 之间",
-    "daePortRange": "DAE 端口必须介于 {min} 和 {max} 之间",
     "daeNeedsServer": "设置 DAE 端口或密钥前请先设置 DAE 服务器；清空即可删除已存储的值",
-    "daeKeyRequired": "DAE 服务器需要 DAE 密钥",
-    "multiplierRange": "倍数必须介于 {min} 和 {max} 之间"
+    "daeKeyRequired": "DAE 服务器需要 DAE 密钥"
   },
   "radiusServer": {
     "addTitle": "添加 RADIUS 服务器",
@@ -189,11 +176,7 @@
     "addressExists": "服务器 {address} 已存在",
     "addressInvalid": "服务器地址 {address} 必须是 IPv4 地址",
     "keyRequired": "共享密钥为必填项",
-    "keyInvalid": "共享密钥必须是 1 到 {max} 个 ASCII 字符",
-    "portRange": "认证端口必须介于 {min} 和 {max} 之间",
-    "acctPortRange": "计费端口必须介于 {min} 和 {max} 之间",
-    "priorityRange": "优先级必须介于 {min} 和 {max} 之间",
-    "failTimeRange": "失效时间必须介于 {min} 和 {max} 之间"
+    "keyInvalid": "共享密钥必须是 1 到 {max} 个 ASCII 字符"
   },
   "localUser": {
     "addTitle": "添加本地用户",
@@ -208,8 +191,6 @@
     "rateUpload": "上传限速",
     "userExists": "用户 {username} 已存在",
     "staticIpInvalid": "静态 IP {value} 必须是 IPv4 地址",
-    "rateDownloadRange": "下载速率限制必须是 {min} 到 {max} 之间的整数",
-    "rateUploadRange": "上传速率限制必须是 {min} 到 {max} 之间的整数",
     "rateLimitBothDirections": "请同时设置下载和上传速率限制，或都不设置"
   },
   "ipPool": {
@@ -237,12 +218,12 @@
     "prefixRequired": "每个前缀行都需要填写前缀",
     "prefixInvalid": "前缀 {prefix} 必须是 IPv6 前缀，且长度之后的位全为零",
     "duplicatePrefix": "前缀 {prefix} 重复",
-    "maskRange": "前缀 {prefix}：掩码必须介于 {min} 和 {max} 之间",
+    "maskRange": "前缀 {prefix}：掩码必须是 {min} 到 {max} 之间的整数",
     "delegateWithoutPrefix": "委派前缀要求地址池中至少有一个前缀",
     "delegatePrefixRequired": "每个委派行都需要填写前缀",
     "delegatePrefixInvalid": "委派前缀 {prefix} 必须是 IPv6 前缀，且长度之后的位全为零",
     "delegationPrefixRequired": "委派 {prefix} 需要委派长度",
-    "delegationPrefixRange": "委派 {prefix}：委派长度必须介于 {min} 和 {max} 之间",
+    "delegationPrefixRange": "委派 {prefix}：委派长度必须是 {min} 到 {max} 之间的整数",
     "duplicateDelegate": "委派 {prefix} 重复"
   }
 }

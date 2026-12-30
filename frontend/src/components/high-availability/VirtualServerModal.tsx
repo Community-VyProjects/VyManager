@@ -26,7 +26,7 @@ import {
   type VirtualServerDraft,
   type VirtualServerProblemKey,
 } from "@/lib/api/high-availability-save-ops";
-import { haFieldLabel } from "./ha-field-labels";
+import { haRangeText } from "./ha-field-labels";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 
@@ -72,16 +72,7 @@ export function VirtualServerModal({
   };
 
   const problemText = (problem: HAProblem<VirtualServerProblemKey>): string => {
-    if (problem.key === "outOfRange") {
-      const values = {
-        field: haFieldLabel(t, tc, problem.field!),
-        min: problem.min!,
-        max: problem.max!,
-      };
-      return problem.address
-        ? t("realServerOutOfRange", { ...values, address: problem.address })
-        : t("outOfRange", values);
-    }
+    if (problem.key === "outOfRange") return haRangeText(t, tc, problem);
     return t(`vsModal.${problem.key}`, { address: problem.address ?? "" });
   };
 

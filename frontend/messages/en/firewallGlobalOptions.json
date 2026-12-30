@@ -91,12 +91,10 @@
     "udpOther": "Other",
     "tcp": "TCP",
     "udp": "UDP",
-    "tcpName": "TCP {label}",
-    "udpName": "UDP {label}"
+    "tcpName": "TCP {label} (sec)",
+    "udpName": "UDP {label} (sec)"
   },
   "errors": {
-    "resolverIntervalRange": "Resolver interval must be between {min} and {max} seconds",
-    "timeoutRange": "{name}: enter a whole number of seconds from {min} to {max}",
     "maxmindAccountQuote": "The MaxMind account ID contains the quote character {character}, which a config value cannot hold",
     "maxmindKeyQuote": "The MaxMind license key contains the quote character {character}, which a config value cannot hold",
     "maxmindAccountRequired": "The MaxMind provider needs an account ID",

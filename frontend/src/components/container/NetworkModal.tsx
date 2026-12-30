@@ -30,9 +30,10 @@ import {
   NO_NETWORK_DRAFTS,
   type NetworkDrafts,
 } from "@/lib/api/container-save-ops";
-import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useNetworkProblemText } from "./useContainerProblemText";
 
 interface Props {
   open: boolean;
@@ -64,6 +65,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
   const t = useTranslations("containerResources");
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
+  const problemText = useNetworkProblemText();
   const isEditMode = !!network;
   const { features, values, ranges } = capabilities;
 
@@ -87,7 +89,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
     const saved = networkWithDrafts(draft, drafts);
     const issue = networkProblem(network, saved, { features, ranges, existingNames, rules: capabilities, containers });
     if (issue) {
-      setError(isDescriptionProblem(issue.key) ? tc(issue.key, issue.values) : t(`networkProblems.${issue.key}`, issue.values));
+      setError(problemText(issue));
       return;
     }
     setSaving(true);

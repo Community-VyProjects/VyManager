@@ -75,7 +75,7 @@
     "description": "监听端口、绑定地址、VRF 以及会话行为",
     "listenPlaceholder": "例如 192.0.2.1 或 2001:db8::1",
     "selectVrf": "选择要添加的 VRF",
-    "keepaliveInterval": "客户端保活间隔",
+    "keepaliveInterval": "客户端保活间隔（秒）",
     "rekeyLimits": "会话密钥重新协商限制",
     "dataMb": "数据量 (MB)",
     "timeMinutes": "时间（分钟）",
@@ -91,18 +91,12 @@
     "saveFailed": "保存 SSH 防护设置失败"
   },
   "problem": {
-    "portInvalid": "端口 {port} 必须是 {min} 到 {max} 之间的数字",
+    "portInvalid": "端口 {port} 必须是 {min} 到 {max} 之间的整数",
     "listenAddressInvalid": "{address} 不是有效的监听地址",
     "userInvalid": "{name} 不是有效的用户名",
     "groupInvalid": "{name} 不是有效的组名",
     "allowFromInvalid": "{value} 不是有效的地址或网络",
     "duplicate": "{value} 重复出现",
-    "keepaliveRange": "客户端保活间隔必须在 {min} 到 {max} 秒之间",
-    "blockTimeRange": "封禁时长必须在 {min} 到 {max} 秒之间",
-    "detectTimeRange": "检测时长必须在 {min} 到 {max} 秒之间",
-    "thresholdRange": "阈值必须在 {min} 到 {max} 之间",
-    "rekeyDataRange": "重新协商数据量必须在 {min} 到 {max} MB 之间",
-    "rekeyTimeRange": "重新协商时间必须在 {min} 到 {max} 分钟之间",
     "rekeyDataRequired": "设置重新协商时间时必须同时设置数据量限制"
   }
 }

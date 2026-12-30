@@ -39,9 +39,7 @@
     "gatewayAddressInvalid": "Gateway address {value} must be an IPv4 address",
     "nameServerInvalid": "Name server {value} must be an IPv4 or IPv6 address",
     "winsServerInvalid": "WINS server {value} must be an IPv4 address",
-    "maxSessionsRange": "Max sessions must be between {min} and {max}",
-    "mtuRange": "MTU must be between {min} and {max}",
-    "threadCountInvalid": "Thread count must be between {min} and {max}, or one of the listed keywords",
+    "threadCountInvalid": "Thread count must be a whole number from {min} to {max}, or one of the listed keywords",
     "tooManyIpv4NameServers": "At most {max} IPv4 name servers can be configured",
     "tooManyIpv6NameServers": "At most {max} IPv6 name servers can be configured",
     "tooManyWinsServers": "At most {max} WINS servers can be configured"
@@ -76,14 +74,13 @@
     "onPreUp": "On Pre-Up",
     "onUp": "On Up",
     "padoDelayRequired": "Every PADO delay row needs a delay",
-    "padoDelayInvalid": "PADO delay {delay} must be between {min} and {max}, or disable",
-    "padoSessionsRange": "PADO delay {delay}: sessions must be between {min} and {max}",
+    "padoDelayInvalid": "PADO delay {delay} must be a whole number from {min} to {max}, or disable",
+    "padoSessionsRange": "PADO delay {delay}: sessions must be a whole number from {min} to {max}",
     "duplicatePadoDelay": "PADO delay {delay} is listed twice",
     "padoDisableNeedsSessions": "PADO delay disable needs a session count",
     "padoOneWithoutSessions": "Only one PADO delay can be set without a session count",
     "padoAfterDisable": "PADO delay {delay} has more sessions than disable",
-    "connectionLimitFormat": "Connection limit {value} must be a number followed by /min or /sec (e.g. 60/sec)",
-    "fwmarkRange": "FWMark must be between {min} and {max}"
+    "connectionLimitFormat": "Connection limit {value} must be a number followed by /min or /sec (e.g. 60/sec)"
   },
   "auth": {
     "title": "Authentication Settings",
@@ -123,9 +120,6 @@
     "peerInterfaceId": "Peer Interface ID",
     "acceptPeerInterfaceId": "Accept Peer Interface ID",
     "peerInterfaceIdSecret": "Peer Interface ID Secret",
-    "minMtuRange": "Min MTU must be between {min} and {max}",
-    "mruRange": "MRU must be between {min} and {max}",
-    "interfaceCacheRange": "Interface cache must be between {min} and {max}",
     "lcpEchoFailureMin": "LCP echo failure must be a whole number of at least {min}",
     "lcpEchoIntervalMin": "LCP echo interval must be a whole number of at least {min}",
     "lcpEchoTimeoutMin": "LCP echo timeout must be a whole number of at least {min}",
@@ -162,15 +156,8 @@
     "sourceAddressInvalid": "Source address {value} must be an IPv4 address",
     "nasIpAddressInvalid": "NAS IP address {value} must be an IPv4 address",
     "daeServerInvalid": "DAE server {value} must be an IPv4 address",
-    "timeoutRange": "Timeout must be between {min} and {max}",
-    "maxTryRange": "Max try must be between {min} and {max}",
-    "interimIntervalRange": "Interim interval must be between {min} and {max}",
-    "interimJitterRange": "Interim jitter must be between {min} and {max}",
-    "acctTimeoutRange": "Accounting timeout must be between {min} and {max}",
-    "daePortRange": "DAE port must be between {min} and {max}",
     "daeNeedsServer": "Set a DAE server before changing its port or key; clear them to delete the stored values",
-    "daeKeyRequired": "A DAE server needs a DAE key",
-    "multiplierRange": "Multiplier must be between {min} and {max}"
+    "daeKeyRequired": "A DAE server needs a DAE key"
   },
   "radiusServer": {
     "addTitle": "Add RADIUS Server",
@@ -189,11 +176,7 @@
     "addressExists": "Server {address} already exists",
     "addressInvalid": "Server address {address} must be an IPv4 address",
     "keyRequired": "A shared key is required",
-    "keyInvalid": "The shared key must be 1 to {max} ASCII characters",
-    "portRange": "Auth port must be between {min} and {max}",
-    "acctPortRange": "Accounting port must be between {min} and {max}",
-    "priorityRange": "Priority must be between {min} and {max}",
-    "failTimeRange": "Fail time must be between {min} and {max}"
+    "keyInvalid": "The shared key must be 1 to {max} ASCII characters"
   },
   "localUser": {
     "addTitle": "Add Local User",
@@ -208,8 +191,6 @@
     "rateUpload": "Rate Limit Upload",
     "userExists": "User {username} already exists",
     "staticIpInvalid": "Static IP {value} must be an IPv4 address",
-    "rateDownloadRange": "Download rate limit must be a whole number from {min} to {max}",
-    "rateUploadRange": "Upload rate limit must be a whole number from {min} to {max}",
     "rateLimitBothDirections": "Set both the download and upload rate limits, or neither"
   },
   "ipPool": {
@@ -237,12 +218,12 @@
     "prefixRequired": "Every prefix row needs a prefix",
     "prefixInvalid": "Prefix {prefix} must be an IPv6 prefix with no bits set past its length",
     "duplicatePrefix": "Prefix {prefix} is listed twice",
-    "maskRange": "Prefix {prefix}: mask must be between {min} and {max}",
+    "maskRange": "Prefix {prefix}: mask must be a whole number from {min} to {max}",
     "delegateWithoutPrefix": "A delegate prefix needs at least one prefix in the pool",
     "delegatePrefixRequired": "Every delegate row needs a prefix",
     "delegatePrefixInvalid": "Delegate prefix {prefix} must be an IPv6 prefix with no bits set past its length",
     "delegationPrefixRequired": "Delegate {prefix} needs a delegation length",
-    "delegationPrefixRange": "Delegate {prefix}: delegation length must be between {min} and {max}",
+    "delegationPrefixRange": "Delegate {prefix}: delegation length must be a whole number from {min} to {max}",
     "duplicateDelegate": "Delegate {prefix} is listed twice"
   }
 }

@@ -144,10 +144,6 @@
   },
   "validation": {
     "routerIdInvalid": "Enter a router ID in IPv4 dotted form",
-    "referenceBandwidthRange": "Reference bandwidth must be between {min} and {max}",
-    "metricRange": "Metric must be between {min} and {max}",
-    "gracePeriodRange": "Grace period must be between {min} and {max}",
-    "supportedGraceTimeRange": "Supported grace time must be between {min} and {max}",
     "helperRouterIdInvalid": "Enter a helper router ID in IPv4 dotted form",
     "helperRouterIdDuplicate": "This router ID is already listed",
     "areaIdRequired": "Area ID is required",
@@ -157,14 +153,6 @@
     "rangeDuplicate": "Range prefix already exists",
     "interfaceRequired": "Please select an interface",
     "interfaceAreaInvalid": "Area must be a number from {min} to {max} or an IPv4 address",
-    "costRange": "Cost must be between {min} and {max}",
-    "priorityRange": "Priority must be between {min} and {max}",
-    "helloIntervalRange": "Hello interval must be between {min} and {max}",
-    "deadIntervalRange": "Dead interval must be between {min} and {max}",
-    "retransmitIntervalRange": "Retransmit interval must be between {min} and {max}",
-    "transmitDelayRange": "Transmit delay must be between {min} and {max}",
-    "ifmtuRange": "Interface MTU must be between {min} and {max}",
-    "instanceIdRange": "Instance ID must be between {min} and {max}",
     "protocolRequired": "Please select a protocol"
   }
 }

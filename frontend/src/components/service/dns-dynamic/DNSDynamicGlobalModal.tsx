@@ -102,7 +102,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`global.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? tc("rangeError", { field: t("global.interval"), ...problem.values }) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

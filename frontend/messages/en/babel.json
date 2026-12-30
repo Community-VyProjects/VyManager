@@ -46,8 +46,8 @@
     "enableDiversity": "Enable diversity-aware routing",
     "diversityFactor": "Diversity Factor",
     "timing": "Timing",
-    "resendDelay": "Resend Delay",
-    "smoothingHalfLife": "Smoothing Half-life"
+    "resendDelay": "Resend Delay (ms)",
+    "smoothingHalfLife": "Smoothing Half-life (s)"
   },
   "redistribute": {
     "description": "Select which protocols to redistribute into Babel",
@@ -107,19 +107,8 @@
     "selectList": "Select at least one access list or prefix list",
     "typeInvalid": "Type {value} is not supported on this device",
     "splitHorizonInvalid": "Split horizon {value} is not supported on this device",
-    "channelRange": "Channel number must be between {min} and {max}",
-    "helloIntervalRange": "Hello interval must be between {min} and {max} ms",
-    "updateIntervalRange": "Update interval must be between {min} and {max} ms",
-    "rxcostRange": "RX cost must be between {min} and {max}",
-    "maxRttPenaltyRange": "Max RTT penalty must be between {min} and {max} ms",
-    "rttDecayRange": "RTT decay must be between {min} and {max}",
-    "rttMinRange": "RTT min must be between {min} and {max} ms",
-    "rttMaxRange": "RTT max must be between {min} and {max} ms",
-    "diversityFactorRange": "Diversity factor must be between {min} and {max}",
-    "resendDelayRange": "Resend delay must be between {min} and {max} ms",
-    "smoothingHalfLifeRange": "Smoothing half-life must be between {min} and {max} seconds",
     "protocolInvalid": "Redistributing {value} is not supported on this device",
-    "accessListInvalid": "IPv4 access list {value} must be a number between {min} and {max}",
+    "accessListInvalid": "IPv4 access list {value} must be a whole number from {min} to {max}",
     "accessList6Invalid": "IPv6 access list {value} must not contain spaces or control characters",
     "prefixListInvalid": "Prefix list {value} may only contain letters, digits, hyphens and underscores"
   }

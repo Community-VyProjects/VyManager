@@ -21,6 +21,7 @@
   "nameServers": "DNS servers",
   "next": "Next",
   "prefixLength": "IPv6 prefix length to ask the provider for",
+  "lanPrefixLength": "LAN prefix length",
   "previewFailed": "The router could not be asked what the setup would change.",
   "problems": {
     "accountCharacters": "The username and password cannot contain quotes, backslashes or control characters.",
@@ -29,13 +30,10 @@
     "lanAddress": "Enter the LAN address with its prefix length, for example 192.168.1.1/24.",
     "lanOverlap": "This network overlaps the one on {name}. Pick another one.",
     "lanPort": "Pick a LAN port other than the WAN port.",
-    "lanPrefix": "The prefix length of the LAN must be {min} to {max}.",
     "nameServer": "{value} is not an IP address.",
     "nameServerCount": "The setup takes at most {max} DNS servers.",
     "nameServerRequired": "Add at least one DNS server.",
-    "prefixLength": "The IPv6 prefix length must be {min} to {max}.",
     "timeZone": "Pick a time zone.",
-    "vlan": "The VLAN must be {min} to {max}.",
     "wanAddress": "Enter the WAN address with its prefix length, for example 203.0.113.2/24.",
     "wanPort": "Pick the WAN port."
   },

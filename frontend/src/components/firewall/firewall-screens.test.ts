@@ -99,8 +99,6 @@ describe("their catalogs", () => {
       "delete.question": ["name"],
     },
     firewallGlobalOptions: {
-      "errors.timeoutRange": ["max", "min", "name"],
-      "errors.resolverIntervalRange": ["max", "min"],
       "errors.maxmindAccountQuote": ["character"],
       "errors.maxmindKeyQuote": ["character"],
     },

@@ -271,7 +271,7 @@ export function ripInterfaceOps(original: RipInterface | null, updated: RipInter
 
 export type RipRedistributeProblem = "selectProtocol" | "metricRange";
 
-/** Why a redistribute entry cannot be saved (a `validation.*` key), or null. */
+/** Why a redistribute entry cannot be saved, or null. */
 export function ripRedistributeProblem(updated: RipRedistribute, ranges: RipRanges): SaveIssue<RipRedistributeProblem> | null {
   if (!text(updated.protocol)) return saveIssue("selectProtocol");
   return rangeIssue("metricRange", wholeText(updated.metric), ranges.metric);
@@ -297,7 +297,7 @@ export type RipNetworkDistanceProblem =
   | "distanceRequired"
   | "distanceRange";
 
-/** Why a network distance cannot be saved (a `validation.*` key), or null. `configured` holds the stored prefixes. */
+/** Why a network distance cannot be saved, or null. `configured` holds the stored prefixes. */
 export function ripNetworkDistanceProblem(
   original: RipNetworkDistance | null,
   updated: RipNetworkDistance,

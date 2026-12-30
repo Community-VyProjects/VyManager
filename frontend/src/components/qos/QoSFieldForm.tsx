@@ -39,10 +39,14 @@ export function useQoSText() {
       })
       .join(" › ");
     if (isDescriptionProblem(problem.key)) return tc("rowError", { name: where, error: tc(problem.key, problem.values) });
+    const field = problem.field ? leafLabel(problem.field) : "";
+    if (problem.key === "leafRange") {
+      return tc("rowError", { name: where, error: tc("rangeError", { field, ...problem.values }) });
+    }
     return t(`problems.${problem.key}`, {
       ...problem.values,
       where,
-      field: problem.field ? leafLabel(problem.field) : "",
+      field,
     });
   };
   return { leafLabel, typeLabel, problemText };

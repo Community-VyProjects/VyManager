@@ -25,16 +25,14 @@
     "masterServers": "Master Servers",
     "masterServersPlaceholder": "e.g. salt-master.example.com or 10.0.0.1",
     "minionId": "Minion ID",
-    "interval": "Update Interval",
-    "minutes": "minutes",
+    "interval": "Update Interval (minutes)",
     "hash": "Hash Algorithm",
     "masterKeyUrl": "Master Key URL",
     "saveFailed": "Failed to save Salt Minion settings"
   },
   "problem": {
     "masterInvalid": "{master} is not an IP address or host name",
-    "masterDuplicate": "{master} is listed twice",
-    "intervalRange": "Update interval must be {min}-{max} minutes"
+    "masterDuplicate": "{master} is listed twice"
   },
   "remove": {
     "title": "Remove Salt Minion?",

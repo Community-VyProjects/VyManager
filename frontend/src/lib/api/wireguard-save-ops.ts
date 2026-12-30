@@ -881,6 +881,7 @@ export type WireGuardProblemKey =
   | "lastPeer"
   | "endpointRequired"
   | "serverPortRequired"
+  | "serverPortRange"
   | "clientAddressRequired"
   | "clientAddressInvalid"
   | "clientPrivateKeyRequired"
@@ -1183,7 +1184,7 @@ export function clientConfigProblem(
     const port = wholeText(input.endpointPort);
     if (!port) return problem("serverPortRequired");
     const range = refusingRange(port, caps, "port");
-    if (range) return problem("portRange", { ...range });
+    if (range) return problem("serverPortRange", { ...range });
   }
   if (!text(input.address)) return problem("clientAddressRequired");
   // The dialog fills both keys from one generated keypair.

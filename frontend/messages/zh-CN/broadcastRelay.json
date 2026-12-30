@@ -36,9 +36,7 @@
     "confirm": "删除实例"
   },
   "modal": {
-    "idRange": "实例 ID 必须是 {min} 到 {max} 之间的整数",
     "idExists": "中继实例 #{id} 已存在",
-    "portRange": "UDP 端口必须是 {min} 到 {max} 之间的整数",
     "interfacesRequired": "至少需要 {min} 个接口",
     "addressInvalid": "源地址必须是有效的 IPv4 地址（例如 192.168.1.1）",
     "editTitle": "编辑中继实例",

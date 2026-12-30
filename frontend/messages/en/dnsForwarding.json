@@ -63,8 +63,6 @@
   "problems": {
     "listenRequired": "Add at least one listen address; DNS forwarding cannot run without one.",
     "allowFromRequired": "Add at least one allowed network; DNS forwarding cannot run without one.",
-    "range": "{label} must be a whole number from {min} to {max}",
-    "rowRange": "{name}: {label} must be a whole number from {min} to {max}",
     "required": "{label} is required",
     "rowRequired": "{name}: {label} is required",
     "comma": "{label} cannot contain a comma",

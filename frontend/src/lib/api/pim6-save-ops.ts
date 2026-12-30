@@ -48,7 +48,7 @@ export type Pim6ProblemKey =
   | "prefixListInvalid"
   | "rpRequired";
 
-/** A keyed error under ``validation``; min and max fill a range message. */
+/** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
 export interface Pim6Problem {
   key: Pim6ProblemKey;
   min?: number;

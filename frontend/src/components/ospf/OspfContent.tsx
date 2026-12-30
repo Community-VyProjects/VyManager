@@ -1763,7 +1763,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                           </div>
                           <NumberField
                             id="ldp-sync-holddown"
-                            label={t("advanced.ldpSyncHolddown")}
+                            label={t("interfaceModal.ldpSyncHolddown")}
                             value={advancedEditing ? ldpSyncHolddown : String(config?.ldp_sync_holddown ?? "")}
                             onChange={setLdpSyncHolddown}
                             range={ospfRange(capabilities, "ldp_sync_holddown")}

@@ -28,7 +28,6 @@
   },
   "general": {
     "directoryRequired": "TFTP 服务器启动需要指定根目录",
-    "portRange": "端口必须在 {min} 到 {max} 之间",
     "title": "TFTP 服务器设置",
     "setupTitle": "配置 TFTP 服务器",
     "description": "配置提供服务的根目录、监听端口和上传行为",

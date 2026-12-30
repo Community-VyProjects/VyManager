@@ -28,8 +28,7 @@ import {
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
 } from "@/lib/api/nhrp-save-ops";
-import { isSecretMaskProblem } from "@/lib/save-ops";
-import { nhrpProblemArgs } from "./nhrp-form";
+import { useNhrpProblemText } from "./useNhrpProblemText";
 
 type FlagKey = "redirect" | "shortcut" | "nonCaching" | "shortcutDestination" | "registrationNoUnique";
 
@@ -53,6 +52,7 @@ export function NhrpTunnelModal({
 }: NhrpTunnelModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
+  const problemText = useNhrpProblemText();
   const isEdit = existing !== null;
   const { features, ranges } = capabilities;
 
@@ -77,9 +77,7 @@ export function NhrpTunnelModal({
     event.preventDefault();
     const problem = nhrpTunnelProblem(existing, draft, capabilities);
     if (problem) {
-      setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: t("shared.passPhrase") })
-        : t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      setError(problemText(problem));
       return;
     }
     setSubmitting(true);

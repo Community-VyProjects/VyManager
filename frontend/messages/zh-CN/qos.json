@@ -147,7 +147,6 @@
     "precedenceRequired": "已有设置的优先级需要填写值",
     "precedenceInvalid": "优先级 {id} 必须是 {min} 到 {max} 之间的整数",
     "precedenceDuplicate": "优先级 {id} 重复使用",
-    "leafRange": "{where}：{field} 必须是 {min} 到 {max} 之间的整数",
     "leafNameOrNumber": "{where}：{field} 必须是列表中的名称或 {min} 到 {max} 之间的整数",
     "thresholdOrder": "{where}：最小阈值必须小于最大阈值（{max}）",
     "queueLimitBelowMax": "{where}：队列上限不能小于最大阈值（{max}）",
