@@ -33,6 +33,8 @@ const answerOf = (url: string, from: string | null) => {
   if (url.includes("/dhcp-server/config")) {
     return { shared_networks: [{ name: `lan-of-${from}`, authoritative: true, subnets: [] }] };
   }
+  if (url.includes("/ethernet/config")) return { interfaces: [{ name: "lan-of-eth", type: "ethernet", addresses: [] }] };
+  if (url.includes("/show/all-interfaces")) return { interfaces: [{ name: "lan-of-wg", type: "wireguard" }], total: 1 };
   return url.includes("/firewall/zones/config")
     ? { zones: [{ name: "firewall", interfaces: [], vrfs: [], description: "firewall" }] }
     : {};
@@ -133,7 +135,7 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
   const finish = async () => {
     while (reads.length) await answer();
   };
-  const networks = () => search.runSearch("lan-of").map((r) => r.title).filter((title) => title.startsWith("lan-of"));
+  const networks = () => search.runSearch("lan-of").filter((r) => r.kind !== "interface").map((r) => r.title).filter((title) => title.startsWith("lan-of"));
   const rows = () => [...document.querySelectorAll<HTMLButtonElement>("button.group")];
   const starOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[aria-label]")!;
   const type = (text: string) =>
@@ -283,6 +285,18 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     assert.equal(search.indexReady, true);
     assert.deepEqual(search.runSearch("firewall"), []);
     assert.ok(search.runSearch("dashboard").length > 0);
+  });
+
+  it("offers an interface only when the list that has it opens", async () => {
+    const interfaces = () => search.runSearch("lan-of").filter((r) => r.kind === "interface").map((r) => r.title).sort();
+    grant({ ETHERNET: "READ" });
+    await connect("A");
+    await finish();
+    assert.deepEqual(interfaces(), ["lan-of-eth"]);
+    grant({ ETHERNET: "READ", WIREGUARD: "READ" });
+    await openPage();
+    await finish();
+    assert.deepEqual(interfaces(), ["lan-of-eth", "lan-of-wg"]);
   });
 
   it("offers the pages of the grants while the router is read", async () => {

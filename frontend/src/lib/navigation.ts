@@ -1,5 +1,6 @@
 import { Activity, Shield, ShieldAlert, Network, Lock, LayoutDashboard, Server, Settings, HeartPulse, Route as RouteIcon, Scale, ArrowLeftRight, Box, Waypoints, KeyRound, Globe, Globe2, ListTree, Link2, Radio, Phone, Key, Terminal, Gauge, Users } from "lucide-react";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
 
 export interface NavSection {
   id: string;
@@ -7,6 +8,8 @@ export interface NavSection {
   href: string;
   description?: string;
   searchParams?: Record<string, string>;
+  /** On a page of several features (see page-features): the ones that show this tab, any one of them. */
+  features?: readonly FeatureGroup[];
 }
 
 export interface NavChild {
@@ -68,27 +71,27 @@ export const navigation: NavItem[] = [
     ],
   },
   { title: "Interfaces", href: "/network/interfaces", icon: Network, requiredPermission: FeatureGroup.INTERFACES, sections: [
-      { id: "ethernet", title: "Ethernet", href: "/network/interfaces", description: "Ethernet interface configuration", searchParams: { type: "ethernet" } },
-      { id: "vlan", title: "VLAN", href: "/network/interfaces", description: "802.1Q VLAN and QinQ sub-interfaces", searchParams: { type: "vlan" } },
-      { id: "wireguard", title: "WireGuard", href: "/network/interfaces", description: "WireGuard VPN interfaces", searchParams: { type: "wireguard" } },
-      { id: "vxlan", title: "VXLAN", href: "/network/interfaces", description: "VXLAN overlay interfaces", searchParams: { type: "vxlan" } },
-      { id: "tunnel", title: "Tunnel", href: "/network/interfaces", description: "Tunnel interfaces (GRE, IPIP, etc.)", searchParams: { type: "tunnel" } },
-      { id: "bonding", title: "Bonding", href: "/network/interfaces", description: "Bonded interfaces", searchParams: { type: "bonding" } },
-      { id: "bridge", title: "Bridge", href: "/network/interfaces", description: "Bridge interfaces", searchParams: { type: "bridge" } },
-      { id: "dummy", title: "Dummy", href: "/network/interfaces", description: "Dummy interfaces", searchParams: { type: "dummy" } },
-      { id: "geneve", title: "GENEVE", href: "/network/interfaces", description: "GENEVE overlay interfaces", searchParams: { type: "geneve" } },
-      { id: "input", title: "Input", href: "/network/interfaces", description: "Input-only interfaces", searchParams: { type: "input" } },
-      { id: "l2tpv3", title: "L2TPv3", href: "/network/interfaces", description: "L2TPv3 interfaces", searchParams: { type: "l2tpv3" } },
-      { id: "loopback", title: "Loopback", href: "/network/interfaces", description: "Loopback interfaces", searchParams: { type: "loopback" } },
-      { id: "macsec", title: "MACsec", href: "/network/interfaces", description: "MACsec secure tunnel interfaces", searchParams: { type: "macsec" } },
-      { id: "pppoe", title: "PPPoE", href: "/network/interfaces", description: "PPPoE interfaces", searchParams: { type: "pppoe" } },
-      { id: "pseudo-ethernet", title: "Pseudo-Ethernet", href: "/network/interfaces", description: "Pseudo-Ethernet interfaces", searchParams: { type: "pseudo-ethernet" } },
-      { id: "sstpc", title: "SSTPC", href: "/network/interfaces", description: "SSTPC interfaces", searchParams: { type: "sstpc" } },
-      { id: "virtual-ethernet", title: "Virtual Ethernet", href: "/network/interfaces", description: "Virtual Ethernet interfaces", searchParams: { type: "virtual-ethernet" } },
-      { id: "vpp", title: "VPP", href: "/network/interfaces", description: "VPP interfaces", searchParams: { type: "vpp" } },
-      { id: "vti", title: "VTI", href: "/network/interfaces", description: "VTI interfaces", searchParams: { type: "vti" } },
-      { id: "wireless", title: "Wireless", href: "/network/interfaces", description: "Wireless interfaces", searchParams: { type: "wireless" } },
-      { id: "wwan", title: "WWAN", href: "/network/interfaces", description: "WWAN interfaces", searchParams: { type: "wwan" } },
+      { id: "ethernet", title: "Ethernet", href: "/network/interfaces", description: "Ethernet interface configuration", searchParams: { type: "ethernet" }, features: INTERFACE_TYPE_FEATURES.ethernet },
+      { id: "vlan", title: "VLAN", href: "/network/interfaces", description: "802.1Q VLAN and QinQ sub-interfaces", searchParams: { type: "vlan" }, features: INTERFACE_TYPE_FEATURES.vlan },
+      { id: "wireguard", title: "WireGuard", href: "/network/interfaces", description: "WireGuard VPN interfaces", searchParams: { type: "wireguard" }, features: INTERFACE_TYPE_FEATURES.wireguard },
+      { id: "vxlan", title: "VXLAN", href: "/network/interfaces", description: "VXLAN overlay interfaces", searchParams: { type: "vxlan" }, features: INTERFACE_TYPE_FEATURES.vxlan },
+      { id: "tunnel", title: "Tunnel", href: "/network/interfaces", description: "Tunnel interfaces (GRE, IPIP, etc.)", searchParams: { type: "tunnel" }, features: INTERFACE_TYPE_FEATURES.tunnel },
+      { id: "bonding", title: "Bonding", href: "/network/interfaces", description: "Bonded interfaces", searchParams: { type: "bonding" }, features: INTERFACE_TYPE_FEATURES.bonding },
+      { id: "bridge", title: "Bridge", href: "/network/interfaces", description: "Bridge interfaces", searchParams: { type: "bridge" }, features: INTERFACE_TYPE_FEATURES.bridge },
+      { id: "dummy", title: "Dummy", href: "/network/interfaces", description: "Dummy interfaces", searchParams: { type: "dummy" }, features: INTERFACE_TYPE_FEATURES.dummy },
+      { id: "geneve", title: "GENEVE", href: "/network/interfaces", description: "GENEVE overlay interfaces", searchParams: { type: "geneve" }, features: INTERFACE_TYPE_FEATURES.geneve },
+      { id: "input", title: "Input", href: "/network/interfaces", description: "Input-only interfaces", searchParams: { type: "input" }, features: INTERFACE_TYPE_FEATURES.input },
+      { id: "l2tpv3", title: "L2TPv3", href: "/network/interfaces", description: "L2TPv3 interfaces", searchParams: { type: "l2tpv3" }, features: INTERFACE_TYPE_FEATURES.l2tpv3 },
+      { id: "loopback", title: "Loopback", href: "/network/interfaces", description: "Loopback interfaces", searchParams: { type: "loopback" }, features: INTERFACE_TYPE_FEATURES.loopback },
+      { id: "macsec", title: "MACsec", href: "/network/interfaces", description: "MACsec secure tunnel interfaces", searchParams: { type: "macsec" }, features: INTERFACE_TYPE_FEATURES.macsec },
+      { id: "pppoe", title: "PPPoE", href: "/network/interfaces", description: "PPPoE interfaces", searchParams: { type: "pppoe" }, features: INTERFACE_TYPE_FEATURES.pppoe },
+      { id: "pseudo-ethernet", title: "Pseudo-Ethernet", href: "/network/interfaces", description: "Pseudo-Ethernet interfaces", searchParams: { type: "pseudo-ethernet" }, features: INTERFACE_TYPE_FEATURES["pseudo-ethernet"] },
+      { id: "sstpc", title: "SSTPC", href: "/network/interfaces", description: "SSTPC interfaces", searchParams: { type: "sstpc" }, features: INTERFACE_TYPE_FEATURES.sstpc },
+      { id: "virtual-ethernet", title: "Virtual Ethernet", href: "/network/interfaces", description: "Virtual Ethernet interfaces", searchParams: { type: "virtual-ethernet" }, features: INTERFACE_TYPE_FEATURES["virtual-ethernet"] },
+      { id: "vpp", title: "VPP", href: "/network/interfaces", description: "VPP interfaces", searchParams: { type: "vpp" }, features: INTERFACE_TYPE_FEATURES.vpp },
+      { id: "vti", title: "VTI", href: "/network/interfaces", description: "VTI interfaces", searchParams: { type: "vti" }, features: INTERFACE_TYPE_FEATURES.vti },
+      { id: "wireless", title: "Wireless", href: "/network/interfaces", description: "Wireless interfaces", searchParams: { type: "wireless" }, features: INTERFACE_TYPE_FEATURES.wireless },
+      { id: "wwan", title: "WWAN", href: "/network/interfaces", description: "WWAN interfaces", searchParams: { type: "wwan" }, features: INTERFACE_TYPE_FEATURES.wwan },
     ] },
   {
     title: "NAT",
@@ -167,36 +170,36 @@ export const navigation: NavItem[] = [
     icon: RouteIcon,
     children: [
       { title: "Unicast Protocols", href: "/routing/unicast-protocols", requiredPermission: FeatureGroup.UNICAST_PROTOCOLS, sections: [
-          { id: "bgp", title: "BGP", href: "/routing/unicast-protocols", description: "BGP routing protocol, neighbors and sessions", searchParams: { protocol: "bgp" } },
-          { id: "bgp-overview", title: "BGP Overview", href: "/routing/unicast-protocols", description: "BGP overview and summary", searchParams: { protocol: "bgp", tab: "overview" } },
-          { id: "bgp-neighbors", title: "BGP Neighbors", href: "/routing/unicast-protocols", description: "BGP neighbor list and details", searchParams: { protocol: "bgp", tab: "neighbors" } },
-          { id: "bgp-peer-groups", title: "BGP Peer Groups", href: "/routing/unicast-protocols", description: "Manage BGP peer groups", searchParams: { protocol: "bgp", tab: "peer-groups" } },
-          { id: "ospf", title: "OSPF", href: "/routing/unicast-protocols", description: "OSPF routing protocol and areas", searchParams: { protocol: "ospf" } },
-          { id: "ospfv3", title: "OSPFv3", href: "/routing/unicast-protocols", description: "OSPFv3 for IPv6", searchParams: { protocol: "ospfv3" } },
-          { id: "isis", title: "IS-IS", href: "/routing/unicast-protocols", description: "IS-IS routing protocol", searchParams: { protocol: "isis" } },
-          { id: "openfabric", title: "OpenFabric", href: "/routing/unicast-protocols", description: "OpenFabric routing protocol", searchParams: { protocol: "openfabric" } },
-          { id: "rip", title: "RIP", href: "/routing/unicast-protocols", description: "RIP routing protocol", searchParams: { protocol: "rip" } },
-          { id: "ripng", title: "RIPng", href: "/routing/unicast-protocols", description: "RIPng IPv6 routing", searchParams: { protocol: "ripng" } },
-          { id: "babel", title: "Babel", href: "/routing/unicast-protocols", description: "Babel routing protocol", searchParams: { protocol: "babel" } },
+          { id: "bgp", title: "BGP", href: "/routing/unicast-protocols", description: "BGP routing protocol, neighbors and sessions", searchParams: { protocol: "bgp" }, features: [FeatureGroup.BGP] },
+          { id: "bgp-overview", title: "BGP Overview", href: "/routing/unicast-protocols", description: "BGP overview and summary", searchParams: { protocol: "bgp", tab: "overview" }, features: [FeatureGroup.BGP] },
+          { id: "bgp-neighbors", title: "BGP Neighbors", href: "/routing/unicast-protocols", description: "BGP neighbor list and details", searchParams: { protocol: "bgp", tab: "neighbors" }, features: [FeatureGroup.BGP] },
+          { id: "bgp-peer-groups", title: "BGP Peer Groups", href: "/routing/unicast-protocols", description: "Manage BGP peer groups", searchParams: { protocol: "bgp", tab: "peer-groups" }, features: [FeatureGroup.BGP] },
+          { id: "ospf", title: "OSPF", href: "/routing/unicast-protocols", description: "OSPF routing protocol and areas", searchParams: { protocol: "ospf" }, features: [FeatureGroup.OSPF] },
+          { id: "ospfv3", title: "OSPFv3", href: "/routing/unicast-protocols", description: "OSPFv3 for IPv6", searchParams: { protocol: "ospfv3" }, features: [FeatureGroup.OSPFV3] },
+          { id: "isis", title: "IS-IS", href: "/routing/unicast-protocols", description: "IS-IS routing protocol", searchParams: { protocol: "isis" }, features: [FeatureGroup.ISIS] },
+          { id: "openfabric", title: "OpenFabric", href: "/routing/unicast-protocols", description: "OpenFabric routing protocol", searchParams: { protocol: "openfabric" }, features: [FeatureGroup.OPENFABRIC] },
+          { id: "rip", title: "RIP", href: "/routing/unicast-protocols", description: "RIP routing protocol", searchParams: { protocol: "rip" }, features: [FeatureGroup.RIP] },
+          { id: "ripng", title: "RIPng", href: "/routing/unicast-protocols", description: "RIPng IPv6 routing", searchParams: { protocol: "ripng" }, features: [FeatureGroup.RIPNG] },
+          { id: "babel", title: "Babel", href: "/routing/unicast-protocols", description: "Babel routing protocol", searchParams: { protocol: "babel" }, features: [FeatureGroup.BABEL] },
         ] },
       { title: "Static & Failover", href: "/routing/static-failover", requiredPermission: FeatureGroup.STATIC_ROUTES, sections: [
-          { id: "static-routes", title: "Static Routes", href: "/routing/static-failover/static-routes", description: "Manage static routes", searchParams: { section: "routes" } },
-          { id: "static-arp", title: "Static ARP", href: "/routing/static-failover/static-routes", description: "Manage static ARP entries", searchParams: { section: "arp" } },
-          { id: "multicast-routes", title: "Multicast Routes", href: "/routing/static-failover/static-routes", description: "Manage multicast routes", searchParams: { section: "mroute" } },
-          { id: "neighbor-proxy", title: "Neighbor Proxy", href: "/routing/static-failover/static-routes", description: "Manage neighbor proxies", searchParams: { section: "neighbor-proxy" } },
-          { id: "routing-tables", title: "Routing Tables", href: "/routing/static-failover/static-routes", description: "Manage routing tables", searchParams: { section: "tables" } },
+          { id: "static-routes", title: "Static Routes", href: "/routing/static-failover/static-routes", description: "Manage static routes", searchParams: { section: "routes" }, features: [FeatureGroup.STATIC_ROUTES] },
+          { id: "static-arp", title: "Static ARP", href: "/routing/static-failover/static-routes", description: "Manage static ARP entries", searchParams: { section: "arp" }, features: [FeatureGroup.STATIC_ROUTES] },
+          { id: "multicast-routes", title: "Multicast Routes", href: "/routing/static-failover/static-routes", description: "Manage multicast routes", searchParams: { section: "mroute" }, features: [FeatureGroup.STATIC_ROUTES] },
+          { id: "neighbor-proxy", title: "Neighbor Proxy", href: "/routing/static-failover/static-routes", description: "Manage neighbor proxies", searchParams: { section: "neighbor-proxy" }, features: [FeatureGroup.STATIC_ROUTES] },
+          { id: "routing-tables", title: "Routing Tables", href: "/routing/static-failover/static-routes", description: "Manage routing tables", searchParams: { section: "tables" }, features: [FeatureGroup.STATIC_ROUTES] },
         ] },
       {
         title: "Routing Infrastructure",
         href: "/routing/infrastructure",
         requiredPermission: FeatureGroup.ROUTING_INFRASTRUCTURE,
         sections: [
-          { id: "bfd", title: "BFD", href: "/routing/infrastructure", description: "Bidirectional Forwarding Detection", searchParams: { section: "bfd" } },
-          { id: "mpls", title: "MPLS", href: "/routing/infrastructure", description: "Multiprotocol Label Switching", searchParams: { section: "mpls" } },
-          { id: "segment-routing", title: "Segment Routing", href: "/routing/infrastructure", description: "Source routing with segments", searchParams: { section: "segment-routing" } },
-          { id: "nhrp", title: "NHRP", href: "/routing/infrastructure", description: "Next Hop Resolution Protocol", searchParams: { section: "nhrp" } },
-          { id: "rpki", title: "RPKI", href: "/routing/infrastructure", description: "Resource Public Key Infrastructure", searchParams: { section: "rpki" } },
-          { id: "traffic-engineering", title: "Traffic Engineering", href: "/routing/infrastructure", description: "MPLS-TE link parameter configuration", searchParams: { section: "traffic-engineering" } },
+          { id: "bfd", title: "BFD", href: "/routing/infrastructure", description: "Bidirectional Forwarding Detection", searchParams: { section: "bfd" }, features: [FeatureGroup.BFD] },
+          { id: "mpls", title: "MPLS", href: "/routing/infrastructure", description: "Multiprotocol Label Switching", searchParams: { section: "mpls" }, features: [FeatureGroup.MPLS] },
+          { id: "segment-routing", title: "Segment Routing", href: "/routing/infrastructure", description: "Source routing with segments", searchParams: { section: "segment-routing" }, features: [FeatureGroup.SEGMENT_ROUTING] },
+          { id: "nhrp", title: "NHRP", href: "/routing/infrastructure", description: "Next Hop Resolution Protocol", searchParams: { section: "nhrp" }, features: [FeatureGroup.NHRP] },
+          { id: "rpki", title: "RPKI", href: "/routing/infrastructure", description: "Resource Public Key Infrastructure", searchParams: { section: "rpki" }, features: [FeatureGroup.RPKI] },
+          { id: "traffic-engineering", title: "Traffic Engineering", href: "/routing/infrastructure", description: "MPLS-TE link parameter configuration", searchParams: { section: "traffic-engineering" }, features: [FeatureGroup.TRAFFIC_ENGINEERING] },
         ],
       },
       { title: "Multicast", href: "/routing/multicast", requiredPermission: FeatureGroup.MULTICAST },

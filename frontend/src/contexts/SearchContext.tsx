@@ -10,7 +10,7 @@ import React, {
 } from "react";
 import { useLocale, useMessages } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
-import { buildNavigationIndex, openPages } from "@/lib/search/navigation-index";
+import { buildNavigationIndex, openable } from "@/lib/search/navigation-index";
 import { buildDynamicSearchIndex } from "@/lib/search/indexers";
 import { searchIndex, getIndexFacets } from "@/lib/search/engine";
 import { dedupeSearchResults } from "@/lib/search/dedupe";
@@ -92,7 +92,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     const grants = new Set(readable.split(","));
     const mayRead = (feature: FeatureGroup) => !instanceId || grants.has(feature);
     // The pages can be searched while the router answers.
-    const pages = openPages(navigationSearchIndex, mayRead);
+    const pages = openable(navigationSearchIndex, mayRead);
     setEntries(dedupeSearchResults(pages));
 
     if (!instanceId) {
@@ -106,7 +106,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
     try {
       const dynamic = await buildDynamicSearchIndex(i18n, mayRead);
       if (overtaken()) return;
-      setEntries(dedupeSearchResults([...pages, ...dynamic]));
+      setEntries(dedupeSearchResults([...pages, ...openable(dynamic, mayRead)]));
     } catch (error) {
       console.error("Failed to build search index:", error);
     } finally {

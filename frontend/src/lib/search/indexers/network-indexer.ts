@@ -7,7 +7,8 @@ import { dhcpServerService } from "@/lib/api/dhcp-server";
 import { natService } from "@/lib/api/nat";
 import { vrfService } from "@/lib/api/vrf";
 import { ALL_VPP_SUB_TYPES, VPP_NAME_PATTERNS } from "@/lib/api/vpp-save-ops";
-import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { INTERFACE_TYPE_FEATURES, type InterfaceType } from "@/lib/interface-types";
+import { pageFeatures } from "@/lib/page-features";
 import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 import { Network, Layers } from "lucide-react";
 import { buildHref, buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -37,17 +38,29 @@ const VRF_TABS = [
  * that type's own list. It types every VPP interface `vpp`; the page lists those by the kind their
  * name gives. OpenVPN and VRF have pages of their own. A type without a list opens the page as it is.
  */
-function interfaceHref(name: string, type: string, typeOf: ReadonlyMap<string, string>): string {
+function interfaceScreen(
+  name: string,
+  type: string,
+  typeOf: ReadonlyMap<string, string>
+): { href: string; openedBy: readonly FeatureGroup[] } {
   const level = VLAN_LEVELS.find((known) => known === type);
   const parent = name.split(".")[0];
   const listed = level ? typeOf.get(parent) : type;
-  if (listed === "openvpn") return "/vpn/openvpn";
-  if (listed === "vrf") return buildHref("/network/vrf", { vrf: name });
+  if (listed === "openvpn") return { href: "/vpn/openvpn", openedBy: [FeatureGroup.OPENVPN] };
+  if (listed === "vrf") return { href: buildHref("/network/vrf", { vrf: name }), openedBy: [FeatureGroup.VRF] };
   const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
-  if (vlanParent) return buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level });
+  if (vlanParent) {
+    return {
+      href: buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level }),
+      openedBy: INTERFACE_TYPE_FEATURES[vlanParent],
+    };
+  }
   const vppSubTab = listed === "vpp" && ALL_VPP_SUB_TYPES.find((kind) => VPP_NAME_PATTERNS[kind].test(parent));
-  if (vppSubTab) return buildHref("/network/interfaces", { type: "vpp", vppSubTab });
-  return buildHref("/network/interfaces", listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed) ? { type: listed } : {});
+  if (vppSubTab) return { href: buildHref("/network/interfaces", { type: "vpp", vppSubTab }), openedBy: INTERFACE_TYPE_FEATURES.vpp };
+  if (listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed)) {
+    return { href: buildHref("/network/interfaces", { type: listed }), openedBy: INTERFACE_TYPE_FEATURES[listed as InterfaceType] };
+  }
+  return { href: "/network/interfaces", openedBy: pageFeatures(FeatureGroup.INTERFACES) };
 }
 
 function indexInterfaces(
@@ -79,7 +92,7 @@ function indexInterfaces(
         kind: "interface",
         feature: FEATURE_NETWORK,
         subcategory: i18n.nav("Interfaces"),
-        href: interfaceHref(name, type, typeOf),
+        ...interfaceScreen(name, type, typeOf),
         icon: Network,
         keywords: [name, type, description ?? "", i18n.label("interface"), "ethernet", "vlan"],
         data: { name, type, description },

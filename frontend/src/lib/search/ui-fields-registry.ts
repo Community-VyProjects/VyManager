@@ -75,7 +75,7 @@ function fieldToResult(field: UiFieldDefinition, i18n: SearchI18n): SearchResult
     subcategory,
     href: buildHref(field.href, field.searchParams),
     icon: Settings,
-    permission: field.permission,
+    openedBy: [field.permission],
     keywords: [
       label,
       section,

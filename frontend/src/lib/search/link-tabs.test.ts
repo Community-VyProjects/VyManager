@@ -10,7 +10,9 @@ import {
 } from "@/lib/query-tabs";
 import { GROUP_TYPES } from "@/lib/api/firewall-groups-save-ops";
 import { ALL_VPP_SUB_TYPES } from "@/lib/api/vpp-save-ops";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { PAGE_FEATURES } from "@/lib/page-features";
 import { navigation } from "@/lib/navigation";
 import { configSources } from "./config-sources";
 import { englishSearchI18n } from "./i18n";
@@ -510,5 +512,17 @@ describe("indexed objects", () => {
     assert.equal(await href("interface-red"), "/network/vrf?vrf=red");
     assert.equal(await href("interface-cust.a"), "/network/vrf?vrf=cust.a");
     assert.equal(await href("interface-tailscale0"), "/network/interfaces");
+  });
+
+  it("name for an interface the features that open that list", async () => {
+    const openedBy = async (id: string) => (await index()).find((result) => result.id === id)?.openedBy;
+    assert.deepEqual(await openedBy("interface-eth0"), [FeatureGroup.ETHERNET]);
+    assert.deepEqual(await openedBy("interface-eth0.10"), [FeatureGroup.ETHERNET]);
+    assert.deepEqual(await openedBy("interface-bond0.20"), [FeatureGroup.BONDING]);
+    assert.deepEqual(await openedBy("interface-wg0"), [FeatureGroup.WIREGUARD]);
+    assert.deepEqual(await openedBy("interface-vtun0"), [FeatureGroup.OPENVPN]);
+    assert.deepEqual(await openedBy("interface-vppgre1"), [FeatureGroup.VPP]);
+    assert.deepEqual(await openedBy("interface-red"), [FeatureGroup.VRF]);
+    assert.deepEqual(await openedBy("interface-tailscale0"), PAGE_FEATURES[FeatureGroup.INTERFACES]);
   });
 });

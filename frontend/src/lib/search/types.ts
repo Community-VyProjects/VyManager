@@ -60,8 +60,8 @@ export interface SearchResult {
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
   starred?: boolean;
-  /** On a menu page, its tabs and its fields: the menu entry's permission (see openPages) */
-  permission?: FeatureGroup;
+  /** The features whose read permission opens the place it links to, any one of them (see openable) */
+  openedBy?: readonly FeatureGroup[];
 }
 
 export interface SearchFilters {

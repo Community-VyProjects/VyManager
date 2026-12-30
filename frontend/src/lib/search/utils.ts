@@ -29,7 +29,7 @@ export interface CreateSearchResultInput {
   keywords?: string[];
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
-  permission?: FeatureGroup;
+  openedBy?: readonly FeatureGroup[];
 }
 
 /** Build a normalized search result with merged keywords for matching */
@@ -62,7 +62,7 @@ export function createSearchResult(input: CreateSearchResultInput): SearchResult
     href: input.href,
     data: input.data,
     icon: input.icon,
-    permission: input.permission,
+    openedBy: input.openedBy,
   };
 }
 

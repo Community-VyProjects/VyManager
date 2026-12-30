@@ -3,8 +3,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { apiClient } from "@/lib/api/client";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { navigation } from "@/lib/navigation";
+import { PAGE_FEATURES } from "@/lib/page-features";
 import { buildDynamicSearchIndex } from "./indexers";
-import { buildNavigationIndex, openPages } from "./navigation-index";
+import { buildNavigationIndex, openable } from "./navigation-index";
 
 /** The endpoints the index asks a user who may read only this feature. */
 async function askedWith(feature: FeatureGroup): Promise<string[]> {
@@ -46,6 +49,9 @@ function backendPermissions(): Map<string, string> {
   return found;
 }
 
+/** Every menu entry that names a page. */
+const pages = navigation.flatMap((item) => [item, ...(item.children ?? [])]);
+
 describe("what the search index asks and offers by permission", () => {
   it("asks each config with the permission its route checks", { skip: !existsSync(BACKEND) }, async () => {
     const checked = backendPermissions();
@@ -65,12 +71,52 @@ describe("what the search index asks and offers by permission", () => {
 
   it("offers a page, its tabs and its fields only to a user who may open it", () => {
     const paths = (...granted: FeatureGroup[]) =>
-      new Set(openPages(buildNavigationIndex(), (feature) => granted.includes(feature)).map((page) => page.href!.split("?")[0]));
+      new Set(openable(buildNavigationIndex(), (feature) => granted.includes(feature)).map((page) => page.href!.split("?")[0]));
     assert.deepEqual([...paths()], ["/"]);
     assert.deepEqual([...paths(FeatureGroup.SYSTEM)].sort(), ["/", "/system/settings"]);
     assert.deepEqual([...paths(FeatureGroup.FIREWALL_GLOBAL_OPTIONS)].sort(), ["/", "/firewall/global-options"]);
     // A page of several features opens with any one of them, as in the menu.
-    assert.ok(paths(FeatureGroup.WIREGUARD).has("/network/interfaces"));
-    assert.ok(paths(FeatureGroup.FAILOVER).size > 1);
+    for (const [entry, features] of Object.entries(PAGE_FEATURES)) {
+      const page = pages.find(({ requiredPermission }) => requiredPermission === entry)?.href;
+      assert.ok(page, entry);
+      for (const feature of features) assert.ok(paths(feature).has(page), `${page} with ${feature}`);
+    }
+  });
+
+  it("offers a tab of a page of several features only to a user the page shows it to", () => {
+    /** The feature of each entry of a page's `{ id: "...", ... permission: FeatureGroup.X }` list. */
+    const listed = (path: string) =>
+      Object.fromEntries(
+        [...readFileSync(path, "utf8").matchAll(/\{ id: "([^"]+)"[^\n]*permission: FeatureGroup\.(\w+)/g)].map(([, id, feature]) => [
+          id,
+          [FeatureGroup[feature as keyof typeof FeatureGroup]],
+        ]),
+      );
+    // The tab a section names, and the page's own table of who sees which.
+    const TABLES: Record<string, [string, Record<string, readonly FeatureGroup[]>]> = {
+      "/network/interfaces": ["type", INTERFACE_TYPE_FEATURES],
+      "/routing/unicast-protocols": ["protocol", listed("src/app/routing/unicast-protocols/page.tsx")],
+      "/routing/infrastructure": ["section", listed("src/app/routing/infrastructure/page.tsx")],
+    };
+    let checked = 0;
+    for (const { title, requiredPermission, sections = [] } of pages) {
+      for (const section of sections) {
+        if (!requiredPermission || !(requiredPermission in PAGE_FEATURES)) {
+          assert.equal(section.features, undefined, `${title}: ${section.id} goes by its page`);
+          continue;
+        }
+        const [parameter, table] = TABLES[section.href] ?? [];
+        // The static routes are a page of their own, under one feature.
+        const expected = table ? table[section.searchParams?.[parameter!] ?? ""] : [FeatureGroup.STATIC_ROUTES];
+        assert.ok(expected, `${title}: ${section.id}`);
+        assert.deepEqual(section.features, expected, `${title}: ${section.id}`);
+        checked += 1;
+      }
+    }
+    assert.ok(checked > 40);
+
+    const tabs = (...granted: FeatureGroup[]) => openable(buildNavigationIndex(), (feature) => granted.includes(feature)).map((page) => page.href);
+    assert.deepEqual(tabs(FeatureGroup.OSPF).sort(), ["/", "/routing/unicast-protocols", "/routing/unicast-protocols?protocol=ospf"]);
+    assert.deepEqual(tabs(FeatureGroup.FAILOVER).sort(), ["/", "/routing/static-failover"]);
   });
 });
