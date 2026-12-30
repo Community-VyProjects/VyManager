@@ -21,7 +21,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRangeField, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { useSSHProblemMessage } from "./ssh-form";
 
@@ -71,7 +71,7 @@ export function SSHProtectionModal({
       disable_host_validation: disableHostValidation,
       dynamic_protection: {
         enabled: dpEnabled,
-        allow_from: withPendingValue(allowFrom, allowFromDraft, canonicalPrefix),
+        allow_from: withDraftValue(allowFrom, allowFromDraft, canonicalPrefix),
         block_time: blockTime,
         detect_time: detectTime,
         threshold,

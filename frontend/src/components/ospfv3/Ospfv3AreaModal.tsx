@@ -98,12 +98,12 @@ export function Ospfv3AreaModal({
   const rangesWithDraft = () => ospfv3RangesWithDraft(ranges.map(toRange), newRangePrefix, newRangeMode);
 
   const addRange = () => {
-    const pending = rangesWithDraft();
-    if (pending.problem) {
-      setError(problemText(pending.problem));
+    const merged = rangesWithDraft();
+    if (merged.problem) {
+      setError(problemText(merged.problem));
       return;
     }
-    setRanges(pending.ranges.map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
+    setRanges(merged.ranges.map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
     setNewRangePrefix("");
     setNewRangeMode("advertise");
     setError(null);
@@ -113,9 +113,9 @@ export function Ospfv3AreaModal({
 
   const handleSubmit = async () => {
     // A prefix typed but not added is saved too, or blocks the save.
-    const pending = rangesWithDraft();
-    if (pending.problem) {
-      setError(problemText(pending.problem));
+    const merged = rangesWithDraft();
+    if (merged.problem) {
+      setError(problemText(merged.problem));
       return;
     }
     const area: Ospfv3Area = {
@@ -123,7 +123,7 @@ export function Ospfv3AreaModal({
       area_type: areaType || null,
       area_type_no_summary: subTyped && noSummary,
       nssa_default_information_originate: areaType === "nssa" && nssaDefaultOriginate,
-      ranges: pending.ranges,
+      ranges: merged.ranges,
       export_list: exportList || null,
       import_list: importList || null,
     };

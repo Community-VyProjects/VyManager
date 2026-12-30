@@ -23,7 +23,7 @@ import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { errorLines } from "@/lib/pick-lists";
 import { usePickLists } from "@/hooks/usePickLists";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHAuthenticationModalProps {
@@ -40,7 +40,7 @@ const PICKS = ["pki"] as const;
 
 type AccessList = "allow_users" | "allow_groups" | "deny_users" | "deny_groups";
 
-const EMPTY_DRAFTS: Record<AccessList, string> = {
+const NO_DRAFTS: Record<AccessList, string> = {
   allow_users: "",
   allow_groups: "",
   deny_users: "",
@@ -65,7 +65,7 @@ export function SSHAuthenticationModal({
 
   const [disablePassword, setDisablePassword] = useState(config.disable_password_authentication);
   const [access, setAccess] = useState<Record<AccessList, string[]>>({ ...config.access_control });
-  const [drafts, setDrafts] = useState<Record<AccessList, string>>(EMPTY_DRAFTS);
+  const [drafts, setDrafts] = useState<Record<AccessList, string>>(NO_DRAFTS);
   const [trustedCa, setTrustedCa] = useState(config.trusted_user_ca ?? "");
   const [pinRequired, setPinRequired] = useState(config.fido.pin_required);
   const [touchRequired, setTouchRequired] = useState(config.fido.touch_required);
@@ -84,10 +84,10 @@ export function SSHAuthenticationModal({
       ...config,
       disable_password_authentication: disablePassword,
       access_control: {
-        allow_users: withPendingValue(access.allow_users, drafts.allow_users),
-        allow_groups: withPendingValue(access.allow_groups, drafts.allow_groups),
-        deny_users: withPendingValue(access.deny_users, drafts.deny_users),
-        deny_groups: withPendingValue(access.deny_groups, drafts.deny_groups),
+        allow_users: withDraftValue(access.allow_users, drafts.allow_users),
+        allow_groups: withDraftValue(access.allow_groups, drafts.allow_groups),
+        deny_users: withDraftValue(access.deny_users, drafts.deny_users),
+        deny_groups: withDraftValue(access.deny_groups, drafts.deny_groups),
       },
       trusted_user_ca: caSupported ? trustedCa || null : config.trusted_user_ca,
       fido: fidoSupported ? { pin_required: pinRequired, touch_required: touchRequired } : config.fido,

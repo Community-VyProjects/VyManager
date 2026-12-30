@@ -33,7 +33,7 @@ import {
   normalizeLdpNeighborDraft,
   normalizeLdpSetupDraft,
   normalizeLdpTargetedDraft,
-  NO_TARGETED_TYPED,
+  NO_TARGETED_DRAFTS,
   normalizeParametersDraft,
   type MplsLdpFiltersDraft,
   type MplsLdpGeneralDraft,
@@ -833,7 +833,7 @@ describe("targeted neighbor add boxes", () => {
     const { draft, submitted } = check(emptyLdp(), { ipv4: " 192.0.2.2 ", ipv6: " 2001:db8::1 " }, (d) => { d.ipv4.addresses = ["192.0.2.1"]; });
     assert.deepEqual(submitted.ipv4.addresses, ["192.0.2.1", "192.0.2.2"]);
     assert.deepEqual(submitted.ipv6.addresses, ["2001:db8::1"]);
-    assert.deepEqual(mplsLdpTargetedTypedCheck(emptyLdp(), draft, NO_TARGETED_TYPED, RANGES).submitted, draft);
+    assert.deepEqual(mplsLdpTargetedTypedCheck(emptyLdp(), draft, NO_TARGETED_DRAFTS, RANGES).submitted, draft);
   });
 
   it("ignores a blank box and an address already listed in another spelling", () => {
@@ -869,7 +869,7 @@ describe("targeted neighbor add boxes", () => {
     const ldp = emptyLdp();
     const duplicate = (d: MplsLdpTargetedDraft) => { d.ipv6.addresses = ["2001:db8::1", "2001:DB8:0::1"]; };
     const expected = { key: "targetedAddressDuplicate", values: { family: "IPv6", address: "2001:DB8:0::1" } };
-    assert.deepEqual(check(ldp, NO_TARGETED_TYPED, duplicate).shown, expected);
+    assert.deepEqual(check(ldp, NO_TARGETED_DRAFTS, duplicate).shown, expected);
     assert.deepEqual(check(ldp, { ipv4: "192.", ipv6: "" }, duplicate).shown, expected);
     const invalid = check(ldp, { ipv4: "192.", ipv6: "" }, (d) => { d.ipv4.addresses = ["2001:db8::1"]; });
     assert.deepEqual(invalid.shown, { key: "targetedAddressInvalid", values: { family: "IPv4", address: "2001:db8::1" } });

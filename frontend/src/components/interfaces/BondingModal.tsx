@@ -31,7 +31,7 @@ import {
   bondingSubCapabilities,
   bondingSupports,
   isOwnProblem,
-  withBondingDrafts,
+  bondingWithDrafts,
   type BondMembers,
   type BondingDrafts,
   type BondingForm,
@@ -162,7 +162,7 @@ export function BondingModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const saved = withBondingDrafts(form, drafts);
+    const saved = bondingWithDrafts(form, drafts);
     const issue = bondingProblem(original, saved, capabilities, { others: others.map((o) => o.name), ethernet });
     if (issue) {
       setTab(problemTab(issue));

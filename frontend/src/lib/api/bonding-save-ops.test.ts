@@ -9,7 +9,7 @@ import {
   bondingProblem,
   bondingSaveOps,
   bondingSupports,
-  withBondingDrafts,
+  bondingWithDrafts,
   type BondingContext,
   type BondingForm,
   type BondingProblem,
@@ -533,9 +533,9 @@ describe("bondingProblem", () => {
 
   it("checks and saves the add-box text that was typed but not added", () => {
     const loaded = bond({ mode: "active-backup" });
-    const saved = withBondingDrafts(bondingForm(loaded), { ...NO_BONDING_DRAFTS, arpTargets: " 192.0.2.9 " });
+    const saved = bondingWithDrafts(bondingForm(loaded), { ...NO_BONDING_DRAFTS, arpTargets: " 192.0.2.9 " });
     assert.deepEqual(saveOps(loaded, saved), [op("set_arp_monitor_target", "192.0.2.9")]);
-    const bad = withBondingDrafts(bondingForm(loaded), { ...NO_BONDING_DRAFTS, arpTargets: "x" });
+    const bad = bondingWithDrafts(bondingForm(loaded), { ...NO_BONDING_DRAFTS, arpTargets: "x" });
     assert.equal(key(bondingProblem(loaded, bad, CAPS15, CONTEXT)), "arpTargetInvalid");
   });
 });

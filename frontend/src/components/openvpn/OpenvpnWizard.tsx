@@ -34,7 +34,7 @@ import {
 } from "@/lib/api/openvpn-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { cn } from "@/lib/utils";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
 import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
@@ -155,7 +155,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
   };
   const securityKinds = { psk: t("fields.securityPsk"), tls: t("tabs.tls") };
   const fields = { form, update, capabilities, pki, disabled: loading, quick: true };
-  const joined = (values: string[], typed = "") => withPendingValue(values, typed).join(t("shared.listSeparator"));
+  const joined = (values: string[], draft = "") => withDraftValue(values, draft).join(t("shared.listSeparator"));
   const review: [string, string][] = [
     [t("mode"), modeLabel(form.mode)],
     [te("modal.interfaceName"), form.name.trim()],

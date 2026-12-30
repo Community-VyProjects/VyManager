@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
 import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
 
@@ -42,8 +42,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [gatewayAddresses, setGatewayAddresses] = useState<string[]>(config.gateway_addresses || []);
   const [nameServers, setNameServers] = useState<string[]>(config.name_servers || []);
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
-  const [pendingGateway, setPendingGateway] = useState("");
-  const [pendingNameServer, setPendingNameServer] = useState("");
+  const [gatewayDraft, setGatewayDraft] = useState("");
+  const [nameServerDraft, setNameServerDraft] = useState("");
   const [maxSessions, setMaxSessions] = useState(config.max_concurrent_sessions || "");
   const [threadCount, setThreadCount] = useState(config.thread_count || "");
   const [luaFile, setLuaFile] = useState(config.lua_file || "");
@@ -81,8 +81,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
         description,
         default_pool: defaultPool,
         default_ipv6_pool: defaultIpv6Pool,
-        gateway_addresses: withPendingValue(gatewayAddresses, pendingGateway),
-        name_servers: withPendingValue(nameServers, pendingNameServer),
+        gateway_addresses: withDraftValue(gatewayAddresses, gatewayDraft),
+        name_servers: withDraftValue(nameServers, nameServerDraft),
         max_concurrent_sessions: maxSessions,
         thread_count: threadCount,
         lua_file: luaFile,
@@ -131,8 +131,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             values={gatewayAddresses}
             placeholder={t("examplePlaceholder", { example: "10.0.0.1/24" })}
             onChange={setGatewayAddresses}
-            draft={pendingGateway}
-            onDraftChange={setPendingGateway}
+            draft={gatewayDraft}
+            onDraftChange={setGatewayDraft}
           />
 
           <MultiValueInput
@@ -141,8 +141,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             values={nameServers}
             placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
             onChange={setNameServers}
-            draft={pendingNameServer}
-            onDraftChange={setPendingNameServer}
+            draft={nameServerDraft}
+            onDraftChange={setNameServerDraft}
           />
 
           <div className="grid grid-cols-2 gap-4">

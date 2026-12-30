@@ -85,7 +85,7 @@ export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonTex
   const id = useId();
   // The add box's text as it was when the user last left the box.
   const [leftWith, setLeftWith] = useState("");
-  const invalid = wanAddressProblem(draft, leftWith === draft.typed);
+  const invalid = wanAddressProblem(draft, leftWith === draft.addressDraft);
   const { preview } = shown;
 
   return (
@@ -101,14 +101,14 @@ export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonTex
           disabled={disabled}
         />
       </div>
-      <div onBlur={() => setLeftWith(draft.typed)}>
+      <div onBlur={() => setLeftWith(draft.addressDraft)}>
         <MultiValueInput
           id={`${id}-addresses`}
           label={t("routerAccess.wan.addresses")}
           values={draft.addresses}
           onChange={(addresses) => onEdit({ addresses })}
-          draft={draft.typed}
-          onDraftChange={(typed) => onEdit({ typed })}
+          draft={draft.addressDraft}
+          onDraftChange={(addressDraft) => onEdit({ addressDraft })}
           compareKey={canonicalAddress}
           disabled={disabled}
         />

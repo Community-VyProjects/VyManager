@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PolicyInterfacesField } from "./PolicyInterfacesField";
 import { routeService, type PolicyRoute, type RouteCapabilitiesResponse } from "@/lib/api/route";
-import { policyFormFrom, policyProblem, policyUpdateOps, withInterfaceDraft } from "@/lib/api/route-save-ops";
+import { policyFormFrom, policyProblem, policyUpdateOps, policyWithDraft } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { useTranslations } from "next-intl";
@@ -34,7 +34,7 @@ export function ManagePolicyInterfacesModal({
   const [error, setError] = useState<string | null>(null);
 
   // A pattern still in the box counts as added, so Save sees it.
-  const saved = withInterfaceDraft({ ...policyFormFrom(policy), interfaces }, pattern);
+  const saved = policyWithDraft({ ...policyFormFrom(policy), interfaces }, pattern);
   const hasChanges = policyUpdateOps(policy, saved).length > 0;
 
   const handleSubmit = async (event: FormEvent) => {

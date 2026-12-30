@@ -33,7 +33,7 @@ import {
 import { utf8Length } from "../validators/utf8-length";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp } from "./types/ethernet";
 import type {
   WirelessCapabilities,
@@ -337,15 +337,15 @@ export interface WirelessDrafts extends SubDrafts {
 
 export const NO_WIRELESS_DRAFTS: WirelessDrafts = { ...NO_DRAFTS, wepKey: "", acceptMac: "", denyMac: "" };
 
-/** The form with each list's pending add-box text merged in. */
-export function withWirelessDrafts(form: WirelessForm, drafts: WirelessDrafts): WirelessForm {
+/** The form with each list's add-box text merged in. */
+export function wirelessWithDrafts(form: WirelessForm, drafts: WirelessDrafts): WirelessForm {
   return {
     ...withDrafts(form, drafts),
-    wep: { ...form.wep, keys: withPendingValue(form.wep.keys, drafts.wepKey) },
+    wep: { ...form.wep, keys: withDraftValue(form.wep.keys, drafts.wepKey) },
     station: {
       ...form.station,
-      accept_mac: withPendingValue(form.station.accept_mac, drafts.acceptMac),
-      deny_mac: withPendingValue(form.station.deny_mac, drafts.denyMac),
+      accept_mac: withDraftValue(form.station.accept_mac, drafts.acceptMac),
+      deny_mac: withDraftValue(form.station.deny_mac, drafts.denyMac),
     },
   };
 }

@@ -22,7 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { NumberField } from "@/components/ui/number-field";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
@@ -31,10 +31,10 @@ import {
   type RouterAdvertInterface,
 } from "@/lib/api/router-advert";
 import {
-  emptyPending,
+  NO_DRAFTS,
   interfaceDraft,
   interfaceProblem,
-  interfaceWithPending,
+  withDrafts,
   listKey,
   nat64Draft,
   nat64Problem,
@@ -48,7 +48,7 @@ import {
   type InterfaceDraft,
   type ListField,
   type Nat64Draft,
-  type PendingText,
+  type InterfaceDrafts,
   type PrefixDraft,
   type RouteDraft,
   type RouterAdvertProblem,
@@ -83,7 +83,7 @@ export function RouterAdvertInterfaceModal({
   const { features, values, ranges, defaults } = capabilities;
 
   const [draft, setDraft] = useState<InterfaceDraft>(() => interfaceDraft(existing));
-  const [pending, setPending] = useState<PendingText>(emptyPending);
+  const [drafts, setDrafts] = useState<InterfaceDrafts>(NO_DRAFTS);
   const [tab, setTab] = useState<RouterAdvertTab>("general");
 
   const [prefixEditor, setPrefixEditor] = useState<RowEditor<PrefixDraft>>(null);
@@ -189,7 +189,7 @@ export function RouterAdvertInterfaceModal({
       setError(t("validation.nat64FormOpen"));
       return;
     }
-    const merged = interfaceWithPending(draft, pending);
+    const merged = withDrafts(draft, drafts);
     const problem = interfaceProblem(merged, capabilities);
     if (problem) {
       setTab(problemTab(problem.key));
@@ -223,8 +223,8 @@ export function RouterAdvertInterfaceModal({
       label={label}
       values={draft[field]}
       onChange={(next) => updateKey(field, next)}
-      draft={pending[field]}
-      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
+      draft={drafts[field]}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [field]: text })))}
       compareKey={(value) => listKey(field, value)}
       placeholder={t("modal.examplePlaceholder", { example })}
     />

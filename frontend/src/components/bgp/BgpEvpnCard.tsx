@@ -81,13 +81,13 @@ export function BgpEvpnCard({ families, service, capabilities, routeMapNames, ca
     (flag): flag is keyof typeof VNI_FLAGS => flag in VNI_FLAGS,
   );
 
-  const setPending = (id: string, value: string) => section.update({ pending: { ...shown.pending, [id]: value } });
+  const setListDraft = (id: string, value: string) => section.update({ drafts: { ...shown.drafts, [id]: value } });
   const setVni = (index: number, patch: Partial<BgpEvpnVniRow>) =>
     section.update({ vnis: shown.vnis.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
   const removeVni = (index: number) => {
     // The typed-but-not-added chips are kept by row index: a removed row drops them all.
-    const pending = Object.fromEntries(Object.entries(shown.pending).filter(([id]) => !id.startsWith("vni.")));
-    section.update({ vnis: shown.vnis.filter((_, i) => i !== index), pending });
+    const drafts = Object.fromEntries(Object.entries(shown.drafts).filter(([id]) => !id.startsWith("vni.")));
+    section.update({ vnis: shown.vnis.filter((_, i) => i !== index), drafts });
   };
 
   const check = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -196,8 +196,8 @@ export function BgpEvpnCard({ families, service, capabilities, routeMapNames, ca
                 values={shown[key]}
                 editing={editing}
                 disabled={section.saving}
-                draft={shown.pending[evpnListId(key)] ?? ""}
-                onDraftChange={(value) => setPending(evpnListId(key), value)}
+                draft={shown.drafts[evpnListId(key)] ?? ""}
+                onDraftChange={(value) => setListDraft(evpnListId(key), value)}
                 onChange={(values) => section.update({ [key]: values })}
               />
             ))}
@@ -207,8 +207,8 @@ export function BgpEvpnCard({ families, service, capabilities, routeMapNames, ca
               values={shown.ead_es_route_target_export}
               editing={editing}
               disabled={section.saving}
-              draft={shown.pending[evpnListId("ead_es_route_target_export")] ?? ""}
-              onDraftChange={(value) => setPending(evpnListId("ead_es_route_target_export"), value)}
+              draft={shown.drafts[evpnListId("ead_es_route_target_export")] ?? ""}
+              onDraftChange={(value) => setListDraft(evpnListId("ead_es_route_target_export"), value)}
               onChange={(values) => section.update({ ead_es_route_target_export: values })}
             />
           </div>
@@ -277,8 +277,8 @@ export function BgpEvpnCard({ families, service, capabilities, routeMapNames, ca
                         values={row[key]}
                         editing={editing}
                         disabled={section.saving}
-                        draft={shown.pending[evpnListId(key, index)] ?? ""}
-                        onDraftChange={(value) => setPending(evpnListId(key, index), value)}
+                        draft={shown.drafts[evpnListId(key, index)] ?? ""}
+                        onDraftChange={(value) => setListDraft(evpnListId(key, index), value)}
                         onChange={(values) => setVni(index, { [key]: values })}
                       />
                     ))}

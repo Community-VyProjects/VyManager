@@ -149,7 +149,7 @@ export function RouteMapRuleFields({
       values={form[key]}
       onChange={(next) => set(key, next)}
       draft={drafts[key]}
-      onDraftChange={(typed) => onDraftsChange((prev) => ({ ...prev, [key]: typed }))}
+      onDraftChange={(draft) => onDraftsChange((prev) => ({ ...prev, [key]: draft }))}
       placeholder={t("example", { value: example })}
       disabled={saving}
       suggestions={suggestions}

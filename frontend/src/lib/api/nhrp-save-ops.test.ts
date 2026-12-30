@@ -469,7 +469,7 @@ describe("multicast", () => {
       { op: "set_multicast", value: "tun0,nhs" },
     ]);
     const keywordsOnly15 = { ...CAPS_15, multicast_address: false };
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastPending: "host.example" }), keywordsOnly15), null);
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: "host.example" }), keywordsOnly15), null);
     const address14 = { ...CAPS_14, multicast_address: true };
     assert.deepEqual(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["host.example"] }, TUN_14), address14), {
       key: "multicastAddressInvalid",
@@ -497,7 +497,7 @@ describe("multicast", () => {
   });
 
   it("sets and deletes single values on 1.5 and merges text not added yet", () => {
-    const draft = tunnel({ multicast: ["dynamic", "2001:db8::9", " 192.0.2.7 "], multicastPending: " 192.0.2.8 " });
+    const draft = tunnel({ multicast: ["dynamic", "2001:db8::9", " 192.0.2.7 "], multicastDraft: " 192.0.2.8 " });
     assert.equal(nhrpTunnelProblem(TUN_15, draft, CAPS_15), null);
     // 2001:DB8::9 is stored in another case: kept, not replaced.
     assert.deepEqual(nhrpTunnelOps(TUN_15, draft, CAPS_15), [
@@ -505,14 +505,14 @@ describe("multicast", () => {
       { op: "set_multicast", value: "tun0,192.0.2.7" },
       { op: "set_multicast", value: "tun0,192.0.2.8" },
     ]);
-    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicastPending: "dynamic" }), CAPS_15), []);
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicastDraft: "dynamic" }), CAPS_15), []);
   });
 
   it("deletes the whole list when it was emptied, and only then", () => {
     assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicast: [" "] }), CAPS_15), [
       { op: "delete_all_multicast", value: "tun0" },
     ]);
-    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicast: [], multicastPending: "dynamic" }), CAPS_15), [
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicast: [], multicastDraft: "dynamic" }), CAPS_15), [
       { op: "delete_multicast", value: "tun0,192.0.2.9" },
       { op: "delete_multicast", value: "tun0,2001:DB8::9" },
     ]);
@@ -521,7 +521,7 @@ describe("multicast", () => {
 
   it("takes a served keyword or an address on 1.5", () => {
     for (const bad of ["nhs", "10.0.0.0/24", "010.0.0.1", "fe80::1%eth0", "host.example"]) {
-      assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ multicast: ["dynamic"], multicastPending: bad }), CAPS_15), {
+      assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ multicast: ["dynamic"], multicastDraft: bad }), CAPS_15), {
         key: "multicastAddressInvalid",
         value: bad,
         keywords: ["dynamic"],
@@ -700,8 +700,8 @@ describe("stored values the checks would reject", () => {
   };
 
   it("are rejected as new entries", () => {
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastPending: mapped }), CAPS_15)?.key, "multicastAddressInvalid");
-    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: mapped }), CAPS_15)?.key, "nhsNbmaInvalid");
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: mapped }), CAPS_15)?.key, "multicastAddressInvalid");
+    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: mapped }), CAPS_15)?.key, "nhsNbmaInvalid");
     assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ holdingTime: "abc" }, TUN_14), CAPS_14)?.key, "holdingTimeInvalid");
   });
 
@@ -732,7 +732,7 @@ describe("stored values the checks would reject", () => {
     const [oddMap14] = odd14.maps;
     assert.equal(nhrpMapProblem(odd14, oddMap14, map({ cisco: false }, oddMap14), CAPS_14), null);
     const [oddNhs] = odd15.nhs_entries;
-    assert.equal(nhrpNhsProblem(odd15, oddNhs, nhs({ nbmaPending: "192.0.2.7" }, oddNhs), CAPS_15), null);
+    assert.equal(nhrpNhsProblem(odd15, oddNhs, nhs({ nbmaDraft: "192.0.2.7" }, oddNhs), CAPS_15), null);
     const [oddDynamic] = odd14.dynamic_maps;
     assert.equal(nhrpDynamicMapProblem(odd14, oddDynamic, dynamicMap({}, oddDynamic)), null);
     const [oddTarget] = odd14.shortcut_targets;
@@ -768,7 +768,7 @@ describe("NHS", () => {
     const bare = nhs({ tunnelIp: " 10.0.0.9 " }, null);
     assert.equal(nhrpNhsProblem(TUN_15, null, bare, CAPS_15), null);
     assert.deepEqual(nhrpNhsOps("tun0", null, bare, CAPS_15), [{ op: "set_nhs", value: "tun0,10.0.0.9" }]);
-    const full = nhs({ tunnelIp: "dynamic", nbmaAddresses: ["192.0.2.1"], nbmaPending: " 2001:db8::2 " }, null);
+    const full = nhs({ tunnelIp: "dynamic", nbmaAddresses: ["192.0.2.1"], nbmaDraft: " 2001:db8::2 " }, null);
     assert.equal(nhrpNhsProblem(BLANK, null, full, CAPS_15), null);
     assert.deepEqual(nhrpNhsOps("tun9", null, full, CAPS_15), [
       { op: "set_nhs", value: "tun9,dynamic" },
@@ -786,18 +786,18 @@ describe("NHS", () => {
     }
     assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "" }, null), CAPS_15), { key: "tunnelIpRequired" });
     for (const bad of ["dynamic", "192.0.2.1/32", "fe80::1%eth0", "host.example"]) {
-      assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: bad }), CAPS_15), { key: "nhsNbmaInvalid", value: bad });
+      assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: bad }), CAPS_15), { key: "nhsNbmaInvalid", value: bad });
     }
   });
 
   it("checks malformed text next to a stored address it does not equal", () => {
     // Stored: NHS nbma `2001:db8::1`, tunnel multicast `2001:DB8::9`; a second `::` is not that address.
-    assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: "2001:db8::1::2" }), CAPS_15), {
+    assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: "2001:db8::1::2" }), CAPS_15), {
       key: "nhsNbmaInvalid",
       value: "2001:db8::1::2",
     });
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastPending: "2001:db8::9::2" }), CAPS_15)?.key, "multicastAddressInvalid");
-    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: "2001:DB8:0::1" }), CAPS_15), null);
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: "2001:db8::9::2" }), CAPS_15)?.key, "multicastAddressInvalid");
+    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: "2001:DB8:0::1" }), CAPS_15), null);
   });
 
   it("rejects a tunnel IP the tunnel already has", () => {
@@ -944,7 +944,7 @@ describe("service", () => {
     await service.saveTunnel(TUN_15, tunnel({ authentication: "  " }), CAPS_15);
     await service.saveTunnel(null, tunnel({ name: " tun3 ", authentication: "  " }, null), CAPS_14);
     await service.saveMap("tun0", null, map({ tunnelIp: " 10.0.0.9 ", nbma: " local " }, null), CAPS_15);
-    await service.saveNhs("tun0", BARE_NHS, nhs({ nbmaPending: " 192.0.2.4 " }, BARE_NHS), CAPS_15);
+    await service.saveNhs("tun0", BARE_NHS, nhs({ nbmaDraft: " 192.0.2.4 " }, BARE_NHS), CAPS_15);
     await service.saveDynamicMap("tun0", DYNAMIC_MAP, dynamicMap({ nbmaDomainName: " h.example " }), CAPS_14);
     await service.saveShortcutTarget("tun0", BARE_TARGET, target({ holdingTime: " 30 " }, BARE_TARGET), CAPS_14);
     await service.deleteTunnel({ configured: true, tunnels: [TUN_15, BLANK] }, "tun9");

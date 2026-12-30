@@ -13,7 +13,7 @@ import { inRange, parseWhole, wholeOrNull, wholeText, type NumberRange } from ".
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, text, textList, textOrNull } from "../save-ops";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
@@ -100,22 +100,20 @@ export type ListField = "sourceAddress" | "autoIgnore" | "nameServer" | "dnssl";
 export const LIST_FIELDS: readonly ListField[] = ["sourceAddress", "autoIgnore", "nameServer", "dnssl"];
 
 /** Text typed in a chip list's add box and not added yet. */
-export type PendingText = Record<ListField, string>;
+export type InterfaceDrafts = Record<ListField, string>;
 
-export function emptyPending(): PendingText {
-  return { sourceAddress: "", autoIgnore: "", nameServer: "", dnssl: "" };
-}
+export const NO_DRAFTS: InterfaceDrafts = { sourceAddress: "", autoIgnore: "", nameServer: "", dnssl: "" };
 
 /** Compare key of a list value: IPv6 lists by `canonicalPrefix` (lowercased and expanded), DNSSL lowercased. */
 export function listKey(field: ListField, value: string): string {
   return field === "dnssl" ? text(value).toLowerCase() : canonicalPrefix(value);
 }
 
-/** The draft with every add box's typed text added to its list (`withPendingValue`, compared by `listKey`). */
-export function interfaceWithPending(draft: InterfaceDraft, pending: PendingText): InterfaceDraft {
+/** The draft with every add box's typed text added to its list (`withDraftValue`, compared by `listKey`). */
+export function withDrafts(draft: InterfaceDraft, drafts: InterfaceDrafts): InterfaceDraft {
   const next = { ...draft };
   for (const field of LIST_FIELDS) {
-    next[field] = withPendingValue(draft[field], pending[field], (value) => listKey(field, value));
+    next[field] = withDraftValue(draft[field], drafts[field], (value) => listKey(field, value));
   }
   return next;
 }
@@ -403,7 +401,7 @@ export function othersOf<T>(rows: readonly T[], index: number | null, pick: (row
 
 /**
  * The first reason the interface cannot be saved, or null. Run it on
- * `interfaceWithPending(draft, pending)` so text left in an add box is checked too.
+ * `withDrafts(draft, drafts)` so text left in an add box is checked too.
  * Order follows the modal tabs: General, Prefixes, DNS, Routes & NAT64.
  */
 export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdvertProblem | null {

@@ -31,7 +31,7 @@ import {
   bridgeSupports,
   isOwnProblem,
   newMemberRow,
-  withBridgeDrafts,
+  bridgeWithDrafts,
   type BridgeContext,
   type BridgeDrafts,
   type BridgeForm,
@@ -163,7 +163,7 @@ export function BridgeModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const saved = withBridgeDrafts(form, drafts);
+    const saved = bridgeWithDrafts(form, drafts);
     const issue = bridgeProblem(original, saved, capabilities, { others: others.map((o) => o.name), ports });
     if (issue) {
       setTab(problemTab(issue));

@@ -31,7 +31,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
 
 interface ZabbixModalProps {
@@ -52,10 +52,10 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const [listenAddresses, setListenAddresses] = useState<string[]>(original?.listen_addresses ?? []);
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
-  const [pendingListen, setPendingListen] = useState("");
+  const [listenDraft, setListenDraft] = useState("");
 
   const [servers, setServers] = useState<string[]>(original?.servers ?? []);
-  const [pendingServer, setPendingServer] = useState("");
+  const [serverDraft, setServerDraft] = useState("");
 
   const [serversActive, setServersActive] = useState<ZabbixServerActive[]>(
     original?.servers_active ?? []
@@ -115,7 +115,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const handleSubmit = async () => {
     const secret = secretText(pskSecret);
-    const savedServers = withPendingValue(servers, pendingServer);
+    const savedServers = withDraftValue(servers, serverDraft);
     // The lab's verify requires at least one server.
     if (savedServers.length === 0) {
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
@@ -173,7 +173,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
         host_name: hostName || null,
         port: parseWhole(port),
         vrf: vrf || null,
-        listen_addresses: withPendingValue(listenAddresses, pendingListen),
+        listen_addresses: withDraftValue(listenAddresses, listenDraft),
         directory: directory || null,
         timeout: parseWhole(timeout),
         servers: savedServers,
@@ -260,8 +260,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             values={listenAddresses}
             placeholder={t("exporter.listenPlaceholder")}
             onChange={setListenAddresses}
-            draft={pendingListen}
-            onDraftChange={setPendingListen}
+            draft={listenDraft}
+            onDraftChange={setListenDraft}
           />
 
           <Separator />
@@ -272,8 +272,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             values={servers}
             placeholder={t("zabbix.serverPlaceholder")}
             onChange={setServers}
-            draft={pendingServer}
-            onDraftChange={setPendingServer}
+            draft={serverDraft}
+            onDraftChange={setServerDraft}
           />
 
           <Separator />

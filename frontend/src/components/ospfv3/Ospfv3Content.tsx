@@ -456,13 +456,13 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     // A helper router ID typed but not added is saved too, or blocks the save.
     let helperRouterIds = grHelperRouterIds;
     if (grEnabled && grHelperEnable) {
-      const pending = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
-      if (pending.problem) {
-        setGrHelperRouterIdError(problemText(pending.problem));
-        setAdvancedError(problemText(pending.problem));
+      const merged = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
+      if (merged.problem) {
+        setGrHelperRouterIdError(problemText(merged.problem));
+        setAdvancedError(problemText(merged.problem));
         return;
       }
-      helperRouterIds = pending.ids;
+      helperRouterIds = merged.ids;
     }
     const distance = {
       global_value: parseWhole(distGlobal),

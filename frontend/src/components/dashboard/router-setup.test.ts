@@ -117,8 +117,8 @@ test("each WAN type is checked for its own fields only", () => {
   }
   for (const gateway of ["", "203.0.113.2", "198.51.100.1"]) assert.equal(wan({ gateway }), "gateway", gateway);
   assert.equal(wan({ nameServers: [] }), "nameServerRequired");
-  assert.equal(wan({ nameServers: [], nameServerTyped: "9.9.9.9" }), null);
-  assert.equal(wan({ nameServerTyped: "dns" }), "nameServer");
+  assert.equal(wan({ nameServers: [], nameServerDraft: "9.9.9.9" }), null);
+  assert.equal(wan({ nameServerDraft: "dns" }), "nameServer");
   for (const server of ["0.0.0.0", "::", "224.0.0.1"]) assert.equal(wan({ nameServers: [server] }), "nameServer", server);
   assert.equal(wan({ nameServers: Array.from({ length: 9 }, (_, i) => `192.0.2.${i + 1}`) }), "nameServerCount");
 });
@@ -167,7 +167,7 @@ test("the LAN and the router are checked", () => {
 test("a request holds the picked WAN type's fields and leaves the others out", () => {
   const on = offer();
   const typed = {
-    wanAddress: " 203.0.113.2/24 ", gateway: "203.0.113.1", nameServers: ["9.9.9.9"], nameServerTyped: "1.1.1.1",
+    wanAddress: " 203.0.113.2/24 ", gateway: "203.0.113.1", nameServers: ["9.9.9.9"], nameServerDraft: "1.1.1.1",
     username: "me@isp", password: "s3cret", vlan: "35", hardwareOffload: true,
   };
   const wan = (mode: SetupDraft["mode"]) => setupRequest(on, draftOf(on, { ...typed, mode }), true).wan;

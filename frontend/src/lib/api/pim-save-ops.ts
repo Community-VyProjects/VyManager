@@ -10,7 +10,7 @@ import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = PimBatchOperation;
@@ -300,24 +300,24 @@ export function pimJoinsForGroups(joins: PimIgmpJoin[], groups: string[]): PimIg
 
 /**
  * The joins as Save sends them: the edited join groups with the group still in the add box, and
- * each group's sources with the source still in its add box (`typedSource(group)`). The save
+ * each group's sources with the source still in its add box (`sourceDraft(group)`). The save
  * compares a group or a source as typed text, so the typed text is merged without a key.
  */
 export function pimJoinsWithDrafts(
   joins: PimIgmpJoin[],
   groups: string[],
-  typedGroup: string,
-  typedSource: (group: string) => string,
+  joinGroupDraft: string,
+  sourceDraft: (group: string) => string,
 ): PimIgmpJoin[] {
-  return pimJoinsForGroups(joins, withPendingValue(groups, typedGroup)).map((join) => ({
+  return pimJoinsForGroups(joins, withDraftValue(groups, joinGroupDraft)).map((join) => ({
     ...join,
-    source_addresses: withPendingValue(join.source_addresses, typedSource(join.group)),
+    source_addresses: withDraftValue(join.source_addresses, sourceDraft(join.group)),
   }));
 }
 
 /** An RP address' groups with the group still in the add box. */
-export function pimRpGroupsWithDraft(groups: string[], typed: string): string[] {
-  return withPendingValue(groups, typed);
+export function pimRpGroupsWithDraft(groups: string[], groupDraft: string): string[] {
+  return withDraftValue(groups, groupDraft);
 }
 
 function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {

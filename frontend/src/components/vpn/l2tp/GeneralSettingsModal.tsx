@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPCapabilities, L2TPConfigResponse } from "@/lib/api/l2tp";
 import { generalProblem, type L2TPGeneralDraft } from "@/lib/api/l2tp-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -49,8 +49,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     default_ipv6_pool: config.default_ipv6_pool || "",
   }));
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
-  const [pendingNameServer, setPendingNameServer] = useState("");
-  const [pendingWinsServer, setPendingWinsServer] = useState("");
+  const [nameServerDraft, setNameServerDraft] = useState("");
+  const [winsServerDraft, setWinsServerDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,8 +66,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const handleSubmit = async () => {
     const saved: L2TPGeneralDraft = {
       ...draft,
-      name_servers: withPendingValue(draft.name_servers, pendingNameServer),
-      wins_servers: withPendingValue(draft.wins_servers, pendingWinsServer),
+      name_servers: withDraftValue(draft.name_servers, nameServerDraft),
+      wins_servers: withDraftValue(draft.wins_servers, winsServerDraft),
     };
     const issue = generalProblem(config, saved, capabilities.ranges, threadKeywords);
     if (issue) {
@@ -134,8 +134,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             values={draft.name_servers}
             placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
             onChange={editList((name_servers: string[]) => update({ name_servers }))}
-            draft={pendingNameServer}
-            onDraftChange={editList(setPendingNameServer)}
+            draft={nameServerDraft}
+            onDraftChange={editList(setNameServerDraft)}
             disabled={loading}
           />
           <MultiValueInput
@@ -144,8 +144,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             values={draft.wins_servers}
             placeholder={t("examplePlaceholder", { example: "10.0.0.10" })}
             onChange={editList((wins_servers: string[]) => update({ wins_servers }))}
-            draft={pendingWinsServer}
-            onDraftChange={editList(setPendingWinsServer)}
+            draft={winsServerDraft}
+            onDraftChange={editList(setWinsServerDraft)}
             disabled={loading}
           />
           <div className="grid grid-cols-2 gap-4">

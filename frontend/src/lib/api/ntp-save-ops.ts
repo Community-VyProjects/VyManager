@@ -7,7 +7,7 @@ import {
   isIPAddressOrFqdn,
   isIPAddressOrLinkLocal,
 } from "@/lib/validators/ip-address";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { flag, leaf, multi, text, texts } from "@/lib/save-ops";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
@@ -76,10 +76,10 @@ export type NTPSettingsDrafts = Record<"listenAddresses" | "allowClients" | "sou
 export function ntpSettingsWithDrafts(draft: NTPSettingsDraft, drafts: NTPSettingsDrafts, caps: Caps): NTPSettingsDraft {
   return {
     ...draft,
-    listenAddresses: withPendingValue(draft.listenAddresses, drafts.listenAddresses, canonicalPrefix),
-    allowClients: withPendingValue(draft.allowClients, drafts.allowClients, canonicalPrefix),
+    listenAddresses: withDraftValue(draft.listenAddresses, drafts.listenAddresses, canonicalPrefix),
+    allowClients: withDraftValue(draft.allowClients, drafts.allowClients, canonicalPrefix),
     sourceAddresses: caps.features.source_address.supported
-      ? withPendingValue(draft.sourceAddresses, drafts.sourceAddresses, canonicalPrefix)
+      ? withDraftValue(draft.sourceAddresses, drafts.sourceAddresses, canonicalPrefix)
       : draft.sourceAddresses,
   };
 }

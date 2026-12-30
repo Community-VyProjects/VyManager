@@ -15,7 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { systemSettingsService, type OperatorGroup } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { operatorGroupProblem } from "./login-form";
 
 interface Props {
@@ -35,7 +35,7 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
   const isEdit = !!group;
   const [name, setName] = useState(group?.name ?? "");
   const [allow, setAllow] = useState<string[]>(group?.allow ?? []);
-  const [allowInput, setAllowInput] = useState("");
+  const [allowDraft, setAllowDraft] = useState("");
   const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,9 +48,9 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
     e.preventDefault();
     setError(null);
     // A command typed but not yet added with "+" or Enter still counts.
-    const commands = withPendingValue(allow, allowInput);
+    const commands = withDraftValue(allow, allowDraft);
     setAllow(commands);
-    setAllowInput("");
+    setAllowDraft("");
     const problem = operatorGroupProblem({ name, allow: commands }, isEdit ? null : existingNames);
     if (problem) {
       setError(problem === "exists" ? tc("alreadyConfigured", { name: name.trim() }) : t(`operatorGroups.${problem}`));
@@ -88,8 +88,8 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
             label={t("operatorGroups.allow")}
             values={allow}
             onChange={setAllow}
-            draft={allowInput}
-            onDraftChange={setAllowInput}
+            draft={allowDraft}
+            onDraftChange={setAllowDraft}
             // eslint-disable-next-line vymanager/no-untranslated-text -- example op-mode command, typed literally
             placeholder="show interfaces"
             addLabel={tc("addValue", { label: t("operatorGroups.allow") })}

@@ -32,7 +32,7 @@ import {
 } from "@/lib/api/salt-minion-save-ops";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { canonicalAddress } from "@/lib/validators/ip-address";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface SaltMinionSettingsModalProps {
@@ -56,7 +56,7 @@ export function SaltMinionSettingsModal({
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<SaltMinionDraft>(() => draftFromConfig(config));
   // A master typed into the add box but not added is saved too.
-  const [pendingMaster, setPendingMaster] = useState("");
+  const [masterDraft, setMasterDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -75,7 +75,7 @@ export function SaltMinionSettingsModal({
     // Compared by the key the save check dedups masters by, so another spelling of a listed one adds nothing.
     const submitted: SaltMinionDraft = {
       ...draft,
-      masters: withPendingValue(draft.masters, pendingMaster, canonicalAddress),
+      masters: withDraftValue(draft.masters, masterDraft, canonicalAddress),
     };
     const problem = saltMinionProblem(submitted, intervalRange);
     if (problem) {
@@ -109,8 +109,8 @@ export function SaltMinionSettingsModal({
             placeholder={t("settings.masterServersPlaceholder")}
             values={draft.masters}
             onChange={(masters) => update({ masters })}
-            draft={pendingMaster}
-            onDraftChange={editList(setPendingMaster)}
+            draft={masterDraft}
+            onDraftChange={editList(setMasterDraft)}
             compareKey={canonicalAddress}
             disabled={submitting}
           />

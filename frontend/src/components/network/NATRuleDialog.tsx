@@ -38,7 +38,7 @@ import {
   withGroupType,
   withInvert,
   withMatchType,
-  withPendingBackend,
+  backendsWithDraft,
   type NATRuleFields,
   type NATRuleKind,
   type NATSideFields,
@@ -323,7 +323,7 @@ export function NATRuleDialog({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const submitted = { ...fields, backends: withPendingBackend(fields.backends, backendName, backendWeight) };
+    const submitted = { ...fields, backends: backendsWithDraft(fields.backends, backendName, backendWeight) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
       setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
@@ -675,7 +675,7 @@ export function NATRuleDialog({
                         aria-label={tc("addValue", { label: t("form.backends") })}
                         disabled={!backendName.trim()}
                         onClick={() => {
-                          update({ backends: withPendingBackend(fields.backends, backendName, backendWeight) });
+                          update({ backends: backendsWithDraft(fields.backends, backendName, backendWeight) });
                           setBackendName("");
                           setBackendWeight("");
                         }}

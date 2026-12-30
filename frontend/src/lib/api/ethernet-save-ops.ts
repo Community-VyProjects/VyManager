@@ -45,7 +45,7 @@ import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "..
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "../validators/ipv6-min-mtu";
 import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
@@ -469,13 +469,13 @@ export interface SubDrafts {
 
 export const NO_DRAFTS: SubDrafts = { addresses: "", reject: "", eui64: "" };
 
-/** The form with each list's pending add-box text merged in. */
+/** The form with each list's add-box text merged in. */
 export function withDrafts<F extends SubForm>(form: F, drafts: SubDrafts): F {
   return {
     ...form,
-    addresses: withPendingValue(form.addresses, drafts.addresses),
-    dhcp_options: { ...form.dhcp_options, reject: withPendingValue(form.dhcp_options.reject, drafts.reject) },
-    ipv6: { ...form.ipv6, address_eui64: withPendingValue(form.ipv6.address_eui64, drafts.eui64) },
+    addresses: withDraftValue(form.addresses, drafts.addresses),
+    dhcp_options: { ...form.dhcp_options, reject: withDraftValue(form.dhcp_options.reject, drafts.reject) },
+    ipv6: { ...form.ipv6, address_eui64: withDraftValue(form.ipv6.address_eui64, drafts.eui64) },
   };
 }
 

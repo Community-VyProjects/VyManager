@@ -144,12 +144,12 @@ export function OspfAreaModal({
   };
 
   const addNetwork = () => {
-    const pending = ospfNetworksWithDraft(networks, newNetwork);
-    if (pending.problem) {
-      setError(t(`areaModal.${pending.problem}`));
+    const merged = ospfNetworksWithDraft(networks, newNetwork);
+    if (merged.problem) {
+      setError(t(`areaModal.${merged.problem}`));
       return;
     }
-    setNetworks(pending.networks);
+    setNetworks(merged.networks);
     setNewNetwork("");
     setError(null);
   };
@@ -194,12 +194,12 @@ export function OspfAreaModal({
 
   const handleSubmit = async () => {
     // A network typed but not added with "+" is saved too, or blocks the save.
-    const pending = ospfNetworksWithDraft(networks, newNetwork);
-    if (pending.problem) {
-      setError(t(`areaModal.${pending.problem}`));
+    const merged = ospfNetworksWithDraft(networks, newNetwork);
+    if (merged.problem) {
+      setError(t(`areaModal.${merged.problem}`));
       return;
     }
-    const area = buildArea(pending.networks);
+    const area = buildArea(merged.networks);
     const areaProblem = ospfAreaProblem(area, capabilities, {
       retransmitWindow: showLinkRetransmitWindow,
       existingIds: isEditMode ? [] : existingAreaIds,

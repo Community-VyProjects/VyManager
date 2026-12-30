@@ -19,7 +19,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, Network } from "lucide-react";
 import { l2tpService, L2TPClientIPPool } from "@/lib/api/l2tp";
 import { ipPoolProblem, type L2TPIPPoolDraft } from "@/lib/api/l2tp-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface IPPoolModalProps {
@@ -42,7 +42,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
     next_pool: existingPool?.next_pool || "",
   }));
   // Text still in the range add box; saved with the list so a typed range is not lost.
-  const [pendingRange, setPendingRange] = useState("");
+  const [rangeDraft, setRangeDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -54,7 +54,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
   };
 
   const handleSubmit = async () => {
-    const saved: L2TPIPPoolDraft = { ...draft, ranges: withPendingValue(draft.ranges, pendingRange) };
+    const saved: L2TPIPPoolDraft = { ...draft, ranges: withDraftValue(draft.ranges, rangeDraft) };
     const issue = ipPoolProblem(existingPool, saved, pools);
     if (issue) {
       const { problem, params } = issue;
@@ -105,8 +105,8 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
             values={draft.ranges}
             placeholder={t("ipPool.rangePlaceholder")}
             onChange={editList((ranges: string[]) => update({ ranges }))}
-            draft={pendingRange}
-            onDraftChange={editList(setPendingRange)}
+            draft={rangeDraft}
+            onDraftChange={editList(setRangeDraft)}
             disabled={loading}
           />
 

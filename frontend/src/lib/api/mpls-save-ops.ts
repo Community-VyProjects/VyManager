@@ -13,7 +13,7 @@ import { inRange, wholeOrNull, type NumberRange } from "../validators/number-ran
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import {
   flag,
   leaf,
@@ -222,9 +222,9 @@ export function mplsLdpTargetedDraft(ldp: MplsLdpConfig): MplsLdpTargetedDraft {
 }
 
 /** The text still in each family's address add box. */
-export type MplsLdpTargetedTyped = Record<MplsFamily, string>;
+export type MplsLdpTargetedDrafts = Record<MplsFamily, string>;
 
-export const NO_TARGETED_TYPED: MplsLdpTargetedTyped = { ipv4: "", ipv6: "" };
+export const NO_TARGETED_DRAFTS: MplsLdpTargetedDrafts = { ipv4: "", ipv6: "" };
 
 export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpTargetedSettings {
   const family = (f: MplsFamily): MplsTargetedSettings => ({
@@ -426,7 +426,7 @@ export function mplsLdpTargetedProblem(
   original: MplsLdpConfig,
   draft: MplsLdpTargetedDraft,
   ranges: MplsRanges,
-  unchecked: Partial<MplsLdpTargetedTyped> = {},
+  unchecked: Partial<MplsLdpTargetedDrafts> = {},
 ): MplsLdpTargetedProblem | null {
   const updated = normalizeLdpTargetedDraft(draft);
   if (mplsLdpTargetedSaveOps(original, updated).length === 0) return null;
@@ -454,7 +454,7 @@ export function mplsLdpTargetedProblem(
   return null;
 }
 
-/** The modal's check with the text still in each family's address add box (`typed`), which is saved too. */
+/** The modal's check with the text still in each family's address add box (`drafts`), which is saved too. */
 export interface MplsLdpTargetedTypedCheck {
   /** The draft with each typed address joined, as Save sends it. */
   submitted: MplsLdpTargetedDraft;
@@ -467,18 +467,18 @@ export interface MplsLdpTargetedTypedCheck {
 export function mplsLdpTargetedTypedCheck(
   original: MplsLdpConfig,
   draft: MplsLdpTargetedDraft,
-  typed: MplsLdpTargetedTyped,
+  drafts: MplsLdpTargetedDrafts,
   ranges: MplsRanges,
 ): MplsLdpTargetedTypedCheck {
   // Typed text is merged by the key the check and the emit compare an address by.
   const family = (f: MplsFamily): MplsTargetedDraft => ({
     ...draft[f],
-    addresses: withPendingValue(draft[f].addresses, typed[f], canonicalPrefix),
+    addresses: withDraftValue(draft[f].addresses, drafts[f], canonicalPrefix),
   });
   const submitted: MplsLdpTargetedDraft = { ipv4: family("ipv4"), ipv6: family("ipv6") };
   // Text the merge did not add (blank, or a listed address in any spelling) is no unfinished
   // address: the listed one is checked as usual.
-  const unfinished = (f: MplsFamily) => (submitted[f].addresses === draft[f].addresses ? "" : typed[f].trim());
+  const unfinished = (f: MplsFamily) => (submitted[f].addresses === draft[f].addresses ? "" : drafts[f].trim());
   return {
     submitted,
     onSave: mplsLdpTargetedProblem(original, submitted, ranges),

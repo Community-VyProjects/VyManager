@@ -16,7 +16,7 @@ import {
 import { mdnsService, type BatchOperation, type MdnsConfig } from "./mdns";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { isFqdn } from "../validators/ip-address";
 
 const RANGE = { min: 0, max: 65535 };
@@ -186,8 +186,8 @@ describe("save check", () => {
   });
 
   it("checks and saves a value typed into an add box but not added", () => {
-    const typedService = (typed: string) => draft({ allowServices: withPendingValue(draft().allowServices, typed) });
-    const typedDomain = (typed: string) => draft({ browseDomains: withPendingValue(draft().browseDomains, typed) });
+    const typedService = (typed: string) => draft({ allowServices: withDraftValue(draft().allowServices, typed) });
+    const typedDomain = (typed: string) => draft({ browseDomains: withDraftValue(draft().browseDomains, typed) });
     assert.deepEqual(mdnsProblem(typedService(" bad/name "), RANGE), {
       key: "allowServiceInvalid",
       values: { value: "bad/name" },

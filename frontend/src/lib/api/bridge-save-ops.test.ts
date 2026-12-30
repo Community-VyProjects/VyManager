@@ -12,7 +12,7 @@ import {
   bridgeSubCapabilities,
   bridgeSupports,
   newMemberRow,
-  withBridgeDrafts,
+  bridgeWithDrafts,
   type BridgeContext,
   type BridgeForm,
   type BridgeProblem,
@@ -612,9 +612,9 @@ describe("bridgeProblem", () => {
 
   it("checks and saves the allowed-VLAN text that was typed but not added", () => {
     const loaded = bridge({ enable_vlan: true, members: [member("eth1"), member("eth2")] });
-    const saved = withBridgeDrafts(bridgeForm(loaded), { ...NO_BRIDGE_DRAFTS, allowedVlan: ["", " 30 "] });
+    const saved = bridgeWithDrafts(bridgeForm(loaded), { ...NO_BRIDGE_DRAFTS, allowedVlan: ["", " 30 "] });
     assert.deepEqual(saveOps(loaded, saved), [op("set_member_interface_allowed_vlan", "eth2", "30")]);
-    const bad = withBridgeDrafts(bridgeForm(loaded), { ...NO_BRIDGE_DRAFTS, allowedVlan: ["0"] });
+    const bad = bridgeWithDrafts(bridgeForm(loaded), { ...NO_BRIDGE_DRAFTS, allowedVlan: ["0"] });
     assert.equal(key(bridgeProblem(loaded, bad, CAPS15, CONTEXT)), "memberAllowedVlanInvalid");
   });
 });

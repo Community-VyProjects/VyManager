@@ -2013,8 +2013,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           label={t("content.params.confederationPeers")}
                           values={params.confederation.peers}
                           onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}
-                          draft={params.confederation.peersInput}
-                          onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}
+                          draft={params.confederation.peersDraft}
+                          onDraftChange={(peersDraft) => updateParams(bgpConfederationPatch({ peersDraft }))}
                           compareKey={wholeText}
                           placeholder={t("eg", { value: "65001" })}
                           addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}

@@ -212,7 +212,7 @@ describe("settings", () => {
     );
   });
 
-  it("merges pending add-box text into the list", () => {
+  it("merges add-box text into the list", () => {
     assert.deepEqual(settingsOps(STORED, settings(), V15, { allowFrom: " 198.51.100.0/24 " }), [
       { op: "set_allow_from", value: "198.51.100.0/24" },
     ]);
@@ -221,17 +221,17 @@ describe("settings", () => {
   it("ignores add-box text that is a listed value in another spelling, negation included", () => {
     for (const listed of ["2001:db8::/32", "!2001:db8::/32"]) {
       const draft = settings({ allowFrom: ["192.0.2.0/24", listed] });
-      const pending = { allowFrom: listed.toUpperCase().replace("::", ":0::") };
-      assert.deepEqual(settingsOps(STORED, draft, V15, pending), settingsOps(STORED, draft, V15));
-      assert.deepEqual(settingsProblem(STORED, draft, V15, pending), settingsProblem(STORED, draft, V15));
+      const drafts = { allowFrom: listed.toUpperCase().replace("::", ":0::") };
+      assert.deepEqual(settingsOps(STORED, draft, V15, drafts), settingsOps(STORED, draft, V15));
+      assert.deepEqual(settingsProblem(STORED, draft, V15, drafts), settingsProblem(STORED, draft, V15));
     }
     // A negated prefix is not the plain one.
     const both = settingsOps(STORED, settings({ allowFrom: ["192.0.2.0/24", "2001:db8::/32"] }), V15, { allowFrom: "!2001:db8::/32" });
     assert.ok(both.some((op) => op.value === "!2001:db8::/32"));
     // Record values: an address by its canonical form, a name server by its lowercased name.
     assert.deepEqual(authDomainOps(AUTH, auth((d) => {
-      d.records.aaaa[0].pending = "2001:DB8:0::1";
-      d.records.ns[0].pending = d.records.ns[0].values[0].toUpperCase();
+      d.records.aaaa[0].draft = "2001:DB8:0::1";
+      d.records.ns[0].draft = d.records.ns[0].values[0].toUpperCase();
     })), []);
   });
 
@@ -446,7 +446,7 @@ describe("authoritative domains", () => {
     assert.deepEqual(
       authDomainOps(AUTH, auth((d) => {
         d.records.a[0].values = ["192.0.2.2"];
-        d.records.a[0].pending = "192.0.2.3";
+        d.records.a[0].draft = "192.0.2.3";
         d.records.a[0].ttl = "";
         d.records.a[0].disabled = true;
         d.records.txt[0].values = ["v=a,b", "x"];
@@ -872,11 +872,11 @@ describe("client", () => {
 
 describe("auth-domain record chip editors", () => {
   it("keep both writes of an add: the new value and the cleared add box, in either order", () => {
-    const draft = auth((d) => { d.records.a[0].pending = "192.0.2.9"; });
+    const draft = auth((d) => { d.records.a[0].draft = "192.0.2.9"; });
     const values = [...draft.records.a[0].values, "192.0.2.9"];
-    for (const order of [[{ values }, { pending: "" }], [{ pending: "" }, { values }]]) {
+    for (const order of [[{ values }, { draft: "" }], [{ draft: "" }, { values }]]) {
       const next = order.reduce((d, patch) => authDomainRowPatched(d, "a", 0, patch), draft);
-      assert.deepEqual(next.records.a[0], { ...draft.records.a[0], values, pending: "" });
+      assert.deepEqual(next.records.a[0], { ...draft.records.a[0], values, draft: "" });
       assert.deepEqual(next.records.aaaa, draft.records.aaaa);
     }
     // The dialog patches a row from the draft as it is then, not from the rows it rendered.

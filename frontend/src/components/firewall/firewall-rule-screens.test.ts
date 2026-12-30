@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
-import { controlOf, RULE_TABS, shownNodes, splitDuration, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
+import { controlOf, RULE_TABS, shownNodes, splitDuration, tabNodes, tabOfNode, withDrafts } from "./firewall-rule-form";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const POLICIES = "src/app/firewall/policies/page.tsx";
@@ -81,7 +81,7 @@ describe("the rule form", () => {
   });
 
   it("lets text typed in a chip box clear what the device refuses beside it", () => {
-    assert.deepEqual(withPendingChips({ "source geoip country-code": ["us"] }, { "source geoip asn": "64500" }), {
+    assert.deepEqual(withDrafts({ "source geoip country-code": ["us"] }, { "source geoip asn": "64500" }), {
       "source geoip asn": ["64500"],
     });
   });
@@ -111,7 +111,7 @@ describe("the rule form", () => {
   });
 
   it("saves text typed in a chip box but not added", () => {
-    assert.deepEqual(withPendingChips({ dscp: ["1"] }, { dscp: " 2 ", "packet-length": "", "connection-mark": "7" }), {
+    assert.deepEqual(withDrafts({ dscp: ["1"] }, { dscp: " 2 ", "packet-length": "", "connection-mark": "7" }), {
       dscp: ["1", "2"],
       "connection-mark": ["7"],
     });

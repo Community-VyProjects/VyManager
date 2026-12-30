@@ -7,7 +7,7 @@ import type {
   RouteMapRule,
   SetActions,
 } from "./route-map";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -212,10 +212,10 @@ export const NO_DRAFTS: RouteMapRuleDrafts = {
   set_extcommunity_soo: "",
 };
 
-/** The form with each pending add-box text appended to its list, once. */
+/** The form with each add-box text appended to its list, once. */
 export function withDrafts(form: RouteMapRuleForm, drafts: RouteMapRuleDrafts): RouteMapRuleForm {
   const saved = { ...form };
-  for (const key of LIST_KEYS) saved[key] = withPendingValue(form[key], drafts[key]);
+  for (const key of LIST_KEYS) saved[key] = withDraftValue(form[key], drafts[key]);
   return saved;
 }
 

@@ -22,7 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 
 interface IgmpProxySetupModalProps {
   open: boolean;
@@ -46,15 +46,15 @@ export function IgmpProxySetupModal({
   const [upstreamName, setUpstreamName] = useState("");
   const [upstreamThreshold, setUpstreamThreshold] = useState("");
   const [upstreamAltSubnets, setUpstreamAltSubnets] = useState<string[]>([]);
-  const [pendingUpstreamAltSubnet, setPendingUpstreamAltSubnet] = useState("");
+  const [upstreamAltSubnetDraft, setUpstreamAltSubnetDraft] = useState("");
   const [upstreamWhitelists, setUpstreamWhitelists] = useState<string[]>([]);
-  const [pendingUpstreamWhitelist, setPendingUpstreamWhitelist] = useState("");
+  const [upstreamWhitelistDraft, setUpstreamWhitelistDraft] = useState("");
 
   // Downstream state
   const [downstreamName, setDownstreamName] = useState("");
   const [downstreamThreshold, setDownstreamThreshold] = useState("");
   const [downstreamWhitelists, setDownstreamWhitelists] = useState<string[]>([]);
-  const [pendingDownstreamWhitelist, setPendingDownstreamWhitelist] = useState("");
+  const [downstreamWhitelistDraft, setDownstreamWhitelistDraft] = useState("");
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -109,9 +109,9 @@ export function IgmpProxySetupModal({
 
   const handleSubmit = async () => {
     // An entry typed but not added with + is saved too, not dropped.
-    const upAlt = withPendingValue(upstreamAltSubnets, pendingUpstreamAltSubnet);
-    const upWl = withPendingValue(upstreamWhitelists, pendingUpstreamWhitelist);
-    const downWl = withPendingValue(downstreamWhitelists, pendingDownstreamWhitelist);
+    const upAlt = withDraftValue(upstreamAltSubnets, upstreamAltSubnetDraft);
+    const upWl = withDraftValue(upstreamWhitelists, upstreamWhitelistDraft);
+    const downWl = withDraftValue(downstreamWhitelists, downstreamWhitelistDraft);
     const validationError = validateForm(upAlt, upWl, downWl);
     if (validationError) {
       setError(validationError);
@@ -194,8 +194,8 @@ export function IgmpProxySetupModal({
               label={t("alternateSubnets")}
               values={upstreamAltSubnets}
               onChange={editList(setUpstreamAltSubnets)}
-              draft={pendingUpstreamAltSubnet}
-              onDraftChange={editList(setPendingUpstreamAltSubnet)}
+              draft={upstreamAltSubnetDraft}
+              onDraftChange={editList(setUpstreamAltSubnetDraft)}
               placeholder={t("altSubnetPlaceholder")}
               disabled={loading}
             />
@@ -204,8 +204,8 @@ export function IgmpProxySetupModal({
               label={t("whitelist")}
               values={upstreamWhitelists}
               onChange={editList(setUpstreamWhitelists)}
-              draft={pendingUpstreamWhitelist}
-              onDraftChange={editList(setPendingUpstreamWhitelist)}
+              draft={upstreamWhitelistDraft}
+              onDraftChange={editList(setUpstreamWhitelistDraft)}
               placeholder={t("whitelistPlaceholder")}
               disabled={loading}
             />
@@ -248,8 +248,8 @@ export function IgmpProxySetupModal({
               label={t("whitelist")}
               values={downstreamWhitelists}
               onChange={editList(setDownstreamWhitelists)}
-              draft={pendingDownstreamWhitelist}
-              onDraftChange={editList(setPendingDownstreamWhitelist)}
+              draft={downstreamWhitelistDraft}
+              onDraftChange={editList(setDownstreamWhitelistDraft)}
               placeholder={t("whitelistPlaceholder")}
               disabled={loading}
             />

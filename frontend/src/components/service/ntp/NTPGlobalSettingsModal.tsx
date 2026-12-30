@@ -33,7 +33,7 @@ import {
 } from "@/lib/api/ntp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;

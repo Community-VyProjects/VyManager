@@ -361,16 +361,16 @@ describe("interfaces", () => {
 
   it("merges the typed join group and each group's typed source once, trimmed and compared as typed", () => {
     const joins = [{ group: "239.1.1.1", source_addresses: ["192.0.2.1"] }];
-    const typedSource = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
-    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.2.2.2 ", typedSource({ "239.1.1.1": " 192.0.2.2 ", "239.2.2.2": "192.0.2.3" })), [
+    const sourceDraft = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.2.2.2 ", sourceDraft({ "239.1.1.1": " 192.0.2.2 ", "239.2.2.2": "192.0.2.3" })), [
       { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.2"] },
       { group: "239.2.2.2", source_addresses: ["192.0.2.3"] },
     ]);
     // A blank box, or text that is already listed, adds nothing.
-    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "  ", typedSource({})), joins);
-    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.1.1.1", typedSource({ "239.1.1.1": "192.0.2.1 " })), joins);
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "  ", sourceDraft({})), joins);
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.1.1.1", sourceDraft({ "239.1.1.1": "192.0.2.1 " })), joins);
     // No compare key: another spelling of a listed group or source is a value of its own.
-    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "239.1.1.01", typedSource({ "239.1.1.1": "192.0.2.01" })), [
+    assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], "239.1.1.01", sourceDraft({ "239.1.1.1": "192.0.2.01" })), [
       { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.01"] },
       { group: "239.1.1.01", source_addresses: [] },
     ]);
@@ -592,15 +592,15 @@ describe("screens", () => {
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
     const modal = read("PimInterfaceModal.tsx");
-    assert.ok(modal.includes("const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, pendingJoinGroup, pendingSource);"));
+    assert.ok(modal.includes("const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, joinGroupDraft, sourceDraft);"));
     assert.ok(modal.includes("values={join.source_addresses}"));
-    assert.ok(modal.includes("draft={pendingSource(join.group)}"));
-    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = pimRpGroupsWithDraft(groups, pendingGroup);"));
+    assert.ok(modal.includes("draft={sourceDraft(join.group)}"));
+    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = pimRpGroupsWithDraft(groups, groupDraft);"));
     // A removed join group takes its source add-box text with it, so adding it back starts empty.
-    assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
+    assert.ok(modal.includes("setSourceDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
     // A join group is free text (`constructor`), so its add-box text is only read as an own key.
-    assert.ok(modal.includes('const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");'));
-    assert.doesNotMatch(modal, /pendingSources\[join\.group\]/);
+    assert.ok(modal.includes('const sourceDraft = (group: string) => (Object.hasOwn(sourceDrafts, group) ? sourceDrafts[group] : "");'));
+    assert.doesNotMatch(modal, /sourceDrafts\[join\.group\]/);
     // A list edit clears the last save-check error.
     assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
     assert.equal(read("PimRpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);

@@ -10,28 +10,28 @@ import {
 const draft = (over: Partial<HostMappingDraft> = {}): HostMappingDraft => ({
   hostname: "srv.local",
   inet: [],
-  inetInput: "",
+  inetDraft: "",
   aliases: [],
-  aliasInput: "",
+  aliasDraft: "",
   ...over,
 });
 
 describe("hostMappingProblem", () => {
   it("accepts an IP typed but not added with +", () => {
-    assert.equal(hostMappingProblem(draft({ inetInput: "10.0.0.1" })), null);
+    assert.equal(hostMappingProblem(draft({ inetDraft: "10.0.0.1" })), null);
     assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1"] })), null);
   });
 
   it("asks for an IP when none was added and the field is blank", () => {
     assert.equal(hostMappingProblem(draft()), "ipRequired");
-    assert.equal(hostMappingProblem(draft({ inetInput: "   " })), "ipRequired");
+    assert.equal(hostMappingProblem(draft({ inetDraft: "   " })), "ipRequired");
     // A typed alias is no IP.
-    assert.equal(hostMappingProblem(draft({ aliasInput: "srv" })), "ipRequired");
+    assert.equal(hostMappingProblem(draft({ aliasDraft: "srv" })), "ipRequired");
   });
 
   it("asks for the hostname first", () => {
     assert.equal(hostMappingProblem(draft({ hostname: "  " })), "hostnameRequired");
-    assert.equal(hostMappingProblem(draft({ hostname: "", inetInput: "10.0.0.1" })), "hostnameRequired");
+    assert.equal(hostMappingProblem(draft({ hostname: "", inetDraft: "10.0.0.1" })), "hostnameRequired");
   });
 
   it("refuses an Add of a configured host name, trimmed", () => {
@@ -43,20 +43,20 @@ describe("hostMappingProblem", () => {
 
   it("refuses an address that is neither IPv4 nor IPv6, typed or added", () => {
     assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "ipInvalid");
-    assert.equal(hostMappingProblem(draft({ inetInput: "srv" })), "ipInvalid");
+    assert.equal(hostMappingProblem(draft({ inetDraft: "srv" })), "ipInvalid");
     assert.equal(hostMappingProblem(draft({ inet: ["2001:db8::1"] })), null);
   });
 
   it("refuses a leading-zero octet, a zone and a dotted IPv6 tail (lab ip-address)", () => {
     for (const ip of ["010.0.0.1", "fe80::1%eth0", "::ffff:1.2.3.4"]) {
       assert.equal(hostMappingProblem(draft({ inet: [ip] })), "ipInvalid", ip);
-      assert.equal(invalidHostAddress(draft({ inetInput: ip })), ip);
+      assert.equal(invalidHostAddress(draft({ inetDraft: ip })), ip);
     }
   });
 
   it("names the first address that is not an IP, the typed value included", () => {
     assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "300.1.1.1");
-    assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1"], inetInput: " srv " })), "srv");
+    assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1"], inetDraft: " srv " })), "srv");
     assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1", "2001:db8::1"] })), null);
   });
 });
@@ -65,7 +65,7 @@ describe("buildHostMappingCreate", () => {
   it("sends the typed IP and the typed alias with those already added", () => {
     assert.deepEqual(
       buildHostMappingCreate(
-        draft({ hostname: " srv.local ", inet: ["10.0.0.1"], inetInput: "10.0.0.2", aliases: ["a"], aliasInput: " srv " }),
+        draft({ hostname: " srv.local ", inet: ["10.0.0.1"], inetDraft: "10.0.0.2", aliases: ["a"], aliasDraft: " srv " }),
       ),
       { hostname: "srv.local", inet: ["10.0.0.1", "10.0.0.2"], aliases: ["a", "srv"] },
     );
@@ -73,7 +73,7 @@ describe("buildHostMappingCreate", () => {
 
   it("sends a value typed again only once", () => {
     assert.deepEqual(
-      buildHostMappingCreate(draft({ inet: ["10.0.0.1"], inetInput: "10.0.0.1", aliases: ["srv"], aliasInput: "srv" })),
+      buildHostMappingCreate(draft({ inet: ["10.0.0.1"], inetDraft: "10.0.0.1", aliases: ["srv"], aliasDraft: "srv" })),
       { hostname: "srv.local", inet: ["10.0.0.1"], aliases: ["srv"] },
     );
   });

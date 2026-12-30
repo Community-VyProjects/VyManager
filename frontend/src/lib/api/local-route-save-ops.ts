@@ -4,7 +4,7 @@ import type {
   LocalRouteRule,
   LocalRouteType,
 } from "./local-route";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { familyLabel } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
@@ -82,10 +82,10 @@ export type LocalRouteRuleDrafts = Record<(typeof CHIP_KEYS)[number], string>;
 
 export const NO_DRAFTS: LocalRouteRuleDrafts = { source_addresses: "", destination_addresses: "" };
 
-/** The form with each pending add-box text appended to its list, once whatever its spelling. */
+/** The form with each add-box text appended to its list, once whatever its spelling. */
 export function withDrafts(form: LocalRouteRuleForm, drafts: LocalRouteRuleDrafts): LocalRouteRuleForm {
   const saved = { ...form };
-  for (const key of CHIP_KEYS) saved[key] = withPendingValue(form[key], drafts[key], canonicalPrefix);
+  for (const key of CHIP_KEYS) saved[key] = withDraftValue(form[key], drafts[key], canonicalPrefix);
   return saved;
 }
 

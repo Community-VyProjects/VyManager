@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   effectiveIntervalMax,
-  emptyPending,
+  NO_DRAFTS,
   interfaceDeleteGroups,
   interfaceDraft,
   interfaceProblem,
@@ -17,7 +17,7 @@ import {
   routeDraft,
   routeProblem,
   routerAdvertDeleteGroups,
-  interfaceWithPending,
+  withDrafts,
   type InterfaceDraft,
 } from "./router-advert-save-ops";
 import {
@@ -501,10 +501,10 @@ describe("leading zeros", () => {
   });
 });
 
-describe("pending add-box text", () => {
+describe("add-box text", () => {
   it("merges typed text into its list, trimmed and without duplicates", () => {
-    const pending = { ...emptyPending(), nameServer: " 2001:db8::54 ", dnssl: " EXAMPLE.COM ", sourceAddress: "  " };
-    const merged = interfaceWithPending(draft(), pending);
+    const drafts = { ...NO_DRAFTS, nameServer: " 2001:db8::54 ", dnssl: " EXAMPLE.COM ", sourceAddress: "  " };
+    const merged = withDrafts(draft(), drafts);
     assert.deepEqual(merged.nameServer, ["2001:db8::53", "2001:db8::54"]);
     assert.deepEqual(merged.dnssl, ["example.com"]);
     assert.deepEqual(merged.sourceAddress, ["2001:db8::1"]);
@@ -514,12 +514,12 @@ describe("pending add-box text", () => {
   });
 
   it("does not add typed text that lists an address already there in another spelling", () => {
-    const merged = interfaceWithPending(draft(), { ...emptyPending(), nameServer: " 2001:DB8:0::53 " });
+    const merged = withDrafts(draft(), { ...NO_DRAFTS, nameServer: " 2001:DB8:0::53 " });
     assert.deepEqual(merged.nameServer, ["2001:db8::53"]);
   });
 
   it("checks typed text like an added value", () => {
-    const merged = interfaceWithPending(draft(), { ...emptyPending(), autoIgnore: "not-a-prefix" });
+    const merged = withDrafts(draft(), { ...NO_DRAFTS, autoIgnore: "not-a-prefix" });
     assert.deepEqual(interfaceProblem(merged, CAPS_15), { key: "autoIgnoreInvalid", values: { value: "not-a-prefix" } });
   });
 });

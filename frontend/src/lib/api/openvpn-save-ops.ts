@@ -24,7 +24,7 @@ import {
   authenticationProblem,
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { firstFreeName } from "../free-name";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -307,8 +307,8 @@ export function openvpnRowRemove(list: OpenvpnRowList, index: number): OpenvpnPa
 }
 
 /** Sets the text typed into one list's add box. */
-export function openvpnDraftPatch(list: keyof OpenvpnDrafts, typed: string): OpenvpnPatch {
-  return (form) => ({ drafts: { ...form.drafts, [list]: typed } });
+export function openvpnDraftPatch(list: keyof OpenvpnDrafts, draft: string): OpenvpnPatch {
+  return (form) => ({ drafts: { ...form.drafts, [list]: draft } });
 }
 
 /** The dialog's starting form: the loaded interface, or a new one. */
@@ -522,8 +522,8 @@ export function openvpnListKey(name: keyof OpenvpnDrafts): (value: string) => st
 }
 
 /** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
-function list(values: string[], typed = "", key: (value: string) => string = same): string[] {
-  return textList(withPendingValue(values, typed, key), key);
+function list(values: string[], draft = "", key: (value: string) => string = same): string[] {
+  return textList(withDraftValue(values, draft, key), key);
 }
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;

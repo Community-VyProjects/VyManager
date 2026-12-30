@@ -25,7 +25,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
@@ -62,7 +62,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const { ranges, values } = capabilities;
   const [draft, setDraft] = useState<DNSDynamicEntryDraft>(() => dnsDynamicEntryDraft(entry));
   // A host-name typed into the add box but not added is saved too.
-  const [pendingHostname, setPendingHostname] = useState("");
+  const [hostnameDraft, setHostnameDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -77,7 +77,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const { submitted, onSave, shown: problem } = dnsDynamicEntryTypedCheck(
     entry,
     draft,
-    pendingHostname,
+    hostnameDraft,
     existingNames,
     capabilities,
   );
@@ -188,8 +188,8 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   label={t("hostnames")}
                   values={draft.hostnames}
                   onChange={(hostnames) => update({ hostnames })}
-                  draft={pendingHostname}
-                  onDraftChange={editList(setPendingHostname)}
+                  draft={hostnameDraft}
+                  onDraftChange={editList(setHostnameDraft)}
                   placeholder={t("example", { value: "host.example.com" })}
                   disabled={saving}
                 />

@@ -24,7 +24,7 @@ import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
 import { firstFreeId, inRange, type NumberRange } from "@/lib/validators/number-range";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
@@ -385,13 +385,13 @@ export interface MacsecDrafts {
 
 export const NO_DRAFTS: MacsecDrafts = { addresses: "", dhcp_reject: "", ipv6_address_eui64: "" };
 
-/** The draft with each pending add-box text merged into its list. */
+/** The draft with each add-box text merged into its list. */
 export function withDrafts(draft: MacsecDraft, drafts: MacsecDrafts): MacsecDraft {
   return {
     ...draft,
-    addresses: withPendingValue(draft.addresses, drafts.addresses),
-    dhcp_options: { ...draft.dhcp_options, reject: withPendingValue(draft.dhcp_options.reject, drafts.dhcp_reject) },
-    ipv6: { ...draft.ipv6, address_eui64: withPendingValue(draft.ipv6.address_eui64, drafts.ipv6_address_eui64) },
+    addresses: withDraftValue(draft.addresses, drafts.addresses),
+    dhcp_options: { ...draft.dhcp_options, reject: withDraftValue(draft.dhcp_options.reject, drafts.dhcp_reject) },
+    ipv6: { ...draft.ipv6, address_eui64: withDraftValue(draft.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 

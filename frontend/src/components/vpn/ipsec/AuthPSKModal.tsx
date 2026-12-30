@@ -21,7 +21,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Eye, EyeOff, Key, Loader2, RefreshCw } from "lucide-react";
 import { ipsecService, AuthPPK, AuthPSK, IPSecCapabilities } from "@/lib/api/ipsec";
 import { ppkProblem, pskProblem, type AuthKeyDraft } from "@/lib/api/ipsec-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { randomHex } from "@/lib/random-hex";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -66,7 +66,7 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
     ids: existing?.identities || [],
     dhcp_interfaces: props.kind === "psk" ? props.existingKey?.dhcp_interface || [] : [],
   }));
-  const [pendingId, setPendingId] = useState("");
+  const [idDraft, setIdDraft] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
   };
 
   const handleSubmit = async () => {
-    const saved: AuthKeyDraft = { ...draft, ids: withPendingValue(draft.ids, pendingId) };
+    const saved: AuthKeyDraft = { ...draft, ids: withDraftValue(draft.ids, idDraft) };
     const issue = props.kind === "ppk"
       ? ppkProblem(props.existingKey, saved, props.keys.filter((key) => key.name !== props.existingKey?.name))
       : pskProblem(props.existingKey, saved, props.keys.map((key) => key.name));
@@ -170,8 +170,8 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
               label={tm("page.psk.identities")}
               values={draft.ids}
               onChange={(ids) => update({ ids })}
-              draft={pendingId}
-              onDraftChange={setPendingId}
+              draft={idDraft}
+              onDraftChange={setIdDraft}
               placeholder={tm("modal.examplePlaceholder", { example: "@remote-id" })}
               disabled={loading}
             />

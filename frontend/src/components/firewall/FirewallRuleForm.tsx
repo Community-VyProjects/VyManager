@@ -73,8 +73,8 @@ interface FirewallRuleFormProps {
   draft: RuleNodes;
   onDraftChange: (draft: RuleNodes) => void;
   /** Text typed in a chip box but not added yet, by leaf. */
-  pending: Record<string, string>;
-  onPendingChange: (pending: Record<string, string>) => void;
+  drafts: Record<string, string>;
+  onDraftsChange: (drafts: Record<string, string>) => void;
   tab: RuleTab;
   onTabChange: (tab: RuleTab) => void;
   /** The chain's `rule_nodes` and `actions`. */
@@ -95,8 +95,8 @@ interface FirewallRuleFormProps {
 export function FirewallRuleForm({
   draft,
   onDraftChange,
-  pending,
-  onPendingChange,
+  drafts,
+  onDraftsChange,
   tab,
   onTabChange,
   offered,
@@ -341,8 +341,8 @@ export function FirewallRuleForm({
             label={label(node)}
             values={values}
             onChange={(next) => setMany(node, next)}
-            draft={pending[node] ?? ""}
-            onDraftChange={(text) => onPendingChange({ ...pending, [node]: text })}
+            draft={drafts[node] ?? ""}
+            onDraftChange={(text) => onDraftsChange({ ...drafts, [node]: text })}
             placeholder={tc("rangePlaceholder", capabilities.ranges[node])}
             addLabel={tc("addValue", { label: label(node) })}
             removeLabel={(value) => tc("removeValue", { value })}

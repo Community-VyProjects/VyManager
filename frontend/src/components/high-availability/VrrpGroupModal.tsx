@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/collapsible";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
   vrrpGroupDraft,
@@ -76,7 +76,7 @@ export function VrrpGroupModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [pendingPeer, setPendingPeer] = useState("");
+  const [peerDraft, setPeerDraft] = useState("");
 
   const set = <K extends keyof VrrpGroupDraft>(field: K) => (value: VrrpGroupDraft[K]) =>
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -128,7 +128,7 @@ export function VrrpGroupModal({
   const handleSubmit = async () => {
     setError(null);
     // A peer address typed but not added with + is saved too, not dropped.
-    const saved = { ...draft, peer_addresses: withPendingValue(draft.peer_addresses, pendingPeer) };
+    const saved = { ...draft, peer_addresses: withDraftValue(draft.peer_addresses, peerDraft) };
     const problem = vrrpGroupProblem(existingGroup ?? null, saved, existingNames, syncGroups, capabilities.ranges);
     if (problem) {
       setError(problemText(problem));
@@ -137,7 +137,7 @@ export function VrrpGroupModal({
     setLoading(true);
     try {
       setDraft(saved);
-      setPendingPeer("");
+      setPeerDraft("");
       await onSubmit(saved);
       onOpenChange(false);
     } catch (err) {
@@ -359,8 +359,8 @@ export function VrrpGroupModal({
                   label={t("vrrpModal.peerAddresses")}
                   values={draft.peer_addresses}
                   onChange={editList(set("peer_addresses"))}
-                  draft={pendingPeer}
-                  onDraftChange={editList(setPendingPeer)}
+                  draft={peerDraft}
+                  onDraftChange={editList(setPeerDraft)}
                   placeholder="192.168.1.2"
                   disabled={loading}
                 />

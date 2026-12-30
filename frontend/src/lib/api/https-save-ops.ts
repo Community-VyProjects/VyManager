@@ -1,5 +1,5 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig, HTTPSRangeKey } from "./https";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
 import { parseWhole, type NumberRange } from "../validators/number-range";
@@ -184,19 +184,19 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
 }
 
 /** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
-export function httpsKeysWithTyped(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
+export function httpsKeysWithDraft(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
   if (!id.trim() || httpsNewKeyProblem(keys, id, secret)) return keys;
   return [...keys, { id: id.trim(), key: secret }];
 }
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each add-box text appended to its list. */
 export function withDrafts(form: HttpsForm, drafts: HttpsDrafts): HttpsForm {
   return {
     ...form,
-    listenAddresses: withPendingValue(form.listenAddresses, drafts.listenAddresses, canonicalPrefix),
-    allowClientAddresses: withPendingValue(form.allowClientAddresses, drafts.allowClientAddresses, canonicalPrefix),
-    corsOrigins: withPendingValue(form.corsOrigins, drafts.corsOrigins),
-    keys: httpsKeysWithTyped(form.keys, drafts.keyId, drafts.keySecret),
+    listenAddresses: withDraftValue(form.listenAddresses, drafts.listenAddresses, canonicalPrefix),
+    allowClientAddresses: withDraftValue(form.allowClientAddresses, drafts.allowClientAddresses, canonicalPrefix),
+    corsOrigins: withDraftValue(form.corsOrigins, drafts.corsOrigins),
+    keys: httpsKeysWithDraft(form.keys, drafts.keyId, drafts.keySecret),
   };
 }
 

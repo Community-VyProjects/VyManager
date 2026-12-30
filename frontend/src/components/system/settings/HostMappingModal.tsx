@@ -35,9 +35,9 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
   const isEdit = !!entry;
   const [hostname, setHostname] = useState(entry?.hostname ?? "");
   const [inetList, setInetList] = useState<string[]>(entry?.inet ?? []);
-  const [inetInput, setInetInput] = useState("");
+  const [inetDraft, setInetDraft] = useState("");
   const [aliases, setAliases] = useState<string[]>(entry?.aliases ?? []);
-  const [aliasInput, setAliasInput] = useState("");
+  const [aliasDraft, setAliasDraft] = useState("");
   const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +52,7 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
     setError(null);
 
     // A value typed but not yet added with "+" or Enter still counts.
-    const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
+    const draft = { hostname, inet: inetList, inetDraft, aliases, aliasDraft };
     const problem = hostMappingProblem(draft, isEdit ? null : existingNames);
     if (problem) {
       setError(
@@ -66,9 +66,9 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
     }
     const create = buildHostMappingCreate(draft);
     setInetList(create.inet);
-    setInetInput("");
+    setInetDraft("");
     setAliases(create.aliases);
-    setAliasInput("");
+    setAliasDraft("");
 
     const host = entry?.hostname ?? create.hostname;
     const send = () =>
@@ -107,8 +107,8 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
             label={t("hostModal.ipAddresses")}
             values={inetList}
             onChange={setInetList}
-            draft={inetInput}
-            onDraftChange={setInetInput}
+            draft={inetDraft}
+            onDraftChange={setInetDraft}
             placeholder="192.0.2.100"
             addLabel={tc("addValue", { label: t("hostModal.ipAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
@@ -120,8 +120,8 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
             label={t("hostModal.aliasesOptional")}
             values={aliases}
             onChange={setAliases}
-            draft={aliasInput}
-            onDraftChange={setAliasInput}
+            draft={aliasDraft}
+            onDraftChange={setAliasDraft}
             placeholder="myserver"
             addLabel={tc("addValue", { label: t("hostMap.aliases") })}
             removeLabel={(value) => tc("removeValue", { value })}

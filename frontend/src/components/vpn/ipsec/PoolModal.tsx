@@ -18,7 +18,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Database, Loader2 } from "lucide-react";
 import { ipsecService, RAPool, IPSecCapabilities } from "@/lib/api/ipsec";
 import { raPoolProblem, type RAPoolDraft } from "@/lib/api/ipsec-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface PoolModalProps {
@@ -46,8 +46,8 @@ export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existin
     range_start: existingPool?.range_start || "",
     range_stop: existingPool?.range_stop || "",
   }));
-  const [pendingNameServer, setPendingNameServer] = useState("");
-  const [pendingExclude, setPendingExclude] = useState("");
+  const [nameServerDraft, setNameServerDraft] = useState("");
+  const [excludeDraft, setExcludeDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,8 +60,8 @@ export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existin
   const handleSubmit = async () => {
     const saved: RAPoolDraft = {
       ...draft,
-      name_servers: withPendingValue(draft.name_servers, pendingNameServer),
-      exclude: withPendingValue(draft.exclude, pendingExclude),
+      name_servers: withDraftValue(draft.name_servers, nameServerDraft),
+      exclude: withDraftValue(draft.exclude, excludeDraft),
     };
     const issue = raPoolProblem(existingPool, saved, poolNames, rangeSupported);
     if (issue) {
@@ -148,8 +148,8 @@ export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existin
               label={tm("page.pool.dnsServers")}
               values={draft.name_servers}
               onChange={(name_servers) => update({ name_servers })}
-              draft={pendingNameServer}
-              onDraftChange={setPendingNameServer}
+              draft={nameServerDraft}
+              onDraftChange={setNameServerDraft}
               placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.1" })}
               disabled={loading}
             />
@@ -158,8 +158,8 @@ export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existin
               label={tm("page.pool.exclude")}
               values={draft.exclude}
               onChange={(exclude) => update({ exclude })}
-              draft={pendingExclude}
-              onDraftChange={setPendingExclude}
+              draft={excludeDraft}
+              onDraftChange={setExcludeDraft}
               placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.1/32" })}
               disabled={loading}
             />

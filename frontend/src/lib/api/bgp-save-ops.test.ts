@@ -231,10 +231,10 @@ describe("bgpAfVpn", () => {
     const form = bgpAfVpnForm(loaded);
     assert.deepEqual(form.route_target_vpn_import, ["65001:1", "65001:2"]);
     assert.deepEqual(vpn({}, loaded).ops, []);
-    const typed = { pending: { route_target_vpn_import: " 65001:3 " } };
+    const typed = { drafts: { route_target_vpn_import: " 65001:3 " } };
     assert.deepEqual(vpn(typed, loaded).ops, [{ op: "set_af_route_target_vpn_import", value: `${AFI},65001:1 65001:2 65001:3` }]);
-    assert.equal(vpn({ pending: { route_target_vpn_import: "bad" } }, loaded).problem, "content.af.vpn.routeTargetInvalid");
-    assert.equal(vpn({ pending: { route_target_vpn_both: "65001:9" } }, loaded).problem, "content.af.vpn.routeTargetBothConflict");
+    assert.equal(vpn({ drafts: { route_target_vpn_import: "bad" } }, loaded).problem, "content.af.vpn.routeTargetInvalid");
+    assert.equal(vpn({ drafts: { route_target_vpn_both: "65001:9" } }, loaded).problem, "content.af.vpn.routeTargetBothConflict");
   });
 
   it("sets the VRF import leaves of an empty address family", () => {
@@ -610,14 +610,14 @@ describe("parameters", () => {
       { op: "set_parameters_confederation_peers", value: "65102" },
     ]);
     const form = bgpParametersForm(parameters({ confederation }));
-    const typed = { ...form, confederation: { ...form.confederation, peersInput: " 065103 " } };
+    const typed = { ...form, confederation: { ...form.confederation, peersDraft: " 065103 " } };
     assert.deepEqual(bgpParametersOps(parameters({ confederation }), typed), [{ op: "set_parameters_confederation_peers", value: "65103" }]);
     assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), typed, RANGES), null);
     // A listed peer typed with a leading zero is that peer: nothing is sent.
-    const padded = { ...form, confederation: { ...form.confederation, peersInput: "065101" } };
+    const padded = { ...form, confederation: { ...form.confederation, peersDraft: "065101" } };
     assert.deepEqual(bgpParametersOps(parameters({ confederation }), padded), []);
     assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), padded, RANGES), null);
-    const bad = { ...form, confederation: { ...form.confederation, peersInput: "0" } };
+    const bad = { ...form, confederation: { ...form.confederation, peersDraft: "0" } };
     assert.deepEqual(bgpParametersProblem(bgpConfig(), bad, RANGES), {
       key: "content.params.confederationPeerInvalid", values: { value: "0", min: 1, max: 4294967294 },
     });
@@ -965,9 +965,9 @@ describe("l2vpn-evpn", () => {
   });
 
   it("merges a typed-but-not-added route target into the save and the check", () => {
-    const typed = { ...blank, pending: { [evpnListId("route_target_export")]: " 65001:9 " } };
+    const typed = { ...blank, drafts: { [evpnListId("route_target_export")]: " 65001:9 " } };
     assert.deepEqual(bgpEvpnOps([], typed), [{ op: "set_af_l2vpn_evpn_route_target_export", value: "65001:9" }]);
-    const bad = { ...blank, pending: { [evpnListId("route_target_export")]: "banana" } };
+    const bad = { ...blank, drafts: { [evpnListId("route_target_export")]: "banana" } };
     assert.deepEqual(bgpEvpnProblem(undefined, bad, RANGES), { key: "content.af.vpn.routeTargetInvalid", values: { value: "banana" } });
   });
 
@@ -1057,17 +1057,17 @@ describe("BMP", () => {
 describe("confederation peers chip editor", () => {
   it("keeps both writes of an add: the new peer and the cleared add box, in either order", () => {
     const form = bgpParametersForm(parameters({ confederation: { identifier: 65100, peers: ["65101"] } }));
-    const typed = { ...form, confederation: { ...form.confederation, peersInput: "65102" } };
+    const typed = { ...form, confederation: { ...form.confederation, peersDraft: "65102" } };
     const apply = (f: typeof form, patch: ReturnType<typeof bgpConfederationPatch>) => ({ ...f, ...patch(f) });
     const peers = bgpConfederationPatch({ peers: ["65101", "65102"] });
-    const cleared = bgpConfederationPatch({ peersInput: "" });
-    const expected = { identifier: "65100", peers: ["65101", "65102"], peersInput: "" };
+    const cleared = bgpConfederationPatch({ peersDraft: "" });
+    const expected = { identifier: "65100", peers: ["65101", "65102"], peersDraft: "" };
     assert.deepEqual(apply(apply(typed, peers), cleared).confederation, expected);
     assert.deepEqual(apply(apply(typed, cleared), peers).confederation, expected);
     // The screen sends both through it, and the section editor applies a function to the form it holds then.
     const screen = readFileSync(fileURLToPath(new URL("../../components/bgp/BgpContent.tsx", import.meta.url)), "utf8");
     assert.ok(screen.includes("onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}"));
-    assert.ok(screen.includes("onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}"));
+    assert.ok(screen.includes("onDraftChange={(peersDraft) => updateParams(bgpConfederationPatch({ peersDraft }))}"));
     const editor = readFileSync(fileURLToPath(new URL("../../components/ui/section-editor.tsx", import.meta.url)), "utf8");
     assert.ok(editor.includes('...(typeof patch === "function" ? patch(prev) : patch)'));
   });

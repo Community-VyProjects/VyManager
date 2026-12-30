@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/firewall-family";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
 import { chainKey, nextRuleNumber, ruleNumberProblem, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
-import { tabOfNode, withPendingChips, type RuleTab } from "./firewall-rule-form";
+import { tabOfNode, withDrafts, type RuleTab } from "./firewall-rule-form";
 import { useRuleMessages, type RuleFormLists } from "./FirewallRuleForm";
 
 const PICKS = ["firewallGroups", "flowtables", "vrfs"] as const;
@@ -37,7 +37,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   const t = useTranslations("firewallRuleModal");
   const { problemText } = useRuleMessages();
   const [draft, setDraft] = useState<RuleNodes>(() => existing?.nodes ?? cloned ?? { action: ["accept"] });
-  const [pending, setPending] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<RuleTab>("basic");
   const [typedNumber, setTypedNumber] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,7 +66,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
       setTab("basic");
       return false;
     }
-    const next = withPendingChips(draft, pending);
+    const next = withDrafts(draft, drafts);
     const problem = ruleProblem(next, existing?.nodes ?? null, offered, capabilities);
     if (problem) {
       setError(problemText(problem));
@@ -97,8 +97,8 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
     form: {
       draft,
       onDraftChange: setDraft,
-      pending,
-      onPendingChange: setPending,
+      drafts,
+      onDraftsChange: setDrafts,
       tab,
       onTabChange: setTab,
       offered,

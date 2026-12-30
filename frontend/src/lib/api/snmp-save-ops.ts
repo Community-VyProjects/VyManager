@@ -17,7 +17,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/d
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
 import { inRange, wholeOrNull, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import {
   isSecretMask,
   isSecretMaskProblem,
@@ -292,7 +292,7 @@ export interface SNMPv3ViewOidDraft {
   mask: string;
   exclude: string[];
   /** The row's exclude add-box text: saved too when it was typed but not added. */
-  pendingExclude?: string;
+  excludeDraft?: string;
 }
 
 export interface SNMPv3ViewDraft {
@@ -309,7 +309,7 @@ export function snmpV3ViewDraft(entry: SNMPv3View | null): SNMPv3ViewDraft {
 
 /** A row's excluded OIDs with the text still in its add box. */
 function viewRowExcludes(row: SNMPv3ViewOidDraft): string[] {
-  return textList(withPendingValue(row.exclude, row.pendingExclude ?? ""));
+  return textList(withDraftValue(row.exclude, row.excludeDraft ?? ""));
 }
 
 function viewRowBlank(row: SNMPv3ViewOidDraft): boolean {
@@ -619,7 +619,7 @@ export type SNMPCommunityProblem =
   | { key: "networkInvalid"; values: { value: string } };
 
 /** The text still in the community's add boxes. */
-export interface SNMPCommunityTyped {
+export interface SNMPCommunityDrafts {
   clients: string;
   networks: string;
 }
@@ -633,7 +633,7 @@ export function snmpCommunityProblem(
   draft: SNMPCommunityDraft,
   existing: readonly string[],
   capabilities: SNMPCapabilities,
-  unchecked: Partial<SNMPCommunityTyped> = {},
+  unchecked: Partial<SNMPCommunityDrafts> = {},
 ): SNMPCommunityProblem | null {
   const updated = normalizeCommunityDraft(draft);
   if (untouched(original, updated, normalizeCommunityDraft(snmpCommunityDraft(null)), snmpCommunitySaveOps)) return null;
@@ -649,7 +649,7 @@ export function snmpCommunityProblem(
   return null;
 }
 
-/** The community modal's check with the text still in its add boxes (`typed`), which is saved too. */
+/** The community modal's check with the text still in its add boxes (`drafts`), which is saved too. */
 interface SNMPCommunityTypedCheck {
   /** The draft with the typed client and network joined, as Save sends it. */
   submitted: SNMPCommunityDraft;
@@ -662,19 +662,19 @@ interface SNMPCommunityTypedCheck {
 export function snmpCommunityTypedCheck(
   original: SNMPCommunity | null,
   draft: SNMPCommunityDraft,
-  typed: SNMPCommunityTyped,
+  drafts: SNMPCommunityDrafts,
   existing: readonly string[],
   capabilities: SNMPCapabilities,
 ): SNMPCommunityTypedCheck {
   // Both lists are de-duplicated by canonicalPrefix, so typed text is compared by it too.
   const submitted: SNMPCommunityDraft = {
     ...draft,
-    clients: withPendingValue(draft.clients, typed.clients, canonicalPrefix),
-    networks: withPendingValue(draft.networks, typed.networks, canonicalPrefix),
+    clients: withDraftValue(draft.clients, drafts.clients, canonicalPrefix),
+    networks: withDraftValue(draft.networks, drafts.networks, canonicalPrefix),
   };
   // Text the merge did not add (blank, or a listed value in any spelling) is no unfinished value:
   // the listed one is checked as usual.
-  const unfinished = (list: "clients" | "networks") => (submitted[list] === draft[list] ? "" : typed[list].trim());
+  const unfinished = (list: "clients" | "networks") => (submitted[list] === draft[list] ? "" : drafts[list].trim());
   return {
     submitted,
     onSave: snmpCommunityProblem(original, submitted, existing, capabilities),

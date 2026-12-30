@@ -19,7 +19,7 @@ import {
   ruleDeleteOps,
   ruleSaveOps,
   withDrafts,
-  withInterfaceDraft,
+  policyWithDraft,
   type PolicyForm,
   type RouteRuleForm,
 } from "./route-save-ops";
@@ -1217,29 +1217,29 @@ describe("the typed interface pattern", () => {
   const form = (interfaces: string[]): PolicyForm => ({ name: "P", description: "", default_log: false, interfaces });
 
   it("is added on submit, once; a blank box changes nothing; an invalid one is a problem on Save", () => {
-    assert.deepEqual(withInterfaceDraft(form(["eth0"]), "").interfaces, ["eth0"]);
-    assert.deepEqual(withInterfaceDraft(form(["eth0"]), "   ").interfaces, ["eth0"]);
-    assert.deepEqual(withInterfaceDraft(form(["eth0"]), " eth* ").interfaces, ["eth0", "eth*"]);
-    assert.deepEqual(withInterfaceDraft(form(["eth0", "eth*"]), "eth*").interfaces, ["eth0", "eth*"]);
-    assert.deepEqual(policyProblem(withInterfaceDraft(form(["eth0"]), "eth 1"), null, CAPS15, ["eth0"]), {
+    assert.deepEqual(policyWithDraft(form(["eth0"]), "").interfaces, ["eth0"]);
+    assert.deepEqual(policyWithDraft(form(["eth0"]), "   ").interfaces, ["eth0"]);
+    assert.deepEqual(policyWithDraft(form(["eth0"]), " eth* ").interfaces, ["eth0", "eth*"]);
+    assert.deepEqual(policyWithDraft(form(["eth0", "eth*"]), "eth*").interfaces, ["eth0", "eth*"]);
+    assert.deepEqual(policyProblem(policyWithDraft(form(["eth0"]), "eth 1"), null, CAPS15, ["eth0"]), {
       problem: "interfacePatternInvalid",
       params: { value: "eth 1" },
     });
   });
 
   it("reaches the create and update ops", () => {
-    assert.deepEqual(policyCreateOps(withInterfaceDraft(form([]), "eth*")), [
+    assert.deepEqual(policyCreateOps(policyWithDraft(form([]), "eth*")), [
       { op: "create_policy" },
       { op: "set_interface_policy", value: "eth*" },
     ]);
     const policy: PolicyRoute = {
       name: "P", policy_type: "route", description: null, default_log: false, interfaces: ["eth0"], rules: [],
     };
-    assert.deepEqual(policyUpdateOps(policy, withInterfaceDraft(policyFormFrom(policy), "wg*")), [
+    assert.deepEqual(policyUpdateOps(policy, policyWithDraft(policyFormFrom(policy), "wg*")), [
       { op: "set_interface_policy", value: "wg*" },
     ]);
     // Nothing pending and nothing changed: no ops (Save stays off).
-    assert.deepEqual(policyUpdateOps(policy, withInterfaceDraft(policyFormFrom(policy), "")), []);
+    assert.deepEqual(policyUpdateOps(policy, policyWithDraft(policyFormFrom(policy), "")), []);
   });
 });
 

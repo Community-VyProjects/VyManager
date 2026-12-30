@@ -14,7 +14,7 @@ interface PolicyInterfacesFieldProps {
   id: string;
   values: string[];
   onChange: (values: string[]) => void;
-  /** The typed pattern, held by the modal so a submit can add it (see `withInterfaceDraft`). */
+  /** The typed pattern, held by the modal so a submit can add it (see `policyWithDraft`). */
   pattern: string;
   onPatternChange: (pattern: string) => void;
   /** The save runs: the surrounding fieldset locks the inputs, the picker needs it said. */

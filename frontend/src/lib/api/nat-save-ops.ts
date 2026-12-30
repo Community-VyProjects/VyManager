@@ -217,7 +217,7 @@ export function withGroupType(side: NATSideFields, from: string, to: string): NA
 }
 
 /** The backend rows with the backend still typed in the add row, once. */
-export function withPendingBackend(rows: NATBackendRow[], name: string, weight: string): NATBackendRow[] {
+export function backendsWithDraft(rows: NATBackendRow[], name: string, weight: string): NATBackendRow[] {
   const typed = invertibleText(name);
   if (!typed || rows.some((row) => invertibleText(row.name) === typed)) return rows;
   return [...rows, { name: typed, weight }];

@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/pim-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { text } from "@/lib/save-ops";
@@ -100,9 +100,9 @@ export function PimInterfaceModal({
   const [igmpJoins, setIgmpJoins] = useState<PimIgmpJoin[]>(
     igmp?.joins.map((j) => ({ group: j.group, source_addresses: [...j.source_addresses] })) ?? [],
   );
-  const [pendingJoinGroup, setPendingJoinGroup] = useState("");
+  const [joinGroupDraft, setJoinGroupDraft] = useState("");
   // Text in each join's source add box, by join group.
-  const [pendingSources, setPendingSources] = useState<Record<string, string>>({});
+  const [sourceDrafts, setSourceDrafts] = useState<Record<string, string>>({});
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -135,21 +135,21 @@ export function PimInterfaceModal({
   const setJoinGroups = (groups: string[]) => {
     setIgmpJoins(pimJoinsForGroups(igmpJoins, groups));
     // A removed group takes the text of its source add box with it.
-    setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));
+    setSourceDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));
   };
 
   const setJoinSources = (group: string) => (sources: string[]) =>
     setIgmpJoins(igmpJoins.map((j) => (j.group === group ? { ...j, source_addresses: sources } : j)));
 
   // A join group is free text until the save check, so it is only read as an own key.
-  const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");
+  const sourceDraft = (group: string) => (Object.hasOwn(sourceDrafts, group) ? sourceDrafts[group] : "");
 
-  const setPendingSource = (group: string) => (text: string) =>
-    setPendingSources((prev) => ({ ...prev, [group]: text }));
+  const setSourceDraft = (group: string) => (text: string) =>
+    setSourceDrafts((prev) => ({ ...prev, [group]: text }));
 
   const handleSubmit = async () => {
     // A group or source typed but not added with + is saved too, not dropped.
-    const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, pendingJoinGroup, pendingSource);
+    const joins = pimJoinsWithDrafts(igmpJoins, joinGroups, joinGroupDraft, sourceDraft);
     const iface: PimInterfaceDraft = {
       name,
       bfd,
@@ -180,8 +180,8 @@ export function PimInterfaceModal({
       setLoading(true);
       setError(null);
       setIgmpJoins(joins);
-      setPendingJoinGroup("");
-      setPendingSources({});
+      setJoinGroupDraft("");
+      setSourceDrafts({});
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
@@ -386,8 +386,8 @@ export function PimInterfaceModal({
                 label={t("interfaceModal.joinGroups")}
                 values={joinGroups}
                 onChange={editList(setJoinGroups)}
-                draft={pendingJoinGroup}
-                onDraftChange={editList(setPendingJoinGroup)}
+                draft={joinGroupDraft}
+                onDraftChange={editList(setJoinGroupDraft)}
                 placeholder={t("interfaceModal.groupPlaceholder")}
                 disabled={igmpOff}
               />
@@ -397,8 +397,8 @@ export function PimInterfaceModal({
                   label={t("interfaceModal.joinSources", { group: join.group })}
                   values={join.source_addresses}
                   onChange={editList(setJoinSources(join.group))}
-                  draft={pendingSource(join.group)}
-                  onDraftChange={editList(setPendingSource(join.group))}
+                  draft={sourceDraft(join.group)}
+                  onDraftChange={editList(setSourceDraft(join.group))}
                   placeholder={t("interfaceModal.addSourcePlaceholder")}
                   disabled={igmpOff}
                 />

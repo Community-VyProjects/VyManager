@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/system-save-ops";
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { rangeIssue } from "@/lib/save-issue";
 
 interface Props {
@@ -45,12 +45,12 @@ type Removal = { protocol: AuthProtocol; server: string | null };
 
 /** The RADIUS settings draft: the leaves plus a source address typed but not yet added. */
 interface RadiusDraft extends RadiusGlobalValues {
-  sourceInput: string;
+  sourceDraft: string;
 }
 
 /** A source address typed but not yet added with "+" or Enter still counts. */
-function withTyped(draft: RadiusDraft): RadiusGlobalValues {
-  return { ...draft, sourceAddresses: withPendingValue(draft.sourceAddresses, draft.sourceInput) };
+function withDrafts(draft: RadiusDraft): RadiusGlobalValues {
+  return { ...draft, sourceAddresses: withDraftValue(draft.sourceAddresses, draft.sourceDraft) };
 }
 
 export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
@@ -76,9 +76,9 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
 
   // Global settings drafts (the lab refuses them without a server)
   const radiusCard = useCardDraft<RadiusDraft>({
-    loaded: { ...radiusGlobalValues(radius), sourceInput: "" },
-    opsOf: (before, after) => radiusGlobalOps(before, withTyped(after)),
-    save: (before, after) => systemSettingsService.saveRadiusGlobal(before, withTyped(after)),
+    loaded: { ...radiusGlobalValues(radius), sourceDraft: "" },
+    opsOf: (before, after) => radiusGlobalOps(before, withDrafts(after)),
+    save: (before, after) => systemSettingsService.saveRadiusGlobal(before, withDrafts(after)),
     check: () => null,
     savedToast: t("auth.radiusSaved"),
     onRefresh,
@@ -277,11 +277,11 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
                 id="radius-source-addresses"
                 label={tc("sourceAddress")}
                 values={radiusCard.shown.sourceAddresses}
-                pending={radiusCard.shown.sourceInput}
+                draft={radiusCard.shown.sourceDraft}
                 editing={radiusCard.editing}
                 placeholder="192.0.2.1"
                 onChange={(sourceAddresses) => radiusCard.update({ sourceAddresses })}
-                onPendingChange={(sourceInput) => radiusCard.update({ sourceInput })}
+                onDraftChange={(sourceDraft) => radiusCard.update({ sourceDraft })}
               />
             </div>
           </>

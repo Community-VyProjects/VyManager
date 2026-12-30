@@ -27,7 +27,7 @@ import {
   type WebProxySettingsDraft,
   type WebProxySettingsField,
 } from "@/lib/api/webproxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -39,15 +39,15 @@ interface Props {
 }
 
 /** The add-box text of each chip list, saved too when it was typed but not added. */
-type Pending = Record<"safePorts" | "sslSafePorts" | "domainBlock" | "domainNoncache", string>;
+type ListDrafts = Record<"safePorts" | "sslSafePorts" | "domainBlock" | "domainNoncache", string>;
 
-const NO_PENDING: Pending = { safePorts: "", sslSafePorts: "", domainBlock: "", domainNoncache: "" };
+const NO_DRAFTS: ListDrafts = { safePorts: "", sslSafePorts: "", domainBlock: "", domainNoncache: "" };
 
 export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubmit }: Props) {
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<WebProxySettingsDraft>(() => webProxySettingsDraft(config));
-  const [pending, setPending] = useState<Pending>(NO_PENDING);
+  const [drafts, setDrafts] = useState<ListDrafts>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,10 +80,10 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
     // Text typed into an add box but not added is saved too.
     const submitted: WebProxySettingsDraft = {
       ...draft,
-      safePorts: withPendingValue(draft.safePorts, pending.safePorts),
-      sslSafePorts: withPendingValue(draft.sslSafePorts, pending.sslSafePorts),
-      domainBlock: withPendingValue(draft.domainBlock, pending.domainBlock),
-      domainNoncache: withPendingValue(draft.domainNoncache, pending.domainNoncache),
+      safePorts: withDraftValue(draft.safePorts, drafts.safePorts),
+      sslSafePorts: withDraftValue(draft.sslSafePorts, drafts.sslSafePorts),
+      domainBlock: withDraftValue(draft.domainBlock, drafts.domainBlock),
+      domainNoncache: withDraftValue(draft.domainNoncache, drafts.domainNoncache),
     };
     const problem = webProxySettingsProblem(submitted, caps, config.outgoing_address ?? "");
     if (problem) {
@@ -199,8 +199,8 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             label={t("content.safePorts")}
             values={draft.safePorts}
             onChange={(safePorts) => update({ safePorts })}
-            draft={pending.safePorts}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, safePorts: text })))}
+            draft={drafts.safePorts}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, safePorts: text })))}
             placeholder={t("settings.safePortsPlaceholder")}
             disabled={loading}
           />
@@ -208,8 +208,8 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             label={t("content.sslSafePorts")}
             values={draft.sslSafePorts}
             onChange={(sslSafePorts) => update({ sslSafePorts })}
-            draft={pending.sslSafePorts}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, sslSafePorts: text })))}
+            draft={drafts.sslSafePorts}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, sslSafePorts: text })))}
             placeholder={t("settings.sslSafePortsPlaceholder")}
             disabled={loading}
           />
@@ -217,8 +217,8 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             label={t("content.blockedDomains")}
             values={draft.domainBlock}
             onChange={(domainBlock) => update({ domainBlock })}
-            draft={pending.domainBlock}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, domainBlock: text })))}
+            draft={drafts.domainBlock}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, domainBlock: text })))}
             placeholder={t("settings.blockedDomainsPlaceholder")}
             disabled={loading}
           />
@@ -226,8 +226,8 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             label={t("content.noncachedDomains")}
             values={draft.domainNoncache}
             onChange={(domainNoncache) => update({ domainNoncache })}
-            draft={pending.domainNoncache}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, domainNoncache: text })))}
+            draft={drafts.domainNoncache}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, domainNoncache: text })))}
             placeholder={t("settings.noncachedDomainsPlaceholder")}
             disabled={loading}
           />

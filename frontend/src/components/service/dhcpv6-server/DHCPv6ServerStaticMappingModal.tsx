@@ -187,8 +187,8 @@ export function DHCPv6ServerStaticMappingModal({
             label={addressesLabel}
             values={draft.ipv6Addresses}
             onChange={(ipv6Addresses) => update({ ipv6Addresses })}
-            draft={draft.pendingAddress}
-            onDraftChange={(pendingAddress) => update({ pendingAddress })}
+            draft={draft.addressDraft}
+            onDraftChange={(addressDraft) => update({ addressDraft })}
             compareKey={valueKey}
             addLabel={tc("addValue", { label: addressesLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}
@@ -198,8 +198,8 @@ export function DHCPv6ServerStaticMappingModal({
             label={prefixesLabel}
             values={draft.ipv6Prefixes}
             onChange={(ipv6Prefixes) => update({ ipv6Prefixes })}
-            draft={draft.pendingPrefix}
-            onDraftChange={(pendingPrefix) => update({ pendingPrefix })}
+            draft={draft.prefixDraft}
+            onDraftChange={(prefixDraft) => update({ prefixDraft })}
             compareKey={valueKey}
             addLabel={tc("addValue", { label: prefixesLabel })}
             removeLabel={(v) => tc("removeValue", { value: v })}

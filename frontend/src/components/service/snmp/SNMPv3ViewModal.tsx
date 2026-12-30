@@ -178,8 +178,8 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
                     label={t("view.excludedOids")}
                     values={row.exclude}
                     onChange={(exclude) => updateRow(index, { exclude })}
-                    draft={row.pendingExclude ?? ""}
-                    onDraftChange={(pendingExclude) => updateRow(index, { pendingExclude })}
+                    draft={row.excludeDraft ?? ""}
+                    onDraftChange={(excludeDraft) => updateRow(index, { excludeDraft })}
                     placeholder={t("view.excludedPlaceholder")}
                     disabled={saving}
                   />
