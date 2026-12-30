@@ -395,7 +395,7 @@ describe("lab bounds", () => {
     webProxySettingsProblem({ ...webProxySettingsDraft(config()), ...patch }, CAPS);
 
   it("takes each numeric leaf at its lab bounds and refuses one past either end", () => {
-    const leaves: [string, (value: string) => { key: string; field: string; values: object } | null, { min: number; max: number }][] = [
+    const leaves: [string, (value: string) => { problem: string; field: string; params: object } | null, { min: number; max: number }][] = [
       ["authChildren", (children) => authAt({ children }), RANGES.auth_children],
       ["authCredentialsTtl", (credentialsTtl) => authAt({ credentialsTtl }), RANGES.auth_credentials_ttl],
       ["ldapPort", (port) => authAt({ port }), RANGES.ldap_port],

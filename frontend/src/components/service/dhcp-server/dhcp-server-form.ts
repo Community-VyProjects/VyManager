@@ -260,7 +260,7 @@ export function validateServerShared(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
     { lease: ranges.lease, clientPrefixLength: ranges.client_prefix_length },
   );
-  if (badNumber) return { ...badNumber, field: badNumber.field };
+  if (badNumber) return badNumber;
 
   // A blank row is one the user added and never filled; a stored range is removed with its row's button.
   const storedIds = new Set(stored.ranges.map((range) => range.range_id));
@@ -283,8 +283,7 @@ export function validateServerShared(
     }
   }
 
-  const described = descriptionIssue(draft.description.trim());
-  return described;
+  return descriptionIssue(draft.description.trim());
 }
 
 export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {

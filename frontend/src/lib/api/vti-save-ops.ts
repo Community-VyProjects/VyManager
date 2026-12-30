@@ -368,6 +368,5 @@ export function vtiProblem(
   if (ip) return ip;
 
   // Advanced: mirror / redirect
-  const mirror = touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
-  return mirror ? mirror : null;
+  return touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
 }

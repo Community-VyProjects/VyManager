@@ -852,11 +852,9 @@ export function routeMapRuleProblem(
     (f.set_extcommunity_rt.length > 0 || f.set_extcommunity_soo.length > 0 || f.set_extcommunity_bandwidth)
       ? problem("extcommunityNoneConflict")
       : null,
-    f.set_extcommunity_bandwidth &&
-    !bandwidthKeywords.includes(f.set_extcommunity_bandwidth) &&
-    !inRange(f.set_extcommunity_bandwidth, bandwidthRange)
-      ? problem("extcommunityBandwidthInvalid", { ...bandwidthRange, value: f.set_extcommunity_bandwidth })
-      : null,
+    bandwidthKeywords.includes(f.set_extcommunity_bandwidth)
+      ? null
+      : rangeIssue("extcommunityBandwidthInvalid", f.set_extcommunity_bandwidth, bandwidthRange, { rule, value: f.set_extcommunity_bandwidth }),
     f.set_extcommunity_bandwidth_non_transitive && !f.set_extcommunity_bandwidth
       ? problem("bandwidthNonTransitiveNeedsBandwidth")
       : null,

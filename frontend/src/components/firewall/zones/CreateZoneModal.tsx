@@ -77,7 +77,7 @@ export function CreateZoneModal({
     const issue = zoneProblem(null, draft, existingZones);
     if (issue) {
       const { problem, params } = issue;
-      setError(isDescriptionProblem(problem) ? tc(problem, params) : t(`zoneForm.${problem}`, { name: draft.name, ...params }));
+      setError(isDescriptionProblem(problem) ? tc(problem, params) : t(`zoneForm.${problem}`, params));
       return;
     }
     setLoading(true);

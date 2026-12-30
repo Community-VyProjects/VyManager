@@ -153,8 +153,8 @@ export function zoneProblem(
   if (!original) {
     if (!next.name.trim()) return saveIssue("nameRequired");
     if (!isRulesetName(next.name)) return saveIssue("nameInvalid");
-    if (zones.some((zone) => zone.name === next.name)) return saveIssue("nameExists");
-    if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return saveIssue("nameExists");
+    if (zones.some((zone) => zone.name === next.name)) return saveIssue("nameExists", { name: next.name });
+    if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return saveIssue("nameExists", { name: next.name });
   }
   if (next.description !== text(original?.description)) {
     const description = descriptionIssue(next.description);

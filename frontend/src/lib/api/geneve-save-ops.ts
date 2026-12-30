@@ -457,6 +457,5 @@ export function geneveProblem(
   if (n.parameters_ip_innerproto && n.ipv6_address_no_default_link_local) return saveIssue("innerprotoWithNoLinkLocal");
 
   // Advanced: mirror / redirect
-  const mirror = mirrorIssue(n, ownName);
-  return mirror ? mirror : null;
+  return mirrorIssue(n, ownName);
 }

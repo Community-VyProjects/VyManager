@@ -260,13 +260,13 @@ describe("save checks", () => {
     assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ2 " }, zones), { problem: "nameInvalid", params: {} });
     assert.deepEqual(zoneProblem(null, { ...base, name: "-DMZ" }, zones), { problem: "nameInvalid", params: {} });
     assert.deepEqual(zoneProblem(null, { ...base, name: "zöne" }, zones), { problem: "nameInvalid", params: {} });
-    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ" }, zones), { problem: "nameExists", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ" }, zones), { problem: "nameExists", params: { name: "DMZ" } });
     assert.equal(zoneProblem(null, { ...base, name: "GUEST_1.a-b" }, zones), null);
   });
 
   it("rejects LOCAL for the first zone, whose provision also creates the local zone LOCAL", () => {
     const base = { ...zoneDraft(null), interfaces: ["eth9"] };
-    assert.deepEqual(zoneProblem(null, { ...base, name: "LOCAL" }, []), { problem: "nameExists", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "LOCAL" }, []), { problem: "nameExists", params: { name: "LOCAL" } });
     assert.equal(zoneProblem(null, { ...base, name: "LAN" }, []), null);
     // With a local zone named ROUTER on the device, LOCAL is free.
     assert.equal(zoneProblem(null, { ...base, name: "LOCAL" }, [LOCAL]), null);

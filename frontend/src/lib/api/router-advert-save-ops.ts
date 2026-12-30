@@ -271,7 +271,7 @@ export type RouterAdvertProblemKey =
   | "nat64LifetimeBelowInterval";
 
 /**
- * A keyed error; `values` fill the message (`{min}`/`{max}` come from the
+ * A keyed error; `params` fill the message (`{min}`/`{max}` come from the
  * capability ranges). `lists` are message values the component joins with the
  * catalog's separator, so this module stays free of display text.
  */

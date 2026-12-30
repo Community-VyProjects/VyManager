@@ -1,13 +1,10 @@
 import { failoverProblem } from "./dhcp-server";
-import { CISCO_TFTP_MAX, mappingShapeProblem, namedRangeShapeProblem, type DHCPv6Problem } from "./dhcpv6-server-save-ops";
-import type { SchemaCheck, SchemaCheckIssue, SchemaProblemKey } from "./vrf-schema-save-ops";
+import { CISCO_TFTP_MAX, mappingShapeProblem, namedRangeShapeProblem } from "./dhcpv6-server-save-ops";
+import type { SchemaCheck } from "./vrf-schema-save-ops";
 import { saveIssue } from "../save-issue";
 
 // The leaves the 1.5 DHCP and DHCPv6 verify wants together, per dialog of the VRF tabs. A leaf it always
 // wants is `required` on its field instead.
-
-const shapeIssue = (found: DHCPv6Problem<Exclude<SchemaProblemKey, "certificatePair">> | null): SchemaCheckIssue | null =>
-  found && found;
 
 export const highAvailabilityCheck: SchemaCheck = (read) => {
   const leaf = (name: string) => read("high-availability", name)[0];
@@ -30,12 +27,12 @@ export const staticMappingCheck: SchemaCheck = (read) => {
 };
 
 export const rangeV6Check: SchemaCheck = (read) =>
-  shapeIssue(namedRangeShapeProblem(read("start")[0] ?? "", read("stop")[0] ?? "", read("prefix")[0] ?? ""));
+  namedRangeShapeProblem(read("start")[0] ?? "", read("stop")[0] ?? "", read("prefix")[0] ?? "");
 
 export const staticMappingV6Check: SchemaCheck = (read) =>
-  shapeIssue(mappingShapeProblem(
+  mappingShapeProblem(
     read("mac")[0] ?? "", read("duid")[0] ?? "", read("ipv6-address").length + read("ipv6-prefix").length,
-  ));
+  );
 
 export const excludedPrefixCheck: SchemaCheck = (read) =>
   read("excluded-prefix").length > 0 && read("excluded-prefix-length").length === 0 ? saveIssue("excludedPair") : null;

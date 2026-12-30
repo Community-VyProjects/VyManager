@@ -19,7 +19,7 @@ type Op = Pim6BatchOperation;
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities;
-// pimRange, pimProblemArgs, rangeProblem and first are shared with PIM.
+// rangeProblem is shared with PIM.
 // ============================================================================
 
 export type Pim6ProblemKey =

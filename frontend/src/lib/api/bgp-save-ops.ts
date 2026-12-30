@@ -290,9 +290,9 @@ export function bgpAfDistanceProblem(
 ): BgpSaveProblem<BgpAfDistanceProblemKey, `content.params.distance.${(typeof TRIO)[number]}` | "content.af.distanceTitle"> | null {
   const distanceRange = bgpRange(ranges, "distance");
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
-  const outside = TRIO.find((_, index) => !inRange(trio[index], distanceRange));
-  if (outside) {
-    return { ...saveIssue("rangeError", { ...distanceRange }), fieldKey: `content.params.distance.${outside}`, sectionKey: "content.af.distanceTitle" };
+  for (const [index, leaf] of TRIO.entries()) {
+    const issue = rangeIssue("rangeError", trio[index], distanceRange);
+    if (issue) return { ...issue, fieldKey: `content.params.distance.${leaf}`, sectionKey: "content.af.distanceTitle" };
   }
   const setCount = trio.filter(Boolean).length;
   if (setCount > 0 && setCount < trio.length) return saveIssue("content.af.distanceIncomplete");
@@ -1670,10 +1670,11 @@ export function bgpMaximumPathsProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<"rangeError", "content.af.ebgp" | "content.af.ibgp" | "content.af.maximumPaths"> | null {
   const range = bgpRange(ranges, "maximum_paths");
-  const outside = (["ebgp", "ibgp"] as const).find((field) => !inRange(wholeText(form[field]), range));
-  return outside
-    ? { ...saveIssue("rangeError", { ...range }), fieldKey: `content.af.${outside}`, sectionKey: "content.af.maximumPaths" }
-    : null;
+  for (const field of ["ebgp", "ibgp"] as const) {
+    const issue = rangeIssue("rangeError", wholeText(form[field]), range);
+    if (issue) return { ...issue, fieldKey: `content.af.${field}`, sectionKey: "content.af.maximumPaths" };
+  }
+  return null;
 }
 
 export function bgpMaximumPathsOps(families: readonly BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Ops {

@@ -120,6 +120,5 @@ export function loopbackProblem(original: LoopbackInterface | null, form: Loopba
       return saveIssue("addressInvalid", { value });
     }
   }
-  const mirror = mirrorIssue(n, LOOPBACK_NAME);
-  return mirror ? mirror : null;
+  return mirrorIssue(n, LOOPBACK_NAME);
 }

@@ -1225,6 +1225,7 @@ describe("shared range check", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/isis-save-ops.ts"), "utf8");
     assert.match(ops, /import \{ wholeOrNull, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{[^}]*\brangeIssue\b[^}]*\} from "\.\.\/save-issue";/);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}|IsisRange\b/);
     const client = readFileSync(join(SRC, "lib/api/isis.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);

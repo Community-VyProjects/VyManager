@@ -1047,6 +1047,5 @@ export function macsecSaveProblem(
     const dhcpv6 = dhcpv6Problem(draft, after, ranges);
     if (dhcpv6) return dhcpv6;
   }
-  const mirror = mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
-  return mirror ? mirror : null;
+  return mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
 }

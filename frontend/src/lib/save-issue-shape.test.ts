@@ -28,6 +28,31 @@ function objectTypes(node: ts.TypeNode): ts.TypeLiteralNode[] {
 
 const hasKey = (members: ts.NodeArray<ts.TypeElement>) => members.some((member) => nameOf(member) === "key");
 
+/** What a branch returns, or undefined. */
+function returned(branch: ts.Statement): ts.Expression | undefined {
+  const last = ts.isBlock(branch) ? branch.statements.at(-1) : branch;
+  return last && ts.isReturnStatement(last) ? last.expression : undefined;
+}
+
+/**
+ * The range of a condition that is one range check, last in its chain: `a && !inRange(value, range)`
+ * where the branch is the refusal, `!range || inRange(value, range)` where it is the pass.
+ */
+function checkedRange(condition: ts.Expression, refused: boolean): string | null {
+  const chain = refused ? ts.SyntaxKind.AmpersandAmpersandToken : ts.SyntaxKind.BarBarToken;
+  let check = condition;
+  while (ts.isBinaryExpression(check) && check.operatorToken.kind === chain) {
+    // Two ranges the value may lie in are no single range.
+    if (/\binRange\(/.test(text(check.left))) return null;
+    check = check.right;
+  }
+  if (refused) {
+    if (!ts.isPrefixUnaryExpression(check)) return null;
+    check = check.operand;
+  }
+  return ts.isCallExpression(check) && text(check.expression) === "inRange" ? text(check.arguments[1]) : null;
+}
+
 const SHAPES: Record<string, { found: (node: ts.Node) => boolean; copies: string[]; others: string[] }> = {
   "a problem type with a `key`": {
     found: (node) =>
@@ -78,39 +103,46 @@ const SHAPES: Record<string, { found: (node: ts.Node) => boolean; copies: string
     ],
   },
   "`rangeIssue` written out": {
-    // `if (!inRange(value, range)) return ...` with the bounds of that range in what it returns. A blank
-    // the check refuses too (`!value || !inRange(...)`) is another rule: `rangeIssue` passes a blank.
+    // A blank the check refuses too (`!value || !inRange(...)`) is another rule: `rangeIssue` passes a blank.
     found: (node) => {
-      if (!ts.isIfStatement(node)) return false;
-      const body = ts.isBlock(node.thenStatement) ? node.thenStatement.statements : [node.thenStatement];
-      const last = body.at(-1);
-      if (!last || !ts.isReturnStatement(last) || !last.expression) return false;
-      let check = node.expression;
-      while (ts.isBinaryExpression(check) && check.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
-        // Two ranges the value may lie in are no single range.
-        if (/!inRange\(/.test(text(check.left))) return false;
-        check = check.right;
-      }
-      if (!ts.isPrefixUnaryExpression(check) || !ts.isCallExpression(check.operand) || text(check.operand.expression) !== "inRange") return false;
-      const range = text(check.operand.arguments[1]);
-      const answer = text(last.expression);
-      return [`${range}.min`, `...${range} `, `...${range},`, `, ${range})`].some((bounds) => answer.includes(bounds));
+      const [check, answer, refused] = ts.isIfStatement(node)
+        ? [node.expression, returned(node.thenStatement), true]
+        : ts.isConditionalExpression(node)
+          ? node.whenTrue.kind === ts.SyntaxKind.NullKeyword
+            ? [node.condition, node.whenFalse, false]
+            : [node.condition, node.whenTrue, true]
+          : [];
+      const range = check && answer && checkedRange(check, refused);
+      if (!range) return false;
+      const shown = text(answer);
+      return [`${range}.min`, `...${range} `, `...${range},`, `, ${range})`].some((bounds) => shown.includes(bounds));
     },
     copies: [
       'function f() { if (!inRange(port, range)) return saveIssue("portRange", { min: range.min, max: range.max }); }',
       'function f() { if (value && !inRange(value, range)) { return saveIssue(key, { ...range }); } }',
       'function f() { if (!inRange(n.mtu, r.mtu)) return rangeProblem("mtu", "basic", r.mtu); }',
+      "const f = () => inRange(value, range) ? null : saveIssue(key, { min: range.min, max: range.max });",
+      "const f = () => !range || inRange(value, range) ? null : { ...saveIssue(key, { ...range }), field };",
+      'const f = () => !inRange(value, range) ? saveIssue("outOfRange", range) : null;',
     ],
     others: [
       'function f() { return rangeIssue("portRange", port, range); }',
       'function f() { if (!id || !inRange(id, range)) return saveIssue("idRange", { ...range }); }',
       'function f() { if (!inRange(n.aging, r.off) && !inRange(n.aging, r.on)) return saveIssue("agingRange", { min: r.on.min }); }',
+      "const f = () => inRange(id, range) ? Number(id) : null;",
     ],
   },
   "`first` written out": {
-    found: (node) => ts.isFunctionLike(node) && /\.find\(\(?(\w+)\)? => \1(?: !== null)?\) \?\? null/.test(text(node)) && nameOf(node) !== "",
-    copies: ["function first<T>(...checks: (T | null)[]): T | null { return checks.find((check) => check !== null) ?? null; }"],
-    others: ["function f() { return rows.find((row) => row.id === id) ?? null; }"],
+    found: (node) => ts.isBinaryExpression(node) && /\.find\(\(?(\w+)\)? => \1(?: !== null)?\) \?\? null$/.test(text(node)),
+    copies: [
+      "function first<T>(...checks: (T | null)[]): T | null { return checks.find((check) => check !== null) ?? null; }",
+      "const first = (...checks: (TunnelProblem | null)[]) => checks.find((c) => c !== null) ?? null;",
+      "return [...flow, ...match].find((p) => p) ?? null;",
+    ],
+    others: [
+      "function f() { return rows.find((row) => row.id === id) ?? null; }",
+      "const target = ids.map((id) => document.getElementById(id)).find((element) => element !== null);",
+    ],
   },
 };
 

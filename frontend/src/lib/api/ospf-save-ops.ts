@@ -250,7 +250,7 @@ export function ospfAuthProblem(
     for (const row of rows) {
       if (!row.id) return saveIssue("md5KeyIdRequired");
       const range = rangeProblem<OspfRangeKey, "md5KeyIdRange">(caps, "md5_key_id", "md5KeyIdRange", row.id);
-      if (range) return saveIssue(range.problem, { min: range.params.min ?? "", max: range.params.max ?? "", id: row.id });
+      if (range) return saveIssue(range.problem, { ...range.params, id: row.id });
       if (seen.has(row.id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.id);
       if (!row.value) return saveIssue("md5KeyValueRequired");

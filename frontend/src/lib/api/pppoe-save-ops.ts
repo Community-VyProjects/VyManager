@@ -606,6 +606,5 @@ export function pppoeProblem(
   if (pd) return pd;
 
   // Mirror / redirect
-  const mirror = mirrorIssue(n, ownName);
-  return mirror ? mirror : null;
+  return mirrorIssue(n, ownName);
 }

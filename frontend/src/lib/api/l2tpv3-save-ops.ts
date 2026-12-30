@@ -500,6 +500,5 @@ export function l2tpv3Problem(
   if (ip) return ip;
 
   // Advanced: mirror
-  const mirror = mirrorIssue(n, ownName);
-  return mirror ? mirror : null;
+  return mirrorIssue(n, ownName);
 }

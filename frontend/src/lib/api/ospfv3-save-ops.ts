@@ -140,7 +140,7 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
 
 const DISTANCE_FIELDS = ["external", "inter_area", "intra_area"] as const;
 
-/** A distance outside the served range; `key` names which of the four. */
+/** A distance outside the served range; `problem` names which of the four. */
 export type Ospfv3DistanceProblem = SaveIssue<"global_value" | (typeof DISTANCE_FIELDS)[number]>;
 
 export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3DistanceProblem | null {

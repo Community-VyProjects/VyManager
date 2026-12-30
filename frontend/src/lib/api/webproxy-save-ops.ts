@@ -213,7 +213,7 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
 // ----- Drafts and save checks ----------------------------------------------
 
 /**
- * Why a save is refused: `field` names the field (the modal shows its label) and `values` the rest
+ * Why a save is refused: `field` names the field (the modal shows its label) and `params` the rest
  * of the text. `range` is shown with the shared `common.rangeError` and a description key with its
  * `common` text; every other key is a `webproxy.errors.<key>` message.
  */
