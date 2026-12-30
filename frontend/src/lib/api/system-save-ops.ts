@@ -16,7 +16,9 @@ import type {
   TacacsServer,
   TaskSchedulerTask,
 } from "./system-settings";
-import { flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text } from "../save-ops";
+import {
+  flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text, wholeLeaf,
+} from "../save-ops";
 
 export interface BatchOp {
   op: string;
@@ -246,7 +248,7 @@ export function configManagementValues(config: SystemConfig): ConfigManagementVa
 
 export function configManagementOps(before: ConfigManagementValues, after: ConfigManagementValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_commit_revisions", "delete_commit_revisions", before.commitRevisions, after.commitRevisions);
+  wholeLeaf(ops, "set_commit_revisions", "delete_commit_revisions", before.commitRevisions, after.commitRevisions);
   return ops;
 }
 
@@ -281,7 +283,7 @@ export function systemOptionOps(before: SystemOptionValues, after: SystemOptionV
   flag(ops, "set_option_reboot_on_panic", "delete_option_reboot_on_panic", before.rebootOnPanic, after.rebootOnPanic);
   flag(ops, "set_option_root_partition_auto_resize", "delete_option_root_partition_auto_resize",
     before.rootPartitionAutoResize, after.rootPartitionAutoResize);
-  leaf(ops, "set_option_reboot_on_upgrade_failure", "delete_option_reboot_on_upgrade_failure",
+  wholeLeaf(ops, "set_option_reboot_on_upgrade_failure", "delete_option_reboot_on_upgrade_failure",
     before.rebootOnUpgradeFailure, after.rebootOnUpgradeFailure);
   leaf(ops, "set_option_http_client_source_address", "delete_option_http_client_source_address",
     before.httpSourceAddress, after.httpSourceAddress);
@@ -343,9 +345,9 @@ export function kernelOps(before: KernelValues, after: KernelValues): BatchOp[] 
     before.defaultHugepageSize, after.defaultHugepageSize);
   flag(ops, "set_option_kernel_memory_disable_numa_balancing", "delete_option_kernel_memory_disable_numa_balancing",
     before.disableNumaBalancing, after.disableNumaBalancing);
-  leaf(ops, "set_option_resource_limits_max_map_count", "delete_option_resource_limits_max_map_count",
+  wholeLeaf(ops, "set_option_resource_limits_max_map_count", "delete_option_resource_limits_max_map_count",
     before.maxMapCount, after.maxMapCount);
-  leaf(ops, "set_option_resource_limits_shmmax", "delete_option_resource_limits_shmmax", before.shmmax, after.shmmax);
+  wholeLeaf(ops, "set_option_resource_limits_shmmax", "delete_option_resource_limits_shmmax", before.shmmax, after.shmmax);
   return ops;
 }
 
@@ -361,9 +363,9 @@ export function watchdogValues(config: SystemConfig): WatchdogValues {
 
 export function watchdogOps(before: WatchdogValues, after: WatchdogValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_watchdog_timeout", "delete_watchdog_timeout", before.timeout, after.timeout);
-  leaf(ops, "set_watchdog_reboot_timeout", "delete_watchdog_reboot_timeout", before.rebootTimeout, after.rebootTimeout);
-  leaf(ops, "set_watchdog_shutdown_timeout", "delete_watchdog_shutdown_timeout",
+  wholeLeaf(ops, "set_watchdog_timeout", "delete_watchdog_timeout", before.timeout, after.timeout);
+  wholeLeaf(ops, "set_watchdog_reboot_timeout", "delete_watchdog_reboot_timeout", before.rebootTimeout, after.rebootTimeout);
+  wholeLeaf(ops, "set_watchdog_shutdown_timeout", "delete_watchdog_shutdown_timeout",
     before.shutdownTimeout, after.shutdownTimeout);
   leaf(ops, "set_watchdog_module", "delete_watchdog_module", before.module, after.module);
   return ops;
@@ -389,7 +391,7 @@ export function frrValues(config: SystemConfig): FrrValues {
 export function frrOps(before: FrrValues, after: FrrValues): BatchOp[] {
   const ops: BatchOp[] = [];
   leaf(ops, "set_frr_profile", "delete_frr_profile", before.profile, after.profile);
-  leaf(ops, "set_frr_descriptors", "delete_frr_descriptors", before.descriptors, after.descriptors);
+  wholeLeaf(ops, "set_frr_descriptors", "delete_frr_descriptors", before.descriptors, after.descriptors);
   flag(ops, "set_frr_bmp", "delete_frr_bmp", before.bmp, after.bmp);
   flag(ops, "set_frr_irdp", "delete_frr_irdp", before.irdp, after.irdp);
   multi(ops, "set_frr_snmp_daemon", "delete_frr_snmp_daemon", before.snmp, after.snmp);
@@ -422,11 +424,11 @@ export function logsValues(config: SystemConfig): LogsValues {
 
 export function logsOps(before: LogsValues, after: LogsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_logrotate_atop_max_size", "delete_logrotate_atop_max_size", before.atopMaxSize, after.atopMaxSize);
-  leaf(ops, "set_logrotate_atop_rotate", "delete_logrotate_atop_rotate", before.atopRotate, after.atopRotate);
-  leaf(ops, "set_logrotate_messages_max_size", "delete_logrotate_messages_max_size",
+  wholeLeaf(ops, "set_logrotate_atop_max_size", "delete_logrotate_atop_max_size", before.atopMaxSize, after.atopMaxSize);
+  wholeLeaf(ops, "set_logrotate_atop_rotate", "delete_logrotate_atop_rotate", before.atopRotate, after.atopRotate);
+  wholeLeaf(ops, "set_logrotate_messages_max_size", "delete_logrotate_messages_max_size",
     before.messagesMaxSize, after.messagesMaxSize);
-  leaf(ops, "set_logrotate_messages_rotate", "delete_logrotate_messages_rotate", before.messagesRotate, after.messagesRotate);
+  wholeLeaf(ops, "set_logrotate_messages_rotate", "delete_logrotate_messages_rotate", before.messagesRotate, after.messagesRotate);
   return ops;
 }
 
@@ -459,7 +461,7 @@ export function proxyOps(before: ProxyValues, after: ProxyValues): BatchOp[] {
   }
   const ops: BatchOp[] = [];
   leaf(ops, "set_proxy_url", "delete_proxy_url", before.url, after.url);
-  leaf(ops, "set_proxy_port", "delete_proxy_port", before.port, after.port);
+  wholeLeaf(ops, "set_proxy_port", "delete_proxy_port", before.port, after.port);
   leaf(ops, "set_proxy_username", "delete_proxy_username", before.username, after.username);
   secretLeaf(ops, "set_proxy_password", "delete_proxy_password", before.password, secretText(after.password));
   return ops;
@@ -489,8 +491,8 @@ export function ipOps(before: IpValues, after: IpValues): BatchOp[] {
     before.multipathLayer4Hashing, after.multipathLayer4Hashing);
   flag(ops, "set_ip_nht_no_resolve_via_default", "delete_ip_nht_no_resolve_via_default",
     before.nhtNoResolveViaDefault, after.nhtNoResolveViaDefault);
-  leaf(ops, "set_ip_tcp_mss_base", "delete_ip_tcp_mss_base", before.tcpMssBase, after.tcpMssBase);
-  leaf(ops, "set_ip_tcp_mss_floor", "delete_ip_tcp_mss_floor", before.tcpMssFloor, after.tcpMssFloor);
+  wholeLeaf(ops, "set_ip_tcp_mss_base", "delete_ip_tcp_mss_base", before.tcpMssBase, after.tcpMssBase);
+  wholeLeaf(ops, "set_ip_tcp_mss_floor", "delete_ip_tcp_mss_floor", before.tcpMssFloor, after.tcpMssFloor);
   leaf(ops, "set_ip_tcp_mss_probing", "delete_ip_tcp_mss_probing", before.tcpMssProbing, after.tcpMssProbing);
   return ops;
 }
@@ -532,8 +534,8 @@ export function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
 /** Banners are sent as typed (spaces kept); a cleared field deletes its leaf. */
 export function loginSettingsOps(before: LoginSettingsValues, after: LoginSettingsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_login_timeout", "delete_login_timeout", before.timeout, after.timeout);
-  leaf(ops, "set_max_login_session", "delete_max_login_session", before.maxSessions, after.maxSessions);
+  wholeLeaf(ops, "set_login_timeout", "delete_login_timeout", before.timeout, after.timeout);
+  wholeLeaf(ops, "set_max_login_session", "delete_max_login_session", before.maxSessions, after.maxSessions);
   rawLeaf(ops, "set_pre_login_banner", "delete_pre_login_banner", before.preBanner, after.preBanner);
   rawLeaf(ops, "set_post_login_banner", "delete_post_login_banner", before.postBanner, after.postBanner);
   return ops;
@@ -568,7 +570,7 @@ export function tacacsGlobalOps(before: TacacsGlobalValues, after: TacacsGlobalV
   const ops: BatchOp[] = [];
   leaf(ops, "set_tacacs_security_mode", "delete_tacacs_security_mode", before.securityMode, after.securityMode);
   leaf(ops, "set_tacacs_source_address", "delete_tacacs_source_address", before.sourceAddress, after.sourceAddress);
-  leaf(ops, "set_tacacs_timeout", "delete_tacacs_timeout", before.timeout, after.timeout);
+  wholeLeaf(ops, "set_tacacs_timeout", "delete_tacacs_timeout", before.timeout, after.timeout);
   leaf(ops, "set_tacacs_vrf", "delete_tacacs_vrf", before.vrf, after.vrf);
   return ops;
 }
@@ -631,9 +633,9 @@ export function radiusServerOps(before: RadiusServer | null, after: AuthServerVa
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_radius_server" });
   requiredSecretLeaf(ops, "set_radius_server_key", secretText(after.key));
-  leaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
-  leaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
-  leaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
+  wholeLeaf(ops, "set_radius_server_port", "delete_radius_server_port", before?.port, after.port);
+  wholeLeaf(ops, "set_radius_server_priority", "delete_radius_server_priority", before?.priority, after.priority);
+  wholeLeaf(ops, "set_radius_server_timeout", "delete_radius_server_timeout", before?.timeout, after.timeout);
   flag(ops, "set_radius_server_disable", "delete_radius_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
@@ -643,7 +645,7 @@ export function tacacsServerOps(before: TacacsServer | null, after: AuthServerVa
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_tacacs_server" });
   requiredSecretLeaf(ops, "set_tacacs_server_key", secretText(after.key));
-  leaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
+  wholeLeaf(ops, "set_tacacs_server_port", "delete_tacacs_server_port", before?.port, after.port);
   flag(ops, "set_tacacs_server_disable", "delete_tacacs_server_disable", before?.disable ?? false, after.disable);
   return ops;
 }
@@ -688,7 +690,7 @@ export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues
 export function syslogSettingsOps(before: SyslogSettingsValues, after: SyslogSettingsValues, markerDisableNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
   flag(ops, "set_syslog_preserve_fqdn", "delete_syslog_preserve_fqdn", before.preserveFqdn, after.preserveFqdn);
-  leaf(ops, "set_syslog_marker_interval", "delete_syslog_marker_interval", before.markerInterval, after.markerInterval);
+  wholeLeaf(ops, "set_syslog_marker_interval", "delete_syslog_marker_interval", before.markerInterval, after.markerInterval);
   if (markerDisableNode) {
     flag(ops, "set_syslog_marker_disable", "delete_syslog_marker_disable", before.markerDisabled, after.markerDisabled);
   }
@@ -753,7 +755,7 @@ export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValu
     requiredLeaf(ops, setOp, loaded.get(entry.facility), entry.level, entry.facility);
   }
   if (kind === "remote") {
-    leaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port, after.port);
+    wholeLeaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port, after.port);
     flag(ops, "set_syslog_remote_format_include_timezone", "delete_syslog_remote_format_include_timezone",
       before?.includeTimezone ?? false, after.includeTimezone);
     flag(ops, "set_syslog_remote_format_octet_counted", "delete_syslog_remote_format_octet_counted",
@@ -789,9 +791,9 @@ export function conntrackSizesValues(config: SystemConfig): ConntrackSizesValues
 
 export function conntrackSizesOps(before: ConntrackSizesValues, after: ConntrackSizesValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_conntrack_table_size", "delete_conntrack_table_size", before.tableSize, after.tableSize);
-  leaf(ops, "set_conntrack_hash_size", "delete_conntrack_hash_size", before.hashSize, after.hashSize);
-  leaf(ops, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size",
+  wholeLeaf(ops, "set_conntrack_table_size", "delete_conntrack_table_size", before.tableSize, after.tableSize);
+  wholeLeaf(ops, "set_conntrack_hash_size", "delete_conntrack_hash_size", before.hashSize, after.hashSize);
+  wholeLeaf(ops, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size",
     before.expectTableSize, after.expectTableSize);
   flag(ops, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting", before.flowAccounting, after.flowAccounting);
   return ops;
@@ -816,8 +818,8 @@ export function conntrackTcpValues(config: SystemConfig): ConntrackTcpValues {
 export function conntrackTcpOps(before: ConntrackTcpValues, after: ConntrackTcpValues): BatchOp[] {
   const ops: BatchOp[] = [];
   leaf(ops, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose", before.tcpLoose, after.tcpLoose);
-  leaf(ops, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open", before.tcpHalfOpen, after.tcpHalfOpen);
-  leaf(ops, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans", before.tcpMaxRetrans, after.tcpMaxRetrans);
+  wholeLeaf(ops, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open", before.tcpHalfOpen, after.tcpHalfOpen);
+  wholeLeaf(ops, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans", before.tcpMaxRetrans, after.tcpMaxRetrans);
   return ops;
 }
 
@@ -835,7 +837,7 @@ export function conntrackLogValues(config: SystemConfig): ConntrackLogValues {
 export function conntrackLogOps(before: ConntrackLogValues, after: ConntrackLogValues): BatchOp[] {
   const ops: BatchOp[] = [];
   leaf(ops, "set_conntrack_log_level", "delete_conntrack_log_level", before.level, after.level);
-  leaf(ops, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size", before.queueSize, after.queueSize);
+  wholeLeaf(ops, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size", before.queueSize, after.queueSize);
   flag(ops, "set_conntrack_log_timestamp", "delete_conntrack_log_timestamp", before.timestamp, after.timestamp);
   return ops;
 }
@@ -866,13 +868,13 @@ export function conntrackTimeoutsValues(config: SystemConfig, tcpStates: string[
 
 export function conntrackTimeoutsOps(before: ConntrackTimeoutsValues, after: ConntrackTimeoutsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp", before.icmp, after.icmp);
-  leaf(ops, "set_conntrack_timeout_other", "delete_conntrack_timeout_other", before.other, after.other);
+  wholeLeaf(ops, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp", before.icmp, after.icmp);
+  wholeLeaf(ops, "set_conntrack_timeout_other", "delete_conntrack_timeout_other", before.other, after.other);
   for (const [state, value] of Object.entries(after.tcp)) {
-    leaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state], value, state);
+    wholeLeaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state], value, state);
   }
   for (const [state, value] of Object.entries(after.udp)) {
-    leaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state], value, state);
+    wholeLeaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state], value, state);
   }
   return ops;
 }
@@ -986,7 +988,7 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
     }
     const loaded = switched ? {} : (before?.states ?? {});
     for (const state of new Set([...Object.keys(loaded), ...Object.keys(after.states)])) {
-      leaf(ops, setOp, deleteOp, loaded[state], after.states[state], [rule, state]);
+      wholeLeaf(ops, setOp, deleteOp, loaded[state], after.states[state], [rule, state]);
     }
   }
   return ops;
@@ -1060,20 +1062,20 @@ export function netflowOps(before: NetflowValues, after: NetflowValues, nodes: N
   leaf(ops, "set_flow_accounting_netflow_version", "delete_flow_accounting_netflow_version", before.version, after.version);
   leaf(ops, "set_flow_accounting_netflow_engine_id", "delete_flow_accounting_netflow_engine_id",
     before.engineId, after.engineId);
-  leaf(ops, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows",
+  wholeLeaf(ops, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows",
     before.maxFlows, after.maxFlows);
-  leaf(ops, "set_flow_accounting_netflow_sampling_rate", "delete_flow_accounting_netflow_sampling_rate",
+  wholeLeaf(ops, "set_flow_accounting_netflow_sampling_rate", "delete_flow_accounting_netflow_sampling_rate",
     before.samplingRate, after.samplingRate);
   if (nodes.sourceAddress) {
     leaf(ops, "set_flow_accounting_netflow_source_address", "delete_flow_accounting_netflow_source_address",
       before.sourceAddress, after.sourceAddress);
   }
   if (nodes.activeTimeout) {
-    leaf(ops, "set_flow_accounting_netflow_active_timeout", "delete_flow_accounting_netflow_active_timeout",
+    wholeLeaf(ops, "set_flow_accounting_netflow_active_timeout", "delete_flow_accounting_netflow_active_timeout",
       before.activeTimeout, after.activeTimeout);
   }
   if (nodes.inactiveTimeout) {
-    leaf(ops, "set_flow_accounting_netflow_inactive_timeout", "delete_flow_accounting_netflow_inactive_timeout",
+    wholeLeaf(ops, "set_flow_accounting_netflow_inactive_timeout", "delete_flow_accounting_netflow_inactive_timeout",
       before.inactiveTimeout, after.inactiveTimeout);
   }
   return ops;
@@ -1109,7 +1111,7 @@ export interface NetflowServerNodes {
 export function netflowServerOps(before: CollectorValues | null, after: CollectorValues, serverNodes: NetflowServerNodes): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_netflow_server" });
-  leaf(ops, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port",
+  wholeLeaf(ops, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port",
     before?.port, after.port);
   if (serverNodes.sourceAddress) {
     leaf(ops, "set_flow_accounting_netflow_server_source_address", "delete_flow_accounting_netflow_server_source_address",
@@ -1164,7 +1166,7 @@ export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after:
   const ops: BatchOp[] = [];
   leaf(ops, "set_flow_accounting_sflow_agent_address", "delete_flow_accounting_sflow_agent_address",
     before.agentAddress, after.agentAddress);
-  leaf(ops, "set_flow_accounting_sflow_sampling_rate", "delete_flow_accounting_sflow_sampling_rate",
+  wholeLeaf(ops, "set_flow_accounting_sflow_sampling_rate", "delete_flow_accounting_sflow_sampling_rate",
     before.samplingRate, after.samplingRate);
   return ops;
 }
@@ -1172,7 +1174,7 @@ export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after:
 export function flowAccountingSflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_sflow_server" });
-  leaf(ops, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port",
+  wholeLeaf(ops, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port",
     before?.port, after.port);
   return ops;
 }
@@ -1215,13 +1217,13 @@ export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNo
   multi(ops, "set_sflow_interface", "delete_sflow_interface", before.interfaces, after.interfaces);
   leaf(ops, "set_sflow_agent_address", "delete_sflow_agent_address", before.agentAddress, after.agentAddress);
   leaf(ops, "set_sflow_agent_interface", "delete_sflow_agent_interface", before.agentInterface, after.agentInterface);
-  leaf(ops, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit",
+  wholeLeaf(ops, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit",
     before.dropMonitorLimit, after.dropMonitorLimit);
   if (enableEgressNode) {
     flag(ops, "set_sflow_enable_egress", "delete_sflow_enable_egress", before.enableEgress, after.enableEgress);
   }
-  leaf(ops, "set_sflow_polling", "delete_sflow_polling", before.polling, after.polling);
-  leaf(ops, "set_sflow_sampling_rate", "delete_sflow_sampling_rate", before.samplingRate, after.samplingRate);
+  wholeLeaf(ops, "set_sflow_polling", "delete_sflow_polling", before.polling, after.polling);
+  wholeLeaf(ops, "set_sflow_sampling_rate", "delete_sflow_sampling_rate", before.samplingRate, after.samplingRate);
   leaf(ops, "set_sflow_vrf", "delete_sflow_vrf", before.vrf, after.vrf);
   return ops;
 }
@@ -1229,7 +1231,7 @@ export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNo
 export function sflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_sflow_server" });
-  leaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port, after.port);
+  wholeLeaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port, after.port);
   return ops;
 }
 

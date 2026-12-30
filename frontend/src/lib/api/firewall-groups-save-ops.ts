@@ -359,10 +359,13 @@ function hasMaskedCredentials(url: string): boolean {
 
 const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
 
-/** An interval in seconds: a whole number, or numbers with units (`4h`, `1d12h`). Null for any other text. */
+/**
+ * An interval in seconds: a whole number, or numbers with units (`4h`, `1d12h`). Null for any other
+ * text, and for a count with a leading zero (`04h`): the backend writes no padded number.
+ */
 function intervalSeconds(text: string): number | null {
   if (/^\d+$/.test(text)) return Number(text);
-  if (!/^(?:\d+[smhdw])+$/.test(text)) return null;
+  if (!/^(?:(?:0|[1-9]\d*)[smhdw])+$/.test(text)) return null;
   return [...text.matchAll(/(\d+)([smhdw])/g)].reduce((sum, [, count, unit]) => sum + Number(count) * UNIT_SECONDS[unit], 0);
 }
 

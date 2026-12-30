@@ -232,3 +232,16 @@ describe("client", () => {
     }
   });
 });
+
+describe("interval padding", () => {
+  it("sends a typed interval without its leading zeros and reads a padded one as the stored number", () => {
+    assert.deepEqual(saltMinionOps(STORED, draft({ interval: "010" })), [{ op: "set_interval", value: "10" }]);
+    assert.deepEqual(saltMinionOps(STORED, draft({ interval: "030" })), []);
+    assert.equal(saltMinionProblem(draft({ interval: "030" }), RANGE), null);
+    assert.equal(saltMinionProblem(draft({ interval: "01441" }), RANGE)?.key, "intervalRange");
+  });
+
+  it("keeps a text leaf of digits as typed", () => {
+    assert.deepEqual(saltMinionOps(STORED, draft({ id: "007" })), [{ op: "set_id", value: "007" }]);
+  });
+});

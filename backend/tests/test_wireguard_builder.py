@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.wireguard import WireGuardBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.wireguard.wireguard import WireGuardMapper
@@ -403,9 +403,9 @@ def test_value_error_is_caught_only_around_the_op_loop():
             assert called != "execute_batch", "ValueError handler must not wrap execute_batch"
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_interface_port", ("wg0", "051820")),
-    ("set_interface_max_dns_retry", ("wg0", "03")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interface_port", ("wg0", "051820"), "51820", number_refusal("Port", 1, 65535)),
+    ("set_interface_max_dns_retry", ("wg0", "03"), "3", number_refusal("Max DNS retry", 1, 15)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(WireGuardBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: WireGuardBatchBuilder(version="1.5"), method, args, plain, refusal)

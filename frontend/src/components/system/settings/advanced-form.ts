@@ -30,14 +30,15 @@ export function optionalAutoOrRange(text: string, bounds: NumberRange): boolean 
 /**
  * Blank, or a comma list of CPUs (``3``) and ranges (``1-3``), each in the bounds, each range
  * ascending, and the CPUs the list names rising strictly (no repeat, no overlap), as the lab ``cpu``
- * validator checks (val_help: "1", "4-7", "1,2-5,7").
+ * validator checks (val_help: "1", "4-7", "1,2-5,7"). A CPU number with a leading zero is refused:
+ * the device takes it, and the backend refuses it, since a save writes no padded number.
  */
 export function optionalCpuSet(text: string, bounds: NumberRange): boolean {
   const value = text.trim();
   if (!value) return true;
   let last = -1;
   return value.split(",").every((part) => {
-    const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(part);
+    const match = /^(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?$/.exec(part);
     if (!match) return false;
     const start = Number(match[1]);
     const end = match[2] === undefined ? start : Number(match[2]);
@@ -45,6 +46,14 @@ export function optionalCpuSet(text: string, bounds: NumberRange): boolean {
     last = end;
     return ok;
   });
+}
+
+/**
+ * The save check of a CPU list field: the list the router already holds is not sent, so it passes as
+ * stored (the device takes `01-03`); anything else is a list the save writes.
+ */
+export function cpuSetAllowed(text: string, stored: string, bounds: NumberRange): boolean {
+  return text.trim() === stored.trim() || optionalCpuSet(text, bounds);
 }
 
 /** Keys under `opts` in the systemAdvanced messages. */

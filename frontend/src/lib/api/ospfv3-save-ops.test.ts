@@ -742,9 +742,9 @@ describe("shared range check", () => {
       assert.equal(areaId(ok), null, ok);
       assert.equal(ifaceArea(ok), null, ok);
     }
-    // A new area ID is read as its number; an interface names a stored area as stored.
+    // A new area ID is read as its number; an interface names a stored area as stored, however padded.
     assert.equal(areaId("00000000005"), null);
-    assert.deepEqual(ifaceArea("00000000005"), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 });
+    assert.equal(ifaceArea("00000000005"), null);
     for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "04294967296", "12345678901", "1.2.3", "256.0.0.1"]) {
       assert.deepEqual(areaId(bad), { key: "areaIdInvalid", min: 0, max: 4294967295 }, bad);
       assert.deepEqual(ifaceArea(bad), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 }, bad);

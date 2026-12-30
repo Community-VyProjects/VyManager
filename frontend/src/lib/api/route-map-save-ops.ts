@@ -14,7 +14,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isTagName } from "../validators/tag-name";
 import { flag, leaf, multi, rawList, requiredLeaf, text, textList } from "../save-ops";
 
@@ -226,10 +226,39 @@ export function withDrafts(form: RouteMapRuleForm, drafts: RouteMapRuleDrafts): 
 /** `set as-path prepend|exclude` is ONE value of AS numbers separated by single spaces. */
 const AS_PATH_KEYS: SingleKey[] = ["set_as_path_exclude", "set_as_path_prepend"];
 
+/**
+ * Whole-number leaves and the number of a new rule: read as the number they spell (`010` is `10`).
+ * The bandwidth also takes a keyword, which stays as typed, and so does a metric that is not a plain
+ * number (`rtt`, `+rtt`, `-5`, `+010`). An access-list pick is not one of them:
+ * it names a stored list and keeps that list's spelling.
+ */
+const WHOLE_KEYS: SingleKey[] = [
+  "rule_number",
+  "continue_rule",
+  "on_match_goto",
+  "match_local_preference",
+  "match_metric",
+  "match_tag",
+  "match_evpn_vni",
+  "match_ip_address_prefix_len",
+  "match_ipv6_address_prefix_len",
+  "match_ip_nexthop_prefix_len",
+  "set_as_path_prepend_last_as",
+  "set_extcommunity_bandwidth",
+  "set_aggregator_as",
+  "set_local_preference",
+  "set_metric",
+  "set_weight",
+  "set_distance",
+  "set_table",
+  "set_tag",
+];
+
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteMapRuleForm): RouteMapRuleForm {
   const out = { ...form } as RouteMapRuleForm;
   for (const key of SINGLE_KEYS) out[key] = text(form[key]);
+  for (const key of WHOLE_KEYS) out[key] = wholeText(out[key]);
   for (const key of AS_PATH_KEYS) out[key] = out[key].split(/\s+/).filter(Boolean).join(" ");
   for (const key of LIST_KEYS) out[key] = textList(form[key]);
   for (const key of FLAG_KEYS) out[key] = form[key] === true;

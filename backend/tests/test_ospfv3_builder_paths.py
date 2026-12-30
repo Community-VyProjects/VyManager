@@ -10,7 +10,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, check_trimmed_value_reaches_the_path, named, number_refusal, padded_argument_rows
 from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
 from vyos_mappers.ospfv3.ospfv3 import RANGES
 from vyos_mappers import CommandMapperRegistry
@@ -360,10 +360,29 @@ def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(Ospfv3BatchBuilder)
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_interface_cost", ("eth0", "010")),
-    ("set_area", ("010",)),
-    ("set_interface_area", ("eth0", "00")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interface_cost", ("eth0", "010"), "10", number_refusal("cost", 1, 65535)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(Ospfv3BatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: Ospfv3BatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# An area is a tag node, and ``interface <if> area`` picks one: the golden row of that leaf is an address.
+STORED_ROWS = padded_argument_rows(Ospfv3BatchBuilder, CASES, named("area_id"), ("1.4", "1.5")) + [
+    (version, "set_interface_area", ("eth0", "00"), "00") for version in ("1.4", "1.5")
+]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(Ospfv3BatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_an_area_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {"set_interface_area"} | {
+        name
+        for name, method in inspect.getmembers(Ospfv3BatchBuilder, inspect.isfunction)
+        if "area_id" in inspect.signature(method).parameters
+    }

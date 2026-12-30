@@ -37,7 +37,7 @@ import type {
   WireGuardPeer,
 } from "./wireguard";
 import { firstFreeName } from "../free-name";
-import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -251,7 +251,8 @@ export function peerWithDraft(form: PeerForm, allowedIpsDraft: string): PeerForm
 }
 
 // ============================================================================
-// Normalizer (read by both the save check and the emit)
+// Normalizer (read by both the save check and the emit). A numeric leaf is read through `wholeText`
+// on both sides: a typed, pasted or stored `051820` is the number `51820`, and is sent plain.
 // ============================================================================
 
 interface NormInterface {
@@ -279,14 +280,15 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     name: text(f.name),
     description: text(f.description),
     addresses: textList(f.addresses),
-    port: text(f.port),
+    port: wholeText(f.port),
     privateKey: text(f.privateKey),
-    mtu: text(f.mtu),
-    fwmark: text(f.fwmark),
+    mtu: wholeText(f.mtu),
+    fwmark: wholeText(f.fwmark),
     perClientThread: f.perClientThread,
-    mss: text(f.mss),
+    // A keyword stays as it is; a number loses its leading zeros.
+    mss: wholeText(f.mss),
     // A 1.5-only leaf the device lacks is never read or sent.
-    maxDnsRetry: maxDnsRetrySupported(caps) ? text(f.maxDnsRetry) : "",
+    maxDnsRetry: maxDnsRetrySupported(caps) ? wholeText(f.maxDnsRetry) : "",
     disabled: f.disabled,
     vrf: text(f.vrf),
     redirect: text(f.redirect),
@@ -294,7 +296,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     mirrorEgress: text(f.mirrorEgress),
     ip: {
       ...f.ip,
-      arpCacheTimeout: text(f.ip.arpCacheTimeout),
+      arpCacheTimeout: wholeText(f.ip.arpCacheTimeout),
       sourceValidation: text(f.ip.sourceValidation),
     },
     ipv6: {
@@ -302,10 +304,10 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
       autoconf: f.ipv6.autoconf,
       eui64: textList(f.ipv6.eui64),
       noDefaultLinkLocal: f.ipv6.noDefaultLinkLocal,
-      mss: text(f.ipv6.mss),
-      baseReachableTime: text(f.ipv6.baseReachableTime),
+      mss: wholeText(f.ipv6.mss),
+      baseReachableTime: wholeText(f.ipv6.baseReachableTime),
       disableForwarding: f.ipv6.disableForwarding,
-      dadTransmits: text(f.ipv6.dadTransmits),
+      dadTransmits: wholeText(f.ipv6.dadTransmits),
       sourceValidation: text(f.ipv6.sourceValidation),
     },
   };
@@ -334,8 +336,8 @@ function normPeer(f: PeerForm, caps: Caps): NormPeer {
     allowedIps: textList(f.allowedIps),
     presharedKey: text(f.presharedKey),
     address: text(f.address),
-    port: text(f.port),
-    persistentKeepalive: text(f.persistentKeepalive),
+    port: wholeText(f.port),
+    persistentKeepalive: wholeText(f.persistentKeepalive),
     description: text(f.description),
     disabled: f.disabled,
     hostName: hostNameSupported(caps) ? text(f.hostName) : "",
@@ -786,6 +788,46 @@ export function quickSetupForms(
   return { iface, peers };
 }
 
+/** What the quick setup shows once the interface is committed. */
+export interface QuickSetupResult {
+  interfaceName: string;
+  interfaceAddress: string;
+  port: string;
+  serverPublicKey: string;
+  clientConfig?: string;
+  clientName?: string;
+}
+
+/**
+ * The summary of a finished quick setup. The listen port is the plain number the save sent, here
+ * and in the client config (`clientEndpointPort` does the same for a generated client).
+ */
+export function quickSetupResult(
+  input: QuickSetupInput,
+  serverPublicKey: string,
+  clientPrivateKey: string | null,
+): QuickSetupResult {
+  const port = wholeText(input.listenPort);
+  return {
+    interfaceName: input.interfaceName.trim(),
+    interfaceAddress: input.serverAddress.trim(),
+    port,
+    serverPublicKey,
+    ...(clientPrivateKey
+      ? {
+          clientConfig: clientConfigText({
+            privateKey: clientPrivateKey,
+            address: input.clientAddress,
+            serverPublicKey,
+            endpoint: input.publicEndpoint,
+            port,
+          }),
+          clientName: input.clientName.trim(),
+        }
+      : {}),
+  };
+}
+
 // ============================================================================
 // Save checks
 // ============================================================================
@@ -885,7 +927,7 @@ function nameProblem(name: string, existingNames: string[]): WireGuardProblem | 
 function listenPortProblem(port: string, caps: WireGuardCapabilities, others: WireGuardInterface[]): WireGuardProblem | null {
   const range = refusingRange(port, caps, "port");
   if (range) return problem("portRange", { ...range });
-  const owner = port ? others.find((o) => text(o.port) === port) : undefined;
+  const owner = port ? others.find((o) => wholeText(o.port) === port) : undefined;
   if (owner) return problem("portInUse", { port, name: owner.name });
   return null;
 }
@@ -1122,7 +1164,7 @@ export interface ClientConfigInput {
 
 /** The listen port the client config names: the interface's, else the one typed. */
 export function clientEndpointPort(iface: WireGuardInterface, input: ClientConfigInput): string {
-  return text(iface.port) || text(input.endpointPort);
+  return wholeText(iface.port) || wholeText(input.endpointPort);
 }
 
 /**
@@ -1138,7 +1180,7 @@ export function clientConfigProblem(
   if (!caps) return problem("capabilitiesMissing");
   if (!text(input.endpoint)) return problem("endpointRequired");
   if (!text(iface.port)) {
-    const port = text(input.endpointPort);
+    const port = wholeText(input.endpointPort);
     if (!port) return problem("serverPortRequired");
     const range = refusingRange(port, caps, "port");
     if (range) return problem("portRange", { ...range });
@@ -1225,7 +1267,7 @@ export function quickSetupServerProblem(
   if (!text(input.serverAddress)) return problem("addressRequired");
   const address = addressProblem(textList(input.serverAddress.split(",")), [], caps);
   if (address) return address;
-  const port = text(input.listenPort);
+  const port = wholeText(input.listenPort);
   if (!port) return problem("portRequired");
   const portIssue = listenPortProblem(port, caps, interfaces);
   if (portIssue) return portIssue;

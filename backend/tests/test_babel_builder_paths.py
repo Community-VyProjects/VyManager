@@ -9,7 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows
 from vyos_builders.babel import BabelBatchBuilder
 from vyos_mappers.babel.babel import RANGES
 
@@ -207,10 +207,30 @@ def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(BabelBatchBuilder)
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_interface_rxcost", ("eth0", "010")),
-    ("set_interface_channel", ("eth0", "010")),
-    ("set_distribute_list_ipv4_access_list_in", ("010",)),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interface_rxcost", ("eth0", "010"), "10", number_refusal("rxcost", 1, 65534)),
+    ("set_interface_channel", ("eth0", "010"), "10", number_refusal("channel", 1, 254)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(BabelBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: BabelBatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# ``distribute-list ipv4 ... access-list`` picks a ``policy access-list`` by its number, which is a tag.
+STORED_ROWS = padded_argument_rows(
+    BabelBatchBuilder, CASES, lambda method, parameter: parameter == "acl" and "_ipv4_" in method, VERSIONS
+)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(BabelBatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_picks_an_ipv4_access_list_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(BabelBatchBuilder, inspect.isfunction)
+        if "_ipv4_" in name and "acl" in inspect.signature(method).parameters
+    }

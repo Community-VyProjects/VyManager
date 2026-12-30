@@ -40,6 +40,7 @@ from vyos_builders.value_checks import (
     number,
     number_or_span,
     port_list,
+    stored_number,
     supported,
     word,
 )
@@ -63,7 +64,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return cast(FirewallFamilyMapper, self.mappers[self.mapper_key])
 
     def _set_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
-        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
+        stored_number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         return self.add_set(self._m().rule_path(chain, rule_number, is_custom, node, *value))
 
     def _delete_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
@@ -72,7 +73,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         The value is only checked to be one CLI word: a stored value the set
         check would refuse must stay deletable.
         """
-        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
+        stored_number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         for part in value:
             word(node, part)
         return self.add_delete(self._m().rule_path(chain, rule_number, is_custom, node, *value))
@@ -82,7 +83,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
 
     def restore_rule(self, chain: str, is_custom: bool, rule_number: int, tree: Any) -> Self:
         """Recreate a rule from the config subtree the device returned (reorder)."""
-        number("rule number", str(rule_number), self._m().ranges()["rule_number"])
+        stored_number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         for path in self._m().rule_tree_paths(chain, rule_number, is_custom, tree):
             self.add_set(path)
         return self

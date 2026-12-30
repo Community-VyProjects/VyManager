@@ -20,14 +20,15 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Wand2, Loader2, Check, Copy, ArrowRight, ArrowLeft, Server, Users, Sparkles, ShieldCheck, Download } from "lucide-react";
 import { wireguardService, type WireGuardCapabilities, type WireGuardInterface } from "@/lib/api/wireguard";
 import {
-  clientConfigText,
   createProblem,
   peerRequiredOnCreate,
   quickSetupClientProblem,
   quickSetupForms,
+  quickSetupResult,
   quickSetupServerProblem,
   wireguardRange,
   type QuickSetupInput,
+  type QuickSetupResult,
 } from "@/lib/api/wireguard-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
@@ -46,15 +47,6 @@ interface QuickSetupWizardProps {
 }
 
 type WizardStep = "welcome" | "server" | "client" | "complete";
-
-interface SetupResult {
-  interfaceName: string;
-  interfaceAddress: string;
-  port: string;
-  serverPublicKey: string;
-  clientConfig?: string;
-  clientName?: string;
-}
 
 /** First port from 51820 up that no configured interface listens on (blank until capabilities load). */
 function nextListenPort(interfaces: WireGuardInterface[], capabilities: WireGuardCapabilities | null): string {
@@ -89,7 +81,7 @@ export function QuickSetupWizard({
   }));
   const update = (patch: Partial<QuickSetupInput>) => setInput((i) => ({ ...i, ...patch }));
 
-  const [result, setResult] = useState<SetupResult | null>(null);
+  const [result, setResult] = useState<QuickSetupResult | null>(null);
   const [copied, setCopied] = useState<"server" | "client" | null>(null);
 
   // A close while the setup runs would drop a failed save's error; a close
@@ -126,24 +118,7 @@ export function QuickSetupWizard({
       if (issue) throw new Error(problemText(issue));
       await wireguardService.createInterface(iface, capabilities, peers);
 
-      setResult({
-        interfaceName: input.interfaceName.trim(),
-        interfaceAddress: input.serverAddress.trim(),
-        port: input.listenPort.trim(),
-        serverPublicKey: serverKeypair.public_key,
-        ...(clientKeypair
-          ? {
-              clientConfig: clientConfigText({
-                privateKey: clientKeypair.private_key,
-                address: input.clientAddress,
-                serverPublicKey: serverKeypair.public_key,
-                endpoint: input.publicEndpoint,
-                port: input.listenPort,
-              }),
-              clientName: input.clientName.trim(),
-            }
-          : {}),
-      });
+      setResult(quickSetupResult(input, serverKeypair.public_key, clientKeypair?.private_key ?? null));
       setStep("complete");
     } catch (err) {
       setError(caughtMessage(err, t("quickSetup.setupFailed")));

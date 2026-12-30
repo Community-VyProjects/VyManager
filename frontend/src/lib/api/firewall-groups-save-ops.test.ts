@@ -365,6 +365,20 @@ describe("group save check", () => {
     assert.deepEqual(edit(full("remote-group"), { interval: " 0120 " }), [{ op: "set_remote_group_interval", value: "120" }]);
   });
 
+  it("refuses a padded count of an interval with units, which the backend does not write", () => {
+    const interval = (value: string) => problem(null, draft("remote-group", { url: "https://example.com", interval: value }));
+    for (const bad of ["04h", "1d012h", "1d02h", "060s", "00001d012h"]) {
+      assert.deepEqual(interval(bad), { problem: "intervalInvalid", params: { value: bad, min: 60, max: 2419200 } }, bad);
+    }
+    // A plain whole number is sent without its zeros, so it is checked as that number.
+    assert.equal(interval("03600"), null);
+    assert.deepEqual(edit(full("remote-group"), { interval: "03600" }), [{ op: "set_remote_group_interval", value: "3600" }]);
+    // Only a changed interval is checked: a stored padded one does not block another edit.
+    const stored = { ...full("remote-group"), interval: "04h" };
+    assert.equal(problem(stored, { ...groupDraft(stored), description: "other" }), null);
+    assert.equal(problem(stored, { ...groupDraft(stored), interval: "05h" })?.problem, "intervalInvalid");
+  });
+
   it("counts a description in bytes on one line", () => {
     const described = (description: string) => problem(null, draft("dynamic-address-group", { description }))?.problem ?? null;
     assert.equal(described("中".repeat(85)), null);

@@ -15,11 +15,16 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import RANGES, OspfMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, choice, ospf_area_id, padded_number, route_map_name
+from vyos_builders.value_checks import bfd_profile_name, choice, number, ospf_area_id, route_map_name, stored_number, word
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
+
+
+def _key_id(value: str) -> str:
+    """An MD5 key id: a tag, in the spelling it was stored with."""
+    return stored_number("md5_key_id", str(value).strip(), RANGES["md5_key_id"])
 
 
 def _area_id(value: str) -> str:
@@ -31,7 +36,18 @@ def _route_map(value: str) -> str:
 
 
 def _access_list(value: str) -> str:
-    return padded_number("access-list", str(value).strip(), RANGES["access_list"])
+    return stored_number("access-list", str(value).strip(), RANGES["access_list"])
+
+
+def _table(value: str) -> str:
+    """A `redistribute table` tag an op sets a leaf below: it may be on the router already, in its stored spelling."""
+    return stored_number("redistribute_table", str(value).strip(), RANGES["redistribute_table"])
+
+
+def _stored_table(value: str) -> str:
+    """The `redistribute table` tag a delete names. The lab tag has no validator, so the device can
+    hold one outside the range: it stays deletable, as one CLI word."""
+    return word("redistribute table", str(value).strip())
 
 
 def _bfd_profile(value: str) -> str:
@@ -241,7 +257,7 @@ class OspfBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             "virtual-link retransmit-window", "get_area_virtual_link_retransmit_window", _area_id(area_id), address, str(value).strip())
         # After the gate: a version without the leaf has no bounds for it.
-        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
         return self.add_set(path)
 
     def delete_area_virtual_link_retransmit_window(self, area_id: str, address: str) -> "OspfBatchBuilder":
@@ -256,7 +272,7 @@ class OspfBatchBuilder(BatchBuilder):
         self, area_id: str, address: str, key_id: str, value: str
     ) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_virtual_link_authentication_md5_key_id_md5_key(
-            _area_id(area_id), address, _ranged_number("md5_key_id", key_id), value))
+            _area_id(area_id), address, _key_id(key_id), value))
 
     def delete_area_virtual_link_authentication_md5_key_id(
         self, area_id: str, address: str, key_id: str
@@ -335,7 +351,7 @@ class OspfBatchBuilder(BatchBuilder):
         path = self._versioned_path(
             "interface retransmit-window", "get_interface_retransmit_window", iface, str(value).strip())
         # After the gate: a version without the leaf has no bounds for it.
-        padded_number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
+        number("retransmit_window", path[-1], self.m.ranges()["retransmit_window"])
         return self.add_set(path)
 
     def delete_interface_retransmit_window(self, iface: str) -> "OspfBatchBuilder":
@@ -403,11 +419,11 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_authentication_delete(iface))
 
     def set_interface_authentication_md5_key_id(self, iface: str, key_id: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_authentication_md5_key_id(iface, _ranged_number("md5_key_id", key_id)))
+        return self.add_set(self.m.get_interface_authentication_md5_key_id(iface, _key_id(key_id)))
 
     def set_interface_authentication_md5_key_id_md5_key(self, iface: str, key_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_interface_authentication_md5_key_id_md5_key(
-            iface, _ranged_number("md5_key_id", key_id), value))
+            iface, _key_id(key_id), value))
 
     def delete_interface_authentication_md5_key_id(self, iface: str, key_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_authentication_md5_key_id(iface, key_id))
@@ -479,30 +495,31 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_redistribute_delete(protocol))
 
     def set_redistribute_table(self, table: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table(table))
+        """Create the table tag: a written number. The ops below it and the deletes name the stored tag."""
+        return self.add_set(self.m.get_redistribute_table(_ranged_number("redistribute_table", table)))
 
     def set_redistribute_table_metric(self, table: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table_metric(table, _ranged_number("metric", value)))
+        return self.add_set(self.m.get_redistribute_table_metric(_table(table), _ranged_number("metric", value)))
 
     def set_redistribute_table_metric_type(self, table: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_redistribute_table_metric_type(
-            table, self._metric_type(value)
+            _table(table), self._metric_type(value)
         ))
 
     def set_redistribute_table_route_map(self, table: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table_route_map(table, _route_map(value)))
+        return self.add_set(self.m.get_redistribute_table_route_map(_table(table), _route_map(value)))
 
     def delete_redistribute_table_metric(self, table: str) -> "OspfBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_table_metric_delete(table))
+        return self.add_delete(self.m.get_redistribute_table_metric_delete(_stored_table(table)))
 
     def delete_redistribute_table_metric_type(self, table: str) -> "OspfBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_table_metric_type_delete(table))
+        return self.add_delete(self.m.get_redistribute_table_metric_type_delete(_stored_table(table)))
 
     def delete_redistribute_table_route_map(self, table: str) -> "OspfBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_table_route_map_delete(table))
+        return self.add_delete(self.m.get_redistribute_table_route_map_delete(_stored_table(table)))
 
     def delete_redistribute_table(self, table: str) -> "OspfBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_table_delete(table))
+        return self.add_delete(self.m.get_redistribute_table_delete(_stored_table(table)))
 
     # ========================================================================
     # Default Information

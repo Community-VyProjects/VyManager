@@ -226,47 +226,104 @@ def test_vrf_name_characters_come_from_the_mapper(monkeypatch):
         builder.set_match_source_vrf("RM-1", "10", "abd")
 
 
-@pytest.mark.parametrize("rule", ["0000000010", "10"])
-def test_rule_number_takes_ten_digits_like_the_client_range_check(rule):
-    # The browser's shared range check reads up to ten digits as the number they spell.
+@pytest.mark.parametrize("rule", ["10", "0000000010", "00000000000000000010"])
+def test_a_rule_number_keeps_its_stored_spelling(rule):
+    """A rule is a tag: the op names it as the device holds it, whatever the count of leading zeros."""
     builder = PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
     assert builder.get_operations()[0]["path"][-1] == rule
     with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
-        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "00000000010")
+        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "0000000065536")
 
+
+# ---------------------------------------------------------------- the two number rules
 
 BOUNDS = {"min": 1, "max": 65535}
-
-
-@pytest.mark.parametrize("value", ["1", "10", "010", "0000000010", "65535", "0000065535"])
-def test_padded_number_takes_leading_zeros(value):
-    assert value_checks.padded_number("rule", value, BOUNDS) == value
-
-
-@pytest.mark.parametrize(
-    "value",
-    ["", "00000000010", "\u0661\u0660", "\uff11\uff10", "\u00b2", "+10", "-10", " 10", "10 ", "10\n", "1.0", "0x10", "1e3"],
-)
-def test_padded_number_refuses_what_is_not_one_to_ten_ascii_digits(value):
-    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
-        value_checks.padded_number("rule", value, BOUNDS)
-
-
-@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "4294967296"])
-def test_padded_number_enforces_the_bounds(value):
-    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
-        value_checks.padded_number("rule", value, BOUNDS)
-
-
+FROM_ZERO = {"min": 0, "max": 65535}
+# The widest lab bound: twenty digits.
 WIDE = {"min": 0, "max": 18446744073709551615}
+RULE_REFUSAL = "^rule must be a number from 1 to 65535$"
+# Neither rule takes these: empty, digits that are not ASCII, a sign, a space, another notation.
+NOT_DECIMAL = ["", "\u0661\u0660", "\uff11\uff10", "\u00b2", "+10", "-10", " 10", "10 ", "10\n", "1 0", "1.0", "0x10", "1e3"]
 
 
-def test_padded_number_stops_at_ten_digits_whatever_the_bounds():
-    for bounds in (BOUNDS, {"min": 0, "max": 4294967295}, WIDE):
-        assert value_checks.padded_number("rule", "0000000010", bounds) == "0000000010"
-        for value in ("00000000010", "10000000000", "18446744073709551615"):
+@pytest.mark.parametrize("value", ["1", "10", "65535"])
+def test_number_takes_a_plain_decimal_in_the_bounds(value):
+    assert value_checks.number("rule", value, BOUNDS) == value
+
+
+def test_number_takes_zero_itself_where_the_bounds_do():
+    assert value_checks.number("table", "0", FROM_ZERO) == "0"
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.number("rule", "0", BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["010", "00", "000", "01", "0000000010", "065535"])
+def test_number_refuses_any_leading_zero(value):
+    """The number an op writes: the labs store ``010`` as typed and ``ip`` reads it as octal."""
+    with pytest.raises(ValueError, match="^table must be a number from 0 to 65535$"):
+        value_checks.number("table", value, FROM_ZERO)
+
+
+@pytest.mark.parametrize("value", NOT_DECIMAL)
+def test_number_refuses_what_is_not_ascii_digits(value):
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["0", "65536", "99999", "4294967296"])
+def test_number_enforces_the_bounds(value):
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["1", "10", "010", "0000000010", "65535", "0000065535", "0" * 40 + "10"])
+def test_stored_number_takes_leading_zeros_of_any_count(value):
+    """The number that names a stored node: the CLI keeps ``010`` as its own tag beside ``10``."""
+    assert value_checks.stored_number("rule", value, BOUNDS) == value
+
+
+@pytest.mark.parametrize("value", NOT_DECIMAL)
+def test_stored_number_refuses_what_is_not_ascii_digits(value):
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.stored_number("rule", value, BOUNDS)
+
+
+@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "0" * 40 + "65536", "4294967296"])
+def test_stored_number_enforces_the_bounds_however_padded(value):
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.stored_number("rule", value, BOUNDS)
+    assert value_checks.stored_number("table", "000", FROM_ZERO) == "000"
+
+
+@pytest.mark.parametrize("check", [value_checks.number, value_checks.stored_number], ids=["number", "stored_number"])
+def test_the_bounds_decide_and_no_digit_count_does(check):
+    """Neither rule stops at ten digits: a twenty-digit bound is reachable, and one digit more is outside it."""
+    for value in ("10000000000", "18446744073709551615"):
+        assert check("rule", value, WIDE) == value
+    for value in ("18446744073709551616", "118446744073709551615"):
+        with pytest.raises(ValueError, match="^rule must be a number from 0 to 18446744073709551615$"):
+            check("rule", value, WIDE)
+    for bounds in (BOUNDS, {"min": 0, "max": 4294967295}):
+        for value in ("10000000000", "18446744073709551615"):
             with pytest.raises(ValueError, match=f"^rule must be a number from {bounds['min']} to {bounds['max']}$"):
-                value_checks.padded_number("rule", value, bounds)
+                check("rule", value, bounds)
+    assert value_checks.stored_number("rule", "00000000010", BOUNDS) == "00000000010"
+
+
+@pytest.mark.parametrize("check", [value_checks.number, value_checks.stored_number], ids=["number", "stored_number"])
+@pytest.mark.parametrize("digit", ["1", "9"])
+def test_a_number_too_long_for_int_is_refused_with_the_shared_text(check, digit):
+    """``int()`` of more than 4300 digits raises its own ValueError: the length is read before the conversion."""
+    for bounds, text in ((BOUNDS, RULE_REFUSAL), (WIDE, "^rule must be a number from 0 to 18446744073709551615$")):
+        with pytest.raises(ValueError, match=text):
+            check("rule", digit * 5000, bounds)
+
+
+def test_a_stored_number_of_5000_zeros_is_read_as_its_value():
+    assert value_checks.stored_number("table", "0" * 5000, FROM_ZERO) == "0" * 5000
+    assert value_checks.stored_number("rule", "0" * 5000 + "7", BOUNDS) == "0" * 5000 + "7"
+    with pytest.raises(ValueError, match=RULE_REFUSAL):
+        value_checks.stored_number("rule", "0" * 5000, BOUNDS)
 
 
 def test_the_ip_protocol_bounds_are_the_shared_ones():
@@ -275,14 +332,6 @@ def test_the_ip_protocol_bounds_are_the_shared_ones():
     assert system_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
     assert family_batch_builder.IP_PROTOCOL is value_checks.IP_PROTOCOL
     assert not hasattr(family_batch_builder, "_PROTOCOL_NUMBER")
-
-
-@pytest.mark.parametrize("value", ["010", "00", "0000000010"])
-def test_number_refuses_the_leading_zero_padded_number_takes(value):
-    bounds = {"min": 0, "max": 65535}
-    assert value_checks.padded_number("table", value, bounds) == value
-    with pytest.raises(ValueError, match="^table must be a number from 0 to 65535$"):
-        value_checks.number("table", value, bounds)
 
 
 # ---------------------------------------------------------------- the action text follows the mapper

@@ -30,17 +30,18 @@ const U32_DIGITS = 10;
 
 /**
  * True for an empty value or a plain decimal integer inside the range, so a sign, point or exponent
- * never passes; surrounding spaces are ignored. It reads at most 10 digits (the lab u32 leaves), or
- * as many as a wider `range.max` has, so an overlong value never passes either. `max:
+ * never passes; surrounding spaces are ignored. The number is read as `wholeText` sends it, without
+ * its leading zeros (`00000008080` is 8080). It reads at most 10 digits of that (the lab u32
+ * leaves), or as many as a wider `range.max` has, so an overlong value never passes either. `max:
  * Number.POSITIVE_INFINITY` (a filter, never a served range) takes any number of digits. The compare is exact
  * up to `Number.MAX_SAFE_INTEGER`: a wider leaf (a u64) needs its own bigint compare.
  */
 export function inRange(value: string, range: NumberRange): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return true;
+  const sent = wholeText(value);
+  if (!sent) return true;
   const digits = Number.isFinite(range.max) ? Math.max(U32_DIGITS, String(Math.trunc(range.max)).length) : Infinity;
-  if (!/^\d+$/.test(trimmed) || trimmed.length > digits) return false;
-  const n = Number(trimmed);
+  if (!/^\d+$/.test(sent) || sent.length > digits) return false;
+  const n = Number(sent);
   return n >= range.min && n <= range.max;
 }
 

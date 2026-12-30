@@ -249,19 +249,15 @@ type ListField = (typeof LIST_FIELDS)[number];
 
 /** A changed list name the mapper would refuse for this family and direction. */
 function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
-  const trimmed = field.startsWith("access") && af === "ipv4" ? wholeOrNull(after) : textOrNull(after);
-  const stored = field.startsWith("access") && af === "ipv4" ? wholeOrNull(before) : textOrNull(before);
-  if (trimmed === null || trimmed === stored) return null;
+  // Every list is a pick of a stored object: an access-list number is compared and sent in its stored spelling.
+  const trimmed = textOrNull(after);
+  if (trimmed === null || trimmed === textOrNull(before)) return null;
   if (field.startsWith("prefix")) return isPlainName(trimmed) ? null : { key: "prefixListInvalid", value: trimmed };
   // access-list6 is a free text tag, sent as one CLI word.
   if (af === "ipv6") return hasWhitespaceOrControl(trimmed) ? { key: "accessList6Invalid", value: trimmed } : null;
   const range = babelRange(caps, "access_list");
   if (!range || inRange(trimmed, range)) return null;
   return { key: "accessListInvalid", value: trimmed, min: range.min, max: range.max };
-}
-
-function listValue(af: BabelAddressFamily, field: ListField, value: Scalar): string | null {
-  return field.startsWith("access") && af === "ipv4" ? wholeOrNull(value) : textOrNull(value);
 }
 
 function filterProblem(af: BabelAddressFamily, original: DistributeListFilter | null, updated: DistributeListFilter, caps: Caps) {
@@ -289,7 +285,7 @@ function babelDistributeListGlobalOps(
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
     leaf(ops, `set_distribute_list_${af}_${field}`, `delete_distribute_list_${af}_${field}`,
-      listValue(af, field, original[field]), listValue(af, field, updated[field]));
+      original[field], updated[field]);
   }
   return ops;
 }
@@ -341,7 +337,7 @@ export function babelDistributeListInterfaceOps(
   const ops: Op[] = [];
   for (const field of LIST_FIELDS) {
     leaf(ops, `set_distribute_list_${af}_iface_${field}`, `delete_distribute_list_${af}_iface_${field}`,
-      listValue(af, field, original?.[field]), listValue(af, field, updated[field]), iface);
+      original?.[field], updated[field], iface);
   }
   return ops;
 }
