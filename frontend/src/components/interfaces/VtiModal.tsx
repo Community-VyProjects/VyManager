@@ -42,6 +42,7 @@ import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/de
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import { isFieldRange } from "@/lib/save-issue";
 
 type VtiTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
@@ -82,6 +83,12 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   const t = useTranslations("vti");
   const tc = useTranslations("common");
   const te = useTranslations("ethernet");
+  const rangeLabels = {
+    mtuRange: "MTU",
+    arpCacheTimeoutRange: t("ip.arpCacheTimeout"),
+    baseReachableTimeRange: t("ipv6.baseReachableTime"),
+    dadTransmitsRange: t("ipv6.dadTransmitCount"),
+  };
   const list = useProblemLists();
   const isEdit = !!existing;
   const original = existing ?? null;
@@ -112,6 +119,7 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
     }
+    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
     return t(`modal.errors.${p.key}`, p.values);
   };
 

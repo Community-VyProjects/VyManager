@@ -191,7 +191,7 @@
     "selectInterface": "Select an interface",
     "vlanPlaceholder": "100 or 100-200",
     "vlanMonitoring": "VLAN Monitoring",
-    "vlanInvalid": "VLAN {vlan} must be an id or a start-end range between {min} and {max}",
+    "vlanInvalid": "VLAN {vlan} must be an id or a start-end range from {min} to {max}",
     "vlanMonWithoutVlan": "VLAN monitoring needs at least one VLAN"
   }
 }

@@ -90,7 +90,11 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
     const issue = advancedProblem(config, draft, capabilities.ranges);
     if (issue) {
       const { problem, params } = issue;
-      setError(isSecretMaskProblem(problem) ? tc(problem, { field: t("advanced.sharedSecret") }) : t(`advanced.${problem}`, params));
+      setError(
+        isSecretMaskProblem(problem) ? tc(problem, { field: t("advanced.sharedSecret") })
+          : problem === "fwmarkRange" ? tc("rangeError", { field: t("advanced.fwmark"), ...params })
+          : t(`advanced.${problem}`, params),
+      );
       return;
     }
     setLoading(true);

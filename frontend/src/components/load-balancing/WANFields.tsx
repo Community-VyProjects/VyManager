@@ -30,7 +30,11 @@ export function useWanIssueText(): (issue: WanIssue) => string {
   };
 
   const plain = (issue: WanIssue): string => {
-    if ("field" in issue) return tc("rangeError", { field: labels[issue.field], ...issue.params });
+    if ("field" in issue) {
+      const error = tc("rangeError", { field: labels[issue.field], ...issue.params });
+      const limit = issue.field === "burst" || issue.field === "rate";
+      return limit ? tc("rowError", { name: t("ruleModal.rateLimit"), error }) : error;
+    }
     const { problem, params } = issue;
     return isCommonProblem(problem) ? tc(problem, params) : t(`issues.${problem}`, params);
   };

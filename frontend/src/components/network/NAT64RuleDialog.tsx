@@ -74,9 +74,11 @@ export function NAT64RuleDialog({
     const problem = nat64RuleProblem(fields, ranges, rule);
     if (problem) {
       setError(
-        typeof problem === "string"
-          ? t(`ruleDialog.${problem}`, { min: ranges.match_mark.min, max: ranges.match_mark.max })
-          : tc(problem.problem, problem.params),
+        problem === "matchMarkRange"
+          ? tc("rangeError", { field: t("page.matchMark"), ...ranges.match_mark })
+          : typeof problem === "string"
+            ? t(`ruleDialog.${problem}`)
+            : tc(problem.problem, problem.params),
       );
       return;
     }

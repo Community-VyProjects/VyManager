@@ -97,15 +97,6 @@
     "prefixListName": "Prefix-list6"
   },
   "validation": {
-    "joinPruneRange": "Join/prune interval must be a whole number from {min} to {max}",
-    "keepAliveRange": "Keep alive timer must be a whole number from {min} to {max}",
-    "registerSuppressRange": "Register suppress time must be a whole number from {min} to {max}",
-    "rpKeepAliveRange": "RP keep alive timer must be a whole number from {min} to {max}",
-    "packetsRange": "Packets must be a whole number from {min} to {max}",
-    "drPriorityRange": "DR priority must be a whole number from {min} to {max}",
-    "helloRange": "Hello interval must be a whole number from {min} to {max}",
-    "mldIntervalRange": "MLD query interval must be a whole number from {min} to {max}",
-    "lastMemberQueryCountRange": "MLD last member query count must be a whole number from {min} to {max}",
     "mldVersionRange": "MLD version must be {min} or {max}",
     "selectInterface": "Select an interface",
     "interfaceExists": "PIMv6 is already configured on this interface",

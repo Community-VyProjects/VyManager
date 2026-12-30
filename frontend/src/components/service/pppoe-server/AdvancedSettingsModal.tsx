@@ -93,7 +93,10 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   const handleSubmit = async () => {
     const issue = advancedProblem(draft, capabilities.ranges);
     if (issue) {
-      setError(t(`advanced.${issue.problem}`, issue.params));
+      setError(
+        issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advanced.fwmark"), ...issue.params })
+          : t(`advanced.${issue.problem}`, issue.params),
+      );
       return;
     }
     setLoading(true);

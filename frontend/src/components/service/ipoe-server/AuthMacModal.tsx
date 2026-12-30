@@ -20,6 +20,7 @@ import { Loader2, Shield } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEAuthMac, IPoEAuthInterface } from "@/lib/api/ipoe-server";
 import { authMacProblem, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface AuthMacModalProps {
   open: boolean;
@@ -35,6 +36,11 @@ interface AuthMacModalProps {
 export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, existingMac, preselectedInterface, authInterfaces }: AuthMacModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    vlanRange: "VLAN",
+    rateDownloadRange: t("authMacModal.rateDownload"),
+    rateUploadRange: t("authMacModal.rateUpload"),
+  };
   const isEdit = !!existingMac;
 
   const [selectedIface, setSelectedIface] = useState(preselectedInterface || authInterfaces[0]?.interface || "");
@@ -64,7 +70,10 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
       .map((entry) => entry.mac);
     const issue = authMacProblem(existingMac, draft, capabilities.ranges, configuredMacs);
     if (issue) {
-      setError(t(`authMacModal.${issue.problem}`, issue.params));
+      setError(
+        isFieldRange(rangeLabels, issue.problem) ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+          : t(`authMacModal.${issue.problem}`, issue.params),
+      );
       return;
     }
 

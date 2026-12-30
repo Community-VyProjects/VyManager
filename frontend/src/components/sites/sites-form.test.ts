@@ -42,6 +42,7 @@ import {
   validateNewInstance,
   validateSiteDraft,
 } from "./sites-form";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 class RecordingSessionService extends SessionService {
   createdSites: SiteCreateRequest[] = [];
@@ -462,13 +463,16 @@ describe("commit-confirm on 1.4", () => {
       problem: "httpConfirmRequired",
       params: {},
     });
-    // The messages name the bounds they are given and write no number of their own.
+    // Each range is shown with the label of its field, and every other key has a message that writes no number.
+    const hook = readFileSync("src/components/sites/useSitesProblemText.ts", "utf8");
+    assert.deepEqual([...rangeLabelKeys(hook)].sort(), Object.keys(ranged).sort());
+    assert.match(hook, /tc\("rangeError", \{ field: rangeLabels\[problem\], \.\.\.params \}\)\n\s*: t\(`validation\.\$\{problem\}`, params\);/);
     for (const locale of ["en", "zh-CN"]) {
       const validation: Record<string, string> = JSON.parse(
         readFileSync(`messages/${locale}/sites.json`, "utf8"),
       ).validation;
       for (const [key, text] of Object.entries(validation)) {
-        assert.equal(/\{min\}/.test(text) && /\{max\}/.test(text), key in ranged, `${locale} ${key}`);
+        assert.ok(!(key in ranged), `${locale} ${key}`);
         assert.doesNotMatch(text, /\d/, `${locale} ${key}`);
       }
     }
@@ -481,16 +485,16 @@ describe("commit-confirm on 1.4", () => {
     assert.equal(modal.match(/range=\{INSTANCE_RANGES\.port\}/g)?.length, 2);
     assert.match(modal, /range=\{INSTANCE_RANGES\.commitConfirmMinutes\}/);
     assert.match(modal, /range=\{INSTANCE_RANGES\.timeout\}/);
-    assert.match(modal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+    assert.match(modal, /problemText\(issue\)/);
     const siteModal = readFileSync("src/components/sites/SiteModal.tsx", "utf8");
-    assert.match(siteModal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+    assert.match(siteModal, /problemText\(issue\)/);
   });
 
   it("shows the port of the first-run instance step as text with those bounds, and its error in the shared line", () => {
     const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
     assert.match(
       page,
-      /<NumberField\n\s*id="port"\n\s*label=\{tc\("port"\)\}\n\s*value=\{instanceData\.port\}\n\s*onChange=\{\(port\) => setInstanceData\(\{ \.\.\.instanceData, port \}\)\}\n\s*range=\{INSTANCE_RANGES\.port\}\n\s*\/>/,
+      /<NumberField\n\s*id="port"\n\s*label=\{ts\("instanceModal\.apiPort"\)\}\n\s*value=\{instanceData\.port\}\n\s*onChange=\{\(port\) => setInstanceData\(\{ \.\.\.instanceData, port \}\)\}\n\s*range=\{INSTANCE_RANGES\.port\}\n\s*\/>/,
     );
     assert.match(page, /<FormErrorLine message=\{error\} \/>/);
     assert.doesNotMatch(page, /AlertCircle|bg-destructive/);
@@ -1009,7 +1013,7 @@ describe("the plain-HTTP warning", () => {
     assert.match(modal, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, draft\)\)/);
     assert.match(modal, /\{httpWarningShown\(draft\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(draft, existing\)\}/);
     const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
-    assert.match(onboarding, /const issue = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(issue\) \{\n\s*setError\(ts\(`validation\.\$\{issue\.problem\}`, issue\.params\)\);\n\s*return;/);
+    assert.match(onboarding, /const issue = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(issue\) \{\n\s*setError\(problemText\(issue\)\);\n\s*return;/);
     assert.match(onboarding, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, instanceData\);/);
     assert.match(onboarding, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, instanceData\)\)/);
     assert.match(onboarding, /\{httpWarningShown\(instanceData\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(instanceData\)\}/);

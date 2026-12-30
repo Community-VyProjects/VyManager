@@ -39,6 +39,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { isFieldRange } from "@/lib/save-issue";
 
 interface FailoverRouteModalProps {
   open: boolean;
@@ -72,6 +73,11 @@ export function FailoverRouteModal({
 }: FailoverRouteModalProps) {
   const t = useTranslations("failover");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    metricRange: t("modal.metric"),
+    portRange: tc("port"),
+    timeoutRange: t("healthCheck.timeout"),
+  };
   const isEdit = modalIsEdit(existingRoute);
   const original = existingRoute ?? null;
   const features = capabilities.features;
@@ -125,7 +131,11 @@ export function FailoverRouteModal({
   // Submit
   // ==========================================================================
 
-  const problemText = (p: FailoverProblem) => t(`validation.${p.key}`, p.values);
+  const problemText = (p: FailoverProblem) => {
+    if (!isFieldRange(rangeLabels, p.key)) return t(`validation.${p.key}`, p.values);
+    const error = tc("rangeError", { field: rangeLabels[p.key], ...p.values });
+    return tc("rowError", { name: p.values?.name ?? "", error });
+  };
 
   const handleSubmit = async () => {
     const issue = failoverProblem(original, form, capabilities, { destinations });

@@ -33,6 +33,7 @@ import {
 } from "./route";
 import { apiClient } from "./client";
 import { isDescriptionProblem } from "../validators/description";
+import { rangeLabelKeys } from "@/lib/test-source";
 
 const RANGES = {
   rule: { min: 1, max: 999999 },
@@ -1492,6 +1493,8 @@ describe("save check texts", () => {
     setTcpMssRange: rule({ protocol: "tcp", tcp_flags: ["syn"], set_tcp_mss: "1" }),
     setVrfTableConflict: rule({ set_vrf: "BLUE", set_table: "100" }),
   };
+  /** The rule problems shown with the shared range text and the label of their field. */
+  const RANGED = rangeLabelKeys(readFileSync("src/components/policies/RouteRuleModal.tsx", "utf8"));
   /** Catalog entries that are not a save check: the fallbacks of a failed request. */
   const FALLBACKS = ["updateFailed", "createFailed"];
 
@@ -1504,7 +1507,7 @@ describe("save check texts", () => {
       assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), own.sort(), locale);
       assert.deepEqual(
         Object.keys(catalog(locale, "routeRuleModal").errors).filter((key) => !FALLBACKS.includes(key)).sort(),
-        Object.keys(RULE).sort(),
+        Object.keys(RULE).filter((key) => !RANGED.has(key)).sort(),
         locale,
       );
     }
@@ -1517,6 +1520,10 @@ describe("save check texts", () => {
       for (const [texts, problems] of [[policyErrors, POLICY], [policyErrors, SHARED], [errors, RULE]] as const) {
         for (const [key, problem] of Object.entries(problems)) {
           assert.ok(problem, key);
+          if (texts === errors && RANGED.has(key)) {
+            assert.deepEqual(carried(problem), ["max", "min"], key);
+            continue;
+          }
           assert.deepEqual(textValues(texts[key]), carried(problem), `${locale} ${key}`);
         }
       }

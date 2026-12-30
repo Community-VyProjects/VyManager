@@ -37,7 +37,7 @@ describe("VPP problem keys", () => {
       validation: Record<string, string>;
     };
   // Shown through common.json keys instead of vpp.validation.
-  const SHARED = new Set(["nameRequired", "nameExists", "mtuRange", "keyRange", "vniRange"]);
+  const SHARED = new Set(["nameRequired", "nameExists", "mtuRange", "keyRange", "vniRange", "vifIdRange", "vifMtuRange"]);
 
   it("every problem key has a message in both locales and a tab", () => {
     for (const locale of ["en", "zh-CN"]) {

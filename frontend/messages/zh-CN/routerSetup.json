@@ -21,6 +21,7 @@
   "nameServers": "DNS 服务器",
   "next": "下一步",
   "prefixLength": "向运营商请求的 IPv6 前缀长度",
+  "lanPrefixLength": "LAN 的前缀长度",
   "previewFailed": "无法向路由器查询此设置将更改的内容。",
   "problems": {
     "accountCharacters": "用户名和密码不能包含引号、反斜杠或控制字符。",
@@ -29,13 +30,10 @@
     "lanAddress": "请输入带前缀长度的 LAN 地址，例如 192.168.1.1/24。",
     "lanOverlap": "此网络与 {name} 上的网络重叠。请选择其他网络。",
     "lanPort": "请选择与 WAN 端口不同的 LAN 端口。",
-    "lanPrefix": "LAN 的前缀长度必须为 {min} 到 {max}。",
     "nameServer": "{value} 不是 IP 地址。",
     "nameServerCount": "此设置最多接受 {max} 个 DNS 服务器。",
     "nameServerRequired": "请至少添加一个 DNS 服务器。",
-    "prefixLength": "IPv6 前缀长度必须为 {min} 到 {max}。",
     "timeZone": "请选择时区。",
-    "vlan": "VLAN 必须为 {min} 到 {max}。",
     "wanAddress": "请输入带前缀长度的 WAN 地址，例如 203.0.113.2/24。",
     "wanPort": "请选择 WAN 端口。"
   },

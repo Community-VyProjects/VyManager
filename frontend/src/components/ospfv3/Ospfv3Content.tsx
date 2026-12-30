@@ -61,7 +61,6 @@ import {
   ospfv3RouterIdsWithDraft,
   type Ospfv3DeleteSubject,
   type Ospfv3DistanceProblem,
-  type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
 import { parseWhole } from "@/lib/validators/number-range";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
@@ -78,6 +77,7 @@ import { Loads } from "@/lib/overlapping-reads";
 import { useTranslations } from "next-intl";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { OSPFV3_TABS } from "@/lib/query-tabs";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
 /** The label of each distance field a range error names. */
 const DISTANCE_LABELS = {
@@ -111,6 +111,7 @@ const PICKS = ["routeMaps", "accessLists", "bfdProfiles"] as const;
 export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.OSPFV3);
   const service: Ospfv3WriteService = scope?.service ?? ospfv3Service;
@@ -241,8 +242,6 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const filteredIfaces = config?.interfaces.filter((i) =>
     !ifaceSearch || i.name.toLowerCase().includes(ifaceSearch.toLowerCase())
   ) ?? [];
-
-  const problemText = (problem: Ospfv3Problem) => t(`validation.${problem.key}`, ospfv3ProblemArgs(problem));
 
   // ==========================================================================
   // Area handlers
@@ -493,7 +492,11 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     const distanceProblem = ospfv3DistanceProblem(distance, capabilities);
     if (distanceProblem) {
       const field = t(DISTANCE_LABELS[distanceProblem.key]);
-      setAdvancedError(tc("rangeError", { field, ...ospfv3ProblemArgs(distanceProblem) }));
+      const error = tc("rangeError", { field, ...ospfv3ProblemArgs(distanceProblem) });
+      // "Global Distance" names its card itself.
+      setAdvancedError(distanceProblem.key === "global_value"
+        ? error
+        : tc("rowError", { name: t("advanced.administrativeDistance"), error }));
       return;
     }
     const problem = ospfv3GracefulRestartProblem(gracefulRestart, capabilities);

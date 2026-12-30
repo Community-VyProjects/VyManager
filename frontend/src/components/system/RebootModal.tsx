@@ -43,7 +43,11 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
         minutes: minutesValue,
       });
       if (check.problem) {
-        setError(t(`modal.${check.problem}`, SCHEDULE_MINUTES_RANGE));
+        setError(
+          check.problem === "invalidMinutes"
+            ? tc("rangeError", { field: t("modal.minutesLabel"), ...SCHEDULE_MINUTES_RANGE })
+            : t(`modal.${check.problem}`),
+        );
         setLoading(false);
         return;
       }

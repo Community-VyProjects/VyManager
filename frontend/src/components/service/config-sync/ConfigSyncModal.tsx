@@ -48,6 +48,10 @@ interface Props {
 export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("configSync");
   const tc = useTranslations("common");
+  const rangeLabels = {
+    portRange: tc("port"),
+    timeoutRange: t("modal.timeout"),
+  };
   const [activeTab, setActiveTab] = useState<"connection" | "sections">("connection");
   const [draft, setDraft] = useState<ConfigSyncDraft>(() => draftFromConfig(config));
   const [showKey, setShowKey] = useState(false);
@@ -85,7 +89,8 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
     const problem = configSyncProblem(config, draft, capabilities.ranges);
     if (problem) {
       setError(isSecretMaskProblem(problem.key) ? tc(problem.key, { field: t("content.apiKey") })
-        : "values" in problem ? t(`problem.${problem.key}`, problem.values) : t(`problem.${problem.key}`));
+        : "values" in problem ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
+        : t(`problem.${problem.key}`));
       return;
     }
     setSaving(true);

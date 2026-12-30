@@ -52,7 +52,6 @@ import {
   openfabricDeleteInterfaceProblem,
   openfabricNetProblem,
 } from "@/lib/api/openfabric-save-ops";
-import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -60,6 +59,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { OPENFABRIC_TABS } from "@/lib/query-tabs";
+import { useOpenfabricProblemText } from "./useOpenfabricProblemText";
 
 /** What the page confirm was opened for, by name, so a refresh that drops it closes the confirm. */
 type ConfirmSubject =
@@ -70,6 +70,7 @@ type ConfirmSubject =
 export function OpenfabricContent() {
   const t = useTranslations("openfabric");
   const tc = useTranslations("common");
+  const problemText = useOpenfabricProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.OPENFABRIC);
 
@@ -194,7 +195,7 @@ export function OpenfabricContent() {
   const saveNet = async () => {
     const problem = openfabricNetProblem(netValue, capabilities);
     if (problem) {
-      setNetError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      setNetError(problemText(problem));
       return;
     }
     setNetSaving(true);

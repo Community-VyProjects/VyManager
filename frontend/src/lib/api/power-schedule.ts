@@ -22,7 +22,7 @@ export interface ScheduleFields {
   minutes: string;
 }
 
-/** Request for a reboot/poweroff modal, or the message key that blocks it. */
+/** Request for a reboot/poweroff modal, or the problem key that blocks it. */
 export function scheduleRequest({ action, time, date, minutes }: ScheduleFields): ScheduleCheck {
   if (action === "at") {
     const value = time.trim();

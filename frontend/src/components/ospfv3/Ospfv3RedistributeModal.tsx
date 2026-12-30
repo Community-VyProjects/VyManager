@@ -24,9 +24,10 @@ import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Redistribute, Ospfv3Capabilities } from "@/lib/api/ospfv3";
-import { ospfv3ProblemArgs, ospfv3Range, ospfv3RedistributeProblem } from "@/lib/api/ospfv3-save-ops";
+import { ospfv3Range, ospfv3RedistributeProblem } from "@/lib/api/ospfv3-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
+import { useOspfv3ProblemText } from "./useOspfv3ProblemText";
 
 interface Ospfv3RedistributeModalProps {
   open: boolean;
@@ -50,6 +51,7 @@ export function Ospfv3RedistributeModal({
 }: Ospfv3RedistributeModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
+  const problemText = useOspfv3ProblemText();
   const isEditMode = !!existingEntry;
   const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
   const [metric, setMetric] = useState(existingEntry?.metric ?? "");
@@ -78,7 +80,7 @@ export function Ospfv3RedistributeModal({
     };
     const problem = ospfv3RedistributeProblem(entry, capabilities);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ospfv3ProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
 

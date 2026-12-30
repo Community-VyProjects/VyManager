@@ -22,10 +22,11 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import type { RipNgInterface } from "@/lib/api/ripng";
-import { ripngInterfaceProblem, ripngProblemArgs } from "@/lib/api/ripng-save-ops";
+import { ripngInterfaceProblem } from "@/lib/api/ripng-save-ops";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useRipngProblemText } from "./useRipngProblemText";
 
 interface RipngInterfaceModalProps {
   open: boolean;
@@ -46,6 +47,7 @@ export function RipngInterfaceModal({
 }: RipngInterfaceModalProps) {
   const t = useTranslations("ripng");
   const tc = useTranslations("common");
+  const problemText = useRipngProblemText();
   const isEditMode = !!existingInterface;
 
   const [name, setName] = useState(existingInterface?.name ?? "");
@@ -63,7 +65,7 @@ export function RipngInterfaceModal({
     const config: RipNgInterface = { name, split_horizon: splitHorizon || null };
     const problem = ripngInterfaceProblem(existingInterface ?? null, config, configuredInterfaces);
     if (problem) {
-      setError(t(`validation.${problem.key}`, ripngProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     try {

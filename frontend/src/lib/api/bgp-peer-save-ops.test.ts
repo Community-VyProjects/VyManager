@@ -300,7 +300,7 @@ describe("bgpPeerAfProblem", () => {
 
   it("checks the counts against their ranges", () => {
     assert.deepEqual(bgpPeerAfProblem({ [AFI]: af({ maximum_prefix_out: 0 }) }, ok), {
-      key: "form.afRangeInvalid",
+      key: "rangeError",
       values: { afi: AFI, min: 1, max: 4294967295 },
       fieldKey: "neighborModal.maximumPrefixOut",
     });

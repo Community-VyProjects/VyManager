@@ -19,10 +19,10 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import type { Pim6RpAddress } from "@/lib/api/pim6";
-import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import { pim6RpGroupsWithDraft, pim6RpProblem, type Pim6Problem } from "@/lib/api/pim6-save-ops";
+import { pim6RpGroupsWithDraft, pim6RpProblem } from "@/lib/api/pim6-save-ops";
 import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
+import { usePim6ProblemText } from "./usePim6ProblemText";
 
 interface Pim6RpAddressModalProps {
   open: boolean;
@@ -46,6 +46,7 @@ export function Pim6RpAddressModal({
 }: Pim6RpAddressModalProps) {
   const t = useTranslations("pim6");
   const tc = useTranslations("common");
+  const problemText = usePim6ProblemText();
   const isEditMode = !!existingRp;
 
   const [address, setAddress] = useState(existingRp?.address ?? "");
@@ -55,8 +56,6 @@ export function Pim6RpAddressModal({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const problemText = (problem: Pim6Problem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;

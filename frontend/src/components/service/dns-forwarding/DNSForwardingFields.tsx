@@ -9,13 +9,18 @@ export function useProblemText(): (problem: DNSForwardingProblem) => string {
   const tc = useTranslations("common");
   const labelText = (label: DNSForwardingLabel) =>
     label === "port" || label === "server" ? tc(label) : t(`labels.${label}`);
-  return (problem) =>
-    t(`problems.${problem.key}`, {
+  return (problem) => {
+    const label = problem.label ? labelText(problem.label) : "";
+    if (problem.key === "range" || problem.key === "rowRange") {
+      const { name, ...bounds } = problem.values;
+      const error = tc("rangeError", { field: label, ...bounds });
+      return name === undefined ? error : tc("rowError", { name, error });
+    }
+    return t(`problems.${problem.key}`, {
       name: "",
       value: "",
-      min: 0,
-      max: 0,
       ...problem.values,
-      label: problem.label ? labelText(problem.label) : "",
+      label,
     });
+  };
 }

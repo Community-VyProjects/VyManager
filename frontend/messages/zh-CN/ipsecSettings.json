@@ -9,7 +9,7 @@
     "esn": "ESN",
     "prf": "PRF",
     "proposalN": "提议 {number}",
-    "proposalRange": "提议编号必须是 {min} 到 {max} 之间的整数"
+    "proposalNumber": "提议编号"
   },
   "psk": {
     "nameRequired": "PSK 名称为必填项",
@@ -73,8 +73,7 @@
   "settings": {
     "updateFailed": "更新设置失败",
     "title": "IPSec 全局设置",
-    "description": "配置 IPSec 全局选项、日志和接口。",
-    "baseRange": "基数必须是 {min} 到 {max} 之间的数字"
+    "description": "配置 IPSec 全局选项、日志和接口。"
   },
   "ppk": {
     "titleEdit": "编辑后量子密钥",

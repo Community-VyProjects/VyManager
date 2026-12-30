@@ -110,9 +110,7 @@
     "neighborInvalid": "Enter an IPv4 address with no leading zeros, such as 192.168.1.1",
     "prefixExists": "This prefix is already configured",
     "distanceRequired": "Distance is required",
-    "distanceRange": "Distance must be between {min} and {max}",
-    "selectProtocol": "Please select a protocol",
-    "metricRange": "Metric must be between {min} and {max}"
+    "selectProtocol": "Please select a protocol"
   },
   "interfaceModal": {
     "editTitle": "Edit RIP Interface",

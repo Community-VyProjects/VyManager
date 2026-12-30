@@ -161,7 +161,7 @@ function MonitoringScreen({ hasWrite }: { hasWrite: boolean }) {
     } else if (selectedCommand === "show_log_tail") {
       const lines = wholeText(logLines);
       if (!inRange(lines, LOG_LINES_RANGE)) {
-        setLinesError(t("page.linesRange", LOG_LINES_RANGE));
+        setLinesError(tc("rangeError", { field: t("page.lines"), ...LOG_LINES_RANGE }));
         return;
       }
       startSession("show_log_tail", { lines: lines || LOG_LINES_DEFAULT });

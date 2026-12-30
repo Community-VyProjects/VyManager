@@ -20,6 +20,7 @@ import {
   type MplsFamily,
   type MplsFilterDraft,
   type MplsLdpFiltersDraft,
+  type MplsLdpFiltersProblem,
 } from "@/lib/api/mpls-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { MplsEditFooter } from "./MplsFields";
@@ -62,6 +63,29 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
     </div>
   );
 
+  const listLabel = (family: MplsFamily, list: (typeof LISTS)[number]) =>
+    t(LIST_LABELS[list], { family: FAMILY_LABELS[family] });
+  const allocationLabel = (family: MplsFamily) =>
+    family === "ipv4" ? t("filters.ipv4AccessList") : t("filters.ipv6AccessList");
+  /** The card and the label of each list a problem names. */
+  const problemLabels: Record<MplsLdpFiltersProblem["key"], [card: string, label: string]> = {
+    allocationIpv4Range: [t("filters.allocation"), allocationLabel("ipv4")],
+    allocationIpv6Range: [t("filters.allocation"), allocationLabel("ipv6")],
+    exportIpv4FilterRange: [t("filters.export"), listLabel("ipv4", "filter_access_list")],
+    exportIpv4NeighborRange: [t("filters.export"), listLabel("ipv4", "neighbor_access_list")],
+    exportIpv6FilterRange: [t("filters.export"), listLabel("ipv6", "filter_access_list")],
+    exportIpv6NeighborRange: [t("filters.export"), listLabel("ipv6", "neighbor_access_list")],
+    importIpv4FilterRange: [t("filters.import"), listLabel("ipv4", "filter_access_list")],
+    importIpv4NeighborRange: [t("filters.import"), listLabel("ipv4", "neighbor_access_list")],
+    importIpv6FilterRange: [t("filters.import"), listLabel("ipv6", "filter_access_list")],
+    importIpv6NeighborRange: [t("filters.import"), listLabel("ipv6", "neighbor_access_list")],
+  };
+  /** A list is named with its card, which its own label does not name. */
+  const problemText = ({ key, values }: MplsLdpFiltersProblem) => {
+    const [section, field] = problemLabels[key];
+    return tc("rowError", { name: section, error: tc("rangeError", { field, ...values }) });
+  };
+
   const update = (fn: (prev: MplsLdpFiltersDraft) => MplsLdpFiltersDraft) => {
     setDraft((prev) => (prev ? fn(prev) : prev));
     setError(null);
@@ -96,7 +120,7 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
     LISTS.map((list) =>
       aclField(
         `${section}-${family}-${list}`,
-        t(LIST_LABELS[list], { family: FAMILY_LABELS[family] }),
+        listLabel(family, list),
         family,
         values[list],
         (value) => onChange(list, value),
@@ -106,7 +130,7 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
   const listRows = (family: MplsFamily, filter: MplsLdpFilter) =>
     LISTS.map((list) => (
       <div key={list} className="contents">
-        <dt className="text-muted-foreground">{t(LIST_LABELS[list], { family: FAMILY_LABELS[family] })}</dt>
+        <dt className="text-muted-foreground">{listLabel(family, list)}</dt>
         <dd className="font-mono font-medium">{shown(filter[list])}</dd>
       </div>
     ));
@@ -119,8 +143,6 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
     family === "ipv4" ? ldp.ldp_import.ipv4_import_filter : ldp.ldp_import.ipv6_import_filter;
   const allocation = (family: MplsFamily) =>
     family === "ipv4" ? ldp.allocation.ipv4_access_list : ldp.allocation.ipv6_access_list;
-  const allocationLabel = (family: MplsFamily) =>
-    family === "ipv4" ? t("filters.ipv4AccessList") : t("filters.ipv6AccessList");
 
   return (
     <div className="space-y-4">
@@ -264,7 +286,7 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
 
       {draft && (
         <MplsEditFooter
-          message={problem ? t(`problems.${problem.key}`, problem.values) : error}
+          message={problem ? problemText(problem) : error}
           saving={saving}
           canSave={!busy && !problem && hasChanges}
           onSave={handleSave}

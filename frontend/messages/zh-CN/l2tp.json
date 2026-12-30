@@ -76,8 +76,7 @@
     "gatewayAddressInvalid": "网关地址 {value} 不是有效的 IPv4 地址",
     "nameServerInvalid": "DNS 服务器 {value} 不是有效的 IP 地址",
     "winsServerInvalid": "WINS 服务器 {value} 不是有效的 IPv4 地址",
-    "mtuRange": "MTU 必须介于 {min} 和 {max} 之间",
-    "maxSessionsRange": "最大会话数必须是介于 {min} 和 {max} 之间的数字或 起始-结束 范围",
+    "maxSessionsRange": "最大会话数必须是 {min} 到 {max} 之间的数字或 起始-结束 范围",
     "threadCountInvalid": "线程数必须是 {keywords} 之一，或 {min} 到 {max} 之间的整数",
     "tooManyIpv4NameServers": "最多可配置 {max} 个 IPv4 DNS 服务器",
     "tooManyIpv6NameServers": "最多可配置 {max} 个 IPv6 DNS 服务器",
@@ -103,9 +102,7 @@
     "outsideAddressRequired": "IPsec 设置需要外部地址；请先在常规设置中设置",
     "pskRequired": "预共享密钥为必填项",
     "caRequired": "请至少选择一个 CA 证书",
-    "certificateRequired": "请选择证书",
-    "ikeLifetimeRange": "IKE 生存期必须介于 {min} 和 {max} 之间",
-    "lifetimeRange": "ESP 生存期必须介于 {min} 和 {max} 之间"
+    "certificateRequired": "请选择证书"
   },
   "ppp": {
     "updateFailed": "更新 PPP 选项失败",
@@ -131,9 +128,6 @@
     "peerInterfaceId": "对端接口 ID",
     "peerInterfaceIdSecret": "对端接口 ID 密钥",
     "acceptPeerInterfaceId": "接受对端接口 ID",
-    "minMtuRange": "最小 MTU 必须介于 {min} 和 {max} 之间",
-    "mruRange": "MRU 必须介于 {min} 和 {max} 之间",
-    "interfaceCacheRange": "接口缓存必须介于 {min} 和 {max} 之间",
     "lcpEchoFailureMin": "LCP 回显失败次数必须是至少为 {min} 的整数",
     "lcpEchoIntervalMin": "LCP 回显间隔必须是至少为 {min} 的整数",
     "lcpEchoTimeoutMin": "LCP 回显超时必须是至少为 {min} 的整数",
@@ -169,8 +163,7 @@
     "onPreUp": "建立前",
     "onUp": "建立时",
     "hostNameInvalid": "主机名 {value} 必须以字母或数字开头和结尾，且只能包含字母、数字、- 和 .",
-    "connectionLimitFormat": "连接限制 {value} 必须是数字后跟 /min 或 /sec",
-    "fwmarkRange": "防火墙标记必须介于 {min} 和 {max} 之间"
+    "connectionLimitFormat": "连接限制 {value} 必须是数字后跟 /min 或 /sec"
   },
   "auth": {
     "updateFailed": "更新认证设置失败",
@@ -210,15 +203,8 @@
     "sourceAddressInvalid": "源地址 {value} 不是有效的 IPv4 地址",
     "nasIpAddressInvalid": "NAS IP 地址 {value} 不是有效的 IPv4 地址",
     "daeServerInvalid": "DAE 服务器 {value} 不是有效的 IPv4 地址",
-    "timeoutRange": "超时必须介于 {min} 和 {max} 之间",
-    "maxTryRange": "最大尝试次数必须介于 {min} 和 {max} 之间",
-    "interimIntervalRange": "中间更新间隔必须介于 {min} 和 {max} 之间",
-    "interimJitterRange": "中间更新抖动必须介于 {min} 和 {max} 之间",
-    "acctTimeoutRange": "计费超时必须介于 {min} 和 {max} 之间",
-    "daePortRange": "DAE 端口必须介于 {min} 和 {max} 之间",
     "daeNeedsServer": "请先设置 DAE 服务器，再设置其端口或密钥",
-    "daeKeyRequired": "DAE 服务器需要密钥",
-    "multiplierRange": "乘数必须介于 {min} 和 {max} 之间"
+    "daeKeyRequired": "DAE 服务器需要密钥"
   },
   "radiusServer": {
     "saveFailed": "保存 RADIUS 服务器失败",
@@ -237,11 +223,7 @@
     "addressExists": "服务器 {address} 已存在",
     "addressInvalid": "服务器地址 {address} 不是有效的 IPv4 地址",
     "keyRequired": "共享密钥为必填项",
-    "keyInvalid": "共享密钥必须为 1 到 {max} 个 ASCII 字符",
-    "portRange": "认证端口必须介于 {min} 和 {max} 之间",
-    "acctPortRange": "计费端口必须介于 {min} 和 {max} 之间",
-    "priorityRange": "优先级必须介于 {min} 和 {max} 之间",
-    "failTimeRange": "失效时间必须介于 {min} 和 {max} 之间"
+    "keyInvalid": "共享密钥必须为 1 到 {max} 个 ASCII 字符"
   },
   "user": {
     "saveFailed": "保存用户失败",
@@ -256,8 +238,6 @@
     "userExists": "用户 {username} 已存在",
     "passwordRequired": "新用户必须设置密码",
     "staticIpInvalid": "静态 IP {value} 不是有效的 IPv4 地址",
-    "rateDownloadRange": "下行速率必须介于 {min} 和 {max} 之间",
-    "rateUploadRange": "上行速率必须介于 {min} 和 {max} 之间",
     "rateLimitBothDirections": "请同时设置下行和上行速率，或都不设置"
   },
   "ipPool": {
@@ -288,11 +268,11 @@
     "prefixRequired": "每个前缀行都需要填写前缀",
     "prefixInvalid": "前缀 {prefix} 不是有效的 IPv6 前缀",
     "duplicatePrefix": "前缀 {prefix} 重复",
-    "maskRange": "{prefix} 的掩码必须介于 {min} 和 {max} 之间",
+    "maskRange": "{prefix} 的掩码必须是 {min} 到 {max} 之间的整数",
     "delegateWithoutPrefix": "委派前缀至少需要一个前缀",
     "delegatePrefixRequired": "每个委派行都需要填写前缀",
     "delegatePrefixInvalid": "委派前缀 {prefix} 不是有效的 IPv6 前缀",
-    "delegationPrefixRange": "{prefix} 的委派长度必须介于 {min} 和 {max} 之间",
+    "delegationPrefixRange": "{prefix} 的委派长度必须是 {min} 到 {max} 之间的整数",
     "duplicateDelegate": "委派前缀 {prefix} 重复"
   }
 }
