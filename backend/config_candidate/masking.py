@@ -33,6 +33,30 @@ SECRET_NODES = frozenset({
 # that name hold a mode (OSPF area, stunnel) and are hidden with it. As a node
 # it is a feature's whole authentication block, most of it not secret.
 SECRET_LEAVES = frozenset({"authentication"})
+# The nodes and leaves whose value is a URL, a host, an address or a domain. Their value never
+# holds a ``:`` with an ``@`` behind it unless a login was typed in it, so there a login needs no
+# scheme in front to be hidden (``user:password@host``), which elsewhere can be a banner or an
+# image name. A name that has other uses is written with the node before it: ``service snmp
+# location`` is free text. tests/test_pending_changes.py walks both trees and fails on a name
+# that looks like one of these and is neither here nor in its list of names known not to be.
+URL_OR_HOST_NODES = frozenset({
+    "address", "agent-address", "aggregate-address", "allow-origin", "append-domain", "authoritative-domain", "axfr",
+    "bootfile-name", "bootfile-server", "browse-domain", "cache", "cache-peer", "captive-portal", "capwap-controller",
+    "collector", "commit-archive location", "dhcp-relay", "dns-server", "domain", "domain-block", "domain-name",
+    "domain-noncache", "domain-search", "exclude-throttle-address", "excluded-address", "forward-domain", "fqdn",
+    "gateway", "gateway-address", "hello-source-address", "host", "host-name", "hostname", "ignore-address",
+    "ip-address", "ipv6-address", "issuer", "jwks-url", "listen-address", "local-address", "local-block",
+    "local-block-url", "local-host", "local-ok", "local-ok-url", "management-address", "name-server", "nas-ip-address",
+    "nbma", "nbma-address", "nbma-domain-name", "neighbor", "nis-domain", "nis-server", "nisplus-domain",
+    "nisplus-server", "ntp-server", "outgoing-address", "outside-address", "peer", "peer-address",
+    "pop-server", "qualifying-suffix", "query-name", "real-server", "recursion-exclude-address", "redirect-location",
+    "redirect-url", "registry", "remote", "remote-address", "remote-host", "reverse-domain", "router-address",
+    "salt-minion master", "server", "server-active", "server-identifier", "sip-server", "smtp-server",
+    "smux-peer", "sntp-server", "source-address", "source-peer", "split-dns", "summary-address", "target", "tftp-server",
+    "tftp-server-name", "time-server", "transport-ipv4-address", "transport-ipv6-address", "trap-target",
+    "twice-nat-address", "unifi-controller", "uri", "url", "virtual-address", "virtual-server", "wins-server", "wpad-url",
+    "zone-cache",
+})
 
 
 # How URL parsers come to see a value: tab, CR and LF are skipped; a browser-style parser
@@ -46,16 +70,25 @@ _SCHEME = re.compile(r"(?:https?|wss?|ftp):", re.IGNORECASE)
 # typed without its slashes, with no space, ``/``, ``?`` or ``#`` up to the ``@``. The user part
 # ends at the first ``:`` so that a value made of colons is not tried at every one of them.
 _LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#:]*:[^\s/?#]*@")
+# A URL's scheme with its slashes: the ``:`` in it is not a login's (``sftp://user@host``).
+_SCHEME_AND_SLASHES = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 
 
 def _colon_then_at(text: str) -> bool:
     return "@" in text.partition(":")[2]
 
 
-def _may_hold_a_login(part: str) -> bool:
+def _after_scheme(text: str) -> str:
+    scheme = _SCHEME_AND_SLASHES.match(text)
+    return text[scheme.end():] if scheme else text
+
+
+def _may_hold_a_login(part: str, url_or_host: bool) -> bool:
     """Whether some URL parser can read a login with a password in a value: a ``:`` with an
     ``@`` somewhere behind it, after a ``//`` or after one of the web's schemes in front; or
-    a plain ``word:user:password@`` in front.
+    a plain ``word:user:password@`` in front. In the value of a URL_OR_HOST_NODES node
+    (``url_or_host``) nothing has to stand in front: ``user:password@host`` is a login for a
+    program that guesses the scheme. Only the ``:`` of a ``scheme://`` in front does not count.
 
     The second is for browser-style parsers, which read ``http:user:password@host`` and
     ``http:\\\\user:password@host`` as logins although the router's own does not: the list and
@@ -65,13 +98,14 @@ def _may_hold_a_login(part: str) -> bool:
     seen = unicodedata.normalize("NFKC", part).translate(_AS_PARSERS_READ).lstrip(_SKIPPED_IN_FRONT)
     scheme = _SCHEME.match(seen)
     return (
-        _colon_then_at(seen.partition("//")[2])
+        (url_or_host and _colon_then_at(_after_scheme(seen)))
+        or _colon_then_at(seen.partition("//")[2])
         or (scheme is not None and _colon_then_at(seen[scheme.end():]))
         or _LOGIN_AFTER_A_WORD.match(seen) is not None
     )
 
 
-def _without_password(part: str) -> str:
+def _without_password(part: str, url_or_host: bool = False) -> str:
     """A value with the password inside a URL hidden (``sftp://user:password@host/dir``, a
     commit archive's location), wherever the URL stands.
 
@@ -85,7 +119,7 @@ def _without_password(part: str) -> str:
     typed is kept whether or not the router takes it, and a rule about where
     a password ends kept missing a shape.
     """
-    if not _may_hold_a_login(part):
+    if not _may_hold_a_login(part, url_or_host):
         return part
     try:
         parts = urlsplit(part)
@@ -99,25 +133,34 @@ def _without_password(part: str) -> str:
     return MASK
 
 
+def _takes_a_url_or_host(before: List[str]) -> bool:
+    """Whether the value that follows these parts of a path is one of a URL_OR_HOST_NODES node."""
+    return bool(before) and (before[-1] in URL_OR_HOST_NODES or " ".join(before[-2:]) in URL_OR_HOST_NODES)
+
+
 def _parts(path: List[str], train: str) -> List[Tuple[str, str, bool]]:
     """Each part of the path, what ``masked`` shows for it, and whether it is a config node's name."""
     try:
         steps, value = tree.split_path(kinds.kinds_of(train), path)
     except (tree.PathError, ValueError):
         parts, hidden = [], False
-        for part in path:
-            parts.append((part, MASK if hidden else _without_password(part), False))
+        for index, part in enumerate(path):
+            shown = MASK if hidden else _without_password(part, _takes_a_url_or_host(path[:index]))
+            parts.append((part, shown, False))
             hidden = hidden or part in SECRET_NODES or part in SECRET_LEAVES
         return parts
     parts, hidden = [], False
-    for step in steps:
-        parts.append((step.name, MASK if hidden else _without_password(step.name), step.role != tree.TAG_VALUE))
-        if step.role != tree.TAG_VALUE and (
+    for index, step in enumerate(steps):
+        is_name = step.role != tree.TAG_VALUE
+        shown = MASK if hidden else _without_password(step.name, not is_name and _takes_a_url_or_host(path[:index]))
+        parts.append((step.name, shown, is_name))
+        if is_name and (
             step.name in SECRET_NODES or (step.role == tree.LEAF and step.name in SECRET_LEAVES)
         ):
             hidden = True
     if value is not None:
-        parts.append((value, MASK if hidden else _without_password(value), False))
+        shown = MASK if hidden else _without_password(value, _takes_a_url_or_host(path[:-1]))
+        parts.append((value, shown, False))
     return parts
 
 
@@ -129,7 +172,8 @@ def masked(path: List[str], train: str) -> List[str]:
     (``isis area-password md5 <secret>``). An object's own name is never
     taken for a node (a user called ``password``). A path the release
     train's tree does not know is hidden after anything that could be one.
-    The password inside a URL is hidden wherever the URL stands.
+    The password inside a URL is hidden wherever the URL stands, and a login
+    without a scheme (``user:password@host``) where the value is a URL or a host.
     """
     return [shown for _part, shown, _is_name in _parts(path, train)]
 
