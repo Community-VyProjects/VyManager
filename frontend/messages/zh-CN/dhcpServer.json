@@ -106,6 +106,7 @@
     "description": "绑定 DHCP 监听并切换 hosts 文件选项",
     "listenAddresses": "监听地址",
     "listenInterfaces": "监听接口",
+    "listenBoth": "监听地址和监听接口只能设置其中一种",
     "hostfileUpdate": "根据租约更新 hosts 文件",
     "hostDeclName": "使用主机声明名称"
   },

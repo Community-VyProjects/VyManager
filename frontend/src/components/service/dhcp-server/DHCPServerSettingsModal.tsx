@@ -72,6 +72,12 @@ export function DHCPServerSettingsModal({
       setError(t("catalog.valueInvalid", { field: t("settings.listenAddresses"), value: badAddress }));
       return;
     }
+    const interfaces = canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []);
+    // The commit refuses the two together.
+    if (addresses.length > 0 && interfaces.length > 0) {
+      setError(t("settings.listenBoth"));
+      return;
+    }
     const badOption = catalogProblem(globalLeaves, catalogDraft);
     if (badOption) {
       setError(problemText(badOption));
@@ -90,7 +96,7 @@ export function DHCPServerSettingsModal({
       await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
         listen_addresses: addresses,
-        listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
+        listen_interfaces: interfaces,
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,
       }, catalog);

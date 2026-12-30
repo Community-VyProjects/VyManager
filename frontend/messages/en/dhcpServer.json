@@ -106,6 +106,7 @@
     "description": "Bind the DHCP listener and toggle host-file options",
     "listenAddresses": "Listen addresses",
     "listenInterfaces": "Listen interfaces",
+    "listenBoth": "Set listen addresses or listen interfaces, not both",
     "hostfileUpdate": "Update hosts file from leases",
     "hostDeclName": "Use host declaration name"
   },
