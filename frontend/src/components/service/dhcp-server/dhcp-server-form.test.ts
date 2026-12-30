@@ -216,6 +216,18 @@ describe("dhcp server form", () => {
     }
   });
 
+  it("removes a stored range that has only one address", () => {
+    const first = { range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" };
+    const stored = subnet({ ranges: [first, { range_id: "1", start: "192.168.1.10" }] });
+    const untouched = serverDraftFrom("LAN", stored);
+    assert.equal(validateServerShared(untouched, stored, RANGES)?.key, "subnetForm.errors.rangeInvalid");
+    const draft = { ...untouched, ranges: [first] };
+    assert.equal(validateServerShared(draft, stored, RANGES), null);
+    assert.deepEqual(buildServerUpdate({ network: "LAN", subnet: stored }, draft, allOff, []), {
+      network_name: "LAN", subnet: stored.subnet, ranges: [first],
+    });
+  });
+
   it("wants a range only while the subnet has no static mapping", () => {
     const mapped = subnet({ ranges: [], static_mappings: [{ name: "pc", mac_address: "00:11:22:33:44:55", disable: false }] });
     assert.equal(validateServerShared(serverDraftFrom("LAN", mapped), mapped, RANGES), null);

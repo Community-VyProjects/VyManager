@@ -367,16 +367,16 @@ function sameList(draft: string[], stored: string[] | undefined): boolean {
   return next.length === prev.length && next.every((value, index) => value === prev[index]);
 }
 
+/** Counts a stored range without a start or stop too, or removing its row would send nothing. */
 function sameRanges(draft: DHCPRange[], stored: DHCPRange[]): boolean {
   const next = filledRanges(draft);
-  const prev = filledRanges(stored);
   return (
-    next.length === prev.length &&
+    next.length === stored.length &&
     next.every(
       (range, index) =>
-        range.range_id === prev[index].range_id &&
-        range.start === prev[index].start &&
-        range.stop === prev[index].stop,
+        range.range_id === stored[index].range_id &&
+        range.start === text(stored[index].start) &&
+        range.stop === text(stored[index].stop),
     )
   );
 }
