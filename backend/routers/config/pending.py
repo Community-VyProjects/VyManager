@@ -39,9 +39,10 @@ from session_vyos_service import get_live_vyos_service, require_session_instance
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
 
 class PendingAuthor(BaseModel):
-    # None for a user in another organization, and for a change staged with no user.
+    # None unless the user is known to be in the caller's organization, and when no user was recorded.
     name: Optional[str] = None
     mine: bool = False
+    # Only when both organizations are known and differ.
     other_organization: bool = False
 
 
@@ -508,9 +509,15 @@ def _person(
     actor: Optional[commit_confirm_state.Actor],
 ) -> PendingAuthor:
     mine = bool(actor and actor.user_id and user_id == actor.user_id)
-    # Neither side's organization unknown counts as the same one.
-    same_org = mine or bool(actor and actor.org_id and org_id == actor.org_id)
-    return PendingAuthor(name=name if same_org else None, mine=mine, other_organization=not same_org)
+    # An unknown organization, on either side, is neither the same one (no name is shown) nor another one.
+    callers_org = actor.org_id if actor else None
+    known = bool(callers_org and org_id)
+    same_org = known and org_id == callers_org
+    return PendingAuthor(
+        name=name if mine or same_org else None,
+        mine=mine,
+        other_organization=known and not same_org and not mine,
+    )
 
 
 @router.get("/history", response_model=HistoryResponse)
