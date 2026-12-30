@@ -196,7 +196,7 @@ function key(
   c: PppoeCapabilities | null = CAPS15,
   ctx: PppoeSaveContext = {},
 ): PppoeProblemKey | null {
-  return pppoeProblem(original, form, c, ctx)?.key ?? null;
+  return pppoeProblem(original, form, c, ctx)?.problem ?? null;
 }
 
 describe("capability helpers", () => {
@@ -447,7 +447,7 @@ describe("authentication", () => {
   it("refuses text typed around the mask on a stored password, naming the mask", () => {
     for (const typed of ["***new", "new***", "a***b", "******"]) {
       const issue = pppoeProblem(stored(), edit(stored(), (f) => { f.password = typed; }), CAPS14);
-      assert.deepEqual(issue, { key: "secretContainsMask" }, typed);
+      assert.deepEqual(issue, { problem: "secretContainsMask", params: {} }, typed);
     }
     // Checked before the length check.
     const long = `${MASKED_SECRET}${"a".repeat(600)}`;
@@ -469,17 +469,17 @@ describe("authentication", () => {
     assert.equal(key(null, with_("usér", "p")), "usernameNotAscii");
     assert.equal(key(null, with_("u", "pä")), "passwordNotAscii");
     assert.equal(key(null, with_("u".repeat(128), "p"), CAPS14), null);
-    assert.deepEqual(pppoeProblem(null, with_("u".repeat(129), "p"), CAPS14), { key: "usernameTooLong", values: { max: 128 } });
+    assert.deepEqual(pppoeProblem(null, with_("u".repeat(129), "p"), CAPS14), { problem: "usernameTooLong", params: { max: 128 } });
     assert.equal(key(null, with_("u".repeat(129), "p"), CAPS15), "usernameTooLong");
     assert.equal(key(null, with_("u", "p".repeat(128)), CAPS14), null);
-    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(129)), CAPS14), { key: "passwordTooLong", values: { max: 128 } });
+    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(129)), CAPS14), { problem: "passwordTooLong", params: { max: 128 } });
     assert.equal(key(null, with_("u", "p".repeat(512)), CAPS15), null);
-    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(513)), CAPS15), { key: "passwordTooLong", values: { max: 512 } });
+    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(513)), CAPS15), { problem: "passwordTooLong", params: { max: 512 } });
     // The limits come from the capabilities, each from its own key.
     const swapped = { ...CAPS14, limits: { authentication_username: 4, authentication_password: 8 } };
-    assert.deepEqual(pppoeProblem(null, with_("u".repeat(5), "p"), swapped), { key: "usernameTooLong", values: { max: 4 } });
+    assert.deepEqual(pppoeProblem(null, with_("u".repeat(5), "p"), swapped), { problem: "usernameTooLong", params: { max: 4 } });
     assert.equal(key(null, with_("u".repeat(4), "p".repeat(8)), swapped), null);
-    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(9)), swapped), { key: "passwordTooLong", values: { max: 8 } });
+    assert.deepEqual(pppoeProblem(null, with_("u", "p".repeat(9)), swapped), { problem: "passwordTooLong", params: { max: 8 } });
   });
 });
 
@@ -737,29 +737,23 @@ describe("dhcpv6 options and prefix delegation", () => {
     for (const [instance, ok] of [["0", true], ["4294967295", true], ["4294967296", false], ["a", false], ["-1", false]] as const) {
       assert.equal(key(null, pd([{ instance, length: "", interfaces: [] }])), ok ? null : "pdInstanceRange", instance);
     }
-    assert.deepEqual(pppoeProblem(null, pd([{ instance: "4294967296", length: "", interfaces: [] }]), CAPS15), {
-      key: "pdInstanceRange",
-      values: { instance: "4294967296", ...RANGES.pd_id },
-    });
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "4294967296", length: "", interfaces: [] }]), CAPS15), { problem: "pdInstanceRange", params: { instance: "4294967296", ...RANGES.pd_id } });
     const narrow = { ...CAPS15, ranges: { ...RANGES, pd_id: { min: 2, max: 3 }, pd_interface_address: { min: 4, max: 5 } } };
-    assert.equal(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [] }]), narrow)?.key, "pdInstanceRange");
-    assert.equal(pppoeProblem(null, pd([{ instance: "2", length: "", interfaces: [iface("eth1", "3")] }]), narrow)?.key, "pdAddressRange");
+    assert.equal(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [] }]), narrow)?.problem, "pdInstanceRange");
+    assert.equal(pppoeProblem(null, pd([{ instance: "2", length: "", interfaces: [iface("eth1", "3")] }]), narrow)?.problem, "pdAddressRange");
     assert.deepEqual(
       pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [] }, { instance: " 1 ", length: "", interfaces: [] }]), CAPS15),
-      { key: "pdInstanceDuplicate", values: { instance: "1" } },
+      { problem: "pdInstanceDuplicate", params: { instance: "1" } },
     );
     for (const [length, ok] of [["32", true], ["64", true], ["31", false], ["65", false], ["64e", false], ["4.5", false]] as const) {
       assert.equal(key(null, pd([{ instance: "1", length, interfaces: [] }])), ok ? null : "pdLengthRange", length);
     }
-    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "65", interfaces: [] }]), CAPS15), {
-      key: "pdLengthRange",
-      values: { instance: "1", ...RANGES.pd_length },
-    });
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "65", interfaces: [] }]), CAPS15), { problem: "pdLengthRange", params: { instance: "1", ...RANGES.pd_length } });
     assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("", "1")] }])), "pdInterfaceRequired");
     assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface(" ", "", "1")] }])), "pdInterfaceRequired");
     assert.deepEqual(
       pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1"), iface(" eth1 ")] }]), CAPS15),
-      { key: "pdInterfaceDuplicate", values: { instance: "1", name: "eth1" } },
+      { problem: "pdInterfaceDuplicate", params: { instance: "1", name: "eth1" } },
     );
     // The same interface and the same sla-id may sit in two instances or two rows.
     assert.equal(key(null, pd([
@@ -769,17 +763,11 @@ describe("dhcpv6 options and prefix delegation", () => {
     for (const [address, ok] of [["0", true], ["4294967295", true], ["4294967296", false], ["x", false], ["-1", false]] as const) {
       assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", address)] }])), ok ? null : "pdAddressRange", address);
     }
-    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "x")] }]), CAPS15), {
-      key: "pdAddressRange",
-      values: { instance: "1", name: "eth1", ...RANGES.pd_interface_address },
-    });
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "x")] }]), CAPS15), { problem: "pdAddressRange", params: { instance: "1", name: "eth1", ...RANGES.pd_interface_address } });
     for (const [sla, ok] of [["0", true], ["65535", true], ["65536", false], ["1e1", false]] as const) {
       assert.equal(key(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "", sla)] }])), ok ? null : "pdSlaIdRange", sla);
     }
-    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "", "70000")] }]), CAPS15), {
-      key: "pdSlaIdRange",
-      values: { instance: "1", name: "eth1", ...RANGES.pd_sla_id },
-    });
+    assert.deepEqual(pppoeProblem(null, pd([{ instance: "1", length: "", interfaces: [iface("eth1", "", "70000")] }]), CAPS15), { problem: "pdSlaIdRange", params: { instance: "1", name: "eth1", ...RANGES.pd_sla_id } });
   });
 });
 
@@ -840,7 +828,7 @@ describe("save checks", () => {
     assert.equal(key(null, newForm((f) => { f.name = "pppoe1x"; })), "namePattern");
     assert.deepEqual(
       pppoeProblem(null, newForm((f) => { f.name = " pppoe1 "; }), CAPS14, { existingNames: ["pppoe0", "pppoe1"] }),
-      { key: "nameExists", values: { name: "pppoe1" } },
+      { problem: "nameExists", params: { name: "pppoe1" } },
     );
     assert.equal(key(null, newForm((f) => { f.name = "pppoe2"; }), CAPS14, { existingNames: ["pppoe0", "pppoe1"] }), null);
     // An edit keeps its name, whatever the other interfaces are called.
@@ -859,14 +847,8 @@ describe("save checks", () => {
     // The limit is in UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258 and the lab refuses them.
     assert.equal(set((f) => { f.description = "中".repeat(85); }), null);
     assert.equal(set((f) => { f.description = "中".repeat(86); }), "descriptionTooLong");
-    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "it's"; }), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "a\nb"; }), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "it's"; }), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.description = "a\nb"; }), CAPS15), { problem: "descriptionMultiline", params: {} });
     assert.equal(set((f) => { f.access_concentrator = "ac_1-A"; }), null);
     assert.equal(set((f) => { f.access_concentrator = "ac 1"; }), "accessConcentratorInvalid");
     assert.equal(set((f) => { f.access_concentrator = "ac.1"; }), "accessConcentratorInvalid");
@@ -909,7 +891,7 @@ describe("save checks", () => {
       const top = field === "mru" ? RANGES.mtu.max : range.max;
       assert.equal(key(null, with_(String(range.min))), null, `${field} min`);
       assert.equal(key(null, with_(String(top))), null, `${field} max`);
-      assert.deepEqual(pppoeProblem(null, with_(String(range.max + 1)), CAPS15), { key: problemKey, values: { ...range } }, field);
+      assert.deepEqual(pppoeProblem(null, with_(String(range.max + 1)), CAPS15), { problem: problemKey, params: { ...range } }, field);
       if (range.min > 0) assert.equal(key(null, with_(String(range.min - 1))), problemKey, `${field} below`);
       for (const bad of ["64e", "1e3", "12.5", "-1", "abc"]) assert.equal(key(null, with_(bad)), problemKey, `${field} ${bad}`);
     }
@@ -918,7 +900,7 @@ describe("save checks", () => {
       for (const bad of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           pppoeProblem(null, newForm((f) => { f[field] = bad; }), CAPS15),
-          { key: problemKey, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: problemKey, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field} ${bad}`,
         );
       }
@@ -938,16 +920,16 @@ describe("save checks", () => {
       values: { ...CAPS15.values, adjust_mss_keywords: ["other"] },
     };
     const holdoff = newForm((f) => { f.holdoff = "7"; });
-    assert.deepEqual(pppoeProblem(null, holdoff, served), { key: "holdoffRange", values: { min: 5, max: 6 } });
+    assert.deepEqual(pppoeProblem(null, holdoff, served), { problem: "holdoffRange", params: { min: 5, max: 6 } });
     assert.equal(pppoeProblem(null, holdoff, CAPS15), null);
     const mss = (value: string) => pppoeProblem(null, newForm((f) => { f.ipv6_adjust_mss = value; }), served);
-    assert.deepEqual(mss("536"), { key: "ipv6AdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+    assert.deepEqual(mss("536"), { problem: "ipv6AdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
     assert.equal(mss("other"), null);
   });
 
   it("refuses a save while the capabilities are not loaded", () => {
-    assert.deepEqual(pppoeProblem(null, newForm(() => {}), null), { key: "capabilitiesMissing" });
-    assert.deepEqual(pppoeProblem(bare(), pppoeForm(bare()), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(pppoeProblem(null, newForm(() => {}), null), { problem: "capabilitiesMissing", params: {} });
+    assert.deepEqual(pppoeProblem(bare(), pppoeForm(bare()), null), { problem: "capabilitiesMissing", params: {} });
   });
 
   it("applies the MTU range only to a changed MTU", () => {
@@ -960,12 +942,12 @@ describe("save checks", () => {
   });
 
   it("keeps the MRU at or below the effective MTU when the save changes either", () => {
-    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.mru = "1500"; }), CAPS14), { key: "mruAboveMtu", values: { mtu: "1492" } });
+    assert.deepEqual(pppoeProblem(null, newForm((f) => { f.mru = "1500"; }), CAPS14), { problem: "mruAboveMtu", params: { mtu: "1492" } });
     assert.equal(key(null, newForm((f) => { f.mru = "1492"; })), null);
     assert.equal(key(null, newForm((f) => { f.mtu = "1400"; f.mru = "1400"; })), null);
     assert.equal(key(null, newForm((f) => { f.mtu = "1400"; f.mru = "1401"; })), "mruAboveMtu");
     const loaded = bare({ mru: "1492" });
-    assert.deepEqual(pppoeProblem(loaded, edit(loaded, (f) => { f.mtu = "1400"; }), CAPS14), { key: "mruAboveMtu", values: { mtu: "1400" } });
+    assert.deepEqual(pppoeProblem(loaded, edit(loaded, (f) => { f.mtu = "1400"; }), CAPS14), { problem: "mruAboveMtu", params: { mtu: "1400" } });
     assert.equal(key(loaded, edit(loaded, (f) => { f.mtu = "1400"; f.mru = ""; })), null);
     // Clearing the MTU falls back to the device default.
     const both = bare({ mtu: "1500", mru: "1500" });

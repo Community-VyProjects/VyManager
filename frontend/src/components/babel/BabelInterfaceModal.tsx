@@ -29,6 +29,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useBabelProblemText } from "./useBabelProblemText";
+import { saveIssue } from "@/lib/save-issue";
 import { text } from "@/lib/save-ops";
 
 /** Select item that switches the channel to a number entry. */
@@ -110,7 +111,7 @@ export function BabelInterfaceModal({
     };
     // "Channel number" picked with an empty box is a missing number, not a cleared channel.
     if (channelChoice === CHANNEL_NUMBER && !channelNumber.trim() && channelRange) {
-      setError(problemText({ key: "channelRange", ...channelRange }));
+      setError(problemText(saveIssue("channelRange", channelRange)));
       return;
     }
     const problem = babelInterfaceProblem(existingInterface ?? null, draft, capabilities, configuredInterfaces);

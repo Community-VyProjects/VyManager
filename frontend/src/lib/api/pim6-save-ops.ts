@@ -5,20 +5,21 @@ import type {
   Pim6MldJoin,
   Pim6RpAddress,
 } from "./pim6";
-import { first, rangeProblem } from "./pim-save-ops";
+import { rangeProblem } from "./pim-save-ops";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
 import { isPlainName } from "../validators/tag-name";
 import { withDraftValue } from "../multi-value-drafts";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = Pim6BatchOperation;
 
 // ============================================================================
 // Save checks. Bounds come from the builder RANGES served in capabilities;
-// pimRange, pimProblemArgs, rangeProblem and first are shared with PIM.
+// rangeProblem is shared with PIM.
 // ============================================================================
 
 export type Pim6ProblemKey =
@@ -49,11 +50,7 @@ export type Pim6ProblemKey =
   | "rpRequired";
 
 /** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
-export interface Pim6Problem {
-  key: Pim6ProblemKey;
-  min?: number;
-  max?: number;
-}
+export type Pim6Problem = SaveIssue<Pim6ProblemKey>;
 
 type Caps = Pick<Pim6Capabilities, "ranges"> | null | undefined;
 
@@ -111,7 +108,7 @@ export function pim6GlobalOps(original: Pim6Config, updated: Pim6GlobalDraft): O
 
 /** `rp keep-alive-timer` with no `rp address` fails the commit, so the timer needs an RP address. */
 export function pim6RpTimerProblem(value: Scalar, caps: Caps, config?: Pim6Config | null): Pim6Problem | null {
-  if (config && textOrNull(value) !== null && (config.rp?.addresses.length ?? 0) === 0) return { key: "rpRequired" };
+  if (config && textOrNull(value) !== null && (config.rp?.addresses.length ?? 0) === 0) return saveIssue("rpRequired");
   return rangeProblem(caps, "timer", "rpKeepAliveRange", value);
 }
 
@@ -156,14 +153,14 @@ function joinProblem(joins: Pim6MldJoin[]): Pim6Problem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = text(join.group);
-    if (!isIPv6Multicast(group)) return { key: "joinGroupInvalid" };
-    if (groups.has(canonicalPrefix(group))) return { key: "joinExists" };
+    if (!isIPv6Multicast(group)) return saveIssue("joinGroupInvalid");
+    if (groups.has(canonicalPrefix(group))) return saveIssue("joinExists");
     groups.add(canonicalPrefix(group));
     const sources = new Set<string>();
     for (const raw of join.sources) {
       const source = text(raw);
-      if (!isIPv6Address(source)) return { key: "joinSourceInvalid" };
-      if (sources.has(canonicalPrefix(source))) return { key: "joinSourceExists" };
+      if (!isIPv6Address(source)) return saveIssue("joinSourceInvalid");
+      if (sources.has(canonicalPrefix(source))) return saveIssue("joinSourceExists");
       sources.add(canonicalPrefix(source));
     }
   }
@@ -177,8 +174,8 @@ export function pim6InterfaceProblem(
   configured: string[] = [],
 ): Pim6Problem | null {
   const name = text(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists" };
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists");
   const mld = updated.mld;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -307,22 +304,22 @@ export function pim6RpProblem(
   others: Pim6RpAddress[] = [],
 ): Pim6Problem | null {
   const address = text(updated.address);
-  if (!isIPv6Address(address)) return { key: "rpAddressInvalid" };
+  if (!isIPv6Address(address)) return saveIssue("rpAddressInvalid");
   if (original === null && others.some((rp) => canonicalPrefix(rp.address) === canonicalPrefix(address))) {
-    return { key: "rpAddressExists" };
+    return saveIssue("rpAddressExists");
   }
   const groups = texts(updated.groups);
   const prefixList = textOrNull(updated.prefix_list6);
   // An edit may not remove the last group: the user deletes the RP instead.
-  if (groups.length === 0) return original === null ? { key: "groupRequired" } : { key: "groupLast" };
-  if (prefixList !== null && !isPlainName(prefixList)) return { key: "prefixListInvalid" };
+  if (groups.length === 0) return original === null ? saveIssue("groupRequired") : saveIssue("groupLast");
+  if (prefixList !== null && !isPlainName(prefixList)) return saveIssue("prefixListInvalid");
   const used = new Set(others.filter((rp) => canonicalPrefix(rp.address) !== canonicalPrefix(address))
     .flatMap((rp) => rp.groups.map(canonicalPrefix)));
   const seen = new Set<string>();
   for (const group of groups) {
-    if (!isIpv6MulticastPrefix(group)) return { key: "groupInvalid" };
-    if (seen.has(canonicalPrefix(group))) return { key: "groupExists" };
-    if (used.has(canonicalPrefix(group))) return { key: "groupUsed" };
+    if (!isIpv6MulticastPrefix(group)) return saveIssue("groupInvalid");
+    if (seen.has(canonicalPrefix(group))) return saveIssue("groupExists");
+    if (used.has(canonicalPrefix(group))) return saveIssue("groupUsed");
     seen.add(canonicalPrefix(group));
   }
   return null;

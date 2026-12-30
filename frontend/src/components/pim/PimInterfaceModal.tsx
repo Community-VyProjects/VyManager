@@ -49,7 +49,7 @@ interface PimInterfaceModalProps {
 }
 
 // Problems whose field sits on the IGMP tab; every other problem is on the PIM tab.
-const IGMP_PROBLEMS: ReadonlySet<PimProblem["key"]> = new Set<PimProblem["key"]>([
+const IGMP_PROBLEMS: ReadonlySet<PimProblem["problem"]> = new Set<PimProblem["problem"]>([
   "queryIntervalRange",
   "queryMaxResponseRange",
   "igmpVersionRange",
@@ -61,8 +61,8 @@ const IGMP_PROBLEMS: ReadonlySet<PimProblem["key"]> = new Set<PimProblem["key"]>
 ]);
 
 /** The modal tab that holds the field a problem is about. */
-export function pimProblemTab(problem: PimProblem): "pim" | "igmp" {
-  return IGMP_PROBLEMS.has(problem.key) ? "igmp" : "pim";
+export function pimProblemTab(issue: PimProblem): "pim" | "igmp" {
+  return IGMP_PROBLEMS.has(issue.problem) ? "igmp" : "pim";
 }
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */

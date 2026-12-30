@@ -13,13 +13,13 @@ import type { VtiBatchOperation, VtiCapabilities, VtiInterface } from "./vti";
 import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { addedValues, flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -268,20 +268,9 @@ export type VtiProblemKey =
   | "dadTransmitsRange"
   | MirrorProblemKey;
 
-export interface VtiProblem {
-  key: VtiProblemKey;
-  values?: Record<string, string | number>;
+export interface VtiProblem extends SaveIssue<VtiProblemKey> {
   /** Allowed values the message lists. */
   lists?: Record<string, readonly string[]>;
-}
-
-function problem(key: VtiProblemKey, values?: Record<string, string | number>): VtiProblem {
-  return values ? { key, values } : { key };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be digits inside the range. */
-function rangeProblem(value: string, range: NumberRange, key: VtiProblemKey): VtiProblem | null {
-  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
 /** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
@@ -316,37 +305,36 @@ export function vtiProblem(
   caps: Caps,
   ctx: VtiSaveContext = {},
 ): VtiProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
   const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form);
   const stored = original ? normalize(vtiForm(original)) : null;
   const touched = (...fields: (keyof VtiForm)[]) => !stored || fields.some((f) => !same(stored[f], n[f]));
   const added = (value: string, before: string[] | undefined) => addedValues(before, [value], valueKey).length > 0;
-  const first = (...checks: (VtiProblem | null)[]) => checks.find((c) => c !== null) ?? null;
   const ownName = original ? original.name : n.name;
 
   // General
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.others ?? []).some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = touched("description") ? descriptionIssue(n.description) : null;
-  if (described) return problem(described.problem, described.params);
+  if (described) return described;
   if (touched("mtu")) {
-    const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
+    const mtu = rangeIssue("mtuRange", n.mtu, ranges.mtu);
     if (mtu) return mtu;
   }
 
   // Addresses
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
   for (const value of n.ipv6_address_eui64) {
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
   }
   // An MTU below the IPv6 minimum commits only with IPv6 off: no default
   // link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
@@ -360,26 +348,25 @@ export function vtiProblem(
       noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
     })
   ) {
-    return problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU });
+    return saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU });
   }
 
   // IP / IPv6
   const ip = first(
     touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ip_arp_cache_timeout")
-      ? rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange")
+      ? rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout)
       : null,
     touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ipv6_base_reachable_time")
-      ? rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange")
+      ? rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time)
       : null,
     touched("ipv6_dup_addr_detect_transmits")
-      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange")
+      ? rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits)
       : null,
   );
   if (ip) return ip;
 
   // Advanced: mirror / redirect
-  const mirror = touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
 }

@@ -14,6 +14,7 @@ import { canonicalPrefix } from "../validators/ip-address";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { addedValues, leaf, multi, op, rawList, rawText, text, textList } from "../save-ops";
 
 /** The only loopback interface VyOS has. */
@@ -104,28 +105,20 @@ export function loopbackDeleteOps(): LoopbackBatchOperation[] {
 
 export type LoopbackProblemKey = "capabilitiesMissing" | DescriptionProblemKey | "addressInvalid" | MirrorProblemKey;
 
-export interface LoopbackProblem {
-  key: LoopbackProblemKey;
-  values?: Record<string, string | number>;
-}
-
-function problem(key: LoopbackProblemKey, values?: Record<string, string | number>): LoopbackProblem {
-  return values ? { key, values } : { key };
-}
+export type LoopbackProblem = SaveIssue<LoopbackProblemKey>;
 
 /** The first reason the lab would reject this save, or null. */
 export function loopbackProblem(original: LoopbackInterface | null, form: LoopbackForm, caps: Caps): LoopbackProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const n = normalize(form);
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
+  if (described) return described;
   // 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. A stored address is not checked again.
   const ipv6Networks = caps.features.address_ipv6_network?.supported === true;
   for (const value of addedValues(original?.addresses, n.addresses, canonicalPrefix)) {
     if (!isInterfaceAddress(value) || (!ipv6Networks && ipv6NetworkBelowHostRoute(value))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
-  const mirror = mirrorIssue(n, LOOPBACK_NAME);
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirrorIssue(n, LOOPBACK_NAME);
 }

@@ -14,10 +14,10 @@ import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isMacAddress } from "../validators/mac-address";
-import { inRange } from "../validators/number-range";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, op, rawText, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -179,14 +179,7 @@ export type DummyProblemKey =
   | "bridgeMemberVrf"
   | "bridgeMemberAddress";
 
-export interface DummyProblem {
-  key: DummyProblemKey;
-  values?: Record<string, string | number>;
-}
-
-function problem(key: DummyProblemKey, values?: Record<string, string | number>): DummyProblem {
-  return values ? { key, values } : { key };
-}
+export type DummyProblem = SaveIssue<DummyProblemKey>;
 
 /**
  * An added IPv6 network address (all-zero host bits) below /127: 1.4 validates
@@ -211,7 +204,7 @@ export function dummyProblem(
   caps: Caps,
   ctx: DummySaveContext = {},
 ): DummyProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
   const n = normalize(form, caps);
   // A value already stored was committed on this device; only added values
@@ -219,27 +212,28 @@ export function dummyProblem(
   const stored = original ? normalize(dummyForm(original), caps) : null;
   const added = (value: string, before: string[] | undefined) => !before?.includes(value);
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.others ?? []).some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
+  if (described) return described;
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
-  if (!inRange(n.mtu, ranges.mtu)) return problem("mtuRange", { ...ranges.mtu });
+  const mtu = rangeIssue("mtuRange", n.mtu, ranges.mtu);
+  if (mtu) return mtu;
   for (const value of n.ipv6_address_eui64) {
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
   }
-  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
+  if (n.mac && !isMacAddress(n.mac)) return saveIssue("macInvalid");
   const mirror = mirrorIssue(n, original ? original.name : n.name);
-  if (mirror) return problem(mirror.problem, mirror.params);
+  if (mirror) return mirror;
   if (ctx.bridgeMember) {
-    if (n.vrf) return problem("bridgeMemberVrf");
-    if (n.addresses.length > 0) return problem("bridgeMemberAddress");
+    if (n.vrf) return saveIssue("bridgeMemberVrf");
+    if (n.addresses.length > 0) return saveIssue("bridgeMemberAddress");
   }
   return null;
 }

@@ -50,7 +50,7 @@ export function MplsLdpSetupModal({ open, onOpenChange, interfaces, interfacesLo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const problem = mplsLdpSetupProblem(draft);
+  const issue = mplsLdpSetupProblem(draft);
   const hasChanges = mplsLdpSetupOps(normalizeLdpSetupDraft(draft)).length > 0;
 
   const update = (patch: Partial<MplsLdpSetupDraft>) => {
@@ -64,7 +64,7 @@ export function MplsLdpSetupModal({ open, onOpenChange, interfaces, interfacesLo
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -135,13 +135,13 @@ export function MplsLdpSetupModal({ open, onOpenChange, interfaces, interfacesLo
           </div>
         </div>
 
-        <FormErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={issue ? t(`problems.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {t("header.setupLdp")}
           </Button>

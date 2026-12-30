@@ -15,7 +15,6 @@ import {
   ripngListOps,
   ripngListProblem,
   ripngListWithDraft,
-  ripngProblemArgs,
   ripngRedistributeOps,
   ripngRedistributeProblem,
   ripngSettingsOps,
@@ -105,24 +104,23 @@ describe("settings", () => {
     assert.equal(ripngSettingsProblem(draft(), CAPS), null);
     assert.equal(ripngSettingsProblem(draft({ default_metric: "" }), CAPS), null);
     for (const bad of ["0", "17", "64e", "1e3", "2.5", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
-      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { key: "default_metric", min: 1, max: 16 }, bad);
+      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), CAPS), { problem: "default_metric", params: { min: 1, max: 16 } }, bad);
     }
     assert.deepEqual(
       ripngSettingsProblem(draft({ timers: { update: "4", timeout: "", garbage_collection: "" } }), CAPS),
-      { key: "update", min: 5, max: 2147483647 },
+      { problem: "update", params: { min: 5, max: 2147483647 } },
     );
     assert.deepEqual(
-      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "2147483648", garbage_collection: "" } }), CAPS)?.key,
+      ripngSettingsProblem(draft({ timers: { update: "30", timeout: "2147483648", garbage_collection: "" } }), CAPS)?.problem,
       "timeout",
     );
-    assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
   });
 
   it("refuses bad text in every timer", () => {
     const blank = { update: "", timeout: "", garbage_collection: "" };
     for (const field of ["update", "timeout", "garbage_collection"] as const) {
       for (const bad of ["64e", "1e3", "2.5", "-1", "50abc"]) {
-        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.key, field, `${field} ${bad}`);
+        assert.equal(ripngSettingsProblem(draft({ timers: { ...blank, [field]: bad } }), CAPS)?.problem, field, `${field} ${bad}`);
       }
     }
   });
@@ -164,15 +162,15 @@ describe("lists", () => {
 
   it("rejects host bits, IPv4 and duplicates with keyed errors", () => {
     assert.equal(ripngListProblem("network", [], "2001:db8::/32"), null);
-    assert.deepEqual(ripngListProblem("network", [], "2001:db8::1/32"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("route", [], "10.0.0.0/8"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("aggregateAddress", [], "2001:db8::"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("network", [], "2001:db8::/032"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("route", [], "fe80::%eth0/64"), { key: "prefixInvalid" });
-    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], " 2001:db8::/32"), { key: "prefixExists" });
-    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], "2001:DB8:0::/32"), { key: "prefixExists" });
-    assert.deepEqual(ripngListProblem("passiveInterface", [], ""), { key: "selectInterface" });
-    assert.deepEqual(ripngListProblem("passiveInterface", ["eth0"], "eth0"), { key: "interfaceExists" });
+    assert.deepEqual(ripngListProblem("network", [], "2001:db8::1/32"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("route", [], "10.0.0.0/8"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("aggregateAddress", [], "2001:db8::"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("network", [], "2001:db8::/032"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("route", [], "fe80::%eth0/64"), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], " 2001:db8::/32"), { problem: "prefixExists", params: {} });
+    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], "2001:DB8:0::/32"), { problem: "prefixExists", params: {} });
+    assert.deepEqual(ripngListProblem("passiveInterface", [], ""), { problem: "selectInterface", params: {} });
+    assert.deepEqual(ripngListProblem("passiveInterface", ["eth0"], "eth0"), { problem: "interfaceExists", params: {} });
   });
 
   it("folds a typed value into the list or blocks with the keyed problem", () => {
@@ -181,7 +179,7 @@ describe("lists", () => {
       problem: null,
     });
     assert.deepEqual(ripngListWithDraft("network", ["a"], ""), { items: ["a"], problem: null });
-    assert.deepEqual(ripngListWithDraft("route", [], "2001:db8::1/48"), { items: [], problem: { key: "prefixInvalid" } });
+    assert.deepEqual(ripngListWithDraft("route", [], "2001:db8::1/48"), { items: [], problem: { problem: "prefixInvalid", params: {} } });
   });
 });
 
@@ -209,8 +207,8 @@ describe("interfaces", () => {
   });
 
   it("requires an interface not yet configured on Add", () => {
-    assert.deepEqual(ripngInterfaceProblem(null, { name: "" }), { key: "selectInterface" });
-    assert.deepEqual(ripngInterfaceProblem(null, { name: "eth0" }, ["eth0"]), { key: "interfaceExists" });
+    assert.deepEqual(ripngInterfaceProblem(null, { name: "" }), { problem: "selectInterface", params: {} });
+    assert.deepEqual(ripngInterfaceProblem(null, { name: "eth0" }, ["eth0"]), { problem: "interfaceExists", params: {} });
     assert.equal(ripngInterfaceProblem({ name: "eth0" }, { name: "eth0" }, ["eth0"]), null);
   });
 });
@@ -238,10 +236,10 @@ describe("redistribute", () => {
   });
 
   it("checks protocol and metric range", () => {
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "" }, CAPS), { key: "selectProtocol" });
-    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, CAPS), { key: "metricRange", min: 1, max: 16 });
+    assert.deepEqual(ripngRedistributeProblem({ protocol: "" }, CAPS), { problem: "selectProtocol", params: {} });
+    assert.deepEqual(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, CAPS), { problem: "metricRange", params: { min: 1, max: 16 } });
     for (const metric of ["64e", "1e3", "2.5", "-1", "50abc", "0"]) {
-      assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric }, CAPS)?.key, "metricRange", metric);
+      assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric }, CAPS)?.problem, "metricRange", metric);
     }
     assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric: "16" }, CAPS), null);
   });
@@ -301,12 +299,12 @@ describe("distribute lists", () => {
 
   it("requires an interface, a free one on Add, and at least one list", () => {
     assert.equal(ripngDistributeListInterfaceEmpty({ interface: "eth0", access_list_in: " " }), true);
-    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "" }), { key: "selectInterface" });
+    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "" }), { problem: "selectInterface", params: {} });
     assert.deepEqual(
       ripngDistributeListInterfaceProblem(null, { interface: "eth0", access_list_in: "A" }, ["eth0"]),
-      { key: "interfaceExists" },
+      { problem: "interfaceExists", params: {} },
     );
-    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "eth1" }), { key: "selectList" });
+    assert.deepEqual(ripngDistributeListInterfaceProblem(null, { interface: "eth1" }), { problem: "selectList", params: {} });
     assert.equal(
       ripngDistributeListInterfaceProblem({ interface: "eth0" }, { interface: "eth0", prefix_list_in: "P" }, ["eth0"]),
       null,

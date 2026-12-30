@@ -18,7 +18,7 @@ import type {
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 import { isMacAddress } from "../validators/mac-address";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
 import {
   firstDuplicate,
@@ -149,11 +149,9 @@ export function generalProblem(
   const sessions = rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, ranges.max_concurrent_sessions);
   if (sessions) return sessions;
   const threads = text(draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, ranges.thread_count)) {
-    return saveIssue("threadCountInvalid", {
-      keywords: threadCountKeywords.join(KEYWORD_SEPARATOR),
-      ...ranges.thread_count,
-    });
+  if (!threadCountKeywords.includes(threads)) {
+    const outside = rangeIssue("threadCountInvalid", threads, ranges.thread_count, { keywords: threadCountKeywords.join(KEYWORD_SEPARATOR) });
+    if (outside) return outside;
   }
   const idle = rangeIssue("idleTimeoutRange", draft.idle_timeout, ranges.idle_timeout);
   if (idle) return idle;

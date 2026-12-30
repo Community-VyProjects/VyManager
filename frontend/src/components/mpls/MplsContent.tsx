@@ -236,8 +236,8 @@ export function MplsContent() {
       destructive: true,
       run: async () => {
         // verify needs an LDP interface while LDP exists; "Remove LDP" removes the whole section.
-        const problem = target.kind === "ldpInterface" && ldp ? mplsLdpInterfaceDeleteProblem(target.name, ldp) : null;
-        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
+        const issue = target.kind === "ldpInterface" && ldp ? mplsLdpInterfaceDeleteProblem(target.name, ldp) : null;
+        if (issue) throw new Error(t(`problems.${issue.problem}`, issue.params));
         await runDelete(target);
       },
       onSuccess: onSaved,

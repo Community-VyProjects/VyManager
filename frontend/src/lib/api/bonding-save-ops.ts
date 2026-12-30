@@ -40,6 +40,7 @@ import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { text, textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bonding`. */
@@ -299,11 +300,9 @@ export type BondingOwnProblemKey =
   | "esSysMacInvalid";
 
 /** A problem of an own leaf or rule (texts in the `bonding` catalog, or the common range line). */
-export interface BondingOwnProblem {
+export interface BondingOwnProblem extends SaveIssue<BondingOwnProblemKey> {
   source: "bonding";
-  key: BondingOwnProblemKey;
   area: BondingArea;
-  values?: Record<string, string | number>;
   /** Set for `range`: which field. */
   field?: BondingRangeField;
 }
@@ -317,11 +316,12 @@ export function isOwnProblem(p: BondingProblem): p is BondingOwnProblem {
 }
 
 function own(key: BondingOwnProblemKey, area: BondingArea, values?: Record<string, string | number>): BondingOwnProblem {
-  return values ? { source: "bonding", key, area, values } : { source: "bonding", key, area };
+  return { ...saveIssue(key, values), source: "bonding", area };
 }
 
-function rangeProblem(field: BondingRangeField, area: BondingArea, range: NumberRange): BondingOwnProblem {
-  return { source: "bonding", key: "range", area, field, values: { min: range.min, max: range.max } };
+function rangeProblem(field: BondingRangeField, area: BondingArea, value: string, range: NumberRange): BondingOwnProblem | null {
+  const issue = rangeIssue("range", value, range);
+  return issue && { ...issue, source: "bonding", area, field };
 }
 
 /** What the save check reads besides the form: the page's other bonds and its ethernet interfaces. */
@@ -359,9 +359,8 @@ export function bondingProblem(
   const modeSame = same((f) => f.mode);
 
   // Bond tab
-  if (!same((f) => f.min_links) && !inRange(n.min_links, r.min_links)) {
-    return rangeProblem("minLinks", "bond", r.min_links);
-  }
+  const minLinks = same((f) => f.min_links) ? null : rangeProblem("minLinks", "bond", n.min_links, r.min_links);
+  if (minLinks) return minLinks;
   if (
     !same((f) => f.mii_mon_interval) &&
     !inRange(n.mii_mon_interval, r.mii_mon_interval_disabled) &&
@@ -403,9 +402,8 @@ export function bondingProblem(
   // Advanced tab: ARP monitor and EVPN
   const arp = n.arp_monitor;
   const intervalSame = same((f) => f.arp_monitor.interval);
-  if (!intervalSame && !inRange(arp.interval, r.arp_monitor_interval)) {
-    return rangeProblem("arpMonitorInterval", "advanced", r.arp_monitor_interval);
-  }
+  const arpInterval = intervalSame ? null : rangeProblem("arpMonitorInterval", "advanced", arp.interval, r.arp_monitor_interval);
+  if (arpInterval) return arpInterval;
   if (arp.interval && Number(arp.interval) > 0 && !(intervalSame && modeSame) && ARP_INTERVAL_REFUSED_MODES.includes(mode)) {
     return own("arpIntervalMode", "advanced", { mode });
   }
@@ -420,12 +418,10 @@ export function bondingProblem(
     }
   }
   const evpn = n.evpn;
-  if (!same((f) => f.evpn.es_df_pref) && !inRange(evpn.es_df_pref, r.evpn_es_df_pref)) {
-    return rangeProblem("evpnEsDfPref", "advanced", r.evpn_es_df_pref);
-  }
-  if (evpn.es_id && !same((f) => f.evpn.es_id) && !ES_ID_BYTES_RE.test(evpn.es_id) && !inRange(evpn.es_id, r.evpn_es_id)) {
-    return own("esIdInvalid", "advanced", { min: r.evpn_es_id.min, max: r.evpn_es_id.max });
-  }
+  const dfPref = same((f) => f.evpn.es_df_pref) ? null : rangeProblem("evpnEsDfPref", "advanced", evpn.es_df_pref, r.evpn_es_df_pref);
+  if (dfPref) return dfPref;
+  const esId = same((f) => f.evpn.es_id) || ES_ID_BYTES_RE.test(evpn.es_id) ? null : rangeIssue("esIdInvalid", evpn.es_id, r.evpn_es_id);
+  if (esId) return { ...esId, source: "bonding", area: "advanced" };
   if (evpn.es_sys_mac && !same((f) => f.evpn.es_sys_mac) && !isMacAddress(evpn.es_sys_mac)) {
     return own("esSysMacInvalid", "advanced");
   }

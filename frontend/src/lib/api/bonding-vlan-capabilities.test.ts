@@ -229,11 +229,11 @@ describe("bond VLANs in the shared VLAN dialogs", () => {
   it("keep the ethernet DHCPv6 rules and the device's address rule", () => {
     const base = editVlan(vlanForm(null, { parent: "bond0" }), (v) => { v.vlan_id = "11"; });
     const both = editVlan(base, (v) => { v.dhcpv6_options.temporary = true; v.dhcpv6_options.parameters_only = true; });
-    assert.equal(vlanProblem("vif", null, both, SUB15, parents)?.key, "temporaryWithParametersOnly");
+    assert.equal(vlanProblem("vif", null, both, SUB15, parents)?.problem, "temporaryWithParametersOnly");
     const barePd = editVlan(base, (v) => { v.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
-    assert.equal(vlanProblem("vif", null, barePd, SUB15, parents)?.key, "pdInterfaceRequired");
+    assert.equal(vlanProblem("vif", null, barePd, SUB15, parents)?.problem, "pdInterfaceRequired");
     const network = editVlan(base, (v) => { v.addresses = ["2001:db8:5::/64"]; });
-    assert.equal(vlanProblem("vif", null, network, SUB14, parents)?.key, "addressInvalid");
+    assert.equal(vlanProblem("vif", null, network, SUB14, parents)?.problem, "addressInvalid");
     assert.equal(vlanProblem("vif", null, network, SUB15, parents), null);
     // The colon router takes a comma in a description.
     assert.equal(vlanProblem("vif", null, editVlan(base, (v) => { v.description = "a,b"; }), SUB15, parents), null);
@@ -241,13 +241,9 @@ describe("bond VLANs in the shared VLAN dialogs", () => {
 
   it("keep vif and vif-s ids apart and a VLAN MTU at or below the bond's", () => {
     const taken = editVlan(vlanForm(null, { parent: "bond0" }), (v) => { v.vlan_id = "200"; });
-    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.key, "vlanIdExists");
+    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.problem, "vlanIdExists");
     const big = editVlan(vlanForm(null, { parent: "bond0" }), (v) => { v.vlan_id = "11"; v.mtu = "9001"; });
-    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), {
-      key: "mtuAboveParent",
-      area: "basic",
-      values: { vlan: "bond0.11", parent: "bond0", mtu: 9000 },
-    });
+    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), { problem: "mtuAboveParent", params: { vlan: "bond0.11", parent: "bond0", mtu: 9000 }, area: "basic" });
   });
 });
 

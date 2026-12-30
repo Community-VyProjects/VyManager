@@ -8,7 +8,7 @@ import type {
 } from "./route";
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
-import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
@@ -644,11 +644,10 @@ export function routeRuleProblem(
   } else {
     if (f.icmpv6_type && f.protocol !== "icmpv6") return saveIssue("icmpv6NeedsProtocolIcmpv6");
     // A name from the list or a digits-only number in range (lab: `icmpv6 type 135` commits).
-    const icmpv6Range = caps.ranges.icmpv6_type;
-    const icmpv6Names = caps.values.icmpv6_types;
-    if (f.icmpv6_type && !icmpv6Names.includes(f.icmpv6_type) && !inRange(f.icmpv6_type, icmpv6Range)) {
-      return saveIssue("icmpv6TypeInvalid", icmpv6Range);
-    }
+    const icmpv6Type = caps.values.icmpv6_types.includes(f.icmpv6_type)
+      ? null
+      : rangeIssue("icmpv6TypeInvalid", f.icmpv6_type, caps.ranges.icmpv6_type);
+    if (icmpv6Type) return icmpv6Type;
     for (const cmp of COMPARE) {
       const hop = rangeIssue("hopLimitRange", f[`hop_limit_${cmp}`], caps.ranges.ttl);
       if (hop) return hop;

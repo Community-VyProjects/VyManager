@@ -127,7 +127,7 @@ describe("VPP dialogs", () => {
   it("opens the VIF tab for a VIF row's description problem and names the row", () => {
     const s = source("./VppModal.tsx");
     assert.ok(
-      s.includes('setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.key]);'),
+      s.includes('setTab(isDescriptionProblem(issue.problem) && issue.params.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.problem]);'),
     );
     assert.ok(s.includes('tc("rowError", { name: t("vif.row", { vlan }), error: line })'));
     for (const locale of ["en", "zh-CN"]) {

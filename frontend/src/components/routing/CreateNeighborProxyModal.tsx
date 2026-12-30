@@ -71,16 +71,16 @@ export function CreateNeighborProxyModal({
 
   const lockedAddress = lockedIdentity(existing, (entry) => entry.address, draft.address);
 
-  const problemMessage = (problem: NeighborProxyProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: NeighborProxyProblem): string => {
+    switch (issue.problem) {
       case "ipAddressRequired":
       case "interfaceRequired":
       case "invalidIpv4Address":
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
       case "invalidIpv6Address":
         return t("neighborProxyModal.invalidIpv6");
       default:
-        return t("neighborProxyModal.exists", { name: problem.name });
+        return t("neighborProxyModal.exists", issue.params);
     }
   };
 

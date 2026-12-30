@@ -673,7 +673,7 @@ describe("vlan-to-vni diff", () => {
 
 describe("save checks", () => {
   const key = (original: VxlanInterface | null, f: VxlanForm, c: VxlanCapabilities | null = CAPS15, ctx: VxlanSaveContext = CTX) =>
-    vxlanProblem(original, f, c, ctx)?.key ?? null;
+    vxlanProblem(original, f, c, ctx)?.problem ?? null;
 
   it("passes a valid create and an untouched edit", () => {
     assert.equal(key(null, validCreate()), null);
@@ -779,10 +779,7 @@ describe("save checks", () => {
       assert.equal(key(null, f), null, label);
     }
     f.parameters.ipv6_flowlabel = CUSTOM_UNTYPED;
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
-      key: "flowlabelInvalid",
-      values: { min: "0x0", max: "0xfffff", keyword: "inherit" },
-    });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "flowlabelInvalid", params: { min: "0x0", max: "0xfffff", keyword: "inherit" } });
   });
 
   it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
@@ -796,7 +793,7 @@ describe("save checks", () => {
         set(f, bad);
         assert.deepEqual(
           vxlanProblem(null, f, CAPS15, CTX),
-          { key: problemKey, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: problemKey, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${problemKey} ${bad}`,
         );
       }
@@ -815,9 +812,9 @@ describe("save checks", () => {
     f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "中".repeat(85) }];
     assert.equal(key(null, f), null);
     f.vlan_to_vni[0].description = "中".repeat(86);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255, vlan: "10" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "descriptionTooLong", params: { max: 255, vlan: "10" } });
     f.description = "中".repeat(86);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "descriptionTooLong", params: { max: 255 } });
   });
 
   it("checks added addresses and EUI-64 prefixes with the shared interface rules", () => {
@@ -841,7 +838,7 @@ describe("save checks", () => {
     f.ipv6.dup_addr_detect_transmits = "2147483647";
     assert.equal(key(null, f), null);
     f.ipv6.dup_addr_detect_transmits = "2147483648";
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "dadTransmitsRange", params: { min: 0, max: 2147483647 } });
   });
 
   it("refuses non-numeric text in a number field instead of deleting the leaf", () => {
@@ -912,9 +909,9 @@ describe("save checks", () => {
     const f = structuredClone(validCreate());
     const rows = (...r: [string, string][]) => r.map(([vlan_id, vni]) => ({ vlan_id, vni, description: "" }));
     f.vlan_to_vni = rows(["10", "100"], ["5-15", "200-210"]);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vlanIdOverlap", values: { vlan: "10" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vlanIdOverlap", params: { vlan: "10" } });
     f.vlan_to_vni = rows(["10", "100"], ["010", "101"]);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vlanIdOverlap", values: { vlan: "10" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vlanIdOverlap", params: { vlan: "10" } });
     f.vlan_to_vni = rows(["5-9", "100-104"], ["10-15", "105-110"]);
     assert.equal(key(null, f), null);
   });
@@ -923,9 +920,9 @@ describe("save checks", () => {
     const f = structuredClone(validCreate());
     const rows = (...r: [string, string][]) => r.map(([vlan_id, vni]) => ({ vlan_id, vni, description: "" }));
     f.vlan_to_vni = rows(["10", "100"], ["11", "100"]);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vniReused", values: { vni: "100" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vniReused", params: { vni: "100" } });
     f.vlan_to_vni = rows(["10-12", "100-102"], ["20", "0101"]);
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vniReused", values: { vni: "101" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vniReused", params: { vni: "101" } });
     f.vlan_to_vni = rows(["10-12", "100-102"], ["20", "103"]);
     assert.equal(key(null, f), null);
   });
@@ -933,21 +930,15 @@ describe("save checks", () => {
   it("limits a mapping description on 1.5 and ignores it on 1.4", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "x".repeat(256) }];
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
-      key: "descriptionTooLong",
-      values: { max: 255, vlan: "10" },
-    });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "descriptionTooLong", params: { max: 255, vlan: "10" } });
     assert.equal(key(null, f, CAPS14), null);
     f.vlan_to_vni[0].description = "x".repeat(255);
     assert.equal(key(null, f), null);
     f.vlan_to_vni[0].description = "it's";
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), {
-      key: "descriptionQuote",
-      values: { character: "'", vlan: "10" },
-    });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "descriptionQuote", params: { character: "'", vlan: "10" } });
     assert.equal(key(null, f, CAPS14), null);
     f.vlan_to_vni[0].description = "a\nb";
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionMultiline", values: { vlan: "10" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "descriptionMultiline", params: { vlan: "10" } });
   });
 
   it("drops gpe on 1.4, so its external check cannot fire there", () => {
@@ -976,7 +967,7 @@ describe("save checks", () => {
     for (const [label, change] of triggers) {
       const f = off();
       change(f);
-      assert.deepEqual(vxlanProblem(null, f, CAPS15, notMember), { key: "mtuNeedsIpv6Off", values: { min: 1280 } }, label);
+      assert.deepEqual(vxlanProblem(null, f, CAPS15, notMember), { problem: "mtuNeedsIpv6Off", params: { min: 1280 } }, label);
     }
     // An IPv4 address alone keeps IPv6 off; the 1.4 interface identifier is never read.
     assert.equal(key(null, { ...off(), addresses: ["10.0.0.1/24"] }, CAPS15, notMember), null);
@@ -1020,10 +1011,7 @@ describe("save checks", () => {
     const ctx = (port: string | null, external: boolean) => ({ bridgeMember: true, others: [other(port, external)] });
     const plain = structuredClone(validCreate());
     // Both unset: both on the default port.
-    assert.deepEqual(vxlanProblem(null, plain, CAPS15, ctx(null, true)), {
-      key: "externalPortInUse",
-      values: { port: "4789", name: "vxlan7" },
-    });
+    assert.deepEqual(vxlanProblem(null, plain, CAPS15, ctx(null, true)), { problem: "externalPortInUse", params: { port: "4789", name: "vxlan7" } });
     assert.equal(key(null, plain, CAPS15, ctx("4789", true)), "externalPortInUse");
     assert.equal(key(null, plain, CAPS15, ctx("4790", true)), null);
     plain.port = "4790";
@@ -1051,10 +1039,7 @@ describe("save checks", () => {
     const ctx = (port: string | null) => ({ bridgeMember: true, others: [other(port)] });
     const noDefault = { ...CAPS15, defaults: { port: "" } };
     const caps4790 = { ...CAPS15, defaults: { port: "4790" } };
-    assert.deepEqual(vxlanProblem(null, plain, caps4790, ctx(null)), {
-      key: "externalPortInUse",
-      values: { port: "4790", name: "vxlan7" },
-    });
+    assert.deepEqual(vxlanProblem(null, plain, caps4790, ctx(null)), { problem: "externalPortInUse", params: { port: "4790", name: "vxlan7" } });
     assert.equal(key(null, plain, caps4790, ctx("4790")), "externalPortInUse");
     assert.equal(key(null, plain, caps4790, ctx("4789")), null);
     // No served default: an unset port is unknown, so only two set ports are compared.
@@ -1095,19 +1080,16 @@ describe("save checks", () => {
   });
 
   it("names the bounds and the row in the problem values", () => {
-    assert.deepEqual(vxlanProblem(null, { ...validCreate(), mtu: "1.5" }, CAPS15), {
-      key: "mtuRange",
-      values: { min: 1200, max: 16000 },
-    });
+    assert.deepEqual(vxlanProblem(null, { ...validCreate(), mtu: "1.5" }, CAPS15), { problem: "mtuRange", params: { min: 1200, max: 16000 } });
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [
       { vlan_id: "10", vni: "10", description: "" },
       { vlan_id: "", vni: "", description: "" },
       { vlan_id: "", vni: "20", description: "" },
     ];
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vlanIdRequired", values: { n: 3 } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vlanIdRequired", params: { n: 3 } });
     f.vlan_to_vni = [{ vlan_id: "10", vni: " ", description: "" }];
-    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "vlanVniRequired", values: { vlan: "10" } });
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { problem: "vlanVniRequired", params: { vlan: "10" } });
   });
 
   it("ignores a description-only row on 1.4, where the leaf is hidden", () => {
@@ -1123,7 +1105,7 @@ describe("save checks", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(vxlanProblem(null, validCreate(), null, CTX), { key: "capabilitiesMissing" });
+    assert.deepEqual(vxlanProblem(null, validCreate(), null, CTX), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), vxlanForm(bare()), null), "capabilitiesMissing");
   });
 
@@ -1131,13 +1113,13 @@ describe("save checks", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
     const at = (value: string) => vxlanProblem(null, { ...validCreate(), mtu: value }, served, CTX);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
     const mss = (value: string) => vxlanProblem(null, { ...validCreate(), ip: { ...validCreate().ip, adjust_mss: value } }, served, CTX);
     for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
     for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
       assert.deepEqual(
         mss(value),
-        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
         value,
       );
     }
@@ -1191,7 +1173,7 @@ describe("screen", () => {
     }
     // A mapping's description problem carries its VLAN and opens the mappings tab.
     assert.equal(
-      modal.includes('setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.key]);'),
+      modal.includes('setTab(isDescriptionProblem(issue.problem) && issue.params.vlan !== undefined ? "vlan-vni" : PROBLEM_TAB[issue.problem]);'),
       true,
     );
     assert.equal(modal.includes('tc("rowError", { name: t("modal.vlanVni.mapping", { id: vlan }), error: line })'), true);

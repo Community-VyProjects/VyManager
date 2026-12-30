@@ -9,11 +9,12 @@ import type {
   MplsParameters,
   MplsRanges,
 } from "./mpls";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { wholeOrNull } from "../validators/number-range";
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   leaf,
@@ -34,17 +35,6 @@ export type MplsFamily = (typeof MPLS_FAMILIES)[number];
 
 /** The family name shown in messages (a protocol name, not translated). */
 export const FAMILY_LABELS: Record<MplsFamily, string> = { ipv4: "IPv4", ipv6: "IPv6" };
-
-type NoValues = Record<string, never>;
-
-/** Normalized number field outside its range (unset is never out of range). */
-function badCount(value: string | null, range: NumberRange): boolean {
-  return value !== null && !inRange(value, range);
-}
-
-function range(values: NumberRange): NumberRange {
-  return { min: values.min, max: values.max };
-}
 
 // ---------------------------------------------------------------------------
 // Drafts (the forms' raw field values) and the one normalizer each
@@ -302,7 +292,7 @@ export function normalizeLdpSetupDraft(draft: MplsLdpSetupDraft): MplsLdpSetupSe
 // An untouched form is never blocked (its Save stays disabled).
 // ---------------------------------------------------------------------------
 
-export type MplsParametersProblem = { key: "maximumTtlRange"; values: NumberRange };
+export type MplsParametersProblem = SaveIssue<"maximumTtlRange">;
 
 export function mplsParametersProblem(
   original: MplsParameters,
@@ -311,16 +301,16 @@ export function mplsParametersProblem(
 ): MplsParametersProblem | null {
   const updated = normalizeParametersDraft(draft);
   if (mplsParametersSaveOps(original, updated).length === 0) return null;
-  if (badCount(updated.maximum_ttl, ranges.maximum_ttl)) return { key: "maximumTtlRange", values: range(ranges.maximum_ttl) };
-  return null;
+  return rangeIssue("maximumTtlRange", updated.maximum_ttl, ranges.maximum_ttl);
 }
 
-type RouterIdProblem = { key: "routerIdRequired"; values: NoValues } | { key: "routerIdInvalid"; values: NoValues };
+type RouterIdProblem = SaveIssue<"routerIdRequired" | "routerIdInvalid">;
 
-type TransportProblem =
-  | { key: "transportRequired"; values: NoValues }
-  | { key: "transportIpv4Invalid"; values: NoValues }
-  | { key: "transportIpv6Invalid"; values: NoValues };
+type TransportProblem = SaveIssue<
+  | "transportRequired"
+  | "transportIpv4Invalid"
+  | "transportIpv6Invalid"
+>;
 
 /** Discovery timer keys in camel case (`helloIpv4HoldtimeRange`). */
 type CamelTimer<S extends string> = S extends `${infer H}_${infer T}` ? `${H}${Capitalize<CamelTimer<T>>}` : S;
@@ -336,21 +326,21 @@ const TIMER_PROBLEM_KEYS: Record<DiscoveryTimer, DiscoveryTimerProblemKey> = {
 };
 
 export type MplsLdpGeneralProblem =
+  | SaveIssue<DiscoveryTimerProblemKey>
   | RouterIdProblem
-  | TransportProblem
-  | { key: DiscoveryTimerProblemKey; values: NumberRange };
+  | TransportProblem;
 
 function routerIdProblem(routerId: string | null): RouterIdProblem | null {
-  if (routerId === null) return { key: "routerIdRequired", values: {} };
-  if (!isIPv4Address(routerId)) return { key: "routerIdInvalid", values: {} };
+  if (routerId === null) return saveIssue("routerIdRequired");
+  if (!isIPv4Address(routerId)) return saveIssue("routerIdInvalid");
   return null;
 }
 
 /** LDP verify needs at least one transport address; each is a plain address. */
 function transportProblem(ipv4: string | null, ipv6: string | null): TransportProblem | null {
-  if (ipv4 === null && ipv6 === null) return { key: "transportRequired", values: {} };
-  if (ipv4 !== null && !isIPv4Address(ipv4)) return { key: "transportIpv4Invalid", values: {} };
-  if (ipv6 !== null && !isIPv6Address(ipv6)) return { key: "transportIpv6Invalid", values: {} };
+  if (ipv4 === null && ipv6 === null) return saveIssue("transportRequired");
+  if (ipv4 !== null && !isIPv4Address(ipv4)) return saveIssue("transportIpv4Invalid");
+  if (ipv6 !== null && !isIPv6Address(ipv6)) return saveIssue("transportIpv6Invalid");
   return null;
 }
 
@@ -366,8 +356,8 @@ export function mplsLdpGeneralProblem(
   const routerId = routerIdProblem(updated.router_id);
   if (routerId) return routerId;
   for (const key of DISCOVERY_TIMERS) {
-    const bounds = ranges[DISCOVERY_TIMER_RANGES[key]];
-    if (badCount(updated.timers[key], bounds)) return { key: TIMER_PROBLEM_KEYS[key], values: range(bounds) };
+    const timer = rangeIssue(TIMER_PROBLEM_KEYS[key], updated.timers[key], ranges[DISCOVERY_TIMER_RANGES[key]]);
+    if (timer) return timer;
   }
   return transportProblem(updated.transport_ipv4_address, updated.transport_ipv6_address);
 }
@@ -384,7 +374,7 @@ export type FilterField =
   | "importIpv6Filter"
   | "importIpv6Neighbor";
 
-export type MplsLdpFiltersProblem = { key: `${FilterField}Range`; values: NumberRange };
+export type MplsLdpFiltersProblem = SaveIssue<`${FilterField}Range`>;
 
 export function mplsLdpFiltersProblem(
   original: MplsLdpConfig,
@@ -393,7 +383,6 @@ export function mplsLdpFiltersProblem(
 ): MplsLdpFiltersProblem | null {
   const updated = normalizeLdpFiltersDraft(draft);
   if (mplsLdpFiltersSaveOps(original, updated).length === 0) return null;
-  const bounds = ranges.access_list;
   const fields: [FilterField, string | null][] = [
     ["allocationIpv4", updated.allocation.ipv4],
     ["allocationIpv6", updated.allocation.ipv6],
@@ -407,16 +396,18 @@ export function mplsLdpFiltersProblem(
     ["importIpv6Neighbor", updated.import.ipv6.neighbor_access_list],
   ];
   for (const [field, value] of fields) {
-    if (badCount(value, bounds)) return { key: `${field}Range`, values: range(bounds) };
+    const issue = rangeIssue(`${field}Range` as const, value, ranges.access_list);
+    if (issue) return issue;
   }
   return null;
 }
 
-export type MplsLdpTargetedProblem =
-  | { key: "targetedAddressInvalid"; values: { family: string; address: string } }
-  | { key: "targetedAddressDuplicate"; values: { family: string; address: string } }
-  | { key: "targetedHoldtimeRange"; values: { family: string; min: number; max: number } }
-  | { key: "targetedIntervalRange"; values: { family: string; min: number; max: number } };
+export type MplsLdpTargetedProblem = SaveIssue<
+  | "targetedAddressInvalid"
+  | "targetedAddressDuplicate"
+  | "targetedHoldtimeRange"
+  | "targetedIntervalRange"
+>;
 
 /**
  * An address equal to its family's `unchecked` text (still being typed) counts as present, but
@@ -430,7 +421,6 @@ export function mplsLdpTargetedProblem(
 ): MplsLdpTargetedProblem | null {
   const updated = normalizeLdpTargetedDraft(draft);
   if (mplsLdpTargetedSaveOps(original, updated).length === 0) return null;
-  const bounds = ranges.hello_timer;
   for (const family of MPLS_FAMILIES) {
     const label = FAMILY_LABELS[family];
     const seen = new Set<string>();
@@ -438,18 +428,15 @@ export function mplsLdpTargetedProblem(
       const address = text(raw);
       if (!address || address === unchecked[family]) continue;
       if (!isFamilyAddress(address, family)) {
-        return { key: "targetedAddressInvalid", values: { family: label, address } };
+        return saveIssue("targetedAddressInvalid", { family: label, address });
       }
-      if (seen.has(canonicalPrefix(address))) return { key: "targetedAddressDuplicate", values: { family: label, address } };
+      if (seen.has(canonicalPrefix(address))) return saveIssue("targetedAddressDuplicate", { family: label, address });
       seen.add(canonicalPrefix(address));
     }
     const values = updated[family];
-    if (badCount(values.hello_holdtime, bounds)) {
-      return { key: "targetedHoldtimeRange", values: { family: label, ...range(bounds) } };
-    }
-    if (badCount(values.hello_interval, bounds)) {
-      return { key: "targetedIntervalRange", values: { family: label, ...range(bounds) } };
-    }
+    const outside = rangeIssue("targetedHoldtimeRange", values.hello_holdtime, ranges.hello_timer, { family: label })
+      ?? rangeIssue("targetedIntervalRange", values.hello_interval, ranges.hello_timer, { family: label });
+    if (outside) return outside;
   }
   return null;
 }
@@ -486,14 +473,15 @@ export function mplsLdpTargetedTypedCheck(
   };
 }
 
-export type MplsLdpNeighborProblem =
-  | { key: "neighborAddressRequired"; values: NoValues }
-  | { key: "neighborAddressInvalid"; values: { address: string } }
-  | { key: "neighborExists"; values: { address: string } }
-  | { key: "neighborPasswordWhitespace"; values: { address: string } }
-  | { key: SecretMaskProblem; values: NoValues }
-  | { key: "neighborHoldtimeRange"; values: { address: string; min: number; max: number } }
-  | { key: "neighborTtlSecurityRange"; values: { address: string; min: number; max: number } };
+export type MplsLdpNeighborProblem = SaveIssue<
+  | "neighborAddressRequired"
+  | "neighborAddressInvalid"
+  | "neighborExists"
+  | "neighborPasswordWhitespace"
+  | SecretMaskProblem
+  | "neighborHoldtimeRange"
+  | "neighborTtlSecurityRange"
+>;
 
 /** `existing` are the configured neighbor addresses (Add rejects a taken one). */
 export function mplsLdpNeighborProblem(
@@ -512,46 +500,41 @@ export function mplsLdpNeighborProblem(
     return null;
   }
   const address = original?.address ?? updated.address;
-  if (!address) return { key: "neighborAddressRequired", values: {} };
-  if (!isIPv4Address(address)) return { key: "neighborAddressInvalid", values: { address } };
-  if (original === null && existing.includes(address)) return { key: "neighborExists", values: { address } };
+  if (!address) return saveIssue("neighborAddressRequired");
+  if (!isIPv4Address(address)) return saveIssue("neighborAddressInvalid", { address });
+  if (original === null && existing.includes(address)) return saveIssue("neighborExists", { address });
   const password = updated.password;
   if (password !== null) {
     // FRR renders `neighbor X password a b`, which fails at apply on both labs;
     // a space at either end is rejected too rather than trimmed away.
-    if (/\s/.test(password)) return { key: "neighborPasswordWhitespace", values: { address } };
-    if (mask) return { key: mask, values: {} };
+    if (/\s/.test(password)) return saveIssue("neighborPasswordWhitespace", { address });
+    if (mask) return saveIssue(mask);
   }
-  if (badCount(updated.session_holdtime, ranges.session_holdtime)) {
-    return { key: "neighborHoldtimeRange", values: { address, ...range(ranges.session_holdtime) } };
-  }
-  if (badCount(updated.ttl_security, ranges.ttl_security_hops)) {
-    return { key: "neighborTtlSecurityRange", values: { address, ...range(ranges.ttl_security_hops) } };
-  }
-  return null;
+  return rangeIssue("neighborHoldtimeRange", updated.session_holdtime, ranges.session_holdtime, { address })
+    ?? rangeIssue("neighborTtlSecurityRange", updated.ttl_security, ranges.ttl_security_hops, { address });
 }
 
-export type MplsLdpInterfaceDeleteProblem = { key: "ldpInterfaceLast"; values: { name: string } };
+export type MplsLdpInterfaceDeleteProblem = SaveIssue<"ldpInterfaceLast">;
 
 /** LDP verify needs one interface: the last one goes only with Remove LDP. */
 export function mplsLdpInterfaceDeleteProblem(
   name: string,
   ldp: MplsLdpConfig,
 ): MplsLdpInterfaceDeleteProblem | null {
-  return ldp.interfaces.every((iface) => iface.name === name) ? { key: "ldpInterfaceLast", values: { name } } : null;
+  return ldp.interfaces.every((iface) => iface.name === name) ? saveIssue("ldpInterfaceLast", { name }) : null;
 }
 
 export type MplsLdpSetupProblem =
+  | SaveIssue<"setupInterfaceRequired">
   | RouterIdProblem
-  | TransportProblem
-  | { key: "setupInterfaceRequired"; values: NoValues };
+  | TransportProblem;
 
 export function mplsLdpSetupProblem(draft: MplsLdpSetupDraft): MplsLdpSetupProblem | null {
   const updated = normalizeLdpSetupDraft(draft);
   if (JSON.stringify(updated) === JSON.stringify(normalizeLdpSetupDraft(mplsLdpSetupDraft()))) return null;
   const routerId = routerIdProblem(updated.router_id);
   if (routerId) return routerId;
-  if (updated.interfaces.length === 0) return { key: "setupInterfaceRequired", values: {} };
+  if (updated.interfaces.length === 0) return saveIssue("setupInterfaceRequired");
   return transportProblem(updated.transport_ipv4_address, updated.transport_ipv6_address);
 }
 

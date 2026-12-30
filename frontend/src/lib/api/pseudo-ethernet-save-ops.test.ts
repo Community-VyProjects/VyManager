@@ -175,7 +175,7 @@ function editVlan(form: VlanForm, change: (f: VlanForm) => void): VlanForm {
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: PseudoEthernetProblem | null) => p?.key ?? null;
+const key = (p: PseudoEthernetProblem | null) => p?.problem ?? null;
 const NO_OTHERS: PseudoEthernetPeer[] = [];
 
 // ============================================================================
@@ -446,12 +446,12 @@ describe("the VLANs of a pseudo-ethernet interface", () => {
         f.dhcpv6_options.temporary = true;
         f.dhcpv6_options.parameters_only = true;
       });
-      assert.equal(vlanProblem(level, null, both, SUB15, parents)?.key, "temporaryWithParametersOnly");
+      assert.equal(vlanProblem(level, null, both, SUB15, parents)?.problem, "temporaryWithParametersOnly");
       const barePd = editVlan(base, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
-      assert.equal(vlanProblem(level, null, barePd, SUB15, parents)?.key, "pdInterfaceRequired");
+      assert.equal(vlanProblem(level, null, barePd, SUB15, parents)?.problem, "pdInterfaceRequired");
       assert.ok(!names(vlanSaveOps(level, null, barePd)).some((name) => name.endsWith("dhcpv6_options_pd")));
       const oneSla = editVlan(base, (f) => { f.dhcpv6_options.pd = ONE_SLA_ID; });
-      assert.equal(vlanProblem(level, null, oneSla, SUB15, parents)?.key, "pdSlaIdDuplicate");
+      assert.equal(vlanProblem(level, null, oneSla, SUB15, parents)?.problem, "pdSlaIdDuplicate");
       assert.deepEqual(vlanDeleteOps(level, [...ids]), [op(`delete_${tag}`, ...ids)]);
     });
   }
@@ -468,14 +468,10 @@ describe("the VLANs of a pseudo-ethernet interface", () => {
 
   it("keeps vif and vif-s ids apart and a VLAN MTU at or below the interface's", () => {
     const taken = editVlan(vlanForm(null, { parent: "peth0" }), (f) => { f.vlan_id = "200"; });
-    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.key, "vlanIdExists");
+    assert.equal(vlanProblem("vif", null, taken, SUB15, parents)?.problem, "vlanIdExists");
     const big = editVlan(vlanForm(null, { parent: "peth0" }), (f) => { f.vlan_id = "11"; f.mtu = "1501"; });
-    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), {
-      key: "mtuAboveParent",
-      area: "basic",
-      values: { vlan: "peth0.11", parent: "peth0", mtu: 1500 },
-    });
-    assert.equal(vlanProblem("vif", null, big, null, parents)?.key, "capabilitiesMissing");
+    assert.deepEqual(vlanProblem("vif", null, big, SUB15, parents), { problem: "mtuAboveParent", params: { vlan: "peth0.11", parent: "peth0", mtu: 1500 }, area: "basic" });
+    assert.equal(vlanProblem("vif", null, big, null, parents)?.problem, "capabilitiesMissing");
   });
 });
 
@@ -491,7 +487,7 @@ describe("pseudoEthernetProblem", () => {
     const loaded = peth({ mode: "bridge" });
     assert.equal(pseudoEthernetProblem(loaded, pseudoEthernetForm(loaded), CAPS14, NO_OTHERS), null);
     assert.equal(create(() => {}), null);
-    assert.deepEqual(create(() => {}, NO_OTHERS, null), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(create(() => {}, NO_OTHERS, null), { problem: "capabilitiesMissing", params: {}, area: "basic" });
   });
 
   it("wants a new name of peth and digits that is not configured", () => {
@@ -501,11 +497,11 @@ describe("pseudoEthernetProblem", () => {
     }
     assert.equal(create((f) => { f.name = " peth12 "; }), null);
     const others = [{ name: "peth1", source_interface: "eth5", mode: null }];
-    assert.deepEqual(create(() => {}, others), { key: "nameExists", area: "basic", values: { name: "peth1" } });
+    assert.deepEqual(create(() => {}, others), { problem: "nameExists", params: { name: "peth1" }, area: "basic" });
   });
 
   it("needs a source interface on create and on edit", () => {
-    assert.deepEqual(create((f) => { f.source_interface = " "; }), { key: "sourceInterfaceRequired", area: "basic" });
+    assert.deepEqual(create((f) => { f.source_interface = " "; }), { problem: "sourceInterfaceRequired", params: {}, area: "basic" });
     const loaded = peth();
     assert.equal(key(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.source_interface = ""; }), CAPS15, NO_OTHERS)), "sourceInterfaceRequired");
   });
@@ -516,7 +512,7 @@ describe("pseudoEthernetProblem", () => {
       { name: "peth6", source_interface: "eth2", mode: null },
       { name: "peth7", source_interface: "eth3", mode: "bridge" },
     ];
-    const shared = (name: string) => ({ key: "passthruShared", area: "basic", values: { name } });
+    const shared = (name: string) => ({ problem: "passthruShared", params: { name }, area: "basic" });
     // Placed on a source that a passthru interface uses.
     assert.deepEqual(create(() => {}, peers), shared("peth5"));
     // Switched to passthru on a source another interface uses.
@@ -570,34 +566,26 @@ describe("pseudoEthernetProblem", () => {
     assert.equal(create((f) => { f.ip.adjust_mss = "clamp-mss-to-pmtu"; f.ipv6.adjust_mss = "1400"; }), null);
     // 255 UTF-8 bytes: 85 CJK characters pass, 86 do not.
     assert.equal(create((f) => { f.description = "界".repeat(85); }), null);
-    assert.deepEqual(create((f) => { f.description = "界".repeat(86); }), { key: "descriptionTooLong", area: "basic", values: { max: 255 } });
+    assert.deepEqual(create((f) => { f.description = "界".repeat(86); }), { problem: "descriptionTooLong", params: { max: 255 }, area: "basic" });
   });
 
   it("takes an IPv6 network address only where the device does", () => {
     const network = (f: PseudoEthernetForm) => { f.addresses = ["2001:db8:5::/64"]; };
     assert.equal(create(network, NO_OTHERS, CAPS15), null);
-    assert.deepEqual(create(network, NO_OTHERS, CAPS14), {
-      key: "addressInvalid",
-      area: "basic",
-      values: { value: "2001:db8:5::/64" },
-    });
+    assert.deepEqual(create(network, NO_OTHERS, CAPS14), { problem: "addressInvalid", params: { value: "2001:db8:5::/64" }, area: "basic" });
   });
 
   it("reads the MTU range from the served capabilities and rejects number text", () => {
     assert.equal(create((f) => { f.mtu = "16000"; }), null);
-    assert.deepEqual(create((f) => { f.mtu = "16001"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 16000 } });
+    assert.deepEqual(create((f) => { f.mtu = "16001"; }), { problem: "range", params: { min: 68, max: 16000 }, area: "basic", field: "mtu" });
     assert.equal(key(create((f) => { f.mtu = "64e"; })), "range");
     const narrow = { ...CAPS15, ranges: { ...CAPS15.ranges, mtu: { min: 100, max: 200 } } };
-    assert.deepEqual(create((f) => { f.mtu = "201"; }, NO_OTHERS, narrow)?.values, { min: 100, max: 200 });
+    assert.deepEqual(create((f) => { f.mtu = "201"; }, NO_OTHERS, narrow)?.params, { min: 100, max: 200 });
   });
 
   it("keeps a changed MTU at or above each stored VLAN's, and leaves a stored state alone", () => {
     const loaded = peth({ mtu: "9000", vif: [vif({ mtu: "2000" })], vif_s: [vifS({ vif_c: [vifC({ mtu: "1800" })] })] });
-    assert.deepEqual(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "1900"; }), CAPS15, NO_OTHERS), {
-      key: "mtuBelowVlan",
-      area: "basic",
-      values: { vlan: "peth0.10", mtu: "2000" },
-    });
+    assert.deepEqual(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "1900"; }), CAPS15, NO_OTHERS), { problem: "mtuBelowVlan", params: { vlan: "peth0.10", mtu: "2000" }, area: "basic" });
     assert.equal(key(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = ""; }), CAPS15, NO_OTHERS)), "mtuBelowVlan");
     assert.equal(pseudoEthernetProblem(loaded, edit(loaded, (f) => { f.mtu = "2000"; }), CAPS15, NO_OTHERS), null);
     const stored = peth({ vif: [vif({ mtu: "2000" })] });
@@ -606,7 +594,7 @@ describe("pseudoEthernetProblem", () => {
 
   it("takes an MTU below the IPv6 minimum only with IPv6 off on the interface", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    const refused = { key: "mtuNeedsIpv6Off", area: "basic", values: { min: IPV6_MIN_MTU } };
+    const refused = { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU }, area: "basic" };
     const off = (f: PseudoEthernetForm) => { f.mtu = low; f.ipv6.address_no_default_link_local = true; };
     // The lab cases.
     assert.equal(create((f) => { f.mtu = String(IPV6_MIN_MTU); }), null);

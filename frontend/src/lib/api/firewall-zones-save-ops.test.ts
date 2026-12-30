@@ -255,18 +255,18 @@ describe("save checks", () => {
 
   it("checks a new zone name as typed against the zone name syntax, untrimmed", () => {
     const base = { ...zoneDraft(null), interfaces: ["eth9"] };
-    assert.deepEqual(zoneProblem(null, { ...base, name: "  " }, zones), { problem: "nameRequired" });
-    assert.deepEqual(zoneProblem(null, { ...base, name: " DMZ2" }, zones), { problem: "nameInvalid" });
-    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ2 " }, zones), { problem: "nameInvalid" });
-    assert.deepEqual(zoneProblem(null, { ...base, name: "-DMZ" }, zones), { problem: "nameInvalid" });
-    assert.deepEqual(zoneProblem(null, { ...base, name: "zöne" }, zones), { problem: "nameInvalid" });
-    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ" }, zones), { problem: "nameExists" });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "  " }, zones), { problem: "nameRequired", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: " DMZ2" }, zones), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ2 " }, zones), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "-DMZ" }, zones), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "zöne" }, zones), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "DMZ" }, zones), { problem: "nameExists", params: { name: "DMZ" } });
     assert.equal(zoneProblem(null, { ...base, name: "GUEST_1.a-b" }, zones), null);
   });
 
   it("rejects LOCAL for the first zone, whose provision also creates the local zone LOCAL", () => {
     const base = { ...zoneDraft(null), interfaces: ["eth9"] };
-    assert.deepEqual(zoneProblem(null, { ...base, name: "LOCAL" }, []), { problem: "nameExists" });
+    assert.deepEqual(zoneProblem(null, { ...base, name: "LOCAL" }, []), { problem: "nameExists", params: { name: "LOCAL" } });
     assert.equal(zoneProblem(null, { ...base, name: "LAN" }, []), null);
     // With a local zone named ROUTER on the device, LOCAL is free.
     assert.equal(zoneProblem(null, { ...base, name: "LOCAL" }, [LOCAL]), null);
@@ -275,8 +275,9 @@ describe("save checks", () => {
   it("requires an interface or VRF: a non-local zone without members fails verify", () => {
     assert.deepEqual(zoneProblem(null, { ...zoneDraft(null), name: "NEW", interfaces: [" "] }, zones), {
       problem: "memberRequired",
+      params: {},
     });
-    assert.deepEqual(zoneProblem(BARE, edit(BARE, { interfaces: [] }), zones), { problem: "memberRequired" });
+    assert.deepEqual(zoneProblem(BARE, edit(BARE, { interfaces: [] }), zones), { problem: "memberRequired", params: {} });
     assert.equal(zoneProblem(BARE, edit(BARE, { interfaces: [], vrfs: ["RED"] }), zones), null);
     assert.equal(zoneProblem(LOCAL, zoneDraft(LOCAL), zones), null);
   });
@@ -284,11 +285,11 @@ describe("save checks", () => {
   it("rejects an added member another zone holds: an interface or VRF in two zones fails", () => {
     assert.deepEqual(zoneProblem(BARE, edit(BARE, { interfaces: ["eth3", "eth1"] }), zones), {
       problem: "memberInUse",
-      name: "eth1",
+      params: { name: "eth1" },
     });
     assert.deepEqual(zoneProblem(null, { ...zoneDraft(null), name: "NEW", vrfs: ["BLUE"] }, zones), {
       problem: "memberInUse",
-      name: "BLUE",
+      params: { name: "BLUE" },
     });
     assert.equal(zoneProblem(LAN, zoneDraft(LAN), zones), null);
     // An interface and a VRF are separate lists: a VRF named like another zone's interface is free.

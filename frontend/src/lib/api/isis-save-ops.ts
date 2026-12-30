@@ -15,10 +15,10 @@ import type {
   IsisSrPrefix,
   IsisTrafficEngineering,
 } from "./isis";
-import { firstIssue } from "../save-issue";
+import { firstIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
-import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import {
   byKey,
   firstDuplicate,
@@ -132,13 +132,8 @@ export type IsisProblemKey =
   | "prefixListRequired";
 
 /** A save the lab would reject: a message key plus the values it names. */
-export interface IsisProblem {
-  key: IsisProblemKey;
+export interface IsisProblem extends SaveIssue<IsisProblemKey> {
   label?: IsisLabel;
-  name?: string;
-  level?: string;
-  min?: number;
-  max?: number;
 }
 
 /**
@@ -146,17 +141,16 @@ export interface IsisProblem {
  * whole-number leaf. A typed value whose range the device did not serve is refused, not sent unchecked.
  */
 function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange | undefined, name?: string): IsisProblem | null {
-  if (!range) return textOrNull(value) === null ? null : { key: "capabilitiesMissing" };
-  if (inRange(wholeText(value), range)) return null;
-  return name === undefined
-    ? { key: "range", label, min: range.min, max: range.max }
-    : { key: "rowRange", label, name, min: range.min, max: range.max };
+  if (!range) return textOrNull(value) === null ? null : saveIssue("capabilitiesMissing");
+  const whole = wholeText(value);
+  const issue = name === undefined ? rangeIssue("range", whole, range) : rangeIssue("rowRange", whole, range, { name });
+  return issue && { ...issue, label };
 }
 
 /** The mask typed as, or around, the password `label` names. */
 function maskProblem(label: IsisLabel, stored: string | null, value: string): IsisProblem | null {
   const key = secretMaskProblem(stored, value);
-  return key && { key, label };
+  return key && { ...saveIssue(key), label };
 }
 
 // ============================================================================
@@ -231,7 +225,7 @@ function passwordOps(
 function passwordProblem(label: IsisLabel, md5Before: Scalar, plainBefore: Scalar, draft: IsisPasswordDraft): IsisProblem | null {
   if (draft.mode === "") return null;
   const stored = storedModes(md5Before, plainBefore).has(draft.mode);
-  if (!secretText(draft.password) && !stored) return { key: "passwordRequired", label };
+  if (!secretText(draft.password) && !stored) return { ...saveIssue("passwordRequired"), label };
   return maskProblem(label, stored ? MASKED_SECRET : null, draft.password);
 }
 
@@ -242,9 +236,9 @@ function passwordProblem(label: IsisLabel, md5Before: Scalar, plainBefore: Scala
 /** ``required`` while IS-IS is configured, or for the first interface. */
 export function isisNetProblem(net: string, required: boolean): IsisProblem | null {
   const trimmed = text(net);
-  if (trimmed === "") return required ? { key: "netRequired" } : null;
+  if (trimmed === "") return required ? saveIssue("netRequired") : null;
   // verify: the last byte (the NSEL) must be 00.
-  if (!/\.00$/.test(trimmed)) return { key: "netSelector" };
+  if (!/\.00$/.test(trimmed)) return saveIssue("netSelector");
   return null;
 }
 
@@ -469,7 +463,7 @@ export function isisInterfaceProblem(
   ranges: IsisRanges,
   opts: { fastReroute: boolean },
 ): IsisProblem | null {
-  if (!text(form.name)) return { key: "interfaceRequired" };
+  if (!text(form.name)) return saveIssue("interfaceRequired");
   const problem = firstIssue(
     () => rangeProblem(form.metric, "metric", ranges.interface_metric),
     () => rangeProblem(form.hello_interval, "helloInterval", ranges.hello_interval),
@@ -484,9 +478,9 @@ export function isisInterfaceProblem(
   for (const { key, level } of ISIS_FRR_LEVELS) {
     const lvl = form[key];
     const dup = firstDuplicate(lvl.exclude);
-    if (dup) return { key: "excludeDuplicate", level, name: dup };
-    if (lvl.lfa && tiLevel(form, lvl).on) return { key: "lfaTiLfaConflict", level };
-    if (lvl.remoteLfa && !lvl.lfa) return { key: "remoteLfaNeedsLfa", level };
+    if (dup) return saveIssue("excludeDuplicate", { level, name: dup });
+    if (lvl.lfa && tiLevel(form, lvl).on) return saveIssue("lfaTiLfaConflict", { level });
+    if (lvl.remoteLfa && !lvl.lfa) return saveIssue("remoteLfaNeedsLfa", { level });
     if (lvl.remoteLfa) {
       const range = rangeProblem(lvl.remoteMaxMetric, "remoteLfaMaxMetric", ranges.remote_lfa_max_metric, level);
       if (range) return range;
@@ -501,7 +495,7 @@ export function isisDeleteInterfaceOps(name: string): Op[] {
 
 /** verify needs an interface while IS-IS exists; the page "Delete IS-IS" removes the rest. */
 export function isisDeleteInterfaceProblem(interfaceCount: number): IsisProblem | null {
-  return interfaceCount <= 1 ? { key: "lastInterface" } : null;
+  return interfaceCount <= 1 ? saveIssue("lastInterface") : null;
 }
 
 /**
@@ -510,7 +504,7 @@ export function isisDeleteInterfaceProblem(interfaceCount: number): IsisProblem 
  * checks this first.
  */
 export function isisSetupProblem(interfaceCount: number): IsisProblem | null {
-  return interfaceCount === 0 ? { key: "generalNeedsInterface" } : null;
+  return interfaceCount === 0 ? saveIssue("generalNeedsInterface") : null;
 }
 
 export function isisDeleteIsisOps(): Op[] {
@@ -598,7 +592,7 @@ export function isisGeneralProblem(
       const l = text(e.level);
       return (l === "level-1" || l === "level-2") && l !== level;
     });
-    if (conflict) return { key: "levelRedistributeConflict", name: level, level: text(conflict.level) };
+    if (conflict) return saveIssue("levelRedistributeConflict", { name: level, level: text(conflict.level) });
   }
   return firstIssue(
     () => isisNetProblem(form.net, true),
@@ -683,9 +677,9 @@ export function isisTimersProblem(
   const gen = value(form.lsp_gen_interval, defaults.lsp_gen_interval);
   const refresh = value(form.lsp_refresh_interval, defaults.lsp_refresh_interval);
   const lifetime = value(form.max_lsp_lifetime, defaults.max_lsp_lifetime);
-  if (gen >= refresh) return { key: "lspGenNotBelowRefresh", max: refresh - 1 };
+  if (gen >= refresh) return saveIssue("lspGenNotBelowRefresh", { max: refresh - 1 });
   if (lifetime < refresh + ISIS_LSP_LIFETIME_MARGIN) {
-    return { key: "lspLifetimeTooShort", min: refresh + ISIS_LSP_LIFETIME_MARGIN };
+    return saveIssue("lspLifetimeTooShort", { min: refresh + ISIS_LSP_LIFETIME_MARGIN });
   }
   return null;
 }
@@ -739,7 +733,7 @@ export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayFo
 
 export function isisSpfDelayProblem(form: IsisSpfDelayForm, ranges: IsisRanges): IsisProblem | null {
   const count = spfCount(form);
-  if (count > 0 && count < ISIS_SPF_DELAY_FIELDS.length) return { key: "spfDelayAllOrNone" };
+  if (count > 0 && count < ISIS_SPF_DELAY_FIELDS.length) return saveIssue("spfDelayAllOrNone");
   for (const [field, label] of ISIS_SPF_DELAY_FIELDS) {
     const problem = rangeProblem(form[field], label, ranges.spf_delay);
     if (problem) return problem;
@@ -898,19 +892,19 @@ export function isisSegmentRoutingProblem(
     const label = block === "global" ? "globalBlock" : "localBlock";
     const low = textOrNull(form[`${block}_block_low`]);
     const high = textOrNull(form[`${block}_block_high`]);
-    if ((low === null) !== (high === null)) return { key: "srBlockPair", label };
+    if ((low === null) !== (high === null)) return { ...saveIssue("srBlockPair"), label };
     if (low === null || high === null) continue;
     const range = rangeProblem(low, `${label}Low`, ranges.sr_label) ?? rangeProblem(high, `${label}High`, ranges.sr_label);
     if (range) return range;
-    if (Number(low) >= Number(high)) return { key: "srBlockOrder", label };
+    if (Number(low) >= Number(high)) return { ...saveIssue("srBlockOrder"), label };
     blocks[block] = [Number(low), Number(high)];
     set[block] = true;
   }
-  if (set.local && !set.global) return { key: "srLocalNeedsGlobal" };
+  if (set.local && !set.global) return saveIssue("srLocalNeedsGlobal");
   if (set.local && set.global) {
     const [gl, gh] = blocks.global;
     const [ll, lh] = blocks.local;
-    if (!(lh < gl || ll > gh)) return { key: "srBlockOverlap" };
+    if (!(lh < gl || ll > gh)) return saveIssue("srBlockOverlap");
   }
   const depth = rangeProblem(form.maximum_label_depth, "maximumLabelDepth", ranges.sr_max_label_depth);
   if (depth) return depth;
@@ -918,21 +912,21 @@ export function isisSegmentRoutingProblem(
   const seen = new Set<string>();
   for (const p of prefixRows(form)) {
     const prefix = text(p.prefix);
-    if (!prefix) return { key: "srPrefixRequired" };
-    if (!isIPPrefix(prefix)) return { key: "srPrefixInvalid", name: prefix };
-    if (seen.has(canonicalPrefix(prefix))) return { key: "srPrefixDuplicate", name: prefix };
+    if (!prefix) return saveIssue("srPrefixRequired");
+    if (!isIPPrefix(prefix)) return saveIssue("srPrefixInvalid", { name: prefix });
+    if (seen.has(canonicalPrefix(prefix))) return saveIssue("srPrefixDuplicate", { name: prefix });
     seen.add(canonicalPrefix(prefix));
     const value = textOrNull(p.value);
-    if (value === null) return { key: "srPrefixValueRequired", name: prefix };
+    if (value === null) return saveIssue("srPrefixValueRequired", { name: prefix });
     const range = p.kind === "index"
       ? rangeProblem(value, "prefixIndex", ranges.sr_prefix_index, prefix)
       : rangeProblem(value, "prefixAbsolute", ranges.sr_prefix_absolute, prefix);
     if (range) return range;
     if (p.kind === "index" && set.global) {
       const max = blocks.global[1] - blocks.global[0];
-      if (Number(value) > max) return { key: "srPrefixIndexTooLarge", name: prefix, max };
+      if (Number(value) > max) return saveIssue("srPrefixIndexTooLarge", { name: prefix, max });
     }
-    if (p.explicit_null && p.no_php) return { key: "srPrefixFlags", name: prefix };
+    if (p.explicit_null && p.no_php) return saveIssue("srPrefixFlags", { name: prefix });
   }
 
   if (opts.srv6) {
@@ -942,7 +936,7 @@ export function isisSegmentRoutingProblem(
     }
     // 1.5 verify: "Missing interface used for installing SRv6 SIDs" whenever srv6 exists.
     if (srv6Set(form, opts.msdTypes) && textOrNull(form.srv6_interface) === null) {
-      return { key: "srv6InterfaceRequired" };
+      return saveIssue("srv6InterfaceRequired");
     }
   }
   return null;
@@ -981,7 +975,7 @@ export function isisTeOps(original: IsisTrafficEngineering, form: IsisTeForm, op
 
 export function isisTeProblem(form: IsisTeForm): IsisProblem | null {
   const address = textOrNull(form.address);
-  if (address !== null && !isIPv4Address(address)) return { key: "teAddressInvalid" };
+  if (address !== null && !isIPv4Address(address)) return saveIssue("teAddressInvalid");
   return null;
 }
 
@@ -1076,14 +1070,14 @@ export function isisRedistributeProblem(
 ): IsisProblem | null {
   const protocol = text(form.protocol);
   const level = text(form.level);
-  if (!protocol) return { key: "protocolRequired" };
-  if (!level) return { key: "levelRequired" };
+  if (!protocol) return saveIssue("protocolRequired");
+  if (!level) return saveIssue("levelRequired");
   if (!original && existing.some((e) => text(e.protocol) === protocol && text(e.level) === level)) {
-    return { key: "redistributeDuplicate", name: protocol, level };
+    return saveIssue("redistributeDuplicate", { name: protocol, level });
   }
   const global = text(globalLevel);
   if ((global === "level-1" || global === "level-2") && global !== level) {
-    return { key: "redistributeLevelMismatch", name: global, level };
+    return saveIssue("redistributeLevelMismatch", { name: global, level });
   }
   return rangeProblem(form.metric, "metric", ranges.route_metric);
 }
@@ -1143,9 +1137,9 @@ export function isisDefaultInfoProblem(
   existing: IsisDefaultInfoEntry[],
 ): IsisProblem | null {
   const level = text(form.level);
-  if (!level) return { key: "levelRequired" };
+  if (!level) return saveIssue("levelRequired");
   if (!original && existing.some((e) => text(e.level) === level)) {
-    return { key: "defaultInfoDuplicate", name: family, level };
+    return saveIssue("defaultInfoDuplicate", { name: family, level });
   }
   return rangeProblem(form.metric, "metric", ranges.route_metric);
 }
@@ -1254,7 +1248,7 @@ export function isisPriorityLimitFreeLevels(existing: IsisFrrPriorityLimit[]): s
 export function isisPriorityLimitProblem(existing: IsisFrrPriorityLimit[], level: string): IsisProblem | null {
   const l = text(level);
   return existing.some((e) => e.level !== null && text(e.level) === l)
-    ? { key: "priorityLimitLevelTaken", level: l }
+    ? saveIssue("priorityLimitLevelTaken", { level: l })
     : null;
 }
 
@@ -1272,14 +1266,14 @@ export function isisTiebreakerProblem(
 ): IsisProblem | null {
   const idx = wholeText(index);
   const { min, max } = ranges.tiebreaker_index;
-  if (idx === "") return { key: "range", label: "tiebreakerIndex", min, max };
+  if (idx === "") return { ...saveIssue("range", { min, max }), label: "tiebreakerIndex" };
   const range = rangeProblem(idx, "tiebreakerIndex", ranges.tiebreaker_index);
   if (range) return range;
   const type = text(tbType);
   const same = existing.filter((e) => wholeText(e.index) === idx);
-  if (same.some((e) => text(e.tb_type) !== type)) return { key: "tiebreakerIndexTaken", name: idx };
+  if (same.some((e) => text(e.tb_type) !== type)) return saveIssue("tiebreakerIndexTaken", { name: idx });
   if (same.some((e) => e.level !== null && text(e.level) === text(level))) {
-    return { key: "tiebreakerDuplicate", name: idx };
+    return saveIssue("tiebreakerDuplicate", { name: idx });
   }
   return null;
 }
@@ -1301,11 +1295,11 @@ export function isisRemotePrefixListProblem(
   level: string | null,
 ): IsisProblem | null {
   const name = text(prefixList);
-  if (!name) return { key: "prefixListRequired" };
+  if (!name) return saveIssue("prefixListRequired");
   const current = existing[0] ? text(existing[0].prefix_list) : null;
-  if (current !== null && current !== name) return { key: "remotePrefixListExists", name: current };
+  if (current !== null && current !== name) return saveIssue("remotePrefixListExists", { name: current });
   if (!isisRemotePrefixListFreeLevels(existing).includes(level === null ? null : text(level))) {
-    return { key: "remotePrefixListLevelTaken", name };
+    return saveIssue("remotePrefixListLevelTaken", { name });
   }
   return null;
 }

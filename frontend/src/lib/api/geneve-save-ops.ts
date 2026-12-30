@@ -14,7 +14,6 @@ import { firstFreeName } from "../free-name";
 import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
@@ -23,6 +22,7 @@ import { withDraftValue } from "../multi-value-drafts";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -325,24 +325,9 @@ export type GeneveProblemKey =
   | "innerprotoWithNoLinkLocal"
   | MirrorProblemKey;
 
-export interface GeneveProblem {
-  key: GeneveProblemKey;
-  values?: Record<string, string | number>;
+export interface GeneveProblem extends SaveIssue<GeneveProblemKey> {
   /** Allowed values the message lists. */
   lists?: Record<string, readonly string[]>;
-}
-
-function problem(key: GeneveProblemKey, values?: Record<string, string | number>): GeneveProblem {
-  return values ? { key, values } : { key };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumberRange, key: GeneveProblemKey): GeneveProblem | null {
-  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
-}
-
-function first(...checks: (GeneveProblem | null)[]): GeneveProblem | null {
-  return checks.find((c) => c !== null) ?? null;
 }
 
 /**
@@ -391,7 +376,7 @@ function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
     noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
     interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
   });
-  return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  return below ? saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The first reason the lab would reject this save, or null. */
@@ -401,7 +386,7 @@ export function geneveProblem(
   caps: Caps,
   ctx: GeneveSaveContext = {},
 ): GeneveProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
   const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
@@ -413,36 +398,36 @@ export function geneveProblem(
 
   // General
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.others ?? []).some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
-  if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
-  if (!n.vni) return problem("vniRequired");
+  if (described) return described;
+  if (!n.remote) return saveIssue("remoteRequired");
+  if (!isIPAddress(n.remote)) return saveIssue("remoteInvalid", { value: n.remote });
+  if (!n.vni) return saveIssue("vniRequired");
   const general = first(
-    rangeProblem(n.vni, ranges.vni, "vniRange"),
-    rangeProblem(n.port, ranges.port, "portRange"),
-    rangeProblem(n.mtu, ranges.mtu, "mtuRange"),
+    rangeIssue("vniRange", n.vni, ranges.vni),
+    rangeIssue("portRange", n.port, ranges.port),
+    rangeIssue("mtuRange", n.mtu, ranges.mtu),
   );
   if (general) return general;
-  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
-  if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");
+  if (n.mac && !isMacAddress(n.mac)) return saveIssue("macInvalid");
+  if (ctx.bridgeMember && n.vrf) return saveIssue("bridgeMemberVrf");
 
   // Addresses
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
-  if (ctx.bridgeMember && n.addresses.length > 0) return problem("bridgeMemberAddress");
+  if (ctx.bridgeMember && n.addresses.length > 0) return saveIssue("bridgeMemberAddress");
   for (const value of n.ipv6_address_eui64) {
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
   }
   if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
-    return problem("interfaceIdentifierInvalid");
+    return saveIssue("interfaceIdentifierInvalid");
   }
   const mtu = mtuIpv6Problem(n);
   if (mtu) return mtu;
@@ -450,28 +435,27 @@ export function geneveProblem(
   // IP / IPv6
   const ip = first(
     adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
-    rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout),
     adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
-    rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
+    rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time),
+    rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits),
   );
   if (ip) return ip;
 
   // Advanced: tunnel parameters
   const params = first(
-    rangeProblem(n.parameters_ip_tos, ranges.parameters_ip_tos, "tosRange"),
-    rangeProblem(n.parameters_ip_ttl, ranges.parameters_ip_ttl, "ttlRange"),
+    rangeIssue("tosRange", n.parameters_ip_tos, ranges.parameters_ip_tos),
+    rangeIssue("ttlRange", n.parameters_ip_ttl, ranges.parameters_ip_ttl),
   );
   if (params) return params;
   if (n.parameters_ipv6_flowlabel) {
     if (!flowlabelValid(n.parameters_ipv6_flowlabel)) {
-      return problem("flowlabelInvalid", { max: FLOWLABEL_BOUNDS.max });
+      return saveIssue("flowlabelInvalid", { max: FLOWLABEL_BOUNDS.max });
     }
-    if (!n.remote.includes(":")) return problem("flowlabelNeedsIpv6Remote");
+    if (!n.remote.includes(":")) return saveIssue("flowlabelNeedsIpv6Remote");
   }
-  if (n.parameters_ip_innerproto && n.ipv6_address_no_default_link_local) return problem("innerprotoWithNoLinkLocal");
+  if (n.parameters_ip_innerproto && n.ipv6_address_no_default_link_local) return saveIssue("innerprotoWithNoLinkLocal");
 
   // Advanced: mirror / redirect
-  const mirror = mirrorIssue(n, ownName);
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirrorIssue(n, ownName);
 }

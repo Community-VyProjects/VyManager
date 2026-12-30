@@ -71,10 +71,10 @@ export function SNMPv3UserModal({
     setError(null);
   };
 
-  const problem = snmpV3UserProblem(entry, draft, existingNames, engineid, capabilities);
-  const problemText = problem && (isSnmpMaskProblem(problem)
-    ? maskText(problem)
-    : t(`user.errors.${problem.key}`, problem.values));
+  const issue = snmpV3UserProblem(entry, draft, existingNames, engineid, capabilities);
+  const problemText = issue && (isSnmpMaskProblem(issue)
+    ? maskText(issue)
+    : t(`user.errors.${issue.problem}`, issue.params));
   const normalized = normalizeV3UserDraft(draft);
   const hasChanges = snmpV3UserSaveOps(entry, normalized).length > 0;
   // A changed auth type re-derives both keys: neither stored one is kept.
@@ -86,7 +86,7 @@ export function SNMPv3UserModal({
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -178,7 +178,7 @@ export function SNMPv3UserModal({
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

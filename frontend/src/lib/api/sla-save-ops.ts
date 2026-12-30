@@ -1,5 +1,6 @@
 import type { BatchOperation, SLAServerConfig, SLAServers } from "./sla";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole, type NumberRange } from "../validators/number-range";
+import { rangeIssue, type SaveIssue } from "../save-issue";
 import { leaf, text } from "../save-ops";
 
 export type SLAServer = "owamp" | "twamp";
@@ -36,7 +37,7 @@ export function slaDraft(config: SLAServers): SLADraft {
   };
 }
 
-export type PortProblem = { key: "portRange"; values: NumberRange };
+export type PortProblem = SaveIssue<"portRange">;
 
 /**
  * Why the typed port of an enabled server cannot be saved, or null. Blank is the default port.
@@ -44,7 +45,7 @@ export type PortProblem = { key: "portRange"; values: NumberRange };
  */
 export function portProblem(enabled: boolean, value: string, range: NumberRange): PortProblem | null {
   if (!enabled) return null;
-  return inRange(value, range) ? null : { key: "portRange", values: range };
+  return rangeIssue("portRange", value, range);
 }
 
 /** What the save check and the emit both read. A disabled server has no port. */

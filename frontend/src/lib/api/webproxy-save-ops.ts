@@ -1,6 +1,6 @@
-import { firstRangeIssue } from "../save-issue";
+import { firstRangeIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole, type NumberRange } from "../validators/number-range";
 import { isIPAddressOrFqdn, isIPv4AddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import type {
@@ -213,7 +213,7 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
 // ----- Drafts and save checks ----------------------------------------------
 
 /**
- * Why a save is refused: `field` names the field (the modal shows its label) and `values` the rest
+ * Why a save is refused: `field` names the field (the modal shows its label) and `params` the rest
  * of the text. `range` is shown with the shared `common.rangeError` and a description key with its
  * `common` text; every other key is a `webproxy.errors.<key>` message.
  */
@@ -235,10 +235,8 @@ type ProblemKey =
 /** The keys `nameProblem` returns. */
 type NameProblemKey = "required" | "comma" | "exists";
 
-interface WebProxyProblem<F extends string, K extends ProblemKey | DescriptionProblemKey = ProblemKey> {
-  key: K;
+interface WebProxyProblem<F extends string, K extends ProblemKey | DescriptionProblemKey = ProblemKey> extends SaveIssue<K> {
   field: F;
-  values: Record<string, string | number>;
 }
 
 function problem<F extends string, K extends ProblemKey | DescriptionProblemKey>(
@@ -246,7 +244,7 @@ function problem<F extends string, K extends ProblemKey | DescriptionProblemKey>
   field: F,
   values: Record<string, string | number> = {},
 ): WebProxyProblem<F, K> {
-  return { key, field, values };
+  return { ...saveIssue(key, values), field };
 }
 
 /** `time-period <name> days <day> time`: the lab regex, matched whole (no spaces). */
@@ -283,7 +281,7 @@ function rangeProblem<F extends string>(
   ranges: Record<F, NumberRange>,
 ): WebProxyProblem<F, "range"> | null {
   const out = firstRangeIssue(values, ranges);
-  return out && problem("range", out.field, out.params);
+  return out && { ...saveIssue("range", out.params), field: out.field };
 }
 
 /** The first listed port outside its range or one of the ports the validator refuses as a default. */
@@ -294,7 +292,8 @@ function portListProblem<F extends string>(
   defaults: readonly number[],
 ): WebProxyProblem<F> | null {
   for (const port of textList([...ports])) {
-    if (!inRange(port, range)) return problem("listRange", field, { value: port, ...range });
+    const outside = rangeIssue("listRange", port, range, { value: port });
+    if (outside) return { ...outside, field };
     if (defaults.includes(Number(port))) return problem("portDefault", field, { value: port });
   }
   return null;
@@ -657,7 +656,8 @@ export function ruleProblem(
 ): WebProxyProblem<"number" | LocalSiteField> | null {
   const number = rule.number.trim();
   if (!number) return problem("required", "number");
-  if (!inRange(number, ranges.rule_number)) return problem("range", "number", { ...ranges.rule_number });
+  const outside = rangeIssue("range", number, ranges.rule_number);
+  if (outside) return { ...outside, field: "number" };
   if (!isEdit && existing.some((other) => text(other) === number)) {
     return problem("exists", "number", { value: number });
   }

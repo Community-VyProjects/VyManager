@@ -73,16 +73,16 @@ export function RoutingTableModal({
   const patch = (fields: Partial<RoutingTableFields>) => setDraft((d) => ({ ...d, ...fields }));
   const lockedTableId = lockedIdentity(existing, (table) => table.table_id.toString(), draft.tableId);
 
-  const problemMessage = (problem: RoutingTableProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: RoutingTableProblem): string => {
+    switch (issue.problem) {
       case "tableIdRange":
-        return tc("rangeError", { field: t("routingTableModal.tableId"), min: problem.min, max: problem.max });
+        return tc("rangeError", { field: t("routingTableModal.tableId"), ...issue.params });
       case "tableExists":
-        return t("validation.tableExists", { name: problem.name });
+        return t("validation.tableExists", issue.params);
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":
-        return tc(problem.key, problem.params);
+        return tc(issue.problem, issue.params);
       default:
         return t("validation.tableIdRequired");
     }

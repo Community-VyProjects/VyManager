@@ -238,18 +238,18 @@ describe("server", () => {
 
   it("enabling checks the stored config (1.5 subnet-id, a subnet per network)", () => {
     const missingId = config([network("LAN", [subnet("2001:db8::/64")])], { disabled: true });
-    assert.equal(serverDisableProblem(missingId, false, V15)?.key, "subnetIdMissing");
+    assert.equal(serverDisableProblem(missingId, false, V15)?.problem, "subnetIdMissing");
     assert.equal(serverDisableProblem(missingId, false, V14), null);
     assert.equal(serverDisableProblem(missingId, true, V15), null);
     const bare = config([network("LAN", [])], { disabled: true });
-    assert.equal(serverDisableProblem(bare, false, V14)?.key, "networkNeedsSubnet");
+    assert.equal(serverDisableProblem(bare, false, V14)?.problem, "networkNeedsSubnet");
     const none = config([], { disabled: true });
-    assert.equal(serverDisableProblem(none, false, V14)?.key, "networkRequired");
+    assert.equal(serverDisableProblem(none, false, V14)?.problem, "networkRequired");
     const dup = config(
       [network("A", [subnet("2001:db8:1::/64", { subnet_id: 4 })]), network("B", [subnet("2001:db8:2::/64", { subnet_id: 4 })])],
       { disabled: true },
     );
-    assert.equal(serverDisableProblem(dup, false, V15)?.key, "subnetIdUsed");
+    assert.equal(serverDisableProblem(dup, false, V15)?.problem, "subnetIdUsed");
   });
 
   it("enabling rechecks the rules the modals skip while disabled", () => {
@@ -259,17 +259,17 @@ describe("server", () => {
     assert.equal(serverDisableProblem(off(ok), false, V15), null);
 
     const twice = off(ok, [subnet("2001:DB8:1::/64", { subnet_id: 2 })]);
-    assert.equal(serverDisableProblem(twice, false, V15)?.key, "exists");
-    assert.equal(serverDisableProblem(twice, false, V14)?.key, "exists");
+    assert.equal(serverDisableProblem(twice, false, V15)?.problem, "exists");
+    assert.equal(serverDisableProblem(twice, false, V14)?.problem, "exists");
 
     const range = (patch: Partial<DHCPv6AddressRange>): DHCPv6AddressRange => ({
       range_id: "r", start: null, stop: null, prefix: null, temporary: false, options: emptyOptions(), ...patch,
     });
     const withRange = (r: DHCPv6AddressRange) => off({ ...ok, address_ranges: [r] });
-    assert.equal(serverDisableProblem(withRange(range({ start: "2001:db8:1::1" })), false, V15)?.key, "startNeedsStop");
-    assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1" })), false, V15)?.key, "stopNeedsStart");
+    assert.equal(serverDisableProblem(withRange(range({ start: "2001:db8:1::1" })), false, V15)?.problem, "startNeedsStop");
+    assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1" })), false, V15)?.problem, "stopNeedsStart");
     assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1", prefix: "2001:db8:1::/80" })), false, V15), null);
-    assert.equal(serverDisableProblem(withRange(range({})), false, V15)?.key, "rangeEmpty");
+    assert.equal(serverDisableProblem(withRange(range({})), false, V15)?.problem, "rangeEmpty");
     assert.equal(serverDisableProblem(withRange(range({ prefix: "2001:db8:1::/80" })), false, V15), null);
 
     const pd: DHCPv6PrefixDelegation = {
@@ -277,7 +277,7 @@ describe("server", () => {
       excluded_prefix: "2001:db8:100::", excluded_prefix_length: null, start: null, stop: null,
     };
     const withPd = off({ ...ok, prefix_delegations: [pd] });
-    assert.equal(serverDisableProblem(withPd, false, V15)?.key, "excludedPair");
+    assert.equal(serverDisableProblem(withPd, false, V15)?.problem, "excludedPair");
     const pdOk = off({ ...ok, prefix_delegations: [{ ...pd, excluded_prefix_length: 72 }] });
     assert.equal(serverDisableProblem(pdOk, false, V15), null);
 
@@ -288,7 +288,7 @@ describe("server", () => {
     const withMapping = (m: DHCPv6StaticMapping) => off({ ...ok, static_mappings: [m] });
     assert.equal(serverDisableProblem(withMapping(mapping({})), false, V15), null);
     const both = serverDisableProblem(withMapping(mapping({ duid: "00:01" })), false, V15);
-    assert.equal(both?.key, "mappingIdentity");
+    assert.equal(both?.problem, "mappingIdentity");
     assert.equal(both?.where, "2001:db8:1::/64 h");
     const twoTftp = off({ ...ok, options: { ...emptyOptions(), cisco_tftp_servers: ["a", "b"] } });
     assert.equal(serverDisableProblem(twoTftp, false, V15), null);
@@ -300,8 +300,8 @@ describe("server", () => {
     assert.equal(serverDisableProblem(withPd, false, V15)?.where, "2001:db8:1::/64 2001:db8:100::");
     const bare = serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15);
     assert.equal(bare?.where, "2001:db8:1::/64 h");
-    assert.equal(serverDisableProblem(withMapping(mapping({ mac: null })), false, V15)?.key, "mappingIdentity");
-    assert.equal(serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15)?.key, "addressRequired");
+    assert.equal(serverDisableProblem(withMapping(mapping({ mac: null })), false, V15)?.problem, "mappingIdentity");
+    assert.equal(serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15)?.problem, "addressRequired");
     // 1.4 has no such rules: an identifier-only mapping and a bare 1.4 entry commit.
     const v14 = { ...ok, subnet_id: null, static_mappings: [mapping({ mac: null, duid: "00:01", ipv6_addresses: [] })] };
     assert.equal(serverDisableProblem(off(v14), false, V14), null);
@@ -373,10 +373,10 @@ describe("global settings", () => {
 
   it("rejects bad numbers instead of deleting, and a server without a network", () => {
     const draft = { ...globalDraftFromConfig(stored), preference: "64e" };
-    assert.equal(globalProblem(stored, draft, V15)?.key, "range");
-    assert.deepEqual(globalProblem(stored, draft, V15)?.values, { min: 0, max: 255 });
+    assert.equal(globalProblem(stored, draft, V15)?.problem, "range");
+    assert.deepEqual(globalProblem(stored, draft, V15)?.params, { min: 0, max: 255 });
     const bare = config([], { configured: false });
-    assert.equal(globalProblem(bare, { ...globalDraftFromConfig(bare), preference: "1" }, V15)?.key, "networkRequired");
+    assert.equal(globalProblem(bare, { ...globalDraftFromConfig(bare), preference: "1" }, V15)?.problem, "networkRequired");
     assert.equal(globalProblem(bare, globalDraftFromConfig(bare), V15), null);
   });
 });
@@ -415,7 +415,7 @@ describe("shared networks", () => {
     const draft = networkCreateDraft(V15);
     draft.name = "C";
     draft.subnet = { ...draft.subnet, subnet: "2001:db8:2:0::/64", subnetId: "3" };
-    assert.equal(networkCreateProblem(cfg, draft, V15)?.key, "exists");
+    assert.equal(networkCreateProblem(cfg, draft, V15)?.problem, "exists");
     draft.subnet = { ...draft.subnet, subnet: "2001:db8:3::/64" };
     assert.equal(networkCreateProblem(cfg, draft, V15), null);
   });
@@ -425,16 +425,16 @@ describe("shared networks", () => {
     const draft = networkCreateDraft(V15);
     draft.subnet.subnet = "2001:db8:1::/64";
     draft.subnet.subnetId = "2";
-    assert.equal(networkCreateProblem(cfg, { ...draft, name: "" }, V15)?.key, "required");
-    assert.equal(networkCreateProblem(cfg, { ...draft, name: "a,b" }, V15)?.key, "comma");
-    assert.equal(networkCreateProblem(cfg, { ...draft, name: "bad name" }, V15)?.key, "invalidName");
-    assert.equal(networkCreateProblem(cfg, { ...draft, name: "LAN" }, V15)?.key, "exists");
+    assert.equal(networkCreateProblem(cfg, { ...draft, name: "" }, V15)?.problem, "required");
+    assert.equal(networkCreateProblem(cfg, { ...draft, name: "a,b" }, V15)?.problem, "comma");
+    assert.equal(networkCreateProblem(cfg, { ...draft, name: "bad name" }, V15)?.problem, "invalidName");
+    assert.equal(networkCreateProblem(cfg, { ...draft, name: "LAN" }, V15)?.problem, "exists");
     assert.equal(networkCreateProblem(cfg, { ...draft, name: "lan" }, V15), null);
     const noId = { ...draft, name: "WAN", subnet: { ...draft.subnet, subnetId: "" } };
-    assert.equal(networkCreateProblem(cfg, noId, V15)?.key, "required");
+    assert.equal(networkCreateProblem(cfg, noId, V15)?.problem, "required");
     assert.equal(networkCreateProblem(cfg, noId, V14), null);
     const usedId = { ...draft, name: "WAN", subnet: { ...draft.subnet, subnetId: "1" } };
-    assert.equal(networkCreateProblem(cfg, usedId, V15)?.key, "subnetIdUsed");
+    assert.equal(networkCreateProblem(cfg, usedId, V15)?.problem, "subnetIdUsed");
   });
 
   it("edits only changed leaves; a cleared interface deletes without a value", () => {
@@ -455,19 +455,19 @@ describe("shared networks", () => {
 
   it("checks the description and toggles the network", () => {
     const stored = network("LAN", []);
-    assert.equal(networkProblem({ ...networkDraftFromConfig(stored, V14), description: "a\nb" }, V14)?.key, "descriptionMultiline");
+    assert.equal(networkProblem({ ...networkDraftFromConfig(stored, V14), description: "a\nb" }, V14)?.problem, "descriptionMultiline");
     assert.equal(
-      networkProblem({ ...networkDraftFromConfig(stored, V14), description: "x".repeat(256) }, V14)?.key,
+      networkProblem({ ...networkDraftFromConfig(stored, V14), description: "x".repeat(256) }, V14)?.problem,
       "descriptionTooLong",
     );
     // The device counts UTF-8 bytes: 255 fit, 256 do not.
     const described = (description: string) => networkProblem({ ...networkDraftFromConfig(stored, V14), description }, V14);
     assert.equal(described("x".repeat(255)), null);
     assert.equal(described("中".repeat(85)), null);
-    assert.equal(described("中".repeat(86))?.key, "descriptionTooLong");
-    assert.deepEqual(described("中".repeat(86))?.values, { max: 255 });
-    assert.equal(described("it's")?.key, "descriptionQuote");
-    assert.deepEqual(described("it's")?.values, { character: "'" });
+    assert.equal(described("中".repeat(86))?.problem, "descriptionTooLong");
+    assert.deepEqual(described("中".repeat(86))?.params, { max: 255 });
+    assert.equal(described("it's")?.problem, "descriptionQuote");
+    assert.deepEqual(described("it's")?.params, { character: "'" });
     assert.deepEqual(networkDisableOps(stored, true), [{ op: "set_network_disable", value: "LAN" }]);
     assert.deepEqual(networkDisableOps({ ...stored, disabled: true }, false), [
       { op: "delete_network_disable", value: "LAN" },
@@ -497,7 +497,7 @@ describe("shared networks", () => {
 
   it("refuses to delete the last network of a running server", () => {
     const one = config([network("LAN", [subnet("2001:db8::/64")])]);
-    assert.equal(deleteNetworkProblem(one, "LAN")?.key, "lastNetwork");
+    assert.equal(deleteNetworkProblem(one, "LAN")?.problem, "lastNetwork");
     assert.equal(deleteNetworkProblem({ ...one, disabled: true }, "LAN"), null);
     const two = config([network("LAN", []), network("WAN", [])]);
     assert.equal(deleteNetworkProblem(two, "LAN"), null);
@@ -563,15 +563,15 @@ describe("options", () => {
     const cfg = config([network("LAN", [stored])]);
     const draft = subnetDraftFromConfig(stored, V15);
     draft.options.values["info-refresh-time"] = "1h";
-    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, draft, V15)?.key, "range");
+    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, draft, V15)?.problem, "range");
     assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, draft, V15)?.tab, "options");
     const nis = subnetDraftFromConfig(stored, V15);
     nis.options.values["nis-domain"] = "bad domain";
-    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, nis, V15)?.key, "invalidName");
+    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, nis, V15)?.problem, "invalidName");
     const tftp = subnetDraftFromConfig(stored, V14);
     tftp.options.lists["vendor-option cisco tftp-server"] = ["2001:db8::1", "2001:db8::2"];
     tftp.options.drafts["vendor-option cisco tftp-server"] = "2001:db8::3";
-    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, tftp, V14)?.key, "tftpMax");
+    assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, tftp, V14)?.problem, "tftpMax");
     const two = subnetDraftFromConfig(stored, V14);
     two.options.lists["vendor-option cisco tftp-server"] = ["2001:db8::1", "2001:db8::2"];
     assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, two, V14), null);
@@ -621,7 +621,7 @@ describe("subnets", () => {
       { op: "set_subnet_lease_minimum", value: "LAN,2001:db8::/64,61" },
       { op: "delete_subnet_lease_maximum", value: "LAN,2001:db8::/64" },
     ]);
-    assert.equal(subnetProblem(cfg, net, stored, draft, V15)?.key, "required");
+    assert.equal(subnetProblem(cfg, net, stored, draft, V15)?.problem, "required");
     const disabled = { ...cfg, disabled: true };
     assert.equal(subnetProblem(disabled, net, stored, draft, V15), null);
     assert.equal(subnetOps(disabled, "LAN", stored, draft, V15)[1].op, "delete_subnet_id");
@@ -629,14 +629,14 @@ describe("subnets", () => {
 
   it("rejects an existing subnet, a used id and bad lease text", () => {
     const add = { ...subnetDraftFromConfig(null, V15), subnet: "2001:DB8::/64", subnetId: "3" };
-    assert.equal(subnetProblem(cfg, net, null, add, V15)?.key, "exists");
+    assert.equal(subnetProblem(cfg, net, null, add, V15)?.problem, "exists");
     const used = { ...subnetDraftFromConfig(null, V15), subnet: "2001:db8:5::/64", subnetId: "2" };
-    assert.equal(subnetProblem(cfg, net, null, used, V15)?.key, "subnetIdUsed");
+    assert.equal(subnetProblem(cfg, net, null, used, V15)?.problem, "subnetIdUsed");
     assert.equal(subnetProblem({ ...cfg, disabled: true }, net, null, used, V15), null);
     const own = { ...subnetDraftFromConfig(stored, V15) };
     assert.equal(subnetProblem(cfg, net, stored, own, V15), null);
     const bad = { ...subnetDraftFromConfig(stored, V15), leaseDefault: "1.5" };
-    assert.equal(subnetProblem(cfg, net, stored, bad, V15)?.key, "range");
+    assert.equal(subnetProblem(cfg, net, stored, bad, V15)?.problem, "range");
     assert.equal(nextSubnetId(cfg), "3");
   });
 
@@ -645,15 +645,15 @@ describe("subnets", () => {
     const two = config([net, other]);
     const add = { ...subnetDraftFromConfig(null, V15), subnet: "2001:DB8:9:0::/64", subnetId: "3" };
     const p = subnetProblem(two, net, null, add, V15);
-    assert.equal(p?.key, "exists");
+    assert.equal(p?.problem, "exists");
     assert.equal(p?.label, "subnet");
     assert.equal(subnetProblem(two, net, null, { ...add, subnet: "2001:db8:8::/64" }, V15), null);
-    assert.equal(subnetProblem({ ...two, disabled: true }, net, null, add, V14)?.key, "exists");
+    assert.equal(subnetProblem({ ...two, disabled: true }, net, null, add, V14)?.problem, "exists");
   });
 
   it("refuses to delete the last subnet of a network while running", () => {
     const one = network("LAN", [stored]);
-    assert.equal(deleteSubnetProblem(config([one]), one)?.key, "lastSubnet");
+    assert.equal(deleteSubnetProblem(config([one]), one)?.problem, "lastSubnet");
     assert.equal(deleteSubnetProblem(config([one], { disabled: true }), one), null);
     assert.equal(deleteSubnetProblem(cfg, net), null);
   });
@@ -696,15 +696,15 @@ describe("address ranges", () => {
 
   it("checks the 1.5 range rules while running", () => {
     const base = addressRangeDraftFromConfig("2001:db8::/64", null, V15);
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r1", prefix: "2001:db8::/80" }, V15)?.key, "exists");
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "a,b" }, V15)?.key, "comma");
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", start: "2001:db8::1" }, V15)?.key, "startNeedsStop");
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", stop: "2001:db8::1" }, V15)?.key, "stopNeedsStart");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r1", prefix: "2001:db8::/80" }, V15)?.problem, "exists");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "a,b" }, V15)?.problem, "comma");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", start: "2001:db8::1" }, V15)?.problem, "startNeedsStop");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", stop: "2001:db8::1" }, V15)?.problem, "stopNeedsStart");
     // The lab commits a stop beside a prefix.
     assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", stop: "2001:db8::1", prefix: "2001:db8::/80" }, V15), null);
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2" }, V15)?.key, "rangeEmpty");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2" }, V15)?.problem, "rangeEmpty");
     assert.equal(addressRangeProblem({ ...cfg, disabled: true }, sub, null, { ...base, rangeId: "r2" }, V15), null);
-    assert.equal(addressRangeProblem(cfg, null, null, { ...base, subnet: "" }, V15)?.key, "required");
+    assert.equal(addressRangeProblem(cfg, null, null, { ...base, subnet: "" }, V15)?.problem, "required");
   });
 
   it("emits 1.4 address-range start and prefix entries", () => {
@@ -721,10 +721,10 @@ describe("address ranges", () => {
     assert.deepEqual(addressRangeOps("LAN", null, add, V14), [
       { op: "set_subnet_addr_range_start_stop", value: "LAN,2001:db8::/64,2001:db8::30,2001:db8::40" },
     ]);
-    assert.equal(addressRangeProblem(cfg, sub, null, { ...add, stop: "" }, V14)?.key, "required");
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...add, stop: "" }, V14)?.problem, "required");
     const held = { ...sub, address_ranges: [prefix] };
     const again = { ...addressRangeDraftFromConfig("2001:db8::/64", null, V14), kind: "prefix" as const, prefix: "2001:db8::/80" };
-    assert.equal(addressRangeProblem(cfg, held, null, again, V14)?.key, "exists");
+    assert.equal(addressRangeProblem(cfg, held, null, again, V14)?.problem, "exists");
     const editStop = { ...addressRangeDraftFromConfig("2001:db8::/64", start, V14), stop: "2001:db8::99" };
     assert.deepEqual(names(addressRangeOps("LAN", start, editStop, V14)), ["set_subnet_addr_range_start_stop"]);
     const addPrefix = { ...addressRangeDraftFromConfig("2001:db8::/64", null, V14), kind: "prefix" as const, prefix: "2001:db8:0:0:1::/80", temporary: true };
@@ -790,12 +790,12 @@ describe("prefix delegation", () => {
     ]);
     // The lab rejects an excluded prefix without its length, not the reverse, and only while running.
     const noLength = { ...clear, excludedPrefix: "2001:db8:100::" };
-    assert.equal(prefixDelegationProblem(cfg, sub, p1, noLength, V15)?.key, "excludedPair");
+    assert.equal(prefixDelegationProblem(cfg, sub, p1, noLength, V15)?.problem, "excludedPair");
     assert.equal(prefixDelegationProblem({ ...cfg, disabled: true }, sub, p1, noLength, V15), null);
     assert.equal(prefixDelegationProblem(cfg, sub, p1, { ...clear, excludedPrefixLength: "72" }, V15), null);
-    assert.equal(prefixDelegationProblem(cfg, sub, null, { ...add, prefix: "2001:DB8:100::" }, V15)?.key, "exists");
-    assert.equal(prefixDelegationProblem(cfg, sub, p1, { ...clear, delegatedLength: "" }, V15)?.key, "required");
-    assert.equal(prefixDelegationProblem(cfg, sub, p1, { ...clear, delegatedLength: "97" }, V15)?.key, "range");
+    assert.equal(prefixDelegationProblem(cfg, sub, null, { ...add, prefix: "2001:DB8:100::" }, V15)?.problem, "exists");
+    assert.equal(prefixDelegationProblem(cfg, sub, p1, { ...clear, delegatedLength: "" }, V15)?.problem, "required");
+    assert.equal(prefixDelegationProblem(cfg, sub, p1, { ...clear, delegatedLength: "97" }, V15)?.problem, "range");
   });
 
   it("deletes the container with the last entry", () => {
@@ -825,8 +825,8 @@ describe("prefix delegation", () => {
       { op: "set_subnet_pd_start_stop", value: "LAN,2001:db8::/64,2001:db8:2::,2001:db8:2:ff00::" },
       { op: "set_subnet_pd_start_prefix_length", value: "LAN,2001:db8::/64,2001:db8:2::,56" },
     ]);
-    assert.equal(prefixDelegationProblem(cfg, sub14, s1, { ...prefixDelegationDraftFromConfig("x", s1), prefixLength: "" }, V14)?.key, "required");
-    assert.equal(prefixDelegationProblem(cfg, sub14, null, { ...add, start: "2001:DB8:1::" }, V14)?.key, "exists");
+    assert.equal(prefixDelegationProblem(cfg, sub14, s1, { ...prefixDelegationDraftFromConfig("x", s1), prefixLength: "" }, V14)?.problem, "required");
+    assert.equal(prefixDelegationProblem(cfg, sub14, null, { ...add, start: "2001:DB8:1::" }, V14)?.problem, "exists");
     const two = { ...sub14, prefix_delegations: [s1, { ...s1, start: "2001:db8:9::" }] };
     assert.deepEqual(names(deletePrefixDelegationOps("LAN", two, s1)), ["delete_subnet_pd_start"]);
   });
@@ -889,9 +889,9 @@ describe("static mappings", () => {
   it("requires one identifier and an address or prefix on 1.5 while running", () => {
     const add = { ...staticMappingDraftFromConfig("2001:db8::/64", null, V15), name: "host2" };
     const noId = staticMappingProblem(cfg, sub, null, add, V15);
-    assert.equal(noId?.key, "mappingIdentity");
+    assert.equal(noId?.problem, "mappingIdentity");
     assert.equal(noId?.where, undefined);
-    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff" }, V15)?.key, "addressRequired");
+    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff" }, V15)?.problem, "addressRequired");
     assert.equal(
       staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff", addressDraft: "2001:db8::5" }, V15),
       null,
@@ -899,11 +899,11 @@ describe("static mappings", () => {
     // A listed address or prefix typed in another spelling is not a second value, so no duplicate is raised.
     const listed = { ...add, mac: "aa:bb:cc:dd:ee:ff", ipv6Addresses: ["2001:db8::5"], ipv6Prefixes: ["2001:db8:1::/64"] };
     assert.equal(staticMappingProblem(cfg, sub, null, listed, V15), staticMappingProblem(cfg, sub, null, { ...listed, addressDraft: "2001:DB8:0::5", prefixDraft: "2001:DB8:1:0::/64" }, V15));
-    assert.notEqual(staticMappingProblem(cfg, sub, null, { ...listed, addressDraft: "2001:DB8:0::5", prefixDraft: "2001:DB8:1:0::/64" }, V15)?.key, "duplicate");
+    assert.notEqual(staticMappingProblem(cfg, sub, null, { ...listed, addressDraft: "2001:DB8:0::5", prefixDraft: "2001:DB8:1:0::/64" }, V15)?.problem, "duplicate");
     assert.equal(staticMappingProblem({ ...cfg, disabled: true }, sub, null, add, V15), null);
-    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "host1" }, V15)?.key, "exists");
+    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "host1" }, V15)?.problem, "exists");
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "Host1", mac: "a", addressDraft: "2001:db8::5" }, V15), null);
-    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "a,b" }, V15)?.key, "comma");
+    assert.equal(staticMappingProblem(cfg, sub, null, { ...add, name: "a,b" }, V15)?.problem, "comma");
     const mapping = { ...add, mac: "aa:bb:cc:dd:ee:ff", addressDraft: "2001:db8::5" };
     mapping.options.values["captive-portal"] = "https://x/y,z";
     assert.deepEqual(names(staticMappingOps("LAN", null, mapping, V15)), [
@@ -922,14 +922,14 @@ describe("static mappings", () => {
     };
     const key = (name: string, c: DHCPv6ServerCapabilities) => {
       const p = staticMappingProblem(cfg, sub, null, { ...add, name }, c);
-      return p ? [p.key, p.label] : null;
+      return p ? [p.problem, p.label] : null;
     };
     assert.deepEqual(key("_host", V15), ["invalidName", "mappingName"]);
     assert.deepEqual(key("host_1", V15), ["invalidName", "mappingName"]);
     assert.deepEqual(key("host 1", V15), ["invalidName", "mappingName"]);
     assert.equal(key("host-1.lan", V15), null);
     const v14 = { ...add, identifyBy: "duid" as const, mac: "" };
-    const key14 = (name: string) => staticMappingProblem(cfg, sub, null, { ...v14, name }, V14)?.key ?? null;
+    const key14 = (name: string) => staticMappingProblem(cfg, sub, null, { ...v14, name }, V14)?.problem ?? null;
     assert.equal(key14("_host_1"), null);
     assert.equal(key14("host 1"), "invalidName");
     assert.equal(key14("host/1"), "invalidName");
@@ -1039,7 +1039,7 @@ describe("numeric leaves are sent as plain decimals", () => {
       { op: "set_subnet_lease_maximum", value: "LAN,2001:db8::/64,7000" },
     ]);
     // A padded id is the id another subnet holds.
-    assert.equal(subnetProblem(cfg, net, stored, { ...same, subnetId: "002" }, V15)?.key, "subnetIdUsed");
+    assert.equal(subnetProblem(cfg, net, stored, { ...same, subnetId: "002" }, V15)?.problem, "subnetIdUsed");
   });
 
   it("a typed preference and info-refresh-time lose their leading zeros", () => {

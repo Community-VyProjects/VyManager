@@ -52,7 +52,7 @@ describe("networkSettingsProblem", () => {
     const draft = networkSettingsDraft(stored);
     assert.equal(networkSettingsProblem(draft), null);
     assert.equal(networkSettingsProblem({ ...draft, nameServers: [""], domainName: " ", domainSearch: [] }), null);
-    const refused = (token: string, value: string) => ({ key: "catalog.valueInvalid", token, value });
+    const refused = (token: string, value: string) => ({ problem: "catalog.valueInvalid", params: { value }, token });
     assert.deepEqual(networkSettingsProblem({ ...draft, nameServers: ["192.0.2.53", "dns.lan"] }), refused("name-server", "dns.lan"));
     assert.deepEqual(networkSettingsProblem({ ...draft, domainName: "a b" }), refused("domain-name", "a b"));
     assert.deepEqual(networkSettingsProblem({ ...draft, domainSearch: ["-x"] }), refused("domain-search", "-x"));

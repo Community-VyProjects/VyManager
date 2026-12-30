@@ -337,8 +337,8 @@ export function useInterfaceDeleteActions() {
     virtualEthernet: (iface: VirtualEthernetInterface, others: VirtualEthernetInterface[]) => {
       const peer = configuredPeer(iface, others);
       // The device fails the delete of a pair with an end in a network namespace: said up front, and Apply does not post.
-      const problem = virtualEthernetDeleteProblem(iface, others);
-      const refused = problem ? tVeth(`delete.${problem.key}`, problem.values) : null;
+      const issue = virtualEthernetDeleteProblem(iface, others);
+      const refused = issue ? tVeth(`delete.${issue.problem}`, issue.params) : null;
       return action(
         peer
           ? tVeth("delete.titlePair", { name: iface.name, peer: peer.name })

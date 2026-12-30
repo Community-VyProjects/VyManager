@@ -92,13 +92,13 @@ export function LoopbackModal({
   };
 
   const problemText = (p: LoopbackProblem) =>
-    p.key === "addressInvalid" ? te("errors.addressInvalid", { value: p.values?.value ?? "" }) : tc(p.key, p.values);
+    p.problem === "addressInvalid" ? te("errors.addressInvalid", p.params) : tc(p.problem, p.params);
 
   const handleSubmit = async () => {
     const saved = withDrafts(form, drafts);
     const issue = loopbackProblem(original, saved, capabilities);
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      setTab(PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

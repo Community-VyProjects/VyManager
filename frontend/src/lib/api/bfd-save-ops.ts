@@ -1,8 +1,8 @@
 import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile, BfdRangeKey, BfdRanges } from "./bfd";
-import { inRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { flag, leaf, text } from "../save-ops";
 
 // ============================================================================
@@ -57,19 +57,21 @@ export interface BfdPeerFields extends BfdTimerFields {
 }
 
 export type BfdProblem =
-  | { key: "addressRequired" }
-  | { key: "addressInvalid" }
-  | { key: "addressExists"; name: string }
-  | { key: "nameRequired" }
-  | { key: "nameInvalid" }
-  | { key: "nameExists"; name: string }
-  | { key: "range"; field: BfdNumberKey; min: number; max: number }
-  | { key: "sourceAddressInvalid" }
-  | { key: "ipv6SourceAddressRequired" }
-  | { key: "linkLocalSourceRequired" }
-  | { key: "multihopSourceAddressRequired" }
-  | { key: "multihopEchoMode" }
-  | { key: "multihopSourceInterface" };
+  | SaveIssue<
+      | "addressRequired"
+      | "addressInvalid"
+      | "addressExists"
+      | "nameRequired"
+      | "nameInvalid"
+      | "nameExists"
+      | "sourceAddressInvalid"
+      | "ipv6SourceAddressRequired"
+      | "linkLocalSourceRequired"
+      | "multihopSourceAddressRequired"
+      | "multihopEchoMode"
+      | "multihopSourceInterface"
+    >
+  | (SaveIssue<"range"> & { field: BfdNumberKey });
 
 function timerFields(row: BfdPeer | BfdProfile | null | undefined): BfdTimerFields {
   return {
@@ -143,15 +145,12 @@ function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
 // tag and `source address` are VyOS `ip-address` leaves.
 // ============================================================================
 
-function first(...problems: (BfdProblem | null)[]): BfdProblem | null {
-  return problems.find((p) => p !== null) ?? null;
-}
-
 function timerProblem(fields: BfdTimerFields, ranges: BfdRanges): BfdProblem | null {
   const keys: BfdNumberKey[] = ["transmit", "receive", "echoInterval", "multiplier", "minimumTtl"];
   for (const field of keys) {
     const range = ranges[BFD_RANGE_KEYS[field]];
-    if (!inRange(fields[field], range)) return { key: "range", field, ...range };
+    const issue = rangeIssue("range", fields[field], range);
+    if (issue) return { ...issue, field };
   }
   return null;
 }
@@ -165,9 +164,9 @@ export function bfdProfileProblem(
 ): BfdProblem | null {
   const fields = normalizeProfile(updated);
   if (original === null) {
-    if (!fields.name) return { key: "nameRequired" };
-    if (!PROFILE_NAME.test(fields.name)) return { key: "nameInvalid" };
-    if (existing.includes(fields.name)) return { key: "nameExists", name: fields.name };
+    if (!fields.name) return saveIssue("nameRequired");
+    if (!PROFILE_NAME.test(fields.name)) return saveIssue("nameInvalid");
+    if (existing.includes(fields.name)) return saveIssue("nameExists", { name: fields.name });
   }
   return timerProblem(fields, ranges);
 }
@@ -181,22 +180,22 @@ export function bfdPeerProblem(
 ): BfdProblem | null {
   const fields = normalizePeer(updated);
   if (original === null) {
-    if (!fields.address) return { key: "addressRequired" };
-    if (!isIPAddress(fields.address)) return { key: "addressInvalid" };
+    if (!fields.address) return saveIssue("addressRequired");
+    if (!isIPAddress(fields.address)) return saveIssue("addressInvalid");
     const key = canonicalAddress(fields.address);
     const taken = existing.find((address) => canonicalAddress(address) === key);
-    if (taken !== undefined) return { key: "addressExists", name: taken };
+    if (taken !== undefined) return saveIssue("addressExists", { name: taken });
   }
   return first(
     timerProblem(fields, ranges),
-    fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
+    fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? saveIssue("sourceAddressInvalid") : null,
     isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
-      ? { key: "linkLocalSourceRequired" }
+      ? saveIssue("linkLocalSourceRequired")
       : null,
-    isIPv6Address(fields.address) && !fields.sourceAddress ? { key: "ipv6SourceAddressRequired" } : null,
-    fields.multihop && !fields.sourceAddress ? { key: "multihopSourceAddressRequired" } : null,
-    fields.multihop && fields.echoMode ? { key: "multihopEchoMode" } : null,
-    fields.multihop && fields.sourceInterface ? { key: "multihopSourceInterface" } : null,
+    isIPv6Address(fields.address) && !fields.sourceAddress ? saveIssue("ipv6SourceAddressRequired") : null,
+    fields.multihop && !fields.sourceAddress ? saveIssue("multihopSourceAddressRequired") : null,
+    fields.multihop && fields.echoMode ? saveIssue("multihopEchoMode") : null,
+    fields.multihop && fields.sourceInterface ? saveIssue("multihopSourceInterface") : null,
   );
 }
 

@@ -597,11 +597,11 @@ export type BridgeRuleProblemKey =
   | "vlanConflict"
   | "interfaceNameAndGroup";
 
-export interface BridgeRuleProblem {
-  key: BridgeRuleProblemKey;
+export interface BridgeRuleProblem extends SaveIssue<BridgeRuleProblemKey> {
   /** Field the dialog focuses (its tab); `rule_number` for the number itself. */
   field: BridgeRuleField | "rule_number";
-  values?: Record<string, string | number | string[]>;
+  /** Alternatives the message names, joined for the locale where it is shown. */
+  lists?: { protocols: readonly string[] };
 }
 
 export interface BridgeRuleContext {
@@ -627,11 +627,7 @@ const DATE_FIELDS = ["time_startdate", "time_stopdate"] as const;
 const TIME_FIELDS = ["time_starttime", "time_stoptime"] as const;
 
 function rangeProblem(field: RangedField, value: string, range: NumberRange): BridgeRuleProblem {
-  return {
-    key: SPAN_FIELDS.includes(field) ? "rangeOrSpan" : "range",
-    field: field as BridgeRuleField,
-    values: { value, min: range.min, max: range.max },
-  };
+  return { ...saveIssue(SPAN_FIELDS.includes(field) ? "rangeOrSpan" : "range", { value, min: range.min, max: range.max }), field: field as BridgeRuleField };
 }
 
 function isIpv6(value: string): boolean {
@@ -714,10 +710,10 @@ export function bridgeRuleProblem(
   }
 
   if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), ranges.rule_number)) {
-    return { key: "ruleNumberRange", field: "rule_number", values: { max: ranges.rule_number.max } };
+    return { ...saveIssue("ruleNumberRange", { max: ranges.rule_number.max }), field: "rule_number" };
   }
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
-  if (description) return { key: description.problem, field: "description", values: description.params };
+  if (description) return { ...description, field: "description" };
   for (const field of RANGED_FIELDS) {
     const range = ranges[field];
     // A leaf this device lacks: the dialog has no control for it, so the rule holds no value.
@@ -735,79 +731,75 @@ export function bridgeRuleProblem(
   const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== invertibleText(ctx.original?.[field]);
   const rateCount = ranges.limit_rate_count;
   if (rateCount && changed("limit_rate") && !isLimitRate(rule.limit_rate, rateCount, LIMIT_RATE_UNITS)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...rateCount } };
+    return { ...saveIssue("limitRateFormat", { value: rule.limit_rate, ...rateCount }), field: "limit_rate" };
   }
   for (const field of DATE_FIELDS) {
-    if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isDate(rule[field])) return { ...saveIssue("dateFormat", { value: rule[field] }), field };
   }
   for (const field of TIME_FIELDS) {
-    if (changed(field) && !isClockTime(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isClockTime(rule[field])) return { ...saveIssue("timeFormat", { value: rule[field] }), field };
   }
   for (const side of ["source", "destination"] as const) {
     for (const { leaf, key, valid } of TEXT_FORMATS) {
       const field = `${side}_${leaf}` as const;
       const value = rule[field];
-      if (value && value !== invertibleText(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
+      if (value && value !== invertibleText(ctx.original?.[field]) && !valid(value)) return { ...saveIssue(key, { value }), field };
     }
   }
 
-  if (!rule.action) return { key: "actionRequired", field: "action" };
-  if (rule.action === "jump" && !rule.jump_target) return { key: "jumpTargetRequired", field: "jump_target" };
-  if (rule.action !== "jump" && rule.jump_target) return { key: "jumpTargetWithoutJump", field: "jump_target" };
+  if (!rule.action) return { ...saveIssue("actionRequired"), field: "action" };
+  if (rule.action === "jump" && !rule.jump_target) return { ...saveIssue("jumpTargetRequired"), field: "jump_target" };
+  if (rule.action !== "jump" && rule.jump_target) return { ...saveIssue("jumpTargetWithoutJump"), field: "jump_target" };
   if (rule.action !== "queue" && (rule.queue || rule.queue_options.length)) {
-    return { key: "queueNeedsAction", field: rule.queue ? "queue" : "queue_options" };
+    return { ...saveIssue("queueNeedsAction"), field: rule.queue ? "queue" : "queue_options" };
   }
   if (rule.queue_options.includes("fanout") && !isQueueSpan(rule.queue)) {
-    return { key: "fanoutNeedsRange", field: "queue" };
+    return { ...saveIssue("fanoutNeedsRange"), field: "queue" };
   }
   if (
     !rule.log &&
     (rule.log_options_level || rule.log_options_group || rule.log_options_queue_threshold || rule.log_options_snapshot_length)
   ) {
-    return { key: "logOptionsNeedLog", field: "log" };
+    return { ...saveIssue("logOptionsNeedLog"), field: "log" };
   }
 
   for (const side of ["source", "destination"] as const) {
     if (rule[`${side}_mac_mask`] && !rule[`${side}_mac`]) {
-      return { key: "macMaskNeedsMac", field: `${side}_mac_mask` };
+      return { ...saveIssue("macMaskNeedsMac"), field: `${side}_mac_mask` };
     }
     const port = rule[`${side}_port`];
     const portGroup = rule[groupField(side, "port-group")];
-    if (port && portGroup) return { key: "portAndPortGroup", field: `${side}_port` };
+    if (port && portGroup) return { ...saveIssue("portAndPortGroup"), field: `${side}_port` };
     if ((port || portGroup) && !isPortProtocol(rule.protocol)) {
-      return {
-        key: "portNeedsProtocol",
-        field: port ? `${side}_port` : groupField(side, "port-group"),
-        values: { protocols: [...PORT_PROTOCOLS] },
-      };
+      return { ...saveIssue("portNeedsProtocol"), lists: { protocols: PORT_PROTOCOLS }, field: port ? `${side}_port` : groupField(side, "port-group") };
     }
   }
   for (const side of ["inbound", "outbound"] as const) {
     if (rule[`${side}_interface`] && rule[`${side}_interface_group`]) {
-      return { key: "interfaceNameAndGroup", field: `${side}_interface` };
+      return { ...saveIssue("interfaceNameAndGroup"), field: `${side}_interface` };
     }
   }
   if ((rule.tcp_flags.length || rule.tcp_flags_not.length) && rule.protocol !== "tcp") {
-    return { key: "tcpFlagsNeedTcp", field: rule.tcp_flags.length ? "tcp_flags" : "tcp_flags_not" };
+    return { ...saveIssue("tcpFlagsNeedTcp"), field: rule.tcp_flags.length ? "tcp_flags" : "tcp_flags_not" };
   }
   if (rule.fragment_match_frag && rule.fragment_match_non_frag) {
-    return { key: "fragmentExclusive", field: "fragment_match_frag" };
+    return { ...saveIssue("fragmentExclusive"), field: "fragment_match_frag" };
   }
 
   const family = familyFields(rule);
-  if (family.v4.length && family.v6.length) return { key: "familyIpv4Ipv6", field: family.v6[0] };
+  if (family.v4.length && family.v6.length) return { ...saveIssue("familyIpv4Ipv6"), field: family.v6[0] };
   if (rule.ethernet_type === "arp" && (family.v4.length || family.v6.length)) {
-    return { key: "familyArp", field: "ethernet_type" };
+    return { ...saveIssue("familyArp"), field: "ethernet_type" };
   }
   const icmp = ICMP_FIELDS.some((field) => rule[field]);
   const icmpv6 = ICMPV6_FIELDS.some((field) => rule[field]);
-  if (icmp && icmpv6) return { key: "familyIcmp", field: "icmpv6_type" };
+  if (icmp && icmpv6) return { ...saveIssue("familyIcmp"), field: "icmpv6_type" };
 
   const vlan = VLAN_FIELDS.find((field) => rule[field]);
   if (vlan) {
     const ethernetConflict = rule.ethernet_type && !VLAN_ETHERNET_TYPES.includes(rule.ethernet_type);
     if (family.ip.length || icmp || icmpv6 || ethernetConflict) {
-      return { key: "vlanConflict", field: vlan };
+      return { ...saveIssue("vlanConflict"), field: vlan };
     }
   }
   return null;
@@ -860,10 +852,7 @@ function normalizeChainDraft(chain: string, draft: BridgeChainDraft): BridgeChai
 
 export type BridgeChainProblemKey = "defaultJumpTargetRequired" | DescriptionProblemKey;
 
-export interface BridgeChainProblem {
-  key: BridgeChainProblemKey;
-  values?: Record<string, string | number>;
-}
+export type BridgeChainProblem = SaveIssue<BridgeChainProblemKey>;
 
 /** `current` is the loaded chain (null for a new one or a base chain that holds nothing). */
 export function bridgeChainProblem(
@@ -873,9 +862,9 @@ export function bridgeChainProblem(
 ): BridgeChainProblem | null {
   const next = normalizeChainDraft(chain, draft);
   const description = changedDescriptionIssue(current?.description, next.description);
-  if (description) return { key: description.problem, values: description.params };
+  if (description) return description;
   if (isNamedChain(chain) && next.default_action === "jump" && !next.default_jump_target) {
-    return { key: "defaultJumpTargetRequired" };
+    return saveIssue("defaultJumpTargetRequired");
   }
   return null;
 }

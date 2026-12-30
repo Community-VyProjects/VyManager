@@ -803,12 +803,7 @@ describe("1.4 capabilities", () => {
     draft.name = "c";
     draft.values = { rtt: "5000000" };
     assert.equal(qosPolicyProblem(null, draft, CAPS15, []), null);
-    assert.deepEqual(qosPolicyProblem(null, draft, CAPS14, []), {
-      key: "leafRange",
-      where: [{ kind: "policy", name: "c" }],
-      field: "rtt",
-      values: { min: 1, max: 3600000 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, draft, CAPS14, []), { problem: "leafRange", params: { min: 1, max: 3600000 }, where: [{ kind: "policy", name: "c" }], field: "rtt" });
   });
 });
 
@@ -822,7 +817,7 @@ describe("policy save checks", () => {
     d.name = name;
     return d;
   };
-  const key = (p: QoSProblem | null) => p?.key ?? null;
+  const key = (p: QoSProblem | null) => p?.problem ?? null;
 
   it("names", () => {
     assert.equal(qosPolicyProblem(null, qosPolicyDraft(null, "shaper"), CAPS15, []), null);
@@ -835,11 +830,7 @@ describe("policy save checks", () => {
     }
     assert.equal(qosPolicyProblem(null, named("shaper", "Wan_1-x"), CAPS15, []), null);
     const other = policyOf(named("cake", "wan"));
-    assert.deepEqual(qosPolicyProblem(null, named("shaper", " wan "), CAPS15, [other]), {
-      key: "policyExists",
-      where: [],
-      values: { name: "wan" },
-    });
+    assert.deepEqual(qosPolicyProblem(null, named("shaper", " wan "), CAPS15, [other]), { problem: "policyExists", params: { name: "wan" }, where: [] });
   });
 
   it("a changed description is one line without quotes, up to 255 UTF-8 bytes, and names its row", () => {
@@ -848,17 +839,11 @@ describe("policy save checks", () => {
     d.values = { description: "中".repeat(85) };
     assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
     d.values = { description: "中".repeat(86) };
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "descriptionTooLong", where: policy, field: "description", values: { max: 255 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "descriptionTooLong", params: { max: 255 }, where: policy, field: "description" });
     d.values = { description: "it's" };
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "descriptionQuote", where: policy, field: "description", values: { character: "'" },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "descriptionQuote", params: { character: "'" }, where: policy, field: "description" });
     d.values = { description: "a\nb" };
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "descriptionMultiline", where: policy, field: "description", values: {},
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "descriptionMultiline", params: {}, where: policy, field: "description" });
     d.values = {};
     d.classes = [{
       id: "2",
@@ -866,16 +851,9 @@ describe("policy save checks", () => {
       matchGroups: [],
       matches: [{ name: "m", values: { description: "x".repeat(256) }, flags: [] }],
     }];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "descriptionQuote", where: [{ kind: "class", id: "2" }], field: "description", values: { character: '"' },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "descriptionQuote", params: { character: '"' }, where: [{ kind: "class", id: "2" }], field: "description" });
     d.classes[0].values = {};
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "descriptionTooLong",
-      where: [{ kind: "class", id: "2" }, { kind: "match", name: "m" }],
-      field: "description",
-      values: { max: 255 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "descriptionTooLong", params: { max: 255 }, where: [{ kind: "class", id: "2" }, { kind: "match", name: "m" }], field: "description" });
   });
 
   it("ranges and name-or-number leaves", () => {
@@ -885,12 +863,7 @@ describe("policy save checks", () => {
     d.classes[0].values["set-dscp"] = "63";
     assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
     d.classes[0].values["set-dscp"] = "64";
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "leafNameOrNumber",
-      where: [{ kind: "class", id: "2" }],
-      field: "set-dscp",
-      values: { min: 0, max: 63 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "leafNameOrNumber", params: { min: 0, max: 63 }, where: [{ kind: "class", id: "2" }], field: "set-dscp" });
     d.classes[0].values["set-dscp"] = "ef";
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "leafNameOrNumber");
     d.classes[0].values = { "average-packet": "8" };
@@ -901,20 +874,10 @@ describe("policy save checks", () => {
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "leafRange");
     d.classes[0].values = {};
     d.default = { id: "default", values: { priority: "8" }, matchGroups: [], matches: [] };
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "leafRange",
-      where: [{ kind: "defaultClass" }],
-      field: "priority",
-      values: { min: 0, max: 7 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "leafRange", params: { min: 0, max: 7 }, where: [{ kind: "defaultClass" }], field: "priority" });
     d.default.values = {};
     d.classes[0].matches = [{ name: "m", values: { "ip/protocol": "tcp", "ether/protocol": "70000" }, flags: [] }];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "leafNameOrNumber",
-      where: [{ kind: "class", id: "2" }, { kind: "match", name: "m" }],
-      field: "ether/protocol",
-      values: { min: 1, max: 65535 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "leafNameOrNumber", params: { min: 1, max: 65535 }, where: [{ kind: "class", id: "2" }, { kind: "match", name: "m" }], field: "ether/protocol" });
   });
 
   it("leaf range edges", () => {
@@ -978,11 +941,7 @@ describe("policy save checks", () => {
   it("class ids", () => {
     const d = named("shaper", "s");
     d.classes = [{ id: "1", values: {}, matchGroups: [], matches: [] }];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "classIdInvalid",
-      where: [],
-      values: { id: "1", min: 2, max: 4095 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "classIdInvalid", params: { id: "1", min: 2, max: 4095 }, where: [] });
     d.classes = [{ id: "2", values: {}, matchGroups: [], matches: [] }, { id: " 2 ", values: {}, matchGroups: [], matches: [] }];
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "classIdDuplicate");
     d.classes = [{ id: " ", values: { bandwidth: "1mbit" }, matchGroups: [], matches: [] }];
@@ -1003,11 +962,7 @@ describe("policy save checks", () => {
     d.classes = cls([{ name: "a", values: {}, flags: [] }, { name: "a ", values: {}, flags: [] }]);
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "matchNameDuplicate");
     d.classes = cls([{ name: "a", values: { "ip/dscp": "EF" }, flags: ["ipv6/tcp/ack"] }]);
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "matchIpAndIpv6",
-      where: [{ kind: "class", id: "2" }, { kind: "match", name: "a" }],
-      values: {},
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "matchIpAndIpv6", params: {}, where: [{ kind: "class", id: "2" }, { kind: "match", name: "a" }] });
   });
 
   it("a CLI-made comma match name blocks only a save that touches that match", () => {
@@ -1037,11 +992,7 @@ describe("policy save checks", () => {
 
     const changed = qosPolicyDraft(original);
     changed.classes[0].matches[0].values.mark = "9";
-    assert.deepEqual(qosPolicyProblem(original, changed, CAPS15, [original]), {
-      key: "matchNameInvalid",
-      where: [{ kind: "class", id: "2" }],
-      values: { name: "a,b" },
-    });
+    assert.deepEqual(qosPolicyProblem(original, changed, CAPS15, [original]), { problem: "matchNameInvalid", params: { name: "a,b" }, where: [{ kind: "class", id: "2" }] });
   });
 
   it("random-detect precedences and thresholds", () => {
@@ -1049,17 +1000,13 @@ describe("policy save checks", () => {
     const d = named("random-detect", "rd");
     const prec = (id: string, values: Record<string, string>) => ({ id, values });
     d.precedences = [prec("8", {})];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { key: "precedenceInvalid", where: [], values: { id: "8", min: 0, max: 7 } });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "precedenceInvalid", params: { id: "8", min: 0, max: 7 }, where: [] });
     d.precedences = [prec("1", {}), prec("1", {})];
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "precedenceDuplicate");
     d.precedences = [prec("", { "queue-limit": "40" })];
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "precedenceRequired");
     d.precedences = [prec("3", { "queue-limit": "5" })];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "queueLimitBelowMax",
-      where: [{ kind: "precedence", id: "3" }],
-      values: { max: 18 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "queueLimitBelowMax", params: { max: 18 }, where: [{ kind: "precedence", id: "3" }] });
     d.precedences = [prec("3", { "queue-limit": "18" })];
     assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
     d.precedences = [prec("3", { "minimum-threshold": "18" })];
@@ -1140,7 +1087,7 @@ describe("traffic match groups", () => {
     const groups = [tmgOf(full())];
     assert.equal(qosTmgProblem(null, qosTmgDraft(null), CAPS15, groups), null);
     assert.equal(qosTmgHasChanges(null, qosTmgDraft(null), CAPS15), false);
-    const p = (d: QoSTmgDraft, original: QoSTrafficMatchGroup | null = null) => qosTmgProblem(original, d, CAPS15, groups)?.key ?? null;
+    const p = (d: QoSTmgDraft, original: QoSTrafficMatchGroup | null = null) => qosTmgProblem(original, d, CAPS15, groups)?.problem ?? null;
     assert.equal(p({ name: "", description: "x", matchGroups: [], matches: [] }), "nameRequired");
     assert.equal(p({ name: "-g", description: "", matchGroups: [], matches: [] }), "groupNameInvalid");
     assert.equal(p({ name: "g,1", description: "", matchGroups: [], matches: [] }), "groupNameInvalid");
@@ -1149,9 +1096,9 @@ describe("traffic match groups", () => {
     const described = (description: string) => qosTmgProblem(null, { name: "g", description, matchGroups: [], matches: [] }, CAPS15, groups);
     const group = [{ kind: "group", name: "g" }];
     assert.equal(described("中".repeat(85)), null);
-    assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", where: group, field: "description", values: { max: 255 } });
-    assert.deepEqual(described("it's"), { key: "descriptionQuote", where: group, field: "description", values: { character: "'" } });
-    assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", where: group, field: "description", values: {} });
+    assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 }, where: group, field: "description" });
+    assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" }, where: group, field: "description" });
+    assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {}, where: group, field: "description" });
     const edit = qosTmgDraft(groups[0]);
     edit.matchGroups.push("voip");
     assert.equal(p(edit, groups[0]), "groupSelfReference");
@@ -1183,7 +1130,7 @@ describe("traffic match groups", () => {
       const d = qosTmgDraft(stored);
       edit(d);
       assert.ok(saveTmg(stored, d).length > 0);
-      assert.deepEqual(qosTmgProblem(stored, d, CAPS15, groups), { key: "groupNameInvalid", where: [], values: { name: "a,b" } });
+      assert.deepEqual(qosTmgProblem(stored, d, CAPS15, groups), { problem: "groupNameInvalid", params: { name: "a,b" }, where: [] });
       assert.equal(qosTmgHasChanges(stored, d, CAPS15), true);
     }
     assert.deepEqual(record(qosDeleteTmgOps("a,b")), [op("delete_tmg", "a,b")]);
@@ -1211,11 +1158,7 @@ describe("traffic match groups", () => {
 
     const changed = qosTmgDraft(stored);
     changed.matches[0].values.mark = "9";
-    assert.deepEqual(qosTmgProblem(stored, changed, CAPS15, groups), {
-      key: "matchNameInvalid",
-      where: [{ kind: "group", name: "g" }],
-      values: { name: "a,b" },
-    });
+    assert.deepEqual(qosTmgProblem(stored, changed, CAPS15, groups), { problem: "matchNameInvalid", params: { name: "a,b" }, where: [{ kind: "group", name: "g" }] });
   });
 
   it("1.4 has no traffic-match-group leaves", () => {
@@ -1250,8 +1193,8 @@ describe("bindings and deletes", () => {
   it("binding checks", () => {
     assert.equal(qosBindingProblem(null, qosBindingDraft(null)), null);
     assert.equal(qosBindingHasChanges(null, qosBindingDraft(null)), false);
-    assert.equal(qosBindingProblem(null, { name: "", ingress: "lim", egress: "" })?.key, "interfaceRequired");
-    assert.equal(qosBindingProblem(null, { name: "eth0", ingress: "", egress: "" })?.key, "bindingPolicyRequired");
+    assert.equal(qosBindingProblem(null, { name: "", ingress: "lim", egress: "" })?.problem, "interfaceRequired");
+    assert.equal(qosBindingProblem(null, { name: "eth0", ingress: "", egress: "" })?.problem, "bindingPolicyRequired");
     assert.equal(qosBindingProblem(binding("eth0", "lim", null), { name: "eth0", ingress: "", egress: "" }), null);
   });
 
@@ -1410,7 +1353,7 @@ describe("op coverage", () => {
 });
 
 describe("zero-padded whole numbers", () => {
-  const key = (p: QoSProblem | null) => p?.key ?? null;
+  const key = (p: QoSProblem | null) => p?.problem ?? null;
   const cls = (id: string, values: Record<string, string> = {}, matches: QoSMatchDraft[] = []): QoSClassDraft =>
     ({ id, values, matchGroups: [], matches });
   const shaper = (classes: QoSClassDraft[]): QoSPolicyDraft => {
@@ -1461,9 +1404,7 @@ describe("zero-padded whole numbers", () => {
       op("set_policy_field", "fq-codel,fq,queue-limit,10999"),
     ]);
     d.values = { "queue-limit": "011000" };
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
-      key: "leafRange", where: [{ kind: "policy", name: "fq" }], field: "queue-limit", values: { min: 2, max: 10999 },
-    });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "leafRange", params: { min: 2, max: 10999 }, where: [{ kind: "policy", name: "fq" }], field: "queue-limit" });
   });
 
   it("a padded value equal to the stored one emits nothing, whichever side holds the padding", () => {
@@ -1497,16 +1438,14 @@ describe("zero-padded whole numbers", () => {
     edit.classes[0].values.priority = "003";
     assert.deepEqual(savePolicy(original, edit), [op("set_class_field", "shaper,s,10,priority,3")]);
     edit.classes[0].values.priority = "021";
-    assert.deepEqual(qosPolicyProblem(original, edit, CAPS15, [original]), {
-      key: "leafRange", where: [{ kind: "class", id: "10" }], field: "priority", values: { min: 0, max: 20 },
-    });
+    assert.deepEqual(qosPolicyProblem(original, edit, CAPS15, [original]), { problem: "leafRange", params: { min: 0, max: 20 }, where: [{ kind: "class", id: "10" }], field: "priority" });
     edit.classes[0].values.priority = "020";
     assert.equal(qosPolicyProblem(original, edit, CAPS15, [original]), null);
   });
 
   it("class ids that differ only by padding are one id", () => {
     const d = shaper([cls("2", { priority: "1" }), cls("02", { priority: "2" })]);
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { key: "classIdDuplicate", where: [], values: { id: "2" } });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "classIdDuplicate", params: { id: "2" }, where: [] });
     // A new row that pads a stored class id is that class, so the second row is a duplicate.
     const original = policyOf(shaper([cls("2", { priority: "1" })]));
     const edit = qosPolicyDraft(original);
@@ -1561,7 +1500,7 @@ describe("zero-padded whole numbers", () => {
     assert.deepEqual(savePolicy(policyOf(d), qosPolicyDraft(original)), []);
 
     d.precedences = [{ id: "3", values: {} }, { id: "003", values: {} }];
-    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { key: "precedenceDuplicate", where: [], values: { id: "3" } });
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { problem: "precedenceDuplicate", params: { id: "3" }, where: [] });
     d.precedences = [{ id: "3", values: { "queue-limit": "04294967296" } }];
     assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "leafRange");
     d.precedences = [{ id: "3", values: { "queue-limit": "04294967295" } }];
@@ -1614,7 +1553,7 @@ describe("QoS description problem text", () => {
   it("is the common text behind the row the description belongs to", () => {
     const form = readFileSync(new URL("../../components/qos/QoSFieldForm.tsx", import.meta.url), "utf8");
     assert.ok(
-      form.includes('if (isDescriptionProblem(problem.key)) return tc("rowError", { name: where, error: tc(problem.key, problem.values) });'),
+      form.includes('if (isDescriptionProblem(issue.problem)) return tc("rowError", { name: where, error: tc(issue.problem, issue.params) });'),
     );
   });
 });

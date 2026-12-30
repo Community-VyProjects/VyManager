@@ -71,12 +71,12 @@ export function MdnsSettingsModal({
   const unchanged = mdnsOps(config, submitted).length === 0;
 
   const handleSubmit = async () => {
-    const problem = mdnsProblem(submitted, cacheEntriesRange);
-    if (problem) {
+    const issue = mdnsProblem(submitted, cacheEntriesRange);
+    if (issue) {
       setError(
-        problem.key === "cacheEntriesRange"
-          ? tc("rangeError", { ...problem.values, field: t("content.cacheEntries") })
-          : t(`problem.${problem.key}`, problem.values),
+        issue.problem === "cacheEntriesRange"
+          ? tc("rangeError", { ...issue.params, field: t("content.cacheEntries") })
+          : t(`problem.${issue.problem}`, issue.params),
       );
       return;
     }

@@ -84,9 +84,9 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   };
 
   const problemText = (p: NonNullable<typeof problem | typeof onSave>) =>
-    isFieldRange(rangeLabels, p.key)
-      ? tc("rangeError", { field: rangeLabels[p.key], ...p.values })
-      : t(`modal.errors.${p.key}`, p.values);
+    isFieldRange(rangeLabels, p.problem)
+      ? tc("rangeError", { field: rangeLabels[p.problem], ...p.params })
+      : t(`modal.errors.${p.problem}`, p.params);
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;

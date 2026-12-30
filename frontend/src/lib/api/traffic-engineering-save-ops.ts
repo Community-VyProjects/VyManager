@@ -6,6 +6,7 @@ import type {
   TrafficEngineeringConfig,
 } from "./traffic-engineering";
 import { ANY_WHOLE, inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { multi, requiredLeaf, text, textList, wholeLeaf } from "../save-ops";
 
 // ============================================================================
@@ -35,15 +36,16 @@ export interface TeInterfaceFields extends Record<TeInterfaceNumberKey, string> 
 type Caps = Pick<TrafficEngineeringCapabilities, "ranges"> | null | undefined;
 
 export type TeProblem =
-  | { key: "nameRequired" }
-  | { key: "nameInvalid" }
-  | { key: "groupExists"; name: string }
-  | { key: "bitRequired" }
-  | { key: "bitTaken"; name: string }
-  | { key: "interfaceRequired" }
-  | { key: "interfaceExists"; name: string }
-  | { key: "numberInvalid"; field: TeRangeKey }
-  | { key: "range"; field: TeRangeKey; min: number; max: number };
+  | SaveIssue<
+      | "nameRequired"
+      | "nameInvalid"
+      | "groupExists"
+      | "bitRequired"
+      | "bitTaken"
+      | "interfaceRequired"
+      | "interfaceExists"
+    >
+  | (SaveIssue<"numberInvalid" | "range"> & { field: TeRangeKey });
 
 export function adminGroupFields(group: AdminGroup | null | undefined): AdminGroupFields {
   return { name: text(group?.name), bitPosition: text(group?.bit_position) };
@@ -74,8 +76,8 @@ function rangeProblem(caps: Caps, field: TeRangeKey, value: string): TeProblem |
   if (inRange(value, range ?? ANY_WHOLE)) return null;
   // parseWhole is NaN for anything that is not digits.
   return range && !Number.isNaN(parseWhole(value))
-    ? { key: "range", field, min: range.min, max: range.max }
-    : { key: "numberInvalid", field };
+    ? { ...saveIssue("range", { min: range.min, max: range.max }), field }
+    : { ...saveIssue("numberInvalid"), field };
 }
 
 /**
@@ -90,16 +92,16 @@ export function adminGroupProblem(
 ): TeProblem | null {
   const name = original ? original.name : text(fields.name);
   if (!original) {
-    if (!name) return { key: "nameRequired" };
-    if (!/^[-a-zA-Z0-9]+$/.test(name)) return { key: "nameInvalid" };
-    if (groups.some((g) => g.name === name)) return { key: "groupExists", name };
+    if (!name) return saveIssue("nameRequired");
+    if (!/^[-a-zA-Z0-9]+$/.test(name)) return saveIssue("nameInvalid");
+    if (groups.some((g) => g.name === name)) return saveIssue("groupExists", { name });
   }
   const bit = wholeText(fields.bitPosition);
-  if (!bit) return { key: "bitRequired" };
+  if (!bit) return saveIssue("bitRequired");
   const range = rangeProblem(caps, "bit_position", bit);
   if (range) return range;
   const taken = groups.find((g) => g.name !== name && g.bit_position != null && g.bit_position === Number(bit));
-  if (taken) return { key: "bitTaken", name: taken.name };
+  if (taken) return saveIssue("bitTaken", { name: taken.name });
   return null;
 }
 
@@ -112,8 +114,8 @@ export function teInterfaceProblem(
 ): TeProblem | null {
   if (!original) {
     const name = text(fields.name);
-    if (!name) return { key: "interfaceRequired" };
-    if (interfaces.some((i) => i.name === name)) return { key: "interfaceExists", name };
+    if (!name) return saveIssue("interfaceRequired");
+    if (interfaces.some((i) => i.name === name)) return saveIssue("interfaceExists", { name });
   }
   for (const key of TE_INTERFACE_NUMBER_KEYS) {
     const problem = rangeProblem(caps, key, wholeText(fields[key]));

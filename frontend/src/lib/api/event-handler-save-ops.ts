@@ -1,4 +1,5 @@
 import type { BatchOperation, EventEnvironmentVar, EventHandlerEntry } from "./event-handler";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, requiredLeaf, text, textOrNull } from "../save-ops";
 
 /** The event modal's raw field values. */
@@ -50,28 +51,26 @@ export function normalizeEventDraft(draft: EventDraft): EventHandlerEntry {
   };
 }
 
-export type EnvVarProblem =
-  | { key: "envNameRequired"; values: Record<string, never> }
-  | { key: "envNameInvalid"; values: { name: string } }
-  | { key: "envExists"; values: { name: string } };
+export type EnvVarProblem = SaveIssue<"envNameRequired" | "envNameInvalid" | "envExists">;
 
 /** Why a new environment variable `name` cannot join `environment`, or null. */
 export function envVarProblem(environment: readonly EventEnvironmentVar[], name: string): EnvVarProblem | null {
   const trimmed = text(name);
-  if (!trimmed) return { key: "envNameRequired", values: {} };
-  if (badName(trimmed)) return { key: "envNameInvalid", values: { name: trimmed } };
+  if (!trimmed) return saveIssue("envNameRequired");
+  if (badName(trimmed)) return saveIssue("envNameInvalid", { name: trimmed });
   if (environment.some((env) => text(env.name) === trimmed)) {
-    return { key: "envExists", values: { name: trimmed } };
+    return saveIssue("envExists", { name: trimmed });
   }
   return null;
 }
 
-export type EventProblem =
-  | { key: "nameRequired"; values: Record<string, never> }
-  | { key: "nameInvalid"; values: Record<string, never> }
-  | { key: "nameExists"; values: { name: string } }
-  | { key: "patternRequired"; values: Record<string, never> }
-  | { key: "pathRequired"; values: Record<string, never> };
+export type EventProblem = SaveIssue<
+  | "nameRequired"
+  | "nameInvalid"
+  | "nameExists"
+  | "patternRequired"
+  | "pathRequired"
+>;
 
 /**
  * The first reason the lab would reject this event, or null. Lab verify (both
@@ -83,14 +82,14 @@ export type EventProblem =
 export function eventProblem(draft: EventDraft, existingNames: readonly string[] | null): EventProblem | null {
   const event = normalizeEventDraft(draft);
   if (existingNames === null) {
-    if (event.name.includes(",")) return { key: "nameInvalid", values: {} };
+    if (event.name.includes(",")) return saveIssue("nameInvalid");
   } else {
-    if (!event.name) return { key: "nameRequired", values: {} };
-    if (badName(event.name)) return { key: "nameInvalid", values: {} };
-    if (existingNames.includes(event.name)) return { key: "nameExists", values: { name: event.name } };
+    if (!event.name) return saveIssue("nameRequired");
+    if (badName(event.name)) return saveIssue("nameInvalid");
+    if (existingNames.includes(event.name)) return saveIssue("nameExists", { name: event.name });
   }
-  if (!event.filter.pattern) return { key: "patternRequired", values: {} };
-  if (!event.script.path) return { key: "pathRequired", values: {} };
+  if (!event.filter.pattern) return saveIssue("patternRequired");
+  if (!event.script.path) return saveIssue("pathRequired");
   return null;
 }
 

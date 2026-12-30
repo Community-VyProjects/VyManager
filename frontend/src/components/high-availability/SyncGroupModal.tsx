@@ -71,10 +71,10 @@ export function SyncGroupModal({
     }));
   };
 
-  const problemText = (problem: HAProblem<VrrpSyncGroupProblemKey>): string => {
-    if (problem.key === "outOfRange") return haRangeText(t, tc, problem);
-    if (problem.key === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
-    return t(`syncModal.${problem.key}`, { name: problem.name ?? "" });
+  const problemText = (issue: HAProblem<VrrpSyncGroupProblemKey>): string => {
+    if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
+    if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    return t(`syncModal.${issue.problem}`, issue.params);
   };
 
   const close = (open: boolean) => {

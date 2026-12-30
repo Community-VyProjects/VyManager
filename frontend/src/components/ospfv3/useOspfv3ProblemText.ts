@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { ospfv3ProblemArgs, type Ospfv3Problem } from "@/lib/api/ospfv3-save-ops";
+import type { Ospfv3Problem } from "@/lib/api/ospfv3-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 
 /** The text of a failed OSPFv3 save check. */
@@ -22,10 +22,9 @@ export function useOspfv3ProblemText(): (problem: Ospfv3Problem) => string {
     ifmtuRange: t("interfaceModal.interfaceMtu"),
     instanceIdRange: t("fields.instanceId"),
   };
-  return (problem) => {
-    const params = ospfv3ProblemArgs(problem);
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+  return ({ problem, params }) => {
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, params);
   };
 }

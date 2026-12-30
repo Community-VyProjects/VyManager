@@ -171,7 +171,7 @@ describe("the dynamic DNS, mDNS, Salt minion, SNMP and web proxy dialogs", () =>
     // Keyed by day and read with Object.hasOwn: the day token is served text.
     assert.match(period, /const \[typedTimes, setTypedTimes\] = useState<Record<string, string>>\(\{\}\);/);
     assert.match(period, /Object\.hasOwn\(typedTimes, d\.day\) \? typedTimes\[d\.day\] : d\.time \?\? ""/);
-    assert.match(period, /days: withTypedTimes\(days, typedTimes\),\n\s*\};\n\s*const problem = timePeriodProblem\(period, existingNames, isEdit\);/);
+    assert.match(period, /days: withTypedTimes\(days, typedTimes\),\n\s*\};\n\s*const issue = timePeriodProblem\(period, existingNames, isEdit\);/);
     // A removed day drops its typed time.
     assert.match(period, /setDays\(days\.filter\(\(d\) => d\.day !== day\)\);\n(\s*\/\/[^\n]*\n)?\s*setTypedTimes\(\(prev\) => \{\n\s*const next = \{ \.\.\.prev \};\n\s*delete next\[day\];/);
     assert.doesNotMatch(period, /newTime/);
@@ -187,7 +187,7 @@ describe("the dynamic DNS, mDNS, Salt minion, SNMP and web proxy dialogs", () =>
       }
       // A range problem reads the shared message; the feature catalog has no copy of it.
       if (source.includes("<NumberField")) {
-        assert.match(source, /tc\("rangeError", \{ \.\.\.problem\.values, field: /, file);
+        assert.match(source, /tc\("rangeError", \{ \.\.\.issue\.params, field: /, file);
         assert.doesNotMatch(source, /t\("errors\.range"/, file);
       }
     }
@@ -224,7 +224,7 @@ describe("the DHCP relay dialogs", () => {
 
     const v6 = readFileSync("src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx", "utf8");
     for (const source of [v4, v6]) {
-      assert.match(source, /\? tc\("rangeError", \{ field: rangeLabels\[p\.key\], \.\.\.p\.values \}\)\n\s*: t\(`modal\.errors\.\$\{p\.key\}`, p\.values\);/);
+      assert.match(source, /\? tc\("rangeError", \{ field: rangeLabels\[p\.problem\], \.\.\.p\.params \}\)\n\s*: t\(`modal\.errors\.\$\{p\.problem\}`, p\.params\);/);
     }
     assert.match(v6, /const \{ submitted, onSave, shown: problem \} = dhcpv6RelayTypedCheck\(config, draft, serverDrafts, capabilities\);/);
     assert.match(v6, /if \(onSave\) \{\n\s*setError\(problemText\(onSave\)\);\n\s*return;/);

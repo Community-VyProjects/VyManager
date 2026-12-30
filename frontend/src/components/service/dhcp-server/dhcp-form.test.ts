@@ -207,7 +207,7 @@ describe("a range beside the others of its subnet", () => {
   const range = (startIp: string, stopIp: string) => ({ subnet: "192.168.1.0/24", startIp, stopIp });
   const key = (startIp: string, stopIp: string, id?: string) => {
     const found = validateRangeShared(range(startIp, stopIp), network, id);
-    return found && (typeof found === "string" ? found : found.key.replace("subnetForm.errors.", ""));
+    return found && (typeof found === "string" ? found : found.problem.replace("subnetForm.errors.", ""));
   };
 
   it("lies in the subnet, start first", () => {

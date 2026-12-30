@@ -10,6 +10,7 @@
 
 import { isIPAddressOrPrefix } from "../validators/ip-address";
 import { isPortOrRange, isPortRangeValue } from "../validators/port-multi";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, multi, textOrNull } from "../save-ops";
 
 export interface SuricataMember {
@@ -74,10 +75,8 @@ export type SuricataIssueKey =
   | "badLogType"
   | "noLogType";
 
-export interface SuricataIssue {
+export interface SuricataIssue extends SaveIssue<SuricataIssueKey> {
   level: "block" | "warn";
-  key: SuricataIssueKey;
-  values?: Record<string, string>;
 }
 
 /** Warnings the "add the missing standard groups" button fixes. */
@@ -271,9 +270,9 @@ function missingRefs(groups: SuricataGroup[]): string[] {
 export function reviewConfig(config: SuricataConfig, eve: EveValues, stored: SuricataConfig | null): SuricataIssue[] {
   const issues: SuricataIssue[] = [];
   const block = (key: SuricataIssueKey, values?: Record<string, string>) =>
-    issues.push({ level: "block", key, values });
+    issues.push({ ...saveIssue(key, values), level: "block" });
   const warn = (key: SuricataIssueKey, values?: Record<string, string>) =>
-    issues.push({ level: "warn", key, values });
+    issues.push({ ...saveIssue(key, values), level: "warn" });
 
   if (config.interfaces.length === 0) block("noInterface");
   for (const name of config.interfaces) {

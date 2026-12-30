@@ -148,16 +148,16 @@ export function BridgeModal({
 
   const problemText = (p: BridgeProblem) => {
     if (!isOwnProblem(p)) return sharedProblemText(p);
-    if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
-    if (p.key === "range" && p.field) {
-      return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", p.params);
+    if (p.problem === "range" && p.field) {
+      return tc("rangeError", { field: rangeLabel(p.field), ...p.params });
     }
-    return t(`validation.${p.key as Exclude<BridgeOwnProblemKey, "alreadyConfigured" | "range">}`, p.values);
+    return t(`validation.${p.problem as Exclude<BridgeOwnProblemKey, "alreadyConfigured" | "range">}`, p.params);
   };
 
   /** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */
   const problemTab = (p: BridgeProblem): BridgeTab => {
-    if (p.key === "capabilitiesMissing") return tab;
+    if (p.problem === "capabilitiesMissing") return tab;
     return p.area === "eapol" ? "basic" : p.area;
   };
 

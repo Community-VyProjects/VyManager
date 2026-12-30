@@ -68,7 +68,7 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
   const allocationLabel = (family: MplsFamily) =>
     family === "ipv4" ? t("filters.ipv4AccessList") : t("filters.ipv6AccessList");
   /** The card and the label of each list a problem names. */
-  const problemLabels: Record<MplsLdpFiltersProblem["key"], [card: string, label: string]> = {
+  const problemLabels: Record<MplsLdpFiltersProblem["problem"], [card: string, label: string]> = {
     allocationIpv4Range: [t("filters.allocation"), allocationLabel("ipv4")],
     allocationIpv6Range: [t("filters.allocation"), allocationLabel("ipv6")],
     exportIpv4FilterRange: [t("filters.export"), listLabel("ipv4", "filter_access_list")],
@@ -81,9 +81,9 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
     importIpv6NeighborRange: [t("filters.import"), listLabel("ipv6", "neighbor_access_list")],
   };
   /** A list is named with its card, which its own label does not name. */
-  const problemText = ({ key, values }: MplsLdpFiltersProblem) => {
-    const [section, field] = problemLabels[key];
-    return tc("rowError", { name: section, error: tc("rangeError", { field, ...values }) });
+  const problemText = ({ problem, params }: MplsLdpFiltersProblem) => {
+    const [section, field] = problemLabels[problem];
+    return tc("rowError", { name: section, error: tc("rangeError", { field, ...params }) });
   };
 
   const update = (fn: (prev: MplsLdpFiltersDraft) => MplsLdpFiltersDraft) => {

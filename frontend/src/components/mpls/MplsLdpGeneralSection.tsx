@@ -51,9 +51,9 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
     sessionIpv6HoldtimeRange: t("general.timers.session_ipv6_holdtime"),
   };
   const problemText = (p: MplsLdpGeneralProblem) =>
-    isFieldRange(rangeLabels, p.key)
-      ? tc("rangeError", { field: rangeLabels[p.key], ...p.values })
-      : t(`problems.${p.key}`, p.values);
+    isFieldRange(rangeLabels, p.problem)
+      ? tc("rangeError", { field: rangeLabels[p.problem], ...p.params })
+      : t(`problems.${p.problem}`, p.params);
   const [draft, setDraft] = useState<MplsLdpGeneralDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

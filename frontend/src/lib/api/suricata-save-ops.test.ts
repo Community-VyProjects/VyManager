@@ -76,7 +76,7 @@ describe("suricata setup", () => {
 describe("suricata review", () => {
   it("blocks a save the device would reject with a message key", () => {
     const reasons = blockers(setup({ interfaces: [], logAlerts: false }), EVE, null);
-    assert.deepEqual(reasons.map((issue) => issue.key), ["noInterface"]);
+    assert.deepEqual(reasons.map((issue) => issue.problem), ["noInterface"]);
   });
 
   it("warns when the capture variables are missing but does not block a custom group", () => {
@@ -84,17 +84,17 @@ describe("suricata review", () => {
     config.port_groups = [{ name: "http-ports", members: [{ value: "80", exclude: false }], groups: [] }];
     const issues = reviewConfig(config, EVE, null);
     assert.equal(issues.some((issue) => issue.level === "block"), false);
-    const ports = issues.find((issue) => issue.key === "missingCapturePorts");
-    assert.equal(ports?.values?.variables, "$GENEVE_PORTS, $VXLAN_PORTS, $TEREDO_PORTS");
+    const ports = issues.find((issue) => issue.problem === "missingCapturePorts");
+    assert.equal(ports?.params?.variables, "$GENEVE_PORTS, $VXLAN_PORTS, $TEREDO_PORTS");
   });
 
   it("checks the log destination and types against the capability lists", () => {
     const config = setup();
     config.log = { ...config.log, filetype: "redis", types: ["alert", "geoip"], types_set: true };
-    const keys = blockers(config, EVE, null).map((issue) => [issue.key, issue.values?.type]);
+    const keys = blockers(config, EVE, null).map((issue) => [issue.problem, issue.params.type]);
     assert.deepEqual(keys, [["badFiletype", undefined], ["badLogType", "geoip"]]);
     assert.deepEqual(
-      blockers(setup(), { filetypes: [], types: [] }, null).map((issue) => issue.key),
+      blockers(setup(), { filetypes: [], types: [] }, null).map((issue) => issue.problem),
       ["badLogType"],
     );
   });
@@ -104,7 +104,7 @@ describe("suricata review", () => {
       const config = setup();
       const [first, ...rest] = config[kind];
       const group = { ...first, members: [{ value, exclude: false }] };
-      return blockers({ ...config, [kind]: [group, ...rest] }, EVE, null).map((issue) => [issue.key, issue.values?.value]);
+      return blockers({ ...config, [kind]: [group, ...rest] }, EVE, null).map((issue) => [issue.problem, issue.params.value]);
     };
     for (const ok of ["10.0.0.0/8", "192.0.2.1", "2001:db8::1", "2001:db8::/32"]) assert.deepEqual(refused("address_groups", ok), [], ok);
     for (const bad of ["192.168.1.1/24", "010.0.0.0/8", "10.0.0.0/08", "192.0.2.01", "2001:db8::1/32", "fe80::1%eth0", "10.0.0.1,10.0.0.2", ""]) {
@@ -123,7 +123,7 @@ describe("suricata review", () => {
     }
     const config = setup({ interfaces: ["eth0,eth1"] });
     assert.deepEqual(
-      blockers(config, EVE, null).map((issue) => [issue.key, issue.values?.name]),
+      blockers(config, EVE, null).map((issue) => [issue.problem, issue.params.name]),
       [["badInterface", "eth0,eth1"]],
     );
   });
@@ -132,7 +132,7 @@ describe("suricata review", () => {
     for (const filename of ["a,b.json", "eve\n.json", "eve\u007f.json", "eve\u0085.json", "eve\u2028.json", "eve\u2029.json"]) {
       const config = setup();
       config.log = { ...config.log, filename };
-      assert.deepEqual(blockers(config, EVE, null).map((issue) => issue.key), ["badFilename"], JSON.stringify(filename));
+      assert.deepEqual(blockers(config, EVE, null).map((issue) => issue.problem), ["badFilename"], JSON.stringify(filename));
     }
     const config = setup();
     config.log = { ...config.log, filename: "/var/log/alerts.json" };
@@ -360,7 +360,7 @@ describe("port numbers", () => {
     return next;
   };
   const badPorts = (config: SuricataConfig, stored: SuricataConfig | null = null) =>
-    blockers(config, EVE, stored).filter((issue) => issue.key === "badPort").map((issue) => issue.values?.value);
+    blockers(config, EVE, stored).filter((issue) => issue.problem === "badPort").map((issue) => issue.params.value);
 
   it("a new port or range end with a leading zero is refused: a save writes no padded number", () => {
     for (const bad of ["080", "00080", "080-90", "80-090", "0"]) {

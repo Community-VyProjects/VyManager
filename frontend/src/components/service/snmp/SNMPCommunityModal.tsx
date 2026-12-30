@@ -62,7 +62,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   const editList = listEditor(() => setError(null));
 
   // An error only the unfinished add-box text causes waits for Save.
-  const { submitted, onSave, shown: problem } = snmpCommunityTypedCheck(entry, draft, drafts, existingNames, capabilities);
+  const { submitted, onSave, shown: issue } = snmpCommunityTypedCheck(entry, draft, drafts, existingNames, capabilities);
   const hasChanges = snmpCommunitySaveOps(entry, normalizeCommunityDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -71,9 +71,9 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     if (onSave) {
-      setError(t(`community.errors.${onSave.key}`, onSave.values));
+      setError(t(`community.errors.${onSave.problem}`, onSave.params));
       return;
     }
     setSaving(true);
@@ -148,13 +148,13 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
           />
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`community.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={issue ? t(`community.errors.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

@@ -4,7 +4,8 @@ import type {
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, requiredLeaf, text, textOrNull, wholeLeaf } from "../save-ops";
 
 /** The settings modal's raw field values. */
@@ -52,9 +53,7 @@ export function normalizeListenDraft(draft: TFTPServerListenDraft): TFTPServerLi
   return { address: text(draft.address), vrf: textOrNull(draft.vrf) };
 }
 
-export type TFTPServerGeneralProblem =
-  | { key: "directoryRequired"; values: Record<string, never> }
-  | { key: "portRange"; values: NumberRange };
+export type TFTPServerGeneralProblem = SaveIssue<"directoryRequired" | "portRange">;
 
 /** Lab verify (both versions) requires `directory`; `port` is 1-65535 by its validator. */
 export function generalProblem(
@@ -62,17 +61,11 @@ export function generalProblem(
   range: NumberRange,
 ): TFTPServerGeneralProblem | null {
   const general = normalizeGeneralDraft(draft);
-  if (!general.directory) return { key: "directoryRequired", values: {} };
-  if (general.port !== null && !inRange(general.port, range)) {
-    return { key: "portRange", values: { min: range.min, max: range.max } };
-  }
-  return null;
+  if (!general.directory) return saveIssue("directoryRequired");
+  return rangeIssue("portRange", general.port, range);
 }
 
-export type TFTPServerListenProblem =
-  | { key: "addressRequired"; values: Record<string, never> }
-  | { key: "addressInvalid"; values: Record<string, never> }
-  | { key: "addressExists"; values: { address: string } };
+export type TFTPServerListenProblem = SaveIssue<"addressRequired" | "addressInvalid" | "addressExists">;
 
 /**
  * The lab `listen-address` validator takes an IPv4 or an IPv6 address.
@@ -84,11 +77,11 @@ export function listenProblem(
   existingAddresses: readonly string[] = [],
 ): TFTPServerListenProblem | null {
   const listen = normalizeListenDraft(draft);
-  if (!listen.address) return { key: "addressRequired", values: {} };
-  if (!isIPAddress(listen.address)) return { key: "addressInvalid", values: {} };
+  if (!listen.address) return saveIssue("addressRequired");
+  if (!isIPAddress(listen.address)) return saveIssue("addressInvalid");
   const canonical = canonicalAddress(listen.address);
   const stored = existingAddresses.find((address) => canonicalAddress(address) === canonical);
-  if (stored !== undefined) return { key: "addressExists", values: { address: stored } };
+  if (stored !== undefined) return saveIssue("addressExists", { address: stored });
   return null;
 }
 

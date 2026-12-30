@@ -56,7 +56,6 @@ import {
   ospfv3DistanceProblem,
   ospfv3GracefulRestartProblem,
   ospfv3ParametersProblem,
-  ospfv3ProblemArgs,
   ospfv3Range,
   ospfv3RouterIdsWithDraft,
   type Ospfv3DeleteSubject,
@@ -85,7 +84,7 @@ const DISTANCE_LABELS = {
   external: "advanced.external",
   inter_area: "advanced.interArea",
   intra_area: "advanced.intraArea",
-} as const satisfies Record<Ospfv3DistanceProblem["key"], string>;
+} as const satisfies Record<Ospfv3DistanceProblem["problem"], string>;
 
 /**
  * A host that shows this screen for its own copy of the OSPFv3 tree (a VRF).
@@ -491,10 +490,10 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     };
     const distanceProblem = ospfv3DistanceProblem(distance, capabilities);
     if (distanceProblem) {
-      const field = t(DISTANCE_LABELS[distanceProblem.key]);
-      const error = tc("rangeError", { field, ...ospfv3ProblemArgs(distanceProblem) });
+      const field = t(DISTANCE_LABELS[distanceProblem.problem]);
+      const error = tc("rangeError", { field, ...distanceProblem.params });
       // "Global Distance" names its card itself.
-      setAdvancedError(distanceProblem.key === "global_value"
+      setAdvancedError(distanceProblem.problem === "global_value"
         ? error
         : tc("rowError", { name: t("advanced.administrativeDistance"), error }));
       return;

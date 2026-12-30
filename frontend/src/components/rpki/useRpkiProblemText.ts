@@ -21,17 +21,17 @@ export function useRpkiProblemText(): (problem: RpkiProblem) => string {
     port: tc("port"),
     preference: t("servers.preference"),
   };
-  return (problem) => {
-    switch (problem.key) {
+  return (issue) => {
+    switch (issue.problem) {
       case "range":
-        return tc("rangeError", { field: labels[problem.field], min: String(problem.min), max: String(problem.max) });
+        return tc("rangeError", { field: labels[issue.field], ...issue.params });
       case "numberInvalid":
-        return tc("wholeNumber", { field: labels[problem.field] });
+        return tc("wholeNumber", { field: labels[issue.field] });
       case "addressExists":
       case "preferenceTaken":
-        return t(`validation.${problem.key}`, { name: problem.name });
+        return t(`validation.${issue.problem}`, issue.params);
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 }

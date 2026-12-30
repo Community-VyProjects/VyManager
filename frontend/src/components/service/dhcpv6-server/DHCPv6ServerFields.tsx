@@ -14,20 +14,20 @@ import { isDescriptionProblem } from "@/lib/validators/description";
 export function useProblemText(): (problem: DHCPv6Problem) => string {
   const t = useTranslations("dhcpv6Server");
   const tc = useTranslations("common");
-  return (problem) => {
-    const label = problem.label ? t(`labels.${problem.label}`) : "";
-    const message = isDescriptionProblem(problem.key)
-      ? tc(problem.key, problem.values)
-      : problem.key === "range"
-      ? tc("rangeError", { field: label, ...problem.values })
-      : t(`problems.${problem.key}`, {
+  return (issue) => {
+    const label = issue.label ? t(`labels.${issue.label}`) : "";
+    const message = isDescriptionProblem(issue.problem)
+      ? tc(issue.problem, issue.params)
+      : issue.problem === "range"
+      ? tc("rangeError", { field: label, ...issue.params })
+      : t(`problems.${issue.problem}`, {
           name: "",
           value: "",
           max: 0,
-          ...problem.values,
+          ...issue.params,
           label,
         });
-    return problem.where ? t("problems.located", { where: problem.where, message }) : message;
+    return issue.where ? t("problems.located", { where: issue.where, message }) : message;
   };
 }
 

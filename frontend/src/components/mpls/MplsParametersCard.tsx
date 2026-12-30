@@ -38,7 +38,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const problem = draft ? mplsParametersProblem(parameters, draft, ranges) : null;
+  const issue = draft ? mplsParametersProblem(parameters, draft, ranges) : null;
   const hasChanges = draft ? mplsParametersSaveOps(parameters, normalizeParametersDraft(draft)).length > 0 : false;
 
   const update = (patch: Partial<MplsParametersDraft>) => {
@@ -47,7 +47,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
   };
 
   const handleSave = async () => {
-    if (!draft || problem || !hasChanges) return;
+    if (!draft || issue || !hasChanges) return;
     setSaving(true);
     onSavingChange(true);
     setError(null);
@@ -111,9 +111,9 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
               </Label>
             </div>
             <MplsEditFooter
-              message={problem ? tc("rangeError", { field: t("overview.maximumTtl"), ...problem.values }) : error}
+              message={issue ? tc("rangeError", { field: t("overview.maximumTtl"), ...issue.params }) : error}
               saving={saving}
-              canSave={!busy && !problem && hasChanges}
+              canSave={!busy && !issue && hasChanges}
               onSave={handleSave}
               onCancel={() => {
                 setDraft(null);
