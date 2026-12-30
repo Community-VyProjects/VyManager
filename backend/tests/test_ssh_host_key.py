@@ -711,11 +711,8 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
         def close(self):
             return None
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return False
+        def abort(self):
+            return None
 
         def start_sftp_client(self):
             raise ValueError("archive read failed")

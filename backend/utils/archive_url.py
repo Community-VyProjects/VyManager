@@ -2,10 +2,15 @@
 Archive URL utilities for config restore from remote archive locations.
 
 Handles:
-  - Parsing archive URLs into components
   - Listing backup files at archive locations (SFTP, FTP, HTTP/S)
   - Fetching individual backup file content (SFTP, FTP, HTTP/S)
   - Transforming archive (save) URLs to load URLs (protocol-specific)
+
+Every connection made here goes to an address that passed the archive address
+rule (``_address_allowed``): the host is resolved once, off the event loop,
+every answer is checked, and the connection is opened to a checked address,
+never to the name. A name that answers differently on a second lookup cannot
+move the connection.
 """
 
 import asyncio
@@ -14,9 +19,11 @@ import ipaddress
 import logging
 import re
 import socket
+import threading
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple, Union
-from urllib.parse import urlparse, urlunparse
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TypeVar, Union
+from urllib.parse import urlsplit, urlunsplit
 
 import asyncssh
 import httpx
@@ -27,41 +34,88 @@ logger = logging.getLogger(__name__)
 # Only allow filenames matching VyOS backup pattern
 _FILENAME_RE = re.compile(r"config\.boot[\w.\-]*")
 
+# One network operation: a lookup, an SSH handshake, an FTP or HTTP read.
 _CONNECTION_TIMEOUT = 10
-
-_HTTP_FETCH_TIMEOUT = 30
+# One TCP connect, so that an address that drops packets leaves time for the next one.
+_ADDRESS_TIMEOUT = 4
+# A whole listing and a whole file read, however slowly the server answers.
+_LISTING_DEADLINE = 30
+_FETCH_DEADLINE = 120
 
 # A directory index page far above this is not a backup folder listing.
 _MAX_HTTP_LISTING_BYTES = 4 * 1024 * 1024
+# Directory entries read from an SFTP or FTP server before the listing stops.
+_MAX_LISTING_ENTRIES = 10_000
 
 # 0.0.0.0/8 is "this host on this network"; Linux connects 0.0.0.0 to itself.
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
+# The well-known NAT64 prefix: the last 32 bits are the IPv4 address reached.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# Metadata services of cloud providers that are not on a link-local address.
+_METADATA_SERVICES = tuple(ipaddress.ip_network(network) for network in (
+    "168.63.129.16/32",    # Azure
+    "100.100.100.200/32",  # Alibaba Cloud
+    "192.0.0.192/32",      # Oracle Cloud
+    "fd00:ec2::254/128",   # AWS over IPv6
+))
 
 _IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
+_T = TypeVar("_T")
 
 
-class ArchiveAddressRefused(ValueError):
+class ArchiveError(ValueError):
+    """A failed archive read. Its text is fixed: it never holds a part of the location or of a reply."""
+
+
+class ArchiveAddressRefused(ArchiveError):
     """The archive host is, or resolves to, an address VyManager does not connect to."""
 
 
-class ArchiveFileTooLarge(ValueError):
+class ArchiveFileTooLarge(ArchiveError):
     """The backup is larger than the caller's limit; the transfer was stopped."""
 
 
-def parse_archive_url(archive_url: str) -> Dict[str, Optional[str]]:
-    """Parse an archive URL into its components."""
-    parsed = urlparse(archive_url)
-    path = parsed.path
-    if not path.endswith("/"):
-        path += "/"
-    return {
-        "scheme": parsed.scheme,
-        "username": parsed.username,
-        "password": parsed.password,
-        "hostname": parsed.hostname,
-        "port": parsed.port,
-        "path": path,
-    }
+@dataclass(frozen=True)
+class _Location:
+    """An archive location in its parts. ``path`` ends with a slash; ``host`` is ``hostname`` as a URL writes it."""
+
+    scheme: str
+    hostname: str
+    port: Optional[int]
+    username: Optional[str]
+    password: Optional[str]
+    path: str
+    query: str
+
+    @property
+    def host(self) -> str:
+        return f"[{self.hostname}]" if ":" in self.hostname else self.hostname
+
+
+def _location(archive_url: str) -> _Location:
+    """
+    Parse an archive location.
+
+    The parse error of the standard library quotes the text it could not
+    read, which is a part of the password when the password holds ``/``,
+    ``?`` or ``#``; it is replaced by a fixed text. The user name and the
+    password are taken as written, without percent-decoding, as the router
+    does when it writes the archive (``vyos.remote``).
+    """
+    try:
+        parsed = urlsplit(archive_url)
+        path = parsed.path if parsed.path.endswith("/") else parsed.path + "/"
+        return _Location(
+            scheme=(parsed.scheme or "").lower(),
+            hostname=parsed.hostname or "",
+            port=parsed.port,
+            username=parsed.username,
+            password=parsed.password,
+            path=path,
+            query=parsed.query,
+        )
+    except ValueError:
+        raise ArchiveError("Archive location is not a valid URL") from None
 
 
 def validate_filename(filename: str) -> bool:
@@ -69,11 +123,18 @@ def validate_filename(filename: str) -> bool:
     return bool(_FILENAME_RE.fullmatch(filename))
 
 
+# =============================================================================
+# The address rule
+# =============================================================================
+
+
 def _is_local_address(ip: _IPAddress) -> bool:
-    """Addresses that name the VyManager host or its own link, never an archive server."""
+    """Addresses that name the VyManager host, its own link or a metadata service, never an archive server."""
     if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
         return True
-    return isinstance(ip, ipaddress.IPv4Address) and ip in _THIS_NETWORK
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _THIS_NETWORK:
+        return True
+    return any(ip.version == network.version and ip in network for network in _METADATA_SERVICES)
 
 
 def _is_public_address(ip: _IPAddress) -> bool:
@@ -82,20 +143,32 @@ def _is_public_address(ip: _IPAddress) -> bool:
     return not (isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local)
 
 
+def _carried_ipv4(ip: _IPAddress) -> Optional[ipaddress.IPv4Address]:
+    """The IPv4 address a 6to4 or NAT64 address reaches, if it is one."""
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return None
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 def _address_allowed(ip: _IPAddress, *, private_allowed: bool) -> bool:
     """
     The address rule of the archive routes.
 
-    No protocol connects to a local address (loopback, link-local such as the
-    cloud metadata service, unspecified, multicast, reserved). HTTP and HTTPS
-    also refuse every address that is not public, because any internal web
+    No protocol connects to a local address (loopback, link-local, a cloud
+    metadata service, unspecified, multicast, reserved). HTTP and HTTPS also
+    refuse every address that is not public, because any internal web
     service answers a GET. SFTP and FTP may use private addresses: a commit
     archive normally sits on a backup server in the LAN.
 
-    A 6to4 address is judged by the IPv4 address it carries.
+    A 6to4 or NAT64 address is judged by the IPv4 address it carries.
     """
-    if isinstance(ip, ipaddress.IPv6Address) and ip.sixtofour is not None:
-        return _address_allowed(ip.sixtofour, private_allowed=private_allowed)
+    carried = _carried_ipv4(ip)
+    if carried is not None:
+        return _address_allowed(carried, private_allowed=private_allowed)
     if _is_local_address(ip):
         return False
     return private_allowed or _is_public_address(ip)
@@ -111,7 +184,7 @@ async def _archive_addresses(hostname: str, port: int, *, private_allowed: bool)
     IPv4-mapped IPv6 address is checked and returned as its IPv4 address.
     """
     if not hostname:
-        raise ValueError("Missing hostname in archive location")
+        raise ArchiveError("Missing hostname in archive location")
     loop = asyncio.get_running_loop()
     try:
         infos = await asyncio.wait_for(
@@ -119,46 +192,57 @@ async def _archive_addresses(hostname: str, port: int, *, private_allowed: bool)
             timeout=_CONNECTION_TIMEOUT,
         )
     except (OSError, UnicodeError, asyncio.TimeoutError):
-        raise ValueError("Cannot resolve the archive host") from None
+        raise ArchiveError("Cannot resolve the archive host") from None
 
+    refused = (
+        "Archive location must not point to a local address" if private_allowed
+        else "Archive HTTP URL must not point to a private address"
+    )
     addresses: List[str] = []
     for _family, _type, _proto, _canon, sockaddr in infos:
         try:
             ip: _IPAddress = ipaddress.ip_address(sockaddr[0])
         except ValueError:
-            raise ArchiveAddressRefused("Archive location must not point to a local address") from None
+            # An address with a zone ("fe80::1%eth0") on an older Python: link-local.
+            raise ArchiveAddressRefused(refused) from None
         if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
             ip = ip.ipv4_mapped
         if not _address_allowed(ip, private_allowed=private_allowed):
-            raise ArchiveAddressRefused(
-                "Archive location must not point to a local address" if private_allowed
-                else "Archive HTTP URL must not point to a private address"
-            )
+            raise ArchiveAddressRefused(refused)
         if str(ip) not in addresses:
             addresses.append(str(ip))
     if not addresses:
-        raise ValueError("Cannot resolve the archive host")
+        raise ArchiveError("Cannot resolve the archive host")
     return addresses
 
 
 async def _connected_socket(addresses: List[str], port: int) -> socket.socket:
     """A TCP socket connected to the first of the checked addresses that answers."""
     loop = asyncio.get_running_loop()
-    failure: Optional[OSError] = None
+    failure: Optional[BaseException] = None
     for address in addresses:
-        sock = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
-        sock.setblocking(False)
+        sock: Optional[socket.socket] = None
         try:
-            await loop.sock_connect(sock, (address, port))
-        except OSError as exc:
-            sock.close()
+            sock = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM)
+            sock.setblocking(False)
+            await asyncio.wait_for(loop.sock_connect(sock, (address, port)), timeout=_ADDRESS_TIMEOUT)
+        except (OSError, asyncio.TimeoutError) as exc:
+            # Unreachable, refused, timed out, or a family this host does not have.
+            if sock is not None:
+                sock.close()
             failure = exc
             continue
         except BaseException:
-            sock.close()
+            if sock is not None:
+                sock.close()
             raise
         return sock
-    raise failure or OSError("no archive address")
+    raise OSError("no archive address answered") from failure
+
+
+# =============================================================================
+# Listing
+# =============================================================================
 
 
 async def list_archive_files(
@@ -169,214 +253,298 @@ async def list_archive_files(
 
     Returns list of {"filename": str, "modified": str|None, "size": int|None}
     sorted by filename descending (newest first, since filenames contain timestamps).
-    Raises ArchiveAddressRefused when the location names an address the
-    archive routes do not connect to.
+    A server that cannot be reached or read lists nothing. Raises ArchiveError
+    for a location that is not a URL and ArchiveAddressRefused when it names
+    an address the archive routes do not connect to.
     """
-    parsed = urlparse(archive_url)
-    scheme = (parsed.scheme or "").lower().rstrip("+")
-    hostname = parsed.hostname or ""
-    port = parsed.port
-    username = parsed.username
-    password = parsed.password
-    path = parsed.path
-    if not path.endswith("/"):
-        path += "/"
-
-    if scheme in ("scp", "sftp"):
-        return await _list_sftp(
-            hostname=hostname, port=port or 22,
-            username=username or "vyos", password=password,
-            path=path,
-            open_conn=open_conn, instance_id=instance_id,
-        )
-    elif scheme == "ftp":
-        try:
-            addresses = await _archive_addresses(hostname, port or 21, private_allowed=True)
-        except ArchiveAddressRefused:
-            raise
-        except ValueError:
-            logger.warning("FTP archive host did not resolve")
-            return []
-        return await _list_ftp(
-            addresses=addresses, port=port or 21,
-            username=username or "anonymous", password=password or "",
-            path=path,
-        )
-    elif scheme in ("http", "https"):
-        return await _list_http(archive_url)
-    elif scheme == "tftp":
-        return []  # TFTP has no directory listing support
-    elif scheme.startswith("git"):
-        return []  # git+https not supported for listing
+    location = _location(archive_url)
+    if location.scheme in ("scp", "sftp"):
+        listing = _list_sftp(location, open_conn=open_conn, instance_id=instance_id)
+    elif location.scheme == "ftp":
+        listing = _list_ftp(location)
+    elif location.scheme in ("http", "https"):
+        listing = _list_http(location)
     else:
+        return []  # TFTP has no directory listing; git+https is not a folder of backups
+    try:
+        files = await asyncio.wait_for(listing, timeout=_LISTING_DEADLINE)
+    except asyncio.TimeoutError:
+        logger.warning("Archive listing timed out")
         return []
+    # An index page may link a backup twice.
+    by_name = {str(entry["filename"]): entry for entry in reversed(files)}
+    return [by_name[name] for name in sorted(by_name, reverse=True)]
 
 
 async def _connect_sftp(
-    *, hostname: str, port: int, username: str, password: Optional[str],
-    open_conn=None, instance_id: Optional[str] = None,
+    location: _Location, *, open_conn=None, instance_id: Optional[str] = None,
 ) -> asyncssh.SSHClientConnection:
     """
     Open the pinned SSH connection of an scp:// or sftp:// archive.
 
     The TCP connection goes to an address that passed the archive address
     rule; the host key pin stays keyed on the name in the location.
-    Raises ArchiveAddressRefused for a refused address and ConnectionError
-    when the server cannot be reached.
+    Raises ArchiveAddressRefused for a refused address and ArchiveError when
+    the server cannot be reached.
     """
     if open_conn is None or instance_id is None:
         raise ValueError("SFTP archive connections require an active instance")
-    connect_kwargs: Dict = {}
-    if password:
-        connect_kwargs["password"] = password
+    port = location.port or 22
+    connect_kwargs: Dict[str, Any] = {}
+    if location.password:
+        connect_kwargs["password"] = location.password
 
-    async def connect() -> asyncssh.SSHClientConnection:
-        try:
-            addresses = await _archive_addresses(hostname, port, private_allowed=True)
-        except ArchiveAddressRefused:
-            raise
-        except ValueError:
-            raise ConnectionError("SFTP archive host did not resolve") from None
+    addresses = await _archive_addresses(location.hostname, port, private_allowed=True)
+    try:
         sock = await _connected_socket(addresses, port)
-        try:
-            return await connect_ssh(
+    except OSError as exc:
+        logger.warning("SFTP connection failed: %s", type(exc.__cause__ or exc).__name__)
+        raise ArchiveError("SFTP connection failed") from None
+    try:
+        return await asyncio.wait_for(
+            connect_ssh(
                 open_conn=open_conn,
                 instance_id=instance_id,
-                host=hostname,
+                host=location.hostname,
                 port=port,
-                username=username,
+                username=location.username or "vyos",
                 sock=sock,
                 **connect_kwargs,
-            )
-        except BaseException:
-            sock.close()
-            raise
+            ),
+            timeout=_CONNECTION_TIMEOUT,
+        )
+    except BaseException as exc:
+        sock.close()
+        if isinstance(exc, asyncio.TimeoutError):
+            logger.warning("SFTP connection timed out")
+            raise ArchiveError("SFTP connection timed out") from None
+        if isinstance(exc, (OSError, asyncssh.Error)):
+            logger.warning("SFTP connection failed: %s", type(exc).__name__)
+            raise ArchiveError("SFTP connection failed") from None
+        raise
 
+
+async def _over_sftp(
+    location: _Location, work: Callable[[asyncssh.SFTPClient], Awaitable[_T]],
+    *, open_conn=None, instance_id: Optional[str] = None,
+) -> _T:
+    """
+    Run ``work`` on an SFTP session of the archive server.
+
+    The connection is dropped afterwards, not closed in turn: a polite close
+    waits for the server, and a server that stopped answering would hold the
+    request past its deadline. For the same reason the work runs as its own
+    task: when the caller's deadline cancels the wait, dropping the
+    connection ends whatever the work waits for, its own clean-up included
+    (asyncssh closes a directory handle with one more request).
+    """
+    conn = await _connect_sftp(location, open_conn=open_conn, instance_id=instance_id)
+
+    async def session() -> _T:
+        return await work(await conn.start_sftp_client())
+
+    task = asyncio.ensure_future(session())
+    # Its failure after the connection was dropped is expected and nobody waits for it.
+    task.add_done_callback(lambda done: done.cancelled() or done.exception())
     try:
-        return await asyncio.wait_for(connect(), timeout=_CONNECTION_TIMEOUT)
-    except asyncio.TimeoutError:
-        raise ConnectionError("SFTP connection timed out") from None
-    except asyncssh.Error:
-        raise ConnectionError("SFTP connection failed") from None
+        return await asyncio.shield(task)
+    finally:
+        conn.abort()
 
 
 async def _list_sftp(
-    *, hostname: str, port: int, username: str,
-    password: Optional[str], path: str, open_conn=None, instance_id: Optional[str] = None,
+    location: _Location, *, open_conn=None, instance_id: Optional[str] = None,
 ) -> List[Dict]:
     """List files via SFTP (works for both scp:// and sftp:// archive URLs)."""
+
+    async def read(sftp: asyncssh.SFTPClient) -> List[Dict]:
+        files = []
+        seen = 0
+        async for entry in sftp.scandir(location.path):
+            seen += 1
+            if seen > _MAX_LISTING_ENTRIES:
+                logger.warning("SFTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
+                break
+            name = entry.filename
+            if not isinstance(name, str) or not validate_filename(name):
+                continue
+            attrs = entry.attrs
+            modified = None
+            if attrs.mtime is not None:
+                modified = datetime.fromtimestamp(attrs.mtime, tz=timezone.utc).isoformat()
+            files.append({"filename": name, "modified": modified, "size": attrs.size})
+        return files
+
     try:
-        conn = await _connect_sftp(
-            hostname=hostname, port=port, username=username, password=password,
-            open_conn=open_conn, instance_id=instance_id,
-        )
-    except OSError:
-        logger.warning("SFTP connection failed")
+        return await _over_sftp(location, read, open_conn=open_conn, instance_id=instance_id)
+    except ArchiveAddressRefused:
+        raise
+    except ArchiveError:
+        return []  # _connect_sftp logged why
+    except (asyncssh.Error, OSError) as exc:
+        logger.warning("SFTP directory listing failed: %s", type(exc).__name__)
         return []
 
-    files = []
+
+class _FtpSessions:
+    """The FTP connections of one blocking call, so that the waiting side can cut them."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: List[ftplib.FTP] = []
+        self._cut = False
+
+    def check(self) -> None:
+        with self._lock:
+            if self._cut:
+                raise OSError("the archive read was abandoned")
+
+    def add(self, ftp: ftplib.FTP) -> None:
+        self.check()
+        with self._lock:
+            self._open.append(ftp)
+
+    def cut(self) -> None:
+        """End every read the thread is blocked in, and refuse it new connections."""
+        with self._lock:
+            self._cut = True
+            for ftp in self._open:
+                sock = ftp.sock
+                if sock is None:
+                    continue
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    # The thread closed it first.
+                    continue
+
+
+async def _in_ftp_thread(work: Callable[[_FtpSessions], _T]) -> _T:
+    """
+    Run blocking FTP work in a thread.
+
+    ftplib has a timeout per socket operation only. When the caller's
+    deadline ends the wait, the thread's connections are cut, so it does not
+    stay with a server that answers a byte at a time.
+    """
+    sessions = _FtpSessions()
     try:
-        async with conn:
-            async with conn.start_sftp_client() as sftp:
-                for entry in await sftp.readdir(path):
-                    name = entry.filename
-                    if not isinstance(name, str) or not validate_filename(name):
-                        continue
-                    attrs = entry.attrs
-                    modified = None
-                    if attrs.mtime is not None:
-                        modified = datetime.fromtimestamp(
-                            attrs.mtime, tz=timezone.utc
-                        ).isoformat()
-                    files.append({
-                        "filename": name,
-                        "modified": modified,
-                        "size": attrs.size,
-                    })
-    except (asyncssh.SFTPError, OSError):
-        logger.warning("SFTP directory listing failed")
-        return []
-
-    files.sort(key=lambda f: f["filename"], reverse=True)
-    return files
+        return await asyncio.get_running_loop().run_in_executor(None, work, sessions)
+    except asyncio.CancelledError:
+        sessions.cut()
+        raise
 
 
-def _ftp_login(addresses: List[str], port: int, username: str, password: str) -> ftplib.FTP:
+def _ftp_login(location: _Location, addresses: List[str], sessions: _FtpSessions) -> ftplib.FTP:
     """Log in to the first of the checked addresses that answers (blocking)."""
-    failure: Optional[OSError] = None
+    failure: Optional[BaseException] = None
     for address in addresses:
         ftp = ftplib.FTP()
+        sessions.add(ftp)
         try:
-            ftp.connect(address, port, timeout=_CONNECTION_TIMEOUT)
-        except OSError as exc:
+            # connect() also reads the greeting: a refusal (421), an early close, a reply that is not text.
+            ftp.connect(address, location.port or 21, timeout=_CONNECTION_TIMEOUT)
+            sessions.check()
+        except (*ftplib.all_errors, UnicodeError) as exc:
             ftp.close()
             failure = exc
             continue
         try:
-            ftp.login(username, password)
+            ftp.login(location.username or "anonymous", location.password or "")
         except BaseException:
             ftp.close()
             raise
         return ftp
-    raise failure or OSError("no archive address")
+    raise OSError("no archive address answered") from failure
 
 
-async def _list_ftp(
-    *, addresses: List[str], port: int, username: str,
-    password: str, path: str,
-) -> List[Dict]:
+def _ftp_quit(ftp: ftplib.FTP) -> None:
+    """Say goodbye when the work is done; a server that hangs up first has not failed it."""
+    try:
+        ftp.quit()
+    except (*ftplib.all_errors, UnicodeError):
+        # The transfer is complete; only the farewell was lost.
+        ftp.close()
+
+
+class _ListingFull(Exception):
+    """The listing reached ``_MAX_LISTING_ENTRIES``; what was read so far is used."""
+
+
+def _mlsd_time(value: Optional[str]) -> Optional[str]:
+    """An MLSD ``modify`` fact (``YYYYMMDDHHMMSS[.sss]``, UTC) as ISO 8601, like the SFTP listing."""
+    try:
+        return datetime.strptime((value or "")[:14], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).isoformat()
+    except ValueError:
+        return None
+
+
+async def _list_ftp(location: _Location) -> List[Dict]:
     """List files via FTP at the checked addresses."""
+    try:
+        addresses = await _archive_addresses(location.hostname, location.port or 21, private_allowed=True)
+    except ArchiveAddressRefused:
+        raise
+    except ArchiveError:
+        logger.warning("FTP archive host did not resolve")
+        return []
 
-    def _do_ftp() -> List[Dict]:
-        files = []
+    def lines(sessions: _FtpSessions, command: str) -> List[str]:
+        """The reply lines of a listing command, at most ``_MAX_LISTING_ENTRIES`` of them."""
+        read: List[str] = []
+
+        def take(line: str) -> None:
+            if len(read) >= _MAX_LISTING_ENTRIES:
+                raise _ListingFull()
+            read.append(line)
+
+        ftp = _ftp_login(location, addresses, sessions)
         try:
-            ftp = _ftp_login(addresses, port, username, password)
+            ftp.cwd(location.path)
             try:
-                ftp.cwd(path)
+                ftp.retrlines(command, take)
+            except _ListingFull:
+                logger.warning("FTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
+                return read
+            _ftp_quit(ftp)
+        finally:
+            ftp.close()
+        return read
 
-                listing: List[Dict] = []
-                ftp.retrlines("MLSD", lambda line: listing.append(_parse_mlsd_line(line)))
-
-                for entry in listing:
-                    name = entry.get("name", "")
-                    if not validate_filename(name):
-                        continue
-                    files.append({
-                        "filename": name,
-                        "modified": entry.get("modify"),
-                        "size": int(entry["size"]) if entry.get("size") else None,
-                    })
-
-                ftp.quit()
-            finally:
-                ftp.close()
-        except Exception:
+    def _do_ftp(sessions: _FtpSessions) -> List[Dict]:
+        try:
+            files = []
+            for entry in (_parse_mlsd_line(line) for line in lines(sessions, "MLSD")):
+                name = entry.get("name", "")
+                if not validate_filename(name):
+                    continue
+                size = entry.get("size", "")
+                files.append({
+                    "filename": name,
+                    "modified": _mlsd_time(entry.get("modify")),
+                    "size": int(size) if size.isdigit() else None,
+                })
+            return files
+        except (*ftplib.all_errors, UnicodeError):
             logger.warning("FTP directory listing failed")
-            # Fallback: try NLST if MLSD fails
-            try:
-                ftp2 = _ftp_login(addresses, port, username, password)
-                try:
-                    ftp2.cwd(path)
-                    names = ftp2.nlst()
-                    for name in names:
-                        if validate_filename(name):
-                            files.append({"filename": name, "modified": None, "size": None})
-                    ftp2.quit()
-                finally:
-                    ftp2.close()
-            except Exception:
-                logger.warning("FTP NLST fallback listing failed")
+        # Fallback: try NLST if MLSD fails
+        try:
+            return [
+                {"filename": name, "modified": None, "size": None}
+                for name in (line.rsplit("/", 1)[-1] for line in lines(sessions, "NLST"))
+                if validate_filename(name)
+            ]
+        except (*ftplib.all_errors, UnicodeError):
+            logger.warning("FTP NLST fallback listing failed")
+            return []
 
-        files.sort(key=lambda f: f["filename"], reverse=True)
-        return files
-
-    return await asyncio.get_running_loop().run_in_executor(None, _do_ftp)
+    return await _in_ftp_thread(_do_ftp)
 
 
-def _parse_mlsd_line(line: str) -> Dict:
+def _parse_mlsd_line(line: str) -> Dict[str, str]:
     """Parse a single MLSD response line into a dict."""
     parts = line.split(";")
-    result: Dict = {}
+    result: Dict[str, str] = {}
     # Last part after space is the filename
     last = parts[-1]
     if " " in last:
@@ -397,13 +565,20 @@ def _http_client(timeout: float) -> httpx.AsyncClient:
 
     It does not read proxy settings from the environment (a proxy would open
     the connection itself, to whatever the name resolves to there) and does
-    not follow redirects (a redirect would leave the checked address).
+    not follow redirects (a redirect would leave the checked address). The
+    certificate authorities are still the configured ones (``SSL_CERT_FILE``,
+    which the image sets for mounted CAs, or ``SSL_CERT_DIR``).
     """
-    return httpx.AsyncClient(timeout=timeout, verify=True, trust_env=False, follow_redirects=False)
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout, connect=_ADDRESS_TIMEOUT),
+        verify=httpx.create_ssl_context(verify=True, trust_env=True),
+        trust_env=False,
+        follow_redirects=False,
+    )
 
 
 async def _http_get(
-    archive_url: str, filename: str = "", *, timeout: float, max_bytes: int,
+    location: _Location, filename: str = "", *, max_bytes: int,
 ) -> Tuple[int, bytes]:
     """
     GET the archive directory, or ``filename`` in it, from a checked address.
@@ -411,82 +586,83 @@ async def _http_get(
     The host is resolved once, every address must be public, and the request
     goes to that address with the location's host as Host header and as the
     TLS server name, so the certificate is still verified against the name.
-    Returns (status, body); raises ArchiveFileTooLarge once the body passes
-    ``max_bytes``, ValueError for an unusable location and httpx.HTTPError
-    when no address answers.
+    The body is asked for and counted as it is sent, without compression: a
+    small compressed reply could otherwise unpack far past the limit.
+
+    Returns (status, body), the body only for a 200. Raises
+    ArchiveFileTooLarge once the body passes ``max_bytes``, ArchiveError for
+    an unusable location or reply and httpx.HTTPError when no address answers.
     """
-    parsed = urlparse(archive_url)
-    scheme = (parsed.scheme or "").lower()
-    if scheme not in ("http", "https"):
-        raise ValueError("Unsupported HTTP scheme")
-    hostname = parsed.hostname
+    hostname = location.hostname
     if not hostname:
-        raise ValueError("Missing hostname in archive location")
+        raise ArchiveError("Missing hostname in archive location")
     try:
         server_name = hostname.encode("idna").decode("ascii")
     except UnicodeError:
-        raise ValueError("Cannot resolve the archive host") from None
+        raise ArchiveError("Cannot resolve the archive host") from None
     try:
         ipaddress.ip_address(hostname)
         literal = True
     except ValueError:
         literal = False
-    host_header = f"[{hostname}]" if literal and ":" in hostname else server_name
-    if parsed.port:
-        host_header += f":{parsed.port}"
-    port = parsed.port or (443 if scheme == "https" else 80)
+    host_header = location.host if literal else server_name
+    if location.port:
+        host_header += f":{location.port}"
+    port = location.port or (443 if location.scheme == "https" else 80)
 
     addresses = await _archive_addresses(hostname, port, private_allowed=False)
 
-    path = parsed.path
-    if filename:
-        path = path.rstrip("/") + "/" + filename
-    auth = (parsed.username, parsed.password or "") if parsed.username else None
+    auth = (location.username, location.password or "") if location.username else None
     # A literal address has no server name; TLS then checks the address itself.
-    extensions = {"sni_hostname": server_name} if scheme == "https" and not literal else {}
+    extensions = {"sni_hostname": server_name} if location.scheme == "https" and not literal else {}
 
     failure: Optional[httpx.HTTPError] = None
-    async with _http_client(timeout) as client:
+    async with _http_client(_CONNECTION_TIMEOUT) as client:
         for address in addresses:
             netloc = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
-            url = urlunparse((scheme, netloc, path, parsed.params, parsed.query, ""))
+            url = urlunsplit((location.scheme, netloc, location.path + filename, location.query, ""))
             try:
                 async with client.stream(
-                    "GET", url, headers={"Host": host_header}, auth=auth, extensions=extensions,
+                    "GET", url, auth=auth, extensions=extensions,
+                    headers={"Host": host_header, "Accept-Encoding": "identity"},
                 ) as response:
+                    if response.status_code != 200:
+                        return response.status_code, b""
+                    if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+                        raise ArchiveError("Archive server sent a compressed reply")
                     body = bytearray()
-                    async for chunk in response.aiter_bytes():
+                    async for chunk in response.aiter_raw():
                         body += chunk
                         if len(body) > max_bytes:
-                            raise ArchiveFileTooLarge("Archive response is too large")
-                    return response.status_code, bytes(body)
+                            raise ArchiveFileTooLarge("Backup file is too large")
+                    return 200, bytes(body)
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
                 failure = exc
-    raise failure or httpx.ConnectError("no archive address")
+    raise failure or httpx.ConnectError("no archive address answered")
 
 
-async def _list_http(archive_url: str) -> List[Dict]:
+async def _list_http(location: _Location) -> List[Dict]:
     """Best-effort HTTP directory listing (many servers won't support this)."""
-    files = []
     try:
-        status, body = await _http_get(
-            archive_url, timeout=_CONNECTION_TIMEOUT, max_bytes=_MAX_HTTP_LISTING_BYTES,
-        )
+        status, body = await _http_get(location, max_bytes=_MAX_HTTP_LISTING_BYTES)
     except ArchiveAddressRefused:
         raise
-    except Exception:
-        logger.warning("HTTP directory listing failed")
+    except (ArchiveError, httpx.HTTPError) as exc:
+        logger.warning("HTTP directory listing failed: %s", type(exc).__name__)
         return []
     if status != 200:
         return []
-    links = re.findall(r'href=["\']([^"\']+)["\']', body.decode("utf-8", errors="replace"))
-    for link in links:
+    files = []
+    for link in re.findall(r'href=["\']([^"\']+)["\']', body.decode("utf-8", errors="replace")):
         name = link.rstrip("/").rsplit("/", 1)[-1]
         if validate_filename(name):
             files.append({"filename": name, "modified": None, "size": None})
-
-    files.sort(key=lambda f: f["filename"], reverse=True)
     return files
+
+
+# =============================================================================
+# Fetch
+# =============================================================================
 
 
 async def fetch_archive_file_content(
@@ -496,85 +672,56 @@ async def fetch_archive_file_content(
     """
     Fetch the text content of a specific backup file from an archive location.
 
-    Supports SCP/SFTP, FTP, and HTTP/HTTPS. Raises ValueError for unsupported
-    protocols (TFTP, git+https), invalid filenames, a refused address
-    (ArchiveAddressRefused) and a failed read. The transfer stops with
-    ArchiveFileTooLarge once the file passes ``max_bytes``.
+    Supports SCP/SFTP, FTP, and HTTP/HTTPS. Raises ArchiveError for
+    unsupported protocols (TFTP, git+https), invalid filenames, a refused
+    address (ArchiveAddressRefused) and a failed read. The transfer stops
+    with ArchiveFileTooLarge once the file passes ``max_bytes``.
     """
     if not validate_filename(filename):
-        raise ValueError(f"Invalid filename: {filename}")
+        raise ArchiveError("Invalid filename")
 
-    parsed = urlparse(archive_url)
-    scheme = (parsed.scheme or "").lower().rstrip("+")
-    hostname = parsed.hostname or ""
-    port = parsed.port
-    username = parsed.username
-    password = parsed.password
-    path = parsed.path
-    if not path.endswith("/"):
-        path += "/"
-
-    if scheme in ("scp", "sftp"):
-        return await _fetch_sftp_content(
-            hostname=hostname,
-            port=port or 22,
-            username=username or "vyos",
-            password=password,
-            path=path,
-            filename=filename,
-            max_bytes=max_bytes,
-            open_conn=open_conn, instance_id=instance_id,
+    location = _location(archive_url)
+    if location.scheme in ("scp", "sftp"):
+        fetch = _fetch_sftp_content(
+            location, filename, max_bytes=max_bytes, open_conn=open_conn, instance_id=instance_id,
         )
-    elif scheme == "ftp":
-        return await _fetch_ftp_content(
-            addresses=await _archive_addresses(hostname, port or 21, private_allowed=True),
-            port=port or 21,
-            username=username or "anonymous",
-            password=password or "",
-            path=path,
-            filename=filename,
-            max_bytes=max_bytes,
-        )
-    elif scheme in ("http", "https"):
-        return await _fetch_http_content(archive_url, filename, max_bytes=max_bytes)
+    elif location.scheme == "ftp":
+        fetch = _fetch_ftp_content(location, filename, max_bytes=max_bytes)
+    elif location.scheme in ("http", "https"):
+        fetch = _fetch_http_content(location, filename, max_bytes=max_bytes)
     else:
-        raise ValueError(f"Unsupported protocol for file fetch: {scheme}")
-
-
-async def _fetch_sftp_content(
-    *, hostname: str, port: int, username: str,
-    password: Optional[str], path: str, filename: str, max_bytes: int,
-    open_conn=None, instance_id: Optional[str] = None,
-) -> str:
+        raise ArchiveError("Unsupported protocol for file fetch")
     try:
-        conn = await _connect_sftp(
-            hostname=hostname, port=port, username=username, password=password,
-            open_conn=open_conn, instance_id=instance_id,
-        )
-    except OSError as exc:
-        logger.warning("SFTP connection failed: %s", type(exc).__name__)
-        raise ValueError("SFTP connection failed") from None
-
-    data = b""
-    try:
-        async with conn:
-            async with conn.start_sftp_client() as sftp:
-                async with sftp.open(path + filename, "rb") as f:
-                    # One byte past the limit tells a file at the limit from a larger one.
-                    data = await f.read(max_bytes + 1)
-    except (asyncssh.SFTPError, OSError) as exc:
-        logger.warning("SFTP file read failed: %s", type(exc).__name__)
-        raise ValueError("SFTP file read failed") from None
-    if len(data) > max_bytes:
-        raise ArchiveFileTooLarge("Backup file is too large")
+        data = await asyncio.wait_for(fetch, timeout=_FETCH_DEADLINE)
+    except asyncio.TimeoutError:
+        logger.warning("Archive file read timed out")
+        raise ArchiveError("Archive file read timed out") from None
     return data.decode("utf-8", errors="replace")
 
 
-async def _fetch_ftp_content(
-    *, addresses: List[str], port: int, username: str,
-    password: str, path: str, filename: str, max_bytes: int,
-) -> str:
-    def _do_ftp() -> str:
+async def _fetch_sftp_content(
+    location: _Location, filename: str, *, max_bytes: int,
+    open_conn=None, instance_id: Optional[str] = None,
+) -> bytes:
+    async def read(sftp: asyncssh.SFTPClient) -> bytes:
+        remote = await sftp.open(location.path + filename, "rb")
+        # One byte past the limit tells a file at the limit from a larger one.
+        return await remote.read(max_bytes + 1)
+
+    try:
+        data = await _over_sftp(location, read, open_conn=open_conn, instance_id=instance_id)
+    except (asyncssh.Error, OSError) as exc:
+        logger.warning("SFTP file read failed: %s", type(exc).__name__)
+        raise ArchiveError("SFTP file read failed") from None
+    if len(data) > max_bytes:
+        raise ArchiveFileTooLarge("Backup file is too large")
+    return data
+
+
+async def _fetch_ftp_content(location: _Location, filename: str, *, max_bytes: int) -> bytes:
+    addresses = await _archive_addresses(location.hostname, location.port or 21, private_allowed=True)
+
+    def _do_ftp(sessions: _FtpSessions) -> bytes:
         buf = bytearray()
 
         def take(chunk: bytes) -> None:
@@ -583,79 +730,67 @@ async def _fetch_ftp_content(
                 # Leaves retrbinary; the finally below drops the data connection.
                 raise ArchiveFileTooLarge("Backup file is too large")
 
-        ftp = _ftp_login(addresses, port, username, password)
+        ftp = _ftp_login(location, addresses, sessions)
         try:
-            ftp.retrbinary(f"RETR {path}{filename}", take)
-            ftp.quit()
+            ftp.retrbinary(f"RETR {location.path}{filename}", take)
+            _ftp_quit(ftp)
         finally:
             ftp.close()
-        return buf.decode("utf-8", errors="replace")
+        return bytes(buf)
 
     try:
-        return await asyncio.get_running_loop().run_in_executor(None, _do_ftp)
-    except ftplib.all_errors as exc:
+        return await _in_ftp_thread(_do_ftp)
+    except ArchiveError:
+        raise
+    except (*ftplib.all_errors, UnicodeError) as exc:
+        # UnicodeError: a reply that is not UTF-8; its text quotes the reply.
         logger.warning("FTP file read failed: %s", type(exc).__name__)
-        raise ValueError("FTP file read failed") from None
+        raise ArchiveError("FTP file read failed") from None
 
 
-async def _fetch_http_content(archive_url: str, filename: str, *, max_bytes: int) -> str:
+async def _fetch_http_content(location: _Location, filename: str, *, max_bytes: int) -> bytes:
     try:
-        status, body = await _http_get(
-            archive_url, filename, timeout=_HTTP_FETCH_TIMEOUT, max_bytes=max_bytes,
-        )
+        status, body = await _http_get(location, filename, max_bytes=max_bytes)
     except httpx.HTTPError as exc:
         logger.warning("HTTP file read failed: %s", type(exc).__name__)
-        raise ValueError("HTTP file read failed") from None
+        raise ArchiveError("HTTP file read failed") from None
     if status != 200:
-        raise ValueError(f"HTTP file read failed: status {status}")
-    return body.decode("utf-8", errors="replace")
+        raise ArchiveError(f"HTTP file read failed: status {status}")
+    return body
+
+
+# =============================================================================
+# Restore
+# =============================================================================
 
 
 def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
     """
-    Transform an archive (save) URL + filename into a load URL.
+    Transform an archive (save) URL + filename into the URL the router loads.
 
-    Protocol-specific transformations:
-      - SCP: Insert ':' between host and path -> scp://user:pass@host:/path/file
-      - HTTP/HTTPS: Strip credentials
-      - SFTP/FTP: Append filename to path as-is
-      - TFTP: Append filename
+    The router reads it with ``urlsplit`` (``vyos.remote``), so an IPv6 host
+    keeps its brackets and SCP is written like SFTP.
+
+      - SCP/SFTP/FTP: the location with the filename appended
+      - HTTP/HTTPS/TFTP: the same without credentials
       - git+https: Not supported for load
+
+    Raises ArchiveError.
     """
     if not validate_filename(filename):
-        raise ValueError(f"Invalid filename: {filename}")
+        raise ArchiveError("Invalid filename")
 
-    parts = parse_archive_url(archive_url)
-    scheme = (parts["scheme"] or "").lower()
+    location = _location(archive_url)
+    if location.scheme.startswith("git"):
+        raise ArchiveError("git+https archives cannot be loaded via config_file_load")
 
-    if scheme.startswith("git"):
-        raise ValueError("git+https archives cannot be loaded via config_file_load")
+    port = f":{location.port}" if location.port else ""
+    credentials = ""
+    if location.username:
+        credentials = f"{location.username}:{location.password}@" if location.password else f"{location.username}@"
 
-    hostname = parts["hostname"] or ""
-    port_str = f":{parts['port']}" if parts["port"] else ""
-    path = parts["path"]
-    if not path.endswith("/"):
-        path += "/"
-
-    username = parts["username"] or ""
-    password = parts["password"] or ""
-    cred_str = ""
-    if username:
-        cred_str = f"{username}:{password}@" if password else f"{username}@"
-
-    if scheme == "scp":
-        # SCP load format uses colon before path: scp://user:pass@host:/path/file
-        return f"scp://{cred_str}{hostname}{port_str}:{path}{filename}"
-
-    elif scheme in ("http", "https"):
-        # Strip credentials from HTTP/HTTPS URLs
-        return f"{scheme}://{hostname}{port_str}{path}{filename}"
-
-    elif scheme in ("sftp", "ftp"):
-        return f"{scheme}://{cred_str}{hostname}{port_str}{path}{filename}"
-
-    elif scheme == "tftp":
-        return f"tftp://{hostname}{port_str}{path}{filename}"
-
-    else:
-        raise ValueError(f"Unsupported protocol: {scheme}")
+    if location.scheme in ("scp", "sftp", "ftp"):
+        return f"{location.scheme}://{credentials}{location.host}{port}{location.path}{filename}"
+    if location.scheme in ("http", "https", "tftp"):
+        return f"{location.scheme}://{location.host}{port}{location.path}{filename}"
+    raise ArchiveError("Unsupported protocol")

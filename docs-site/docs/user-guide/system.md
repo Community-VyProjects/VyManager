@@ -16,7 +16,7 @@ The Advanced tab holds watchdog settings and **config management**: commit histo
 - Shows a diff of any archive against the running configuration — added, removed and modified paths, plus the equivalent `set`/`delete` commands. Secrets (passwords, keys) are hidden in it.
 - Restores an archive to the running configuration after an explicit confirmation that it replaces the running config immediately.
 
-The list and the diff are read by VyManager itself, from the server it runs on, so the archive location must be reachable from there. An SFTP, SCP or FTP location may be on a private network. An HTTP or HTTPS location must be a public address, and no location may point to the VyManager host itself (`localhost`, link-local addresses). A backup larger than 16 MiB is not compared. The restore is loaded by the router, not by VyManager.
+The list and the diff are read by VyManager itself, from the server it runs on, so the archive location must be reachable from there. It reads SFTP, SCP, FTP, HTTP and HTTPS locations; a TFTP or git location is not listed. An SFTP, SCP or FTP location may be on a private network. An HTTP or HTTPS location must be a public address. Loopback (`localhost`) and link-local addresses are refused for every protocol. A backup larger than 16 MiB is not compared. The restore is loaded by the router, not by VyManager.
 
 ## Containers
 

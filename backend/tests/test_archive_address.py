@@ -1,4 +1,4 @@
-"""Archive listing and fetch: the address rule, the pinned connection and the size cap.
+"""Archive listing, fetch and load URL: the address rule, the pinned connection, the limits.
 
 Every protocol resolves the archive host once, checks every address and
 connects to a checked address, so a name that answers differently on a second
@@ -7,11 +7,14 @@ lookup (DNS rebinding) cannot move the connection. No database required.
 
 import asyncio
 import datetime
+import ftplib
+import gzip
 import ipaddress
+import logging
 import socket
 import ssl
 import threading
-from typing import List, cast
+from typing import List, Optional, cast
 
 import asyncssh
 import httpx
@@ -29,17 +32,21 @@ from tests.test_ssh_host_key import _Conn, _opener
 
 LIMIT = 64
 BACKUP = "system {\n    host-name r0\n}\n"
+# Long enough for a loaded test host, short enough that a hang fails the test.
+PATIENCE = 20
 
 
 def _run(coro):
-    return asyncio.run(coro)
+    return asyncio.run(asyncio.wait_for(coro, PATIENCE))
 
 
-def _resolves_to(monkeypatch, *addresses):
-    """Make every lookup answer ``addresses`` and record the names looked up."""
+def _resolves_to(monkeypatch, *addresses, then=()):
+    """Make the first lookup of a name answer ``addresses`` and later ones ``then``; record the names looked up."""
     looked_up: List[str] = []
 
     def getaddrinfo(host, port, *args, **kwargs):
+        if isinstance(host, bytes):
+            host = host.decode("ascii")
         try:
             ipaddress.ip_address(host)
             answers = [host]
@@ -47,8 +54,8 @@ def _resolves_to(monkeypatch, *addresses):
             if kwargs.get("flags", 0) & socket.AI_NUMERICHOST:
                 # A parse of an address (asyncssh's known-hosts match), not a lookup.
                 raise socket.gaierror(socket.EAI_NONAME, "Name or service not known") from None
+            answers = list(then) if then and host in looked_up else list(addresses)
             looked_up.append(host)
-            answers = list(addresses)
         return [
             (
                 socket.AF_INET6 if ":" in address else socket.AF_INET,
@@ -62,12 +69,19 @@ def _resolves_to(monkeypatch, *addresses):
     return looked_up
 
 
+def _does_not_resolve(monkeypatch):
+    def getaddrinfo(host, *args, **kwargs):
+        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
 def _loopback_passes(monkeypatch):
-    """Let the test servers on 127.0.0.1 through the rule; everything else stays real."""
+    """Let the test servers on the loopback through the rule; everything else stays real."""
     real = archive_url._address_allowed
 
     def allowed(ip, *, private_allowed):
-        return str(ip) == "127.0.0.1" or real(ip, private_allowed=private_allowed)
+        return ip.is_loopback or real(ip, private_allowed=private_allowed)
 
     monkeypatch.setattr(archive_url, "_address_allowed", allowed)
 
@@ -80,16 +94,24 @@ LOCAL = [
     "127.0.0.1", "127.8.9.1", "0.0.0.0", "0.1.2.3", "169.254.169.254", "224.0.0.1", "240.0.0.1",
     "255.255.255.255", "::1", "::", "fe80::1", "ff02::1",
     "64:ff9b::7f00:1",    # NAT64 form of 127.0.0.1
+    "64:ff9b::a9fe:a9fe",  # NAT64 form of 169.254.169.254
     "2002:7f00:1::",      # 6to4 form of 127.0.0.1
     "2002:a9fe:a9fe::",   # 6to4 form of 169.254.169.254
+    # Metadata services that are not link-local.
+    "168.63.129.16", "100.100.100.200", "192.0.0.192", "fd00:ec2::254",
 ]
 PRIVATE = [
     "10.0.0.1", "172.16.0.1", "192.168.1.10",
     "100.64.0.1",         # CGNAT: not is_private on Python 3.11
     "198.18.0.1", "192.0.2.1", "fc00::1", "fd12:3456::1", "fec0::1", "2001:db8::1",
     "2002:a00:1::",       # 6to4 form of 10.0.0.1
+    "64:ff9b::a00:1",     # NAT64 form of 10.0.0.1
 ]
-PUBLIC = ["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111", "2002:5db8:d822::"]
+PUBLIC = [
+    "93.184.216.34", "1.1.1.1", "2606:4700:4700::1111",
+    "2002:5db8:d822::",    # 6to4 form of 93.184.216.34
+    "64:ff9b::5db8:d822",  # NAT64 form of 93.184.216.34: an IPv4 server seen from a DNS64 network
+]
 
 
 @pytest.mark.parametrize("address", LOCAL)
@@ -165,12 +187,9 @@ def test_the_lookup_runs_off_the_event_loop(monkeypatch):
     assert threads["lookup"] != threads["loop"]
 
 
-def test_a_name_that_does_not_resolve_is_a_plain_value_error(monkeypatch):
-    def getaddrinfo(*args, **kwargs):
-        raise socket.gaierror(socket.EAI_NONAME, "Name or service not known")
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    with pytest.raises(ValueError) as raised:
+def test_a_name_that_does_not_resolve_is_not_a_refusal(monkeypatch):
+    _does_not_resolve(monkeypatch)
+    with pytest.raises(archive_url.ArchiveError) as raised:
         _run(archive_url._archive_addresses("nope.example", 80, private_allowed=False))
     assert not isinstance(raised.value, archive_url.ArchiveAddressRefused)
     assert str(raised.value) == "Cannot resolve the archive host"
@@ -183,6 +202,7 @@ def test_a_name_that_does_not_resolve_is_a_plain_value_error(monkeypatch):
     "https://10.0.0.8/cfg/",
     "http://100.64.64.4/cfg/",
     "http://[::ffff:10.0.0.8]/cfg/",
+    "http://168.63.129.16/cfg/",
     "sftp://vyos@127.0.0.1/cfg/",
     "scp://vyos@[::1]/cfg/",
     "ftp://169.254.169.254/cfg/",
@@ -196,23 +216,109 @@ def test_listing_and_fetch_refuse_the_location(location):
         _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs))
 
 
+@pytest.mark.parametrize("location", [
+    "http://nope.example/cfg/", "ftp://nope.example/cfg/", "sftp://nope.example/cfg/",
+])
+def test_a_host_that_does_not_resolve_lists_nothing_and_fetches_a_fixed_error(monkeypatch, location):
+    _does_not_resolve(monkeypatch)
+    kwargs = {"open_conn": lambda: None, "instance_id": "inst"}
+
+    assert _run(archive_url.list_archive_files(location, **kwargs)) == []
+    with pytest.raises(archive_url.ArchiveError) as raised:
+        _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs))
+    assert str(raised.value) == "Cannot resolve the archive host"
+
+
+# -----------------------------------------------------------------------------
+# The location is parsed once, and its parse error never quotes it
+# -----------------------------------------------------------------------------
+
+UNPARSED = [
+    ("sftp://vyos:Sup3r/secret@backup.lab/cfg/", "Sup3r"),
+    ("sftp://vyos:Se#cret@backup.lab/cfg/", "Se"),
+    ("ftp://vyos:pa?ss@backup.lab/cfg/", "pa"),
+    ("sftp://vyos:Sup3r\u2100secret@backup.lab/cfg/", "Sup3r"),   # NFKC: netloc is quoted in full
+    ("sftp://backup.lab:99999/cfg/", "99999"),
+]
+
+
+@pytest.mark.parametrize("location, quoted", UNPARSED)
+def test_a_location_that_does_not_parse_is_a_fixed_error(location, quoted):
+    kwargs = {"open_conn": lambda: None, "instance_id": "inst"}
+    calls = [
+        lambda: _run(archive_url.list_archive_files(location, **kwargs)),
+        lambda: _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)),
+        lambda: archive_url.transform_archive_to_load_url(location, "config.boot"),
+    ]
+    for call in calls:
+        with pytest.raises(archive_url.ArchiveError) as raised:
+            call()
+        assert str(raised.value) == "Archive location is not a valid URL"
+        # Neither the text nor a chained error carries the part that was quoted.
+        assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
+        assert quoted not in str(raised.value)
+
+
+@pytest.mark.parametrize("location, load_url", [
+    ("scp://backup.example/cfg", "scp://backup.example/cfg/config.boot"),
+    ("scp://u:pw@backup.example/cfg/", "scp://u:pw@backup.example/cfg/config.boot"),
+    # With a port the router's urlsplit refuses "host:2222:/path"; SCP is written like SFTP.
+    ("scp://u@backup.example:2222/cfg", "scp://u@backup.example:2222/cfg/config.boot"),
+    ("sftp://u:pw@[fd00::5]:2222/cfg", "sftp://u:pw@[fd00::5]:2222/cfg/config.boot"),
+    ("scp://u@[fd00::5]/cfg", "scp://u@[fd00::5]/cfg/config.boot"),
+    ("ftp://u:p%40ss@h:2121/dir/", "ftp://u:p%40ss@h:2121/dir/config.boot"),
+    ("http://u:pw@[2001:db8::1]:8080/a", "http://[2001:db8::1]:8080/a/config.boot"),
+    ("HTTPS://u:pw@h/a/", "https://h/a/config.boot"),
+    ("tftp://h/cfg", "tftp://h/cfg/config.boot"),
+])
+def test_the_load_url_is_one_the_router_can_split(location, load_url):
+    assert archive_url.transform_archive_to_load_url(location, "config.boot") == load_url
+
+
+@pytest.mark.parametrize("location, filename, error", [
+    ("git+https://github.com/o/r.git", "config.boot", "git+https archives cannot be loaded via config_file_load"),
+    ("smb://h/cfg", "config.boot", "Unsupported protocol"),
+    ("sftp://h/cfg", "config.boot\n", "Invalid filename"),
+    ("sftp://h/cfg", "../config.boot", "Invalid filename"),
+])
+def test_the_load_url_refusals_are_fixed_texts(location, filename, error):
+    with pytest.raises(archive_url.ArchiveError) as raised:
+        archive_url.transform_archive_to_load_url(location, filename)
+    assert str(raised.value) == error
+
+
+@pytest.mark.parametrize("name, valid", [
+    ("config.boot", True),
+    ("config.boot.2026-11-27-0800", True),
+    ("config.boot\n", False),
+    ("config.boot/../x", False),
+    ("xconfig.boot", False),
+])
+def test_filename_must_match_in_full(name, valid):
+    assert archive_url.validate_filename(name) is valid
+
+
 # -----------------------------------------------------------------------------
 # HTTP and HTTPS: the request goes to the checked address under the location's name
 # -----------------------------------------------------------------------------
 
 
 def _certificate(name):
-    """A self-signed certificate for ``name``: (client context, server context)."""
+    """A self-signed certificate for ``name`` (a DNS name or an address): (certificate PEM, key PEM)."""
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     now = datetime.datetime.now(datetime.timezone.utc)
+    try:
+        alternative: x509.GeneralName = x509.IPAddress(ipaddress.ip_address(name))
+    except ValueError:
+        alternative = x509.DNSName(name)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject).issuer_name(subject).public_key(key.public_key())
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(hours=1))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([alternative]), critical=False)
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .sign(key, hashes.SHA256())
     )
@@ -224,13 +330,18 @@ def _certificate(name):
 
 
 class _WebServer:
-    """A one-shot HTTP(S) server on 127.0.0.1 that records what each request asked for."""
+    """An HTTP(S) server on the loopback that records what each request asked for.
 
-    def __init__(self, body=b"", status=200, endless=False, tls=None, headers=()):
+    ``endless`` never ends the body; ``left`` is set when the client hangs up on it.
+    """
+
+    def __init__(self, body=b"", status=200, endless=False, tls=None, headers=(), host="127.0.0.1"):
         self.body, self.status, self.endless, self.tls, self.headers = body, status, endless, tls, headers
+        self.host = host
         self.requests: List[dict] = []
-        self.server_names: List[str] = []
+        self.server_names: List[Optional[str]] = []
         self.sent = 0
+        self.left = asyncio.Event()
 
     async def __aenter__(self):
         context = None
@@ -241,7 +352,10 @@ class _WebServer:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(directory / "cert.pem", directory / "key.pem")
             context.sni_callback = lambda _sock, name, _ctx: self.server_names.append(name)
-        self.server = await asyncio.start_server(self._serve, "127.0.0.1", 0, ssl=context)
+        try:
+            self.server = await asyncio.start_server(self._serve, self.host, 0, ssl=context)
+        except OSError:
+            pytest.skip(f"cannot listen on {self.host}")
         self.port = self.server.sockets[0].getsockname()[1]
         return self
 
@@ -268,7 +382,9 @@ class _WebServer:
                     await writer.drain()
             writer.write(f"Content-Length: {len(self.body)}\r\n\r\n".encode() + self.body)
             await writer.drain()
-        except (ConnectionError, asyncio.IncompleteReadError, ssl.SSLError):
+        except ConnectionError:
+            self.left.set()
+        except (asyncio.IncompleteReadError, ssl.SSLError):
             return
         finally:
             writer.close()
@@ -289,75 +405,130 @@ def test_http_goes_to_the_checked_address_under_the_location_name(monkeypatch):
     assert web.requests[0]["line"] == "GET /cfg/config.boot HTTP/1.1"
     assert web.requests[0]["host"] == f"archive.example:{web.port}"
     assert web.requests[0]["authorization"] == "Basic YmFja3VwOnB3"
+    assert web.requests[0]["accept-encoding"] == "identity"
     # The name was resolved once, by the check; the connection itself used the address.
-    assert looked_up.count("archive.example") == 1
+    assert looked_up == ["archive.example"]
 
 
 def test_http_listing_reads_the_index_from_the_checked_address(monkeypatch):
     _loopback_passes(monkeypatch)
     looked_up = _resolves_to(monkeypatch, "127.0.0.1")
-    index = b'<a href="config.boot.2026-11-27">x</a><a href="/cfg/config.boot">y</a><a href="other.txt">z</a>'
+    index = (
+        b'<a href="config.boot.2026-11-27"><img src="i.png"></a><a href="config.boot.2026-11-27">x</a>'
+        b'<a href="/cfg/config.boot">y</a><a href="other.txt">z</a>'
+    )
 
     async def scenario():
         async with _WebServer(body=index) as web:
-            files = await archive_url.list_archive_files(f"http://archive.example:{web.port}/cfg/")
+            # No slash at the end: the directory is still asked for with one.
+            files = await archive_url.list_archive_files(f"http://archive.example:{web.port}/cfg")
             return web, files
 
     web, files = _run(scenario())
+    # A backup linked twice is listed once.
     assert [f["filename"] for f in files] == ["config.boot.2026-11-27", "config.boot"]
     assert web.requests[0]["line"] == "GET /cfg/ HTTP/1.1"
     assert web.requests[0]["host"] == f"archive.example:{web.port}"
-    assert looked_up.count("archive.example") == 1
+    assert looked_up == ["archive.example"]
 
 
-def test_a_second_answer_for_the_name_is_never_asked_for(monkeypatch):
-    """Rebinding: the first lookup is checked; a later private answer is never used."""
+def test_a_second_answer_for_the_name_is_never_used(monkeypatch):
+    """Rebinding: the first answer is checked and connected to; the private second answer is never asked for."""
     _loopback_passes(monkeypatch)
-    answers = iter([["127.0.0.1"]])
-
-    def getaddrinfo(host, port, *args, **kwargs):
-        if host == "rebind.example":
-            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port)) for a in next(answers)]
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (host, port))]
-
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    looked_up = _resolves_to(monkeypatch, "127.0.0.1", then=["10.0.0.5"])
 
     async def scenario():
         async with _WebServer(body=BACKUP.encode()) as web:
-            return await archive_url.fetch_archive_file_content(
+            text = await archive_url.fetch_archive_file_content(
                 f"http://rebind.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
             )
-
-    # A second lookup of the name would raise StopIteration out of the iterator.
-    assert _run(scenario()) == BACKUP
-
-
-def test_https_still_verifies_the_certificate_against_the_name(monkeypatch, tmp_path):
-    _loopback_passes(monkeypatch)
-    _resolves_to(monkeypatch, "127.0.0.1")
-    cert_pem, key_pem = _certificate("archive.example")
-    trust = ssl.create_default_context(cadata=cert_pem.decode())
-
-    def client(timeout):
-        return httpx.AsyncClient(timeout=timeout, verify=trust, trust_env=False, follow_redirects=False)
-
-    monkeypatch.setattr(archive_url, "_http_client", client)
-
-    async def scenario():
-        async with _WebServer(body=BACKUP.encode(), tls=(cert_pem, key_pem, tmp_path)) as web:
-            text = await archive_url.fetch_archive_file_content(
-                f"https://archive.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
-            )
-            with pytest.raises(ValueError, match="HTTP file read failed"):
-                await archive_url.fetch_archive_file_content(
-                    f"https://other.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
-                )
             return web, text
 
     web, text = _run(scenario())
     assert text == BACKUP
-    assert web.server_names[0] == "archive.example"
+    assert len(web.requests) == 1
+    assert looked_up == ["rebind.example"]
+
+
+def test_http_tries_the_next_checked_address(monkeypatch):
+    _loopback_passes(monkeypatch)
+    # Nothing listens on 127.0.0.2: the server is bound to 127.0.0.1 only.
+    _resolves_to(monkeypatch, "127.0.0.2", "127.0.0.1")
+
+    async def scenario():
+        async with _WebServer(body=BACKUP.encode()) as web:
+            return await archive_url.fetch_archive_file_content(
+                f"http://archive.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+
+    assert _run(scenario()) == BACKUP
+
+
+@pytest.mark.parametrize("host, written", [("127.0.0.1", "127.0.0.1"), ("::1", "[::1]")])
+def test_an_address_in_the_location_is_the_host_header(monkeypatch, host, written):
+    _loopback_passes(monkeypatch)
+
+    async def scenario():
+        async with _WebServer(body=BACKUP.encode(), host=host) as web:
+            text = await archive_url.fetch_archive_file_content(
+                f"http://{written}:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+            return web, text
+
+    web, text = _run(scenario())
+    assert text == BACKUP
+    assert web.requests[0]["host"] == f"{written}:{web.port}"
+
+
+def test_https_verifies_the_certificate_against_the_name_with_the_configured_authorities(monkeypatch, tmp_path):
+    """The production client: the server name is the location's, the CA file is SSL_CERT_FILE."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    cert_pem, key_pem = _certificate("archive.example")
+    authority = tmp_path / "ca.pem"
+    authority.write_bytes(cert_pem)
+
+    async def fetch(web, name):
+        return await archive_url.fetch_archive_file_content(
+            f"https://{name}:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+        )
+
+    async def scenario():
+        async with _WebServer(body=BACKUP.encode(), tls=(cert_pem, key_pem, tmp_path)) as web:
+            # Not signed by an authority the client knows.
+            monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+            with pytest.raises(archive_url.ArchiveError, match="HTTP file read failed"):
+                await fetch(web, "archive.example")
+            monkeypatch.setenv("SSL_CERT_FILE", str(authority))
+            text = await fetch(web, "archive.example")
+            # Known authority, but the certificate is for another name.
+            with pytest.raises(archive_url.ArchiveError, match="HTTP file read failed"):
+                await fetch(web, "other.example")
+            return web, text
+
+    web, text = _run(scenario())
+    assert text == BACKUP
+    assert web.server_names == ["archive.example", "archive.example", "other.example"]
     assert [r["host"] for r in web.requests] == [f"archive.example:{web.port}"]
+
+
+def test_https_to_an_address_sends_no_server_name_and_checks_the_address(monkeypatch, tmp_path):
+    _loopback_passes(monkeypatch)
+    cert_pem, key_pem = _certificate("127.0.0.1")
+    authority = tmp_path / "ca.pem"
+    authority.write_bytes(cert_pem)
+    monkeypatch.setenv("SSL_CERT_FILE", str(authority))
+
+    async def scenario():
+        async with _WebServer(body=BACKUP.encode(), tls=(cert_pem, key_pem, tmp_path)) as web:
+            text = await archive_url.fetch_archive_file_content(
+                f"https://127.0.0.1:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+            return web, text
+
+    web, text = _run(scenario())
+    assert text == BACKUP
+    assert web.server_names == [None]
 
 
 def test_the_archive_client_ignores_proxies_and_redirects(monkeypatch):
@@ -375,6 +546,23 @@ def test_the_archive_client_ignores_proxies_and_redirects(monkeypatch):
     assert mounts == {}
 
 
+def test_a_proxy_in_the_environment_is_not_used(monkeypatch):
+    """Nothing listens on the proxy port: a request through it would fail."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+
+    async def scenario():
+        async with _WebServer(body=BACKUP.encode()) as web:
+            return await archive_url.fetch_archive_file_content(
+                f"http://archive.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+
+    assert _run(scenario()) == BACKUP
+
+
 def test_a_redirect_is_not_followed(monkeypatch):
     _loopback_passes(monkeypatch)
     _resolves_to(monkeypatch, "127.0.0.1")
@@ -383,7 +571,7 @@ def test_a_redirect_is_not_followed(monkeypatch):
         async with _WebServer(status=302, headers=("Location: http://127.0.0.1:1/secret",)) as web:
             location = f"http://archive.example:{web.port}/cfg/"
             listed = await archive_url.list_archive_files(location)
-            with pytest.raises(ValueError) as raised:
+            with pytest.raises(archive_url.ArchiveError) as raised:
                 await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT)
             return web, listed, str(raised.value)
 
@@ -407,14 +595,14 @@ def test_a_failed_http_read_does_not_name_the_address(monkeypatch):
             raise httpx.ConnectError(f"refused {url}")
 
     monkeypatch.setattr(archive_url, "_http_client", lambda timeout: Refusing())
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(archive_url.ArchiveError) as raised:
         _run(archive_url.fetch_archive_file_content("http://archive.example/cfg/", "config.boot", max_bytes=LIMIT))
     assert str(raised.value) == "HTTP file read failed"
-    assert raised.value.__cause__ is None
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
 
 
 # -----------------------------------------------------------------------------
-# The size cap stops the transfer
+# HTTP: the size cap stops the transfer
 # -----------------------------------------------------------------------------
 
 
@@ -428,11 +616,12 @@ def test_http_fetch_stops_reading_past_the_limit(monkeypatch):
                 await archive_url.fetch_archive_file_content(
                     f"http://archive.example:{web.port}/cfg/", "config.boot", max_bytes=4096,
                 )
-            await asyncio.sleep(0.2)
-            return web.sent
+            # The server never ends the body: it stops because the client hung up.
+            await web.left.wait()
+            return web
 
-    # The server never ends the body; the client left after the limit.
-    assert _run(scenario()) < 16 * 1024 * 1024
+    web = _run(scenario())
+    assert len(web.requests) == 1
 
 
 def test_http_listing_stops_reading_past_its_limit(monkeypatch):
@@ -442,37 +631,146 @@ def test_http_listing_stops_reading_past_its_limit(monkeypatch):
 
     async def scenario():
         async with _WebServer(endless=True) as web:
-            return await archive_url.list_archive_files(f"http://archive.example:{web.port}/cfg/")
+            files = await archive_url.list_archive_files(f"http://archive.example:{web.port}/cfg/")
+            await web.left.wait()
+            return web, files
 
-    assert _run(scenario()) == []
+    web, files = _run(scenario())
+    assert files == []
+    assert web.requests[0]["line"] == "GET /cfg/ HTTP/1.1"
+
+
+@pytest.mark.parametrize("size, fits", [(LIMIT, True), (LIMIT + 1, False)])
+def test_http_fetch_allows_a_file_of_exactly_the_limit(monkeypatch, size, fits):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        async with _WebServer(body=b"x" * size) as web:
+            return await archive_url.fetch_archive_file_content(
+                f"http://archive.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+
+    if fits:
+        assert len(_run(scenario())) == LIMIT
+    else:
+        with pytest.raises(archive_url.ArchiveFileTooLarge):
+            _run(scenario())
+
+
+def test_a_compressed_reply_is_refused_not_unpacked(monkeypatch):
+    """A few hundred bytes of gzip unpack to megabytes: the cap counts what is sent, and only plain bodies."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    bomb = gzip.compress(b"\0" * (8 * 1024 * 1024))
+    assert len(bomb) < 16 * 1024
+
+    async def scenario():
+        async with _WebServer(body=bomb, headers=("Content-Encoding: gzip",)) as web:
+            location = f"http://archive.example:{web.port}/cfg/"
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=16 * 1024)
+            return str(raised.value), await archive_url.list_archive_files(location)
+
+    error, listed = _run(scenario())
+    assert error == "Archive server sent a compressed reply"
+    assert listed == []
+
+
+def test_an_error_page_is_reported_by_its_status_and_not_read(monkeypatch):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        async with _WebServer(status=404, endless=True) as web:
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(
+                    f"http://archive.example:{web.port}/cfg/", "config.boot", max_bytes=LIMIT,
+                )
+            return str(raised.value)
+
+    assert _run(scenario()) == "HTTP file read failed: status 404"
+
+
+def test_a_server_that_drips_is_left_at_the_deadline(monkeypatch):
+    """Each read is in time and the body stays under the cap; the whole read still ends."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_FETCH_DEADLINE", 0.5)
+    monkeypatch.setattr(archive_url, "_LISTING_DEADLINE", 0.5)
+
+    async def drip(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 X\r\nContent-Type: text/plain\r\n\r\n")
+        try:
+            while True:
+                writer.write(b"x")
+                await writer.drain()
+                await asyncio.sleep(0.05)
+        except ConnectionError:
+            return
+        finally:
+            writer.close()
+
+    async def scenario():
+        server = await asyncio.start_server(drip, "127.0.0.1", 0)
+        location = f"http://archive.example:{server.sockets[0].getsockname()[1]}/cfg/"
+        try:
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=1024 * 1024)
+            return str(raised.value), await archive_url.list_archive_files(location)
+        finally:
+            server.close()
+
+    error, listed = _run(scenario())
+    assert error == "Archive file read timed out"
+    assert listed == []
+
+
+# -----------------------------------------------------------------------------
+# FTP
+# -----------------------------------------------------------------------------
 
 
 class _FTP:
-    """ftplib.FTP stand-in: serves ``chunks`` and records the session."""
+    """ftplib.FTP stand-in: serves ``chunks`` and ``listing`` and records the session."""
 
     sessions: List["_FTP"] = []
     chunks: List[bytes] = []
-    refuse: List[str] = []
+    listing: List[str] = []
+    names: List[str] = []
+    refuse: dict = {}
+    fail: dict = {}
 
     def __init__(self):
         self.calls: List[tuple] = []
         self.delivered = 0
         self.closed = False
+        self.sock = None
         type(self).sessions.append(self)
+
+    def _maybe_fail(self, step):
+        if step in self.fail:
+            raise self.fail[step]
 
     def connect(self, host, port, timeout=None):
         self.calls.append(("connect", host, port))
         if host in self.refuse:
-            raise ConnectionRefusedError("refused")
+            raise self.refuse[host]
 
     def login(self, user, password):
-        self.calls.append(("login", user))
+        self.calls.append(("login", user, password))
+        self._maybe_fail("login")
 
     def cwd(self, path):
         self.calls.append(("cwd", path))
 
     def retrlines(self, command, callback):
-        callback("type=file;size=10;modify=20261127080000; config.boot")
+        self.calls.append(("lines", command))
+        self._maybe_fail(command)
+        for line in self.listing if command == "MLSD" else self.names:
+            self.delivered += 1
+            callback(line)
 
     def retrbinary(self, command, callback):
         self.calls.append(("retr", command))
@@ -482,6 +780,7 @@ class _FTP:
 
     def quit(self):
         self.calls.append(("quit",))
+        self._maybe_fail("quit")
 
     def close(self):
         self.closed = True
@@ -489,29 +788,49 @@ class _FTP:
 
 @pytest.fixture
 def ftp(monkeypatch):
-    _FTP.sessions, _FTP.chunks, _FTP.refuse = [], [BACKUP.encode()], []
+    _FTP.sessions, _FTP.chunks, _FTP.refuse, _FTP.fail = [], [BACKUP.encode()], {}, {}
+    _FTP.listing = [
+        "type=file;size=10;modify=20261127080000; config.boot",
+        "type=file;size=x;modify=never; config.boot.old",
+        "type=file;size=3; notes.txt",
+    ]
+    _FTP.names = ["/cfg/config.boot", "config.boot.old", "notes.txt"]
     monkeypatch.setattr(archive_url.ftplib, "FTP", _FTP)
     return _FTP
 
 
 def test_ftp_connects_to_the_checked_address(monkeypatch, ftp):
     looked_up = _resolves_to(monkeypatch, "10.0.0.9")
-    location = "ftp://backup:pw@ftp.example:2121/cfg"
+    location = "ftp://backup:p%40w@ftp.example:2121/cfg"
 
     text = _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT))
     files = _run(archive_url.list_archive_files(location))
 
     assert text == BACKUP
-    assert files == [{"filename": "config.boot", "modified": "20261127080000", "size": 10}]
+    # The time is ISO 8601 like the SFTP listing's; a value that is not a number or a time is left out.
+    assert files == [
+        {"filename": "config.boot.old", "modified": None, "size": None},
+        {"filename": "config.boot", "modified": "2026-11-27T08:00:00+00:00", "size": 10},
+    ]
     assert [s.calls[0] for s in ftp.sessions] == [("connect", "10.0.0.9", 2121)] * 2
+    # The credentials are the location's as written, as the router sends them.
+    assert ftp.sessions[0].calls[1] == ("login", "backup", "p%40w")
     assert ftp.sessions[0].calls[2] == ("retr", "RETR /cfg/config.boot")
+    assert ftp.sessions[1].calls[2:4] == [("cwd", "/cfg/"), ("lines", "MLSD")]
     assert all(s.closed for s in ftp.sessions)
     assert looked_up == ["ftp.example", "ftp.example"]
 
 
-def test_ftp_tries_the_next_checked_address(monkeypatch, ftp):
+@pytest.mark.parametrize("refusal", [
+    ConnectionRefusedError("refused"),
+    ftplib.error_temp("421 too many connections"),
+    EOFError(),
+    UnicodeDecodeError("utf-8", b"\xfc", 0, 1, "invalid start byte"),
+])
+def test_ftp_tries_the_next_checked_address(monkeypatch, ftp, refusal):
+    """connect() also reads the greeting: every way it fails closes the session and moves on."""
     _resolves_to(monkeypatch, "10.0.0.9", "10.0.0.10")
-    ftp.refuse = ["10.0.0.9"]
+    ftp.refuse = {"10.0.0.9": refusal}
 
     assert _run(archive_url.fetch_archive_file_content("ftp://ftp.example/cfg/", "config.boot", max_bytes=LIMIT)) == BACKUP
     assert [s.calls[0][1] for s in ftp.sessions] == ["10.0.0.9", "10.0.0.10"]
@@ -538,19 +857,126 @@ def test_ftp_fetch_at_the_limit_is_returned(monkeypatch, ftp):
     assert len(text) == LIMIT
 
 
-def test_an_unreachable_ftp_server_is_a_400_text_not_a_500(monkeypatch, ftp):
+@pytest.mark.parametrize("failure", [
+    {"refuse": {"10.0.0.9": ConnectionRefusedError("refused 10.0.0.9")}},
+    {"fail": {"login": ftplib.error_perm("530 Login incorrect for backup")}},
+    # A greeting or reply that is not UTF-8: the codec error quotes the bytes.
+    {"fail": {"login": UnicodeDecodeError("utf-8", b"Willkommen \xfc", 11, 12, "invalid start byte")}},
+])
+def test_a_failed_ftp_read_is_a_fixed_text(monkeypatch, ftp, failure):
     _resolves_to(monkeypatch, "10.0.0.9")
-    ftp.refuse = ["10.0.0.9"]
-    with pytest.raises(ValueError) as raised:
+    for name, value in failure.items():
+        setattr(ftp, name, value)
+    with pytest.raises(archive_url.ArchiveError) as raised:
         _run(archive_url.fetch_archive_file_content("ftp://ftp.example/cfg/", "config.boot", max_bytes=LIMIT))
     assert str(raised.value) == "FTP file read failed"
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
+
+
+def test_a_server_that_hangs_up_on_quit_has_still_served_the_file_and_the_listing(monkeypatch, ftp):
+    _resolves_to(monkeypatch, "10.0.0.9")
+    ftp.fail = {"quit": EOFError()}
+
+    text = _run(archive_url.fetch_archive_file_content("ftp://ftp.example/cfg/", "config.boot", max_bytes=LIMIT))
+    files = _run(archive_url.list_archive_files("ftp://ftp.example/cfg/"))
+
+    assert text == BACKUP
+    # Once, from MLSD: the lost farewell does not start the NLST fallback.
+    assert [f["filename"] for f in files] == ["config.boot.old", "config.boot"]
+    assert [call for call in ftp.sessions[1].calls if call[0] == "lines"] == [("lines", "MLSD")]
+    assert len(ftp.sessions) == 2 and all(s.closed for s in ftp.sessions)
+
+
+def test_ftp_listing_falls_back_to_nlst(monkeypatch, ftp, caplog):
+    _resolves_to(monkeypatch, "10.0.0.9")
+    ftp.fail = {"MLSD": ftplib.error_perm("500 MLSD not understood")}
+    caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
+
+    files = _run(archive_url.list_archive_files("ftp://ftp.example/cfg/"))
+
+    assert files == [
+        {"filename": "config.boot.old", "modified": None, "size": None},
+        {"filename": "config.boot", "modified": None, "size": None},
+    ]
+    assert "FTP directory listing failed" in [r.getMessage() for r in caplog.records]
+    assert all(s.closed for s in ftp.sessions)
+
+
+@pytest.mark.parametrize("command", ["MLSD", "NLST"])
+def test_ftp_listing_stops_at_the_entry_limit(monkeypatch, ftp, command):
+    _resolves_to(monkeypatch, "10.0.0.9")
+    monkeypatch.setattr(archive_url, "_MAX_LISTING_ENTRIES", 3)
+    ftp.listing = [f"type=file;size=1; config.boot.{n}" for n in range(500)]
+    ftp.names = [f"config.boot.{n}" for n in range(500)]
+    if command == "NLST":
+        ftp.fail = {"MLSD": ftplib.error_perm("500 MLSD not understood")}
+
+    files = _run(archive_url.list_archive_files("ftp://ftp.example/cfg/"))
+
+    assert sorted(str(f["filename"]) for f in files) == ["config.boot.0", "config.boot.1", "config.boot.2"]
+    session = ftp.sessions[-1]
+    # The fourth line stopped the transfer; the other 496 were not read.
+    assert session.delivered == 4
+    assert session.closed is True
+
+
+def test_an_abandoned_ftp_read_cuts_its_connection(monkeypatch, ftp):
+    """ftplib only times out per read; at the deadline the thread's socket is shut down, which ends its read."""
+    _resolves_to(monkeypatch, "10.0.0.9")
+    monkeypatch.setattr(archive_url, "_FETCH_DEADLINE", 0.3)
+    ours, theirs = socket.socketpair()
+    ended = threading.Event()
+
+    def retrbinary(self, command, callback):
+        self.sock = ours
+        try:
+            # Blocks like a server that sends nothing; returns b"" once the socket is shut down.
+            if ours.recv(1) == b"":
+                raise EOFError()
+        finally:
+            ended.set()
+
+    monkeypatch.setattr(_FTP, "retrbinary", retrbinary)
+    try:
+        with pytest.raises(archive_url.ArchiveError) as raised:
+            _run(archive_url.fetch_archive_file_content("ftp://ftp.example/cfg/", "config.boot", max_bytes=LIMIT))
+        assert str(raised.value) == "Archive file read timed out"
+        assert ended.wait(PATIENCE), "the FTP thread is still blocked in its read"
+    finally:
+        ours.close()
+        theirs.close()
+
+
+def test_an_abandoned_ftp_call_opens_no_further_connection():
+    sessions = archive_url._FtpSessions()
+    sessions.cut()
+    with pytest.raises(OSError):
+        sessions.add(ftplib.FTP())
+    with pytest.raises(OSError):
+        sessions.check()
+
+
+# -----------------------------------------------------------------------------
+# SFTP and SCP
+# -----------------------------------------------------------------------------
 
 
 class _SFTPServer(asyncssh.SFTPServer):
+    root = b"/"
+
     def __init__(self, chan):
         super().__init__(chan, chroot=_SFTPServer.root)
 
-    root = b"/"
+
+class _StalledSFTPServer(asyncssh.SFTPServer):
+    """Logs the client in and then never answers a directory read or an open."""
+
+    async def scandir(self, path):
+        await asyncio.sleep(3600)
+        yield asyncssh.SFTPName(b"never")
+
+    async def open(self, path, pflags, attrs):
+        await asyncio.sleep(3600)
 
 
 class _AnyPassword(asyncssh.SSHServer):
@@ -564,22 +990,34 @@ class _AnyPassword(asyncssh.SSHServer):
         return True
 
 
+async def _ssh_server(**kwargs):
+    server_key = asyncssh.generate_private_key("ssh-ed25519")
+    server = await asyncssh.create_server(_AnyPassword, "127.0.0.1", 0, server_host_keys=[server_key], **kwargs)
+    return server, server.sockets[0].getsockname()[1], server_key
+
+
 def test_sftp_connects_to_the_checked_address_and_pins_the_name(monkeypatch, tmp_path):
     """The socket goes to the checked address; the pin and its check stay on the name."""
     _loopback_passes(monkeypatch)
-    looked_up = _resolves_to(monkeypatch, "127.0.0.1")
+    # Nothing listens on 127.0.0.2: the next checked address is used.
+    looked_up = _resolves_to(monkeypatch, "127.0.0.2", "127.0.0.1")
     (tmp_path / "config.boot").write_text(BACKUP)
     (tmp_path / "config.boot.big").write_bytes(b"x" * (LIMIT + 1))
     (tmp_path / "config.boot.full").write_bytes(b"x" * LIMIT)
+    (tmp_path / "notes.txt").write_text("no backup")
     monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
+    asked: List[int] = []
+    real_read = asyncssh.SFTPClientFile.read
+
+    async def read(self, size=-1, offset=None):
+        asked.append(size)
+        return await real_read(self, size, offset)
+
+    monkeypatch.setattr(asyncssh.SFTPClientFile, "read", read)
 
     async def scenario():
-        server_key = asyncssh.generate_private_key("ssh-ed25519")
         other_key = asyncssh.generate_private_key("ssh-ed25519")
-        server = await asyncssh.create_server(
-            _AnyPassword, "127.0.0.1", 0, server_host_keys=[server_key], sftp_factory=_SFTPServer,
-        )
-        port = server.sockets[0].getsockname()[1]
+        server, port, server_key = await _ssh_server(sftp_factory=_SFTPServer)
         db = _Conn(row=None)
         location = f"sftp://vyos:pw@backup.example:{port}/"
         kwargs = {"open_conn": _opener(db), "instance_id": "inst"}
@@ -603,11 +1041,82 @@ def test_sftp_connects_to_the_checked_address_and_pins_the_name(monkeypatch, tmp
     assert text == BACKUP
     assert len(full) == LIMIT
     assert [f["filename"] for f in files] == ["config.boot.full", "config.boot.big", "config.boot"]
-    # One lookup of the name per connection, each by the check.
-    assert looked_up.count("backup.example") == 5
+    assert files[0]["size"] == LIMIT and str(files[0]["modified"]).endswith("+00:00")
+    # Never more than one byte past the limit is asked of the server.
+    assert asked == [LIMIT + 1] * 3
+    # One lookup of the name per connection, by the check; asyncssh was handed the socket and made none.
+    assert looked_up == ["backup.example"] * 5
 
 
-def test_an_unreachable_sftp_server_lists_nothing_and_fetches_a_plain_error(monkeypatch):
+def test_sftp_listing_stops_at_the_entry_limit(monkeypatch, tmp_path, caplog):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    for number in range(40):
+        (tmp_path / f"config.boot.{number:02d}").write_text(BACKUP)
+    monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
+    monkeypatch.setattr(archive_url, "_MAX_LISTING_ENTRIES", 5)
+    caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_SFTPServer)
+        try:
+            return await archive_url.list_archive_files(
+                f"sftp://vyos:pw@backup.example:{port}/", open_conn=_opener(_Conn(row=None)), instance_id="inst",
+            )
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    files = _run(scenario())
+    # "." and ".." count as entries read, so at most five names and at least three.
+    assert 3 <= len(files) <= 5
+    assert "SFTP directory listing stopped at 5 entries" in [r.getMessage() for r in caplog.records]
+
+
+def test_a_server_without_sftp_lists_nothing_and_fetches_a_fixed_error(monkeypatch):
+    """An SSH server with no SFTP subsystem refuses the channel: not an SFTPError, not an OSError."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        server, port, _key = await _ssh_server()
+        location = f"scp://vyos:pw@backup.example:{port}/cfg/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            listed = await archive_url.list_archive_files(location, **kwargs)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return listed, str(raised.value)
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    assert _run(scenario()) == ([], "SFTP file read failed")
+
+
+def test_a_server_that_stalls_after_login_is_left_at_the_deadline(monkeypatch):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_FETCH_DEADLINE", 0.5)
+    monkeypatch.setattr(archive_url, "_LISTING_DEADLINE", 0.5)
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_StalledSFTPServer)
+        location = f"sftp://vyos:pw@backup.example:{port}/cfg/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            listed = await archive_url.list_archive_files(location, **kwargs)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return listed, str(raised.value)
+        finally:
+            server.close()
+
+    # _run would fail the test if either call waited for the server.
+    assert _run(scenario()) == ([], "Archive file read timed out")
+
+
+def test_an_unreachable_sftp_server_lists_nothing_and_fetches_a_fixed_error(monkeypatch):
     _resolves_to(monkeypatch, "10.0.0.9")
 
     async def refuse(addresses, port):
@@ -617,50 +1126,105 @@ def test_an_unreachable_sftp_server_lists_nothing_and_fetches_a_plain_error(monk
     monkeypatch.setattr(archive_url, "_connected_socket", refuse)
     kwargs = {"open_conn": lambda: None, "instance_id": "inst"}
     assert _run(archive_url.list_archive_files("sftp://backup.example/cfg/", **kwargs)) == []
-    with pytest.raises(ValueError) as raised:
+    with pytest.raises(archive_url.ArchiveError) as raised:
         _run(archive_url.fetch_archive_file_content(
             "sftp://backup.example/cfg/", "config.boot", max_bytes=LIMIT, **kwargs,
         ))
     assert str(raised.value) == "SFTP connection failed"
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
 
 
-def test_the_socket_is_closed_when_the_ssh_handshake_fails(monkeypatch):
+@pytest.mark.parametrize("failure, error", [
+    (asyncssh.ConnectionLost("gone"), "SFTP connection failed"),
+    (asyncssh.PermissionDenied("Permission denied for user vyos"), "SFTP connection failed"),
+    (None, "SFTP connection timed out"),
+])
+def test_the_socket_is_closed_when_the_ssh_handshake_fails_or_times_out(monkeypatch, failure, error):
     _resolves_to(monkeypatch, "10.0.0.9")
+    monkeypatch.setattr(archive_url, "_CONNECTION_TIMEOUT", 0.2)
     left, right = socket.socketpair()
+    seen = {}
 
     async def connected(addresses, port):
         return left
 
-    async def failing(**kwargs):
-        assert kwargs["sock"] is left
-        assert kwargs["host"] == "backup.example"
-        raise asyncssh.ConnectionLost("gone")
+    async def handshake(**kwargs):
+        seen.update(kwargs)
+        if failure is None:
+            await asyncio.sleep(3600)
+            return None
+        raise failure
 
     monkeypatch.setattr(archive_url, "_connected_socket", connected)
-    monkeypatch.setattr(archive_url, "connect_ssh", failing)
+    monkeypatch.setattr(archive_url, "connect_ssh", handshake)
+    kwargs = {"open_conn": lambda: None, "instance_id": "inst"}
     try:
-        assert _run(archive_url.list_archive_files(
-            "sftp://backup.example/cfg/", open_conn=lambda: None, instance_id="inst",
-        )) == []
+        with pytest.raises(archive_url.ArchiveError) as raised:
+            _run(archive_url.fetch_archive_file_content(
+                "sftp://backup.example/cfg/", "config.boot", max_bytes=LIMIT, **kwargs,
+            ))
+        assert str(raised.value) == error
         assert left.fileno() == -1
+        assert seen["sock"] is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
     finally:
         right.close()
 
 
-# -----------------------------------------------------------------------------
-# File names
-# -----------------------------------------------------------------------------
+def test_the_checked_addresses_are_tried_in_turn(monkeypatch):
+    """A refused address, one that never answers and one of a family the host lacks all leave room for the next."""
+    monkeypatch.setattr(archive_url, "_ADDRESS_TIMEOUT", 0.2)
+    real_socket = socket.socket
+
+    def no_ipv6(family, *args, **kwargs):
+        if family == socket.AF_INET6:
+            raise OSError(97, "Address family not supported by protocol")
+        return real_socket(family, *args, **kwargs)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        real_connect = loop.sock_connect
+
+        async def sock_connect(sock, address):
+            if address[0] == "127.0.0.3":
+                await asyncio.sleep(3600)
+            return await real_connect(sock, address)
+
+        monkeypatch.setattr(loop, "sock_connect", sock_connect)
+        monkeypatch.setattr(archive_url.socket, "socket", no_ipv6)
+        server = await asyncio.start_server(lambda reader, writer: writer.close(), "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            # 127.0.0.2 refuses: the server listens on 127.0.0.1 only.
+            sock = await archive_url._connected_socket(["2001:db8::1", "127.0.0.2", "127.0.0.3", "127.0.0.1"], port)
+            peer = sock.getpeername()
+            sock.close()
+            with pytest.raises(OSError):
+                await archive_url._connected_socket(["2001:db8::1", "127.0.0.2", "127.0.0.3"], port)
+            return peer, port
+        finally:
+            server.close()
+
+    peer, port = _run(scenario())
+    assert peer == ("127.0.0.1", port)
 
 
-@pytest.mark.parametrize("name, valid", [
-    ("config.boot", True),
-    ("config.boot.2026-11-27-0800", True),
-    ("config.boot\n", False),
-    ("config.boot/../x", False),
-    ("xconfig.boot", False),
-])
-def test_filename_must_match_in_full(name, valid):
-    assert archive_url.validate_filename(name) is valid
+def test_a_checked_ipv6_address_is_connected_to():
+    async def scenario():
+        try:
+            server = await asyncio.start_server(lambda reader, writer: writer.close(), "::1", 0)
+        except OSError:
+            pytest.skip("no IPv6 loopback on this host")
+        port = server.sockets[0].getsockname()[1]
+        try:
+            sock = await archive_url._connected_socket(["::1"], port)
+            family, peer = sock.family, sock.getpeername()[:2]
+            sock.close()
+            return family, peer, port
+        finally:
+            server.close()
+
+    family, peer, port = _run(scenario())
+    assert family == socket.AF_INET6 and peer == ("::1", port)
 
 
 # -----------------------------------------------------------------------------
@@ -668,7 +1232,8 @@ def test_filename_must_match_in_full(name, valid):
 # -----------------------------------------------------------------------------
 
 HTTP_LOCATION = "http://backup.lab/cfg/"
-RUNNING = {"system": {"config-management": {"commit-archive": {"location": [HTTP_LOCATION]}}}}
+UNPARSED_LOCATION = "sftp://vyos:Sup3r/secret@backup.lab/cfg/"
+RUNNING = {"system": {"config-management": {"commit-archive": {"location": [HTTP_LOCATION, UNPARSED_LOCATION]}}}}
 
 
 @pytest.fixture
@@ -695,3 +1260,20 @@ def test_a_refused_address_is_a_400_on_both_routes(monkeypatch, client):
     for response in (listed, diffed):
         assert response.status_code == 400
         assert response.json()["detail"] == "Archive HTTP URL must not point to a private address"
+
+
+def test_a_location_that_does_not_parse_is_a_400_that_does_not_quote_the_password(client, caplog):
+    caplog.set_level(logging.DEBUG)
+    params = {"archive_location": UNPARSED_LOCATION, "filename": "config.boot"}
+
+    responses = [
+        client.get("/vyos/system/config/archive-files", params={"archive_location": UNPARSED_LOCATION}),
+        client.get("/vyos/system/config/archive-diff", params=params),
+        client.post("/vyos/system/config/restore", json=params),
+    ]
+
+    for response in responses:
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Archive location is not a valid URL"
+    # The test client logs the request it sent, with the location in its query; the application logs nothing of it.
+    assert [r.getMessage() for r in caplog.records if r.name != "httpx" and "Sup3r" in r.getMessage()] == []

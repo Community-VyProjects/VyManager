@@ -32,7 +32,7 @@ from vyos_mappers.system.system import SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
 from utils.archive_url import (
-    ArchiveAddressRefused,
+    ArchiveError,
     ArchiveFileTooLarge,
     list_archive_files as _list_archive_files,
     fetch_archive_file_content,
@@ -646,7 +646,7 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
         return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
         raise
-    except ArchiveAddressRefused as exc:
+    except ArchiveError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except SshHostKeyRejected as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -694,7 +694,8 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
             )
         except ArchiveFileTooLarge:
             raise HTTPException(status_code=413, detail="Backup file is too large to compare")
-        except ValueError as exc:
+        except ArchiveError as exc:
+            # Its text is fixed; any other error may quote the location and its password.
             raise HTTPException(status_code=400, detail=str(exc))
 
         try:
@@ -751,7 +752,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
             load_url = transform_archive_to_load_url(
                 validated_location, body.filename
             )
-        except ValueError as exc:
+        except ArchiveError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.load_config_file, load_url)

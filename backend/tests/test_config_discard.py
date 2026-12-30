@@ -6,6 +6,7 @@ A rejected discard must not overwrite the saved baseline. Discard leaves
 
 import asyncio
 import copy
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -336,6 +337,26 @@ def test_two_changes_whose_names_are_secrets_are_both_shown():
 
     assert list(shown["added"]) == [f"service.snmp.community.{MASK}", f"service.snmp.community.{MASK}(2)"]
     assert shown["summary"]["added"] == 2
+
+
+def test_many_changes_whose_names_are_secrets_are_numbered_without_searching_again():
+    """An archived backup can hold thousands: each gets the next number, found without a search from 2."""
+    count = 20000
+    baseline = {"service": {"snmp": {"community": {}}}}
+    running = {"service": {"snmp": {"community": {f"c{n}": {} for n in range(count)}}}}
+
+    started = time.monotonic()
+    shown = config_router.shown_changes(running, baseline, "1.5")
+    took = time.monotonic() - started
+
+    names = list(shown["added"])
+    assert len(names) == count and len(set(names)) == count
+    assert names[0] == f"service.snmp.community.{MASK}"
+    assert names[1] == f"service.snmp.community.{MASK}(2)"
+    assert names[-1] == f"service.snmp.community.{MASK}({count})"
+    assert shown["summary"] == {"added": count, "removed": 0, "modified": 0}
+    # Searching from 2 for each took half a minute for this many; numbering on takes a fraction of a second.
+    assert took < 10
 
 
 def test_the_unsaved_changes_hide_every_secret():
