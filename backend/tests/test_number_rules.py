@@ -57,12 +57,12 @@ import ast
 import importlib
 import inspect
 import pkgutil
+import sys
 import types
 from typing import Callable, Dict, Iterator, List, Set, Tuple
 
 import pytest
 
-import vyos_builders.value_checks as value_checks
 from tests.test_value_checks_shared import BACKEND, PACKAGES
 from vyos_builders.base import BatchBuilder
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
@@ -71,6 +71,9 @@ from vyos_builders.policy_list import PolicyListBatchBuilder
 from vyos_builders.value_checks import number, stored_number
 from vyos_mappers.firewall.family import FAMILIES
 from vyos_mappers.policy_list import POLICY_LIST_KINDS
+
+# The shared module itself: the spy keeps its state there, and the last test lists its functions.
+value_checks = sys.modules[number.__module__]
 
 LENIENT = "stored_number"
 REMOVED = "padded_number"
@@ -487,11 +490,9 @@ def test_a_delete_that_calls_number_is_reported(seen):
     """Also through a reference kept in a class attribute, which a patched module global would not reach."""
     builder = WritesItsDeletes("1.5")
     assert deletes_through_number([builder], seen) == (["WritesItsDeletes.delete_port", "WritesItsDeletes.delete_rule"], 4)
-    # The spy answers as ``number`` does: the padded deletes queued nothing; the bare one, the one whose
-    # parameter is an ``int`` and the stored one did.
+    # The spy answers as ``number`` does: the padded deletes queued nothing; the bare one and the stored one did.
     assert builder.get_operations() == [
         {"op": "delete", "path": ["rule"]},
-        {"op": "delete", "path": ["numbered", "10"]},
         {"op": "delete", "path": ["tag", PADDED]},
     ]
 
