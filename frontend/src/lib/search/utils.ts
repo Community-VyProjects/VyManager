@@ -1,7 +1,6 @@
 import type { SearchResult, SearchEntityKind } from "./types";
 import type { ComponentType } from "react";
 import type { SearchI18n } from "./i18n";
-import type { FeatureGroup } from "@/lib/api/user-management";
 import { routerLeft } from "@/lib/api/router-reads";
 import { humanizeKind } from "./labels";
 
