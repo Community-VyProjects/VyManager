@@ -20,7 +20,6 @@ WebSocket protocol:
 
 import asyncio
 import logging
-from datetime import datetime
 from typing import Optional
 
 import asyncssh
@@ -28,12 +27,11 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel
 
 from fastapi_permissions import require_read_permission
-from middleware.session import active_instance, still_acts_on
-from org_scope import request_scoped_conn, ws_conn, ws_org_conn
+from middleware.session import active_instance
+from org_scope import request_scoped_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
-from session_cookie import verify_session_cookie
 from ssh_key_manager import open_private_key
-from stream_auth import watch_stream_revocation
+from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 
@@ -128,14 +126,20 @@ async def websocket_console(websocket: WebSocket):
 
     await websocket.accept()
 
-    user_info = await _authenticate_websocket(websocket)
+    try:
+        signed_in = await sign_in_websocket(websocket)
 
-    if not user_info:
+    except SignInRefused as refused:
+        await websocket.send_json({
+            "type": "error",
+            "message": refused.reason,
+        })
+
+        await websocket.close()
         return
 
-    user_id = user_info["user_id"]
-    instance_id = user_info["instance_id"]
-
+    user_id = signed_in.user_id
+    instance_id = signed_in.instance_id
 
     # If the user has an existing console session, cancel it so this new one can
     # take over. This handles browser refreshes, React Strict Mode double-mount in
@@ -426,114 +430,6 @@ async def websocket_console(websocket: WebSocket):
                         pass
                 # Unknown msg_type: silently ignore (forwards-compat).
 
-        async def monitor_auth():
-            """
-            Continuously verify:
-            - session still exists
-            - session not expired
-            - still connected to this instance, by this login (``still_acts_on``)
-            - user still has SSH_CONSOLE WRITE permission
-            """
-
-            while True:
-                await asyncio.sleep(30)
-               
-                try:
-                    async with ws_conn(websocket) as conn:
-                        session = await conn.fetchrow(
-                            """
-                            SELECT s."expiresAt"
-                            FROM sessions s
-                            WHERE s.token = $1
-                            """,
-                            verify_session_cookie(
-                                websocket.cookies.get("better-auth.session_token")
-                                or websocket.cookies.get("__Secure-better-auth.session_token")
-                                or ""
-                            ),
-                        )
-
-                        if not session:
-                            logger.warning(
-                                "Console: session revoked for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Session revoked",
-                            })
-
-                            return
-
-                        if session["expiresAt"] < datetime.utcnow():
-                            logger.warning(
-                                "Console: session expired for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Session expired",
-                            })
-
-                            return
-
-                    # On a connection scoped to the instance's organization: the
-                    # permission first (a removed grant closes as "Permissions revoked",
-                    # as the revocation watch closes it), then still connected to this
-                    # instance by this login (the rule every stream is held to).
-                    async with ws_org_conn(
-                            websocket, user_id, instance_id) as conn:
-                        still_allowed = await check_permission(
-                            conn,
-                            user_id,
-                            instance_id,
-                            FeatureGroup.SSH_CONSOLE,
-                            PermissionLevel.WRITE,
-                        )
-                        still_connected = still_allowed and await still_acts_on(
-                            conn, websocket, user_id, instance_id)
-
-                    if still_allowed and not still_connected:
-                        logger.warning(
-                            "Console: active instance removed for user %s",
-                            user_id,
-                        )
-
-                        await _safe_send(websocket, {
-                            "type": "disconnected",
-                            "reason": "Active instance removed",
-                        })
-
-                        return
-
-                    if not still_allowed:
-                        logger.warning(
-                            "Console: permissions revoked for user %s",
-                            user_id,
-                        )
-
-                        await _safe_send(websocket, {
-                            "type": "disconnected",
-                            "reason": "Permissions revoked",
-                        })
-
-                        return
-
-                except Exception:
-                    logger.exception(
-                        "Console: auth revalidation failed for user %s",
-                        user_id,
-                    )
-
-                    await _safe_send(websocket, {
-                        "type": "disconnected",
-                        "reason": "Authorization check failed",
-                    })
-
-                    return
-        
         async def check_max_duration():
             """Enforce the maximum session duration hard cap."""
             while True:
@@ -551,16 +447,15 @@ async def websocket_console(websocket: WebSocket):
 
                     return
 
-        async def watch_revocation():
-            """Close the shell instantly when a revocation removes access
-            (the 30s monitor_auth loop is the floor)."""
+        async def watch_access():
+            """End the shell once the login, the connection to the instance or the permission is gone."""
             async def on_close(reason):
                 await _safe_send(websocket, {
                     "type": "disconnected",
                     "reason": reason,
                 })
 
-            await watch_stream_revocation(
+            await watch_stream_access(
                 websocket,
                 user_id,
                 instance_id,
@@ -571,16 +466,14 @@ async def websocket_console(websocket: WebSocket):
         output_task = asyncio.create_task(stream_output())
         input_task = asyncio.create_task(forward_input())
         duration_task = asyncio.create_task(check_max_duration())
-        auth_task = asyncio.create_task(monitor_auth())
-        revocation_task = asyncio.create_task(watch_revocation())
+        access_task = asyncio.create_task(watch_access())
 
         done, pending = await asyncio.wait(
             [
                 output_task,
                 input_task,
                 duration_task,
-                auth_task,
-                revocation_task,
+                access_task,
             ],
             return_when=asyncio.FIRST_COMPLETED,
         )
@@ -699,104 +592,3 @@ async def _safe_send(websocket: WebSocket, data: dict) -> None:
 
     except Exception:
         pass  # Best effort: the client may already be gone.
-
-
-async def _authenticate_websocket(websocket: WebSocket) -> Optional[dict]:
-    """
-    Authenticate a WebSocket connection via session cookie.
-    Returns {user_id, instance_id, email} or None if auth fails (connection closed).
-    """
-
-    db_pool = getattr(websocket.app.state, "db_pool", None)
-
-    if not db_pool:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Database not available",
-        })
-
-        await websocket.close()
-        return None
-
-    cookies = websocket.cookies
-
-    session_token = (
-        cookies.get("better-auth.session_token")
-        or cookies.get("__Secure-better-auth.session_token")
-    )
-
-    if not session_token:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Not authenticated",
-        })
-
-        await websocket.close()
-        return None
-
-    token_id = verify_session_cookie(session_token)
-
-    if not token_id:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Invalid session token",
-        })
-
-        await websocket.close()
-        return None
-
-    async with ws_conn(websocket) as conn:
-        session = await conn.fetchrow(
-            """
-            SELECT s.id,
-                   s."userId",
-                   s."expiresAt",
-                   u.email
-            FROM sessions s
-            JOIN users u
-              ON s."userId" = u.id
-            WHERE s.token = $1
-            """,
-            token_id,
-        )
-
-        if not session:
-            await websocket.send_json({
-                "type": "error",
-                "message": "Session not found",
-            })
-
-            await websocket.close()
-            return None
-
-        if session["expiresAt"] < datetime.utcnow():
-            await websocket.send_json({
-                "type": "error",
-                "message": "Session expired",
-            })
-
-            await websocket.close()
-            return None
-
-        active = await conn.fetchrow(
-            'SELECT "instanceId" FROM active_sessions WHERE "userId" = $1',
-            session["userId"],
-        )
-
-        if not active:
-            await websocket.send_json({
-                "type": "error",
-                "message": (
-                    "No active instance. "
-                    "Connect to an instance first."
-                ),
-            })
-
-            await websocket.close()
-            return None
-
-    return {
-        "user_id": session["userId"],
-        "instance_id": active["instanceId"],
-        "email": session["email"],
-    }

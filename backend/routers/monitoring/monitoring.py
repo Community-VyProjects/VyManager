@@ -11,7 +11,6 @@ Architecture:
 
 import asyncio
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import asyncssh
@@ -23,14 +22,9 @@ from rbac_permissions import FeatureGroup, check_permission, PermissionLevel
 from fastapi_permissions import require_read_permission
 from middleware.session import active_instance
 from managed_instance import NOT_FOUND, managed_instance, write_ssh_key
-from org_scope import (
-    request_scoped_conn,
-    ws_conn,
-    ws_org_conn,
-)
-from session_cookie import verify_session_cookie
+from org_scope import request_scoped_conn, ws_org_conn
 from ssh_key_manager import Keypair, generate_keypair, open_private_key
-from stream_auth import watch_stream_revocation
+from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh, forget_instance_pins
 
@@ -206,13 +200,15 @@ async def websocket_monitor(websocket: WebSocket):
 
     await websocket.accept()
 
-    # Authenticate via session cookie
-    user_info = await _authenticate_websocket(websocket)
-    if not user_info:
+    try:
+        signed_in = await sign_in_websocket(websocket)
+    except SignInRefused as refused:
+        await websocket.send_json({"type": "error", "data": refused.reason})
+        await websocket.close()
         return
 
-    user_id = user_info["user_id"]
-    instance_id = user_info["instance_id"]
+    user_id = signed_in.user_id
+    instance_id = signed_in.instance_id
 
     # Check if user already has an active monitoring session
     if user_id in _active_sessions and not _active_sessions[user_id].done():
@@ -399,22 +395,27 @@ async def websocket_monitor(websocket: WebSocket):
                     })
                     return
 
-        async def watch_revocation():
-            """Close the stream when a revocation removes MONITORING access."""
-            await watch_stream_revocation(
+        async def watch_access():
+            """End the capture once the login, the connection to the instance or the permission is gone."""
+            async def on_close(reason):
+                # An "error" frame: the page keeps showing it after the capture has ended.
+                await _safe_send(websocket, {"type": "error", "data": reason})
+
+            await watch_stream_access(
                 websocket,
                 user_id,
                 instance_id,
                 FeatureGroup.MONITORING,
+                on_close,
             )
 
         output_task = asyncio.create_task(stream_output())
         stop_task = asyncio.create_task(listen_for_stop())
         duration_task = asyncio.create_task(check_max_duration())
-        revocation_task = asyncio.create_task(watch_revocation())
+        access_task = asyncio.create_task(watch_access())
 
         done, pending = await asyncio.wait(
-            [output_task, stop_task, duration_task, revocation_task],
+            [output_task, stop_task, duration_task, access_task],
             return_when=asyncio.FIRST_COMPLETED,
         )
 
@@ -431,10 +432,7 @@ async def websocket_monitor(websocket: WebSocket):
         pass  # Client left; the finally block below does the cleanup.
     except Exception:
         logger.exception("Unexpected error in monitoring WebSocket")
-        try:
-            await websocket.send_json({"type": "error", "data": "Internal server error"})
-        except Exception:
-            pass  # Best effort: the client may already be gone.
+        await _safe_send(websocket, {"type": "error", "data": "Internal server error"})
     finally:
         _active_sessions.pop(user_id, None)
 
@@ -450,10 +448,7 @@ async def websocket_monitor(websocket: WebSocket):
             except Exception:
                 pass  # Best effort: the connection may already be closed.
 
-        try:
-            await websocket.send_json({"type": "stopped"})
-        except Exception:
-            pass  # Best effort: the client may already be gone.
+        await _safe_send(websocket, {"type": "stopped"})
 
         try:
             await websocket.close()
@@ -465,70 +460,8 @@ async def websocket_monitor(websocket: WebSocket):
 # Helper Functions
 # ============================================================================
 
-async def _authenticate_websocket(websocket: WebSocket) -> Optional[dict]:
-    """
-    Authenticate WebSocket connection using session cookie.
-    Returns user_info dict or None if auth fails.
-    """
-    if getattr(websocket.app.state, "db_pool", None) is None:
-        await websocket.send_json({"type": "error", "data": "Database not available"})
-        await websocket.close()
-        return None
-
-    cookies = websocket.cookies
-    session_token = cookies.get("better-auth.session_token") or cookies.get(
-        "__Secure-better-auth.session_token"
-    )
-
-    if not session_token:
-        await websocket.send_json({"type": "error", "data": "Not authenticated"})
-        await websocket.close()
-        return None
-
-    token_id = verify_session_cookie(session_token)
-    if not token_id:
-        await websocket.send_json({"type": "error", "data": "Invalid session token"})
-        await websocket.close()
-        return None
-
-    async with ws_conn(websocket) as conn:
-        session = await conn.fetchrow(
-            """
-            SELECT s.id, s."userId", s."expiresAt", u.email, u.name
-            FROM sessions s
-            JOIN users u ON s."userId" = u.id
-            WHERE s.token = $1
-            """,
-            token_id,
-        )
-
-        if not session:
-            await websocket.send_json({"type": "error", "data": "Session not found"})
-            await websocket.close()
-            return None
-
-        if session["expiresAt"] < datetime.utcnow():
-            await websocket.send_json({"type": "error", "data": "Session expired"})
-            await websocket.close()
-            return None
-
-        active = await conn.fetchrow(
-            """
-            SELECT "instanceId" FROM active_sessions WHERE "userId" = $1
-            """,
-            session["userId"],
-        )
-
-        if not active:
-            await websocket.send_json({
-                "type": "error",
-                "data": "No active instance. Connect to an instance first.",
-            })
-            await websocket.close()
-            return None
-
-        return {
-            "user_id": session["userId"],
-            "instance_id": active["instanceId"],
-            "email": session["email"],
-        }
+async def _safe_send(websocket: WebSocket, data: dict) -> None:
+    try:
+        await websocket.send_json(data)
+    except Exception:
+        pass  # Best effort: the client may already be gone.

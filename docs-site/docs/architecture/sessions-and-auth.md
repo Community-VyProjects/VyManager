@@ -38,6 +38,8 @@ Being logged in and being connected to a router are separate things. The `active
 
 The row also stores the login session token it was created under. If the same user logs in from another device, the stored token no longer matches and the instance connection is cleared — the user must reconnect to an instance on the new device.
 
+The middlewares do not run for a WebSocket. The console and monitoring sockets sign in through `sign_in_websocket` (`stream_auth.py`), which goes by the same rules: a login that exists and has not expired, and the instance that login is connected to. While a socket is open, the login, the connection to the instance and the write permission are asked again every 30 seconds, and at once when an access revocation arrives. When one no longer holds, the socket is closed with the reason and the SSH command or shell ends.
+
 ## API tokens
 
 Non-browser clients authenticate with a personal access token in the `Authorization: Bearer vym_...` header. The middleware hashes the presented token and looks it up in `api_tokens`; revoked or expired tokens are rejected, and `lastUsedAt` is updated on use. A valid token attaches the owner's identity to the request exactly like a cookie session, so RBAC and audit behave identically.

@@ -1,18 +1,23 @@
-"""Authorization helpers for long-lived streams."""
+"""Sign-in and authorization helpers for long-lived streams."""
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
 
 from fastapi import WebSocket
 import revocation_bus
-from org_scope import ws_org_conn
+from middleware.session import connected_instance_id, login_token, read_login, still_acts_on
+from org_scope import ws_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 
 logger = logging.getLogger(__name__)
 
 DENIED = "Permissions revoked"
 FAILED = "Authorization check failed"
+LOGIN_GONE = "Session revoked"
+LOGIN_EXPIRED = "Session expired"
+INSTANCE_LEFT = "Active instance removed"
 
 
 @dataclass(frozen=True)
@@ -64,47 +69,106 @@ async def fail_closed(check) -> StreamRecheck:
         return StreamRecheck(allowed=False, failed=True)
 
 
-async def recheck_stream_permission(
+class SignInRefused(Exception):
+    """A WebSocket was not signed in; ``reason`` is what its client is told."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class SignedIn:
+    user_id: str
+    instance_id: str
+
+
+def _login_ended(login) -> str | None:
+    """Why the login a ``read_login`` answered for is over, or None while it is good."""
+    if login is None:
+        return LOGIN_GONE
+    if not login["in_date"]:
+        return LOGIN_EXPIRED
+    return None
+
+
+async def sign_in_websocket(websocket: WebSocket) -> SignedIn:
+    """Who opened this WebSocket, and the instance that login is connected to.
+
+    The HTTP middlewares do not run for a WebSocket, so this is their answer for one. The
+    caller still checks the permission its feature needs. Raises ``SignInRefused``.
+    """
+    if getattr(websocket.app.state, "db_pool", None) is None:
+        raise SignInRefused("Database not available")
+    if login_token(websocket) is None:
+        raise SignInRefused("Not authenticated")
+    async with ws_conn(websocket) as conn:
+        login = await read_login(conn, websocket)
+        ended = _login_ended(login)
+        if ended:
+            raise SignInRefused(ended)
+        instance_id = await connected_instance_id(conn, websocket, login["user_id"])
+    if instance_id is None:
+        raise SignInRefused("No active instance. Connect to an instance first.")
+    return SignedIn(user_id=login["user_id"], instance_id=instance_id)
+
+
+async def stream_close_reason(
     websocket: WebSocket,
     user_id: str,
     instance_id: str,
     feature: FeatureGroup,
-) -> StreamRecheck:
+) -> str | None:
+    """Why this WebSocket may not go on, or None: its sign-in and its permission, asked again."""
+    reason = None
+
     async def check() -> bool:
+        nonlocal reason
         async with ws_org_conn(websocket, user_id, instance_id) as conn:
-            return await check_permission(
-                conn,
-                user_id,
-                instance_id,
-                feature,
-                PermissionLevel.WRITE,
-            )
+            reason = _login_ended(await read_login(conn, websocket))
+            if reason is None and not await check_permission(
+                conn, user_id, instance_id, feature, PermissionLevel.WRITE
+            ):
+                reason = DENIED
+            if reason is None and not await still_acts_on(conn, websocket, user_id, instance_id):
+                reason = INSTANCE_LEFT
+        return reason is None
 
-    return await fail_closed(check)
+    result = await fail_closed(check)
+    return FAILED if result.failed else reason
 
 
-async def watch_stream_revocation(
+async def watch_stream_access(
     websocket: WebSocket,
     user_id: str,
     instance_id: str,
     feature: FeatureGroup,
-    on_close=None,
+    on_close,
 ) -> None:
-    """Close the stream when a matching revocation removes access or cannot be checked."""
+    """Return, after ``on_close(reason)``, once the WebSocket may not go on.
+
+    Asked every ``RECHECK_EVERY`` seconds, and at once when a matching revocation arrives.
+    """
     queue = revocation_bus.subscribe()
+    clock = RecheckClock()
     try:
         while True:
-            payload = await queue.get()
-            if not revocation_bus.payload_matches(
-                payload, user_id=user_id, instance_id=instance_id
-            ):
+            try:
+                payload = await asyncio.wait_for(queue.get(), timeout=clock.remaining())
+                revoked = revocation_bus.payload_matches(
+                    payload, user_id=user_id, instance_id=instance_id
+                )
+            except asyncio.TimeoutError:
+                revoked = False
+            if not (clock.due() or revoked):
                 continue
-            result = await recheck_stream_permission(
-                websocket, user_id, instance_id, feature
-            )
-            if result.close_reason:
-                if on_close is not None:
-                    await on_close(result.close_reason)
+            reason = await stream_close_reason(websocket, user_id, instance_id, feature)
+            if reason:
+                logger.warning(
+                    "Closing the %s stream of user %s on instance %s: %s",
+                    feature.value, user_id, instance_id, reason,
+                )
+                await on_close(reason)
                 return
     finally:
         revocation_bus.unsubscribe(queue)
