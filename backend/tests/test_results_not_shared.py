@@ -7,7 +7,9 @@ same arguments, on the same mapper and on another one: no list, dict or set of
 the first result, at any depth, may turn up in the later results.
 
 ``calls`` of ``test_interface_names_checked`` has the arguments, and that file
-fails for a method it finds none for. ``parse_config`` is read with no config.
+fails for a method it finds none for. It leaves out the ``require_`` checks that
+take an argument, which return nothing. A method is read with those sample
+arguments only, not on every branch, and ``parse_config`` with no config.
 The capabilities of every builder are read twice the same way.
 """
 
