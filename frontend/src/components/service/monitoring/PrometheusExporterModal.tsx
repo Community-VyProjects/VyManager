@@ -100,7 +100,7 @@ export function PrometheusExporterModal({
       setError(tc("rangeError", { field: tc("port"), ...badField.params }));
       return;
     }
-    // A pending id is normalized like an added chip; each id must be a whole number in range.
+    // A typed id is normalized like an added chip; each id must be a whole number in range.
     const ospfIds = withDraftValue(ospfInstances, wholeText(ospfDraft), wholeText);
     const badOspf = ospfRange && ospfIds.find((id) => !inRange(id, ospfRange));
     if (type === "frr" && badOspf !== undefined) {
