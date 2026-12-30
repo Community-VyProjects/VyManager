@@ -26,7 +26,7 @@ Rules:
 
 - Tokens act as their owner and never exceed the owner's permissions.
 - A read-only token (the default) is rejected on every write operation, even if the owner is an admin.
-- API tokens cannot create other API tokens; create tokens from the signed-in browser session.
+- API tokens cannot create or revoke other API tokens; use the signed-in browser session for those actions.
 - Token clients have no persistent instance connection. Every request that touches a router must name the target with the `X-VyOS-Instance-Id` header; without it, endpoints that need a router answer as if you were disconnected.
 - A token restricted to specific sites or instances is rejected on any other instance, regardless of the owner's grants.
 - Expired or revoked tokens return `401 Invalid or expired API token`.

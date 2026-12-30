@@ -175,7 +175,10 @@ async def list_tokens(request: Request, conn: asyncpg.Connection = Depends(org_c
     return [_row_to_metadata(r) for r in rows]
 
 
-@router.delete("/{token_id}")
+@router.delete(
+    "/{token_id}",
+    dependencies=[Depends(reject_api_token)],
+)
 async def revoke_token(request: Request, token_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     user = get_current_user(request)
     _reject_read_only(request)

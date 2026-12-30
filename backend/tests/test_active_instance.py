@@ -537,10 +537,14 @@ def test_a_token_cannot_end_its_owners_connection_and_is_refused_before_a_connec
     assert calls.index(session_router.reject_api_token) < calls.index(session_router.org_conn_admin)
 
 
-def test_an_api_token_cannot_create_another_token_before_opening_a_connection():
+@pytest.mark.parametrize(
+    "path, method",
+    [("/tokens", "POST"), ("/tokens/{token_id}", "DELETE")],
+)
+def test_api_tokens_cannot_create_or_revoke_tokens_before_opening_a_connection(path, method):
     (route,) = [
         route for route in tokens_router.router.routes
-        if route.path == "/tokens" and "POST" in route.methods
+        if route.path == path and method in route.methods
     ]
     calls = [dependency.call for dependency in route.dependant.dependencies]
     assert calls.index(fastapi_permissions.reject_api_token) < calls.index(tokens_router.org_conn_admin)
