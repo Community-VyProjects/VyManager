@@ -48,7 +48,8 @@ as written. ``0-9`` and ``\d`` inside a larger class are not one spelling.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 the scans of a private copy, a description length, a hand-written number range and an allowlist gate read
-``def`` and not ``async def`` (no builder or mapper has a coroutine; the inline-choice scan reads both);
+``def`` and not ``async def`` (no builder or mapper has a coroutine; the inline-choice scan and the address scan
+read both);
 a function counts as calling a shared check only when it reads the imported name and does not bind that name
 itself (a parameter of any kind, a local variable, a loop, ``with``, ``except`` or walrus target, also a walrus
 inside one of its comprehensions, an inner function or class, an inner import from another module; a scope
@@ -84,6 +85,13 @@ lookup behind a helper call (``leaf.rel(...) is None``, ``not self.redistribute_
 ``==``, a ``match`` and a caught ``KeyError``. It
 does not read which way the test points: a function that tests a membership for another reason and raises
 ``ValueError`` is reported, and has a row in ``CHOICE_EXEMPTIONS`` with the reason.
+
+The address scan (#2312) reports a function that calls something of the ``ipaddress`` module, whatever it does with
+the answer; one that reads an address for another reason has a row in ``ADDRESS_EXEMPTIONS``. Its limits: only a
+call written with the module's name or with a name imported from it is seen. Not seen: a function of the module
+handed on uncalled (``map(ipaddress.ip_address, values)``) or kept in a name first (``read = ipaddress.ip_address``,
+in the function or at module level), a lambda at module level, ``from ipaddress import *``, and an address read by
+anything else (``socket.inet_pton``, a regex of its own).
 """
 
 import ast
@@ -2689,4 +2697,5 @@ def test_no_module_checks_an_address_itself():
     assert offenders == [], "call an address or prefix check of vyos_builders/value_checks.py"
     stale = exempt - {(path, name) for path, _line, name in found}
     assert stale == set(), "exemption rows that match nothing"
+    assert all(reason for _path, _name, reason in ADDRESS_EXEMPTIONS)
     assert len(exempt) == len(ADDRESS_EXEMPTIONS)

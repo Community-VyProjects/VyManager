@@ -205,6 +205,7 @@ def test_suricata_port_accepts_what_the_device_accepts(value):
 
 
 # Each row: the value, and whether the 1.5 lab validators of `address-group <name> address` take it.
+# One value the validators take is refused on purpose and has no row: the bare number `10`.
 LAB_ADDRESSES = [
     ("10.0.0.1", True),
     ("0.0.0.0/0", True),

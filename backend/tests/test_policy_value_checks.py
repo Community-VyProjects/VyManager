@@ -419,7 +419,7 @@ def test_ip_address_or_prefix_takes_either_family(value):
 @pytest.mark.parametrize(
     "value",
     [
-        "", "!192.0.2.1", "192.0.2.1/24", "192.0.2.0/", "192.0.2.0/024", "192.0.2.0/255.255.255.0", "192.0.2.0/33",
+        "", "192.0.2.1/24", "192.0.2.0/", "192.0.2.0/024", "192.0.2.0/255.255.255.0", "192.0.2.0/33",
         "192.0.2.01", "192.0.2.1\n", "2001:db8::1/32", "2001:db8::/129", "fe80::1%eth0", "fe80::%eth0/64",
         "::192.0.2.0/120", "host", "192.0.2.1-192.0.2.9", *DOTTED_TAILS,
     ],
@@ -429,6 +429,12 @@ def test_ip_address_or_prefix_refuses_what_the_lab_refuses(value):
         ValueError, match="^address must be an IPv4 or IPv6 address, or a prefix with no host bits set$"
     ):
         value_checks.ip_address_or_prefix("address", value)
+
+
+def test_ip_address_or_prefix_takes_no_negation():
+    """A leaf that takes a leading ``!`` strips it before the check."""
+    with pytest.raises(ValueError, match="^address must be an IPv4 or IPv6 address, or a prefix"):
+        value_checks.ip_address_or_prefix("address", "!192.0.2.1")
 
 
 @pytest.mark.parametrize("value", ["2001:db8::1", "::", "::1", "fe80::1", "::ffff:c000:201", "2001:DB8::A"])
