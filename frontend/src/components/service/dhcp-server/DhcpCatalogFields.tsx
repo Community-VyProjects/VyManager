@@ -61,6 +61,8 @@ export function DhcpCatalogFields({
         const showGroup = index === 0 || leaf.group !== leaves[index - 1].group;
         const id = `${idPrefix}-${leaf.token}`;
         const label = t(`catalog.labels.${leaf.token}`);
+        // A whole number with no bounds, which may be negative.
+        const signed = leaf.token === "time-offset";
         const names = picks[leaf.token] ?? (leaf.choices.length > 0 ? leaf.choices : null);
         return (
           <div key={leaf.token} className="space-y-2">
@@ -105,7 +107,7 @@ export function DhcpCatalogFields({
                   noneLabel={tc("notSet")}
                 />
               </div>
-            ) : leaf.range ? (
+            ) : leaf.range || signed ? (
               <NumberField
                 id={id}
                 className=""
@@ -114,6 +116,7 @@ export function DhcpCatalogFields({
                 onChange={(value) => onChange(leaf.token, value)}
                 range={leaf.range}
                 disabled={disabled}
+                signed={signed}
               />
             ) : (
               <div>
