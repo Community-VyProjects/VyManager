@@ -342,11 +342,7 @@ async def discard_config(request: Request):
 
 @router.post("/refresh", response_model=SaveConfigResponse)
 async def refresh_config(request: Request):
-    """
-    Force refresh the configuration cache.
-
-    This is called after any configuration change to ensure the cache is current.
-    """
+    """Read the router's configuration again, in place of the cached one."""
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)

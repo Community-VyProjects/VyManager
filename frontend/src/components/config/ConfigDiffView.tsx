@@ -10,6 +10,9 @@ import { cn } from "@/lib/utils";
 import { diffCommands, renderValue } from "./config-diff-commands";
 import { pathText } from "./pending-changes";
 
+/** Names, values and commands keep their spaces, and one with no space to break at still fits the box. */
+const AS_WRITTEN = "whitespace-pre-wrap [overflow-wrap:anywhere]";
+
 /**
  * The body of a config diff: summary badges, then added / removed / modified / commands tabs.
  * Fills its parent's height; the parent sets the size.
@@ -69,13 +72,13 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
             {added.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">{t("diff.noAdded")}</div>
             ) : (
-              <div className="space-y-3 pr-4">
+              <div className={cn("space-y-3 pr-4", AS_WRITTEN)}>
                 {added.map(({ path, value }, i) => (
                   <div key={i} className="p-3 rounded-lg bg-green-500/5 border border-green-500/20">
                     <div className="flex items-start gap-2">
                       <Plus className="h-4 w-4 text-green-600 mt-1 flex-shrink-0" />
                       <div className="flex-1 overflow-hidden">
-                        <p className="text-sm font-semibold text-green-600 break-all">{pathText(path)}</p>
+                        <p className="text-sm font-semibold text-green-600">{pathText(path)}</p>
                         <div className="mt-2 text-sm">{renderValue(value)}</div>
                       </div>
                     </div>
@@ -91,13 +94,13 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
             {removed.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">{t("diff.noRemoved")}</div>
             ) : (
-              <div className="space-y-3 pr-4">
+              <div className={cn("space-y-3 pr-4", AS_WRITTEN)}>
                 {removed.map(({ path, value }, i) => (
                   <div key={i} className="p-3 rounded-lg bg-red-500/5 border border-red-500/20">
                     <div className="flex items-start gap-2">
                       <Minus className="h-4 w-4 text-red-600 mt-1 flex-shrink-0" />
                       <div className="flex-1 overflow-hidden">
-                        <p className="text-sm font-semibold text-red-600 break-all">{pathText(path)}</p>
+                        <p className="text-sm font-semibold text-red-600">{pathText(path)}</p>
                         <div className="mt-2 text-sm line-through opacity-60">{renderValue(value)}</div>
                       </div>
                     </div>
@@ -113,13 +116,13 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
             {modified.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">{t("diff.noModified")}</div>
             ) : (
-              <div className="space-y-3 pr-4">
+              <div className={cn("space-y-3 pr-4", AS_WRITTEN)}>
                 {modified.map((change, i) => (
                   <div key={i} className="p-3 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
                     <div className="flex items-start gap-2">
                       <Edit className="h-4 w-4 text-yellow-600 mt-1 flex-shrink-0" />
                       <div className="flex-1 overflow-hidden">
-                        <p className="text-sm font-semibold text-yellow-600 break-all">{pathText(change.path)}</p>
+                        <p className="text-sm font-semibold text-yellow-600">{pathText(change.path)}</p>
                         <div className="mt-2 space-y-2">
                           <div>
                             <span className="text-xs font-semibold text-red-600">{tc("inlineLabel", { label: t("diff.old") })}</span>
@@ -144,7 +147,7 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
             {commands.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">{t("diff.noCommands")}</div>
             ) : (
-              <div className="space-y-1 pr-4">
+              <div className={cn("space-y-1 pr-4", AS_WRITTEN)}>
                 {commands.map((cmd, i) => (
                   <div
                     key={i}
