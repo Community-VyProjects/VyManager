@@ -1,6 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 import stream_auth
 
 
@@ -412,3 +414,71 @@ def test_a_banner_that_keeps_sending_is_still_rechecked(monkeypatch):
     chunks = _run(scenario())
     assert rechecks == [1]
     assert [chunk.strip() for chunk in chunks[1:]] == ["data: event-0", "data: event-1", "data: event-2"]
+
+
+@pytest.mark.parametrize(
+    "notice, access_gone, rechecks, sent",
+    [
+        ("user:someone-else", False, 0, ["data: event-0", "data: event-1"]),
+        ("user:user", False, 1, ["data: event-0", "data: event-1"]),
+        ("user:user", True, 1, []),
+    ],
+    ids=["another-users-revocation", "own-revocation-access-kept", "own-revocation-access-gone"],
+)
+def test_an_event_that_arrives_together_with_a_revocation(monkeypatch, notice, access_gone, rechecks, sent):
+    """Both reads finish in one wake-up: the event is sent, unless the revocation took this user's access."""
+    from routers import events
+
+    queue = asyncio.Queue()
+    revocations = asyncio.Queue()
+    queue.put_nowait("event-0")
+    queue.put_nowait("event-1")
+    revocations.put_nowait(notice)
+
+    async def allow(*args, **kwargs):
+        return None
+
+    async def empty_state(request):
+        return {}
+
+    asked = []
+
+    async def revoked(check):
+        asked.append(1)
+        return access_gone
+
+    finished = []
+    real_wait = asyncio.wait
+
+    async def recorded_wait(*args, **kwargs):
+        done, pending = await real_wait(*args, **kwargs)
+        finished.append(len(done))
+        return done, pending
+
+    monkeypatch.setattr(events, "require_read_permission", allow)
+    monkeypatch.setattr(events, "_gather_banner_state", empty_state)
+    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id: queue)
+    monkeypatch.setattr(events.event_manager, "unsubscribe", lambda instance_id, queue: None)
+    monkeypatch.setattr(events.revocation_bus, "subscribe", lambda: revocations)
+    monkeypatch.setattr(events.revocation_bus, "unsubscribe", lambda queue: None)
+    monkeypatch.setattr(events, "banner_access_revoked", revoked)
+    monkeypatch.setattr(events.asyncio, "wait", recorded_wait)
+
+    async def scenario():
+        request = SimpleNamespace(state=SimpleNamespace(user={"id": "user"}, instance={"id": "inst"}))
+        stream = (await events.banner_events(request)).body_iterator
+        chunks = []
+        try:
+            async with asyncio.timeout(5):
+                async for chunk in stream:
+                    chunks.append(chunk.strip())
+                    if chunk.strip() == "data: event-1":
+                        break
+        finally:
+            await stream.aclose()
+        return chunks
+
+    chunks = _run(scenario())
+    assert finished[0] == 2  # the case under test: one wake-up with both
+    assert chunks[1:] == sent
+    assert len(asked) == rechecks

@@ -173,7 +173,10 @@ async def banner_events(request: Request):
                             payload, user_id=user_id, instance_id=instance_id):
                         if await _access_revoked():
                             break
-                elif get_event in done:
+                # Both can be done in one wake-up. The event is off the queue by then, so it
+                # is sent here or lost; the recheck above comes first, so that a user who
+                # just lost access does not get it.
+                if get_event in done:
                     yield f"data: {get_event.result()}\n\n"
 
                 # The deadline re-checks access even if no notification arrived, and
