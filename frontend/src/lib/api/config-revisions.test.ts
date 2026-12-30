@@ -197,7 +197,7 @@ describe("what the proxy passes on", () => {
       headers: { [BASE_HEADER]: A, "Content-Type": "application/json", "X-Other": "kept out" },
       body: "{}",
     });
-    const answer = await proxyToBackend(request, { path: "/vyos/ntp/batch", method: "POST", response });
+    const answer = await proxyToBackend(request, { path: ["vyos", "ntp", "batch"], method: "POST", response });
     return { sent: sent[0], answer };
   }
 

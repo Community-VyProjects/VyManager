@@ -37,6 +37,22 @@ def word(label: str, value: str) -> str:
     return unquoted(label, value)
 
 
+_OP_ARGUMENT = re.compile(r"(?!-)(?!(?:.*/)?\.{1,2}(?:/|$))[^=]+", re.DOTALL)
+
+
+def op_argument(label: str, value: str) -> str:
+    """A client value sent as one argument of an op-mode command (``show``, ``reset``).
+
+    The routers' op wrapper evaluates an argument with a ``=`` as a shell assignment, so
+    ``enp=$(...)`` runs the command inside, and looks an argument up as a path below the
+    command's templates, where a ``.`` or ``..`` part leads to another command. The program
+    behind the command reads a leading ``-`` as an option. Same on 1.4 and 1.5.
+    """
+    if not _OP_ARGUMENT.fullmatch(value):
+        raise ValueError(f"{label} must not contain '=', start with '-' or hold a '.' or '..' path part")
+    return value
+
+
 # An interface leaf whose template takes any existing interface: only a shape
 # that cannot reach the CLI as one word is refused (printable ASCII without a
 # comma or a quote). Whether the interface exists is the device's check.

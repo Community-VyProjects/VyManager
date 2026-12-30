@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 // Public endpoint — enabled providers with no secrets, used by the login page.
 // Proxies to the backend, which owns oauth_providers. No auth required.
 export async function GET(request: NextRequest) {
-  return proxyOauthConfig(request, "/oauth-config/public", "GET");
+  return proxyOauthConfig(request, ["oauth-config", "public"], "GET");
 }

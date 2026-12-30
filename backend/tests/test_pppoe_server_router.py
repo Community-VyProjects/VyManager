@@ -12,6 +12,7 @@ import re
 import threading
 from types import SimpleNamespace
 from typing import Optional, cast
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -36,6 +37,7 @@ class Service:
         self.loop_threads = []
         self.status = 200
         self.error: Optional[str] = None
+        self.reset_output = " \n"
         self.raise_on_execute: Optional[Exception] = None
         self.device = SimpleNamespace(reset=self._reset)
 
@@ -58,7 +60,7 @@ class Service:
     def _reset(self, path):
         self.threads.append(threading.get_ident())
         self.reset_paths.append(path)
-        return SimpleNamespace(status=self.status, result="", error=self.error)
+        return SimpleNamespace(status=self.status, result=self.reset_output, error=self.error)
 
 
 def _app(monkeypatch, service, checks=None):
@@ -273,11 +275,11 @@ def test_reset_uses_the_mapper_op_path(monkeypatch):
     checks = []
     client = _app(monkeypatch, service, checks)
 
-    response = client.post("/vyos/pppoe-server/sessions/al%20ice/reset")
+    response = client.post("/vyos/pppoe-server/sessions/alice/reset")
 
     assert response.status_code == 200
     assert response.json()["success"] is True
-    assert service.reset_paths == [["pppoe-server", "username", "al ice"]]
+    assert service.reset_paths == [["pppoe-server", "username", "alice"]]
     assert PPPoEServerMapper("1.4").session_reset_path("bob") == ["pppoe-server", "username", "bob"]
     assert [kind for kind, _ in checks] == ["write"]
 
@@ -386,14 +388,55 @@ def test_reset_decodes_the_username_once(monkeypatch):
     assert service.reset_paths == [["pppoe-server", "username", "bob%41"]]
 
 
-def test_reset_rejects_a_bad_username(monkeypatch):
-    service = Service()
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("username, sent", [
+    ("a/b", "a/b"),
+    ("a/reset", "a/reset"),
+    ("bob@example.net", "bob@example.net"),
+    ("CORP\\bob", "'CORP\\bob'"),
+    ("a?b", "'a?b'"),
+    ("#ab", "'#ab'"),
+    ("$(touch${IFS}/tmp/x)", "'$(touch${IFS}/tmp/x)'"),
+    ("a;reload", "'a;reload'"),
+    ("a'b", "'a'\"'\"'b'"),
+    ("a..b", "a..b"),
+])
+def test_reset_names_the_user_as_one_shell_word(monkeypatch, version, username, sent):
+    """The router's op script runs ``accel-cmd terminate username <name>`` in a shell."""
+    service = Service(version=version)
     client = _app(monkeypatch, service)
 
-    response = client.post("/vyos/pppoe-server/sessions/%20/reset")
+    response = client.post(f"/vyos/pppoe-server/sessions/{quote(username, safe='')}/reset")
 
-    assert response.status_code == 400
+    assert response.json() == {
+        "success": True, "data": {"message": f"PPPoE sessions reset for {username}"}, "error": None,
+    }
+    assert service.reset_paths == [["pppoe-server", "username", sent]]
+
+
+@pytest.mark.parametrize("username", [
+    " ", "a b", " bob", "bob ", "a\tb", "a\n", "b\u00f6b", "a=b", "PATH=/tmp", "-h", ".", "/.", "./.", "..", "../all", "a/../b", "a/..",
+])
+def test_reset_refuses_a_username_the_router_would_read_as_another(monkeypatch, username):
+    service = Service()
+    _app(monkeypatch, service)
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(reset_pppoe_session(cast(Request, None), username))
+
+    assert refused.value.status_code == 400
+    assert refused.value.detail.startswith("username must ")
     assert service.reset_paths == []
+
+
+def test_reset_reports_what_the_router_printed_instead(monkeypatch):
+    service = Service()
+    service.reset_output = "pppoe server is not running\n"
+    client = _app(monkeypatch, service)
+
+    response = client.post("/vyos/pppoe-server/sessions/alice/reset")
+
+    assert response.json() == {"success": False, "data": None, "error": "pppoe server is not running"}
 
 
 def test_batch_binds_item_name_and_value(monkeypatch):

@@ -15,7 +15,7 @@ export async function GET(
   const { providerId } = await params;
   return proxyOauthConfig(
     request,
-    `/oauth-config/${encodeURIComponent(providerId)}/role-mappings`,
+    ["oauth-config", providerId, "role-mappings"],
     "GET"
   );
 }
@@ -28,7 +28,7 @@ export async function POST(
   const { providerId } = await params;
   return proxyOauthConfig(
     request,
-    `/oauth-config/${encodeURIComponent(providerId)}/role-mappings`,
+    ["oauth-config", providerId, "role-mappings"],
     "POST"
   );
 }

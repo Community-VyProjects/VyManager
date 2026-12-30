@@ -8,15 +8,16 @@ version-gated ops, and no commit when any op is refused).
 """
 
 import ast
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Dict, cast
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-from routers.interfaces.ethernet import EthernetInterfacesConfigResponse
+from routers.interfaces.ethernet import EthernetInterfacesConfigResponse, get_ethernet_transceiver
 from vyos_builders.interfaces.ethernet import EthernetInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.ethernet import EthernetInterfaceMapper
@@ -438,6 +439,18 @@ def test_transceiver_of_a_name_that_is_not_one_cli_word_is_400(monkeypatch, comm
     response = client.get("/vyos/ethernet/enp0 s3/transceiver")
     assert response.status_code == 400
     assert response.json()["detail"] == "interface must be an interface name"
+
+
+@pytest.mark.parametrize("name", ["enp=$(id)", "enp0/../../all", "enp0/."])
+def test_transceiver_of_a_name_the_op_wrapper_would_evaluate_is_400(monkeypatch, commit, name):
+    """``eval declare -x enp=$(id)`` in the router's op wrapper runs ``id``."""
+    client, _, _ = _client(monkeypatch, commit, ROLLING)
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(get_ethernet_transceiver(cast(Request, None), name))
+
+    assert refused.value.status_code == 400
+    assert refused.value.detail.startswith("interface must not contain '='")
 
 
 def _capabilities_status(monkeypatch, commit, granted):
