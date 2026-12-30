@@ -20,7 +20,7 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
-from tests.config_diff import deep_diff
+from tests.config_diff import by_path, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-rmw"
@@ -542,7 +542,7 @@ def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monk
     after = asyncio.run(config_router.get_config_diff(request))
 
     assert during.has_changes is False
-    assert after.added == {"interfaces": {"dummy": {"dum1": {}}}} and after.removed == {} and after.modified == {}
+    assert by_path(after.added) == {"interfaces": {"dummy": {"dum1": {}}}} and after.removed == [] and after.modified == []
 
 
 def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_router():

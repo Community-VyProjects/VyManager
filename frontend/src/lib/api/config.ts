@@ -5,11 +5,25 @@ import { apiClient } from "./client";
 // TypeScript Interfaces
 // ============================================================================
 
+/** A node that is only in one of the two configs, with all that is in it. */
+export interface ConfigNode {
+  /** The names down to it, each one whole (an address or a host name holds dots). Secrets come masked. */
+  path: string[];
+  value: unknown;
+}
+
+/** A node that is in both configs with another value: a leaf, or a block that a backup file holds twice (a list). */
+export interface ConfigModification {
+  path: string[];
+  old: unknown;
+  new: unknown;
+}
+
 export interface ConfigDiff {
   has_changes: boolean;
-  added: Record<string, unknown>;
-  removed: Record<string, unknown>;
-  modified: Record<string, unknown>;
+  added: ConfigNode[];
+  removed: ConfigNode[];
+  modified: ConfigModification[];
   summary: {
     added: number;
     removed: number;
@@ -73,13 +87,6 @@ class ConfigService {
    */
   async discardConfig(): Promise<SaveConfigResponse> {
     return throwIfFailed(await apiClient.post<SaveConfigResponse>("/vyos/config/discard"));
-  }
-
-  /**
-   * Force refresh the configuration cache
-   */
-  async refreshConfig(): Promise<{ success: boolean; message: string }> {
-    return apiClient.post("/vyos/config/refresh");
   }
 
   /**

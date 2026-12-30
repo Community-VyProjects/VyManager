@@ -14,7 +14,7 @@ from routers import events
 from routers.config import config as config_router
 from config_candidate.masking import MASK
 from config_candidate.restore import operations_between
-from tests.config_diff import deep_diff
+from tests.config_diff import by_path, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-saved"
@@ -614,7 +614,7 @@ def test_the_banner_stream_diffs_the_config_that_seeding_read_not_its_own_earlie
 
     diff = asyncio.run(events._config_diff_for(ROW, stale_then_fresh(router)))
 
-    assert diff["modified"] == {"system.host-name": {"old": "lab", "new": "edited"}}
+    assert by_path(diff["modified"]) == {"system host-name": {"old": "lab", "new": "edited"}}
 
 
 def test_the_diff_endpoint_diffs_the_config_that_seeding_read_not_its_own_earlier_read(monkeypatch):
@@ -624,7 +624,7 @@ def test_the_diff_endpoint_diffs_the_config_that_seeding_read_not_its_own_earlie
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
-    assert response.modified == {"system.host-name": {"old": "lab", "new": "edited"}}
+    assert by_path(response.modified) == {"system host-name": {"old": "lab", "new": "edited"}}
 
 
 def test_the_banner_stream_shows_the_unsaved_change_after_a_restart():
@@ -633,7 +633,7 @@ def test_the_banner_stream_shows_the_unsaved_change_after_a_restart():
     diff = asyncio.run(events._config_diff_for(ROW, router))
 
     assert diff["has_changes"] is True
-    assert diff["modified"] == {"system.host-name": {"old": "lab", "new": "edited"}}
+    assert by_path(diff["modified"]) == {"system host-name": {"old": "lab", "new": "edited"}}
     assert diff["summary"] == {"added": 0, "removed": 0, "modified": 1}
 
 
@@ -652,7 +652,7 @@ def test_the_diff_endpoint_shows_the_unsaved_change_after_a_restart(monkeypatch)
     response = asyncio.run(config_router.get_config_diff(request))
 
     assert response.has_changes is True
-    assert response.modified == {"system.host-name": {"old": "lab", "new": "edited"}}
+    assert by_path(response.modified) == {"system host-name": {"old": "lab", "new": "edited"}}
     assert response.summary == {"added": 0, "removed": 0, "modified": 1}
 
 
@@ -788,7 +788,7 @@ def test_discard_with_nothing_looked_at_yet_and_nothing_unsaved_discards_nothing
 # What only the boot file gave is not shown to clients
 # ---------------------------------------------------------------------------
 
-KEY = "service.https.api.keys.id.vym.key"
+KEY = "service https api keys id vym key"
 
 
 def rotated_key_router():
@@ -803,7 +803,7 @@ def test_a_changed_secret_shows_as_changed_without_the_saved_value():
 
     diff = asyncio.run(events._config_diff_for(ROW, router))
 
-    assert diff["modified"] == {KEY: {"old": MASK, "new": MASK}}
+    assert by_path(diff["modified"]) == {KEY: {"old": MASK, "new": MASK}}
     assert "s3cret" not in json.dumps(diff)
     assert asyncio.run(events._config_diff_for(ROW, router)) == diff  # and on the next poll
 
@@ -815,7 +815,7 @@ def test_the_diff_endpoint_does_not_send_the_saved_secret_either(monkeypatch):
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
-    assert response.modified == {KEY: {"old": MASK, "new": MASK}}
+    assert by_path(response.modified) == {KEY: {"old": MASK, "new": MASK}}
     assert "s3cret" not in response.model_dump_json()
     # ...nor on the next request, which finds the baseline already there.
     again = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
@@ -830,7 +830,7 @@ def test_a_deleted_node_shows_as_removed_with_every_value_masked():
     diff = asyncio.run(events._config_diff_for(ROW, router))
     again = asyncio.run(events._config_diff_for(ROW, router))  # the next poll, from the stored baseline
 
-    assert diff["removed"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}, "ssh": {}}}
+    assert by_path(diff["removed"]) == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}, "ssh": {}}}
     assert again == diff
     assert "s3cret" not in json.dumps(diff)
 
@@ -855,7 +855,7 @@ def test_discard_still_restores_the_saved_secret():
 
     config_router._discard_unsaved(router, ROW)
 
-    assert diff["modified"] == {".".join(PASSWORD): {"old": MASK, "new": MASK}}
+    assert by_path(diff["modified"]) == {" ".join(PASSWORD): {"old": MASK, "new": MASK}}
     assert committed == [{"op": "delete", "path": PASSWORD + ["$6$new"]}, {"op": "set", "path": PASSWORD + ["$6$saved"]}]
 
 
@@ -876,10 +876,10 @@ def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_
     config_router._discard_unsaved(router, ROW)
     after = asyncio.run(events._config_diff_for(ROW, router))
 
-    assert set(before["modified"]) == {KEY, ".".join(PASSWORD)}
+    assert set(by_path(before["modified"])) == {KEY, " ".join(PASSWORD)}
     assert committed == [{"op": "delete", "path": PASSWORD + ["$6$new"]}, {"op": "set", "path": PASSWORD + ["$6$saved"]}]
-    assert after["modified"] == {KEY: {"old": MASK, "new": MASK}}
-    assert after["added"] == {} and after["removed"] == {}
+    assert by_path(after["modified"]) == {KEY: {"old": MASK, "new": MASK}}
+    assert after["added"] == [] and after["removed"] == []
     assert "s3cret" not in json.dumps(after) and "$6$saved" not in json.dumps(after)
     assert config_router._discard_unsaved(router, ROW) is None  # nothing left that Discard reverts
 
@@ -984,8 +984,8 @@ def test_a_deleted_value_put_back_as_it_was_is_no_change_and_shows_none():
     first, after, router = deleted_then(readd)
 
     mask = config_state.BOOT_ONLY_MASK
-    assert first["removed"] == {
-        "interfaces.ethernet": {"eth0": {"address": mask, "description": mask}}, "system.name-server": mask,
+    assert by_path(first["removed"]) == {
+        "interfaces ethernet": {"eth0": {"address": mask, "description": mask}}, "system name-server": mask,
     }
     assert after == events._no_config_changes()
     assert config_router._discard_unsaved(router, ROW) is None
@@ -999,9 +999,9 @@ def test_a_deleted_node_put_back_in_part_masks_only_what_is_still_different():
     _first, after, _router = deleted_then(readd)
 
     mask = config_state.BOOT_ONLY_MASK
-    assert after["removed"] == {"interfaces.ethernet.eth0.address": mask}
-    assert after["modified"] == {"system.name-server": {"old": mask, "new": ["198.51.100.53"]}}
-    assert after["added"] == {}
+    assert by_path(after["removed"]) == {"interfaces ethernet eth0 address": mask}
+    assert by_path(after["modified"]) == {"system name-server": {"old": mask, "new": ["198.51.100.53"]}}
+    assert after["added"] == []
 
 
 @pytest.mark.parametrize("forget", ["save", "clear"])

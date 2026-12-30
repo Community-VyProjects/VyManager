@@ -5,6 +5,7 @@ from typing import Any, Dict, cast
 import pytest
 from fastapi import FastAPI
 
+from tests.config_diff import by_path
 from tests.system_router_client import ROUTER, SystemService, system_client
 from config_candidate.masking import MASK
 from utils.archive_url import ArchiveFileTooLarge
@@ -124,15 +125,15 @@ def test_the_diff_hides_every_secret_of_the_backup_and_of_the_running_config(cli
     body = response.json()
     for secret in ("running-key", "running-private", "backup-key", "backup-password", "backup-url-password"):
         assert secret not in response.text
-    assert body["modified"] == {
-        "service.https.api.keys.id.vym.key": {"old": MASK, "new": MASK},
+    assert by_path(body["modified"]) == {
+        "service https api keys id vym key": {"old": MASK, "new": MASK},
         # The password in a URL is hidden; the rest of the location is shown.
-        "system.config-management.commit-archive.location": {
+        "system config-management commit-archive location": {
             "old": [LOCATION], "new": f"sftp://vyos:{MASK}@old.lab/cfg/",
         },
     }
-    assert body["added"]["system.login"]["user"]["bob"] == {"authentication": {"plaintext-password": MASK}, "full-name": "Bob"}
-    assert body["removed"]["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
+    assert by_path(body["added"])["system login"]["user"]["bob"] == {"authentication": {"plaintext-password": MASK}, "full-name": "Bob"}
+    assert by_path(body["removed"])["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
     assert body["has_changes"] is True
     assert body["summary"] == {"added": 1, "removed": 1, "modified": 2}
     assert "discard_keeps" not in body

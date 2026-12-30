@@ -122,8 +122,8 @@ def test_of_a_url_only_the_password_is_hidden():
     )
 
 
-def test_a_url_whose_password_cannot_be_placed_is_hidden_whole():
-    location = "sftp://admin:s3c/ret@backup.lab/cfg"
+@pytest.mark.parametrize("location", ["sftp://admin:s3c/ret@backup.lab/cfg", "admin:s3cret@backup.lab"])
+def test_a_url_whose_password_cannot_be_placed_is_hidden_whole(location):
     archive = ("set", "system", "config-management", "commit-archive", "location", location)
     assert shown(f"no {location} here", archive) == f"no {MASK} here"
 
