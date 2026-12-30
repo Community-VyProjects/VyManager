@@ -64,6 +64,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
     const issue = settingsProblem(current, draft, capabilities.ranges, retransmission, connections);
     if (issue) {
       const { problem, params } = issue;
+      const retransmission = (error: string) => tc("rowError", { name: tp("page.settings.retransmission"), error });
       switch (problem) {
         case "dhcpServerInUse": setError(tp("modal.dhcpServerInUse", params)); break;
         case "dhcpServerInvalid": setError(tp("modal.ipv4Invalid", params)); break;
@@ -71,13 +72,13 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
           setError(tc("rangeError", { field: tp("page.settings.radiusTimeout"), ...params }));
           break;
         case "retransmissionAttemptsRange":
-          setError(tc("rangeError", { field: tp("page.settings.attempts"), ...params }));
+          setError(retransmission(tc("rangeError", { field: tp("page.settings.attempts"), ...params })));
           break;
         case "retransmissionBaseRange":
-          setError(tc("decimalRangeError", { field: tp("page.settings.base"), ...params }));
+          setError(retransmission(tc("decimalRangeError", { field: tp("page.settings.base"), ...params })));
           break;
         case "retransmissionTimeoutRange":
-          setError(tc("rangeError", { field: tp("page.settings.timeout"), ...params }));
+          setError(retransmission(tc("rangeError", { field: tp("page.settings.timeout"), ...params })));
           break;
       }
       return;

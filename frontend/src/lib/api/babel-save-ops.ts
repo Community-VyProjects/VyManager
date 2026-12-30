@@ -54,7 +54,7 @@ export interface BabelProblem {
   value?: string;
 }
 
-/** Values for a ``validation.*`` message. */
+/** Values for the text of a problem. */
 export function babelProblemArgs(problem: BabelProblem): { min: string; max: string; value: string } {
   return { min: String(problem.min ?? ""), max: String(problem.max ?? ""), value: problem.value ?? "" };
 }
