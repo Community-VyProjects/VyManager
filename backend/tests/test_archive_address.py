@@ -1769,7 +1769,7 @@ TOKEN_LOCATION = "http://tok123@archive.example/cfg/"
 NO_LOGIN = ["tftp://archive.example/cfg/", "https://archive.example/cfg", "sftp://[2001:db8::7]:2222/cfg/"]
 # The masking takes the login up to the last "@". A login that holds more than a plain one does is ended
 # elsewhere, or spelled otherwise, by the router's readers of a URL.
-CUT_LOGINS = [
+OTHER_LOGINS = [
     "http://arch:12\\S3cret@files.example/cfg/",
     "http://tok\\S3cret@files.example/cfg/",
     "http://arch:pw\\x@files.example/cfg/",
@@ -1824,7 +1824,7 @@ def test_a_location_without_a_login_has_nothing_to_withhold(location):
     assert system_router._load_error(error, location) == error
 
 
-@pytest.mark.parametrize("location", CUT_LOGINS)
+@pytest.mark.parametrize("location", OTHER_LOGINS)
 @pytest.mark.parametrize("error", [
     *SHOWN,
     # What requests on the router reports for such locations: part of the secret as the path, the host or the port.
@@ -1838,7 +1838,7 @@ def test_a_location_without_a_login_has_nothing_to_withhold(location):
     "HTTPConnectionPool(host='arch', port=12): Max retries exceeded with url: /%5CS3cret@files.example/cfg/config.boot",
     "Failed to parse: 'arch:pw' is not a valid host or port",
 ])
-def test_every_error_is_withheld_where_the_login_does_not_end_in_the_host_part(location, error):
+def test_every_error_is_withheld_where_the_login_is_not_a_plain_one(location, error):
     assert system_router._load_error(error, location) == system_router.RESTORE_ERROR_WITHHELD
 
 
