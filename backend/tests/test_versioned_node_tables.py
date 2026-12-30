@@ -150,21 +150,21 @@ def test_the_exempt_vrf_allowlist_has_no_path_methods():
     VrfMapperV1_5("1.5").require_feature("dhcp")
 
 
-# Shared classes with a version subclass and no table, and what differs by version.
-VALUES = "value lists and flags"
-FEATURE_TREES = "whole feature trees, see EXEMPT"
-NODE_ARGUMENT = "nodes that rule_path and chain_path take as an argument"
+# Shared classes with a version subclass and no table, and why they have none.
+SAME_NODES = "both versions have the same nodes"
+FEATURE_TREES = "the nodes are whole feature trees, see EXEMPT"
+NODE_ARGUMENT = "the path methods take the node as an argument and check it against the device's list"
 WITHOUT_TABLE = {
-    "BabelMapper": VALUES,
-    "DNSDynamicMapper": VALUES,
+    "BabelMapper": NODE_ARGUMENT,
+    "DNSDynamicMapper": SAME_NODES,
     "FirewallFamilyMapper": NODE_ARGUMENT,
-    "LargeCommunityListMapper": VALUES,
-    "PKIMapper": VALUES,
-    "RipMapper": VALUES,
-    "SegmentRoutingMapper": VALUES,
-    "TunnelInterfaceMapper": VALUES,
+    "LargeCommunityListMapper": SAME_NODES,
+    "PKIMapper": SAME_NODES,
+    "RipMapper": NODE_ARGUMENT,
+    "SegmentRoutingMapper": SAME_NODES,
+    "TunnelInterfaceMapper": SAME_NODES,
     "VrfMapper": FEATURE_TREES,
-    "VtiInterfaceMapper": VALUES,
+    "VtiInterfaceMapper": SAME_NODES,
 }
 
 
@@ -182,9 +182,11 @@ def test_every_mapper_with_a_version_subclass_has_a_table_or_a_reason():
 def test_the_family_firewall_builds_every_path_from_a_node_argument():
     """No path method per rule node, so none a table row could name or a version could lack.
 
-    A method for one node takes a rule number or returns a path, on the shared class or on a subclass.
+    A method for one node takes a rule number or returns a path, on the shared class or on a subclass;
+    one without a return annotation counts, since it may return a path.
     """
-    builds_paths = {"_chain_base", "chain_path", "rule_path", "rule_tree_paths"}
+    returns_a_path = (List[str], List[List[str]], inspect.Signature.empty)
+    builds_paths = {"__init__", "_chain_base", "chain_path", "rule_path", "rule_tree_paths"}
     for cls, expected in (
         (FirewallFamilyMapper, builds_paths),
         (FirewallFamilyMapperV1_4, set()),
@@ -194,7 +196,7 @@ def test_the_family_firewall_builds_every_path_from_a_node_argument():
         found = {
             name
             for name, signature in signatures.items()
-            if "rule_number" in signature.parameters or signature.return_annotation in (List[str], List[List[str]])
+            if "rule_number" in signature.parameters or signature.return_annotation in returns_a_path
         }
         assert found == expected, cls.__name__
 
