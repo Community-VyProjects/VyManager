@@ -99,6 +99,7 @@
     "addPort": "Add Port",
     "publishedPortsNote": "On a container network, published ports answer only while NAT or a stateful firewall is configured on the router. Otherwise add a destination NAT rule to the container's static address.",
     "publishedPortsMacvlanNote": "Published ports have no effect on a macvlan network.",
+    "publishedPortsHostNote": "Port mappings have no effect with host networking: the container answers on its own ports.",
     "nameServers": "Name Servers",
     "dnsServerIp": "DNS server IP",
     "volumeMounts": "Volume Mounts",

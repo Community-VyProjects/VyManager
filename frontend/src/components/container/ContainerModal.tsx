@@ -114,7 +114,7 @@ export function ContainerModal({
   const [drafts, setDrafts] = useState<ContainerDrafts>(NO_CONTAINER_DRAFTS);
   const attachment: ContainerNetworkAttachment | undefined = draft.networks[0];
   const attachedNetwork = availableNetworks.find((n) => n.name === attachment?.name);
-  const portsNoteKey = publishedPortsNoteKey(attachedNetwork, draft.ports.length);
+  const portsNoteKey = publishedPortsNoteKey(draft.allow_host_networks, attachedNetwork, draft.ports.length);
   const health: ContainerHealthCheck = draft.health_check ?? {};
   const macKeywords = values.network_mac_keywords || [];
   const intervalKeywords = values.health_check_interval_keywords || [];

@@ -181,11 +181,11 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   const existingContainerNames = config.containers.map(c => c.name);
   const existingNetNames = config.networks.map(n => n.name);
   const showMac = !!netCfg?.allowMac && features.network_mac;
-  // The network the app's ports are published on: none with host networking, a bridge when new.
-  const portsNetwork = !hasNetwork || networkMode === "host"
-    ? undefined
-    : networkMode === "new" ? { network_type: null } : config.networks.find((n) => n.name === existingNetwork);
-  const portsNoteKey = publishedPortsNoteKey(portsNetwork, (ic.ports ?? []).length);
+  // The network the app's ports are published on: a bridge when new. Host mode sends no port at all.
+  const portsNetwork = networkMode === "new" ? { network_type: null } : config.networks.find((n) => n.name === existingNetwork);
+  const portsNoteKey = hasNetwork && networkMode !== "host"
+    ? publishedPortsNoteKey(false, portsNetwork, (ic.ports ?? []).length)
+    : null;
 
   // ── Validation ─────────────────────────────────────────────────────────────
 

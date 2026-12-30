@@ -36,15 +36,17 @@ export function appNumberProblem(
 }
 
 /**
- * The `containers` modal note under a container's published ports, for at least one port on a
- * network. Proven on both labs: on a bridge network the port answers only while a NAT node or a
+ * The `containers` modal note under a container's port mappings, when it has at least one.
+ * Proven on both labs: on a bridge network the published port answers only while a NAT node or a
  * firewall state policy is configured, and a destination NAT rule to the container address works.
- * A macvlan network forwards no published port whatever is configured. Host networking publishes
- * none, so there is nothing to say.
+ * A macvlan network forwards no published port whatever is configured. With host networking the
+ * commit takes the mapping and publishes nothing: the container answers on its own port.
  */
 export function publishedPortsNoteKey(
-  network: Pick<ContainerNetworkConfig, "network_type"> | undefined, ports: number,
-): "modal.publishedPortsNote" | "modal.publishedPortsMacvlanNote" | null {
-  if (ports === 0 || network === undefined) return null;
+  hostNetworks: boolean, network: Pick<ContainerNetworkConfig, "network_type"> | undefined, ports: number,
+): "modal.publishedPortsNote" | "modal.publishedPortsMacvlanNote" | "modal.publishedPortsHostNote" | null {
+  if (ports === 0) return null;
+  if (hostNetworks) return "modal.publishedPortsHostNote";
+  if (network === undefined) return null;
   return network.network_type === "macvlan" ? "modal.publishedPortsMacvlanNote" : "modal.publishedPortsNote";
 }
