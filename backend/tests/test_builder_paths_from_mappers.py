@@ -7,7 +7,9 @@ there is reported: a list written out, ``path + [leaf]``, ``[*path, leaf]``, ``p
 ``path.append(leaf)``. The arguments of a mapper call are not read, and ``path[:-1]``, the delete of a
 value node, is allowed.
 
-Limits: a path built by a helper of another file, by a comprehension or in an attribute is not followed.
+Limits: these are not followed: a path built by a helper of another file, by a comprehension, in an
+attribute or in a module constant, one looped over from a named list, and one given to a helper that
+queues it and is not in ``TAKES_PATH``.
 """
 
 import ast
@@ -17,8 +19,8 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 import pytest
 
 BUILDERS = Path(__file__).resolve().parent.parent / "vyos_builders"
-# The queue calls, the ipsec helper that queues its argument's parent, and the two that take the VRF prefix.
-TAKES_PATH = {"add_set", "add_delete", "_delete_value_node", "_install_prefix", "PathPrefixMapper"}
+# The queue calls, the ipsec helper that queues its argument's parent, and the three that take the VRF prefix.
+TAKES_PATH = {"add_set", "add_delete", "_delete_value_node", "_emit_leaf", "_install_prefix", "PathPrefixMapper"}
 GROW = {"append", "extend", "insert"}
 Names = Dict[str, List[ast.AST]]
 
@@ -155,12 +157,14 @@ def test_the_builders_still_call_what_the_scan_reads(name):
     "path: list = ['service']\n    return self.add_set(path)",
     "path, other = self.m.base() + ['leaf'], value\n    return self.add_set(path)",
     "for path in [self.m.base(), self.m.base() + ['leaf']]:\n        self.add_set(path)",
+    "for path in (self.m.base(), self.m.base() + ['leaf']):\n        self.add_set(path)",
     "path = self.m.base()\n    path += ['leaf']\n    return self.add_set(path)",
     "path = self.m.base()\n    path.append('leaf')\n    return self.add_set(path)",
     "path = self.m.base()\n    path.extend(['leaf'])\n    return self.add_set(path)",
     "path = self.m.base()\n    path.insert(0, 'service')\n    return self.add_set(path)",
     "return self._delete_value_node(self.m.base() + ['leaf', value])",
     "_install_prefix(self, ['vrf', 'name', value])",
+    "return _emit_leaf(self, ['vrf', 'name', value])",
     "return PathPrefixMapper(self.m, ['vrf', 'name', value])",
     "self._operations.append({'op': 'set', 'path': self.m.base() + ['leaf']})",
 ])
@@ -177,7 +181,7 @@ def test_a_path_the_builder_writes_is_reported(body):
     ),
 ])
 def test_a_path_a_helper_writes_is_reported(helper, call):
-    assert written_paths(f"{helper}\ndef op(self):\n    return self.add_set({call})\n")
+    assert written_paths(f"{helper}\ndef op(self):\n    path = {call}\n    return self.add_set(path)\n")
 
 
 @pytest.mark.parametrize("body", [
@@ -191,3 +195,8 @@ def test_a_path_a_helper_writes_is_reported(helper, call):
 ])
 def test_a_mapper_path_is_not_reported(body):
     assert written_paths(f"def op(self, value):\n    {body}\n") == []
+
+
+def test_a_mapper_method_named_like_a_helper_is_not_the_helper():
+    source = "def leaf():\n    return ['leaf']\ndef op(self):\n    return self.add_set(self.m.leaf())\n"
+    assert written_paths(source) == []
