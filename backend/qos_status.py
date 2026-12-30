@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
-from gql_show import gql_errors, gql_result, op_field, op_reported, op_result_key
+from gql_show import gql_errors, gql_result, gql_succeeded, op_field, op_reported, op_result_key
 from vyos_mappers.qos.qos import QoSMapper
 
 # ``QoSMapper.stats_targets``: policy type -> [(interface, policy)].
@@ -254,10 +254,7 @@ def _read_failed(gql: dict, alias: str) -> bool:
     does not exist!" (a policy on a dialup interface that is down commits with
     a warning).
     """
-    node = gql.get(alias)
-    if not isinstance(node, dict):
-        return True
-    return node.get("success") is not True and not op_reported(gql, alias)
+    return not gql_succeeded(gql, alias) and not op_reported(gql, alias)
 
 
 def qos_read_errors(gql: dict, targets: StatsTargets) -> str:

@@ -5,6 +5,7 @@ version has lives on that version's subclass in ``dhcp_server_versions``.
 """
 from abc import abstractmethod
 from typing import Any, Dict, List, Sequence, Tuple
+from gql_show import KEY_VARIABLE, EnumValue, op_field
 from ..base import VersionedNodeMapper
 from .config_parse import parse_config as parse_dhcp_server_config
 from .dhcp_server_catalog import LEAF_RANGES, catalog_payload, delete_path, option_ranges, set_path
@@ -118,15 +119,18 @@ class DHCPServerMapper(VersionedNodeMapper):
         1.4 filters on ``origin``; 1.5 ignores it and returns every lease, so
         the router dedupes across the aliases.
         """
-        fields = "{ success errors op_mode_error { name message } data { result } }"
-        parts = [
-            f"  {alias}: ShowServerLeasesDhcp(data: {{key: $key, family: inet, state: all, origin: {alias}}}) {fields}"
+        fields = [
+            op_field(
+                alias,
+                "ShowServerLeasesDhcp",
+                KEY_VARIABLE,
+                {"family": EnumValue("inet"), "state": EnumValue("all"), "origin": EnumValue(alias)},
+                op_error=True,
+            )
             for alias in self.LEASE_LIST_ALIASES
         ]
-        return "query ($key: String) {" + "".join(parts) + "}"
+        return "query ($key: String) { " + " ".join(fields) + " }"
 
-    # ``op_mode_error.name`` of a lease read on a device with no DHCP server.
-    LEASE_READ_UNCONFIGURED = "UnconfiguredSubsystem"
     # REST ``show dhcp server leases`` text on a device with no DHCP server.
     LEASE_SHOW_UNCONFIGURED_TEXT = "DHCP server is not configured"
     # First column header of the REST lease table.

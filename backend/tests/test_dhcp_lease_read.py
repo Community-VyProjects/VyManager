@@ -20,10 +20,10 @@ def _mapper(version: str) -> DHCPServerMapper:
 def test_lease_query_asks_each_origin(version):
     query = _mapper(version).lease_list_query()
     assert query == (
-        "query ($key: String) {"
-        "  local: ShowServerLeasesDhcp(data: {key: $key, family: inet, state: all, origin: local}) { success errors op_mode_error { name message } data { result } }"
-        "  remote: ShowServerLeasesDhcp(data: {key: $key, family: inet, state: all, origin: remote}) { success errors op_mode_error { name message } data { result } }"
-        "}"
+        "query ($key: String) { "
+        "local: ShowServerLeasesDhcp(data: {key: $key, family: inet, state: all, origin: local}) { success errors op_mode_error { name message } data { result } } "
+        "remote: ShowServerLeasesDhcp(data: {key: $key, family: inet, state: all, origin: remote}) { success errors op_mode_error { name message } data { result } }"
+        " }"
     )
 
 
@@ -118,6 +118,15 @@ def test_graphql_other_refusal_is_502_with_device_text(monkeypatch):
         asyncio.run(router._fetch_leases_graphql(_graphql_service(), _mapper("1.5")))
     assert caught.value.status_code == 502
     assert caught.value.detail == "Cannot fetch DHCP server configuration"
+
+
+def test_graphql_missing_alias_is_502_with_the_fixed_detail(monkeypatch):
+    """A reply without one origin is a failed read, never an origin with no leases."""
+    _GraphqlClient.body = {"data": {"local": {"success": True, "data": {"result": []}}}}
+    monkeypatch.setattr(router.httpx, "AsyncClient", _GraphqlClient)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(router._fetch_leases_graphql(_graphql_service(), _mapper("1.5")))
+    assert (caught.value.status_code, caught.value.detail) == (502, "Failed to read DHCP leases")
 
 
 @pytest.mark.parametrize("body", [{"errors": [{"message": "bad"}]}, None])
@@ -240,7 +249,15 @@ def test_clear_rereads_the_leases(monkeypatch, version, mutation, leases, succes
     assert result.error is None
 
 
-def test_clear_sends_only_ipv4():
-    query15, vars15 = _mapper("1.5-rolling-202511110000").lease_clear_request("192.0.2.5")
-    assert "family: inet," in query15 and "vrf" not in query15
-    assert vars15 == {"address": "192.0.2.5"}
+@pytest.mark.parametrize("version, op, inputs", [
+    ("1.4", "ClearReleaseLeaseDhcp", "ip_address: $address"),
+    ("1.5-rolling-202511110000", "ClearDhcpServerLeaseDhcp", "family: inet, address: $address"),
+])
+def test_clear_document(version, op, inputs):
+    """The exact mutation the device receives; 1.5 pins the family to IPv4."""
+    assert _mapper(version).lease_clear_request("192.0.2.5") == (
+        "mutation ($key: String, $address: String!) { "
+        f"{op}: {op}(data: {{key: $key, {inputs}}}) "
+        "{ success errors op_mode_error { name message } data { result } } }",
+        {"address": "192.0.2.5"},
+    )

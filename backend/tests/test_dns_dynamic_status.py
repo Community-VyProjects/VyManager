@@ -96,13 +96,10 @@ def _node(success, result=None, error_name=None, errors=None):
 
 
 def test_query_uses_typed_dynamic_status_op():
-    query = status_mod.dynamic_status_gql_query(json.dumps("secret"))["query"]
-
-    assert "ShowDynamicStatusDns" in query
-    assert json.dumps("secret") in query
-    assert "op_mode_error" in query
-    assert "ShowForwardingStatisticsDns" not in query
-    assert "path:" not in query
+    assert status_mod.dynamic_status_gql_query(json.dumps("secret")) == {
+        "query": '{ ShowDynamicStatusDns: ShowDynamicStatusDns(data: {key: "secret"}) '
+        "{ success errors op_mode_error { name message } data { result } } }"
+    }
 
 
 def test_parse_normalized_cache_keeps_resolved_addresses():
@@ -180,15 +177,17 @@ def test_unconfigured_subsystem_is_an_empty_cache(monkeypatch):
     assert result.hosts == []
 
 
-def test_other_op_error_is_a_miss(monkeypatch):
+def test_other_op_error_is_a_miss_that_logs_the_device_text(monkeypatch, caplog):
     _Client.scripted = _Response(_node(False, error_name="InternalError", errors=["op_mode_error"]))
     _Client.error = None
     monkeypatch.setattr(status_mod.httpx, "AsyncClient", _Client)
 
-    result = asyncio.run(status_mod.fetch_dynamic_dns_status(_Service()))
+    with caplog.at_level(logging.WARNING):
+        result = asyncio.run(status_mod.fetch_dynamic_dns_status(_Service()))
 
     assert result.available is False
     assert result.hosts == []
+    assert [record.getMessage() for record in caplog.records] == ["ShowDynamicStatusDns op failed: InternalError"]
 
 
 def test_timeout_is_a_warning_not_an_exception(monkeypatch, caplog):

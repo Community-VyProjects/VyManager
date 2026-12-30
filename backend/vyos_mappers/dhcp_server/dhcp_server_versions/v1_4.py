@@ -7,6 +7,8 @@ only here: ``host-decl-name``, ``subnet enable-failover``, and the valueless
 """
 from typing import Any, Dict, List, Tuple
 
+from gql_show import KEY_VARIABLE, Variable, op_field
+
 from ..dhcp_server import DHCPServerMapper
 
 
@@ -22,14 +24,9 @@ class DHCPServerMapperV1_4(DHCPServerMapper):
     LEASE_CLEAR_MUTATION = "ClearReleaseLeaseDhcp"
 
     def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
-        query = (
-            "mutation ($key: String, $ip: String!) {"
-            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, ip_address: $ip}}) {{"
-            "    success errors op_mode_error { name message }"
-            "  }"
-            "}"
-        )
-        return query, {"ip": address}
+        op = self.LEASE_CLEAR_MUTATION
+        field = op_field(op, op, KEY_VARIABLE, {"ip_address": Variable("address")}, op_error=True)
+        return "mutation ($key: String, $address: String!) { " + field + " }", {"address": address}
 
     def get_host_decl_name(self) -> List[str]:
         return ["service", "dhcp-server", "host-decl-name"]

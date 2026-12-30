@@ -37,6 +37,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any, Tuple, Union, cast
 import appliance_mode
+from gql_show import gql_errors, gql_result, gql_succeeded
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.container.container import ContainerMapper, GraphQLMutation
@@ -482,10 +483,11 @@ async def _run_container_gql_command(
         )
         return ContainerSSHResponse(success=False, error=message or "GraphQL error")
 
-    payload = _json_object(_json_object(body.get("data")).get(field))
-    success = bool(payload.get("success"))
-    errors = payload.get("errors")
-    result = _json_object(payload.get("data")).get("result")
+    data = _json_object(body.get("data"))
+    result = gql_result(data, field)
+    if not gql_succeeded(data, field) or (mutation.null_result_failed and result is None):
+        # No device text leaves error empty, so the screen shows its own translated one.
+        return ContainerSSHResponse(success=False, error=gql_errors(data, field) or None)
 
     if isinstance(result, (dict, list)):
         output = json.dumps(result)
@@ -494,18 +496,7 @@ async def _run_container_gql_command(
     else:
         output = ""
 
-    if success:
-        return ContainerSSHResponse(success=True, output=output or None, error=None)
-
-    if isinstance(errors, list):
-        error_text = "; ".join(str(e) for e in errors if e)
-    else:
-        error_text = str(errors) if errors else ""
-    return ContainerSSHResponse(
-        success=False,
-        output=output or None,
-        error=error_text or output or f"{field} failed",
-    )
+    return ContainerSSHResponse(success=True, output=output or None, error=None)
 
 
 async def _get_ssh_connection(request: Request) -> asyncssh.SSHClientConnection:
