@@ -541,8 +541,8 @@ class LoadBalancingBatchBuilder(BatchBuilder):
         """value = test_id"""
         return self.add_delete(self._m().get_wan_interface_health_test_path(name, value))
 
-    def set_wan_interface_health_test_type(self, name: str, test_id: str, type: str) -> "LoadBalancingBatchBuilder":
-        return self.add_set(self._m().get_wan_interface_health_test_type_path(name, test_id, type))
+    def set_wan_interface_health_test_type(self, name: str, test_id: str, test_type: str) -> "LoadBalancingBatchBuilder":
+        return self.add_set(self._m().get_wan_interface_health_test_type_path(name, test_id, test_type))
 
     def set_wan_interface_health_test_target(
         self, name: str, test_id: str, target_ip: str

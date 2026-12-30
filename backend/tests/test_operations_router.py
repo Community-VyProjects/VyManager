@@ -44,6 +44,7 @@ from routers.operations.operations import (
 )
 from vyos_builders.vrf import VrfBatchBuilder, vrf_protocol
 from vyos_builders.vrf.legacy_ops import LEGACY_OPS
+from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAVES
 
 # POST /batch routes that run no builder: firewall/separators stores its rows in the database.
 NOT_A_BUILDER_BATCH = {"firewall/separators"}
@@ -590,6 +591,32 @@ def test_a_dhcp_option_goes_with_as_many_values_as_it_has():
     assert row["optional_args"] == ["value", "next_hop"]
     assert rows["delete_range_catalog"]["optional_args"] == ["value"]
     assert rows["set_ddns_scalar"]["value_args"] == ["field", "value"]
+    # No option of the server itself is a flag or a route.
+    assert (rows["set_global_catalog"]["value_args"], rows["set_global_catalog"]["optional_args"]) == (
+        ["option", "value"], [],
+    )
+
+
+@pytest.mark.parametrize(
+    "scope, op",
+    [
+        ("global", "global"),
+        ("shared-network", "network"),
+        ("subnet", "subnet"),
+        ("range", "range"),
+        ("static-mapping", "mapping"),
+    ],
+)
+def test_a_dhcp_option_op_offers_only_the_forms_its_scope_has(scope, op):
+    kinds = {leaf.kind for leaf in LEAVES if any(scope in paths for paths in leaf.paths.values())}
+    assert kinds
+    rows = _rows("dhcp-server")
+    added, removed = rows[f"set_{op}_catalog"], rows[f"delete_{op}_catalog"]
+    assert ("next_hop" in added["value_args"]) == ("route" in kinds)
+    assert ("value" in added["optional_args"]) == ("flag" in kinds)
+    several = kinds & {"multi", "route"}
+    assert ("value" in removed["value_args"]) == bool(several)
+    assert ("value" in removed["optional_args"]) == bool(several and kinds - several)
 
 
 def test_wireguard_peer_ops_go_in_the_peers_list():

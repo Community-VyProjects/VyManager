@@ -290,12 +290,23 @@ GLOBAL_OPTION = {
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("deleting", [False, True], ids=["set", "delete"])
-@pytest.mark.parametrize("unknown", ["no-such-option", "Log-Level", ""])
+@pytest.mark.parametrize("unknown", ["no-such-option", "Log-Level"])
 def test_a_catalog_option_no_version_has_is_refused_with_the_shared_sentence(version, deleting, unknown):
     builder = DHCPServerBatchBuilder(version=version)
     op = builder.delete_global_catalog if deleting else builder.set_global_catalog
     with pytest.raises(ValueError, match=f"^dhcp option {unknown} is not supported on this device$"):
         op(unknown, "1")
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("deleting", [False, True], ids=["set", "delete"])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_catalog_option_is_refused_as_missing(version, deleting, blank):
+    builder = DHCPServerBatchBuilder(version=version)
+    op = builder.delete_global_catalog if deleting else builder.set_global_catalog
+    with pytest.raises(ValueError, match="^DHCP option name is required$"):
+        op(blank, "1")
     assert builder.get_operations() == []
 
 
@@ -317,7 +328,7 @@ def test_a_catalog_option_of_another_scope_is_refused_with_the_shared_sentence(v
     """``ip-forwarding`` is a subnet flag on both versions and a global one on neither."""
     builder = DHCPServerBatchBuilder(version=version)
     with pytest.raises(ValueError, match="^dhcp option ip-forwarding is not supported on this device$"):
-        builder.set_global_catalog("ip-forwarding")
+        builder.delete_global_catalog("ip-forwarding")
     assert builder.get_operations() == []
     builder.set_subnet_catalog("LAN", "192.0.2.0/24", "ip-forwarding")
     assert builder.get_operations()[0]["path"][-1] == "ip-forwarding"

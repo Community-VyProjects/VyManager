@@ -955,6 +955,12 @@ class DHCPServerBatchBuilder(BatchBuilder):
         return self.add_delete(path)
 
     @staticmethod
+    def _option_name(option: str) -> str:
+        if not option.strip():
+            raise ValueError("DHCP option name is required")
+        return option.strip()
+
+    @staticmethod
     def _catalog_values(option: str, values: Sequence[Optional[str]], expect: int) -> List[str]:
         """The values sent, when they are as many as the option has."""
         given = [value for value in values if value is not None]
@@ -977,7 +983,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
         delete only the entry of an option holding several.
         """
         mapper = self._mapper()
-        token = option.strip()
+        token = self._option_name(option)
         kind = leaf_for(token).kind
         if deleting:
             expect = 1 if kind in ("multi", "route") else 0
@@ -1012,16 +1018,14 @@ class DHCPServerBatchBuilder(BatchBuilder):
         """Delete an option of a shared network; one holding several entries needs the entry as value."""
         return self._apply_catalog("shared-network", (network_name,), option, (value,), deleting=True)
 
-    def set_global_catalog(
-        self, option: str, value: Optional[str] = None, next_hop: Optional[str] = None
-    ) -> "DHCPServerBatchBuilder":
-        """Set an option of a DHCP server: a flag alone, static-route with its next_hop, any other with a value."""
-        return self._apply_catalog("global", (), option, (value, next_hop))
+    def set_global_catalog(self, option: str, value: str) -> "DHCPServerBatchBuilder":
+        """Set an option of the DHCP server."""
+        return self._apply_catalog("global", (), option, (value,))
 
     def delete_global_catalog(
         self, option: str, value: Optional[str] = None
     ) -> "DHCPServerBatchBuilder":
-        """Delete an option of a DHCP server; one holding several entries needs the entry as value."""
+        """Delete an option of the DHCP server; one holding several entries needs the entry as value."""
         return self._apply_catalog("global", (), option, (value,), deleting=True)
 
     def set_range_catalog(
