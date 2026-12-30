@@ -25,7 +25,7 @@ describe("system updates", () => {
     assert.match(read("system/settings/RouterUpdateStatus.tsx"), /systemUpdatesService\.getActiveInstanceUpdates\(\)/);
     assert.match(
       read("system/settings/AdvancedCards.tsx"),
-      /<RouterUpdateStatus key=\{config\.update_check\.url\} url=\{config\.update_check\.url\} \/>/,
+      /<RouterUpdateStatus key=\{config\.update_check\.url\} url=\{config\.update_check\.url\} onUrlChanged=\{onRefresh\} \/>/,
     );
     assert.match(read("system/settings/RouterUpdateStatus.tsx"), /if \(info\.check_url !== url\) return null;/);
   });
