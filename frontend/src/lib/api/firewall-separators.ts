@@ -7,6 +7,7 @@
  * number >= `position`.
  */
 
+import { positionPastRules } from "../firewall-separator-order";
 import { apiClient } from "./client";
 
 // ==================== Type Definitions ====================
@@ -110,7 +111,7 @@ class FirewallSeparatorsService {
     const keptNumbers = sorted
       .map((m) => m.new_number)
       .filter((n): n is number => n !== null);
-    const trailingPosition = (keptNumbers.length ? Math.max(...keptNumbers) : 0) + 1;
+    const trailingPosition = positionPastRules(keptNumbers);
 
     const newPositionFor = (position: number): number => {
       for (const m of sorted) {

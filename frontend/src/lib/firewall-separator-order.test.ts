@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { FirewallSeparator } from "./api/firewall-separators";
-import { chainSeparators, droppedPosition, withSeparators } from "./firewall-separator-order";
+import { firewallSeparatorsService, type FirewallSeparator, type SeparatorBatchRequest } from "./api/firewall-separators";
+import { chainSeparators, droppedPosition, positionPastRules, withSeparators } from "./firewall-separator-order";
 
 const bar = (id: string, position: number, chain = "LAN"): FirewallSeparator => ({
   id, position, chain, family: "ipv4", label: id, color: "#ef4444",
@@ -22,5 +22,27 @@ describe("separators between rules", () => {
     assert.equal(droppedPosition(entries, 0, self), 10);
     assert.equal(droppedPosition(withSeparators([10, 20], [bar("a", 50)], self), 2, self), 21);
     assert.equal(droppedPosition(withSeparators<number>([], [bar("a", 5)], self), 0, self), 1);
+  });
+
+  it("go one past the highest rule number, or to 1 when there is no rule", () => {
+    assert.equal(positionPastRules([10, 30, 20]), 31);
+    assert.equal(positionPastRules([]), 1);
+  });
+
+  it("follow their rule through a renumber, or trail the last kept rule", async () => {
+    const renumbered = async (moves: [number, number | null][]) => {
+      const service: typeof firewallSeparatorsService = Object.create(firewallSeparatorsService);
+      let sent: SeparatorBatchRequest = {};
+      service.list = async () => [bar("mid", 15), bar("last", 25), bar("other", 15, "WAN")];
+      service.batch = async (request) => {
+        sent = request;
+        return [];
+      };
+      await service.applyRenumber("ipv4", "LAN", moves.map(([old_number, new_number]) => ({ old_number, new_number })));
+      return sent.upserts?.map(({ id, position }) => [id, position]);
+    };
+    assert.deepEqual(await renumbered([[10, 1], [20, 2], [30, 3]]), [["mid", 2], ["last", 3]]);
+    assert.deepEqual(await renumbered([[10, 2], [20, 1], [30, null]]), [["mid", 1], ["last", 3]]);
+    assert.deepEqual(await renumbered([[10, null], [20, null], [30, null]]), [["mid", 1], ["last", 1]]);
   });
 });

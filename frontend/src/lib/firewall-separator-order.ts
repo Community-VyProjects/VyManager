@@ -31,6 +31,11 @@ export function withSeparators<R>(
   return [...entries, ...waiting.map((separator) => ({ kind: "separator" as const, separator }))];
 }
 
+/** Position of a separator below the last of these rule numbers. */
+export function positionPastRules(numbers: readonly number[]): number {
+  return Math.max(0, ...numbers) + 1;
+}
+
 /** Position of a separator dropped at `index`: the rule now below it, or past the last rule. */
 export function droppedPosition<R>(
   entries: readonly OrderedEntry<R>[],
@@ -38,5 +43,5 @@ export function droppedPosition<R>(
   numberOf: (rule: R) => number,
 ): number {
   const rules = (list: readonly OrderedEntry<R>[]) => list.flatMap((entry) => (entry.kind === "rule" ? [numberOf(entry.rule)] : []));
-  return rules(entries.slice(index + 1))[0] ?? Math.max(0, ...rules(entries)) + 1;
+  return rules(entries.slice(index + 1))[0] ?? positionPastRules(rules(entries));
 }
