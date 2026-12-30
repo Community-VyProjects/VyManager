@@ -22,11 +22,26 @@ from config_candidate.masking import MASK
 from routers.config import config as config_router
 
 
-def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
-    saved = []
-
+def post_discard(monkeypatch, service, instance_id):
+    """The answer of POST /vyos/config/discard for a caller that may write, on this instance."""
     async def allow(*_args, **_kwargs):
         return None
+
+    monkeypatch.setattr(config_router, "require_write_permission", allow)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _req: service)
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def add_instance(request, call_next):
+        request.state.instance = {"id": instance_id}
+        return await call_next(request)
+
+    app.include_router(config_router.router)
+    return TestClient(app).post("/vyos/config/discard")
+
+
+def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
+    saved = []
 
     class Service:
         def get_version(self):
@@ -38,22 +53,10 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
         def commit_operations(self, operations, history=None):
             return ApiResponse(status=400, request={}, result={}, error="rejected")
 
-    monkeypatch.setattr("routers.config.config.require_write_permission", allow)
-    monkeypatch.setattr("routers.config.config.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr("routers.config.config.reconcile_baseline", lambda _id, _cfg, **_read: {"nat": {}})
     monkeypatch.setattr("config_state.set_saved_config", lambda *args: saved.append(args))
 
-    from routers.config.config import router
-
-    app = FastAPI()
-
-    @app.middleware("http")
-    async def add_instance(request, call_next):
-        request.state.instance = {"id": "inst"}
-        return await call_next(request)
-
-    app.include_router(router)
-    response = TestClient(app).post("/vyos/config/discard")
+    response = post_discard(monkeypatch, Service(), "inst")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -654,23 +657,26 @@ def test_a_removed_flag_deep_in_a_removed_node_is_set_back_with_it(row):
 
 
 @pytest.mark.parametrize("edited", [True, False], ids=["beside-a-change", "alone"])
-def test_a_tag_node_without_a_value_in_the_baseline_does_not_fail_the_discard(row, edited):
+def test_a_tag_node_without_a_value_in_the_baseline_does_not_fail_the_discard(row, monkeypatch, edited):
     """dum0 is deleted by hand and dum1, which VyManager added, by VyManager: the baseline keeps ``dummy: {}``."""
-    system = {"system": {"host-name": "lab"}}
-    now = {"system": {"host-name": "edited"}} if edited else system
-    dummies = {"interfaces": {"ethernet": {"eth0": {}}, "dummy": {"dum0": {}, "dum1": {}}}}
-    router = unsaved({**system, "interfaces": {"ethernet": {"eth0": {}}, "dummy": {"dum0": {}}}}, {**now, **dummies})
+    saved = {"system": {"host-name": "lab"}, "interfaces": {"ethernet": {"eth0": {}}, "dummy": {"dum0": {}}}}
+    running = copy.deepcopy(saved)
+    running["interfaces"]["dummy"]["dum1"] = {}
+    if edited:
+        running["system"]["host-name"] = "edited"
+    router = unsaved(saved, running)
     del router.running["interfaces"]["dummy"]["dum0"]
     banner(router)
     del router.running["interfaces"]["dummy"]
     config_state.set_managed_config(ROW, router.running)
-    assert config_state.get_saved_config(ROW)["interfaces"]["dummy"] == {}
+    assert banner(router)["removed"] == {"interfaces.dummy": {}}
+    emitted = []
+    monkeypatch.setattr(config_router.event_manager, "emit", lambda *event: emitted.append(event))
 
-    response = config_router._discard_unsaved(router, ROW)
+    response = post_discard(monkeypatch, router, ROW)
 
-    if edited:
-        assert response.status == 200 and router.committed == HOST_NAME_BACK
-    else:
-        assert response is None and router.committed == []
-    assert router.running == {**system, "interfaces": {"ethernet": {"eth0": {}}}}
+    assert response.status_code == 200 and response.json()["success"] is True
+    assert router.committed == (HOST_NAME_BACK if edited else [])
+    assert router.running == {"system": {"host-name": "lab"}, "interfaces": {"ethernet": {"eth0": {}}}}
     assert banner(router) == events._no_config_changes()
+    assert emitted == [(ROW, config_router.EVENT_CONFIG_DIFF, None)]

@@ -172,7 +172,7 @@ def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) 
     For the unsaved changes and for the diff against an archived backup.
     Each change is keyed by its path joined with dots. The key cannot be
     split back into the path (a name may hold dots), so the backend builds
-    no command from it; Discard uses the paths themselves. The diff dialogs
+    no command from it; Discard compares the two trees itself. The diff dialogs
     still split it for the commands they print (#1754).
     """
     train = kinds.train_for(version)
@@ -339,6 +339,8 @@ async def discard_config(request: Request):
         instance_id = require_instance(request)["id"]
         response = await run_in_threadpool(_discard_unsaved, service, instance_id)
         if response is None:
+            # The baseline can have moved all the same (_discard_unsaved): every open banner reads again.
+            event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
             return SaveConfigResponse(success=True, message="No changes to discard")
 
         if response.status != 200:

@@ -467,7 +467,10 @@ def test_discarding_the_unsaved_changes_is_noted_as_a_discard(monkeypatch):
 
     assert config_router._discard_unsaved(router, "inst-discard").status == 400
 
-    assert asked == [([{"op": "set", "path": ["system", "host-name", "lab"]}], "discard")]
+    assert asked == [([
+        {"op": "delete", "path": ["system", "host-name", "edited"]},
+        {"op": "set", "path": ["system", "host-name", "lab"]},
+    ], "discard")]
 
 
 @pytest.mark.parametrize("given, noted", [
