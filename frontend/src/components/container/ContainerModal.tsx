@@ -431,10 +431,16 @@ export function ContainerModal({
                   <Input id="c-args" value={draft.arguments ?? ""} onChange={(e) => set({ arguments: e.target.value })} placeholder="--flag value --other" className="font-mono" />
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="c-cpu">{t("modal.cpuQuota")}</Label>
-                    <Input id="c-cpu" value={draft.cpu_quota ?? ""} onChange={(e) => set({ cpu_quota: e.target.value })} placeholder={t("modal.cpuQuotaPlaceholder")} className="font-mono" />
-                  </div>
+                  <NumberField
+                    id="c-cpu"
+                    label={t("modal.cpuQuota")}
+                    value={draft.cpu_quota ?? ""}
+                    onChange={(value) => set({ cpu_quota: value })}
+                    range={null}
+                    placeholder={t("modal.cpuQuotaPlaceholder")}
+                    decimal
+                    mono
+                  />
                   <NumberField
                     id="c-mem"
                     label={t("modal.memory")}
