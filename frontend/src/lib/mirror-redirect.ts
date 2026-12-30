@@ -48,9 +48,9 @@ export function isMirrorProblem(problem: string): problem is MirrorProblemKey {
 
 /**
  * Why both labs refuse these leaves, or null: an interface cannot mirror to itself (`{name}`), nor
- * mirror and redirect at once. A redirect to itself commits. `ownName` is the interface's own name,
- * the typed one while it is being created: a mirror target picked before the name was typed can
- * still end up as the interface itself.
+ * mirror and redirect at once. A redirect to itself is not refused here: both labs commit it on most
+ * types. `ownName` is the interface's own name, the typed one while it is being created: a mirror
+ * target picked before the name was typed can still end up as the interface itself.
  */
 export function mirrorIssue(leaves: MirrorLeaves, ownName: string): SaveIssue<MirrorProblemKey> | null {
   if (ownName && [leaves.mirror_ingress, leaves.mirror_egress].includes(ownName)) {
