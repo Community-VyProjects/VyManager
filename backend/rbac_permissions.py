@@ -17,7 +17,7 @@ of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 from enum import Enum
 import asyncpg
 
@@ -345,10 +345,19 @@ def grant_feature_rows(role: Optional[str], rows: Any) -> List[Dict[str, Any]]:
     return held
 
 
-# Which role wins when several grants or SSO rules reach one instance: the role the instance
-# list shows a user with, and the role the SSO merge stores for the merged grant (the rows of
-# each rule are read under its own role before that). EDITOR is the deprecated name of OPERATOR.
-GRANT_ROLE_RANK = {"ADMIN": 3, "OPERATOR": 2, "EDITOR": 2, "VIEWER": 1}
+# EDITOR is the deprecated name of OPERATOR: both outrank VIEWER, and where a user holds both
+# the current name wins.
+_GRANT_ROLE_RANK = {"ADMIN": 4, "OPERATOR": 3, "EDITOR": 2, "VIEWER": 1}
+
+
+def highest_grant_role(roles: Iterable[str]) -> str:
+    """Which role wins when several grants or SSO rules reach one place.
+
+    The role the instance users list and the site list show a user with, and the role the SSO
+    merge stores for the merged grant (the rows of each rule are read under its own role before
+    that). ``roles`` is never empty: a place no grant reaches has no role to show.
+    """
+    return max(roles, key=lambda role: _GRANT_ROLE_RANK.get(role, 0))
 
 
 async def _apply_instance_grant(conn, role, assignment_id, permissions):

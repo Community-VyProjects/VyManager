@@ -220,7 +220,7 @@ async def granted_instance(conn, user_id: str, user_site_role, instance_id: str)
     if user_site_role == "ADMIN":
         return await conn.fetchrow(
             f"""
-            SELECT {_INSTANCE_COLUMNS}, 'ADMIN' as user_role
+            SELECT {_INSTANCE_COLUMNS}
             FROM instances i
             JOIN sites s ON i."siteId" = s.id
             LEFT JOIN organizations o ON o.id = s."orgId"
@@ -230,7 +230,7 @@ async def granted_instance(conn, user_id: str, user_site_role, instance_id: str)
         )
     return await conn.fetchrow(
         f"""
-        SELECT {_INSTANCE_COLUMNS}, uir.role as user_role
+        SELECT {_INSTANCE_COLUMNS}
         FROM instances i
         JOIN sites s ON i."siteId" = s.id
         LEFT JOIN organizations o ON o.id = s."orgId"
@@ -238,10 +238,7 @@ async def granted_instance(conn, user_id: str, user_site_role, instance_id: str)
             ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
             AND uir."userId" = $2
         WHERE i.id = $1
-        ORDER BY CASE uir.role
-            WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-        END DESC
-        LIMIT 1
+        LIMIT 1  -- the user's grants on the instance and on its site give the same row
         """,
         instance_id, user_id,
     )
@@ -255,14 +252,13 @@ async def granted_connection(conn, user_id: str, user_site_role):
     (``session_token``). The one read of that rule: for the middleware, and for the route
     that shows the browser its connection.
     """
-    # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
+    # Site ADMINs don't need user_instance_roles entries - they reach every instance
     if user_site_role == "ADMIN":
         return await conn.fetchrow(
             f"""
             SELECT {_INSTANCE_COLUMNS},
                 a."sessionToken" as session_token,
-                a."connectedAt" as connected_at,
-                'ADMIN' as user_role
+                a."connectedAt" as connected_at
             FROM active_sessions a
             JOIN instances i ON a."instanceId" = i.id
             JOIN sites s ON i."siteId" = s.id
@@ -276,8 +272,7 @@ async def granted_connection(conn, user_id: str, user_site_role):
         f"""
         SELECT {_INSTANCE_COLUMNS},
             a."sessionToken" as session_token,
-            a."connectedAt" as connected_at,
-            uir.role as user_role
+            a."connectedAt" as connected_at
         FROM active_sessions a
         JOIN instances i ON a."instanceId" = i.id
         JOIN sites s ON i."siteId" = s.id
@@ -286,10 +281,7 @@ async def granted_connection(conn, user_id: str, user_site_role):
             ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
             AND uir."userId" = $1
         WHERE a."userId" = $1
-        ORDER BY CASE uir.role
-            WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-        END DESC
-        LIMIT 1
+        LIMIT 1  -- the user's grants on the instance and on its site give the same row
         """,
         user_id,
     )
@@ -433,7 +425,6 @@ class SessionMiddleware(BaseHTTPMiddleware):
                     request.state.site = {
                         "id": session["site_id"],
                         "name": session["site_name"],
-                        "user_role": session["user_role"],
                     }
                     # Org derived from the active instance
                     # (instance -> site -> org); the LEFT JOIN keeps a
