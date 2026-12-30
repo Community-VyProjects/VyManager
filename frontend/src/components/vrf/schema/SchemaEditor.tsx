@@ -48,7 +48,7 @@ interface SchemaEditorProps<K extends string> {
   sections: SectionSpec<K>[];
   /** The served bounds the number fields name. */
   ranges: Record<K, NumberRange>;
-  /** The served value lists the `select` fields offer. */
+  /** The served value lists the `valuesKey` fields offer. */
   valueLists?: VrfDhcpValues;
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
@@ -171,7 +171,7 @@ export function SchemaEditor<K extends string>({
                       field={field}
                       range={field.type === "number" ? ranges[field.rangeKey] : null}
                       scope={scope}
-                      names={field.type === "select" ? valueLists?.[field.valuesKey] : field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
+                      names={field.valuesKey ? valueLists?.[field.valuesKey] : field.pki ? pki[field.pki] : field.clientClass ? clientClasses : undefined}
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}

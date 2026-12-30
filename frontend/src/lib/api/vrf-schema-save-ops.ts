@@ -1,4 +1,4 @@
-import type { VrfBatchOperation, VrfDhcpValues } from "./vrf";
+import type { VrfBatchOperation } from "./vrf";
 import { withPendingValue } from "../multi-value-pending";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -8,9 +8,7 @@ import { deletesFirst, flag, leaf, multi, op, text, texts } from "../save-ops";
 /** What a field holds. `K` names the served bounds of the schema's service. */
 export type SchemaFieldKind<K extends string> =
   /** A `list` op has one delete, for the whole leaf: a changed list is cleared and set again. */
-  | { type: "text" | "toggle" | "list" }
-  /** One of a fixed set: `valuesKey` names the served list it offers; the items are the CLI values. */
-  | { type: "select"; valuesKey: keyof VrfDhcpValues }
+  | { type: "text" | "select" | "toggle" | "list" }
   /** A whole number inside the served bounds of `rangeKey`. */
   | { type: "number"; rangeKey: K }
   /** A whole number that takes a minus sign and has no bounds on the device (the DHCP time offset). */
