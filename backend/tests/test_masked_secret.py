@@ -2,20 +2,19 @@
 
 import ast
 import re
-from pathlib import Path
 
 import pytest
 
+from tests.backend_sources import backend_sources
 from vyos_mappers.masked_secret import MASKED_SECRET, mask_secret
 
-BACKEND = Path(__file__).resolve().parents[1]
 HOME = "vyos_mappers/masked_secret.py"
 HOME_MODULE = "masked_secret"
 NAMES = {"MASKED_SECRET", "mask_secret"}
 # Exactly three asterisks: config_candidate/masking.py and config_state.py have longer masks for other jobs.
 MASK_TEXT = re.compile(r"(?<!\*)\*{3}(?!\*)")
 # Vendored client; its debug log redacts with a text of its own.
-SKIPPED = {"tests", "pyvyos", "venv", ".venv", "__pycache__"}
+VENDORED = "pyvyos/"
 
 
 def _docstrings(tree: ast.AST) -> set[int]:
@@ -68,16 +67,9 @@ def test_mask_secret_shows_only_that_a_secret_is_stored():
 
 
 def test_no_backend_file_keeps_its_own_mask():
-    files = [
-        path for path in BACKEND.rglob("*.py")
-        if not SKIPPED & set(path.relative_to(BACKEND).parts)
-    ]
+    files = {name: source for name, source in backend_sources() if not name.startswith(VENDORED)}
     assert len(files) > 300
-    found = {
-        path.relative_to(BACKEND).as_posix(): lines
-        for path in files
-        if (lines := _copies(path.read_text(encoding="utf-8")))
-    }
+    found = {name: lines for name, source in files.items() if (lines := _copies(source))}
     assert list(found) == [HOME], found
 
 

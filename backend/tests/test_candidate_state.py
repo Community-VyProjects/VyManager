@@ -136,8 +136,7 @@ def test_an_unverified_row_sees_nothing_and_cannot_stage(stored):
     device_keys.note("inst-9", HOST, 443, "org-9")  # names the router, never reached it
 
     assert candidate_state.pending("inst-9") == ()
-    assert candidate_state.remove("inst-9", [change.id for change in candidate_state.pending(row)]) == []
-    assert candidate_state.clear("inst-9") == 0
+    assert candidate_state.router_of("inst-9") is None  # so it has no candidate to remove from
     with pytest.raises(candidate_state.CannotStage, match="has not reached its router"):
         candidate_state.stage("inst-9", OPS, "rolling", "interfaces")
     with pytest.raises(candidate_state.CannotStage):
@@ -161,21 +160,20 @@ def test_remove_takes_out_only_the_named_changes_of_that_router(stored):
     second = candidate_state.stage(row, OPS, "rolling", "interfaces")
     other = candidate_state.stage(elsewhere, OPS, "rolling", "interfaces")
 
-    assert candidate_state.remove(row, [first.id, other.id, "no-such-id"]) == [first.id]
+    assert candidate_state.remove_on(ROUTER, [first.id, other.id, "no-such-id"]) == [first.id]
     assert candidate_state.pending(row) == (second,)
     assert candidate_state.pending(elsewhere) == (other,)
-    assert candidate_state.remove(row, [first.id]) == []
-    assert candidate_state.remove(row, []) == []
+    assert candidate_state.remove_on(ROUTER, [first.id]) == []
+    assert candidate_state.remove_on(ROUTER, []) == []
 
 
-def test_clear_empties_one_router_and_a_later_change_goes_above_the_old_ones(stored):
+def test_emptying_one_router_leaves_the_others_and_a_later_change_goes_above_the_old_ones(stored):
     row, elsewhere = verified_row("inst-1"), verified_row("inst-3", host="r2.lab")
-    candidate_state.stage(row, OPS, "rolling", "interfaces")
-    candidate_state.stage(row, OPS, "rolling", "interfaces")
+    first = candidate_state.stage(row, OPS, "rolling", "interfaces")
+    second = candidate_state.stage(row, OPS, "rolling", "interfaces")
     other = candidate_state.stage(elsewhere, OPS, "rolling", "interfaces")
 
-    assert candidate_state.clear(row) == 2
-    assert candidate_state.clear(row) == 0
+    assert candidate_state.remove_on(ROUTER, [first.id, second.id]) == [first.id, second.id]
     assert candidate_state.pending(row) == ()
     assert candidate_state.pending(elsewhere) == (other,)
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 3
@@ -299,7 +297,7 @@ def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act,
             candidate_state.stage(row, OPS, "rolling", "interfaces")
         assert candidate_state.pending(row) == (change,)  # a change that was not queued is nobody's
     else:
-        candidate_state.remove(row, [change.id])
+        candidate_state.remove_on(ROUTER, [change.id])
 
     assert held == [True]
     assert said == [(False, "not queued")]
@@ -359,10 +357,10 @@ def test_changes_are_written_through_in_the_order_they_were_made():
         # From worker threads, as a page save runs.
         first = await stage(row, OPS, "rolling", "interfaces")
         second = await stage(row, OPS, "rolling", "interfaces")
-        await asyncio.to_thread(candidate_state.remove, row, [first.id])
+        await asyncio.to_thread(candidate_state.remove_on, ROUTER, [first.id])
         third = await stage(row, OPS, "rolling", "interfaces")
         # A remove does not wait, so it may run on the loop itself.
-        assert candidate_state.clear(row) == 2
+        assert candidate_state.remove_on(ROUTER, [second.id, third.id]) == [second.id, third.id]
         await candidate_state.flush_and_detach_store()
 
         assert pool.statements == [
@@ -901,7 +899,7 @@ def test_a_stored_change_that_does_not_open_is_still_pending_and_removable(monke
 
         pending = candidate_state.pending(row)
         assert [(item.id, item.operations) for item in pending] == [(change.id, None)]
-        assert candidate_state.remove(row, [change.id]) == [change.id]
+        assert candidate_state.remove_on(ROUTER, [change.id]) == [change.id]
         await candidate_state.flush_and_detach_store()
         assert pool.statements == [("DELETE", (change.id,))]
 
@@ -992,7 +990,7 @@ def test_a_change_that_is_no_longer_the_one_read_is_left_as_it_is(stored, monkey
     as_actor()
     first = candidate_state.stage(row, (operation("a"), operation("b")), "rolling", "interfaces")
     gone = candidate_state.stage(row, OPS, "rolling", "interfaces")
-    candidate_state.remove(row, [gone.id])
+    candidate_state.remove_on(ROUTER, [gone.id])
     key = device_keys.key_for(row)
     reloaded = dataclasses.replace(first)  # equal, but another object: the candidate was loaded again
     candidate_state._candidates[key] = [reloaded]
@@ -1119,7 +1117,7 @@ def test_the_candidate_is_still_there_after_the_process_starts_again():
             dropped = await stage(one, OPS, "rolling", "interfaces")
             as_actor("u-bob", "Bob", "org-2")
             second = await stage(two, (operation("b"),), "sagitta", "firewall")
-            await asyncio.to_thread(candidate_state.remove, two, [dropped.id])
+            await asyncio.to_thread(candidate_state.remove_on, key, [dropped.id])
             await candidate_state.flush_and_detach_store()
 
             # A new process: nothing in memory.
@@ -1133,8 +1131,10 @@ def test_the_candidate_is_still_there_after_the_process_starts_again():
             assert candidate_state.pending(one) == (first, second)
             assert (first.seq, second.seq) == (1, 3)
             assert (second.author, second.instance_id) == (Author("u-bob", "Bob", "org-2"), two)
-            assert (await stage(one, OPS, "rolling", "interfaces")).seq == 4
-            assert candidate_state.clear(one) == 3
+            third = await stage(one, OPS, "rolling", "interfaces")
+            assert third.seq == 4
+            everything = [first.id, second.id, third.id]
+            assert candidate_state.remove_on(key, everything) == everything
             await candidate_state.flush_and_detach_store()
             async with pool.acquire() as conn:
                 assert [change for change in await store.list_all(conn) if change.device_key == key] == []
