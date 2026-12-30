@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ path: string[] }> };
 async function handle(request: NextRequest, params: Ctx["params"], method: string) {
   const { path } = await params;
   return proxyToBackend(request, {
-    path: `/vyos/${path.join("/")}`,
+    path: ["vyos", ...path],
     method,
     response: "json-or-text",
     sse: true,

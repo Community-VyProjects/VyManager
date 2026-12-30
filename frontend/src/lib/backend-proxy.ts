@@ -21,11 +21,24 @@ export function sessionCookieHeader(
   return { Cookie: `${sessionToken.name}=${sessionToken.value}` };
 }
 
+/**
+ * The backend path of decoded segments, each encoded again so the backend decodes
+ * the value the client sent. Null for a segment no URL can carry: `new URL` drops
+ * `.` and `..` even when they are encoded, and would answer from another route.
+ */
+export function backendPath(segments: readonly string[]): string | null {
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
+    return null;
+  }
+  return segments.map((segment) => `/${encodeURIComponent(segment)}`).join("");
+}
+
 export type ProxyBodyMode = "json" | "text" | "auto" | "none";
 export type ProxyResponseMode = "json" | "json-or-text" | "passthrough";
 
 export type ProxyToBackendOptions = {
-  path: string;
+  /** The backend path as decoded segments, the way Next hands them to a route. */
+  path: readonly string[];
   method: string;
   body?: ProxyBodyMode;
   response?: ProxyResponseMode;
@@ -87,7 +100,11 @@ export async function proxyToBackend(
   }: ProxyToBackendOptions,
 ): Promise<Response> {
   try {
-    const url = new URL(`${getBackendUrl()}${path}`);
+    const target = backendPath(path);
+    if (target === null) {
+      return NextResponse.json({ error: "Invalid request path" }, { status: 400 });
+    }
+    const url = new URL(`${getBackendUrl()}${target}`);
     request.nextUrl.searchParams.forEach((value, key) => {
       url.searchParams.append(key, value);
     });

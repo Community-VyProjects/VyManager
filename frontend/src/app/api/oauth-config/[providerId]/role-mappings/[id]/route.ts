@@ -15,7 +15,7 @@ export async function PUT(
   const { providerId, id } = await params;
   return proxyOauthConfig(
     request,
-    `/oauth-config/${encodeURIComponent(providerId)}/role-mappings/${encodeURIComponent(id)}`,
+    ["oauth-config", providerId, "role-mappings", id],
     "PUT"
   );
 }
@@ -28,7 +28,7 @@ export async function DELETE(
   const { providerId, id } = await params;
   return proxyOauthConfig(
     request,
-    `/oauth-config/${encodeURIComponent(providerId)}/role-mappings/${encodeURIComponent(id)}`,
+    ["oauth-config", providerId, "role-mappings", id],
     "DELETE"
   );
 }

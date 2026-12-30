@@ -5,6 +5,8 @@ Shared ``service pppoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ipv6-peer-interface-id-secret`` leaves live on the 1.5 subclass in
 ``pppoe_server_versions``.
 """
+import re
+import shlex
 from typing import Any, Dict, List, Tuple
 
 from gql_show import KEY_VARIABLE, op_field
@@ -13,6 +15,12 @@ from vyos_builders.value_checks import interface_name
 from ..base import VersionedNodeMapper
 
 BASE = ["service", "pppoe-server"]
+
+# A session username the reset command can name. Whitespace ends the name there,
+# another character than printable ASCII is a syntax error, the op wrapper takes
+# ``NAME=value`` for a variable and walks a ``..`` part of a path, and a leading
+# ``-`` is read as an option. Same on 1.4 and 1.5.
+_RESETTABLE_USERNAME = re.compile(r"(?!-)(?!(?:.*/)?\.\.(?:/|$))(?:(?!=)[\x21-\x7e])+")
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, float]] = {
@@ -667,8 +675,17 @@ class PPPoEServerMapper(VersionedNodeMapper):
     # ========================================================================
 
     def session_reset_path(self, username: str) -> List[str]:
-        """``reset pppoe-server username <name>``: terminate a user's sessions."""
-        return ["pppoe-server", "username", username]
+        """``reset pppoe-server username <name>``: terminate a user's sessions.
+
+        The router's op script puts the name into a shell command as it is, so it is
+        quoted here: ``$(...)`` in a name would run, and ``CORP\\bob`` lose its backslash.
+        """
+        if not _RESETTABLE_USERNAME.fullmatch(username):
+            raise ValueError(
+                "The router cannot reset this username: it takes printable ASCII without spaces or '=', "
+                "no leading '-' and no '..' path part"
+            )
+        return ["pppoe-server", "username", shlex.quote(username)]
 
     def sessions_show_path(self) -> List[str]:
         """``show pppoe-server sessions``: the text table read when GraphQL fails."""

@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ path: string[] }> };
 async function handle(request: NextRequest, params: Ctx["params"], method: string) {
   const { path } = await params;
   return proxyToBackend(request, {
-    path: `/dashboard/${path.join("/")}`,
+    path: ["dashboard", ...path],
     method,
     response: "json-or-text",
     logLabel: "DashboardProxy",
