@@ -155,8 +155,9 @@ def test_the_exempt_vrf_allowlist_has_no_path_methods():
 # Node lists a version subclass keeps outside ``_VERSIONED_NODES``. One path
 # method takes the node as an argument and checks it against the list of its
 # chain, scope or policy type, so there is no path method per node that a table
-# row could name or that could be missing. Each entry has the path call that
-# reads the list and the list that refuses it; the tests below hold the reason.
+# row could name or that could be missing. The bridge list is the nodes a chain
+# lacks; its version-only nodes are in the table. Each entry has the path call
+# that reads the list and a list that refuses it; the tests below hold the reason.
 Refusal = Tuple[Callable[[Any], List[str]], Any]
 NODE_LISTS = re.compile(r"\w*_(nodes|leaves|flags)")
 ARGUMENT_CHECKED: Dict[Any, Dict[str, Refusal]] = {
