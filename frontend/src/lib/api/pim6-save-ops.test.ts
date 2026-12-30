@@ -262,7 +262,7 @@ describe("interfaces", () => {
       "src/components/pim6/Pim6InterfaceModal.tsx"), "utf8");
     assert.match(modal, /last_member_query_interval: removeLmqi \? "" : loadedLmqi,/);
     assert.match(modal, /max_response_time: removeMaxResponse \? "" : loadedMaxResponse,/);
-    assert.doesNotMatch(modal, /numberInput\("mld-(lmqi|max-response)"/);
+    assert.doesNotMatch(modal, /(?:numberField\(|id=)"mld-(lmqi|max-response)"/);
   });
 
   it("checks names, ranges and joins with keyed problems", () => {

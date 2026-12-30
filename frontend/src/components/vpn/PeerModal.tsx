@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -44,7 +45,6 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
-import type { NumberRange } from "@/lib/validators/number-range";
 import { isSecretMask } from "@/lib/save-ops";
 
 interface PeerModalProps {
@@ -85,7 +85,6 @@ export function PeerModal({
   const [showPresharedKey, setShowPresharedKey] = useState(false);
 
   const lockedName = lockedIdentity(existing, (p) => p.name, name);
-  const rangeHint = (range: NumberRange | undefined) => (range ? tc("rangePlaceholder", range) : undefined);
 
   // A close while the save runs would drop a failed save's error.
   const handleOpenChange = (next: boolean) => {
@@ -290,27 +289,21 @@ export function PeerModal({
                   </div>
                 )}
 
-                <div className="space-y-2">
-                  <Label htmlFor="peer-port">{t("peerModal.endpointPort")}</Label>
-                  <Input
-                    id="peer-port"
-                    inputMode="numeric"
-                    value={form.port}
-                    onChange={(e) => update({ port: e.target.value })}
-                    placeholder={rangeHint(wireguardRange(capabilities, "peer_port"))}
-                  />
-                </div>
+                <NumberField
+                  id="peer-port"
+                  label={t("peerModal.endpointPort")}
+                  value={form.port}
+                  onChange={(port) => update({ port })}
+                  range={wireguardRange(capabilities, "peer_port")}
+                />
 
-                <div className="space-y-2">
-                  <Label htmlFor="peer-keepalive">{t("peerModal.keepalive")}</Label>
-                  <Input
-                    id="peer-keepalive"
-                    inputMode="numeric"
-                    value={form.persistentKeepalive}
-                    onChange={(e) => update({ persistentKeepalive: e.target.value })}
-                    placeholder={rangeHint(wireguardRange(capabilities, "persistent_keepalive"))}
-                  />
-                </div>
+                <NumberField
+                  id="peer-keepalive"
+                  label={t("peerModal.keepalive")}
+                  value={form.persistentKeepalive}
+                  onChange={(persistentKeepalive) => update({ persistentKeepalive })}
+                  range={wireguardRange(capabilities, "persistent_keepalive")}
+                />
 
                 <div className="flex items-center space-x-3 pt-2">
                   <Checkbox

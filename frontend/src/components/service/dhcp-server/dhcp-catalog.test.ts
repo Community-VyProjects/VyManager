@@ -155,7 +155,10 @@ describe("catalogProblem", () => {
       assert.ok(source.includes("setError(problemText(badOption));\n      return;"), file);
     }
     const fields = readFileSync("src/components/service/dhcp-server/DhcpCatalogFields.tsx", "utf8");
-    assert.match(fields, /leaf\.range \? \(\s*<NumberField/);
+    assert.match(fields, /leaf\.range \|\| signed \? \(\s*<NumberField\b(?:(?!\/>)[\s\S])*signed=\{signed\}/);
+    assert.ok(fields.includes('const signed = leaf.token === "time-offset";'));
+    const subnet = readFileSync("src/components/service/dhcp-server/DHCPServerModal.tsx", "utf8");
+    assert.match(subnet, /<NumberField\b(?:(?!\/>)[\s\S])*id="timeOffset"(?:(?!\/>)[\s\S])*\n\s*signed\n/);
   });
 
   it("picks a client class from the configured ones, in the subnet and the range dialog", () => {

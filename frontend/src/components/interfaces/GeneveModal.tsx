@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -168,8 +169,6 @@ export function GeneveModal({
   const dfLabels = { set: t("advanced.dfSet"), unset: t("advanced.dfUnset"), inherit: t("advanced.dfInherit") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const ranges = capabilities?.ranges;
-  /** The served bounds; nothing until capabilities load. */
-  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
   const defaultPort = geneveDefault(capabilities, "port");
 
   const numberField = (
@@ -180,16 +179,15 @@ export function GeneveModal({
     range: NumberRange | undefined,
     opts: { required?: boolean; placeholder?: string } = {},
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label} {opts.required ? <span className="text-destructive">*</span> : null}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={opts.placeholder ?? rangeText(range)}
-        inputMode="numeric"
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={opts.placeholder}
+      required={opts.required}
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -271,7 +269,7 @@ export function GeneveModal({
               <div className="grid grid-cols-2 gap-4">
                 {numberField("geneve-vni", "VNI", form.vni, (vni) => update({ vni }), ranges?.vni, { required: true })}
                 {numberField("geneve-port", tc("port"), form.port, (port) => update({ port }), ranges?.port, {
-                  placeholder: defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : rangeText(ranges?.port),
+                  placeholder: defaultPort ? tc("defaultPlaceholder", { value: defaultPort }) : undefined,
                 })}
               </div>
 

@@ -93,7 +93,7 @@ class HTTPSMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_https_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Listen address (multi-value)

@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   Select,
   SelectContent,
@@ -179,16 +180,13 @@ export function SyslogRemoteModal({
               )}
             </div>
             {remote && (
-              <div className="space-y-2">
-                <Label htmlFor="syslog-target-port">{tc("port")}</Label>
-                <Input
-                  id="syslog-target-port"
-                  inputMode="numeric"
-                  value={draft.port}
-                  placeholder={tc("rangePlaceholder", { ...portRange })}
-                  onChange={(e) => setDraft({ ...draft, port: e.target.value })}
-                />
-              </div>
+              <NumberField
+                id="syslog-target-port"
+                label={tc("port")}
+                value={draft.port}
+                onChange={(port) => setDraft({ ...draft, port })}
+                range={portRange}
+              />
             )}
           </div>
 

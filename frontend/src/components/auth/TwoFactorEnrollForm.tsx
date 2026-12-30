@@ -7,6 +7,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { totpSecretFromUri } from "@/lib/two-factor";
@@ -109,15 +110,14 @@ export function TwoFactorEnrollForm({
             </ul>
           )}
           <form onSubmit={confirm} className="space-y-2">
-            <Label htmlFor="forced-enroll-code">{t("enroll.authenticatorCode")}</Label>
-            <Input
+            <NumberField
               id="forced-enroll-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
+              label={t("enroll.authenticatorCode")}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
+              onChange={setCode}
+              range={null}
               disabled={busy}
+              autoComplete="one-time-code"
             />
             <Button type="submit" className="w-full" disabled={busy || !code.trim()}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t("enroll.confirmContinue")}

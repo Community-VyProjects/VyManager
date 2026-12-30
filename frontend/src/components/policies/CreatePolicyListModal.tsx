@@ -97,7 +97,7 @@ export function CreatePolicyListModal({
         <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="policy-list-name">{t("listName")} *</Label>
+              <Label htmlFor="policy-list-name">{t("listName")} <span className="text-destructive">*</span></Label>
               <Input
                 id="policy-list-name"
                 value={listForm.name}

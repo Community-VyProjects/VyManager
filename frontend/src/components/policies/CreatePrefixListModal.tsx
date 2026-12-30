@@ -129,7 +129,7 @@ export function CreatePrefixListModal({
 
               <TabsContent value="basic" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="prefix-list-name">{t("create.listName")} *</Label>
+                  <Label htmlFor="prefix-list-name">{t("create.listName")} <span className="text-destructive">*</span></Label>
                   <Input
                     id="prefix-list-name"
                     value={listForm.name}

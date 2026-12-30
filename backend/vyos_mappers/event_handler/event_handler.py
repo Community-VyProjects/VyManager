@@ -23,10 +23,10 @@ class EventHandlerMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_event_handler_delete(self) -> List[str]:
-        return ROOT
+        return list(ROOT)
 
     def get_events_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     def get_event_delete(self, name: str) -> List[str]:
         return BASE + [name]

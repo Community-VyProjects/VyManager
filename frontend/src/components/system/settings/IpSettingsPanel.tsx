@@ -121,7 +121,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
         nameLabel={t("ip.table")}
         entries={(config.ip?.import_tables ?? []).map((table) => ({ name: table, value: "" }))}
         canEdit={canEdit}
-        nameField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...importTableRange }) }}
+        nameField={{ kind: "number", range: importTableRange }}
         checkAdd={(table) => {
           const bad = rangeIssue("rangeError", table, importTableRange);
           return bad ? tc("rangeError", { field: t("ip.table"), ...bad.params }) : null;

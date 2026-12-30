@@ -12,8 +12,8 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -106,11 +106,6 @@ export function Pim6InterfaceModal({
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("pim6");
 
-  const rangeText = (key: Pim6RangeKey) => {
-    const range = pimRange(capabilities, key);
-    return range ? `${range.min}-${range.max}` : "";
-  };
-
   const versionRange = pimRange(capabilities, "mld_version");
   const mldVersions = versionRange
     ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
@@ -189,19 +184,16 @@ export function Pim6InterfaceModal({
 
   const mldOff = loading || !mldEnabled;
 
-  const numberInput = (id: string, label: string, value: string, onChange: (v: string) => void,
+  const numberField = (id: string, label: string, value: string, onChange: (v: string) => void,
     key: Pim6RangeKey, disabled: boolean) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={rangeText(key)}
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={pimRange(capabilities, key)}
+      disabled={disabled}
+    />
   );
 
   const readOnlyLeaf = (id: string, text: string, removeLabel: string, removed: boolean, setRemoved: (v: boolean) => void) => (
@@ -251,8 +243,8 @@ export function Pim6InterfaceModal({
                 />
               </div>
 
-              {numberInput("pim6-dr-priority", t("interfaceModal.drPriority"), drPriority, setDrPriority, "dr_priority", loading)}
-              {numberInput("pim6-hello", t("interfaceModal.helloInterval"), hello, setHello, "hello", loading)}
+              {numberField("pim6-dr-priority", t("interfaceModal.drPriority"), drPriority, setDrPriority, "dr_priority", loading)}
+              {numberField("pim6-hello", t("interfaceModal.helloInterval"), hello, setHello, "hello", loading)}
 
               {/* Flags */}
               <div className="space-y-3" role="group" aria-labelledby="pim6-iface-flags">
@@ -320,9 +312,9 @@ export function Pim6InterfaceModal({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {numberInput("mld-interval", t("interfaceModal.queryInterval"), mldInterval, setMldInterval,
+                {numberField("mld-interval", t("interfaceModal.queryInterval"), mldInterval, setMldInterval,
                   "mld_interval", mldOff)}
-                {numberInput("mld-lmqc", t("interfaceModal.lastMemberQueryCount"), mldLastMemberQueryCount,
+                {numberField("mld-lmqc", t("interfaceModal.lastMemberQueryCount"), mldLastMemberQueryCount,
                   setMldLastMemberQueryCount, "last_member_query_count", mldOff)}
               </div>
 

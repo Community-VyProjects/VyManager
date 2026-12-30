@@ -252,7 +252,7 @@ export function LocalRouteModal({
 
             <div className="space-y-2">
               <p id="lr-target-label" className="text-sm font-medium leading-none">
-                {t("modal.routingDestination")} *
+                {t("modal.routingDestination")} <span className="text-destructive">*</span>
               </p>
               <RadioGroup
                 aria-labelledby="lr-target-label"

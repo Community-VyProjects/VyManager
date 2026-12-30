@@ -178,14 +178,14 @@ class ServiceMonitoringMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Telegraf — top-level
     # ========================================================================
 
     def get_telegraf_delete(self) -> List[str]:
-        return TELEGRAF
+        return list(TELEGRAF)
 
     def get_telegraf_source(self, source: str) -> List[str]:
         return TELEGRAF + ["source", source]
@@ -401,7 +401,7 @@ class ServiceMonitoringMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_zabbix_delete(self) -> List[str]:
-        return ZABBIX
+        return list(ZABBIX)
 
     def get_zabbix_host_name(self, name: str) -> List[str]:
         return ZABBIX + ["host-name", name]

@@ -537,7 +537,7 @@ describe("screens", () => {
     for (const file of ["BabelContent.tsx", "BabelInterfaceModal.tsx"]) {
       const src = read(file);
       assert.doesNotMatch(src, /type="number"|parseInt|isOptionalWholeInt/, file);
-      assert.match(src, /inputMode="numeric"/, file);
+      assert.match(src, /<NumberField\n/, file);
     }
     assert.match(read("BabelInterfaceModal.tsx"), /<form noValidate onSubmit=\{handleSubmit\}/);
   });

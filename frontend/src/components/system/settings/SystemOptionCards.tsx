@@ -319,7 +319,7 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
         kind: "select",
         options: capabilities.values.hugepage_sizes.filter((size) => !configured.some((h) => h.size === size)),
       }}
-      valueField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...countRange }) }}
+      valueField={{ kind: "number", range: countRange }}
       checkAdd={(_size, count) => countProblem(count)}
       checkEdit={(_size, count) => countProblem(count)}
       onAdd={(size, count) => systemSettingsService.addHugepageSize(size, count)}

@@ -3,119 +3,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 // The numeric range field and its range check are shared. These checks catch a
-// feature growing its own copy again (a local NumberField, a private range type,
-// a private inRange, a feature catalog range placeholder).
+// screen growing its own copy again (a Label over a numeric Input, a local
+// NumberField, a private range type, a private inRange).
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
-
-const SHARED_IMPORT = 'import { NumberField } from "@/components/ui/number-field";';
-
-const FIELD_CALLERS = [
-  "src/components/openfabric/OpenfabricDomainModal.tsx",
-  "src/components/openfabric/OpenfabricInterfaceModal.tsx",
-  "src/components/nhrp/NhrpTunnelModal.tsx",
-  "src/components/nhrp/NhrpShortcutTargetModal.tsx",
-  "src/components/mpls/MplsParametersCard.tsx",
-  "src/components/mpls/MplsLdpGeneralSection.tsx",
-  "src/components/mpls/MplsLdpTargetedModal.tsx",
-  "src/components/mpls/MplsLdpNeighborModal.tsx",
-  "src/components/service/dns-forwarding/DNSForwardingAuthDomainModal.tsx",
-  "src/components/service/dns-forwarding/DNSForwardingNameServerModal.tsx",
-  "src/components/service/dns-forwarding/DNSForwardingSettingsModal.tsx",
-  "src/components/service/dns-forwarding/DNSForwardingZoneCacheModal.tsx",
-  "src/components/service/dhcpv6-server/DHCPv6ServerFields.tsx",
-  "src/components/service/dhcpv6-server/DHCPv6ServerGlobalModal.tsx",
-  "src/components/service/dhcpv6-server/DHCPv6ServerOptionsEditor.tsx",
-  "src/components/service/dhcpv6-server/DHCPv6ServerPrefixDelegationModal.tsx",
-  "src/components/bfd/BfdTimerInputs.tsx",
-  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
-  "src/components/high-availability/HaSectionFields.tsx",
-  "src/components/network/EthernetSubInterfaceFields.tsx",
-  "src/components/policies/LocalRouteModal.tsx",
-  "src/components/policies/RouteRuleModal.tsx",
-  "src/components/policies/RouteMapRuleFields.tsx",
-  "src/components/policies/RouteMapEvpnSections.tsx",
-  "src/components/failover/FailoverRouteModal.tsx",
-  "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx",
-  "src/components/rpki/RpkiContent.tsx",
-  "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
-  "src/components/rpki/RpkiCacheServerModal.tsx",
-  "src/components/vrf/CreateVrfModal.tsx",
-  "src/components/vrf/VrfSettingsTab.tsx",
-  "src/components/vrf/schema/SchemaEditor.tsx",
-  "src/components/traffic-engineering/AdminGroupModal.tsx",
-  "src/components/traffic-engineering/TeInterfaceModal.tsx",
-  "src/components/qos/QoSClassEditor.tsx",
-  "src/components/qos/QoSFieldForm.tsx",
-  "src/components/qos/QoSPolicyModal.tsx",
-  "src/app/monitoring/page.tsx",
-  "src/components/container/ContainerModal.tsx",
-  "src/components/container/NetworkModal.tsx",
-  "src/components/container/RegistryModal.tsx",
-  "src/components/high-availability/HighAvailabilityContent.tsx",
-  "src/components/high-availability/VirtualServerModal.tsx",
-  "src/components/high-availability/VrrpGroupModal.tsx",
-  "src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx",
-  "src/components/igmp-proxy/IgmpProxySetupModal.tsx",
-  "src/components/interfaces/SstpcModal.tsx",
-  "src/components/isis/IsisAdvancedCards.tsx",
-  "src/components/isis/IsisDefaultInfoModal.tsx",
-  "src/components/isis/IsisFrrCard.tsx",
-  "src/components/isis/IsisInterfaceModal.tsx",
-  "src/components/isis/IsisRedistributeModal.tsx",
-  "src/components/isis/IsisTimersCards.tsx",
-  "src/components/load-balancing/HAProxyBackendModal.tsx",
-  "src/components/load-balancing/HAProxyFields.tsx",
-  "src/components/load-balancing/HAProxyGlobalsModal.tsx",
-  "src/components/load-balancing/HAProxyQuickSetupModal.tsx",
-  "src/components/load-balancing/HAProxyRuleModal.tsx",
-  "src/components/load-balancing/HAProxyServiceModal.tsx",
-  "src/components/load-balancing/WANInterfaceModal.tsx",
-  "src/components/load-balancing/WANRuleModal.tsx",
-  "src/components/ospf/OspfAdvancedLists.tsx",
-  "src/components/ospf/OspfAreaModal.tsx",
-  "src/components/ospf/OspfContent.tsx",
-  "src/components/ospf/OspfInterfaceModal.tsx",
-  "src/components/ospf/OspfRedistributeModal.tsx",
-  "src/components/ospfv3/Ospfv3Content.tsx",
-  "src/components/ospfv3/Ospfv3InterfaceModal.tsx",
-  "src/components/ospfv3/Ospfv3RedistributeModal.tsx",
-  "src/components/rip/RipContent.tsx",
-  "src/components/rip/RipNetworkDistanceModal.tsx",
-  "src/components/rip/RipRedistributeModal.tsx",
-  "src/components/ripng/RipngContent.tsx",
-  "src/components/ripng/RipngRedistributeModal.tsx",
-  "src/components/routing/CreateMrouteModal.tsx",
-  "src/components/routing/RoutingTableModal.tsx",
-  "src/components/routing/StaticRouteModal.tsx",
-  "src/components/service/config-sync/ConfigSyncModal.tsx",
-  "src/components/service/dhcp-relay/DHCPRelayModal.tsx",
-  "src/components/service/dhcp-server/DHCPDdnsModal.tsx",
-  "src/components/service/dhcp-server/DHCPServerModal.tsx",
-  "src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx",
-  "src/components/service/monitoring/BlackboxModuleModal.tsx",
-  "src/components/service/monitoring/NetworkEventModal.tsx",
-  "src/components/service/monitoring/PrometheusExporterModal.tsx",
-  "src/components/service/monitoring/TelegrafInfluxDBModal.tsx",
-  "src/components/service/monitoring/TelegrafLokiModal.tsx",
-  "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
-  "src/components/service/monitoring/ZabbixModal.tsx",
-  "src/components/system/PoweroffModal.tsx",
-  "src/components/system/RebootModal.tsx",
-  "src/components/system/settings/EditableCard.tsx",
-];
-
-const FORMER_COPIES = [
-  "src/components/openfabric/OpenfabricFormFields.tsx",
-  "src/components/mpls/MplsFields.tsx",
-  "src/components/service/dns-forwarding/DNSForwardingFields.tsx",
-  "src/components/service/dhcpv6-server/DHCPv6ServerFields.tsx",
-  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
-  "src/components/high-availability/HaSectionFields.tsx",
-];
 
 const SAVE_OPS = [
   "src/lib/api/dhcpv6-server-save-ops.ts",
@@ -123,29 +18,132 @@ const SAVE_OPS = [
   "src/lib/api/mpls-save-ops.ts",
 ];
 
+/** Every .tsx file under `dir`. */
+const screens = (dir: string): string[] =>
+  readdirSync(join(FRONTEND, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return screens(path);
+    return entry.name.endsWith(".tsx") ? [path] : [];
+  });
+
+const isTag = (node: ts.Node, name: RegExp): node is ts.JsxSelfClosingElement | ts.JsxOpeningElement =>
+  (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && name.test(node.tagName.getText());
+
+/** The source text of a tag's attribute, "" for one written without a value, null when it is absent. */
+function attribute(tag: ts.JsxSelfClosingElement | ts.JsxOpeningElement, name: string): string | null {
+  const found = tag.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === name);
+  return found && ts.isJsxAttribute(found) ? (found.initializer?.getText() ?? "") : null;
+}
+
+/** The elements a parent draws side by side, those of a condition or a fragment among them included. */
+function siblings(parent: ts.JsxElement | ts.JsxFragment): ts.Node[] {
+  const drawn = (node: ts.Node): ts.Node[] => {
+    if (ts.isJsxFragment(node)) return siblings(node);
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) return [node];
+    if (ts.isConditionalExpression(node)) return [...drawn(node.whenTrue), ...drawn(node.whenFalse)];
+    if (ts.isBinaryExpression(node)) return drawn(node.right);
+    if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) return node.expression ? drawn(node.expression) : [];
+    return [];
+  };
+  return parent.children.flatMap(drawn);
+}
+
+/**
+ * The inputs of a screen that ask for a number keypad outside the shared field: one beside a `Label` in the
+ * same parent, and one with no `aria-label`, whose label is written somewhere else. An input with an
+ * `aria-label` and no `Label` beside it passes: a cell of a row, or the number under a keyword pick whose
+ * title is no `Label`. A numeric input that asks for no keypad is not seen.
+ */
+function handBuilt(source: string): string[] {
+  const file = ts.createSourceFile("screen.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node, labelled: Set<ts.Node>): void => {
+    let below = labelled;
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      const drawn = siblings(node);
+      const tags = drawn.map((child) => (ts.isJsxElement(child) ? child.openingElement : child));
+      if (tags.some((tag) => isTag(tag, /^[Ll]abel$/))) below = new Set([...labelled, ...tags]);
+    }
+    if (isTag(node, /^[Ii]nput$/)) {
+      const keypad = attribute(node, "inputMode");
+      // A plain literal of another keypad is no number; an expression may be one.
+      const number = keypad !== null && (keypad.startsWith("{") ? !/^\{["'](?!numeric|decimal)\w+["']\}$/.test(keypad) : /numeric|decimal/.test(keypad));
+      if (number && (labelled.has(node) || attribute(node, "aria-label") === null)) {
+        found.push(attribute(node, "id") ?? attribute(node, "value") ?? "");
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, below));
+  };
+  visit(file, new Set());
+  return found;
+}
+
+/** Inputs the shared field cannot draw, by id (or value), each with the reason. */
+const OWN_INPUTS: Record<string, Record<string, string>> = {
+  "src/app/firewall/global-options/page.tsx": { "{id}": "the page's setting row draws the label, beside the control" },
+  "src/components/auth/TwoFactorChallenge.tsx": { '"two-factor-code"': "one input for a number code and a backup code, which is text" },
+  "src/components/firewall/BridgeRuleModal.tsx": { '"bridge-limit_rate"': "a number and its unit under one label" },
+  "src/components/firewall/FirewallRuleForm.tsx": { "{id(node)}": "a number and its unit under one label" },
+  "src/components/policies/RouteRuleModal.tsx": { '"rr-limit-rate"': "a number and its unit under one label" },
+  "src/components/monitoring/FilterBuilderModal.tsx": { "{cond.value}": "a filter row whose value is a port, an address or a name" },
+  "src/components/interfaces/KeywordValueField.tsx": { "{`${id}Value`}": "the custom value under a keyword pick, which has the label" },
+  "src/components/babel/BabelInterfaceModal.tsx": { '"babel-iface-channel-number"': "the number under a keyword pick, which has the label" },
+  "src/components/policies/RouteMapRuleFields.tsx": { '{id("set_extcommunity_bandwidth")}': "the number under a keyword pick, which has the label" },
+  "src/components/ui/multi-value-input.tsx": { "{inputId}": "the shared chip list's add box" },
+  "src/components/ui/number-field.tsx": { "{id}": "the shared field" },
+};
+
 describe("shared NumberField", () => {
-  it("is imported by every numeric field of these features", () => {
-    for (const file of FIELD_CALLERS) {
-      assert.ok(read(file).includes(SHARED_IMPORT), `${file} must import the shared NumberField`);
-    }
+  const files = screens("src");
+
+  it("draws every labelled input of the project that asks for a number keypad", () => {
+    assert.ok(files.length > 400, `read ${files.length} files`);
+    const found = Object.fromEntries(
+      files.map((file) => [file, handBuilt(read(file))] as const).filter(([, inputs]) => inputs.length > 0),
+    );
+    assert.deepEqual(found, Object.fromEntries(Object.entries(OWN_INPUTS).map(([file, inputs]) => [file, Object.keys(inputs)])));
   });
 
-  it("has no feature-local copy", () => {
-    for (const file of FORMER_COPIES) {
-      assert.doesNotMatch(read(file), /function \w*NumberField\b/, file);
-    }
-    assert.doesNotMatch(read("src/components/nhrp/NhrpTunnelModal.tsx"), /rangeHint|rangePlaceholder/);
+  it("is told apart from a row's own cells and from text", () => {
+    const hand = [
+      '<div><Label htmlFor="a">A</Label><Input id="a" inputMode="numeric" /></div>',
+      "<div><Label htmlFor={id}>{label}</Label>\n<Input id={id} onChange={(e) => set(e.target.value)} inputMode='numeric' /></div>",
+      '<div><Label htmlFor="a">A</Label><Input id="a" inputMode={numeric ? "numeric" : undefined} /></div>',
+      '<div><Label htmlFor="a">A</Label><Input id="a" inputMode={mode} /></div>',
+      '<div><Label htmlFor="a">A</Label>{editing ? <Input id="a" inputMode="decimal" /> : <p>1</p>}</div>',
+      '<div><Label htmlFor="a">A</Label>{shown && (<><Input id="a" inputMode="numeric" /></>)}</div>',
+      '<div><Label htmlFor="a">A</Label><Input id="a" aria-label="A" inputMode="numeric" /></div>',
+      '<div><label htmlFor="a">A</label><input id="a" inputMode="numeric"></input></div>',
+      'const box = (id: string) => <Input id={id} inputMode="numeric" />;',
+    ];
+    for (const copy of hand) assert.equal(handBuilt(copy).length, 1, copy);
+    const fine = [
+      '<TableCell><Input aria-label="A" inputMode="numeric" /></TableCell>',
+      '<div><Label>Rows</Label><div><Input aria-label="A" inputMode="numeric" /></div></div>',
+      '<div><Label htmlFor="a">A</Label><Input id="a" /></div>',
+      '<div><Label htmlFor="a">A</Label><Input id="a" inputMode="email" /></div>',
+      '<div><Label htmlFor="a">A</Label><Input id="a" inputMode={"text"} /></div>',
+      '<NumberField id="a" label="A" range={range} />',
+    ];
+    for (const copy of fine) assert.deepEqual(handBuilt(copy), [], copy);
   });
 
-  it("leaves no number input or hand-built numeric input in these screens", () => {
-    for (const file of FIELD_CALLERS) {
+  it("has one home: no feature declares its own or renames it", () => {
+    for (const file of files) {
       const source = read(file);
-      assert.doesNotMatch(source, /type="number"/, file);
-      // The shared field owns the numeric keypad; a Label directly over a numeric Input is a hand-built copy.
-      assert.doesNotMatch(source, /<\/Label>\s*<Input\b(?:(?!\/>)[\s\S])*?inputMode="numeric"/, file);
+      if (file !== "src/components/ui/number-field.tsx") assert.doesNotMatch(source, /(function|const) NumberField\b/, file);
+      assert.doesNotMatch(source, /NumberField as /, file);
+      if (/<NumberField\b/.test(source) && file !== "src/components/ui/number-field.tsx") {
+        assert.match(source, /import \{ NumberField \} from "@\/components\/ui\/number-field";/, file);
+      }
     }
-    assert.doesNotMatch(read("src/components/failover/FailoverRouteModal.tsx"), /rangeText/);
-    assert.doesNotMatch(read("src/components/rpki/RpkiCacheServerModal.tsx"), /rangeText/);
+  });
+
+  it("passes the browser's fill hint on to a sign-in code", () => {
+    assert.match(read("src/components/ui/number-field.tsx"), /\n\s*autoComplete=\{autoComplete\}\n/);
+    for (const file of ["TwoFactorEnrollForm", "TwoFactorSettings"]) {
+      assert.match(read(`src/components/auth/${file}.tsx`), /<NumberField\b(?:(?!\/>)[\s\S])*autoComplete="one-time-code"/, file);
+    }
   });
 
   it("holds the Zabbix timeout", () => {
@@ -165,13 +163,6 @@ describe("number inputs", () => {
   const DEFINED_TYPE = /<[Ii]nput\b(?:(?!\/>)[\s\S])*?\btype=\{[^{}]*\w\??\.type\b(?!\s*[!=]==)[^{}]*\}/g;
   /** Not an input: the scale of a chart axis. */
   const EXEMPT: Record<string, number> = { "src/components/dashboard/NetworkSpeedCard.tsx": 1 };
-
-  const screens = (dir: string): string[] =>
-    readdirSync(join(FRONTEND, dir), { withFileTypes: true }).flatMap((entry) => {
-      const path = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) return screens(path);
-      return entry.name.endsWith(".tsx") ? [path] : [];
-    });
 
   it("are gone from every screen: one reports \"\" for text it cannot parse, and the save clears the leaf", () => {
     const files = screens("src");

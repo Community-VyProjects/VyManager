@@ -85,7 +85,7 @@ export function CreateRoutePolicyModal({
         <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="route-policy-name">{t("createPolicy.nameLabel")} *</Label>
+              <Label htmlFor="route-policy-name">{t("createPolicy.nameLabel")} <span className="text-destructive">*</span></Label>
               <Input
                 id="route-policy-name"
                 placeholder={tr("examplePlaceholder", { example: NAME_EXAMPLE })}
