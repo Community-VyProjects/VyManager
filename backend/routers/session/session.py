@@ -40,7 +40,7 @@ import device_keys
 from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from user_emails import lower_case_emails_once_committed
-from rbac_permissions import is_super_admin
+from rbac_permissions import highest_grant_role, is_super_admin
 from record_name import RecordName
 from backup_crypto import (
     encrypt_backup,
@@ -127,7 +127,9 @@ class SiteResponse(BaseModel):
     id: str
     name: str
     description: Optional[str] = None
-    role: str  # User's role in this site (OWNER, ADMIN, VIEWER)
+    # ADMIN for an administrator of the deployment and, while organization enforcement is on, of
+    # the site's organization; else the highest role of the user's grants in the site.
+    role: str
     org_id: Optional[str] = None
     org_name: Optional[str] = None
     created_at: datetime
@@ -644,23 +646,9 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
             # Role shown is the highest role the user has across all instances in that site
             sites = await conn.fetch(
                 """
-                SELECT DISTINCT s.id, s.name, s.description, s."orgId",
+                SELECT s.id, s.name, s.description, s."orgId",
                        o.name AS org_name, s."createdAt", s."updatedAt",
-                       MAX(
-                           CASE uir.role
-                               WHEN 'ADMIN' THEN 3
-                               WHEN 'OPERATOR' THEN 2
-                               WHEN 'VIEWER' THEN 1
-                               ELSE 0
-                           END
-                       ) as role_rank,
-                       (ARRAY_AGG(uir.role ORDER BY
-                           CASE uir.role
-                               WHEN 'ADMIN' THEN 3
-                               WHEN 'OPERATOR' THEN 2
-                               WHEN 'VIEWER' THEN 1
-                               ELSE 0
-                           END DESC))[1] as role
+                       ARRAY_AGG(DISTINCT uir.role::text) AS roles
                 FROM sites s
                 JOIN instances i ON s.id = i."siteId"
                 JOIN user_instance_roles uir
@@ -680,7 +668,7 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
                     id=site["id"],
                     name=site["name"],
                     description=site["description"],
-                    role=site["role"],
+                    role=highest_grant_role(site["roles"]),
                     org_id=site["orgId"],
                     org_name=site["org_name"],
                     created_at=site["createdAt"],
