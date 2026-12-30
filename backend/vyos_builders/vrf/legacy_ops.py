@@ -209,6 +209,7 @@ LEGACY_OPS = frozenset({
     'delete_vrf_dhcpv6_subnet_static_mapping_option_nisplus_server',
     'delete_vrf_dhcpv6_subnet_static_mapping_option_sip_server',
     'delete_vrf_dhcpv6_subnet_static_mapping_option_sntp_server',
+    'delete_vrf_dhcpv6_subnet_vendor_option',
     'delete_vrf_dhcpv6_subnet_vendor_option_cisco_tftp_server',
     'delete_vrf_failover',
     'delete_vrf_failover_route',

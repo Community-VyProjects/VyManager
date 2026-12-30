@@ -411,18 +411,20 @@ def test_every_dhcp_value_field_of_the_vrf_tab_can_be_cleared():
     assert len(checked) > 100
 
 
-def test_the_last_delegated_prefix_goes_with_its_container():
-    """The commit refuses the empty `prefix-delegation` the last prefix's own delete leaves."""
+@pytest.mark.parametrize(
+    "op, container",
+    [
+        ("delete_vrf_dhcpv6_subnet_prefix_delegation", ["prefix-delegation"]),
+        ("delete_vrf_dhcpv6_subnet_vendor_option", ["option", "vendor-option"]),
+    ],
+)
+def test_the_last_entry_of_a_subnet_container_goes_with_it(op, container):
+    """The commit refuses the empty container the last entry's own delete leaves."""
     builder = VrfBatchBuilder("1.5")
-    call_comma_batch_op(builder, "delete_vrf_dhcpv6_subnet_prefix_delegation", "blue,LAN,2001:db8::/64")
+    call_comma_batch_op(builder, op, "blue,LAN,2001:db8::/64")
+    subnet = ["shared-network-name", "LAN", "subnet", "2001:db8::/64"]
     assert builder.get_operations() == [
-        {
-            "op": "delete",
-            "path": [
-                "vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN",
-                "subnet", "2001:db8::/64", "prefix-delegation",
-            ],
-        }
+        {"op": "delete", "path": ["vrf", "name", "blue", "service", "dhcpv6-server", *subnet, *container]}
     ]
 
 

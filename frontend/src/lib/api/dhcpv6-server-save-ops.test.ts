@@ -576,6 +576,23 @@ describe("options", () => {
     two.options.lists["vendor-option cisco tftp-server"] = ["2001:db8::1", "2001:db8::2"];
     assert.equal(subnetProblem(cfg, cfg.shared_networks[0], stored, two, V14), null);
   });
+
+  it("deletes one Cisco TFTP server by value and a subnet's last one with its container", () => {
+    const leaf = "vendor-option cisco tftp-server";
+    const options = { ...emptyOptions(), cisco_tftp_servers: ["2001:db8::1", "2001:db8::2"] };
+    const net = network("LAN", [subnet("2001:db8::/64", { subnet_id: 1, options })]);
+    for (const capabilities of [V14, V15]) {
+      const save = (left: string[]) => {
+        const draft = subnetDraftFromConfig(net.subnets[0], capabilities);
+        draft.options.lists[leaf] = left;
+        return subnetOps(config([net]), "LAN", net.subnets[0], draft, capabilities);
+      };
+      assert.deepEqual(save(["2001:db8::1"]), [
+        { op: "delete_subnet_cisco_tftp_server", value: "LAN,2001:db8::/64,2001:db8::2" },
+      ]);
+      assert.deepEqual(save([]), [{ op: "delete_subnet_vendor_option", value: "LAN,2001:db8::/64" }]);
+    }
+  });
 });
 
 describe("subnets", () => {

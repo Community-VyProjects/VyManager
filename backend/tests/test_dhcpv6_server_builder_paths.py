@@ -112,10 +112,12 @@ def _option_rows(op_prefix, args, container, leaves):
 OPTION_CASES_14 = (
     _option_rows("network", N, LAN + ["common-options"], OPTIONS_14_NETWORK)
     + _option_rows("subnet", S, SUB, OPTIONS_14_SUBNET)
+    + [("delete_subnet_vendor_option", S, "delete", SUB + ["vendor-option"])]
 )
 OPTION_CASES_15 = (
     _option_rows("network", N, LAN + ["option"], OPTIONS)
     + _option_rows("subnet", S, SUB + ["option"], OPTIONS)
+    + [("delete_subnet_vendor_option", S, "delete", SUB + ["option", "vendor-option"])]
     + _option_rows("subnet_range", R, RNG + ["option"], OPTIONS)
     + _option_rows("static_mapping", M, MAP + ["option"], OPTIONS)
 )

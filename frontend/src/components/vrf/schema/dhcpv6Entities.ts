@@ -119,7 +119,7 @@ const SUBNET_GROUP: EntityGroupSpec<VrfDhcpv6RangeKey> = {
       check: subnetTftpCheck,
       fields: [
         ...optionFields("vrf_dhcpv6_subnet_option"),
-        { op: "vrf_dhcpv6_subnet_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "list", path: ["option", "vendor-option", "cisco", "tftp-server"] },
+        { op: "vrf_dhcpv6_subnet_option_vendor_cisco_tftp_server", label: "Vendor cisco tftp-server", type: "list", path: ["option", "vendor-option", "cisco", "tftp-server"], clearOp: "delete_vrf_dhcpv6_subnet_vendor_option" },
       ],
     },
   ],

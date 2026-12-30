@@ -163,6 +163,12 @@ describe("VRF DHCPv6 leaves the commit needs", () => {
     assert.equal(problem(SUBNET6.schema, servers(2)), null);
     assert.equal(problem(SUBNET6.schema, servers(3)), "tftpMax option vendor-option cisco tftp-server");
     assert.equal(problem(DHCPV6_SHARED_NETWORK_GROUP.schema, servers(3)), null);
+    // The subnet's last server goes with its container, the network's does not have to.
+    const none = { "option vendor-option cisco tftp-server": [] };
+    assert.deepEqual(ops(SUBNET6.schema, servers(1), none), ["delete_vrf_dhcpv6_subnet_vendor_option B,N,S,E"]);
+    assert.deepEqual(ops(DHCPV6_SHARED_NETWORK_GROUP.schema, servers(1), none), [
+      "delete_vrf_dhcpv6_shared_network_option_vendor_cisco_tftp_server B,N,S,E",
+    ]);
   });
 });
 
