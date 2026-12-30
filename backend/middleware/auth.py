@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 from datetime import datetime
 import asyncpg
 from api_token_crypto import hash_api_token, looks_like_api_token
-from middleware.session import login_token
+from middleware.session import POLLING_ENDPOINTS, login_token
 
 logger = logging.getLogger(__name__)
 
@@ -47,15 +47,6 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
     OPTIONAL_AUTH_PATHS = {
         "/session/restore",
         "/session/restore/preview",
-    }
-
-    # Endpoints that should NOT update activity timestamp
-    # These are background polling endpoints - not real user activity
-    POLLING_ENDPOINTS = {
-        "/vyos/config/diff",
-        "/session/current",
-        "/vyos/power/status",  # Polls for scheduled reboot/poweroff status
-        "/vyos/events/banners",  # SSE stream - long-lived connection
     }
 
     def __init__(self, app):
@@ -234,7 +225,7 @@ class AuthenticationMiddleware(BaseHTTPMiddleware):
 
                 # Update last activity timestamp for inactivity timeout
                 # But only if this is NOT a polling endpoint (real user activity only)
-                is_polling = request.url.path in self.POLLING_ENDPOINTS
+                is_polling = request.url.path in POLLING_ENDPOINTS
 
                 if not is_polling:
                     await conn.execute(

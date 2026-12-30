@@ -12,12 +12,9 @@ import { apiClient } from "@/lib/api/client";
 // Types
 // ============================================================================
 
-export type BannerSSEStatus = "disconnected" | "connecting" | "connected" | "error";
-
 export interface BannerSSEState {
-  status: BannerSSEStatus;
   data: BannerState;
-  /** The timer's state after the user's own confirm: reads begun before it are older. */
+  /** The timer's state after the user's own confirm: reads begun before it are older. Dropped once the session is another. */
   setCommitConfirm: (status: CommitConfirmStatus) => void;
 }
 
@@ -27,8 +24,11 @@ export interface BannerSSEState {
 
 const RECONNECT_DELAY_MS = 3000;
 
-export function useBannerEvents(): BannerSSEState {
-  const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
+/**
+ * `session` names the router session the stream is about: another one connects again, since a
+ * stream stays with the router it was opened for. null: not known yet, nothing is opened.
+ */
+export function useBannerEvents(session: string | null): BannerSSEState {
   const [data, setData] = useState<BannerState>(NO_BANNERS);
   const [feed] = useState(() => new BannerFeed(
     {
@@ -39,23 +39,18 @@ export function useBannerEvents(): BannerSSEState {
     (parts) => setData((prev) => ({ ...prev, ...parts })),
   ));
   const esRef = useRef<EventSource | null>(null);
+  const openFor = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    openFor.current = session;
+    if (session === null) return;
     let disposed = false;
     const connect = () => {
       if (disposed) return;
 
-      setStatus("connecting");
-
       const es = new EventSource("/api/vyos/events/banners");
       esRef.current = es;
-
-      es.onopen = () => {
-        if (!disposed) {
-          setStatus("connected");
-        }
-      };
 
       es.onmessage = (event: MessageEvent) => {
         if (disposed) return;
@@ -82,7 +77,6 @@ export function useBannerEvents(): BannerSSEState {
       es.onerror = () => {
         if (disposed) return;
 
-        setStatus("error");
         es.close();
         esRef.current = null;
 
@@ -95,6 +89,7 @@ export function useBannerEvents(): BannerSSEState {
 
     return () => {
       disposed = true;
+      openFor.current = null;
       if (esRef.current) {
         esRef.current.close();
         esRef.current = null;
@@ -103,11 +98,15 @@ export function useBannerEvents(): BannerSSEState {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
-      setStatus("disconnected");
+      // What the banners said was about this session's router.
+      feed.push(NO_BANNERS);
     };
-  }, [feed]);
+  }, [feed, session]);
 
-  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
+  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => {
+    // A confirm can be answered after the session turned to another router: it says nothing about that one.
+    if (session !== null && openFor.current === session) feed.push({ commitConfirm });
+  }, [feed, session]);
 
-  return { status, data, setCommitConfirm };
+  return { data, setCommitConfirm };
 }
