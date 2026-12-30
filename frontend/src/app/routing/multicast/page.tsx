@@ -8,14 +8,15 @@ import { Pim6Content } from "@/components/pim6/Pim6Content";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Radio, ChevronRight, Wifi } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
-import { shownSection, type SectionPick } from "@/lib/query-tabs";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 
 type MulticastType = "igmp-proxy" | "pim" | "pim6";
 
@@ -32,7 +33,7 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const searchParams = useSearchParams();
   // The whole link: a click holds until any of it changes, not only the protocol it names.
   const link = searchParams.toString();
-  const [pick, setPick] = useState<SectionPick<MulticastType> | null>(null);
+  const [pick, setPick] = useSectionPick<MulticastType>(link);
   const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), searchParams.get("section"), link, pick);
 
   return (

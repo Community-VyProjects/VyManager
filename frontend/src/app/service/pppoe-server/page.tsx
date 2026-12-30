@@ -3,7 +3,6 @@
 export const dynamic = "force-dynamic";
 
 import { useState, useEffect, useCallback, Suspense, useMemo, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -107,6 +106,8 @@ import {
 } from "@/lib/pppoe/sessionLabels";
 import { sessionFilterProblem, sessionInNumberFilters, type SessionNumberFilters } from "@/lib/pppoe/sessionFilters";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { PPPOE_SERVER_TABS } from "@/lib/query-tabs";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -205,7 +206,6 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pppoeServer");
   const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -292,10 +292,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     labels: t("sessionColumns.labels"),
   };
   const translatedColumns = orderedColumns.map((column) => ({ ...column, label: sessionColumnLabels[column.id] ?? column.label }));
-  // The tab follows ?tab= until the user picks one for that URL.
-  const tabParam = searchParams.get("tab") ?? "overview";
-  const [tabChoice, setTabChoice] = useState<{ param: string; tab: string } | null>(null);
-  const activeTab = tabChoice && tabChoice.param === tabParam ? tabChoice.tab : tabParam;
+  const [activeTab, setActiveTab] = useLinkedSection(PPPOE_SERVER_TABS);
 
   // Modal state. Each open bumps the modal's key, so it mounts with the values on screen; the
   // edited row stays set after close so an Edit dialog does not turn into Add while it animates out.
@@ -788,7 +785,7 @@ function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
         {/* Tabs */}
         <div className="flex-1 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={(tab) => setTabChoice({ param: tabParam, tab })} className="flex flex-col h-full">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">
             <div className="px-6 pt-4 border-b">
               <TabsList>
                 <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>

@@ -54,6 +54,14 @@ describe("useLinkedSection", () => {
     assert.equal(await at("tab=areas&field=b"), "areas");
   });
 
+  it("opens what an earlier link names when it is opened again, not the click made there", async () => {
+    const { at, pick } = await screen();
+    await at("tab=areas");
+    await pick("advanced");
+    assert.equal(await at("tab=overview"), "overview");
+    assert.equal(await at("tab=areas"), "areas");
+  });
+
   it("takes only a tab of the screen from a click", async () => {
     const { at, pick } = await screen();
     await at("tab=areas");
@@ -71,5 +79,30 @@ describe("useLinkedSection", () => {
   it("reads the parameter it is told to", async () => {
     const { at } = await screen({ param: "type" });
     assert.equal(await at("type=advanced&tab=areas"), "advanced");
+  });
+});
+
+describe("useSectionFilter", () => {
+  it("is emptied when another section is shown, and stays empty on the way back", async () => {
+    const React = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { useSectionFilter } = await import("./useSectionFilter");
+    const view: { text: string; type: (text: string) => void } = { text: "", type: () => {} };
+    const show = (text: string, type: (text: string) => void) => Object.assign(view, { text, type });
+    const List = ({ section, show }: { section: string; show: (text: string, type: (text: string) => void) => void }) => {
+      const [text, setText] = useSectionFilter(section);
+      show(text, setText);
+      return null;
+    };
+    const root = createRoot(dom.window.document.createElement("div") as unknown as Element);
+    const on = async (section: string) => {
+      await React.act(async () => root.render(React.createElement(List, { section, show })));
+      return view.text;
+    };
+    await on("source");
+    await React.act(async () => view.type("lan"));
+    assert.equal(await on("source"), "lan");
+    assert.equal(await on("destination"), "");
+    assert.equal(await on("source"), "");
   });
 });

@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -45,7 +44,8 @@ import {
   type MulticastRoute,
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
-import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { ROUTE_FAMILIES, STATIC_ROUTE_TABS } from "@/lib/query-tabs";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { ArpEntryModal } from "@/components/routing/ArpEntryModal";
@@ -55,7 +55,7 @@ import { RoutingTableModal } from "@/components/routing/RoutingTableModal";
 import { RoutingTablesAccordion, type RoutingTableDeleteSubject } from "@/components/routing/RoutingTablesAccordion";
 import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
-import type { NeighborProxyFields, NeighborProxyKind, RouteFamily } from "@/lib/api/static-routes-save-ops";
+import type { NeighborProxyFields, NeighborProxyKind } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
@@ -75,7 +75,6 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("staticRoutes");
   const tr = useTranslations("routingExtras");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
   const [config, setConfig] = useState<StaticRoutesConfig | null>(null);
   const [capabilities, setCapabilities] = useState<StaticRoutesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,14 +83,8 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // The section and family come from the URL (a search hit sets them). The user's own pick
   // wins until the URL changes again, so the next search navigation opens its section.
-  const url = searchParams.toString();
-  const get = (key: string) => searchParams.get(key);
-  const [tabPick, setTabPick] = useState<{ value: string; url: string } | null>(null);
-  const [familyPick, setFamilyPick] = useState<{ value: RouteFamily; url: string } | null>(null);
-  const activeTab = tabPick?.url === url ? tabPick.value : (staticRouteTabFromSearch(get) ?? "routes");
-  const selectedType = familyPick?.url === url ? familyPick.value : (staticRouteFamilyFromSearch(get) ?? "ipv4");
-  const setActiveTab = (value: string) => setTabPick({ value, url });
-  const setSelectedType = (value: RouteFamily) => setFamilyPick({ value, url });
+  const [activeTab, setActiveTab] = useLinkedSection(STATIC_ROUTE_TABS, { param: "section" });
+  const [selectedType, setSelectedType] = useLinkedSection(ROUTE_FAMILIES, { param: "family" });
 
   // Edit dialogs. The subject stays set after close so the title and locked fields do not
   // flip while the dialog animates out; modalKey remounts the dialog on every open.

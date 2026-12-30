@@ -1,6 +1,8 @@
 import type { BabelConfig } from "@/lib/api/babel";
 import type { BfdConfig } from "@/lib/api/bfd";
+import type { FirewallGlobalOptionsConfig } from "@/lib/api/firewall-global-options";
 import type { HAConfig } from "@/lib/api/high-availability";
+import type { IPSecConfigResponse } from "@/lib/api/ipsec";
 import type { IsisConfig, IsisGlobalConfig } from "@/lib/api/isis";
 import type { L2TPAuthentication, L2TPConfigResponse } from "@/lib/api/l2tp";
 import type { MplsConfig, MplsLdpConfig } from "@/lib/api/mpls";
@@ -11,11 +13,15 @@ import type { Ospfv3Config } from "@/lib/api/ospfv3";
 import type { RipConfig } from "@/lib/api/rip";
 import type { RipNgConfig } from "@/lib/api/ripng";
 import type { RpkiConfig } from "@/lib/api/rpki";
+import type { StaticRoutesConfig } from "@/lib/api/static-routes";
 import type { SystemConfig } from "@/lib/api/system-settings";
 import type { TrafficEngineeringConfig } from "@/lib/api/traffic-engineering";
 import type {
   BABEL_TABS,
   BFD_TABS,
+  GLOBAL_OPTION_CARDS,
+  HIGH_AVAILABILITY_TABS,
+  IPSEC_TABS,
   ISIS_TABS,
   L2TP_TABS,
   MPLS_TABS,
@@ -26,6 +32,7 @@ import type {
   RIP_TABS,
   RIPNG_TABS,
   RPKI_TABS,
+  STATIC_ROUTE_TABS,
   SYSTEM_SETTINGS_TABS,
   TRAFFIC_ENGINEERING_TABS,
 } from "@/lib/query-tabs";
@@ -87,7 +94,7 @@ export function systemSettingsLink(path: string[]): Record<string, string> {
   const [top, field = ""] = path;
   if (top !== "conntrack") return { tab };
   if (field.startsWith("tcp_")) return { tab, section: "tcp-settings" };
-  return field.endsWith("_size") ? { tab, section: "table-sizes" } : { tab };
+  return field.endsWith("_size") || field === "flow_accounting" ? { tab, section: "table-sizes" } : { tab };
 }
 
 const L2TP: TabsOf<L2TPConfigResponse, typeof L2TP_TABS> = {
@@ -126,9 +133,9 @@ const L2TP_AUTHENTICATION: TabsOf<L2TPAuthentication, typeof L2TP_TABS> = {
 export const l2tpTab = (path: string[]) =>
   path[0] === "authentication" ? tabAt(L2TP_AUTHENTICATION, path.slice(1), "auth") : tabAt(L2TP, path, "overview");
 
-const HIGH_AVAILABILITY: Record<keyof HAConfig, "vrrp" | "vs"> = { disabled: "vrrp", vrrp: "vrrp", virtual_servers: "vs" };
+const HIGH_AVAILABILITY: TabsOf<HAConfig, typeof HIGH_AVAILABILITY_TABS> = { disabled: "vrrp", vrrp: "vrrp", virtual_servers: "vs" };
 
-export const highAvailabilityTab = (path: string[]) =>
+export const highAvailabilityTab = (path: string[]): Tab<typeof HIGH_AVAILABILITY_TABS> =>
   path[0] === "vrrp" && path[1] === "sync_groups" ? "sync" : tabAt(HIGH_AVAILABILITY, path, "vrrp");
 
 const NAT66: TabsOf<NAT66ConfigResponse, typeof NAT66_TYPES> = {
@@ -327,3 +334,69 @@ const TRAFFIC_ENGINEERING: TabsOf<TrafficEngineeringConfig, typeof TRAFFIC_ENGIN
 };
 
 export const trafficEngineeringTab = (path: string[]) => tabAt(TRAFFIC_ENGINEERING, path, "admin-groups");
+
+const GLOBAL_OPTIONS: TabsOf<FirewallGlobalOptionsConfig, typeof GLOBAL_OPTION_CARDS> = {
+  configured: "security-options",
+  all_ping: "icmp-settings",
+  broadcast_ping: "icmp-settings",
+  directed_broadcast: "icmp-settings",
+  ip_src_route: "source-routing",
+  ipv6_src_route: "source-routing",
+  receive_redirects: "icmp-redirects",
+  ipv6_receive_redirects: "icmp-redirects",
+  send_redirects: "icmp-redirects",
+  log_martians: "security-options",
+  source_validation: "security-options",
+  ipv6_source_validation: "security-options",
+  syn_cookies: "security-options",
+  twa_hazards_protection: "security-options",
+  resolver_cache: "dns-resolver",
+  resolver_interval: "dns-resolver",
+  state_policy: "state-policies",
+  bridged_traffic: "bridged-traffic",
+  geoip: "geoip",
+  timeouts: "connection-timeouts",
+};
+
+/** The card of the Global Options page, which is one long page without tabs. */
+export const globalOptionsCard = (path: string[]) => tabAt(GLOBAL_OPTIONS, path, "security-options");
+
+const IPSEC: TabsOf<IPSecConfigResponse, typeof IPSEC_TABS> = {
+  ike_groups: "ike",
+  esp_groups: "esp",
+  site_to_site_peers: "s2s",
+  remote_access: "settings",
+  profiles: "settings",
+  authentication: "auth",
+  options: "settings",
+  log: "settings",
+  interfaces: "settings",
+  disable_uniqreqids: "settings",
+  totals: "s2s",
+};
+
+const IPSEC_REMOTE_ACCESS: TabsOf<IPSecConfigResponse["remote_access"], typeof IPSEC_TABS> = {
+  connections: "ra",
+  pools: "pools",
+  dhcp: "settings",
+  radius: "settings",
+};
+
+export const ipsecTab = (path: string[]) =>
+  path[0] === "remote_access" ? tabAt(IPSEC_REMOTE_ACCESS, path.slice(1), "settings") : tabAt(IPSEC, path, "s2s");
+
+const STATIC_ROUTES: TabsOf<StaticRoutesConfig, typeof STATIC_ROUTE_TABS> = {
+  ipv4_routes: "routes",
+  ipv6_routes: "routes",
+  routing_tables: "tables",
+  route_map: "routes",
+  arp_interfaces: "arp",
+  multicast_routes: "mroute",
+  neighbor_proxy: "neighbor-proxy",
+};
+
+/** The tab of the Static Routes page, and the family of its global list. A table lists both families together. */
+export function staticRoutesLink(path: string[]): Record<string, string> {
+  const section = tabAt(STATIC_ROUTES, path, "routes");
+  return section === "routes" ? { section, family: path[0] === "ipv6_routes" ? "ipv6" : "ipv4" } : { section };
+}

@@ -18,10 +18,10 @@ import { RipngContent } from "@/components/ripng/RipngContent";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Network, ChevronRight } from "lucide-react";
-import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
-import { shownSection, type SectionPick } from "@/lib/query-tabs";
+import { shownSection } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
@@ -47,7 +47,7 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
   const protocols = allProtocols.filter((protocol) => canRead(protocol.permission));
   // A click picks a protocol until the link changes.
-  const [pick, setPick] = useState<SectionPick<ProtocolType> | null>(null);
+  const [pick, setPick] = useSectionPick<ProtocolType>(link);
   const selectedProtocol = shownSection(protocols.map((protocol) => protocol.id), asked, link, pick);
 
   return (

@@ -34,7 +34,6 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
@@ -67,8 +66,8 @@ import { CGNATView } from "@/components/network/CGNATView";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
-
-const RULE_TYPES: ReorderNATType[] = ["source", "destination", "static", "cgnat"];
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { NAT_TYPES } from "@/lib/query-tabs";
 
 /** The rule a modal edits (null for a new one), per rule type. */
 type RuleModal =
@@ -86,7 +85,6 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const locale = useLocale();
-  const searchParams = useSearchParams();
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
@@ -96,18 +94,9 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // The user's pick, kept with the link it overrode: a new deep link wins again.
-  const link = searchParams.toString();
-  const requestedType = searchParams.get("type");
-  const [typePick, setTypePick] = useState<{ type: ReorderNATType; link: string } | null>(null);
+  const [wantedType, pickType] = useLinkedSection(NAT_TYPES, { param: "type" });
   const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
   const cgnatBounds = cgnatRanges(capabilities);
-  const wantedType: ReorderNATType =
-    typePick && typePick.link === link
-      ? typePick.type
-      : RULE_TYPES.includes(requestedType as ReorderNATType)
-        ? (requestedType as ReorderNATType)
-        : "source";
 
   // Drag and drop: an unsaved order belongs to the list it was dragged in.
   const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
@@ -190,8 +179,6 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   useEffect(() => {
     void fetchConfig(false);
   }, [fetchConfig]);
-
-  const pickType = (type: ReorderNATType) => setTypePick({ type, link });
 
   const sourceRules = config ? config.source_rules : [];
   const destinationRules = config ? config.destination_rules : [];

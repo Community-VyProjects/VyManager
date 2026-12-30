@@ -129,9 +129,9 @@ export function historyShown(canRead: (feature: FeatureGroup) => boolean): boole
   return canRead(FeatureGroup.CONFIGURATION);
 }
 
-/** The settings tab to show for the one asked for (`?tab=`): the general one for none, and for the history when it is not shown to this user. */
-export function settingsTab(asked: string | null, showsHistory: boolean): string {
-  return !asked || (asked === "history" && !showsHistory) ? "general" : asked;
+/** The settings tab to show for the one asked for (`?tab=`): the general one for the history when it is not shown to this user. */
+export function settingsTab(asked: string, showsHistory: boolean): string {
+  return asked === "history" && !showsHistory ? "general" : asked;
 }
 
 /**

@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -76,6 +75,8 @@ import {
   ProfileModal,
   RadiusServerModal,
 } from "@/components/vpn/ipsec";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { IPSEC_TABS } from "@/lib/query-tabs";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject =
@@ -100,7 +101,6 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("ipsec");
   const ts = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -110,11 +110,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   const [config, setConfig] = useState<IPSecConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<IPSecCapabilities | null>(null);
 
-  const tabParam = searchParams.get("tab") ?? "s2s";
-  // A hand-picked tab holds until the link changes: any other query (or none) starts from its tab again.
-  const linkKey = searchParams.toString();
-  const [tabChoice, setTabChoice] = useState<{ link: string; tab: string } | null>(null);
-  const activeTab = tabChoice && tabChoice.link === linkKey ? tabChoice.tab : tabParam;
+  const [activeTab, setActiveTab] = useLinkedSection(IPSEC_TABS);
 
   // Modal state. Each open bumps the modal's key, so it mounts with the values on screen; the
   // edited row stays set after close so an Edit dialog does not turn into Add while it animates out.
@@ -450,7 +446,7 @@ function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
         <div className="flex-1 overflow-hidden">
           <Tabs
             value={activeTab}
-            onValueChange={(tab) => setTabChoice({ link: linkKey, tab })}
+            onValueChange={setActiveTab}
             className="flex flex-col h-full"
           >
             <div className="px-6 pt-4 border-b">

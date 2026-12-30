@@ -23,8 +23,3 @@ export function actionMessageKey(action: string | null): "permit" | "deny" | nul
 export function familyLabel(type: "ipv4" | "ipv6" | "route" | "route6"): "IPv4" | "IPv6" {
   return type === "ipv6" || type === "route6" ? "IPv6" : "IPv4";
 }
-
-/** The family a `?section=` query names, when it is one of the page's own, or null. */
-export function sectionType<T extends string>(section: string | null, types: readonly T[]): T | null {
-  return types.find((type) => type === section) ?? null;
-}

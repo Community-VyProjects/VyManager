@@ -1111,6 +1111,7 @@ describe("a page behind one read permission", () => {
     const pages: [string, string, string, string, string][] = [
       ["src/app/routing/unicast-protocols/page.tsx", "UnicastProtocolsScreen", "shownSection", "setPick", 'searchParams.get("protocol")'],
       ["src/app/routing/infrastructure/page.tsx", "InfrastructureScreen", "shownSection", "setPick", 'searchParams.get("section")'],
+      ["src/app/routing/multicast/page.tsx", "MulticastScreen", "shownSection", "setPick", 'searchParams.get("section")'],
       ["src/app/network/interfaces/page.tsx", "InterfacesScreen", "shownInterfaceType", "setTypePick", 'searchParams.get("type")'],
     ];
     for (const [path, screen, shows, picks, parameter] of pages) {

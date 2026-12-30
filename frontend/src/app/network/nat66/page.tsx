@@ -54,6 +54,13 @@ import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { NAT66_TYPES } from "@/lib/query-tabs";
+import { useSectionFilter } from "@/hooks/useSectionFilter";
+
+/** The rule the dialog edits (null for a new one), and the list it belongs to: a link can switch the list under it. */
+interface RuleSubject {
+  type: NAT66RuleType;
+  rule: NAT66SourceRule | NAT66DestinationRule | null;
+}
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
@@ -71,11 +78,11 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useSectionFilter(selectedType);
 
   // Rule dialog: the subject stays after close, the key remounts the dialog on every open.
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
-  const [editingRule, setEditingRule] = useState<NAT66SourceRule | NAT66DestinationRule | null>(null);
+  const [ruleSubject, setRuleSubject] = useState<RuleSubject>({ type: "source", rule: null });
   const [dialogKey, setDialogKey] = useState(0);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const pickListText = usePickListText();
@@ -127,16 +134,12 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const currentRules = rulesOf(selectedType);
 
   const ruleRange = capabilities?.ranges.rule_number;
-  const nextRuleNumber = ruleRange ? nextNAT66RuleNumber(currentRules, ruleRange) : null;
-
-  const selectType = (type: NAT66RuleType) => {
-    setSelectedType(type);
-    setSearchQuery("");
-  };
+  const nextNumber = (type: NAT66RuleType) => (ruleRange ? nextNAT66RuleNumber(rulesOf(type), ruleRange) : null);
+  const numbersTaken = nextNumber(selectedType) === null;
 
   const openRuleDialog = (rule: NAT66SourceRule | NAT66DestinationRule | null) => {
     if (!hasWrite) return;
-    setEditingRule(rule);
+    setRuleSubject({ type: selectedType, rule });
     setDialogKey((key) => key + 1);
     setRuleDialogOpen(true);
   };
@@ -334,7 +337,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
                 <Button
                   size="sm"
                   className="gap-2"
-                  disabled={loading || nextRuleNumber === null}
+                  disabled={loading || numbersTaken}
                   onClick={() => openRuleDialog(null)}
                 >
                   <Plus className="h-4 w-4" />
@@ -347,7 +350,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
           {/* Tabs */}
           <div className="flex items-center gap-1 mb-4">
             <button
-              onClick={() => selectType("source")}
+              onClick={() => setSelectedType("source")}
               className={cn(
                 "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all",
                 selectedType === "source"
@@ -370,7 +373,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
               </Badge>
             </button>
             <button
-              onClick={() => selectType("destination")}
+              onClick={() => setSelectedType("destination")}
               className={cn(
                 "flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all",
                 selectedType === "destination"
@@ -399,7 +402,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
               <FormErrorLine message={groupsError} />
             </div>
           )}
-          {hasWrite && ruleRange && nextRuleNumber === null && (
+          {hasWrite && ruleRange && numbersTaken && (
             <div className="mb-4">
               <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: ruleRange.max })} />
             </div>
@@ -624,11 +627,11 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
           key={dialogKey}
           open={ruleDialogOpen}
           onOpenChange={setRuleDialogOpen}
-          ruleType={selectedType}
-          editingRule={editingRule}
+          ruleType={ruleSubject.type}
+          editingRule={ruleSubject.rule}
           capabilities={capabilities}
           groupsConfig={groupsConfig}
-          nextRuleNumber={nextRuleNumber}
+          nextRuleNumber={nextNumber(ruleSubject.type)}
           onSuccess={() => void reload()}
         />
       )}

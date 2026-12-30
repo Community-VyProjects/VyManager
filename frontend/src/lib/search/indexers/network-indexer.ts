@@ -5,6 +5,7 @@ import { showService, type InterfaceName } from "@/lib/api/show";
 import { dhcpServerService } from "@/lib/api/dhcp-server";
 import { natService } from "@/lib/api/nat";
 import { vrfService } from "@/lib/api/vrf";
+import { ALL_VPP_SUB_TYPES, VPP_NAME_PATTERNS } from "@/lib/api/vpp-save-ops";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
 import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 import { Network, Layers } from "lucide-react";
@@ -32,15 +33,19 @@ const VRF_TABS = [
 /**
  * The screen that lists an interface. The all-interfaces answer types a VLAN by its level (`vif`):
  * the ones on ethernet and bonding are under VLAN, by parent and level; one on another type is in
- * that type's own list. OpenVPN has its own page, and an interface the router made itself (a
- * container's) is in no list.
+ * that type's own list. It types every VPP interface `vpp`; the page lists those by the kind their
+ * name gives. OpenVPN and VRF have pages of their own. A type without a list opens the page as it is.
  */
 function interfaceHref(name: string, type: string, typeOf: ReadonlyMap<string, string>): string {
   const level = VLAN_LEVELS.find((known) => known === type);
-  const listed = level ? typeOf.get(name.split(".")[0]) : type;
+  const parent = name.split(".")[0];
+  const listed = level ? typeOf.get(parent) : type;
   if (listed === "openvpn") return "/vpn/openvpn";
+  if (listed === "vrf") return buildHref("/network/vrf", { vrf: parent });
   const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
   if (vlanParent) return buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level });
+  const vppSubTab = listed === "vpp" && ALL_VPP_SUB_TYPES.find((kind) => VPP_NAME_PATTERNS[kind].test(parent));
+  if (vppSubTab) return buildHref("/network/interfaces", { type: "vpp", vppSubTab });
   return buildHref("/network/interfaces", listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed) ? { type: listed } : {});
 }
 
@@ -166,7 +171,7 @@ function indexDhcp(config: Awaited<ReturnType<typeof dhcpServerService.getConfig
         }),
         kind: "dhcp-subnet",
         feature: FEATURE_SERVICE,
-        subcategory: `DHCP · ${l("Servers")}`,
+        subcategory: `DHCP · ${l("Subnets")}`,
         href: buildHref("/service/dhcp-server", { section: "subnets" }),
         icon: Network,
         keywords: ["dhcp", l("server"), l("shared network"), network.name],
@@ -300,7 +305,7 @@ function indexVrf(config: Awaited<ReturnType<typeof vrfService.getConfig>>, i18n
         kind: "vrf-instance",
         feature: FEATURE_VRF,
         subcategory: `VRF · ${i18n.label("Instances")}`,
-        href: buildHref("/network/vrf", { tab: "instances", vrf: inst.name }),
+        href: buildHref("/network/vrf", { vrf: inst.name }),
         icon: Layers,
         keywords: ["vrf", inst.name, inst.description ?? ""],
         data: inst,

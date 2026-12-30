@@ -109,7 +109,7 @@ describe("system settings page load", () => {
     assert.equal(page.match(/onRefresh=\{load\}/g)?.length, 10);
   });
 
-  it("picks the tab again on every URL change, without copying it into state in an effect", () => {
+  it("takes its tab from the link through the shared hook", () => {
     assert.doesNotMatch(page, /set-state-in-effect/);
     assert.match(page, /const \[selectedTab, setSelectedTab\] = useLinkedSection\(SYSTEM_SETTINGS_TABS\);/);
   });

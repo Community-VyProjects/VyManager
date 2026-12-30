@@ -40,7 +40,9 @@ import type { SearchEntityKind } from "./types";
 import {
   babelTab,
   bfdTab,
+  globalOptionsCard,
   highAvailabilityTab,
+  ipsecTab,
   isisTab,
   l2tpTab,
   mplsTab,
@@ -51,6 +53,7 @@ import {
   ripngTab,
   ripTab,
   rpkiTab,
+  staticRoutesLink,
   systemSettingsLink,
   trafficEngineeringTab,
 } from "./config-tabs";
@@ -62,31 +65,6 @@ export interface ConfigSourceDefinition {
   fetch: () => Promise<unknown>;
   hrefParams?: (path: string[]) => Record<string, string>;
   kind?: SearchEntityKind;
-}
-
-/**
- * The IPsec page tab that shows a config path. Paths start at the config response's top-level key,
- * so a peer's `ike_group` or `authentication` stays on its own tab.
- */
-export function ipsecTab(path: string[]): string {
-  const [top, section] = path;
-  switch (top) {
-    case "ike_groups": return "ike";
-    case "esp_groups": return "esp";
-    case "authentication": return "auth";
-    case "remote_access":
-      if (section === "connections") return "ra";
-      if (section === "pools") return "pools";
-      return "settings";
-    case "profiles":
-    case "options":
-    case "log":
-    case "interfaces":
-    case "disable_uniqreqids":
-      return "settings";
-    default:
-      return "s2s";
-  }
 }
 
 /** A config answer without its `configured` flag, which says whether the root node exists and is not a field. */
@@ -125,18 +103,7 @@ export const configSources: ConfigSourceDefinition[] = [
       }
       return config;
     },
-    hrefParams: (path) => {
-      const s = path.join(".").toLowerCase();
-      if (s.includes("timeout")) return { section: "connection-timeouts" };
-      if (s.includes("state_policy")) return { section: "state-policies" };
-      if (s.includes("bridged")) return { section: "bridged-traffic" };
-      if (s.includes("geoip")) return { section: "geoip" };
-      if (s.includes("redirect")) return { section: "icmp-redirects" };
-      if (s.includes("src_route")) return { section: "source-routing" };
-      if (s.includes("ping") || s.includes("broadcast")) return { section: "icmp-settings" };
-      if (s.includes("resolver")) return { section: "dns-resolver" };
-      return { section: "security-options" };
-    },
+    hrefParams: (path) => ({ section: globalOptionsCard(path) }),
   },
   {
     id: "firewall-flowtables",
@@ -149,16 +116,14 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Policies",
     hrefBase: "/policies/access-list",
     fetch: () => accessListService.getConfig(),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    hrefParams: (path) => ({ section: path[0] === "ipv6_lists" ? "ipv6" : "ipv4" }),
   },
   {
     id: "prefix-list",
     feature: "Policies",
     hrefBase: "/policies/prefix-list",
     fetch: () => prefixListService.getConfig(),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    hrefParams: (path) => ({ section: path[0] === "ipv6_lists" ? "ipv6" : "ipv4" }),
   },
   {
     id: "route-policy",
@@ -167,7 +132,7 @@ export const configSources: ConfigSourceDefinition[] = [
     // Only the policy lists are config; the totals are counts.
     fetch: () =>
       routeService.getConfig().then(({ ipv4_policies, ipv6_policies }) => ({ ipv4_policies, ipv6_policies })),
-    hrefParams: (path) => (path.includes("ipv6_policies") ? { section: "route6" } : { section: "route" }),
+    hrefParams: (path) => ({ section: path[0] === "ipv6_policies" ? "route6" : "route" }),
   },
   {
     id: "route-map",
@@ -181,8 +146,7 @@ export const configSources: ConfigSourceDefinition[] = [
     hrefBase: "/policies/local-route",
     // Only the rules are config; the totals are counts.
     fetch: () => localRouteService.getConfig().then(({ ipv4_rules, ipv6_rules }) => ({ ipv4_rules, ipv6_rules })),
-    hrefParams: (path) =>
-      path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
+    hrefParams: (path) => ({ section: path[0] === "ipv6_rules" ? "ipv6" : "ipv4" }),
   },
   {
     id: "bgp-as-path",
@@ -233,16 +197,7 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Routing",
     hrefBase: "/routing/static-failover/static-routes",
     fetch: () => staticRoutesService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      // neighbor_proxy.arp_entries holds "arp" too: the proxy tab is checked first.
-      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
-      if (j.includes("arp")) return { section: "arp" };
-      if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
-      // A table lists both families together; the global list shows one family at a time.
-      if (j.includes("table")) return { section: "tables" };
-      return { section: "routes", family: j.startsWith("ipv6_routes") ? "ipv6" : "ipv4" };
-    },
+    hrefParams: staticRoutesLink,
   },
   {
     id: "nat64",

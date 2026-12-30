@@ -86,7 +86,8 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
-import { VLAN_LEVELS, VLAN_PARENTS, type SectionPick } from "@/lib/query-tabs";
+import { useSectionPick } from "@/hooks/useSectionPick";
+import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 
 type VlanSubTab = (typeof VLAN_LEVELS)[number];
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
@@ -145,7 +146,6 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   // A click on a type holds until the link changes.
-  const [typePick, setTypePick] = useState<SectionPick<InterfaceType> | null>(null);
   const [vlanSubTab, setVlanSubTab] = useLinkedSection(VLAN_LEVELS, { param: "vlanSubTab", of: { type: "vlan" } });
   const [vlanParent, setVlanParent] = useLinkedSection(VLAN_PARENTS, { param: "vlanParent", of: { type: "vlan" } });
 
@@ -443,7 +443,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const [vppVxlanIfaces, setVppVxlanIfaces] = useState<VppVxlanConfig[]>([]);
   const [vppXconnect, setVppXconnect] = useState<VppXconnectConfig[]>([]);
   const [vppCapabilities, setVppCapabilities] = useState<VppCapabilities | null>(null);
-  const [vppSubTab, setVppSubTab] = useState<VppSubType>("bonding");
+  const [vppSubTab, setVppSubTab] = useLinkedSection(ALL_VPP_SUB_TYPES, { param: "vppSubTab", of: { type: "vpp" } });
   const [vppSettingsInterfaces, setVppSettingsInterfaces] = useState<string[]>([]);
   const [vppFeatureInterfaces, setVppFeatureInterfaces] = useState<string[]>([]);
   const [vppPppoeServerInterfaces, setVppPppoeServerInterfaces] = useState<string[]>([]);
@@ -501,6 +501,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const askedType = searchParams.get("type");
   // The whole link: a click holds until any of it changes.
   const linkKey = searchParams.toString();
+  const [typePick, setTypePick] = useSectionPick<InterfaceType>(linkKey);
   // Until the router has said whether it has VPP, a link to VPP waits instead of opening elsewhere first.
   const vppUnanswered = loading && askedType === "vpp";
   // Always a type the list offers; null while that link waits, or when this router offers the user none.
@@ -3581,7 +3582,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
               <>
                 {/* VPP sub-type tab bar */}
                 <div className="mb-4">
-                  <Tabs value={vppSubTab} onValueChange={(v) => setVppSubTab(v as VppSubType)}>
+                  <Tabs value={vppSubTab} onValueChange={setVppSubTab}>
                     <TabsList>
                       {ALL_VPP_SUB_TYPES.map((st) => {
                         return (

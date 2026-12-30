@@ -3,7 +3,6 @@
 export const dynamic = "force-dynamic";
 
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
@@ -58,6 +57,8 @@ import {
   IPv6PoolModal,
   AdvancedSettingsModal,
 } from "@/components/service/ipoe-server";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { IPOE_SERVER_TABS } from "@/lib/query-tabs";
 
 /** What a page delete confirm was opened for. */
 type ConfirmSubject =
@@ -85,15 +86,13 @@ const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{c
 function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<IPoEConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<IPoECapabilities | null>(null);
-  // A tab the user picked, kept only while the URL still asks for the tab it was picked under.
-  const [pickedTab, setPickedTab] = useState<{ tab: string; under: string | null } | null>(null);
+  const [activeTab, setActiveTab] = useLinkedSection(IPOE_SERVER_TABS);
 
   // Local auth: the interface the user picked; the first configured one when it is gone.
   const [pickedAuthIface, setPickedAuthIface] = useState("");
@@ -189,8 +188,6 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
-  const tabParam = searchParams.get("tab");
-  const activeTab = pickedTab && pickedTab.under === tabParam ? pickedTab.tab : (tabParam ?? "overview");
 
   // An unset mode is the lab default, local.
   const authMode = config?.authentication.mode || "local";
@@ -393,7 +390,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
 
         {/* Tabs */}
         <div className="flex-1 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={(tab) => setPickedTab({ tab, under: tabParam })} className="flex flex-col h-full">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">
             <div className="px-6 pt-4 border-b">
               <TabsList>
                 <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>

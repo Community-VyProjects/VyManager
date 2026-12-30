@@ -3,7 +3,6 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ReadGate } from "@/components/layout/ReadGate";
@@ -36,7 +35,7 @@ import {
   type PrefixListRule,
   type PrefixListType,
 } from "@/lib/api/prefix-list";
-import { actionMessageKey, familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
+import { actionMessageKey, familyLabel, reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -49,6 +48,8 @@ import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
 import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { useSectionFilter } from "@/hooks/useSectionFilter";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -81,7 +82,6 @@ interface PendingReorder {
 function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("prefixList");
   const tc = useTranslations("common");
-  const searchParams = useSearchParams();
 
   const [ipv4Lists, setIpv4Lists] = useState<PrefixList[]>([]);
   const [ipv6Lists, setIpv6Lists] = useState<PrefixList[]>([]);
@@ -92,14 +92,10 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
 
-  // The list type comes from the URL (`?section=`, set by the sidebar or a search hit). The
-  // user's own tab pick wins until the URL changes again.
-  const url = searchParams.toString();
-  const [typePick, setTypePick] = useState<{ value: PrefixListType; url: string } | null>(null);
-  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), LIST_TYPES) ?? "ipv4");
+  // The list type comes from the URL (`?section=`, set by the sidebar or a search hit);
+  // the user's own tab pick wins until the URL changes.
+  const [requestedType, setRequestedType] = useLinkedSection(LIST_TYPES, { param: "section" });
   const [selected, setSelected] = useState<{ type: PrefixListType; name: string } | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [ruleSearchQuery, setRuleSearchQuery] = useState("");
 
   // One modal at a time; the subject stays set after close so the text does not flip.
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -175,6 +171,8 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   // An unsaved order holds its list type and list on screen: a `?section=` request applies
   // once it is saved or cancelled, so a refused save always has its banner.
   const selectedListType = reorder?.type ?? requestedType;
+  const [searchQuery, setSearchQuery] = useSectionFilter(selectedListType);
+  const [ruleSearchQuery, setRuleSearchQuery] = useSectionFilter(selectedListType);
   const lists = listsOf(selectedListType);
   const selectedName = reorder?.list ?? (selected?.type === selectedListType ? selected.name : null);
   const selectedListData = lists.find((l) => l.name === selectedName) ?? lists[0];
@@ -287,11 +285,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   };
 
   const handleTabChange = (value: string) => {
-    const type = sectionType(value, LIST_TYPES);
-    if (hasReorder || !type || type === selectedListType) return;
-    setTypePick({ value: type, url });
-    setSearchQuery("");
-    setRuleSearchQuery("");
+    if (!hasReorder) setRequestedType(value);
   };
 
   const handleListSelect = (name: string) => {

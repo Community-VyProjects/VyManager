@@ -361,7 +361,7 @@ describe("the interfaces page's list of types", () => {
     assert.equal(declared.vppUnanswered, 'loading && askedType === "vpp"');
     assert.equal(declared.selectedType, "vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick)");
     assert.equal(declared.setSelectedType, "(id: InterfaceType) => setTypePick({ link: linkKey, id })");
-    assert.equal(declared["[typePick, setTypePick]"], "useState<SectionPick<InterfaceType> | null>(null)");
+    assert.equal(declared["[typePick, setTypePick]"], "useSectionPick<InterfaceType>(linkKey)");
     // The shown type is set nowhere else: no effect copies the link into it.
     const calls = under(screen.body, ts.isCallExpression).map((call) => call.expression.getText());
     assert.equal(calls.filter((name) => name === "setTypePick").length, 1);
