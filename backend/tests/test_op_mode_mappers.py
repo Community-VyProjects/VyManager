@@ -35,6 +35,23 @@ UPDATES = (
     "Update URL: https://example.invalid/vyos.iso\n"
 )
 NOT_CONFIGURED = "system update-check not configured\n"
+# Both labs' texts for a version list naming the running image, one naming no
+# image URL or no version, an empty one, and a URL that did not answer.
+UP_TO_DATE = "No available updates for your system \ncurrent version: 1.4.3\nremote version: 1.4.3\n"
+NO_IMAGE_URL = "Current version: 1.4.3\n\nUpdate available: 9.9-T\nUpdate URL: None\n"
+NO_VERSION = "Current version: 1.4.3\n\nUpdate available: None\nUpdate URL: None\n"
+NOT_FOUND = "Update not found\n"
+NO_ANSWER = "Connecting error: HTTPConnectionPool(host='127.0.0.1', port=18081): Max retries exceeded\nUpdate not found\n"
+STATES = [
+    (UPDATES, "ok", "2026.09.23-0027-rolling", "2026.11.22-0018-rolling", "https://example.invalid/vyos.iso"),
+    (UP_TO_DATE, "ok", "1.4.3", None, None),
+    (NO_IMAGE_URL, "ok", "1.4.3", "9.9-T", None),
+    (NO_VERSION, "check_failed", "1.4.3", None, None),
+    (NOT_FOUND, "check_failed", None, None, None),
+    (NO_ANSWER, "check_failed", None, None, None),
+    ("", "check_failed", None, None, None),
+    (NOT_CONFIGURED, "not_configured", None, None, None),
+]
 
 
 # ==================== Mappers ====================
@@ -146,7 +163,7 @@ def test_system_updates_reads_the_mapper_path_off_the_event_loop(client, holder,
     response = client.get("/vyos/show/system-updates")
     assert response.status_code == 200, response.text
     assert response.json() == {
-        "configured": True,
+        "status": "ok",
         "current_version": "2026.09.23-0027-rolling",
         "update_available": True,
         "available_version": "2026.11.22-0018-rolling",
@@ -158,12 +175,18 @@ def test_system_updates_reads_the_mapper_path_off_the_event_loop(client, holder,
     assert holder["permissions"] == [("read", show.FeatureGroup.SYSTEM)]
 
 
-def test_system_updates_unset_url_is_not_configured(client, holder):
-    # The 1.4 lab answers HTTP 200 with this line when update-check url is unset.
-    holder["reply"] = SimpleNamespace(status=200, result=NOT_CONFIGURED, error=None)
+@pytest.mark.parametrize("text,status,current,available,url", STATES)
+def test_system_updates_tells_the_device_answers_apart(client, holder, text, status, current, available, url):
+    holder["reply"] = SimpleNamespace(status=200, result=text, error=None)
     response = client.get("/vyos/show/system-updates")
     assert response.status_code == 200
-    assert response.json()["configured"] is False
+    assert response.json() == {
+        "status": status,
+        "current_version": current,
+        "update_available": available is not None,
+        "available_version": available,
+        "update_url": url,
+    }
 
 
 @pytest.mark.parametrize(
@@ -243,9 +266,14 @@ def test_site_check_reads_the_mapper_path(site, holder):
     assert (site["instance"]["id"], site["instance"][device_keys.ROW_READ], site["org_id"]) == ("i1", 7, "org-1")
 
 
-def test_site_check_unset_url_is_not_configured(site, holder):
-    holder["reply"] = SimpleNamespace(status=200, result=NOT_CONFIGURED, error=None)
-    assert site_updates._check_one_instance(INSTANCE, 0).status == "not_configured"
+@pytest.mark.parametrize("text,status,current,available,url", STATES)
+def test_site_check_tells_the_device_answers_apart(site, holder, text, status, current, available, url):
+    holder["reply"] = SimpleNamespace(status=200, result=text, error=None)
+    result = site_updates._check_one_instance(INSTANCE, 0)
+    assert (result.status, result.current_version, result.available_version, result.update_url) == (
+        status, current, available, url,
+    )
+    assert result.update_available is (available is not None)
 
 
 @pytest.mark.parametrize(
@@ -324,6 +352,17 @@ def test_site_rollup_skips_instances_without_system_read(fan_out, holder):
         ("u1", "i1", FeatureGroup.SYSTEM, PermissionLevel.READ),
         ("u1", "i2", FeatureGroup.SYSTEM, PermissionLevel.READ),
     ]
+
+
+@pytest.mark.parametrize(
+    "text,counted",
+    [(UPDATES, "with_updates"), (UP_TO_DATE, "up_to_date"), (NOT_CONFIGURED, "not_configured"), (NOT_FOUND, "check_failed")],
+)
+def test_site_rollup_counts_each_answer_once(fan_out, holder, text, counted):
+    holder["reply"] = SimpleNamespace(status=200, result=text, error=None)
+    summary = fan_out["call"]()
+    counts = ("with_updates", "up_to_date", "not_configured", "check_failed", "unreachable", "inactive")
+    assert {name: getattr(summary, name) for name in counts} == {name: int(name == counted) for name in counts}
 
 
 def test_site_rollup_checks_an_instance_again_that_was_edited(fan_out, holder):

@@ -248,6 +248,8 @@
   },
   "updates": {
     "allUpToDate": "All routers up to date",
+    "checkFailed": "Check failed",
+    "checkFailedCount": "{count} failed to check",
     "checking": "Checking for updates…",
     "dialogDescription": "{withUpdates} of {total, plural, one {# instance} other {# instances}} have updates available",
     "dialogTitle": "Update status",

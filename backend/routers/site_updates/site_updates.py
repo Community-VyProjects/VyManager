@@ -72,7 +72,7 @@ class InstanceUpdateStatus(BaseModel):
     name: str
     host: str
     is_active: bool
-    # one of: ok | not_configured | unreachable | error | inactive
+    # one of: ok | not_configured | check_failed | unreachable | error | inactive
     status: str
     current_version: Optional[str] = None
     update_available: bool = False
@@ -90,6 +90,7 @@ class SiteUpdatesSummary(BaseModel):
     with_updates: int = 0
     up_to_date: int = 0
     not_configured: int = 0
+    check_failed: int = 0
     unreachable: int = 0
     inactive: int = 0
     instances: List[InstanceUpdateStatus] = []
@@ -144,17 +145,7 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
         output = response.result if isinstance(response.result, str) else ""
 
         info: SystemUpdatesInfo = parse_system_updates(output)
-        if not info.configured:
-            return InstanceUpdateStatus(status="not_configured", **base)
-
-        return InstanceUpdateStatus(
-            status="ok",
-            current_version=info.current_version,
-            update_available=info.update_available,
-            available_version=info.available_version,
-            update_url=info.update_url,
-            **base,
-        )
+        return InstanceUpdateStatus(**info.model_dump(), **base)
     except HTTPException:
         raise
     except Exception as e:
@@ -311,6 +302,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             1 for r in results if r.status == "ok" and not r.update_available
         ),
         not_configured=sum(1 for r in results if r.status == "not_configured"),
+        check_failed=sum(1 for r in results if r.status == "check_failed"),
         unreachable=sum(1 for r in results if r.status in ("unreachable", "error")),
         inactive=sum(1 for r in results if r.status == "inactive"),
         instances=results,

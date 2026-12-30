@@ -380,8 +380,8 @@ async def get_system_updates(request: Request):
     """
     Get available-update info for the active instance via ``show system updates``.
 
-    Requires ``set system update-check url <url>`` to be configured on the box;
-    when it is not, ``configured`` is False and the rest of the fields are empty.
+    ``status`` says whether ``system update-check url`` is set on the router and
+    whether the router could read a version from it.
 
     The reported URL is for display only — VyManager never fetches it.
     """
@@ -396,9 +396,8 @@ async def get_system_updates(request: Request):
         response = await run_in_threadpool(
             service.device.show, path=mapper.get_updates_show_path()
         )
-        # An unset update-check url is an HTTP 200 whose text has no
-        # "Current version" line, which parses as configured=False. A refused
-        # or failed reply is a device error.
+        # An unset update-check url is an HTTP 200, which the parser tells apart.
+        # A refused or failed reply is a device error.
         if response.status != 200 or response.error:
             logger.warning(
                 "'show system updates' failed (status %s): %s",

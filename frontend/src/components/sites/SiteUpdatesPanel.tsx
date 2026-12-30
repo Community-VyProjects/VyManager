@@ -14,19 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
-  ArrowUpCircle,
-  CheckCircle2,
   Loader2,
   RefreshCw,
-  AlertTriangle,
-  MinusCircle,
   PackageSearch,
   Search,
 } from "lucide-react";
-import {
-  InstanceUpdateStatus,
-  SiteUpdatesSummary,
-} from "@/lib/api/system-updates";
+import { UpdateStatusBadge } from "@/components/system/UpdateStatusBadge";
+import { SiteUpdatesSummary } from "@/lib/api/system-updates";
 import { cn } from "@/lib/utils";
 
 /** Between the parts of one line; the same mark in every language. */
@@ -39,48 +33,6 @@ interface SiteUpdatesPanelProps {
   onRefresh: () => void;
 }
 
-function statusBadge(
-  inst: InstanceUpdateStatus,
-  t: ReturnType<typeof useTranslations<"sites">>,
-  tc: ReturnType<typeof useTranslations<"common">>
-) {
-  switch (inst.status) {
-    case "ok":
-      return inst.update_available ? (
-        <Badge variant="secondary" className="bg-amber-500/15 text-amber-600 dark:text-amber-400">
-          <ArrowUpCircle className="h-3 w-3" />
-          {inst.available_version ?? t("updates.updateAvailable")}
-        </Badge>
-      ) : (
-        <Badge variant="secondary" className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-          <CheckCircle2 className="h-3 w-3" />
-          {t("updates.upToDate")}
-        </Badge>
-      );
-    case "not_configured":
-      return (
-        <Badge variant="outline" className="text-muted-foreground">
-          <MinusCircle className="h-3 w-3" />
-          {tc("notConfigured")}
-        </Badge>
-      );
-    case "inactive":
-      return (
-        <Badge variant="outline" className="text-muted-foreground">
-          <MinusCircle className="h-3 w-3" />
-          {t("reachability.inactive")}
-        </Badge>
-      );
-    default: // unreachable | error
-      return (
-        <Badge variant="secondary" className="bg-destructive/15 text-destructive">
-          <AlertTriangle className="h-3 w-3" />
-          {t("reachability.unreachable")}
-        </Badge>
-      );
-  }
-}
-
 export function SiteUpdatesPanel({
   summary,
   loading,
@@ -88,7 +40,6 @@ export function SiteUpdatesPanel({
   onRefresh,
 }: SiteUpdatesPanelProps) {
   const t = useTranslations("sites");
-  const tc = useTranslations("common");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -136,13 +87,9 @@ export function SiteUpdatesPanel({
         >
           <PackageSearch className="h-4 w-4 text-muted-foreground shrink-0" />
           <span className="text-sm font-medium truncate">
-            {summary.with_updates > 0 ? (
-              <>
-                {t("updates.summary", { withUpdates: summary.with_updates, total: summary.total })}
-              </>
-            ) : (
-              <>{t("updates.allUpToDate")}</>
-            )}
+            {summary.up_to_date === summary.total
+              ? t("updates.allUpToDate")
+              : t("updates.summary", { withUpdates: summary.with_updates, total: summary.total })}
           </span>
           <span className="flex items-center gap-1.5 shrink-0">
             {summary.with_updates > 0 && (
@@ -173,6 +120,7 @@ export function SiteUpdatesPanel({
           </Button>
         </div>
       </div>
+      {!open && <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-[640px]">
@@ -188,9 +136,12 @@ export function SiteUpdatesPanel({
                 ...(summary.not_configured > 0
                   ? [t("updates.notConfiguredCount", { count: summary.not_configured })]
                   : []),
+                ...(summary.check_failed > 0 ? [t("updates.checkFailedCount", { count: summary.check_failed })] : []),
               ].join(PART_SEPARATOR)}
             </DialogDescription>
           </DialogHeader>
+
+          <LoadFailedLine message={error} onRetry={onRefresh} busy={loading} />
 
           {/* Search */}
           <div className="relative">
@@ -224,7 +175,7 @@ export function SiteUpdatesPanel({
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {statusBadge(inst, t, tc)}
+                    <UpdateStatusBadge update={inst} />
                   </div>
                 </div>
               ))
