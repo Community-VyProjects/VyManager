@@ -24,7 +24,7 @@ import {
   type Ospfv3WriteService,
 } from "./ospfv3";
 import { RpkiService, type RpkiCapabilities, type RpkiConfig, type RpkiWriteService } from "./rpki";
-import type { DHCPServerRanges } from "./dhcp-server";
+import { ddnsSaveOps, type DdnsCapabilities, type DdnsWriteService, type DHCPDdnsConfig, type DHCPServerRanges } from "./dhcp-server";
 import type { DHCPv6RangeKey } from "./dhcpv6-server";
 import type { StaticRoute, StaticRouteLeafRanges } from "./static-routes";
 import {
@@ -144,6 +144,8 @@ export interface VrfDhcpConfig {
   configured: boolean;
   disabled: boolean;
   shared_networks: VrfDhcpNetworkSummary[];
+  /** The global read model of `dynamic-dns-update`. */
+  ddns: DHCPDdnsConfig;
   raw_config: Record<string, unknown> | null;
 }
 
@@ -216,7 +218,7 @@ export type VrfDhcpv6RangeKey = Exclude<DHCPv6RangeKey, "pd_start_prefix_length"
 
 export type VrfDhcpRanges = Record<VrfDhcpRangeKey, NumberRange>;
 /** The CLI values of the DHCP leaves that take a fixed set. */
-export type VrfDhcpValues = Record<"ha_mode" | "ha_status" | "ddns_toggle" | "ddns_replace_client_name" | "time_zone", string[]>;
+export type VrfDhcpValues = Record<"ha_mode" | "ha_status" | "time_zone", string[]>;
 export type VrfDhcpv6Ranges = Record<VrfDhcpv6RangeKey, NumberRange>;
 
 export interface VrfCapabilities {
@@ -260,7 +262,7 @@ export interface VrfCapabilities {
   /** VRF static routes run the global route ops: these are the global bounds. */
   static: { ranges: StaticRouteLeafRanges };
   /** Null where a VRF has no DHCP server. */
-  dhcp: { ranges: VrfDhcpRanges; values: VrfDhcpValues } | null;
+  dhcp: { ranges: VrfDhcpRanges; values: VrfDhcpValues; fields: DdnsCapabilities["fields"] } | null;
   /** Null where a VRF has no DHCPv6 server. */
   dhcpv6: { ranges: VrfDhcpv6Ranges } | null;
   /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
@@ -488,6 +490,19 @@ class VrfService {
   /** Removes `vrf name <vrf> service dhcp-server` or `dhcpv6-server`, shared networks included. */
   async deleteDhcpService(vrfName: string, service: VrfDhcpService): Promise<VyOSResponse> {
     return this.batchConfigure([{ op: `delete_vrf_${service}`, value: vrfName }]);
+  }
+
+  /**
+   * The dynamic DNS save of one VRF. `vrf name <vrf> service dhcp-server dynamic-dns-update`
+   * is the global tree, so the global save ops are sent through the VRF batch route.
+   */
+  dhcpDdns(vrfName: string, run: CommitRunner = runNow): DdnsWriteService {
+    return {
+      saveDdns: async (original, updated, hasUpdateLeaf, kea, ranges, problemText) => {
+        const operations = ddnsSaveOps(original, updated, hasUpdateLeaf, kea, ranges, problemText, ",");
+        return run(() => this.batchConfigure(operations.map((operation) => operationBelowVrf("dhcp", "", [vrfName], operation))));
+      },
+    };
   }
 
   // ==========================================================================

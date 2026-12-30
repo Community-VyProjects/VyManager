@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Server, Settings2 } from "lucide-react";
-import { VrfInstance, type VrfDhcpRanges, type VrfDhcpValues } from "@/lib/api/vrf";
+import { DHCPDdnsModal } from "@/components/service/dhcp-server/DHCPDdnsModal";
+import type { ScreenBusy } from "@/components/ui/section-editor";
+import { VrfInstance, vrfService, type VrfCapabilities } from "@/lib/api/vrf";
 import { VrfDeleteService } from "./VrfDeleteService";
 import { VrfRawConfig } from "./VrfRawConfig";
 import { SchemaEditor } from "./schema/SchemaEditor";
@@ -16,18 +18,23 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
-  ranges: VrfDhcpRanges;
-  values: VrfDhcpValues;
+  capabilities: NonNullable<VrfCapabilities["dhcp"]>;
   canWrite: boolean;
   /** The VRF screen commits or re-reads the device. */
   locked: boolean;
+  /** The host's commit tracker: the VRF screen is locked while a dynamic DNS save runs. */
+  run: ScreenBusy["run"];
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, ranges, values, canWrite, locked, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, capabilities, canWrite, locked, run, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
+  const td = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   const [editOpen, setEditOpen] = useState(false);
+  const [ddnsOpen, setDdnsOpen] = useState(false);
+  const ddnsService = useMemo(() => vrfService.dhcpDdns(vrf.name, run), [vrf.name, run]);
+  const { ranges, values } = capabilities;
   const dhcp = vrf.dhcp;
 
   const editor = (
@@ -128,10 +135,27 @@ export function VrfDhcpTab({ vrf, ranges, values, canWrite, locked, onRefresh }:
             {t("tabs.editSettings")}
           </Button>
         )}
+        {canWrite && capabilities.fields.dynamic_dns_update_kea?.supported && (
+          <Button variant="outline" size="sm" onClick={() => setDdnsOpen(true)}>
+            {td("page.dynamicDns")}
+          </Button>
+        )}
         {canWrite && <VrfDeleteService vrfName={vrf.name} service="dhcp" onDeleted={onRefresh} />}
         <VrfRawConfig title={t("dhcp.rawTitle", { vrf: vrf.name })} config={dhcp.raw_config} />
       </div>
       {editor}
+      {/* Mounted per open: the form starts from the stored config. */}
+      {ddnsOpen && (
+        <DHCPDdnsModal
+          open
+          onOpenChange={setDdnsOpen}
+          onSuccess={onRefresh}
+          title={t("dhcp.ddnsTitle", { vrf: vrf.name })}
+          ddns={dhcp.ddns}
+          capabilities={capabilities}
+          service={ddnsService}
+        />
+      )}
     </div>
   );
 }

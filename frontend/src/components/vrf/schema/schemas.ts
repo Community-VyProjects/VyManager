@@ -3,15 +3,7 @@
 
 import type { VrfDhcpRangeKey, VrfDhcpv6RangeKey } from "@/lib/api/vrf";
 import { highAvailabilityCheck } from "@/lib/api/vrf-dhcp-checks";
-import { FieldKind, SectionSpec } from "./types";
-
-const DDNS_TOGGLES = ["send-updates", "conflict-resolution", "update-on-renew", "override-client-update", "override-no-update"];
-
-function ddnsKind(leaf: string): FieldKind<VrfDhcpRangeKey> {
-  if (leaf === "ttl-percent") return { type: "number", rangeKey: "ddns_ttl_percent" };
-  if (leaf === "replace-client-name") return { type: "select", valuesKey: "ddns_replace_client_name" };
-  return DDNS_TOGGLES.includes(leaf) ? { type: "select", valuesKey: "ddns_toggle" } : { type: "text" };
-}
+import { SectionSpec } from "./types";
 
 export const DHCP_SCHEMA: SectionSpec<VrfDhcpRangeKey>[] = [
   {
@@ -32,23 +24,6 @@ export const DHCP_SCHEMA: SectionSpec<VrfDhcpRangeKey>[] = [
       { op: "vrf_dhcp_ha_source_address", label: "Source address", type: "text", path: ["high-availability", "source-address"] },
       { op: "vrf_dhcp_ha_ca_certificate", label: "CA certificate", type: "text", path: ["high-availability", "ca-certificate"], pki: "cas" },
       { op: "vrf_dhcp_ha_certificate", label: "Certificate", type: "text", path: ["high-availability", "certificate"], pki: "storedCertificates" },
-    ],
-  },
-  {
-    title: "Dynamic DNS update",
-    fields: [
-      ...[
-        "send-updates", "conflict-resolution", "ttl-percent", "update-on-renew",
-        "generated-prefix", "qualifying-suffix", "replace-client-name",
-        "override-client-update", "override-no-update",
-        "hostname-char-set", "hostname-char-replacement",
-      ].map((f) => ({
-        op: "vrf_dhcp_ddns_field",
-        args: [f],
-        label: f,
-        ...ddnsKind(f),
-        path: ["dynamic-dns-update", f],
-      })),
     ],
   },
 ];
