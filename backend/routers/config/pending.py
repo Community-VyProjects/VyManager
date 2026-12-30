@@ -28,6 +28,7 @@ from fastapi_permissions import (
     is_read_only_token,
     reject_read_only_token,
     require_any_write_permission,
+    require_instance,
     require_read_permission,
     caller_is_administrator,
     require_write_permission,
@@ -568,7 +569,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     else:
         await require_any_write_permission(request)
     service = get_live_vyos_service(request)
-    instance_id = request.state.instance["id"]
+    instance_id = require_instance(request)["id"]
     actor = commit_confirm_state.current_actor.get()
     changes = candidate_state.pending(instance_id)
     chosen = {change.id: change for change in changes if body.scope == "all" or _is_mine(change, actor)}

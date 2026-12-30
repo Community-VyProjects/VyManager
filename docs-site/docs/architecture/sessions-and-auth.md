@@ -34,7 +34,7 @@ Every authenticated request updates the session's `lastActivityAt` — except a 
 
 ## Instance sessions
 
-Being logged in and being connected to a router are separate things. The `active_sessions` table holds one row per user: the instance they are currently managing, set by `POST /session/connect` from the Sites page. `SessionMiddleware` reads it on every request; handlers that touch a router return 400 ("No active instance") when it is missing.
+Being logged in and being connected to a router are separate things. The `active_sessions` table holds one row per user: the instance they are currently managing, set by `POST /session/connect` from the Sites page. `SessionMiddleware` reads it on every request; when it is missing, handlers that use the router's API return 400 ("No active instance"), and permission checks and handlers that do not use that API (stored page data, commands over SSH) return 404.
 
 The row also stores the login session token it was created under. If the same user logs in from another device, the stored token no longer matches and the instance connection is cleared — the user must reconnect to an instance on the new device.
 

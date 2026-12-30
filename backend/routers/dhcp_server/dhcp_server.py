@@ -14,6 +14,7 @@ from vyos_builders.dhcp_server import DHCPServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcp_server import DHCPServerMapper
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import inspect
 import ipaddress
@@ -283,9 +284,7 @@ async def get_dhcp_capabilities(request: Request):
         capabilities = builder.get_capabilities()
 
         # Add instance info
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:

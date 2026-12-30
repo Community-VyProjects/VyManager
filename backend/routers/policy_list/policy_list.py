@@ -8,6 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatchBuilder
@@ -116,9 +117,7 @@ def build_router(kind: str) -> APIRouter:
             version = service.get_version()
             builder = KIND_BUILDER[kind](version=version)
             capabilities = builder.get_capabilities()
-            if hasattr(request.state, "instance") and request.state.instance:
-                capabilities["instance_name"] = request.state.instance.get("name")
-                capabilities["instance_id"] = request.state.instance.get("id")
+            add_instance_identity(capabilities, request)
             return capabilities
         except HTTPException:
             raise

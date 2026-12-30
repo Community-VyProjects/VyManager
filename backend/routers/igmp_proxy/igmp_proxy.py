@@ -24,6 +24,7 @@ from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.igmp_proxy import IgmpProxyMapper
 from vyos_builders.igmp_proxy import IgmpProxyBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import inspect
 import logging
@@ -96,9 +97,7 @@ async def get_igmp_proxy_capabilities(request: Request):
         builder = IgmpProxyBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise

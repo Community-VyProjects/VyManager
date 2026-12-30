@@ -8,6 +8,7 @@ for the browser's instance: another one, or none, for a token client.
 import ast
 import asyncio
 import inspect
+import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -19,11 +20,15 @@ from fastapi import HTTPException
 import fastapi_permissions
 import session_vyos_service
 from middleware import session as session_middleware
-from middleware.session import SessionMiddleware, active_instance, still_acts_on, uses_api_token
+from middleware import audit
+from middleware.session import SessionMiddleware, active_instance, add_instance_identity, still_acts_on, uses_api_token
 from rbac_permissions import FeatureGroup, PermissionLevel
-from routers import events, show, user_management
+from routers import dashboard, events, show, user_management
 from routers.console import console
+from routers.container import container
+from routers.firewall import separators
 from routers.monitoring import monitoring
+from routers.pppoe_server import pppoe_server
 from routers.session import session as session_router
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -60,7 +65,10 @@ MAY_CALL = {
         "middleware/session.py:SessionMiddleware._resolve_cookie_instance",
         "routers/session/session.py:get_current_session",
     },
+    "get_session_cookie": {"middleware/session.py:login_token"},
+    "verify_session_cookie": {"middleware/session.py:login_token"},
     "login_token": {
+        "middleware/auth.py:AuthenticationMiddleware.dispatch",
         "middleware/session.py:session_row_is_of_this_login",
         "middleware/session.py:read_login",
         "stream_auth.py:sign_in_websocket",
@@ -190,14 +198,63 @@ def test_the_levels_of_a_request_are_read_in_one_place():
     assert callers == {"fastapi_permissions.py:instance_permissions"}
 
 
-@pytest.mark.parametrize("relative", [
-    "fastapi_permissions.py", "session_vyos_service.py", "routers/events.py", "routers/show.py",
-    "routers/user_management.py", "routers/console/console.py", "routers/monitoring/monitoring.py",
-    "routers/session/session.py",
+def _state_uses(tree):
+    """``(name, "read" or "write")`` of each use of ``state.instance`` and ``state.auth_method``."""
+    names = {"instance", "auth_method"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in names:
+            owner, name = node.value, node.attr
+            kind = "read" if isinstance(node.ctx, ast.Load) else "write"
+        elif _called(node) in {"getattr", "hasattr", "setattr"} and len(node.args) > 1:
+            owner, name = node.args[0], getattr(node.args[1], "value", None)
+            kind = "write" if _called(node) == "setattr" else "read"
+        else:
+            continue
+        if name in names and getattr(owner, "attr", getattr(owner, "id", None)) == "state":
+            yield name, kind
+
+
+def test_only_the_helpers_read_the_instance_and_the_sign_in_kind_of_a_request():
+    """Every module: the middlewares write the two values, ``active_instance`` and ``uses_api_token`` read them."""
+    found = [(relative, name, kind) for relative, tree in _sources() for name, kind in _state_uses(tree)]
+    assert sorted(use for use in found if use[2] == "read") == [
+        ("middleware/session.py", "auth_method", "read"),
+        ("middleware/session.py", "instance", "read"),
+    ]
+    assert {use for use in found if use[2] == "write"} == {
+        ("middleware/auth.py", "auth_method", "write"),
+        ("middleware/session.py", "instance", "write"),
+    }
+
+
+@pytest.mark.parametrize("source, uses", [
+    ("request.state.instance['id']", [("instance", "read")]),
+    ("http_request.state.instance.get('id')", [("instance", "read")]),
+    ("getattr(request.state, 'instance', None)", [("instance", "read")]),
+    ("hasattr(websocket.state, 'auth_method')", [("auth_method", "read")]),
+    ("state = request.state\nstate.instance", [("instance", "read")]),
+    ("request.state.instance = None", [("instance", "write")]),
+    ("getattr(request.state, 'user', None)", []),
+    ("self.instance", []),
 ])
-def test_the_modules_under_the_structure_read_the_request_through_it(relative):
-    source = (BACKEND / relative).read_text()
-    assert not re.search(r'state\.(?:instance|auth_method)\b|state, "(?:instance|auth_method)"', source)
+def test_the_scan_sees_each_way_the_state_is_read(source, uses):
+    assert list(_state_uses(ast.parse(source))) == uses
+
+
+def test_which_instance_an_answer_is_of_and_its_absence_are_worded_in_one_place():
+    named, refused = set(), set()
+    for relative, tree in _sources():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store) and getattr(node.slice, "value", None) == "instance_name":
+                named.add(relative)
+            if _called(node) in {"HTTPException", "SignInRefused"} and re.search("No active (VyOS )?instance", ast.unparse(node)):
+                refused.add(relative)
+    assert named == {"middleware/session.py"}
+    assert refused == {
+        "fastapi_permissions.py",      # require_instance
+        "session_vyos_service.py",     # a route that reaches the router: with the page to go to
+        "stream_auth.py",              # a WebSocket, which only a browser opens
+    }
 
 
 @pytest.mark.parametrize("relative", ["routers/console/console.py", "routers/monitoring/monitoring.py"])
@@ -213,7 +270,7 @@ def test_the_websocket_routers_do_not_read_a_login_themselves(relative):
 def _request(*, instance="inst-named", token=False, org="org-b", **state):
     values = {
         "user": {"id": "user-1"}, "user_id": "user-1",
-        "instance": {"id": instance} if instance else None,
+        "instance": {"id": instance} if isinstance(instance, str) else instance,
         "org": {"id": org, "name": "Org"} if org else None,
     }
     if token:
@@ -255,6 +312,14 @@ def test_the_instance_of_a_request_is_what_the_middleware_set():
     assert active_instance(SimpleNamespace(state=SimpleNamespace())) is None
     assert uses_api_token(_request(token=True)) is True
     assert uses_api_token(_request()) is False
+
+
+def test_a_capabilities_answer_names_its_instance_only_when_there_is_one():
+    capabilities = {"version": "1.5"}
+    add_instance_identity(capabilities, _request(instance=None))
+    assert capabilities == {"version": "1.5"}
+    add_instance_identity(capabilities, _request(instance={"id": "inst-1", "name": "edge", "host": "a.lab"}))
+    assert capabilities == {"version": "1.5", "instance_name": "edge", "instance_id": "inst-1"}
 
 
 LEVELS = {FeatureGroup.FIREWALL: PermissionLevel.READ, FeatureGroup.NAT: PermissionLevel.WRITE}
@@ -323,17 +388,54 @@ def test_a_status_read_is_of_the_instance_its_permission_was_checked_on(monkeypa
     assert [args for _, args in conn.queries] == [("inst-named",)]
 
 
-@pytest.mark.parametrize("module, handler", [(console, "get_console_status"), (monitoring, "get_monitoring_status")])
-def test_a_status_read_without_an_instance_is_not_found(monkeypatch, module, handler):
+@pytest.mark.parametrize("token, hint", [
+    (False, "Please connect to an instance first."),
+    (True, "Name the instance in the X-VyOS-Instance-Id header."),
+])
+@pytest.mark.parametrize("module, handler, args", [
+    (console, "get_console_status", ()),
+    (monitoring, "get_monitoring_status", ()),
+    (dashboard, "get_dashboard_layout", ()),
+    (dashboard, "save_dashboard_layout", (dashboard.DashboardLayoutRequest(layout={}),)),
+    (pppoe_server, "get_pppoe_session_labels", ()),
+    (pppoe_server, "save_pppoe_session_labels", ([],)),
+    (separators, "list_separators", ()),
+    (separators, "batch_separators", (separators.SeparatorBatchRequest(),)),
+    (container, "check_base_dir", ()),
+])
+def test_a_route_of_an_administrator_without_an_instance_says_what_to_do(monkeypatch, module, handler, args, token, hint):
+    """The permission check lets an administrator through, so the handler answers."""
     async def allow(request, feature):
         return None
 
     conn = _Conn()
-    monkeypatch.setattr(module, "require_read_permission", allow)
+    for check in ("require_read_permission", "require_write_permission", "_require_separator_permission"):
+        if hasattr(module, check):
+            monkeypatch.setattr(module, check, allow)
     monkeypatch.setattr(module, "request_scoped_conn", lambda request: conn)
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(getattr(module, handler)(_request(instance=None)))
-    assert (refused.value.status_code, refused.value.detail, conn.queries) == (404, "No active instance", [])
+        asyncio.run(getattr(module, handler)(_request(instance=None, token=token), *args))
+    assert (refused.value.status_code, refused.value.detail) == (404, f"No active VyOS instance. {hint}")
+    assert conn.queries == []
+
+
+@pytest.mark.parametrize("token, method", [(False, "session"), (True, "api_token")])
+@pytest.mark.parametrize("instance", ["inst-named", None])
+def test_the_audit_log_names_the_instance_and_the_sign_in_kind(monkeypatch, token, method, instance):
+    written = []
+
+    class Conn(_Conn):
+        async def execute(self, query, *args):
+            written.append(args)
+
+    monkeypatch.setattr(audit, "request_scoped_conn", lambda request: Conn())
+    request = _request(token=token, instance=instance)
+    request.method, request.client = "POST", None
+    request.url = SimpleNamespace(path="/vyos/nat/batch")
+    asyncio.run(audit.AuditMiddleware(app=None)._record(request, SimpleNamespace(status_code=200)))
+    ((*_, details, _ip, _agent, _org, _site, instance_id),) = written
+    assert instance_id == instance
+    assert (json.loads(details)["auth_method"], json.loads(details)["instance_id"]) == (method, instance)
 
 
 # ---------------------------------------------------------------------------

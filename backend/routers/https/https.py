@@ -17,6 +17,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
 from vyos_builders.https import HTTPSBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -128,9 +129,7 @@ async def get_https_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = HTTPSBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise

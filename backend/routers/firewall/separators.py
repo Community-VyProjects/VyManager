@@ -18,6 +18,7 @@ import asyncpg
 import uuid
 
 from fastapi_permissions import (
+    require_instance,
     require_permission,
     has_permission,
     PermissionLevel,
@@ -89,13 +90,6 @@ class SeparatorListResponse(BaseModel):
 # ========================================================================
 
 
-def _require_instance(request: Request) -> str:
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(status_code=404, detail="No active instance")
-    return instance["id"]
-
-
 async def _fetch_separators(
     conn: asyncpg.Connection, instance_id: str
 ) -> List[FirewallSeparator]:
@@ -131,7 +125,7 @@ async def list_separators(request: Request):
     """List all separators for the current instance."""
     await _require_separator_permission(request, PermissionLevel.READ)
     try:
-        instance_id = _require_instance(request)
+        instance_id = require_instance(request)["id"]
         async with request_scoped_conn(request) as conn:
             separators = await _fetch_separators(conn, instance_id)
         return SeparatorListResponse(separators=separators)
@@ -153,7 +147,7 @@ async def batch_separators(request: Request, body: SeparatorBatchRequest):
     atomically. Returns the full separator list for the instance afterwards."""
     await _require_separator_permission(request, PermissionLevel.WRITE)
     try:
-        instance_id = _require_instance(request)
+        instance_id = require_instance(request)["id"]
 
         for up in body.upserts:
             if up.family not in VALID_FAMILIES:

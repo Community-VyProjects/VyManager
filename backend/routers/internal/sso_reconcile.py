@@ -14,6 +14,7 @@ _normalize_claim_value belongs in that file too.
 """
 
 import base64
+import hmac
 import json
 import logging
 import os
@@ -51,13 +52,12 @@ def _internal_secret() -> str:
 
 
 def _require_internal_auth(x_internal_auth: Optional[str]) -> None:
-    import hmac
-
     expected = _internal_secret()
     if not expected:
         raise HTTPException(status_code=500,
                             detail="Server is not configured for internal requests")
-    if not x_internal_auth or not hmac.compare_digest(x_internal_auth, expected):
+    # Bytes: compare_digest raises on a str with non-ASCII characters, which a header can hold.
+    if not x_internal_auth or not hmac.compare_digest(x_internal_auth.encode("utf-8"), expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 

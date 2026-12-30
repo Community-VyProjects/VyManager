@@ -14,6 +14,7 @@ from vyos_builders.ospfv3 import Ospfv3BatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.ospfv3 import Ospfv3Mapper
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -173,9 +174,7 @@ async def get_ospfv3_capabilities(request: Request):
         builder = Ospfv3BatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise
