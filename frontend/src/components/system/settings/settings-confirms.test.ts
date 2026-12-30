@@ -111,7 +111,7 @@ describe("system settings page load", () => {
 
   it("picks the tab again on every URL change, without copying it into state in an effect", () => {
     assert.doesNotMatch(page, /set-state-in-effect/);
-    assert.match(page, /if \(urlTab !== shownUrlTab\) \{\n\s*setShownUrlTab\(urlTab\);\n\s*setSelectedTab\(urlTab\);\n\s*\}/);
+    assert.match(page, /const \[selectedTab, setSelectedTab\] = useLinkedSection\(SYSTEM_SETTINGS_TABS\);/);
   });
 
   it("passes the task scheduler only what it reads", () => {

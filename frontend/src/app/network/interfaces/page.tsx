@@ -84,12 +84,11 @@ import { Loads } from "@/lib/overlapping-reads";
 import { RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
-import type { SectionPick } from "@/lib/query-tabs";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
-import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
+import { VLAN_LEVELS, VLAN_PARENTS, type SectionPick } from "@/lib/query-tabs";
 
-type VlanSubTab = "vif" | "vif-s" | "vif-c";
+type VlanSubTab = (typeof VLAN_LEVELS)[number];
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
 type DeleteSubject =
   | { kind: Exclude<InterfaceType, "vlan" | "wireguard" | "vpp">; name: string }
