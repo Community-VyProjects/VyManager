@@ -160,10 +160,10 @@ def test_suricata_capabilities_follow_the_device():
         ("set_log_eve_filename", ("eve\u2029.json",), "Invalid log file name"),
         ("set_log_eve_filename", ("a,b.json",), "Invalid log file name"),
         ("set_address_group", ("Home",), "Group names must be"),
-        ("set_address", ("home-net", "192.168.1.1/24"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "not-an-ip"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "10.0.0.1,10.0.0.2"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "!!10.0.0.1"), "Invalid address or prefix"),
+        ("set_address", ("home-net", "192.168.1.1/24"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "not-an-ip"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "10.0.0.1,10.0.0.2"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "!!10.0.0.1"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
         ("set_port", ("http-ports", "0"), "port must be a number from 1 to 65535"),
         ("set_port", ("http-ports", "00"), "port must be a number from 1 to 65535"),
         ("set_port", ("http-ports", "65536"), "port must be a number from 1 to 65535"),
@@ -179,8 +179,8 @@ def test_suricata_capabilities_follow_the_device():
         ("set_port", ("http-ports", "1-2-3"), "Invalid port or port range"),
         ("set_port", ("http-ports", "000001-2"), "Invalid port or port range"),
         ("set_port", ("http-ports", "1005-1001"), "Port range start must not exceed the end"),
-        ("set_address", ("home-net", "fe80::1%eth0"), "Invalid address or prefix"),
-        ("set_address", ("home-net", "2001:db8::1/32"), "Invalid address or prefix"),
+        ("set_address", ("home-net", "fe80::1%eth0"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
+        ("set_address", ("home-net", "2001:db8::1/32"), "address must be an IPv4 or IPv6 address, or a prefix with no host bits set"),
         ("set_log_eve_filetype", ("redis",), "log destination must be one of: regular, syslog"),
         ("set_log_eve_type", ("geoip",), "log type must be one of: "),
         ("set_address_group_ref", ("external-net", "!"), "Invalid group reference"),
@@ -202,6 +202,54 @@ def test_suricata_port_accepts_what_the_device_accepts(value):
     builder.set_port("http-ports", value)
     builder.delete_port("http-ports", value)
     assert [item["path"][-1] for item in builder.get_operations()] == [value, value]
+
+
+# Each row: the value, and whether the 1.5 lab validators of `address-group <name> address` take it.
+# One value the validators take is refused on purpose and has no row: the bare number `10`.
+LAB_ADDRESSES = [
+    ("10.0.0.1", True),
+    ("0.0.0.0/0", True),
+    ("10.0.0.1/32", True),
+    ("10.0.0.0/8", True),
+    ("!10.0.0.1", True),
+    ("!10.0.0.0/8", True),
+    ("2001:db8::1", True),
+    ("2001:DB8::1", True),
+    ("::/0", True),
+    ("::1/128", True),
+    ("2001:db8::/32", True),
+    ("::ffff:0:0/96", True),
+    ("!2001:db8::1", True),
+    ("!2001:db8::/32", True),
+    ("10.0.0.0/33", False),
+    ("10.0.0.0/08", False),
+    ("10.0.0.0/255.0.0.0", False),
+    ("10.0.0.0/0.255.255.255", False),
+    ("10.0.0.0/", False),
+    ("010.0.0.1", False),
+    ("!10.0.0.1/8", False),
+    ("! 10.0.0.1", False),
+    ("!", False),
+    ("2001:db8::/129", False),
+    ("2001:db8::/032", False),
+    ("::ffff:192.0.2.1", False),
+    ("::192.0.2.0/120", False),
+    ("!fe80::1%eth0", False),
+    ("10.0.0.1-10.0.0.2", False),
+]
+
+
+@pytest.mark.parametrize("value, taken", LAB_ADDRESSES)
+@pytest.mark.parametrize("method", ["set_address", "delete_address"])
+def test_suricata_address_takes_what_the_device_takes(method, value, taken):
+    builder = SuricataBatchBuilder(version="1.5")
+    if taken:
+        getattr(builder, method)("home-net", value)
+        assert [item["path"][-1] for item in builder.get_operations()] == [value]
+        return
+    with pytest.raises(ValueError, match="^address must be an IPv4 or IPv6 address, or a prefix with no host bits set$"):
+        getattr(builder, method)("home-net", value)
+    assert builder.get_operations() == []
 
 
 # The lab port-range validator takes a leading zero and stores the value as typed.
