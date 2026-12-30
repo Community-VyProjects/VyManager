@@ -224,6 +224,7 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
   it("holds only the pages once disconnected, and is ready", async () => {
     await connect("A");
     for (let turn = 0; turn < 5; turn += 1) await answer();
+    grant({});
     await connect(null);
     assert.equal(search.isIndexing, false);
     assert.equal(search.indexReady, true);
