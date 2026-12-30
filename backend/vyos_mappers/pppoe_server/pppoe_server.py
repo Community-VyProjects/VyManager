@@ -5,11 +5,11 @@ Shared ``service pppoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ipv6-peer-interface-id-secret`` leaves live on the 1.5 subclass in
 ``pppoe_server_versions``.
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "pppoe-server"]
 
@@ -50,11 +50,11 @@ RANGES: Dict[str, Dict[str, float]] = {
 }
 
 
-class PPPoEServerMapper(BaseFeatureMapper):
+class PPPoEServerMapper(VersionedNodeMapper):
     """Shared PPPoE server commands."""
 
     # node -> path methods that only the version subclass defines
-    _VERSIONED_NODES = {
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "any_login": ("get_auth_any_login",),
         "vlan_mon": ("get_interface_vlan_mon",),
         "ipv6_peer_interface_id_secret": (
@@ -62,27 +62,7 @@ class PPPoEServerMapper(BaseFeatureMapper):
             "get_ppp_ipv6_peer_interface_id_secret_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"pppoe-server {node} is not supported on this device")
+    _NODE_LABEL = "pppoe-server {node}"
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` / ``val_help`` lists)

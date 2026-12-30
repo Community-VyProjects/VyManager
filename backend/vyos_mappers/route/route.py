@@ -10,11 +10,11 @@ exist only on 1.5; those paths live on
 ``hop-limit`` only under ``route6``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from vyos_builders.value_checks import choice, interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..rule_tree import tree_set_paths
 
@@ -81,7 +81,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class RouteMapper(BaseFeatureMapper):
+class RouteMapper(VersionedNodeMapper):
     """Policy route paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -105,27 +105,7 @@ class RouteMapper(BaseFeatureMapper):
             "get_set_vrf_path",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Policy route nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"policy route {node} is not supported on this device")
+    _NODE_LABEL = "policy route {node}"
 
     # ========================================================================
     # Value lists

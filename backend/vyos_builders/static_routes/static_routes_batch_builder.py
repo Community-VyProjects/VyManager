@@ -1174,19 +1174,20 @@ class StaticRoutesBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         """Flags for the leaves only one VyOS version has."""
         mapper = self.m
+        nodes = mapper.versioned_nodes()
         return {
             "version": self.version,
             "features": {
                 "route_ipv4_segments": {
-                    "supported": mapper.supports_node(IPV4_SEGMENTS),
+                    "supported": IPV4_SEGMENTS in nodes,
                     "description": "SRv6 segments on IPv4 route next-hops and interfaces",
                 },
                 "next_hop_bfd_source_profile": {
-                    "supported": mapper.supports_node(SOURCE_PROFILE),
+                    "supported": SOURCE_PROFILE in nodes,
                     "description": "BFD profile per multi-hop source address",
                 },
                 "multicast_mroute": {
-                    "supported": mapper.supports_node(MROUTE),
+                    "supported": MROUTE in nodes,
                     "description": "Multicast routes as one mroute node with next-hop and interface disable",
                 },
                 "route_dhcp_interface_multi": {

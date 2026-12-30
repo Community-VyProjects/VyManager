@@ -38,11 +38,11 @@ Lab commit rules no op enforces (the caller sends the ops together):
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import ip_address, number, supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ("protocols", "nhrp")
 
@@ -66,7 +66,7 @@ _PASS_PHRASE = re.compile(r"[^ \t\n\r\f\v]+")
 PASS_PHRASE_MAX_BYTES = 8
 
 
-class NhrpMapper(BaseFeatureMapper):
+class NhrpMapper(VersionedNodeMapper):
     """NHRP commands both labs share. The factory returns a version subclass."""
 
     # The same leaf under a different name per version; the subclasses set them.
@@ -104,22 +104,7 @@ class NhrpMapper(BaseFeatureMapper):
         NETWORK_ID_NODE: ("get_network_id_path", "get_network_id_base_path"),
         REGISTRATION_NO_UNIQUE_NODE: ("get_registration_no_unique_path",),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"nhrp {node} is not supported on this device")
+    _NODE_LABEL = "nhrp {node}"
 
     # ========================================================================
     # Value lists and ranges (lab templates; the subclasses fill them)

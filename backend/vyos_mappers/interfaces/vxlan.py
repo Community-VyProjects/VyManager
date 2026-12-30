@@ -29,11 +29,11 @@ Config tree:
     vrf              (txt)
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # The lab tag regex for `interfaces vxlan <name>` (same on 1.4 and 1.5).
@@ -55,7 +55,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class VxlanInterfaceMapper(BaseFeatureMapper):
+class VxlanInterfaceMapper(VersionedNodeMapper):
     """Mapper for VXLAN interface commands shared by VyOS 1.4 and 1.5."""
 
     # ========================================================================
@@ -73,23 +73,7 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
             "get_vlan_to_vni_description_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only vxlan leaves this device has.
-
-        IPv6 address interface-identifier and the vlan-to-vni description live
-        on the 1.5 subclass as path methods. Capabilities and builder ops read
-        this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"vxlan {node} is not supported on this device")
+    _NODE_LABEL = "vxlan {node}"
 
     # ========================================================================
     # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)

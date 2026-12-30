@@ -26,7 +26,7 @@ import re
 
 from vyos_builders.value_checks import choice, interface_name, stored_number, supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
 
 BASE = ["qos"]
@@ -259,7 +259,7 @@ def _containers(names) -> FrozenSet[str]:
     return frozenset(found)
 
 
-class QoSMapper(BaseFeatureMapper):
+class QoSMapper(VersionedNodeMapper):
     """Shared QoS commands (the 1.4 tree)."""
 
     # node -> path methods that only the version subclass defines
@@ -276,6 +276,7 @@ class QoSMapper(BaseFeatureMapper):
         ),
         "class match-group": ("get_class_match_group",),
     }
+    _NODE_LABEL = "qos {node}"
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config
@@ -299,27 +300,6 @@ class QoSMapper(BaseFeatureMapper):
     def get_cake_stats_op(self, ifname: str) -> Tuple[str, Dict[str, Any]]:
         """``show qos cake interface <if>``: one cake qdisc."""
         return "ShowCakeQos", {"ifname": ifname}
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"qos {node} is not supported on this device")
 
     # ========================================================================
     # Leaf tables and allowed values (lab templates)

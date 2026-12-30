@@ -18,11 +18,11 @@ VRF ``PathPrefixMapper`` does not mistake them for a path.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from vyos_builders.value_checks import supported
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "dhcpv6-server"]
 SNN = BASE + ["shared-network-name"]
@@ -99,7 +99,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class DHCPv6ServerMapper(BaseFeatureMapper):
+class DHCPv6ServerMapper(VersionedNodeMapper):
     """Shared mapper for ``service dhcpv6-server``."""
 
     # Set by each version subclass from its lab template tree.
@@ -158,27 +158,7 @@ class DHCPv6ServerMapper(BaseFeatureMapper):
             "get_subnet_pd_start_prefix_length_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"dhcpv6-server {node} is not supported on this device")
+    _NODE_LABEL = "dhcpv6-server {node}"
 
     # ========================================================================
     # Value lists and ranges (lab templates)

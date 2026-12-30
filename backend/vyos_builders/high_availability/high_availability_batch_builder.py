@@ -274,8 +274,8 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
 
     def delete_vrrp_group_health_check_timeout(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self._versioned_path(
-            "vrrp group health-check timeout", "get_vrrp_group_health_check_path", name,
-        ) + ["timeout"])
+            "vrrp group health-check timeout", "get_vrrp_group_health_check_timeout_delete_path", name,
+        ))
 
     def delete_vrrp_group_health_check(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_group_health_check_path(name))
@@ -375,8 +375,8 @@ class HighAvailabilityBatchBuilder(BatchBuilder):
 
     def delete_vrrp_sync_group_health_check_timeout(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self._versioned_path(
-            "vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_path", name,
-        ) + ["timeout"])
+            "vrrp sync-group health-check timeout", "get_vrrp_sync_group_health_check_timeout_delete_path", name,
+        ))
 
     def delete_vrrp_sync_group_health_check(self, name: str) -> "HighAvailabilityBatchBuilder":
         return self.add_delete(self.m.get_vrrp_sync_group_health_check_path(name))

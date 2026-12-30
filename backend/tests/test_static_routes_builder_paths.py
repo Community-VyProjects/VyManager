@@ -385,9 +385,9 @@ def test_versioned_nodes_are_the_subclass_path_methods():
 
 def test_gates_read_the_mapper_not_the_version(monkeypatch):
     """Removing the 1.5 path method hides and rejects it on a 1.5 string;
-    adding it to the 1.4 class allows it on a 1.4 string. A version check in
-    the builder or the capabilities fails this."""
-    segments = StaticRoutesMapperV1_5.get_route_next_hop_segments
+    adding the node's methods to the 1.4 class allows it on a 1.4 string. A
+    version check in the builder or the capabilities fails this."""
+    methods = {name: getattr(StaticRoutesMapperV1_5, name) for name in StaticRoutesMapper._VERSIONED_NODES[IPV4_SEGMENTS]}
     monkeypatch.delattr(StaticRoutesMapperV1_5, "get_route_next_hop_segments")
     assert _features("1.5")["route_ipv4_segments"]["supported"] is False
     assert _vrf_features("1.5")["static_route_ipv4_segments"]["supported"] is False
@@ -398,7 +398,8 @@ def test_gates_read_the_mapper_not_the_version(monkeypatch):
     with pytest.raises(ValueError, match="route segments is not supported"):
         VrfBatchBuilder("1.5").set_vrf_static_route_next_hop_segments("T-V", "198.51.100.0/24,192.0.2.1,fc00::1")
 
-    monkeypatch.setattr(StaticRoutesMapperV1_4, "get_route_next_hop_segments", segments, raising=False)
+    for name, method in methods.items():
+        monkeypatch.setattr(StaticRoutesMapperV1_4, name, method, raising=False)
     assert _features("1.4")["route_ipv4_segments"]["supported"] is True
     assert _vrf_features("1.4")["static_route_ipv4_segments"]["supported"] is True
     builder = StaticRoutesBatchBuilder(version="1.4")

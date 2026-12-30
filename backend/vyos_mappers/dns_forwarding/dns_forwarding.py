@@ -17,11 +17,11 @@ shared ``interface_name``). Addresses and other names are left to the device.
 
 from __future__ import annotations
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import choice, interface_name, number, stored_number
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "dns", "forwarding"]
 
@@ -94,7 +94,7 @@ def _tag(value: str, key: str) -> str:
     return stored_number(LABELS[key], value, RANGES[key])
 
 
-class DNSForwardingMapper(BaseFeatureMapper):
+class DNSForwardingMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         ZONE_CACHE_NODE: (
@@ -136,27 +136,7 @@ class DNSForwardingMapper(BaseFeatureMapper):
             "get_ttl_percent_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """DNS forwarding nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"dns forwarding {node} is not supported on this device")
+    _NODE_LABEL = "dns forwarding {node}"
 
     # ========================================================================
     # Value lists and ranges (lab templates)

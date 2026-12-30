@@ -214,6 +214,7 @@ class VrfBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         vrf_mapper = self.m
         static_mapper = cast(StaticRoutesMapper, self.mappers["static_routes"])
+        static_nodes = static_mapper.versioned_nodes()
         dhcp_mapper = cast(DHCPServerMapper, self.mappers["dhcp_server"])
         dhcpv6_mapper = cast(DHCPv6ServerMapper, self.mappers["dhcpv6_server"])
 
@@ -283,11 +284,11 @@ class VrfBatchBuilder(BatchBuilder):
                     "description": "DHCPv6 server configuration within VRF (VyOS 1.5+ only)",
                 },
                 "static_route_ipv4_segments": {
-                    "supported": static_mapper.supports_node(IPV4_SEGMENTS),
+                    "supported": IPV4_SEGMENTS in static_nodes,
                     "description": "SRv6 segments on IPv4 static route next-hops and interfaces",
                 },
                 "static_route_bfd_source_profile": {
-                    "supported": static_mapper.supports_node(SOURCE_PROFILE),
+                    "supported": SOURCE_PROFILE in static_nodes,
                     "description": "BFD profile per static route multi-hop source address",
                 },
                 "static_route_dhcp_interface_multi": {

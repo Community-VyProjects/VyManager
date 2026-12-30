@@ -6,9 +6,9 @@ have. ``apply-to-bridged-traffic``, ``geoip``, ``state-policy offload`` and
 ``firewall_global_options_versions.v1_5.FirewallGlobalOptionsMapperV1_5``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 # Lab `allowed:` lines, the same on 1.4 and 1.5.
 TOGGLE_VALUES = ("enable", "disable")
@@ -22,7 +22,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class FirewallGlobalOptionsMapper(BaseFeatureMapper):
+class FirewallGlobalOptionsMapper(VersionedNodeMapper):
     """Firewall global-options paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -49,30 +49,10 @@ class FirewallGlobalOptionsMapper(BaseFeatureMapper):
             "get_timeout_leaf_path",
         ),
     }
+    _NODE_LABEL = "firewall global-options {node}"
 
     def _base(self) -> List[str]:
         return ["firewall", "global-options"]
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Global-options nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"firewall global-options {node} is not supported on this device")
 
     # ========================================================================
     # Value lists

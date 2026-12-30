@@ -3,7 +3,7 @@
 One class holds the ``policy route-map`` commands both VyOS versions have,
 with the 1.4 values. ``match rpki-extcommunity`` and ``match source-peer``
 exist only on 1.5; their path methods live on the 1.5 subclass, and
-``_VERSIONED_NODES`` maps each node to the path method that defines it.
+``_VERSIONED_NODES`` maps each node to the path methods under it.
 Value lists that differ by version (EVPN route types, the table range, and
 whether ``set as-path prepend`` excludes ``prepend-last-as``) are methods the
 subclass overrides.
@@ -13,11 +13,11 @@ value leaf, a value form (the node plus the value, used to set it). A flag is
 set and deleted on the same path.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..rule_tree import tree_set_paths
 
 # Version-only rule nodes (keys of RouteMapMapper._VERSIONED_NODES).
@@ -84,29 +84,14 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class RouteMapMapper(BaseFeatureMapper):
+class RouteMapMapper(VersionedNodeMapper):
     """Route-map commands both VyOS versions have."""
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        MATCH_RPKI_EXTCOMMUNITY: "get_match_rpki_extcommunity_path",
-        MATCH_SOURCE_PEER: "get_match_source_peer_path",
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        MATCH_RPKI_EXTCOMMUNITY: ("get_match_rpki_extcommunity_path", "get_match_rpki_extcommunity"),
+        MATCH_SOURCE_PEER: ("get_match_source_peer_path", "get_match_source_peer"),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only rule nodes this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"route-map rule {node} is not supported on this device")
+    _NODE_LABEL = "route-map rule {node}"
 
     # ========================================================================
     # Value lists

@@ -5,9 +5,9 @@ Shared ``vpn l2tp remote-access`` commands for VyOS 1.4 and 1.5. The 1.5-only
 ``ppp-options ipv6-peer-interface-id-secret`` leaf lives on the 1.5 subclass.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, float]] = {
@@ -43,29 +43,17 @@ RANGES: Dict[str, Dict[str, float]] = {
 }
 
 
-class L2TPMapper(BaseFeatureMapper):
+class L2TPMapper(VersionedNodeMapper):
     """Shared L2TP remote-access commands."""
 
-    # node -> path method that only the version subclass defines
-    _VERSIONED_NODES = {
-        "ppp_ipv6_peer_interface_id_secret": "get_ppp_ipv6_peer_interface_id_secret_path",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "ppp_ipv6_peer_interface_id_secret": (
+            "get_ppp_ipv6_peer_interface_id_secret_path",
+            "get_ppp_ipv6_peer_interface_id_secret_delete_path",
+        ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"l2tp {node} is not supported on this device")
+    _NODE_LABEL = "l2tp {node}"
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_l2tp_config

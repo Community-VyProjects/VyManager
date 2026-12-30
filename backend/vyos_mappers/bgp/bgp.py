@@ -26,10 +26,10 @@ from vyos_builders.value_checks import (
     word,
 )
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 
-class BgpMapper(BaseFeatureMapper):
+class BgpMapper(VersionedNodeMapper):
     """Shared BGP commands. 1.5-only path methods live on the subclass."""
 
     # protocols bgp address-family ipv4-unicast redistribute (both labs).
@@ -121,23 +121,35 @@ class BgpMapper(BaseFeatureMapper):
         "l2vpn-evpn",
     )
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "neighbor link-state": "get_neighbor_link_state",
-        "peer-group link-state": "get_peer_group_link_state",
-        "neighbor bfd strict": "get_neighbor_bfd_strict",
-        "neighbor bfd strict hold-time": "get_neighbor_bfd_strict_hold_time",
-        "peer-group bfd strict": "get_peer_group_bfd_strict",
-        "peer-group bfd strict hold-time": "get_peer_group_bfd_strict_hold_time",
-        "peer-group solo": "get_peer_group_solo",
-        "as-notation": "get_parameters_as_notation",
-        "input-queue-limit": "get_parameters_input_queue_limit",
-        "output-queue-limit": "get_parameters_output_queue_limit",
-        "update-delay establish-wait": "get_parameters_update_delay_establish_wait",
-        "update-delay max-delay": "get_parameters_update_delay_max_delay",
-        "update-delay": "get_parameters_update_delay_delete",
-        "bmp source-interface": "get_bmp_target_source_interface",
-        "remote-as auto": "get_neighbor_remote_as_auto",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "neighbor link-state": ("get_neighbor_link_state",),
+        "peer-group link-state": ("get_peer_group_link_state",),
+        "neighbor bfd strict": ("get_neighbor_bfd_strict",),
+        "neighbor bfd strict hold-time": (
+            "get_neighbor_bfd_strict_hold_time",
+            "get_neighbor_bfd_strict_hold_time_delete",
+        ),
+        "peer-group bfd strict": ("get_peer_group_bfd_strict",),
+        "peer-group bfd strict hold-time": (
+            "get_peer_group_bfd_strict_hold_time",
+            "get_peer_group_bfd_strict_hold_time_delete",
+        ),
+        "peer-group solo": ("get_peer_group_solo",),
+        "as-notation": ("get_parameters_as_notation", "get_parameters_as_notation_delete"),
+        "input-queue-limit": ("get_parameters_input_queue_limit", "get_parameters_input_queue_limit_delete"),
+        "output-queue-limit": ("get_parameters_output_queue_limit", "get_parameters_output_queue_limit_delete"),
+        "update-delay establish-wait": (
+            "get_parameters_update_delay_establish_wait",
+            "get_parameters_update_delay_establish_wait_delete",
+        ),
+        "update-delay max-delay": (
+            "get_parameters_update_delay_max_delay",
+            "get_parameters_update_delay_max_delay_delete",
+        ),
+        "update-delay": ("get_parameters_update_delay_delete",),
+        "bmp source-interface": ("get_bmp_target_source_interface", "get_bmp_target_source_interface_delete"),
+        "remote-as auto": ("get_neighbor_remote_as_auto",),
     }
 
     # Valueless control leaves under address-family l2vpn-evpn. Present on
@@ -362,22 +374,6 @@ class BgpMapper(BaseFeatureMapper):
 
     def _require_graceful_restart(self, value: str) -> None:
         supported("graceful-restart", value, self.graceful_restart_values())
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities and
-        the builder read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_bgp_config

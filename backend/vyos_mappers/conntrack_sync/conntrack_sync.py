@@ -4,11 +4,11 @@ One class holds the commands both VyOS versions have. ``purge-timeout`` and
 IPv6 peer, listen and multicast addresses exist only on 1.5; those live on
 ``conntrack_sync_versions.v1_5.ConntrackSyncMapperV1_5``.
 """
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "conntrack-sync"]
 
@@ -24,32 +24,12 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class ConntrackSyncMapper(BaseFeatureMapper):
+class ConntrackSyncMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "purge-timeout": ("get_purge_timeout", "get_purge_timeout_delete"),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Conntrack-sync nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"conntrack-sync {node} is not supported on this device")
+    _NODE_LABEL = "conntrack-sync {node}"
 
     # ========================================================================
     # Value lists

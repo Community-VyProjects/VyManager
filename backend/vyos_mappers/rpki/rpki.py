@@ -15,9 +15,9 @@ Config tree (both versions):
     retry-interval
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 # Lab syntax bounds (protocols rpki, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
@@ -29,7 +29,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class RpkiMapper(BaseFeatureMapper):
+class RpkiMapper(VersionedNodeMapper):
     """RPKI paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only cache leaf -> every path method for it (on the subclass).
@@ -39,30 +39,10 @@ class RpkiMapper(BaseFeatureMapper):
             "get_cache_source_address_delete",
         ),
     }
+    _NODE_LABEL = "rpki cache {node}"
 
     def _rpki(self) -> List[str]:
         return ["protocols", "rpki"]
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Cache leaves only some VyOS versions have.
-
-        A leaf counts when every path method for it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"rpki cache {node} is not supported on this device")
 
     # ========================================================================
     # Config read

@@ -4,11 +4,11 @@ The shared class holds the commands both labs have. The 1.5 subclass adds the
 VRRP ``health-check timeout`` leaves and ``vrrp snmp trap``.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import choice, interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["high-availability"]
 
@@ -39,7 +39,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class HighAvailabilityMapper(BaseFeatureMapper):
+class HighAvailabilityMapper(VersionedNodeMapper):
     """Shared high-availability commands. 1.5-only path methods live on the subclass."""
 
     # virtual-server forward-method allowed values (both labs). `dr` is the
@@ -66,27 +66,22 @@ class HighAvailabilityMapper(BaseFeatureMapper):
     # vrrp global-parameters version: numeric --range 2-3 (both labs).
     _VRRP_VERSIONS = ("2", "3")
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "vrrp group health-check timeout": "get_vrrp_group_health_check_timeout_path",
-        "vrrp sync-group health-check timeout": "get_vrrp_sync_group_health_check_timeout_path",
-        "vrrp snmp trap": "get_vrrp_snmp_trap_path",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "vrrp group health-check timeout": (
+            "get_vrrp_group_health_check_timeout_path",
+            "get_vrrp_group_health_check_timeout_delete_path",
+        ),
+        "vrrp sync-group health-check timeout": (
+            "get_vrrp_sync_group_health_check_timeout_path",
+            "get_vrrp_sync_group_health_check_timeout_delete_path",
+        ),
+        "vrrp snmp trap": ("get_vrrp_snmp_trap_path",),
     }
 
     # ========================================================================
     # Core
     # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_ha_config

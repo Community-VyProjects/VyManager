@@ -778,7 +778,7 @@ def test_factory_returns_the_subclass_elsewhere(version):
 
 
 def test_version_only_paths_live_on_the_subclass():
-    for method in RouteMapMapper._VERSIONED_NODES.values():
+    for method in (m for methods in RouteMapMapper._VERSIONED_NODES.values() for m in methods):
         assert not hasattr(RouteMapMapper, method)
         assert method in RouteMapMapperV1_5.__dict__
     assert "__init__" not in RouteMapMapper.__dict__
