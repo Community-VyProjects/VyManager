@@ -5,9 +5,9 @@ have (telegraf, zabbix-agent). The 1.5 subclass adds prometheus, network-event,
 telegraf frr-metrics and global-tag, and zabbix-agent authentication and vrf.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List, Tuple
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "monitoring"]
 TELEGRAF = BASE + ["telegraf"]
@@ -31,7 +31,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class ServiceMonitoringMapper(BaseFeatureMapper):
+class ServiceMonitoringMapper(VersionedNodeMapper):
     """Shared service monitoring commands. 1.5-only path methods live on the subclass."""
 
     # telegraf source allowed values (both labs).
@@ -46,30 +46,80 @@ class ServiceMonitoringMapper(BaseFeatureMapper):
     # zabbix-agent log debug-level allowed values (both labs).
     _DEBUG_LEVELS = ("basic", "critical", "error", "warning", "debug", "extended-debug")
 
-    # Nodes only 1.5 has, mapped to a path method the subclass defines.
-    _VERSIONED_NODES = {
-        "prometheus": "get_prometheus_delete",
-        "network-event": "get_network_event",
-        "telegraf frr-metrics": "get_telegraf_frr_metrics",
-        "telegraf global-tag": "get_telegraf_global_tag_delete",
-        "zabbix-agent authentication": "get_zabbix_auth_delete",
-        "zabbix-agent vrf": "get_zabbix_vrf_delete",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "prometheus": (
+            "get_prometheus_delete",
+            "get_prometheus_blackbox_dns_query_name",
+            "get_prometheus_blackbox_dns_query_name_delete",
+            "get_prometheus_blackbox_dns_query_type",
+            "get_prometheus_blackbox_dns_query_type_delete",
+            "get_prometheus_blackbox_exporter",
+            "get_prometheus_blackbox_exporter_all_listen_addresses_delete",
+            "get_prometheus_blackbox_exporter_listen_address",
+            "get_prometheus_blackbox_exporter_port",
+            "get_prometheus_blackbox_exporter_port_delete",
+            "get_prometheus_blackbox_exporter_vrf",
+            "get_prometheus_blackbox_exporter_vrf_delete",
+            "get_prometheus_blackbox_module",
+            "get_prometheus_blackbox_module_ip_protocol_fallback",
+            "get_prometheus_blackbox_module_preferred_ip_protocol",
+            "get_prometheus_blackbox_module_preferred_ip_protocol_delete",
+            "get_prometheus_blackbox_module_timeout",
+            "get_prometheus_blackbox_module_timeout_delete",
+            "get_prometheus_frr_exporter",
+            "get_prometheus_frr_exporter_all_listen_addresses_delete",
+            "get_prometheus_frr_exporter_all_ospf_instances_delete",
+            "get_prometheus_frr_exporter_bgp_option",
+            "get_prometheus_frr_exporter_bgp_peer_description",
+            "get_prometheus_frr_exporter_bgp_peer_description_delete",
+            "get_prometheus_frr_exporter_collector",
+            "get_prometheus_frr_exporter_listen_address",
+            "get_prometheus_frr_exporter_ospf_instance",
+            "get_prometheus_frr_exporter_port",
+            "get_prometheus_frr_exporter_port_delete",
+            "get_prometheus_frr_exporter_vrf",
+            "get_prometheus_frr_exporter_vrf_delete",
+            "get_prometheus_node_exporter",
+            "get_prometheus_node_exporter_all_listen_addresses_delete",
+            "get_prometheus_node_exporter_listen_address",
+            "get_prometheus_node_exporter_port",
+            "get_prometheus_node_exporter_port_delete",
+            "get_prometheus_node_exporter_textfile_collector",
+            "get_prometheus_node_exporter_vrf",
+            "get_prometheus_node_exporter_vrf_delete",
+        ),
+        "network-event": (
+            "get_network_event",
+            "get_network_event_all_events_delete",
+            "get_network_event_event",
+            "get_network_event_log_level",
+            "get_network_event_log_level_delete",
+            "get_network_event_queue_size",
+            "get_network_event_queue_size_delete",
+        ),
+        "telegraf frr-metrics": ("get_telegraf_frr_metrics",),
+        "telegraf global-tag": (
+            "get_telegraf_global_tag_delete",
+            "get_telegraf_all_global_tags_delete",
+            "get_telegraf_global_tag",
+        ),
+        "zabbix-agent authentication": (
+            "get_zabbix_auth_delete",
+            "get_zabbix_auth_mode",
+            "get_zabbix_auth_mode_delete",
+            "get_zabbix_auth_psk_id",
+            "get_zabbix_auth_psk_id_delete",
+            "get_zabbix_auth_psk_secret",
+            "get_zabbix_auth_psk_secret_delete",
+        ),
+        "zabbix-agent vrf": ("get_zabbix_vrf_delete", "get_zabbix_vrf"),
     }
+    _NODE_LABEL = "service monitoring {node}"
 
     # ========================================================================
     # Core
     # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"service monitoring {node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_service_monitoring_config

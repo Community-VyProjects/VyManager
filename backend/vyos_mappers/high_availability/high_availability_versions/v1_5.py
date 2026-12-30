@@ -26,8 +26,14 @@ class HighAvailabilityMapperV1_5(HighAvailabilityMapper):
     def get_vrrp_group_health_check_timeout_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "health-check", "timeout", value]
 
+    def get_vrrp_group_health_check_timeout_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "group", name, "health-check", "timeout"]
+
     def get_vrrp_sync_group_health_check_timeout_path(self, name: str, value: str) -> List[str]:
         return BASE + ["vrrp", "sync-group", name, "health-check", "timeout", value]
+
+    def get_vrrp_sync_group_health_check_timeout_delete_path(self, name: str) -> List[str]:
+        return BASE + ["vrrp", "sync-group", name, "health-check", "timeout"]
 
     def get_vrrp_snmp_trap_path(self) -> List[str]:
         return BASE + ["vrrp", "snmp", "trap"]

@@ -14,18 +14,18 @@ Capabilities and the builder read ``versioned_nodes()`` instead of
 the version string.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import choice, interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces wireless`` tag syntax on both labs (node.def validate-value regex).
 WIRELESS_NAME_PATTERN = r"wlan[0-9]+"
 
 
-class WirelessInterfaceMapper(BaseFeatureMapper):
+class WirelessInterfaceMapper(VersionedNodeMapper):
     """Wireless interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "wireless"
@@ -56,18 +56,7 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
             "get_ipv6_address_interface_identifier_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only wireless nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"wireless {node} is not supported on this device")
+    _NODE_LABEL = "wireless {node}"
 
     # ========================================================================
     # Value lists, ranges, defaults and limits (lab ``allowed:`` / ``val_help``)

@@ -5,11 +5,11 @@ One class holds the commands both VyOS versions have. ``local-stratum``,
 server ``interleave``/``ptp`` flags exist only on 1.5; those path methods
 live on ``ntp_versions.v1_5.NTPMapperV1_5``.
 """
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "ntp"]
 
@@ -17,7 +17,7 @@ BASE = ["service", "ntp"]
 LEAP_SECOND_VALUES = ["ignore", "smear", "system", "timezone"]
 
 
-class NTPMapper(BaseFeatureMapper):
+class NTPMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         "local_stratum": ("get_local_stratum", "get_local_stratum_delete"),
@@ -43,27 +43,7 @@ class NTPMapper(BaseFeatureMapper):
             "get_timestamp_interface_receive_filter_delete",
         ),
     }
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """NTP nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"ntp {node} is not supported on this device")
+    _NODE_LABEL = "ntp {node}"
 
     # ========================================================================
     # Value lists and ranges

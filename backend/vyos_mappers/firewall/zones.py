@@ -10,11 +10,11 @@ subclass (``zones_versions.v1_5``) moves them under ``member interface`` and
 """
 
 import re
-from typing import Any, Dict, FrozenSet, List, Set, Tuple
+from typing import Any, Dict, List, Set, Tuple
 
 from vyos_builders.value_checks import choice, interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 DEFAULT_FIREWALL_NODE = "default-firewall"
 
@@ -43,7 +43,7 @@ def multi_values(value: Any) -> List[str]:
     return []
 
 
-class FirewallZonesMapper(BaseFeatureMapper):
+class FirewallZonesMapper(VersionedNodeMapper):
     """Shared firewall zone commands. 1.5-only path methods live on the subclass."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -56,28 +56,12 @@ class FirewallZonesMapper(BaseFeatureMapper):
             "get_zone_default_firewall_ipv6_name_path",
         ),
     }
+    _NODE_LABEL = "firewall zone {node}"
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .zones_config_parse import parse_config as parse_zones_config
 
         return parse_zones_config(self, full_config)
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Zone nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"firewall zone {node} is not supported on this device")
 
     def zone_members(
         self, zone: Dict[str, Any], vrf_names: Set[str]

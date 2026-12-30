@@ -19,11 +19,11 @@ Config tree (both versions):
 delete paths of one target are the same on both.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 # Lab `allowed:` lines, the same on 1.4 and 1.5.
 CHECK_POLICIES = ("any-available", "all-available")
@@ -37,7 +37,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class FailoverMapper(BaseFeatureMapper):
+class FailoverMapper(VersionedNodeMapper):
     """Failover paths shared by VyOS 1.4 and 1.5."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -77,30 +77,10 @@ class FailoverMapper(BaseFeatureMapper):
             "get_dhcp_interface_check_target_vrf_path",
         ),
     }
+    _NODE_LABEL = "failover {node}"
 
     def _base(self) -> List[str]:
         return ["protocols", "failover"]
-
-    # ========================================================================
-    # Version allowlist
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Failover nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"failover {node} is not supported on this device")
 
     # ========================================================================
     # Value lists

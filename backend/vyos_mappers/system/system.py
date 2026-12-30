@@ -22,13 +22,13 @@ one version has (``netflow_is_optional``). The base returns one version's
 answer and the other version's subclass overrides it.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import address_or_interface, choice, interface_name
 
 from .archive_location import archive_locations as _archive_locations
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
 from ..rule_tree import tree_set_paths
 
@@ -209,7 +209,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class SystemMapper(BaseFeatureMapper):
+class SystemMapper(VersionedNodeMapper):
     """Shared mapper for ``system``."""
 
     # Set by each version subclass from its lab template tree.
@@ -314,27 +314,11 @@ class SystemMapper(BaseFeatureMapper):
         ),
         WIRELESS_NODE: ("get_wireless_country_code_path", "get_delete_wireless_country_code_path"),
     }
+    _NODE_LABEL = "system {node}"
 
     # =========================================================================
     # Version allowlist
     # =========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only nodes this device has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities, the builder and the config parse read this set instead
-        of the version string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"system {node} is not supported on this device")
 
     def versioned_node_names(self) -> Tuple[str, ...]:
         """Every version-only node, on this device or not (sorted)."""

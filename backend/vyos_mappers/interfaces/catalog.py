@@ -3,45 +3,29 @@
 Commands both lab op trees have live on this class. A command only one
 version has lives on that version's subclass in ``catalog_versions``.
 """
-from typing import Dict, FrozenSet, List
+from typing import Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 
-class InterfaceCatalogMapper(BaseFeatureMapper):
+class InterfaceCatalogMapper(VersionedNodeMapper):
     """Shared mapper for ``show interfaces ...`` on every VyOS version."""
 
     # Op paths only one version has, keyed by the path below
-    # ``show interfaces``, mapped to the path method the version subclass
-    # defines for that command.
-    _VERSIONED_NODES: Dict[str, str] = {
-        "kernel json": "get_kernel_json_show_path",
+    # ``show interfaces``, and the path method of each (on the version subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "kernel json": ("get_kernel_json_show_path",),
     }
+    _NODE_LABEL = "show interfaces {node}"
 
     # ==================== Core ====================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only commands this device has.
-
-        Each one is a path method on the version subclass. The router reads
-        this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"show interfaces {node} is not supported on this device")
 
     def versioned_path(self, node: str) -> List[str]:
         """Op path of a version-only command; ``ValueError`` when absent."""
         self.require_node(node)
-        return getattr(self, self._VERSIONED_NODES[node])()
+        return getattr(self, self._VERSIONED_NODES[node][0])()
 
     # ==================== Shared commands ====================
 

@@ -3,8 +3,8 @@
 The shared class holds the 1.4 command tree. The 1.5 subclass moves debug and
 strict under ``api rest`` and CORS under ``api graphql cors``.
 """
-from typing import Any, Dict, FrozenSet, List
-from ..base import BaseFeatureMapper
+from typing import Any, Dict, List, Tuple
+from ..base import VersionedNodeMapper
 
 BASE = ["service", "https"]
 
@@ -19,7 +19,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class HTTPSMapper(BaseFeatureMapper):
+class HTTPSMapper(VersionedNodeMapper):
     """Shared HTTPS commands. 1.5-only path methods live on the subclass."""
 
     # service https tls-version allowed values (same on both labs).
@@ -31,25 +31,14 @@ class HTTPSMapper(BaseFeatureMapper):
     # service https api graphql authentication type allowed values (both labs).
     _GRAPHQL_AUTH_TYPES = ("key", "token")
 
-    # Leaves only 1.5 has, mapped to the path method the subclass defines.
-    _VERSIONED_NODES = {
-        "api rest": "get_api_rest",
+    # Version-only node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "api rest": ("get_api_rest",),
     }
 
     # ========================================================================
     # Core
     # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_https_config

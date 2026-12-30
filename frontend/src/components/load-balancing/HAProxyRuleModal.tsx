@@ -186,6 +186,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           <SelectField
             id="haproxy-rule-target"
             label={routed ? t("backend") : tc("server")}
+            required
             value={form.target}
             names={ruleTargetNames(context)}
             onChange={(target) => set("target", target)}

@@ -43,7 +43,7 @@ def _names(value: Any) -> List[str]:
 
 
 def _bfd_sources(mapper: "StaticRoutesMapper", multi_hop: Dict[str, Any]) -> List[Dict[str, Any]]:
-    if mapper.supports_node(SOURCE_PROFILE):
+    if SOURCE_PROFILE in mapper.versioned_nodes():
         return [
             {"address": address, "profile": _dict(cfg).get("profile")}
             for address, cfg in _dict(multi_hop.get("source")).items()
@@ -127,7 +127,7 @@ def _mroutes(mapper: "StaticRoutesMapper", static: Dict[str, Any]) -> List[Dict[
             "interfaces_configured": False,
         })
 
-    if mapper.supports_node(MROUTE):
+    if MROUTE in mapper.versioned_nodes():
         for prefix, raw in _dict(static.get("mroute")).items():
             cfg = _dict(raw)
             entry = row(prefix)

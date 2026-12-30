@@ -5,17 +5,17 @@ Provides all batch operations for policy route and route6 configuration.
 The mapper allowlist (versioned_nodes) decides which version-only nodes this
 device has; a 1.5-only op raises ValueError on 1.4. Ops whose value names a
 child node (tcp flag, fragment, ipsec, ttl / hop-limit operator) raise
-ValueError for a name outside the mapper's list; other values go to the
-device as given and its commit validates them.
+ValueError for a name outside the mapper's list, an interface for a value that
+is no interface name, and a description for one the lab does not take; other
+values go to the device as given and its commit validates them.
 """
 
 from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route.route import RouteMapper
-
-DESCRIPTION_MAX_LENGTH = 255
 
 
 class RouteBatchBuilder(BatchBuilder):
@@ -49,7 +49,7 @@ class RouteBatchBuilder(BatchBuilder):
         return self.add_delete(self._mapper().get_policy_path(policy_type, name))
 
     def set_policy_description(self, policy_type: str, name: str, value: str) -> "RouteBatchBuilder":
-        return self.add_set(self._mapper().get_policy_description(policy_type, name, value))
+        return self.add_set(self._mapper().get_policy_description(policy_type, name, description(value)))
 
     def delete_policy_description(self, policy_type: str, name: str) -> "RouteBatchBuilder":
         return self.add_delete(self._mapper().get_policy_description_path(policy_type, name))
@@ -87,7 +87,7 @@ class RouteBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_rule_description(self, policy_type: str, name: str, rule: str, value: str) -> "RouteBatchBuilder":
-        return self.add_set(self._mapper().get_rule_description(policy_type, name, rule, value))
+        return self.add_set(self._mapper().get_rule_description(policy_type, name, rule, description(value)))
 
     def delete_rule_description(self, policy_type: str, name: str, rule: str) -> "RouteBatchBuilder":
         return self.add_delete(self._mapper().get_rule_description_path(policy_type, name, rule))

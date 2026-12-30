@@ -10,7 +10,9 @@ r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_ch
    function writes out the description length check, a decimal range check or the
    per-version allowlist gate (``supported``); and no function of a builder,
    mapper or router module refuses a value that is not in a list with a
-   ``ValueError`` of its own instead of the shared ``choice`` or ``supported``.
+   ``ValueError`` of its own instead of the shared ``choice`` or ``supported``;
+   and no function of a builder or mapper module reads an address or a prefix
+   with the ``ipaddress`` module itself instead of a shared address check.
 
 The tests enumerate the project; the only hand-kept lists are the exemptions
 (each with its reason), the retired number patterns (each with its reason),
@@ -46,7 +48,8 @@ as written. ``0-9`` and ``\d`` inside a larger class are not one spelling.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 the scans of a private copy, a description length, a hand-written number range and an allowlist gate read
-``def`` and not ``async def`` (no builder or mapper has a coroutine; the inline-choice scan reads both);
+``def`` and not ``async def`` (no builder or mapper has a coroutine; the inline-choice scan and the address scan
+read both);
 a function counts as calling a shared check only when it reads the imported name and does not bind that name
 itself (a parameter of any kind, a local variable, a loop, ``with``, ``except`` or walrus target, also a walrus
 inside one of its comprehensions, an inner function or class, an inner import from another module; a scope
@@ -57,7 +60,7 @@ a number parsed by anything but ``int()`` of a value that comes from an argument
 attribute or a table item first, ``self.v = v`` then ``int(self.v)``, is not followed), or tested with ``==`` / ``in``, and
 a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
 ``raise`` only when a string of the same function holds a gate text (``is not supported``, ``on this device``)
-written in one piece, and not when its list is the ``versioned_nodes()`` call itself (#2319).
+written in one piece, and not when its list is the ``versioned_nodes()`` call itself.
 
 The inline-choice scan (#2315) reads the refusal whatever its text: it reports a function that raises
 ``ValueError`` and tests a membership (``in`` / ``not in``) whose left side is no constant and whose right side
@@ -82,6 +85,13 @@ lookup behind a helper call (``leaf.rel(...) is None``, ``not self.redistribute_
 ``==``, a ``match`` and a caught ``KeyError``. It
 does not read which way the test points: a function that tests a membership for another reason and raises
 ``ValueError`` is reported, and has a row in ``CHOICE_EXEMPTIONS`` with the reason.
+
+The address scan (#2312) reports a function that calls something of the ``ipaddress`` module, whatever it does with
+the answer; one that reads an address for another reason has a row in ``ADDRESS_EXEMPTIONS``. Its limits: only a
+call written with the module's name or with a name imported from it is seen. Not seen: a function of the module
+handed on uncalled (``map(ipaddress.ip_address, values)``) or kept in a name first (``read = ipaddress.ip_address``,
+in the function or at module level), a lambda at module level, ``from ipaddress import *``, and an address read by
+anything else (``socket.inet_pton``, a regex of its own).
 """
 
 import ast
@@ -647,13 +657,6 @@ REMOVED_COPY_NAMES = frozenset({
 # (path relative to backend/, function or constant name, why the module keeps it)
 COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
-        "vyos_builders/route/route_batch_builder.py",
-        "DESCRIPTION_MAX_LENGTH",
-        "a real copy of the constant: the policy route builder serves it to the screen as the capability "
-        "description_max_length (#2312); nothing in the builder or the mapper checks a description against "
-        "it, the two description ops send the text as given (#2163)",
-    ),
-    (
         "vyos_builders/vrf/vrf_protocol.py",
         "_require_vrf_support",
         "its memberships are refusal lists: an op suffix found in a NOT_IN_VRF_TREE / DEFAULT_VRF_ONLY table is "
@@ -1018,7 +1021,7 @@ def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
 # What a per-version allowlist gate answers; ``supported`` is the one place that writes it. The second
 # text catches a gate worded another way ("has no rule <x> on this device").
 GATE_TEXTS = ("is not supported", "on this device")
-# The versioned-node gate reads this table; its copies are #2319's, not a value gate.
+# The gate on ``VersionedNodeMapper`` reads this table; it is not a value gate.
 NODE_TABLE = "versioned_nodes"
 
 
@@ -2572,3 +2575,127 @@ def test_no_function_refuses_a_listed_value_in_its_own_sentence():
     assert stale == set(), "exemption rows that match nothing"
     assert all(reason for _path, _name, reason in CHOICE_EXEMPTIONS)
     assert len(exempt) == len(CHOICE_EXEMPTIONS)
+
+
+# ---------------------------------------------------------------------------
+# 2d. No private address or prefix check
+# ---------------------------------------------------------------------------
+
+# (path relative to backend/, function name, why it reads an address itself)
+ADDRESS_EXEMPTIONS: List[Tuple[str, str, str]] = [
+    (
+        "vyos_builders/pim/pim_batch_builder.py",
+        "_multicast_group",
+        "network containment, after the shared prefix: an rp group lies inside 224.0.0.0/4",
+    ),
+    (
+        "vyos_builders/pim/pim_batch_builder.py",
+        "_join_group",
+        "network containment, after the shared ipv4_address: a join group lies outside 224.0.0.0/24",
+    ),
+    (
+        "vyos_builders/pim6/pim6_batch_builder.py",
+        "_multicast_group",
+        "network containment, after the shared prefix: an rp group lies inside ff00::/8",
+    ),
+    (
+        "vyos_builders/pim6/pim6_batch_builder.py",
+        "_join_group",
+        "network containment, after the shared ipv6_address: a join group lies inside ff00::/8",
+    ),
+    (
+        "vyos_mappers/bgp/bgp.py",
+        "get_neighbor_interface_source_interface",
+        "the kind of a neighbor name, not a value the op writes: the leaf exists only below a neighbor "
+        "named by an address, and the refusal is of the leaf",
+    ),
+    (
+        "vyos_mappers/local_addresses.py",
+        "local_addresses",
+        "reads the addresses the device config holds, no client value; one it cannot read is left out",
+    ),
+]
+
+
+def own_address_reads(source: str) -> List[Tuple[int, str]]:
+    """Line and name of each function that calls something of the ``ipaddress`` module: as an attribute
+    of the imported module or by a name imported from it, either under an alias too. A function nested
+    in another is reported with the one around it; a call at module level (a constant network) is none."""
+    tree = _parsed(source)
+    modules = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+        if alias.name == "ipaddress"
+    }
+    names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "ipaddress"
+        for alias in node.names
+    }
+
+    def reads(call: ast.Call) -> bool:
+        called = call.func
+        if isinstance(called, ast.Attribute):
+            return isinstance(called.value, ast.Name) and called.value.id in modules
+        return isinstance(called, ast.Name) and called.id in names
+
+    return [
+        (function.lineno, function.name)
+        for function in ast.walk(tree)
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and any(isinstance(node, ast.Call) and reads(node) for node in ast.walk(function))
+    ]
+
+
+# The Suricata 1.5 address check as it was on beta (#2312).
+BETA_SURICATA_ADDRESS = """
+import ipaddress
+
+class Mapper:
+    @staticmethod
+    def _address(value):
+        body = value[1:] if value.startswith("!") else value
+        try:
+            if "/" in body:
+                ipaddress.ip_network(body, strict=True)
+            else:
+                ipaddress.ip_address(body)
+        except ValueError as exc:
+            raise ValueError("Invalid address or prefix") from exc
+        return value
+"""
+
+
+@pytest.mark.parametrize(
+    "source, names",
+    [
+        (BETA_SURICATA_ADDRESS, ["_address"]),
+        ("import ipaddress as ip\n\ndef check(v):\n    return str(ip.IPv4Network(v))\n", ["check"]),
+        ("from ipaddress import ip_address as read\n\nasync def check(v):\n    read(v)\n", ["check"]),
+        ("def check(v):\n    import ipaddress\n\n    return ipaddress.ip_interface(v)\n", ["check"]),
+        ("import ipaddress\n\nNET = ipaddress.IPv4Network('224.0.0.0/4')\n\ndef check(v):\n    return v in NET\n", []),
+        ("import ipaddress\n\ndef check(v: ipaddress.IPv4Address):\n    return v.packed\n", []),
+        (f"from {SHARED_MODULE} import ip_address\n\ndef check(v):\n    return ip_address('address', v)\n", []),
+    ],
+    ids=["suricata on beta", "module alias", "name alias", "inner import", "module constant", "annotation", "shared check"],
+)
+def test_the_scan_finds_a_function_that_reads_an_address_itself(source, names):
+    assert [name for _line, name in own_address_reads(source)] == names
+
+
+def test_no_module_checks_an_address_itself():
+    exempt = {(path, name) for path, name, _reason in ADDRESS_EXEMPTIONS}
+    found = [
+        (path.relative_to(BACKEND).as_posix(), line, name)
+        for path in project_modules()
+        for line, name in own_address_reads(path.read_text())
+    ]
+    offenders = sorted(f"{path}:{line} {name}" for path, line, name in found if (path, name) not in exempt)
+    assert offenders == [], "call an address or prefix check of vyos_builders/value_checks.py"
+    stale = exempt - {(path, name) for path, _line, name in found}
+    assert stale == set(), "exemption rows that match nothing"
+    assert all(reason for _path, _name, reason in ADDRESS_EXEMPTIONS)
+    assert len(exempt) == len(ADDRESS_EXEMPTIONS)

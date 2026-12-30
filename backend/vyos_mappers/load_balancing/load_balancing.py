@@ -4,9 +4,8 @@ A path method checks the value it writes against the lab validator of that
 leaf and raises ValueError, which the batch router answers with 400.
 """
 
-import ipaddress
 import re
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import (
     IP_PROTOCOL,
@@ -15,6 +14,7 @@ from vyos_builders.value_checks import (
     fqdn,
     interface_name,
     ip_address,
+    listen_address,
     ipv4_address,
     match_address,
     match_ports,
@@ -27,7 +27,7 @@ from vyos_builders.value_checks import (
     word,
 )
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 # Numeric bounds from the lab validators; `rp_*` are the leaves of `reverse-proxy` (1.4) and `haproxy` (1.5).
@@ -139,20 +139,11 @@ def _url_path_or_root(label: str, value: str) -> str:
     return value if value == "/" else _url_path(label, value)
 
 
-def _listen_address(label: str, value: str) -> str:
-    """HAProxy cannot listen on an IPv6 link-local address, with its interface (``fe80::1%eth0``) or without."""
-    address, zone, _interface = value.partition("%")
-    parsed = ipaddress.ip_address(ip_address(label, address))
-    if parsed.version == 6 and parsed.is_link_local:
-        raise ValueError(f"{label} must not be an IPv6 link-local address")
-    return ip_address(label, value) if zone else value
-
-
 def _nexthop(label: str, value: str) -> str:
     return value if value == "dhcp" else ipv4_address(label, value)
 
 
-class LoadBalancingMapper(BaseFeatureMapper):
+class LoadBalancingMapper(VersionedNodeMapper):
     """Shared load-balancing commands.
 
     The 1.4 tree is ``load-balancing reverse-proxy``. 1.5 uses ``haproxy``
@@ -237,23 +228,6 @@ class LoadBalancingMapper(BaseFeatureMapper):
 
     def defaults(self) -> Dict[str, str]:
         return dict(DEFAULTS)
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Load-balancing nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
 
     # =========================================================================
     # Allowed values (lab ``allowed:`` lists)
@@ -662,7 +636,7 @@ class LoadBalancingMapper(BaseFeatureMapper):
         return self.get_rp_service_path(name) + ["ssl"]
 
     def get_rp_service_listen_address_path(self, name: str, value: str) -> List[str]:
-        return self.get_rp_service_path(name) + ["listen-address", _listen_address("listen-address", value)]
+        return self.get_rp_service_path(name) + ["listen-address", listen_address("listen-address", value)]
 
     def get_rp_service_listen_address_delete_path(self, name: str, value: str) -> List[str]:
         """A stored address HAProxy cannot listen on must stay deletable."""

@@ -13,8 +13,8 @@ import unicodedata
 from typing import Container, Literal, Mapping
 
 # The lab regex `.{0,255}` of a policy description counts bytes: 85 three-byte
-# characters pass, 86 do not (prefix-list, access-list, route-map, the BGP
-# policy lists and firewall groups, 1.4 and 1.5).
+# characters pass, 86 do not (prefix-list, access-list, route-map, policy route,
+# the BGP policy lists and firewall groups, 1.4 and 1.5).
 DESCRIPTION_MAX_LENGTH = 255
 
 
@@ -136,6 +136,16 @@ def ip_address(label: str, value: str) -> str:
     except ValueError:
         raise ValueError(f"{label} must be an IPv4 or IPv6 address") from None
     return value
+
+
+def listen_address(label: str, value: str) -> str:
+    """An address a service can bind without an interface: an IPv6 link-local one
+    is refused, with its zone index (``fe80::1%eth0``) or without."""
+    address, zone, _interface = value.partition("%")
+    parsed = ipaddress.ip_address(ip_address(label, address))
+    if parsed.version == 6 and parsed.is_link_local:
+        raise ValueError(f"{label} must not be an IPv6 link-local address")
+    return ip_address(label, value) if zone else value
 
 
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
@@ -296,6 +306,15 @@ def address_or_prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -
         name = "IPv6" if family == "ipv6" else "IPv4"
         raise ValueError(f"{label} must be an {name} address, or an {name} prefix with no host bits set") from None
     return value
+
+
+def ip_address_or_prefix(label: str, value: str) -> str:
+    """An address, or a prefix with no host bits set, of either family."""
+    try:
+        # Only an IPv6 value has a colon.
+        return address_or_prefix(label, value, "ipv6" if ":" in value else "ipv4")
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv4 or IPv6 address, or a prefix with no host bits set") from None
 
 
 def address_or_range(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:

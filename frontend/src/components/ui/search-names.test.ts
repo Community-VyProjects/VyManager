@@ -24,8 +24,7 @@ function filterInputs(source: string): string[] {
     .filter((attributes) => /placeholder=\{\w+\("[^"]*(?:search|filter)[^"]*"/i.test(attributes));
 }
 
-/** By an aria-label, or by the `id` a `<Label>` names. */
-const isNamed = (attributes: string) => /\b(?:aria-label(?:ledby)?|id)=/.test(attributes);
+const isNamed = (attributes: string) => /\baria-label(?:ledby)?=/.test(attributes);
 
 describe("search boxes", () => {
   it("each have an accessible name", () => {

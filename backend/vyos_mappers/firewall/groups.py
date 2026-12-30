@@ -10,7 +10,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
 from vyos_builders.value_checks import interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 
 # Lab tag syntax of a group name, without its ``+``: `set` takes one, but the
@@ -37,7 +37,7 @@ _GROUP_TYPES = frozenset({
 })
 
 
-class FirewallGroupsMapper(BaseFeatureMapper):
+class FirewallGroupsMapper(VersionedNodeMapper):
     """Firewall groups mapper for the group types both labs have."""
 
     # ========================================================================
@@ -56,23 +56,7 @@ class FirewallGroupsMapper(BaseFeatureMapper):
             "get_remote_group_interval_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Group type nodes only one VyOS version has.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"firewall group {node} is not supported on this device")
+    _NODE_LABEL = "firewall group {node}"
 
     def supported_group_types(self) -> FrozenSet[str]:
         """Group types this device has."""

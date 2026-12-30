@@ -14,11 +14,11 @@ capabilities and the builder read ``versioned_nodes()`` instead of
 the version string.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces virtual-ethernet`` tag syntax and the ``peer-name`` value syntax
@@ -26,7 +26,7 @@ from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 VIRTUAL_ETHERNET_NAME_PATTERN = r"veth[0-9]+"
 
 
-class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
+class VirtualEthernetInterfaceMapper(VersionedNodeMapper):
     """Virtual-ethernet interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "virtual-ethernet"
@@ -59,18 +59,7 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
             "get_vif_c_ipv6_address_interface_identifier_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only virtual-ethernet nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"virtual-ethernet {node} is not supported on this device")
+    _NODE_LABEL = "virtual-ethernet {node}"
 
     # ========================================================================
     # Value lists and ranges (lab ``allowed:`` / ``val_help``)

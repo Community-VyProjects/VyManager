@@ -155,6 +155,7 @@ export function LoggingEditor({ id, value, onChange, capabilities, disabled = fa
           <SelectField
             id={`${id}-${index}-facility`}
             label={t("logging.facility")}
+            required
             value={row.facility}
             names={free(index)}
             onChange={(facility) => update({ facility })}

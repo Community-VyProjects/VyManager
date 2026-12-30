@@ -174,7 +174,7 @@ def test_op_path_on_1_5(op, args, kind, path):
 @pytest.mark.parametrize("op,args,kind,path", CASES, ids=[c[0] for c in CASES])
 def test_op_raises_value_error_on_1_4(op, args, kind, path):
     builder = VppInterfaceBuilderMixin("1.4.3")
-    with pytest.raises(ValueError, match="VPP interfaces are not supported"):
+    with pytest.raises(ValueError, match="VPP is not supported"):
         getattr(builder, op)(*args)
     assert builder.is_empty()
 

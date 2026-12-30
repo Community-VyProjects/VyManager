@@ -9,16 +9,16 @@ neighbor proxy and the route-map.
 The shared class holds the commands both labs have. A leaf only one version
 has, and the multicast and BFD multi-hop source trees the two versions spell
 differently, live on the version subclass in ``static_routes_versions``.
-``_VERSIONED_NODES`` maps each version-only node to the subclass path method
-that defines it; ``versioned_nodes()`` is the set of those the device has.
+``_VERSIONED_NODES`` maps each version-only node to the subclass path methods
+under it; ``versioned_nodes()`` is the set of those the device has.
 """
 
 from abc import abstractmethod
-from typing import Any, Dict, FrozenSet, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from vyos_builders.value_checks import bfd_profile_name, interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 ROOT = ["protocols", "static"]
 _FAMILY_NODES = {"ipv4": "route", "ipv6": "route6"}
@@ -37,37 +37,27 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class StaticRoutesMapper(BaseFeatureMapper):
+class StaticRoutesMapper(VersionedNodeMapper):
     """Static route commands both labs share."""
 
     # ========================================================================
     # Core
     # ========================================================================
 
-    _VERSIONED_NODES: Dict[str, str] = {
-        IPV4_SEGMENTS: "get_route_next_hop_segments",
-        SOURCE_PROFILE: "get_route_next_hop_bfd_multi_hop_source_profile",
-        MROUTE: "get_mroute",
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        IPV4_SEGMENTS: (
+            "get_route_next_hop_segments",
+            "get_route_interface_segments",
+            "get_route_interface_segments_delete",
+            "get_route_next_hop_segments_delete",
+        ),
+        SOURCE_PROFILE: (
+            "get_route_next_hop_bfd_multi_hop_source_profile",
+            "get_route_next_hop_bfd_multi_hop_source_profile_delete",
+        ),
+        MROUTE: ("get_mroute", "get_mroute_interface_disable", "get_mroute_next_hop_disable"),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only static leaves this device has.
-
-        Each one is a path method on the version subclass. Capabilities, the
-        builder and the parse read this set instead of the version string.
-        """
-        return frozenset(
-            node
-            for node, method in self._VERSIONED_NODES.items()
-            if callable(getattr(self, method, None))
-        )
-
-    def supports_node(self, node: str) -> bool:
-        return node in self.versioned_nodes()
-
-    def require_node(self, node: str) -> None:
-        if not self.supports_node(node):
-            raise ValueError(f"protocols static {node} is not supported on this device")
+    _NODE_LABEL = "protocols static {node}"
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

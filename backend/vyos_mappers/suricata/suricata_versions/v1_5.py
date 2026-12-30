@@ -19,11 +19,10 @@ Leaves under ``service suricata``:
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from typing import Callable, List, Mapping
 
-from vyos_builders.value_checks import PORT, choice, interface_name, number, stored_number
+from vyos_builders.value_checks import PORT, choice, interface_name, ip_address_or_prefix, number, stored_number
 
 from ..suricata import SuricataMapper
 
@@ -194,17 +193,8 @@ class SuricataMapperV1_5(SuricataMapper):
 
     @staticmethod
     def _address(value: str) -> str:
-        _reject_comma(value, "address or prefix")
-        body = value[1:] if value.startswith("!") else value
-        if not body or body.startswith("!") or "%" in body:
-            raise ValueError("Invalid address or prefix")
-        try:
-            if "/" in body:
-                ipaddress.ip_network(body, strict=True)
-            else:
-                ipaddress.ip_address(body)
-        except ValueError as exc:
-            raise ValueError("Invalid address or prefix") from exc
+        """An address or prefix of either family, optionally prefixed by !."""
+        ip_address_or_prefix("address", value.removeprefix("!"))
         return value
 
     @staticmethod

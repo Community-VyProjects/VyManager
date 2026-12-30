@@ -186,7 +186,7 @@ export function WANRuleModal({ rule, wan, capabilities, ...dialog }: Props) {
         {(row, index, update) => (
           <>
             <div className="space-y-2">
-              <Label htmlFor={`wan-rule-outbound-${index}`}>{t("interface")}</Label>
+              <Label htmlFor={`wan-rule-outbound-${index}`}>{t("interface")} <span className="text-destructive">*</span></Label>
               <InterfaceSelect
                 id={`wan-rule-outbound-${index}`}
                 value={row.interface}
@@ -326,6 +326,7 @@ function SideFields({ side, value, onChange, groups, groupsSupported, ports, dis
         <SelectField
           id={`${id}-${match}`}
           label={labels[match]}
+          required
           value={plain(value[match])}
           names={natGroupNames(groups, match.replace("_", "-"))}
           onChange={(name) => onChange({ [match]: invertMatch(name, inverted(value[match])) })}

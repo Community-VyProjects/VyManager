@@ -15,11 +15,11 @@ name as one CLI word).
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, FrozenSet, Tuple
+from typing import Any, Dict, Tuple
 
 from vyos_builders.value_checks import word
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 
 OPENFABRIC_NODE = "protocols openfabric"
 
@@ -44,7 +44,7 @@ def domain_name(value: str) -> str:
     return value
 
 
-class OpenfabricMapper(BaseFeatureMapper):
+class OpenfabricMapper(VersionedNodeMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         OPENFABRIC_NODE: (
@@ -88,27 +88,7 @@ class OpenfabricMapper(BaseFeatureMapper):
             "get_domain_interface_password_path",
         ),
     }
-
-    # ------------------------------------------------------------------
-    # Version allowlist
-    # ------------------------------------------------------------------
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """OpenFabric nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError("OpenFabric is not supported on this device")
+    _NODE_LABEL = "OpenFabric"
 
     # ------------------------------------------------------------------
     # Ranges and patterns (lab validators)

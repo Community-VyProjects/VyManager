@@ -6,11 +6,11 @@ destination rule ``fqdn`` matches exist only on 1.5; their path methods live on
 it reads one of those paths, so 1.4 gets a ``ValueError``.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name, interface_names
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 CGNAT_NODE = "nat cgnat"
@@ -28,7 +28,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class NATMapper(BaseFeatureMapper):
+class NATMapper(VersionedNodeMapper):
     """Mapper for NAT configuration commands."""
 
     # Version-only CLI node -> every path method under it (on the subclass).
@@ -66,24 +66,7 @@ class NATMapper(BaseFeatureMapper):
         ),
     }
 
-    # ==================== Version allowlist ====================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """NAT nodes only some VyOS versions have.
-
-        A node counts when every path method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"{node} is not supported on this device")
+    # ==================== Core ====================
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_nat_config

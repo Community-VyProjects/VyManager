@@ -122,19 +122,19 @@ class NAT66BatchBuilder(BatchBuilder):
     # Source rule - groups (allowlist: 1.5 only)
     def set_source_rule_source_group(self, rule_number: int, group_type: str, value: str) -> "NAT66BatchBuilder":
         return self.add_set(self._group_path(
-            "source_rule_source_group", "get_source_rule_source_group", rule_number, group_type, value))
+            "source rule source group", "get_source_rule_source_group", rule_number, group_type, value))
 
     def delete_source_rule_source_group(self, rule_number: int, group_type: str) -> "NAT66BatchBuilder":
         return self.add_delete(self._group_path(
-            "source_rule_source_group", "get_source_rule_source_group_path", rule_number, group_type))
+            "source rule source group", "get_source_rule_source_group_path", rule_number, group_type))
 
     def set_source_rule_destination_group(self, rule_number: int, group_type: str, value: str) -> "NAT66BatchBuilder":
         return self.add_set(self._group_path(
-            "source_rule_destination_group", "get_source_rule_destination_group", rule_number, group_type, value))
+            "source rule destination group", "get_source_rule_destination_group", rule_number, group_type, value))
 
     def delete_source_rule_destination_group(self, rule_number: int, group_type: str) -> "NAT66BatchBuilder":
         return self.add_delete(self._group_path(
-            "source_rule_destination_group", "get_source_rule_destination_group_path", rule_number, group_type))
+            "source rule destination group", "get_source_rule_destination_group_path", rule_number, group_type))
 
     # ==================== Destination Rule operations ====================
 
@@ -222,20 +222,20 @@ class NAT66BatchBuilder(BatchBuilder):
     # Destination rule - groups (allowlist: 1.5 only)
     def set_destination_rule_source_group(self, rule_number: int, group_type: str, value: str) -> "NAT66BatchBuilder":
         return self.add_set(self._group_path(
-            "destination_rule_source_group", "get_destination_rule_source_group", rule_number, group_type, value))
+            "destination rule source group", "get_destination_rule_source_group", rule_number, group_type, value))
 
     def delete_destination_rule_source_group(self, rule_number: int, group_type: str) -> "NAT66BatchBuilder":
         return self.add_delete(self._group_path(
-            "destination_rule_source_group", "get_destination_rule_source_group_path", rule_number, group_type))
+            "destination rule source group", "get_destination_rule_source_group_path", rule_number, group_type))
 
     def set_destination_rule_destination_group(self, rule_number: int, group_type: str, value: str) -> "NAT66BatchBuilder":
         return self.add_set(self._group_path(
-            "destination_rule_destination_group", "get_destination_rule_destination_group",
+            "destination rule destination group", "get_destination_rule_destination_group",
             rule_number, group_type, value))
 
     def delete_destination_rule_destination_group(self, rule_number: int, group_type: str) -> "NAT66BatchBuilder":
         return self.add_delete(self._group_path(
-            "destination_rule_destination_group", "get_destination_rule_destination_group_path",
+            "destination rule destination group", "get_destination_rule_destination_group_path",
             rule_number, group_type))
 
     # ==================== Capabilities ====================
@@ -244,17 +244,18 @@ class NAT66BatchBuilder(BatchBuilder):
         """Return NAT66 capabilities; group matches follow the mapper allowlist."""
         m = self._m()
         nodes = m.versioned_nodes()
-        # allowlist node -> rule type; the node name is also its op suffix
+        # allowlist node -> rule type; the node's words are also its op suffix
         group_nodes = {
-            "source_rule_source_group": "source_rule",
-            "source_rule_destination_group": "source_rule",
-            "destination_rule_source_group": "destination_rule",
-            "destination_rule_destination_group": "destination_rule",
+            "source rule source group": "source_rule",
+            "source rule destination group": "source_rule",
+            "destination rule source group": "destination_rule",
+            "destination rule destination group": "destination_rule",
         }
         group_ops: Dict[str, List[str]] = {"source_rule": [], "destination_rule": []}
         for node, rule_type in group_nodes.items():
             if node in nodes:
-                group_ops[rule_type] += [f"set_{node}", f"delete_{node}"]
+                suffix = node.replace(" ", "_")
+                group_ops[rule_type] += [f"set_{suffix}", f"delete_{suffix}"]
         groups = set(group_nodes) <= nodes
         return {
             "version": self.version,

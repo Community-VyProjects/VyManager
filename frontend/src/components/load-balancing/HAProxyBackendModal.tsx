@@ -286,6 +286,7 @@ export function HAProxyBackendModal({ backend, proxy, capabilities, ...dialog }:
           <SelectField
             id="haproxy-backend-ca"
             label={t("caCertificate")}
+            required
             value={form.ca_certificate}
             names={lists.pki.cas}
             onChange={(ca) => set("ca_certificate", ca)}

@@ -304,7 +304,7 @@ def test_batch_on_1_4_is_a_400_and_never_reaches_the_device(monkeypatch):
         json={"interface": "vpplo1", "operations": [{"op": "set_loopback_mtu", "value": "1500"}]},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "VPP interfaces are not supported on this device"
+    assert response.json()["detail"] == "VPP is not supported on this device"
     assert executed == []
 
 

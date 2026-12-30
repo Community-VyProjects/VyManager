@@ -246,6 +246,8 @@ def test_rule_op_without_rule_number_is_400(client, operations, detail):
         ({"op": "nope"}, "Unknown operation: nope"),
         ({"op": "restore_rule", "value": "x"}, "Invalid operation: restore_rule"),
         ({"op": "_mapper"}, "Invalid operation: _mapper"),
+        ({"op": "set_rule_description", "value": "a" * 256}, "description must be one line of at most 255 bytes"),
+        ({"op": "set_rule_description", "value": "it's"}, "description must not contain a quote character"),
     ],
 )
 def test_bad_operation_is_400_and_nothing_runs(client, operation, detail):

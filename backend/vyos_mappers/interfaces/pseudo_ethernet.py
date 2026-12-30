@@ -10,18 +10,18 @@ live here. The leaves only 1.5 has (``anycast-gateway``,
 the builder read ``versioned_nodes()`` instead of the version string.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 # ``interfaces pseudo-ethernet`` tag syntax on both labs (node.def validate-value regex).
 PSEUDO_ETHERNET_NAME_PATTERN = r"peth[0-9]+"
 
 
-class PseudoEthernetInterfaceMapper(BaseFeatureMapper):
+class PseudoEthernetInterfaceMapper(VersionedNodeMapper):
     """Pseudo-ethernet interface paths shared by VyOS 1.4 and 1.5."""
 
     interface_type = "pseudo-ethernet"
@@ -55,18 +55,7 @@ class PseudoEthernetInterfaceMapper(BaseFeatureMapper):
             "get_anycast_gateway",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only pseudo-ethernet nodes this device has."""
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"pseudo-ethernet {node} is not supported on this device")
+    _NODE_LABEL = "pseudo-ethernet {node}"
 
     # ========================================================================
     # Value lists and ranges (lab ``allowed:`` / ``val_help``)

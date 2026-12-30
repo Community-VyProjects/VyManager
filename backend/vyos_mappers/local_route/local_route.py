@@ -8,11 +8,11 @@ every subclass path method under it; ``versioned_nodes()`` is the set the
 device has.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from vyos_builders.value_checks import interface_name
 
-from ..base import BaseFeatureMapper
+from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
 from ..rule_tree import tree_set_paths
 
@@ -40,7 +40,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 }
 
 
-class LocalRouteMapper(BaseFeatureMapper):
+class LocalRouteMapper(VersionedNodeMapper):
     """Local route policy commands both VyOS versions have."""
 
     # Version-only rule node -> every path method under it (on the subclass).
@@ -52,25 +52,7 @@ class LocalRouteMapper(BaseFeatureMapper):
             "get_local_route6_rule_set_vrf_path",
         ),
     }
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Version-only rule nodes this device has.
-
-        A node counts when every method below it is on this mapper.
-        Capabilities and the builder read this set instead of the version
-        string.
-        """
-        return frozenset(
-            node
-            for node, methods in self._VERSIONED_NODES.items()
-            if all(callable(getattr(self, method, None)) for method in methods)
-        )
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(
-                f"policy local-route/local-route6 rule {node} is not supported on this device"
-            )
+    _NODE_LABEL = "policy local-route/local-route6 rule {node}"
 
     def vrf_name_characters(self) -> Optional[str]:
         """Character class of the lab ``vrf-name`` validator; None when it has none (1.4)."""
