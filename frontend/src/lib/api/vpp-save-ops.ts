@@ -224,7 +224,7 @@ function normalizeVif(v: VppVifForm): VppVifForm {
     vlan_id: wholeText(v.vlan_id),
     description: text(v.description),
     disable: v.disable,
-    addresses: textList(v.addresses, canonicalPrefix),
+    addresses: textList(v.addresses),
     mtu: wholeText(v.mtu),
   };
 }
@@ -259,7 +259,7 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
     tunnel_type: t("tunnel_type"),
     key: n("key"),
     vni: n("vni"),
-    addresses: has("addresses") ? textList(f.addresses, canonicalPrefix) : [],
+    addresses: has("addresses") ? textList(f.addresses) : [],
     members: has("members") ? textList(f.members) : [],
     bridge_members: bridgeMembers,
     // A row the user added and never filled is dropped; one with data but no id is a problem.

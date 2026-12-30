@@ -61,7 +61,7 @@ export function withDrafts(form: LoopbackForm, drafts: LoopbackDrafts): Loopback
 function normalize(f: LoopbackForm): LoopbackForm {
   return {
     description: text(f.description),
-    addresses: textList(f.addresses, canonicalPrefix),
+    addresses: textList(f.addresses),
     ip_source_validation: text(f.ip_source_validation),
     mirror_ingress: text(f.mirror_ingress),
     mirror_egress: text(f.mirror_egress),

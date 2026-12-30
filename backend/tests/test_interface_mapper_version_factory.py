@@ -159,7 +159,7 @@ def test_no_v14_version_file(package, key, factory, shared, v15, method, args, p
     assert not (versions / "v1_4.py").exists()
 
 
-# Both labs have the same input, loopback and sstpc trees, so the registry
+# Both labs have the same input and sstpc trees, so the registry
 # returns the shared class for every version and there is no versions package.
 # (package, registry key, shared class)
 SHARED = [

@@ -229,7 +229,7 @@ export const NO_TARGETED_DRAFTS: MplsLdpTargetedDrafts = { ipv4: "", ipv6: "" };
 export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpTargetedSettings {
   const family = (f: MplsFamily): MplsTargetedSettings => ({
     enable: draft[f].enable,
-    addresses: textList(draft[f].addresses, canonicalPrefix),
+    addresses: textList(draft[f].addresses),
     hello_holdtime: wholeOrNull(draft[f].hello_holdtime),
     hello_interval: wholeOrNull(draft[f].hello_interval),
   });

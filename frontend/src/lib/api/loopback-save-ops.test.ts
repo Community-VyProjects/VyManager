@@ -87,9 +87,22 @@ describe("loopback ops", () => {
       { op: "delete_ip_source_validation" },
       { op: "delete_mirror" },
     ]);
+    assert.deepEqual(loopbackUpdateOps(FULL, edit(FULL, (f) => { f.addresses = ["2001:db8::1/128", "192.0.2.2/32"]; })), [
+      { op: "delete_interface_address", value: "192.0.2.1/32" },
+      { op: "set_interface_address", value: "192.0.2.2/32" },
+    ]);
     const redirecting = lo({ redirect: "eth3" });
     assert.deepEqual(loopbackUpdateOps(redirecting, loopbackForm(null)), [{ op: "delete_redirect" }]);
     assert.deepEqual(loopbackDeleteOps(), [{ op: "delete_interface" }]);
+  });
+
+  it("deletes the one of two stored spellings that was taken off, and both of a cleared list", () => {
+    const twice = lo({ addresses: ["2001:DB8::1/128", "2001:db8::1/128"] });
+    assert.deepEqual(loopbackUpdateOps(twice, loopbackForm(twice)), []);
+    assert.deepEqual(loopbackUpdateOps(twice, edit(twice, (f) => { f.addresses = ["2001:db8::1/128"]; })), [
+      { op: "delete_interface_address", value: "2001:DB8::1/128" },
+    ]);
+    assert.equal(loopbackUpdateOps(twice, loopbackForm(null)).length, 2);
   });
 
   it("swaps a mirror, or the bare node it left, for a redirect in one batch", () => {
@@ -197,5 +210,7 @@ describe("LoopbackModal", () => {
     const mount = page.indexOf("<LoopbackModal");
     assert.notEqual(mount, -1);
     assert.ok(page.slice(mount, mount + 80).includes("key={loopbackModalKey}"));
+    const opener = page.indexOf("const openLoopbackModal = ");
+    assert.ok(page.slice(opener, page.indexOf("};", opener)).includes("setLoopbackModalKey((key) => key + 1);"));
   });
 });

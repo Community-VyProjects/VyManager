@@ -58,9 +58,6 @@ class LoopbackInterfaceMapper(BaseFeatureMapper):
     def get_address(self, interface: str, address: str) -> List[str]:
         return self._base(interface) + ["address", address]
 
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
-
     # --- IP settings ---
     def get_ip_source_validation(self, interface: str, mode: str) -> List[str]:
         return self._base(interface) + ["ip", "source-validation", mode]

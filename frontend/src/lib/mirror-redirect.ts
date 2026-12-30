@@ -3,8 +3,8 @@ import { leaf, op, type SaveOp } from "./save-ops";
 
 /**
  * The `mirror ingress`, `mirror egress` and `redirect` leaves of an interface, normalized: "" when
- * unset. Both labs run one verify on them for every interface type that has them. An L2TPv3
- * interface has no `redirect`.
+ * unset. Both labs run one verify on them for every interface type and VLAN that has them, except
+ * bridge VLANs and virtual-ethernet, which run none. An L2TPv3 interface has no `redirect`.
  */
 export interface MirrorLeaves {
   mirror_ingress: string;

@@ -73,7 +73,6 @@ describe("mirrorIssue", () => {
 // The project
 // ----------------------------------------------------------------------------
 
-const HOME = "lib/mirror-redirect.ts";
 const sources = new Map(
   readdirSync("src", { recursive: true, encoding: "utf8" })
     .map((path) => path.replaceAll("\\", "/"))
@@ -81,7 +80,7 @@ const sources = new Map(
     .map((path) => [path, sourceCode(path)]),
 );
 
-/** A save-ops file with the mirror leaves of its interface type: it reads or normalizes one. */
+/** An API file with the mirror leaves of its interface type: it reads or normalizes one. */
 const HAS_MIRROR = /\bmirror_?ingress\b/i;
 /** Types whose leaves are the shared sub-interface form, checked and sent by `subProblem` and `subOps`. */
 const SUB_FORM = /\bsubProblem\(/;
@@ -95,7 +94,7 @@ const COPIES = [
 describe("every interface type with a mirror", () => {
   it("is checked and sent through the shared module", () => {
     const types = [...sources].filter(([path, text]) => path.endsWith("-save-ops.ts") && HAS_MIRROR.test(text)).map(([path]) => path);
-    // Loopback, WireGuard, the eight types with a form of their own, and the shared sub-interface form.
+    // The types with a form of their own; `ethernet` is the sub-interface form the others share.
     for (const type of ["dummy", "ethernet", "geneve", "l2tpv3", "loopback", "macsec", "openvpn", "pppoe", "tunnel", "vti", "vxlan", "wireguard"]) {
       assert.ok(types.includes(`lib/api/${type}-save-ops.ts`), type);
     }
@@ -118,7 +117,7 @@ describe("every interface type with a mirror", () => {
 
   it("has no copy of the rules", () => {
     const found = [...sources]
-      .filter(([path, text]) => path !== HOME && path.endsWith("-save-ops.ts") && COPIES.some((copy) => copy.test(text)))
+      .filter(([path, text]) => path.startsWith("lib/api/") && COPIES.some((copy) => copy.test(text)))
       .map(([path]) => path);
     assert.deepEqual(found, []);
   });
@@ -145,6 +144,18 @@ describe("every interface type with a mirror", () => {
         assert.match(picker, /filter=\{notSelf\}/, path);
       }
     }
-    assert.ok(screens.includes("components/interfaces/LoopbackModal.tsx"));
+    // Two screens draw their picks through one helper, whose picker does not name the leaf.
+    const helpers: [string, RegExp][] = [
+      ["components/network/EthernetSubInterfaceFields.tsx", /value=\{form\[p\.key\]\}[^/]*filter=\{p\.self \? undefined : notSelf\}/],
+      ["components/vpn/InterfaceModal.tsx", /value=\{value\} onValueChange=\{onChange\} filter=\{notSelf\}/],
+    ];
+    for (const [path, picker] of helpers) assert.match(sources.get(path)!, picker, path);
+    // Every screen with a picker and a mirror leaf is one of those.
+    const known = new Set([...screens, ...helpers.map(([path]) => path)]);
+    const others = [...sources]
+      .filter(([path, text]) => path.endsWith(".tsx") && text.includes("<InterfaceSelect") && HAS_MIRROR.test(text) && !known.has(path))
+      .map(([path]) => path);
+    assert.deepEqual(others, []);
+    assert.ok(known.has("components/interfaces/LoopbackModal.tsx"));
   });
 });

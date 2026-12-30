@@ -522,9 +522,9 @@ export function openvpnListKey(name: keyof OpenvpnDrafts): (value: string) => st
   return ADDRESS_LISTS.includes(name) ? canonicalPrefix : same;
 }
 
-/** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
+/** Trimmed, non-empty list in input order with the add-box text merged; `key` tells whether it is listed already. */
 function list(values: string[], draft = "", key: (value: string) => string = same): string[] {
-  return textList(withDraftValue(values, draft, key), key);
+  return textList(withDraftValue(values, draft, key));
 }
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
@@ -570,11 +570,11 @@ function normalize(f: OpenvpnForm, caps: Caps, stored: OpenvpnForm): OpenvpnForm
     gate(key, text(f[field]), text(stored[field]), "");
   const gateFlag = (key: keyof OpenvpnShows, field: BooleanField): boolean =>
     gate(key, f[field], stored[field], false);
-  /** A chip list with its add-box text, one entry per the list's compare key. */
+  /** A chip list with its add-box text. */
   const chips = (name: keyof OpenvpnDrafts): string[] => list(f[name], f.drafts[name], openvpnListKey(name));
-  /** A gated chip list: the stored side is read by the same key. */
+  /** A gated chip list. */
   const gateChips = (key: keyof OpenvpnShows, name: keyof OpenvpnDrafts): string[] =>
-    gate(key, chips(name), list(stored[name], "", openvpnListKey(name)), []);
+    gate(key, chips(name), list(stored[name]), []);
 
   const username = gateText("authentication", "username");
   const typed = gate("authentication", secretText(f.password), "", "");

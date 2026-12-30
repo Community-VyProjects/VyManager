@@ -56,6 +56,7 @@ const sameText = (value: string): string => value;
 /**
  * The values of a `multi:` leaf: trimmed, blanks dropped, and one per `key`, the compare key of a
  * list whose values have more than one spelling (an IPv6 address). The first spelling is kept.
+ * A form's list is read without a key: the device can hold two spellings, and `multi` has to see both.
  */
 export function textList(values: Iterable<Scalar> | null | undefined, key: (value: string) => string = sameText): string[] {
   const out = new Map<string, string>();

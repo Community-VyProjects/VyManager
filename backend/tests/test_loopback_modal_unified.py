@@ -27,7 +27,7 @@ def test_unified_modal_has_existing_and_both_ops():
     assert "createInterface" in text
     assert "updateInterface" in text
     # VyOS has one loopback interface, so neither mode offers a name field.
-    assert "{LOOPBACK_NAME}" in text
+    assert "value={LOOPBACK_NAME} disabled" in text
 
 
 def test_interfaces_page_uses_unified_modal():

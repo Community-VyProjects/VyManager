@@ -287,7 +287,7 @@ function normalize(f: TunnelForm): TunnelForm {
   for (const field of Object.keys(f) as (keyof TunnelForm)[]) {
     const value = f[field];
     if (typeof value === "string") out[field] = text(value);
-    else if (Array.isArray(value)) out[field] = textList(value, valueKey);
+    else if (Array.isArray(value)) out[field] = textList(value);
   }
   return out as unknown as TunnelForm;
 }

@@ -222,8 +222,8 @@ export function normalizeCommunityDraft(draft: SNMPCommunityDraft): SNMPCommunit
   return {
     name: text(draft.name),
     authorization: textOrNull(draft.authorization),
-    clients: textList(draft.clients, canonicalPrefix),
-    networks: textList(draft.networks, canonicalPrefix),
+    clients: textList(draft.clients),
+    networks: textList(draft.networks),
   };
 }
 

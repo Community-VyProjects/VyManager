@@ -33,6 +33,7 @@ import {
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
+import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 
 const PICKS = ["interfaces"] as const;
@@ -153,10 +154,8 @@ export function LoopbackModal({
             {/* General Tab */}
             <TabsContent value="general" className="space-y-4 mt-4">
               <div className="space-y-2">
-                <Label>{t("modal.interfaceName")}</Label>
-                <code className="block rounded bg-muted px-3 py-2 font-mono text-sm text-foreground">
-                  {LOOPBACK_NAME}
-                </code>
+                <Label htmlFor="loopback-name">{t("modal.interfaceName")}</Label>
+                <Input id="loopback-name" value={LOOPBACK_NAME} disabled className="bg-muted" />
               </div>
 
               <div className="space-y-2">
@@ -166,6 +165,7 @@ export function LoopbackModal({
                   value={form.description}
                   onChange={(e) => update({ description: e.target.value })}
                   placeholder={tc("optionalDescription")}
+                  maxLength={DESCRIPTION_MAX_BYTES}
                 />
               </div>
 
