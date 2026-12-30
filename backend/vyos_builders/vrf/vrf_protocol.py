@@ -3,8 +3,9 @@
 VRF configuration is the same command tree as the global feature, with
 ``vrf name <vrf>`` in front. For ``FEATURE_BUILDERS`` the global builder runs
 on a ``PathPrefixMapper`` that applies the prefix. For ``PROTOCOL_BUILDERS``
-the global builder builds the global path and ``run_vrf_protocol_op`` puts
-the prefix in front. Version differences stay on the feature mapper.
+the global builder builds the global path and ``VrfMapper.get_vrf_subtree``
+puts the prefix in front: these builders check values against lists their
+mapper returns, which a ``PathPrefixMapper`` would prefix too. Version differences stay on the feature mapper.
 """
 
 from __future__ import annotations
@@ -334,8 +335,7 @@ def _install_prefix(inner: Any, prefix: List[str]) -> None:
 
 
 def _queue(owner: Any, inner: Any) -> Any:
-    for op in inner.get_operations():
-        owner._operations.append({"op": op["op"], "path": list(op.get("path") or [])})
+    owner._operations.extend(inner.get_operations())
     return owner
 
 
@@ -452,9 +452,12 @@ def run_vrf_protocol_op(
     if method is None:
         raise AttributeError(inner_name)
     _call_with_packed_value(method, value)
-    prefix = owner.mappers["vrf"].get_vrf_path(vrf_name)
     for op in inner.get_operations():
-        owner._operations.append({"op": op["op"], "path": prefix + op["path"]})
+        path = owner.mappers["vrf"].get_vrf_subtree(vrf_name, op["path"])
+        if op["op"] == "set":
+            owner.add_set(path)
+        else:
+            owner.add_delete(path)
     return owner
 
 

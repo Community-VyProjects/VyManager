@@ -1,99 +1,144 @@
 """A builder gets every CLI path whole from a mapper method.
 
-The walk reads what each ``add_set`` and ``add_delete`` call in ``vyos_builders`` is given, and what the
-function assigned to the names in it, and reports a path the builder writes or extends: a list written
-out, ``path + [leaf]``, ``[*path, leaf]``, ``path += [leaf]``, ``path.append(leaf)``. The arguments of a
-mapper call are not read, and ``path[:-1]``, the delete of a value node, is allowed.
+The scan reads what a builder hands on as a path: the arguments of the calls in ``TAKES_PATH`` and the
+``"path"`` of an op written out as a dict. It follows a local name to what the function assigns it, and
+a call of a helper in the same file to what that helper returns. A path the builder writes or extends
+there is reported: a list written out, ``path + [leaf]``, ``[*path, leaf]``, ``path += [leaf]``,
+``path.append(leaf)``. The arguments of a mapper call are not read, and ``path[:-1]``, the delete of a
+value node, is allowed.
 
-Limits: a path a helper returns is read in that helper only when the helper itself queues it, and an op
-dict put on ``_operations`` directly is not read.
+Limits: a path built by a helper of another file, by a comprehension or in an attribute is not followed.
 """
 
 import ast
 from pathlib import Path
-from typing import Dict, Iterator, List, Set, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 import pytest
 
 BUILDERS = Path(__file__).resolve().parent.parent / "vyos_builders"
-QUEUE = {"add_set", "add_delete"}
+# The queue calls, the ipsec helper that queues its argument's parent, and the two that take the VRF prefix.
+TAKES_PATH = {"add_set", "add_delete", "_delete_value_node", "_install_prefix", "PathPrefixMapper"}
 GROW = {"append", "extend", "insert"}
-Function = Union[ast.FunctionDef, ast.AsyncFunctionDef]
+Names = Dict[str, List[ast.AST]]
 
 
-def _written(expr: ast.AST, assigned: Dict[str, List[ast.AST]], seen: Set[str]) -> Iterator[ast.AST]:
-    """The parts of a path expression that the builder writes itself."""
-    if isinstance(expr, (ast.List, ast.Tuple, ast.ListComp, ast.BinOp)):
-        yield expr
-    elif isinstance(expr, ast.Name) and expr.id not in seen:
-        seen.add(expr.id)
-        for value in assigned.get(expr.id, []):
-            yield from _written(value, assigned, seen)
-    elif isinstance(expr, ast.IfExp):
-        yield from _written(expr.body, assigned, seen)
-        yield from _written(expr.orelse, assigned, seen)
-    elif isinstance(expr, ast.BoolOp):
-        for value in expr.values:
-            yield from _written(value, assigned, seen)
-    elif isinstance(expr, (ast.Subscript, ast.Starred, ast.NamedExpr)):
-        yield from _written(expr.value, assigned, seen)
-    elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id in {"list", "tuple"}:
-        for arg in expr.args:
-            yield from _written(arg, assigned, seen)
+def _called(node: ast.AST) -> Optional[str]:
+    """The name a call uses: ``f`` of ``f()`` and of ``self.f()``."""
+    if not isinstance(node, ast.Call):
+        return None
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr
+    return node.func.id if isinstance(node.func, ast.Name) else None
 
 
-def _assignments(function: Function) -> Dict[str, List[ast.AST]]:
+def _pairs(target: ast.AST, value: ast.AST) -> Iterator[Tuple[str, ast.AST]]:
+    """Each local name an assignment gives a value, ``a, b = x, y`` included."""
+    if isinstance(target, ast.Name):
+        yield target.id, value
+    elif isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple):
+        for name, part in zip(target.elts, value.elts):
+            yield from _pairs(name, part)
+
+
+def _assignments(function: ast.FunctionDef) -> Names:
     """What each local name is given; growing a list in place counts as a written part."""
-    found: Dict[str, List[ast.AST]] = {}
+    found: Names = {}
     for node in ast.walk(function):
+        pairs: List[Tuple[str, ast.AST]] = []
         if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    found.setdefault(target.id, []).append(node.value)
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
-            found.setdefault(node.target.id, []).append(node.value)
-        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
-            grown = ast.BinOp(node.target, node.op, node.value)
-            found.setdefault(node.target.id, []).append(ast.copy_location(grown, node))
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in GROW
-            and isinstance(node.func.value, ast.Name)
-        ):
-            grown = ast.List(node.args, ast.Load())
-            found.setdefault(node.func.value.id, []).append(ast.copy_location(grown, node))
+            pairs = [pair for target in node.targets for pair in _pairs(target, node.value)]
+        elif isinstance(node, ast.AnnAssign) and node.value:
+            pairs = [*_pairs(node.target, node.value)]
+        elif isinstance(node, ast.For) and isinstance(node.iter, (ast.List, ast.Tuple)):
+            pairs = [pair for item in node.iter.elts for pair in _pairs(node.target, item)]
+        elif isinstance(node, ast.AugAssign):
+            pairs = [*_pairs(node.target, ast.copy_location(ast.BinOp(node.target, node.op, node.value), node))]
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in GROW:
+            pairs = [*_pairs(node.func.value, ast.copy_location(ast.List(node.args, ast.Load()), node))]
+        for name, value in pairs:
+            found.setdefault(name, []).append(value)
     return found
+
+
+class _Source:
+    def __init__(self, source: str) -> None:
+        self.functions = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)]
+        self.names = {id(function): _assignments(function) for function in self.functions}
+
+    def written(self, expr: ast.AST, names: Names, seen: Set[str]) -> Iterator[ast.expr]:
+        """The parts of a path expression that the builder writes itself; ``seen`` stops a name or helper cycle."""
+        if isinstance(expr, (ast.List, ast.BinOp)):
+            yield expr
+        elif isinstance(expr, ast.Subscript):
+            yield from self.written(expr.value, names, seen)
+        elif isinstance(expr, ast.IfExp):
+            yield from self.written(expr.body, names, seen)
+            yield from self.written(expr.orelse, names, seen)
+        elif isinstance(expr, ast.Name) and expr.id not in seen:
+            for value in names.get(expr.id, []):
+                yield from self.written(value, names, seen | {expr.id})
+        elif isinstance(expr, ast.Call) and _called(expr) == "list":
+            for arg in expr.args:
+                yield from self.written(arg, names, seen)
+        elif isinstance(expr, ast.Call) and (isinstance(expr.func, ast.Name) or _on_self(expr.func)):
+            helper = f"{_called(expr)}()"
+            # The names in ``seen`` belong to the caller; only the helpers count inside another one.
+            inside = {helper, *(entry for entry in seen if entry.endswith("()"))}
+            for function in self.functions:
+                if f"{function.name}()" == helper and helper not in seen:
+                    for node in ast.walk(function):
+                        if isinstance(node, ast.Return) and node.value:
+                            yield from self.written(node.value, self.names[id(function)], inside)
+
+    def hits(self) -> List[Tuple[int, str]]:
+        found: Set[Tuple[int, str]] = set()
+        for function in self.functions:
+            for node in ast.walk(function):
+                for expr in _path_expressions(node):
+                    for part in self.written(expr, self.names[id(function)], set()):
+                        found.add((part.lineno, ast.unparse(part)))
+        return sorted(found)
+
+
+def _on_self(func: ast.AST) -> bool:
+    return isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id == "self"
+
+
+def _path_expressions(node: ast.AST) -> List[ast.expr]:
+    """The expressions a node hands on as a path."""
+    if isinstance(node, ast.Call) and _called(node) in TAKES_PATH:
+        return [*node.args, *(keyword.value for keyword in node.keywords)]
+    if isinstance(node, ast.Dict):
+        return [
+            value for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant) and key.value == "path"
+        ]
+    return []
 
 
 def written_paths(source: str) -> List[Tuple[int, str]]:
     """Line and text of every path part a builder source writes itself."""
-    hits: Set[Tuple[int, str]] = set()
-    for function in ast.walk(ast.parse(source)):
-        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        assigned = _assignments(function)
-        for node in ast.walk(function):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in QUEUE:
-                for arg in [*node.args, *(keyword.value for keyword in node.keywords)]:
-                    for part in _written(arg, assigned, set()):
-                        hits.add((getattr(part, "lineno"), ast.unparse(part)))
-    return sorted(hits)
+    return _Source(source).hits()
 
 
-def _queue_calls(source: str) -> int:
+def _calls(name: str) -> int:
     return sum(
-        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in QUEUE
-        for node in ast.walk(ast.parse(source))
+        _called(node) == name for path in BUILDERS.rglob("*.py") for node in ast.walk(ast.parse(path.read_text()))
     )
 
 
 def test_no_builder_writes_a_path_itself():
-    files = sorted(BUILDERS.rglob("*.py"))
-    assert sum(_queue_calls(path.read_text()) for path in files) > 1000
     assert {
-        str(path.relative_to(BUILDERS)): hits for path in files if (hits := written_paths(path.read_text()))
+        str(path.relative_to(BUILDERS)): hits
+        for path in sorted(BUILDERS.rglob("*.py"))
+        if (hits := written_paths(path.read_text()))
     } == {}
+
+
+@pytest.mark.parametrize("name", sorted(TAKES_PATH))
+def test_the_builders_still_call_what_the_scan_reads(name):
+    """A renamed queue call would leave the scan with nothing to read."""
+    assert _calls(name) > 0
 
 
 @pytest.mark.parametrize("body", [
@@ -102,26 +147,47 @@ def test_no_builder_writes_a_path_itself():
     "return self.add_set(['service', 'ssh'])",
     "return self.add_set([*self.m.base(), 'leaf'])",
     "return self.add_set(path=self.m.base() + ['leaf'])",
+    "return self.add_set(list(self.m.base() + ['leaf']))",
+    "return self.add_delete((self.m.base() + ['leaf', value])[:-1])",
+    "return self.add_set(self.m.base() + ['leaf'] if value else self.m.base())",
+    "return self.add_set(self.m.base() if value else self.m.base() + ['leaf'])",
     "path = self.m.base() + ['leaf']\n    return self.add_set(path)",
     "path: list = ['service']\n    return self.add_set(path)",
+    "path, other = self.m.base() + ['leaf'], value\n    return self.add_set(path)",
+    "for path in [self.m.base(), self.m.base() + ['leaf']]:\n        self.add_set(path)",
     "path = self.m.base()\n    path += ['leaf']\n    return self.add_set(path)",
     "path = self.m.base()\n    path.append('leaf')\n    return self.add_set(path)",
     "path = self.m.base()\n    path.extend(['leaf'])\n    return self.add_set(path)",
-    "base = ['service']\n    path = base if value else self.m.base()\n    return self.add_set(path)",
-    "return self.add_set(list(self.m.base() + ['leaf']))",
-    "return self.add_delete((self.m.base() + ['leaf', value])[:-1])",
+    "path = self.m.base()\n    path.insert(0, 'service')\n    return self.add_set(path)",
+    "return self._delete_value_node(self.m.base() + ['leaf', value])",
+    "_install_prefix(self, ['vrf', 'name', value])",
+    "return PathPrefixMapper(self.m, ['vrf', 'name', value])",
+    "self._operations.append({'op': 'set', 'path': self.m.base() + ['leaf']})",
 ])
 def test_a_path_the_builder_writes_is_reported(body):
     assert written_paths(f"def op(self, value):\n    {body}\n")
+
+
+@pytest.mark.parametrize("helper, call", [
+    ("def _leaf(self):\n    return self.m.base() + ['leaf']", "self._leaf()"),
+    ("def _leaf(mapper):\n    path = mapper.base() + ['leaf']\n    return path", "_leaf(self.m)"),
+    (
+        "def _a(self):\n    return self._b()\ndef _b(self):\n    if self.x:\n        return self._a()\n    return ['leaf']",
+        "self._a()",
+    ),
+])
+def test_a_path_a_helper_writes_is_reported(helper, call):
+    assert written_paths(f"{helper}\ndef op(self):\n    return self.add_set({call})\n")
 
 
 @pytest.mark.parametrize("body", [
     "return self.add_set(self.m.leaf(value))",
     "return self.add_set(self._versioned_path('timeout', 'get_timeout', ['tcp', 'close'], value))",
     "return self.add_delete(self.m.leaf(value)[:-1])",
-    "path = self.m.leaf(value)\n    return self.add_set(path)",
+    "path = self.m.leaf(value)\n    path = path[:-1]\n    return self.add_delete(path)",
     "names = ['a'] + [value]\n    return self.add_set(self.m.leaf(names))",
     "for path in self.m.rule_paths(value):\n        self.add_set(path)",
+    "return self.add_set(self.op(value))",
 ])
 def test_a_mapper_path_is_not_reported(body):
     assert written_paths(f"def op(self, value):\n    {body}\n") == []
