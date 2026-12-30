@@ -22,7 +22,9 @@ import {
 import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { isAsciiText } from "@/lib/validators/config-value";
 import { isFqdn } from "@/lib/validators/ip-address";
+import { isTagName } from "@/lib/validators/tag-name";
 import { text, texts } from "@/lib/save-ops";
 import { firstRangeIssue } from "@/lib/save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
@@ -205,6 +207,7 @@ export type ServerFormError =
   | ServerRangeError
   | ServerDescriptionError
   | { key: "subnetForm.errors.networkNameRequired" }
+  | { key: "subnetForm.errors.networkNameInvalid" }
   | { key: "subnetForm.errors.selectExistingNetwork" }
   | { key: "subnetForm.errors.subnetRequired" }
   | { key: "subnetForm.errors.subnetInvalid" }
@@ -221,9 +224,19 @@ export type ServerFormError =
   | ServerPoolError
   | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.excludeOutside"; values: { value: string } }
+  | { key: "subnetForm.errors.bootfileNameInvalid" }
+  | { key: "subnetForm.errors.bootfileServerInvalid" }
+  | { key: "subnetForm.errors.tftpServerNameInvalid" }
+  | { key: "subnetForm.errors.timeOffsetInvalid" }
   | { key: "subnetForm.errors.timeServerInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.ntpServerInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.winsServerInvalid"; values: { value: string } };
+
+/** The lab bound of `bootfile-name`. */
+const BOOTFILE_NAME_MAX = 253;
+
+/** What the lab `bootfile-server` and `tftp-server-name` leaves take. */
+const isIPv4OrFqdn = (value: string) => isIPv4Address(value) || isFqdn(value);
 
 function serverError(
   key: Exclude<ServerFormError, { values: unknown }>["key"],
@@ -292,6 +305,23 @@ export function validateServerShared(
     }
   }
 
+  const bootfileName = draft.bootfileName.trim();
+  if (bootfileName && !isAsciiText(bootfileName, BOOTFILE_NAME_MAX)) {
+    return serverError("subnetForm.errors.bootfileNameInvalid");
+  }
+  const bootfileServer = draft.bootfileServer.trim();
+  if (bootfileServer && !isIPv4OrFqdn(bootfileServer)) {
+    return serverError("subnetForm.errors.bootfileServerInvalid");
+  }
+  const tftpServerName = draft.tftpServerName.trim();
+  if (tftpServerName && !isIPv4OrFqdn(tftpServerName)) {
+    return serverError("subnetForm.errors.tftpServerNameInvalid");
+  }
+  const timeOffset = draft.timeOffset.trim();
+  if (timeOffset && !/^-?[0-9]+$/.test(timeOffset)) {
+    return serverError("subnetForm.errors.timeOffsetInvalid");
+  }
+
   for (const ts of texts(draft.timeServers)) {
     if (!isIPv4Address(ts)) {
       return { key: "subnetForm.errors.timeServerInvalid", values: { value: ts } };
@@ -316,6 +346,9 @@ export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRange
   if (draft.mode === "new") {
     if (!draft.networkName.trim()) {
       return serverError("subnetForm.errors.networkNameRequired");
+    }
+    if (!isTagName(draft.networkName.trim())) {
+      return serverError("subnetForm.errors.networkNameInvalid");
     }
   } else if (!draft.selectedNetwork) {
     return serverError("subnetForm.errors.selectExistingNetwork");

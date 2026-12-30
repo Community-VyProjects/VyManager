@@ -193,6 +193,27 @@ describe("dhcp server form", () => {
     assert.equal(validateServerCreate(create, RANGES)?.key, "subnetForm.errors.rangeInvalid");
   });
 
+  it("checks the network name and the boot and time fields as the lab leaves do, on create and edit", () => {
+    for (const networkName of ["my lan", "é", ".lan"]) {
+      assert.equal(validateServerCreate(filledCreate({ networkName }), RANGES)?.key, "subnetForm.errors.networkNameInvalid");
+    }
+    const stored = subnet();
+    const cases: [keyof ServerDraft, string, string[], string[]][] = [
+      ["bootfileName", "bootfileNameInvalid", ["pxe/a b.0", "x".repeat(253)], ["é", "x".repeat(254)]],
+      ["bootfileServer", "bootfileServerInvalid", ["192.168.1.5", "boot.lan"], ["a b", "2001:db8::1"]],
+      ["tftpServerName", "tftpServerNameInvalid", ["192.168.1.5", "tftp.lan"], ["a b", "2001:db8::1"]],
+      ["timeOffset", "timeOffsetInvalid", ["-18000", "0", "3600"], ["abc", "+1", "1.5", "-"]],
+    ];
+    for (const [field, key, good, bad] of cases) {
+      const found = (value: string) => [
+        validateServerCreate(filledCreate({ [field]: value }), RANGES),
+        validateServerShared({ ...serverDraftFrom("LAN", stored), [field]: value }, stored, RANGES),
+      ].map((error) => error?.key.replace("subnetForm.errors.", ""));
+      for (const value of [...good, ""]) assert.deepEqual(found(value), [undefined, undefined], `${field} ${value}`);
+      for (const value of bad) assert.deepEqual(found(value), [key, key], `${field} ${value}`);
+    }
+  });
+
   it("wants a range only while the subnet has no static mapping", () => {
     const mapped = subnet({ ranges: [], static_mappings: [{ name: "pc", mac_address: "00:11:22:33:44:55", disable: false }] });
     assert.equal(validateServerShared(serverDraftFrom("LAN", mapped), mapped, RANGES), null);

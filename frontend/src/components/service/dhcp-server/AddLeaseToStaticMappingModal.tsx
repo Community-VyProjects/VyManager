@@ -40,7 +40,7 @@ interface AddLeaseToStaticMappingModalProps {
   onSuccess: () => void;
   lease: DHCPLease;
   network: DHCPSharedNetwork;
-  capabilities: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
 }
 
 export function AddLeaseToStaticMappingModal({

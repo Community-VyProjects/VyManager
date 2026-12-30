@@ -52,7 +52,7 @@ interface RangeModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   network: DHCPSharedNetwork;
-  capabilities?: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existing?: { subnet: string; range: DHCPRange } | null;
   /** Names of the configured client classes, for the range's client-class pick. */
   clientClasses: string[];
@@ -70,7 +70,7 @@ export function RangeModal({
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const rangeLeaves = capabilities?.catalog?.range ?? NO_LEAVES;
+  const rangeLeaves = capabilities.catalog?.range ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored range.
   const [draft, setDraft] = useState<RangeDraft>(() => {
     if (existing) return rangeDraftFrom(existing.subnet, existing.range);

@@ -56,7 +56,7 @@ interface StaticMappingModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   network: DHCPSharedNetwork;
-  capabilities?: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existing?: {
     network: string;
     subnet: string;
@@ -75,7 +75,7 @@ export function StaticMappingModal({
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const mappingLeaves = capabilities?.catalog?.static_mapping ?? NO_LEAVES;
+  const mappingLeaves = capabilities.catalog?.static_mapping ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored mapping.
   const [draft, setDraft] = useState<MappingDraft>(() => {
     if (existing) return mappingDraftFrom(existing.subnet, existing.mapping);
@@ -258,7 +258,7 @@ export function StaticMappingModal({
             </p>
           </div>
 
-          {capabilities?.fields.static_mapping_duid?.supported && (
+          {capabilities.fields.static_mapping_duid.supported && (
             <div className="space-y-2">
               <Label htmlFor="duid">DUID</Label>
               <Input
@@ -291,7 +291,7 @@ export function StaticMappingModal({
             </div>
           )}
 
-          {capabilities?.fields.static_mapping_description?.supported && (
+          {capabilities.fields.static_mapping_description.supported && (
             <div className="space-y-2">
               <Label htmlFor="mapping-description">{tc("description")}</Label>
               <Input

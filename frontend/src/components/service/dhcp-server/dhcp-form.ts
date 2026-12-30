@@ -207,14 +207,14 @@ export type MappingDescriptionIssue = SaveIssue<DescriptionProblemKey>;
 /** What a version takes on a static mapping. */
 export interface MappingRules {
   duid: boolean;
-  /** The lab's full-match syntax of the name; null while the capabilities are not loaded. */
-  namePattern: string | null;
+  /** The lab's full-match syntax of the name. */
+  namePattern: string;
 }
 
-export function mappingRules(capabilities: DHCPCapabilitiesResponse | null | undefined): MappingRules {
+export function mappingRules(capabilities: DHCPCapabilitiesResponse): MappingRules {
   return {
-    duid: capabilities?.fields.static_mapping_duid.supported ?? false,
-    namePattern: capabilities?.patterns.static_mapping_name ?? null,
+    duid: capabilities.fields.static_mapping_duid.supported,
+    namePattern: capabilities.patterns.static_mapping_name,
   };
 }
 
@@ -268,7 +268,7 @@ export function validateMappingCreate(
   if (!draft.name.trim()) {
     return "validation.mappingNameRequired";
   }
-  if (rules.namePattern !== null && !new RegExp(`^(?:${rules.namePattern})$`).test(draft.name.trim())) {
+  if (!new RegExp(`^(?:${rules.namePattern})$`).test(draft.name.trim())) {
     return "validation.mappingNameInvalid";
   }
   if (subnetOf(network, draft.subnet)?.static_mappings.some((mapping) => mapping.name === draft.name.trim())) {
