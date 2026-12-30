@@ -333,8 +333,9 @@ def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
     """Take these changes out of this router's candidate; returns the ids removed.
 
     By router, not by row: the caller looked the router up once and must not
-    lose it in between, and a row can stop being verified meanwhile. Nothing is noted in the history here: a caller that takes out
-    changes of other users without committing them notes that itself
+    lose it in between, and a row can stop being verified meanwhile. Nothing
+    is noted in the history here: a caller that takes out changes of other
+    users without committing them notes that itself
     (``routers.config.pending``).
     """
     wanted = set(change_ids)
