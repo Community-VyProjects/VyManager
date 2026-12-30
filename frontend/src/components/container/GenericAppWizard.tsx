@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Check, CheckCircle2, Loader2, XCircle } from "lucide-react";
@@ -34,8 +35,9 @@ import type { WizardProps } from "@/lib/apps-catalog";
 import { useAppsCatalogText, useLocalizedInstallConfig } from "@/lib/apps-catalog-i18n";
 import { cn } from "@/lib/utils";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
-import { ContainerWarning } from "./ContainerWarning";
-import { appFieldValues, appNumberProblem, appNumberRange, SECTION_LABEL_KEYS } from "./container-form";
+import {
+  appFieldValues, appNumberProblem, appNumberRange, publishedPortsNoteKey, SECTION_LABEL_KEYS,
+} from "./container-form";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -179,6 +181,11 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
   const existingContainerNames = config.containers.map(c => c.name);
   const existingNetNames = config.networks.map(n => n.name);
   const showMac = !!netCfg?.allowMac && features.network_mac;
+  // The network the app's ports are published on: none with host networking, a bridge when new.
+  const portsNetwork = !hasNetwork || networkMode === "host"
+    ? undefined
+    : networkMode === "new" ? { network_type: null } : config.networks.find((n) => n.name === existingNetwork);
+  const portsNoteKey = publishedPortsNoteKey(portsNetwork, (ic.ports ?? []).length);
 
   // ── Validation ─────────────────────────────────────────────────────────────
 
@@ -399,8 +406,9 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
       setDeployed(true);
     } catch (err: unknown) {
       const msg = caughtMessage(err, t("wizard.unexpectedError"));
+      // The failed task's row shows the reason; the line below it only when no task is left to carry it.
       if (idx < cur.length) fail(idx, msg);
-      setDeployError(msg);
+      else setDeployError(msg);
     } finally {
       setDeploying(false);
     }
@@ -540,41 +548,45 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
         {/* ── Step 1: Network ── */}
         {hasNetwork && step === 1 && (
           <div className="space-y-3">
-            {availableModes.map(mode => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setNetworkMode(mode)}
-                className={cn(
-                  "w-full rounded-lg border p-3 text-left transition-colors",
-                  networkMode === mode
-                    ? "border-primary bg-primary/5"
-                    : "border-border hover:border-muted-foreground/50"
-                )}
-              >
-                <div className="flex items-center gap-2 mb-0.5">
-                  <div className={cn(
-                    "h-4 w-4 rounded-full border-2 flex items-center justify-center shrink-0",
-                    networkMode === mode ? "border-primary" : "border-muted-foreground/50"
-                  )}>
-                    {networkMode === mode && <div className="h-2 w-2 rounded-full bg-primary" />}
-                  </div>
-                  <span className="font-medium text-sm">
-                    {mode === "host"     && t("wizard.modeHost")}
-                    {mode === "existing" && t("wizard.modeExisting")}
-                    {mode === "new"      && t("wizard.modeNew")}
-                  </span>
-                  {mode === netCfg?.defaultMode && (
-                    <Badge variant="secondary" className="text-xs ml-auto">{t("wizard.recommended")}</Badge>
+            <RadioGroup
+              aria-label={t("wizard.network")}
+              value={networkMode}
+              onValueChange={(value) => {
+                const mode = availableModes.find((candidate) => candidate === value);
+                if (mode) setNetworkMode(mode);
+              }}
+              className="gap-3"
+            >
+              {availableModes.map(mode => (
+                <Label
+                  key={mode}
+                  htmlFor={`wiz-mode-${mode}`}
+                  className={cn(
+                    "block w-full cursor-pointer rounded-lg border p-3 font-normal transition-colors",
+                    networkMode === mode
+                      ? "border-primary bg-primary/5"
+                      : "border-border hover:border-muted-foreground/50"
                   )}
-                </div>
-                <p className="text-xs text-muted-foreground ml-6">
-                  {mode === "host"     && t("wizard.modeHostHelp")}
-                  {mode === "existing" && t("wizard.modeExistingHelp")}
-                  {mode === "new"      && t("wizard.modeNewHelp")}
-                </p>
-              </button>
-            ))}
+                >
+                  <span className="flex items-center gap-2 mb-0.5">
+                    <RadioGroupItem value={mode} id={`wiz-mode-${mode}`} />
+                    <span className="font-medium text-sm">
+                      {mode === "host"     && t("wizard.modeHost")}
+                      {mode === "existing" && t("wizard.modeExisting")}
+                      {mode === "new"      && t("wizard.modeNew")}
+                    </span>
+                    {mode === netCfg?.defaultMode && (
+                      <Badge variant="secondary" className="text-xs ml-auto">{t("wizard.recommended")}</Badge>
+                    )}
+                  </span>
+                  <span className="block text-xs text-muted-foreground ml-6">
+                    {mode === "host"     && t("wizard.modeHostHelp")}
+                    {mode === "existing" && t("wizard.modeExistingHelp")}
+                    {mode === "new"      && t("wizard.modeNewHelp")}
+                  </span>
+                </Label>
+              ))}
+            </RadioGroup>
 
             {networkMode === "existing" && (
               <div className="space-y-3 pt-1">
@@ -638,9 +650,7 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
               </div>
             )}
 
-            {networkMode !== "host" && (ic.ports ?? []).length > 0 && (
-              <ContainerWarning>{tm("modal.publishedPortsNote")}</ContainerWarning>
-            )}
+            {portsNoteKey && <p className="text-xs text-muted-foreground">{tm(portsNoteKey)}</p>}
           </div>
         )}
 
@@ -717,7 +727,12 @@ export function GenericAppWizard({ open, onOpenChange, config, capabilities, onC
             onClick={() => {
               if (deployed) { handleOpenChange(false); return; }
               if (step === 0) handleOpenChange(false);
-              else setStep(s => s - 1);
+              else {
+                // A failed deploy's tasks and error belong to the settings it ran with.
+                setTasks([]);
+                setDeployError(null);
+                setStep(s => s - 1);
+              }
             }}
             disabled={deploying}
           >

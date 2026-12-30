@@ -17,13 +17,12 @@ import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ContainerCapabilities, ContainerRegistry, ContainerRegistryMirror } from "@/lib/api/container";
 import { REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { isSecretMaskProblem } from "@/lib/save-ops";
-import { ContainerWarning } from "./ContainerWarning";
 
 interface Props {
   open: boolean;
@@ -128,7 +127,10 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                   <Label htmlFor="reg-insecure" className="cursor-pointer">{t("registryModal.allowInsecure")}</Label>
                 </div>
                 {insecure && (
-                  <ContainerWarning>{t("registryModal.insecureWarning")}</ContainerWarning>
+                  <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/20 p-2">
+                    <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+                    <p className="text-xs text-amber-700 dark:text-amber-400">{t("registryModal.insecureWarning")}</p>
+                  </div>
                 )}
               </div>
             )}
