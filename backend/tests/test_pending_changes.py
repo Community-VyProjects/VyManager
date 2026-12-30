@@ -237,13 +237,86 @@ def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
     assert masking.masked(["system", "login", "user", "ftp://u:pw@h", "full-name", "x"], train) == [
         "system", "login", "user", f"ftp://u:{masking.MASK}@h", "full-name", "x",
     ]
-    # Nothing to hide: no password, a colon that is a port, an @ that is not the host's.
-    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "host:22", "a:b@c"):
+    # Nothing to hide: no password, or a colon that is a port's.
+    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "host:22"):
         assert shown(plain) == plain
     # A colon and a later @ behind the //: it can be a login, and where a password would end is not certain.
     assert shown("http://host/a:b@c") == masking.MASK
     # ... also in a path no tree knows.
     assert masking.masked(["no", "such", "node", "ftp://u:pw@h/"], train)[-1] == f"ftp://u:{masking.MASK}@h/"
+
+
+LOGIN = "admin:S3cret@backup.lab"
+
+
+@pytest.mark.parametrize("train", ["rolling", "sagitta"])
+@pytest.mark.parametrize("path", [
+    "system config-management commit-archive location",
+    "system proxy url",
+    "system update-check url",
+    "service ntp server",  # a tag node: the host is the object's name
+    "service dns dynamic name d1 server",
+    "interfaces sstpc sstpc0 server",
+    "interfaces openvpn vtun0 remote-host",
+    "container registry",
+    "vrf name red protocols bgp neighbor",
+    "protocols bfd peer",  # written with the node over it
+    "interfaces openvpn vtun0 server client c1 ip",  # ... over an object's name
+])
+def test_a_login_without_a_scheme_is_hidden_where_the_value_is_a_url_or_a_host(path, train):
+    def shown(value):
+        return masking.masked([*path.split(), value], train)
+
+    for typed in (LOGIN, "admin:S3cret@backup.lab/dir?x=1", ":S3cret@h", "john@example.com:S3cret@h", "admin:S3@cret@h",
+                  "admin:S3 cr/et@h", " admin:S3cret@h", "admin：S3cret＠h", "admin:S3cret@", "admin:S3//cret@h", "admin:S3://cret@h", "a b://S3cret@h",
+                  "sftp:/admin:S3cret@h", "1x://u@h", "x_y://u@h"):
+        assert shown(typed) == [*path.split(), M], repr(typed)
+    # No password in it: only a user, a port, an address.
+    for plain in ("backup.lab", "admin@backup.lab", "admin@backup.lab:22", "backup.lab:22", "2001:db8::1",
+                  "admin@[2001:db8::1]:22", "https://backup.lab:8443/x", "sftp://admin@backup.lab/cfg", "git+ssh://git@h:22/x", "a-b.c2://git@h",
+                  " Sftp:\\\\admin@h"):
+        assert shown(plain) == [*path.split(), plain], repr(plain)
+
+
+@pytest.mark.parametrize("train", ["rolling", "sagitta"])
+@pytest.mark.parametrize("path, value", [
+    ("system login banner pre-login", "Contact: noc@isp.example"),
+    ("interfaces ethernet eth0 description", "NOC:noc@isp.example"),
+    ("container name web image", "registry.lab:5000/app:1.2@sha256:0123abcd"),
+    # These share their name with a URL's or a host's leaf, and hold free text or a command.
+    ("service snmp location", "Rack 4, contact: noc@isp.example"),
+    ("interfaces wireguard wg0 peer", "site:bob@hq"),
+    ("high-availability vrrp group g1 transition-script master", "/config/scripts/mail to:noc@isp.example"),
+])
+def test_other_text_with_a_colon_and_an_at_is_shown_as_typed(path, value, train):
+    assert masking.masked([*path.split(), value], train) == [*path.split(), value]
+
+
+@pytest.mark.parametrize("train", ["rolling", "no-such-train"])
+def test_a_login_without_a_scheme_is_hidden_after_a_hosts_node_in_a_path_no_tree_knows(train):
+    def shown(path):
+        return masking.masked(path, train)
+
+    assert shown(["no-such", "server", LOGIN, "description", "Contact: a@b"]) == ["no-such", "server", M, "description", "Contact: a@b"]
+    assert shown(["no-such", "commit-archive", "location", LOGIN]) == ["no-such", "commit-archive", "location", M]
+    # Only the value right after it, and only after the whole of a name that is written with the node over it.
+    assert shown(["no-such", "location", "Contact: a@b"]) == ["no-such", "location", "Contact: a@b"]
+    assert shown(["no-such", "bfd", "x", "y", "peer", "Contact: a@b"]) == ["no-such", "bfd", "x", "y", "peer", "Contact: a@b"]
+    assert shown(["Contact: a@b"]) == ["Contact: a@b"]
+
+
+def test_a_login_without_a_scheme_is_hidden_in_the_routers_config_too():
+    config = {
+        "commit-archive": {"location": [LOGIN, "sftp://admin@backup.lab/cfg"]},
+        "commit-revisions": "100",
+    }
+    assert masking.masked_node(["system", "config-management"], config, "rolling") == {
+        "commit-archive": {"location": [M, "sftp://admin@backup.lab/cfg"]},
+        "commit-revisions": "100",
+    }
+    # ... and as an object's name, with all that is under it.
+    servers = {"server": {LOGIN: {"nts": {}}, "0.pool.ntp.org": {"pool": {}}}}
+    assert masking.masked_node(["service", "ntp"], servers, "rolling") == {"server": {M: M, "0.pool.ntp.org": {"pool": {}}}}
 
 
 def test_no_generated_value_keeps_what_can_be_a_urls_password():
@@ -285,6 +358,28 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
     assert min(masked_urls, hidden_whole, plain) > 20, (masked_urls, hidden_whole, plain)
 
 
+def test_no_generated_login_is_shown_where_the_value_is_a_url_or_a_host():
+    import random
+
+    draw = random.Random(1783)
+    alphabet = "ab1:@/?#.[] \t\n\x00\\"
+    tried = 0
+    for _ in range(40000):
+        user = "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 5)))
+        password = "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 5))) + "SEKRET"
+        login = f"{draw.choice(['', ' ', 'sftp:', 'sftp://', '//', 'http:'])}{user}{draw.choice(':：')}{password}{draw.choice('@＠')}h"
+        shown = masking._without_password(login, url_or_host=True)
+        if "SEKRET" in shown:
+            # The one login that is not told from a URL without a password: the user reads as its scheme.
+            typed = login.replace("\t", "").replace("\n", "").replace("\\", "/").replace("：", ":").replace("＠", "@")
+            scheme, slashes, rest = typed.partition("://")
+            assert slashes and scheme.strip(" \x00").replace(".", "").isalnum(), repr(login)
+            assert ":" not in rest.rpartition("@")[0], repr(login)
+        else:
+            tried += 1
+    assert tried > 35000, tried
+
+
 def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     for url in (" sftp://u:pw@h/", "\tsftp://u:pw@h/", "\x00sftp://u:pw@h/", "sf\ttp://u:pw@h/", "sftp:/\t/u:pw@h/",
                 "sftp:\n//u:pw@h/", "//u:pw@h/", "ftp://john@example.com:pw@host/dir"):
@@ -296,6 +391,7 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     # A password typed with a character that ends the host part for the parser: where it ends is not certain.
     "scp://backup:Pa#55w0rd@10.0.0.1/cfg", "sftp://u:p/ss@h/dir", "sftp://u:p?ss@h/dir", "sftp://u:a@b/c:d@e",
     "sftp://u:pw＠h/dir",  # a full-width @, which the parser folds into one
+    "sftp://u:p@#w＠h", "sftp://u:p@/w＠h",  # ... and one behind what the parser takes for the host
     "sftp://u:pw@[bad/",  # refused by the parser
     # Not a login for the router's parser, but one for a browser's.
     "http:\\\\admin:S3cret@h/x", "http:admin:S3cret@h", " http:admin:S3cret@h", "ｈttp:admin:S3cret@h", "x:/\\u:pw@h",
@@ -316,12 +412,14 @@ def test_a_long_value_of_colons_is_looked_at_once_not_at_every_colon():
 
     value = "a:" + ":" * 40000
     began = time.monotonic()
-    assert masking._without_password(value) == value
+    for url_or_host in (False, True):
+        assert masking._without_password(value, url_or_host) == value
+    assert masking._without_password("a" * 40000 + ":" * 40000, url_or_host=True) == "a" * 40000 + ":" * 40000
     assert masking._without_password(value + "@") == masking.MASK
     assert time.monotonic() - began < 2
 
 
-def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
+def test_a_value_outside_a_url_or_host_node_that_is_no_plain_login_is_shown_as_typed():
     for plain in ("sftp://[bad/", "tftp://backup.lab:69/cfg", "sftp://admin@backup.lab/cfg", "a:b@c", "host:22",
                   "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b",
                   "user:pw@host", "at 10:30 mail a@b", "\\\\server\\share", "1:2:3@4", "http:admin@h",
@@ -410,6 +508,65 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
     assert unsorted == set()
     # And neither list names a node the trees do not have.
     assert (masking.SECRET_NODES | masking.SECRET_LEAVES | HARMLESS) - seen == set()
+
+
+# The same for the names whose value looks like a URL, a host, an address or a domain
+# (masking.URL_OR_HOST_NODES). What is listed here holds something else: a number, a mode, a
+# prefix, a MAC address, a key, a fingerprint, an object's name, free text or a command.
+LOOKS_LIKE_A_HOST = (
+    r"(^|-)(ur[il]|hosts?|hostname|fqdn|servers?|address|domains?|remote|registry|origin|portal|controller|issuer|peers?"
+    r"|relay|neighbor|gateway|location|master|target|cache|collector|nbma|dns|dnssl|suffix|axfr|bootfile|query|ok|block"
+    r"|hop|nexthop|router|ping|ips?|inet|giaddr|zone|alias|replacement|source|multicast|src|reject|allow-list)(-|$)"
+)
+HOSTS_UNDER = (["records"], ["ipv6-next-hop"], ["gateway"], ["neighbor-proxy"])  # every name under these
+NOT_A_HOST = {
+    "6rd-relay-prefix", "address-group", "address-mapping", "address-mask", "aggregate-address", "all-ping",
+    "allowed-ips", "arp-cache-timeout", "block-category", "block-len", "block-time", "bootfile-size",
+    "broadcast-ping", "cache-entries", "cache-size", "client-ip-pool", "default-jump-target", "device source",
+    "domain-group", "dynamic-address-group", "ether source", "hop-count", "hop-limit", "host-uniq",
+    "hostname-char-replacement", "hostname-char-set", "interface-cache", "ip-src-route", "ip-version",
+    "ipv4-address-group", "ipv6-address-group", "ipv6-peer-interface-id", "ipv6-peer-interface-id-secret",
+    "ipv6-source-validation", "ipv6-src-route", "jump-target", "last-member-query-count",
+    "last-member-query-interval", "ldap-ip-search", "local-block-keyword", "mac-address", "mac-address-mask",
+    "master-delay", "master-key", "master-refresh", "master-refresh-repeat", "master-repeat", "match origin",
+    "max-dns-retry", "max-hop-count", "max-zone-size", "mem-cache-size", "name-server-lifetime",
+    "neighbor-access-list", "neighbor-access-list6", "next-hop-interface", "offload-target", "openfabric domain",
+    "peer-description", "peer-fingerprint", "peer-group", "peer-name", "peer-session-id", "peer-tunnel-id", "peers",
+    "port source", "preferred-ip-protocol", "query-interval", "query-max-response-time", "query-type",
+    "relay-agents-packets", "remote-as", "remote-group", "remote-id", "remote-key", "remote-port",
+    "reply-block-mime", "router-id", "server-mode", "set origin", "shortcut-target", "site-to-site peer",
+    "snmp location", "source-group", "source-identifier", "source-interface", "source-port", "source-validation",
+    "source-vrf", "static peer", "stats-block-usecs", "summary-address", "telegraf source", "time-zone",
+    "transition-script master", "tunnel-all-dns", "volume source", "wireguard peer",
+}
+
+
+def test_every_node_that_looks_like_a_hosts_is_listed_as_one_or_known_not_to_be():
+    import re
+
+    from config_candidate import kinds
+
+    unsorted, seen = set(), set()
+
+    def walk(node, path):
+        for name, child in node.items():
+            if name == kinds.KINDS_KEY:
+                continue
+            code = child.get(kinds.KINDS_KEY, "N")
+            names = {name, " ".join([*path[-1:], name])}
+            looks_like_one = re.search(LOOKS_LIKE_A_HOST, name) or path[-1:] in HOSTS_UNDER
+            if looks_like_one and code in ("T", "L", "Lm"):  # the ones a value follows
+                seen.update(names)
+                if bool(names & masking.URL_OR_HOST_NODES) == bool(names & NOT_A_HOST):
+                    unsorted.add(" ".join([*path, name]))
+            walk(child, [*path, name])
+
+    for train in (kinds.SAGITTA, kinds.ROLLING):
+        walk(kinds.kinds_of(train), [])
+
+    assert unsorted == set()
+    # And neither list names a node the trees do not have.
+    assert (masking.URL_OR_HOST_NODES | NOT_A_HOST) - seen == set()
 
 
 def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such(client):
