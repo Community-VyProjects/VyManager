@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 import dashboard_broadcaster as pump
-from qos_status import build_qos_stats, parse_cake_qos_json, parse_shaper_qos_json, qos_gql_fields
+from qos_status import _CAKE_DIFFSERV_TINS, build_qos_stats, parse_cake_qos_json, parse_shaper_qos_json, qos_gql_fields
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.qos.qos import QoSMapper
 
@@ -139,10 +139,10 @@ def test_cake_aggregate_and_unit_conversion():
     assert res.backlog == 1500
 
 
-def test_cake_tins_named_and_mapped():
+def test_cake_tins_keyed_and_mapped():
     res = parse_cake_qos_json(CAKE_JSON, "eth3")
     assert res is not None
-    assert [t.name for t in res.tins] == ["Bulk", "Best Effort", "Voice"]
+    assert [(t.index, t.key) for t in res.tins] == [(0, "bulk"), (1, "best-effort"), (2, "voice")]
 
     be = res.tins[1]
     assert be.threshold_rate == 50_000_000      # 6_250_000 * 8
@@ -153,12 +153,35 @@ def test_cake_tins_named_and_mapped():
     assert be.backlog_bytes == 1500
 
 
-def test_cake_unknown_diffserv_falls_back_to_tin_n():
+def test_cake_unknown_diffserv_sends_numbered_tins():
     qdisc = {**CAKE_QDISC, "options": {**CAKE_QDISC["options"], "diffserv": "diffserv8"}}
-    # tin count (3) doesn't match diffserv8's expected 8 -> generic names.
+    # diffserv8 has no key list, so the screen numbers the tins.
     res = parse_cake_qos_json({"qos": {"eth3": qdisc}}, "eth3")
     assert res is not None
-    assert [t.name for t in res.tins] == ["Tin 0", "Tin 1", "Tin 2"]
+    assert [(t.index, t.key) for t in res.tins] == [(0, None), (1, None), (2, None)]
+
+
+def test_cake_tin_count_that_differs_from_the_mode_sends_numbered_tins():
+    qdisc = {**CAKE_QDISC, "options": {**CAKE_QDISC["options"], "diffserv": "diffserv4"}}
+    res = parse_cake_qos_json({"qos": {"eth3": qdisc}}, "eth3")
+    assert res is not None
+    assert [(t.index, t.key) for t in res.tins] == [(0, None), (1, None), (2, None)]
+
+
+def test_a_tin_carries_no_display_name_and_every_key_is_in_both_catalogs():
+    """The card names a tin from ``qos.cake.tins``, so every locale has it (#1194)."""
+    res = parse_cake_qos_json(CAKE_JSON, "eth3")
+    assert res is not None and "name" not in res.tins[0].model_dump()
+    sent = {key for keys in _CAKE_DIFFSERV_TINS.values() for key in keys}
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    for locale in ("en", "zh-CN"):
+        cake = json.loads((frontend / "messages" / locale / "qos.json").read_text(encoding="utf-8"))["cake"]
+        assert set(cake["tins"]) == sent
+        assert all(text.strip() for text in cake["tins"].values())
+        assert "{number}" in cake["tinNumber"]
+    view = (frontend / "src/components/qos/QoSCakeInterfaceView.tsx").read_text()
+    assert 'tin.key ? t(`cake.tins.${tin.key}`) : t("cake.tinNumber", { number: tin.index })' in view
+    assert "tin.name" not in view
 
 
 def test_cake_non_cake_or_none_returns_none():
@@ -236,9 +259,9 @@ CAKE_STATS = {
     "requeues": 2,
     "backlog": 1500,
     "tins": [
-        {"name": "Bulk", "threshold_rate": 3_125_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
-        {"name": "Best Effort", "threshold_rate": 50_000_000, "sent_bytes": 123456, "sent_packets": 789, "drops": 4, "marks": 3, "backlog_bytes": 1500},
-        {"name": "Voice", "threshold_rate": 12_500_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
+        {"index": 0, "key": "bulk", "threshold_rate": 3_125_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
+        {"index": 1, "key": "best-effort", "threshold_rate": 50_000_000, "sent_bytes": 123456, "sent_packets": 789, "drops": 4, "marks": 3, "backlog_bytes": 1500},
+        {"index": 2, "key": "voice", "threshold_rate": 12_500_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
     ],
 }
 CAKE_ETH4 = {"qos": {"eth4": CAKE_QDISC}}
