@@ -261,7 +261,7 @@ class DummyInterfaceMapper(VersionedNodeMapper):
         return self._base(interface) + ["description"]
 ```
 
-`VersionedNodeMapper`, `_VERSIONED_NODES` and `_NODE_LABEL` are only needed when the versions differ (step 2); a mapper without version-only commands extends `BaseFeatureMapper`. `VersionedNodeMapper` has the two methods that read the table: `versioned_nodes` returns the nodes this device has, and `require_node` raises `ValueError` for one it does not have (`dummy mac is not supported on this device`). A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
+`VersionedNodeMapper`, `_VERSIONED_NODES` and `_NODE_LABEL` are only needed when the versions differ (step 2); a mapper without version-only commands extends `BaseFeatureMapper`. `VersionedNodeMapper` has the two methods that read the table: `versioned_nodes` returns the nodes this device has, and `require_node` raises `ValueError` for one it does not have. `_NODE_LABEL` is what that error says before `is not supported on this device`; `{node}` in it stands for the node (`dummy mac is not supported on this device`), and without a label the error names the node alone. A fixed list of values a command takes is a mapper method too (`source_validation_values`). The bounds of every number a command takes are in `RANGES`; the screen reads them from the capabilities and keeps no copy.
 
 The walk that turns the VyOS config into the `GET /config` answer has a file of its own and returns plain dicts:
 

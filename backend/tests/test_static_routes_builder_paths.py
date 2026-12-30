@@ -385,8 +385,8 @@ def test_versioned_nodes_are_the_subclass_path_methods():
 
 def test_gates_read_the_mapper_not_the_version(monkeypatch):
     """Removing the 1.5 path method hides and rejects it on a 1.5 string;
-    adding the node's methods to the 1.4 class allows it on a 1.4 string. A version check in
-    the builder or the capabilities fails this."""
+    adding the node's methods to the 1.4 class allows it on a 1.4 string. A
+    version check in the builder or the capabilities fails this."""
     methods = {name: getattr(StaticRoutesMapperV1_5, name) for name in StaticRoutesMapper._VERSIONED_NODES[IPV4_SEGMENTS]}
     monkeypatch.delattr(StaticRoutesMapperV1_5, "get_route_next_hop_segments")
     assert _features("1.5")["route_ipv4_segments"]["supported"] is False

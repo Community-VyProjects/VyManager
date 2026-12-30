@@ -60,7 +60,7 @@ a number parsed by anything but ``int()`` of a value that comes from an argument
 attribute or a table item first, ``self.v = v`` then ``int(self.v)``, is not followed), or tested with ``==`` / ``in``, and
 a length limit other than 255 / 256 are not copies. The allowlist-gate scan sees a membership test beside a
 ``raise`` only when a string of the same function holds a gate text (``is not supported``, ``on this device``)
-written in one piece, and not when its list is the ``versioned_nodes()`` call itself (#2319).
+written in one piece, and not when its list is the ``versioned_nodes()`` call itself.
 
 The inline-choice scan (#2315) reads the refusal whatever its text: it reports a function that raises
 ``ValueError`` and tests a membership (``in`` / ``not in``) whose left side is no constant and whose right side
@@ -1021,7 +1021,7 @@ def hand_written_decimal_checks(source: str) -> List[Tuple[int, str]]:
 # What a per-version allowlist gate answers; ``supported`` is the one place that writes it. The second
 # text catches a gate worded another way ("has no rule <x> on this device").
 GATE_TEXTS = ("is not supported", "on this device")
-# The versioned-node gate reads this table; its copies are #2319's, not a value gate.
+# The gate on ``VersionedNodeMapper`` reads this table; it is not a value gate.
 NODE_TABLE = "versioned_nodes"
 
 

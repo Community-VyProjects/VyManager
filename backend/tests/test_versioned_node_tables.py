@@ -4,10 +4,10 @@ A mapper that gates version-only nodes extends ``VersionedNodeMapper`` and
 keeps ``_VERSIONED_NODES`` (node -> the path methods under it) on the shared
 class. The base's ``versioned_nodes()`` reports a node only when those methods
 are on the mapper, and the builder calls its ``require_node`` before it reads
-one. An allowlist written by hand on
-a subclass, or one that checks only the set getter, still reports a node
-whose delete getter is missing, and the op then fails with ``AttributeError``
-(a 500) instead of the ``ValueError`` the routers turn into a 400.
+one. An allowlist written by hand on a subclass, or one that checks only the
+set getter, still reports a node whose delete getter is missing, and the op
+then fails with ``AttributeError`` (a 500) instead of the ``ValueError`` the
+routers turn into a 400.
 
 The checks walk every mapper in the project, so a new one cannot skip the
 structure.
@@ -28,6 +28,7 @@ from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuild
 from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
 from vyos_builders.ipsec.ipsec_batch_builder import IPSecBatchBuilder
 from vyos_mappers.base import BaseFeatureMapper, VersionedNodeMapper
+from vyos_mappers.dhcp_server.dhcp_server import DDNS_SCALAR_FIELDS
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
@@ -54,6 +55,8 @@ TABLE = "_VERSIONED_NODES"
 LABEL = "_NODE_LABEL"
 ALLOWLIST_NAMES = re.compile(r"_?versioned_\w*nodes")
 GATE_NAMES = re.compile(r"_?require_\w*node")
+# A second name for ``node in versioned_nodes()``.
+MEMBERSHIP_NAMES = re.compile(r"_?(supports|supported|has|is|allows)_\w*node")
 BUILDER_GATE = "_versioned_path"
 
 # Classes that define ``versioned_nodes`` without a path-method table. The
@@ -135,7 +138,8 @@ def test_only_the_base_class_defines_the_allowlist_and_the_gate():
 
 
 def test_the_allowlist_has_one_set_of_names():
-    """No ``versioned_interface_nodes``, ``require_cache_node``, private gate or module-level table."""
+    """No ``versioned_interface_nodes``, ``require_cache_node``, ``supports_node``,
+    private gate or module-level table."""
     other_names = []
     for path in _python_files(MAPPERS, BUILDERS, ROUTERS):
         tree = ast.parse(path.read_text())
@@ -147,7 +151,11 @@ def test_the_allowlist_has_one_set_of_names():
                 name = node.attr
             else:
                 continue
-            if (ALLOWLIST_NAMES.fullmatch(name) and name != ALLOWLIST) or (GATE_NAMES.fullmatch(name) and name != GATE):
+            if (
+                (ALLOWLIST_NAMES.fullmatch(name) and name != ALLOWLIST)
+                or (GATE_NAMES.fullmatch(name) and name != GATE)
+                or MEMBERSHIP_NAMES.fullmatch(name)
+            ):
                 other_names.append((where, name))
         for stmt in tree.body:
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
@@ -337,10 +345,25 @@ def test_the_table_names_every_method_only_a_version_subclass_has(owner, subclas
         assert unlisted == sorted(INCOMPLETE_TABLES.get(sub.__name__, ())), sub.__name__
 
 
-def test_incomplete_tables_names_real_classes():
+def test_the_pinned_rows_name_real_classes_and_builders():
     known = {sub.__name__ for _owner, subs in FAMILIES for sub in subs}
     assert set(INCOMPLETE_TABLES) <= known
     assert all(INCOMPLETE_TABLES.values())
+    assert set(LABELS) <= set(FAMILY_IDS)
+    assert set(COMPUTED_GATES) <= set(_gating_builder_files())
+
+
+def test_a_mapper_without_a_table_has_no_version_only_method():
+    """A path method only a version subclass has needs the table, so its shared class extends the base."""
+    unlisted = [
+        (sub.__name__, name)
+        for shared in BaseFeatureMapper.__subclasses__()
+        if shared is not VersionedNodeMapper and TABLE not in vars(shared)
+        for sub in _subclasses(shared)
+        for name, member in vars(sub).items()
+        if inspect.isfunction(member) and not name.startswith("_") and not hasattr(shared, name)
+    ]
+    assert unlisted == []
 
 
 # ----------------------------------------------------------------------------
@@ -357,26 +380,26 @@ GATED_BUILDERS: Tuple[Tuple[Any, str], ...] = (
     (MacsecInterfaceMapper, "interfaces/macsec.py"),
     (VxlanInterfaceMapper, "interfaces/vxlan.py"),
 )
-# Builder ops whose gate call builds the node name; each one is read below so
-# the list cannot grow unseen. DHCP server gates ``dynamic-dns-update <kind>``
-# and its scalar leaves by an f-string node.
-COMPUTED_GATES: Dict[str, Tuple[str, ...]] = {
-    "dhcp_server/dhcp_server_batch_builder.py": tuple(
-        f"dhcp_server/dhcp_server_batch_builder.py:{op}"
-        for op in (
-            "delete_ddns_domain",
-            "delete_ddns_domain_dns_server",
-            "delete_ddns_domain_dns_server_port",
-            "delete_ddns_domain_key_name",
-            "delete_ddns_scalar",
-            "set_ddns_domain",
-            "set_ddns_domain_dns_server_address",
-            "set_ddns_domain_dns_server_port",
-            "set_ddns_domain_key_name",
-            "set_ddns_scalar",
-        )
-    ),
+# Builder ops whose gate call builds the node name, with every node it can
+# name; each one is read below so the list cannot grow unseen. DHCP server
+# gates ``dynamic-dns-update <kind>`` and its scalar leaves by an f-string node.
+DDNS_DOMAINS = tuple(f"dynamic-dns-update {kind}" for kind in ("forward-domain", "reverse-domain"))
+DDNS_SCALARS = tuple(f"dynamic-dns-update {field}" for field in DDNS_SCALAR_FIELDS)
+COMPUTED_GATES: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "dhcp_server/dhcp_server_batch_builder.py": {
+        "delete_ddns_domain": DDNS_DOMAINS,
+        "delete_ddns_domain_dns_server": DDNS_DOMAINS,
+        "delete_ddns_domain_dns_server_port": DDNS_DOMAINS,
+        "delete_ddns_domain_key_name": DDNS_DOMAINS,
+        "delete_ddns_scalar": DDNS_SCALARS,
+        "set_ddns_domain": DDNS_DOMAINS,
+        "set_ddns_domain_dns_server_address": DDNS_DOMAINS,
+        "set_ddns_domain_dns_server_port": DDNS_DOMAINS,
+        "set_ddns_domain_key_name": DDNS_DOMAINS,
+        "set_ddns_scalar": DDNS_SCALARS,
+    },
 }
+
 
 Source = Tuple[str, Any]  # ("value", text) or ("parameter", position in a call)
 
@@ -418,12 +441,13 @@ def _forwarding_gates(functions: List[ast.FunctionDef], module: Any) -> Dict[str
     return helpers
 
 
-def _gated_reads(builder_file: str) -> Tuple[Set[Tuple[str, str]], List[str]]:
+def _gated_reads(builder_file: str) -> Tuple[Set[Tuple[str, str]], Dict[str, Any]]:
     """Every ``(node, path method)`` the builder reads through its gate, and
-    the gate calls whose node or method is computed (``file:function``)."""
+    the ops whose gate call computes the node, each with the path method it
+    reads (None when that is computed too)."""
     module = importlib.import_module("vyos_builders." + builder_file.removesuffix(".py").replace("/", "."))
     pairs: Set[Tuple[str, str]] = set()
-    computed: List[str] = []
+    computed: Dict[str, Any] = {}
     tree = ast.parse((BUILDERS / builder_file).read_text())
     functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
     helpers = _forwarding_gates(functions, module)
@@ -443,15 +467,16 @@ def _gated_reads(builder_file: str) -> Tuple[Set[Tuple[str, str]], List[str]]:
             else:
                 continue
             if None in found:
-                computed.append(f"{builder_file}:{function.name}")
+                assert function.name not in computed, "one computed gate call per op"
+                computed[function.name] = found[1]
             else:
                 pairs.add((found[0], found[1]))
-    return pairs, sorted(set(computed))
+    return pairs, computed
 
 
 def _builder_pairs(builder_file: str) -> Set[Tuple[str, str]]:
     pairs, computed = _gated_reads(builder_file)
-    assert computed == [], "a gate call with a computed name"
+    assert computed == {}, "a gate call with a computed name"
     return pairs
 
 
@@ -488,7 +513,9 @@ def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
     for sub in _subclasses(owner):
         known |= {(node, method) for node in table for method in INCOMPLETE_TABLES.get(sub.__name__, ())}
     gated, computed = _gated_reads(builder_file)
-    assert computed == sorted(COMPUTED_GATES.get(builder_file, ())), builder_file
+    nodes_of = COMPUTED_GATES.get(builder_file, {})
+    assert set(computed) == set(nodes_of), builder_file
+    gated |= {(node, method) for op, method in computed.items() for node in nodes_of[op]}
     assert {node for node, _method in gated} <= set(table)
     assert sorted(gated - listed - known) == []
 

@@ -122,7 +122,7 @@ class WireGuardMapper(VersionedNodeMapper):
     _NODE_LABEL = "wireguard {node}"
 
     # ========================================================================
-    # Version allowlist and lab rules
+    # Lab rules
     # ========================================================================
 
     def requires_peer(self) -> bool:

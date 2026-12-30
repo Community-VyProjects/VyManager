@@ -66,7 +66,7 @@ class NATMapper(VersionedNodeMapper):
         ),
     }
 
-    # ==================== Version allowlist ====================
+    # ==================== Core ====================
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_nat_config
