@@ -37,8 +37,7 @@ MAY_TOUCH_SESSION_ROWS = {
     "routers/session/session.py:connect_to_instance": "writes the row",
     "routers/session/session.py:disconnect_from_instance": "removes the row",
     "app.py:cleanup_inactive_sessions": "removes the rows of sessions that timed out",
-    "routers/console/console.py:_authenticate_websocket": "WebSocket sign-in: the middleware does not run for a WebSocket, and a token cannot open one",
-    "routers/monitoring/monitoring.py:_authenticate_websocket": "WebSocket sign-in, as the console",
+    "middleware/session.py:connected_instance_id": "WebSocket sign-in: the middleware does not run for a WebSocket, and a token cannot open one",
     "routers/events.py:_get_instance_ids_with_active_sessions": "the poller, which has no request: which instances have a browser connected at all",
 }
 # Who may call each function that touches the rows or answers the shared questions: a handler
@@ -54,7 +53,7 @@ MAY_CALL = {
     "still_acts_on": {
         "routers/events.py:configuration_read_allowed",
         "routers/show.py:dashboard_session_closed.still_holds",
-        "routers/console/console.py:websocket_console.monitor_auth",
+        "stream_auth.py:stream_close_reason.check",
     },
     "_resolve_cookie_instance": {"middleware/session.py:SessionMiddleware.dispatch"},
     "granted_connection": {
@@ -63,7 +62,8 @@ MAY_CALL = {
     },
     "login_token": {
         "middleware/session.py:session_row_is_of_this_login",
-        "middleware/session.py:_login_is_live",
+        "middleware/session.py:read_login",
+        "stream_auth.py:sign_in_websocket",
         "routers/session/session.py:connect_to_instance",
         "routers/session/session.py:get_active_auth_sessions",
         "routers/session/session.py:revoke_auth_session",
@@ -73,9 +73,23 @@ MAY_CALL = {
     "get_current_session": set(),
     "connect_to_instance": {"routers/session/session.py:connect_local"},
     "disconnect_from_instance": set(),
-    "_authenticate_websocket": {
+    "read_login": {
+        "middleware/session.py:_login_is_live",
+        "stream_auth.py:_signed_in_user",
+    },
+    "_signed_in_user": {
+        "stream_auth.py:sign_in_websocket",
+        "stream_auth.py:stream_close_reason.check",
+    },
+    "connected_instance_id": {"stream_auth.py:sign_in_websocket"},
+    "sign_in_websocket": {
         "routers/console/console.py:websocket_console",
         "routers/monitoring/monitoring.py:websocket_monitor",
+    },
+    "stream_close_reason": {"stream_auth.py:watch_stream_access"},
+    "watch_stream_access": {
+        "routers/console/console.py:websocket_console.watch_access",
+        "routers/monitoring/monitoring.py:websocket_monitor.watch_access",
     },
     "cleanup_inactive_sessions": {"app.py:lifespan"},
 }
@@ -186,21 +200,10 @@ def test_the_modules_under_the_structure_read_the_request_through_it(relative):
     assert not re.search(r'state\.(?:instance|auth_method)\b|state, "(?:instance|auth_method)"', source)
 
 
-def test_the_console_recheck_asks_the_shared_rule_on_the_scoped_connection():
-    """The recheck sits inside the WebSocket handler; its call is pinned here."""
-    tree = ast.parse((BACKEND / "routers/console/console.py").read_text())
-    (monitor,) = [function for name, function in _functions(tree) if name == "websocket_console.monitor_auth"]
-    (scoped,) = [
-        node for node in ast.walk(monitor)
-        if isinstance(node, ast.AsyncWith) and "ws_org_conn(websocket, user_id, instance_id)" in ast.unparse(node.items[0])
-    ]
-    (call,) = [node for node in ast.walk(scoped) if _called(node) == "still_acts_on"]
-    assert [ast.unparse(arg) for arg in call.args] == ["conn", "websocket", "user_id", "instance_id"]
-    body = ast.unparse(monitor)
-    assert "still_connected = still_allowed and await still_acts_on(" in body
-    closes = body.index("if still_allowed and (not still_connected):")
-    assert "'reason': 'Active instance removed'" in body[closes:closes + 400]
-    assert "return" in body[closes:closes + 400]
+@pytest.mark.parametrize("relative", ["routers/console/console.py", "routers/monitoring/monitoring.py"])
+def test_the_websocket_routers_do_not_read_a_login_themselves(relative):
+    source = (BACKEND / relative).read_text()
+    assert not re.search(r"session_token|session_cookie|\bsessions\b\s+(?:s\b|WHERE)|expiresAt|ws_conn", source)
 
 
 # ---------------------------------------------------------------------------
@@ -459,6 +462,7 @@ def test_a_request_without_an_instance_is_told_what_its_kind_of_client_does(monk
 # ---------------------------------------------------------------------------
 
 GRANTED = {"instance_id": "inst-named", "site_id": "site-1"}
+IN_DATE = {"user_id": "user-1", "in_date": True}
 
 
 @pytest.fixture
@@ -482,13 +486,14 @@ def _cookie_request(monkeypatch, login):
 
 
 @pytest.mark.parametrize("row, login, live, granted, expected", [
-    ({"sessionToken": "login-a"}, "login-a", 1, GRANTED, True),
-    (None, "login-a", 1, GRANTED, False),                              # disconnected, or connected elsewhere
-    ({"sessionToken": "login-b"}, "login-a", 1, GRANTED, False),       # the row of a login on another device
-    ({"sessionToken": None}, "login-a", 1, GRANTED, True),
-    ({"sessionToken": "login-a"}, "login-a", None, GRANTED, False),    # the login was revoked, or has expired
-    ({"sessionToken": "login-a"}, None, 1, GRANTED, False),            # no login in the cookie at all
-    ({"sessionToken": "login-a"}, "login-a", 1, None, False),          # the grant was removed, the row was not
+    ({"sessionToken": "login-a"}, "login-a", IN_DATE, GRANTED, True),
+    (None, "login-a", IN_DATE, GRANTED, False),                              # disconnected, or connected elsewhere
+    ({"sessionToken": "login-b"}, "login-a", IN_DATE, GRANTED, False),       # the row of a login on another device
+    ({"sessionToken": None}, "login-a", IN_DATE, GRANTED, True),
+    ({"sessionToken": "login-a"}, "login-a", None, GRANTED, False),    # the login was revoked
+    ({"sessionToken": "login-a"}, "login-a", {"user_id": "user-1", "in_date": False}, GRANTED, False),  # or has expired
+    ({"sessionToken": "login-a"}, None, IN_DATE, GRANTED, False),            # no login in the cookie at all
+    ({"sessionToken": "login-a"}, "login-a", IN_DATE, None, False),          # the grant was removed, the row was not
 ])
 def test_a_browser_stream_holds_its_instance_as_the_sign_in_would_give_it(monkeypatch, grants, row, login, live, granted, expected):
     grants["granted"] = granted
@@ -509,7 +514,7 @@ def test_the_middleware_drops_a_row_of_another_login_by_the_same_rule(monkeypatc
     assert session_middleware.session_row_is_of_this_login("login-b", request) is False
     assert session_middleware.session_row_is_of_this_login(None, request) is True
     source = (BACKEND / "middleware/session.py").read_text()
-    assert source.count("session_row_is_of_this_login(") == 3  # defined, the middleware, the recheck
+    assert source.count("session_row_is_of_this_login(") == 4  # defined, the middleware, the recheck, the WebSocket sign-in
     assert source.count("verify_session_cookie(") == 1  # in login_token alone
     assert "session_cookie" not in (BACKEND / "routers/session/session.py").read_text()
 

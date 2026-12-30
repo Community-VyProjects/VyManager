@@ -192,6 +192,86 @@ def test_ws_org_conn_resolves_instance_org_and_role():
     asyncio.run(main())
 
 
+@requires_db
+def test_websocket_sign_in_and_recheck_read_the_real_rows(monkeypatch):
+    import asyncpg
+    import stream_auth
+    from middleware import session as session_middleware
+    from rbac_permissions import FeatureGroup
+
+    async def main():
+        pool = await asyncpg.create_pool(
+            os.environ["DATABASE_URL"], min_size=1, max_size=2)
+        conn0 = await pool.acquire()
+
+        async def cleanup():
+            await conn0.execute("DELETE FROM users WHERE id = 'u_wsi'")
+            await conn0.execute("DELETE FROM sites WHERE id = 's_wsi'")
+            await conn0.execute("DELETE FROM organizations WHERE id = 'org_wsi'")
+
+        websocket = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace(db_pool=pool)),
+            state=SimpleNamespace())
+        for module in (session_middleware, stream_auth):
+            monkeypatch.setattr(module, "login_token", lambda request: "tok_wsi")
+
+        async def refusal():
+            with pytest.raises(stream_auth.SignInRefused) as refused:
+                await stream_auth.sign_in_websocket(websocket)
+            return refused.value.reason
+
+        async def recheck():
+            return await stream_auth.stream_close_reason(
+                websocket, "u_wsi", "i_wsi", FeatureGroup.MONITORING)
+
+        try:
+            await cleanup()
+            await conn0.execute(
+                "INSERT INTO organizations (id,name,\"createdAt\",\"updatedAt\")"
+                " VALUES ('org_wsi','WSI Org',NOW(),NOW())")
+            await conn0.execute(
+                "INSERT INTO users (id,email,name,role,\"emailVerified\","
+                "\"createdAt\",\"updatedAt\") VALUES "
+                "('u_wsi','wsi@t.test','WSI','ADMIN',true,NOW(),NOW())")
+            await conn0.execute(
+                "INSERT INTO sites (id,name,\"orgId\",\"createdAt\",\"updatedAt\")"
+                " VALUES ('s_wsi','WSI Site','org_wsi',NOW(),NOW())")
+            await conn0.execute(
+                "INSERT INTO instances (id,\"siteId\",name,host,username,"
+                "password,\"createdAt\",\"updatedAt\") VALUES "
+                "('i_wsi','s_wsi','wsi-r','192.0.2.8','v','p',NOW(),NOW())")
+            assert await refusal() == stream_auth.LOGIN_GONE
+
+            await conn0.execute(
+                "INSERT INTO sessions (id,token,\"userId\",\"expiresAt\","
+                "\"createdAt\",\"updatedAt\") VALUES ('ls_wsi','tok_wsi','u_wsi',"
+                "(NOW() AT TIME ZONE 'UTC') + INTERVAL '1 minute',NOW(),NOW())")
+            assert await refusal() == "No active instance. Connect to an instance first."
+            await conn0.execute(
+                "INSERT INTO active_sessions (id,\"userId\",\"instanceId\","
+                "\"sessionToken\",\"connectedAt\") VALUES "
+                "('as_wsi','u_wsi','i_wsi','tok_wsi',NOW())")
+            assert await stream_auth.sign_in_websocket(websocket) == stream_auth.SignedIn("u_wsi", "i_wsi")
+            assert await recheck() is None
+
+            await conn0.execute(
+                "UPDATE active_sessions SET \"sessionToken\" = 'tok_other' WHERE id = 'as_wsi'")
+            assert await refusal() == "No active instance. Connect to an instance first."
+            assert await recheck() == stream_auth.INSTANCE_LEFT
+
+            await conn0.execute(
+                "UPDATE sessions SET \"expiresAt\" ="
+                " (NOW() AT TIME ZONE 'UTC') - INTERVAL '1 minute' WHERE id = 'ls_wsi'")
+            assert await refusal() == stream_auth.LOGIN_EXPIRED
+            assert await recheck() == stream_auth.LOGIN_EXPIRED
+        finally:
+            await cleanup()
+            await pool.release(conn0)
+            await pool.close()
+
+    asyncio.run(main())
+
+
 # ---------------------------------------------------------------------------
 # Connection scoping (real database)
 # ---------------------------------------------------------------------------

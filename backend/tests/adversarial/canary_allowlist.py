@@ -77,12 +77,9 @@ PERMANENT_GLOBAL = {
         "_acquire accepts a Pool on the short-lived /vyos permission "
         "path (the sanctioned request_scoped_conn design); flagged by "
         "the broadened .acquire( marker, reviewed as correct.",
-    "routers/console/console.py":
+    "stream_auth.py":
         "getattr(state, 'db_pool') presence check only - every actual "
-        "acquisition in the WS handler goes through ws_conn/ws_org_conn.",
-    "routers/monitoring/monitoring.py":
-        "getattr(state, 'db_pool') presence check only - acquisitions "
-        "go through ws_conn/ws_org_conn.",
+        "acquisition for a WebSocket goes through ws_conn/ws_org_conn.",
 }
 
 # Files not yet migrated to org-scoped connections. The conversion waves

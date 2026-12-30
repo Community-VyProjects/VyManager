@@ -13,6 +13,7 @@ import routers.container.container as container_router
 import routers.system.system as system_router
 import utils.archive_url as archive_url
 import utils.ssh as ssh
+from stream_auth import SignedIn
 
 
 def _run(coro):
@@ -539,8 +540,8 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     monkeypatch.setattr(console_router, "websocket_origin_allowed", lambda origin: True)
     monkeypatch.setattr(
         console_router,
-        "_authenticate_websocket",
-        lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        "sign_in_websocket",
+        lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
     )
     monkeypatch.setattr(console_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(console_router, "check_permission", allow)
@@ -564,8 +565,8 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     monkeypatch.setattr(monitoring_router, "websocket_origin_allowed", lambda origin: True)
     monkeypatch.setattr(
         monitoring_router,
-        "_authenticate_websocket",
-        lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        "sign_in_websocket",
+        lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
     )
     monkeypatch.setattr(monitoring_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring_router, "check_permission", allow)
@@ -639,7 +640,7 @@ def test_a_stored_key_that_does_not_open_is_refused_before_any_login(monkeypatch
         socket = _Socket()
         monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
         monkeypatch.setattr(
-            router, "_authenticate_websocket", lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+            router, "sign_in_websocket", lambda websocket: _done(SignedIn(user_id="user", instance_id="inst-9")),
         )
         monkeypatch.setattr(router, "ws_org_conn", conn)
         monkeypatch.setattr(router, "check_permission", allow)
