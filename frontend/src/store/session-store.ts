@@ -55,7 +55,7 @@ function apiStatus(error: unknown): number | undefined {
 // from before a newer one, or from before the router was changed, is dropped.
 const answers = new Answers();
 
-export const useSessionStore = create<SessionState>((set) => ({
+export const useSessionStore = create<SessionState>((set, get) => ({
   activeSession: null,
   isLoading: false,
   error: null,
@@ -90,7 +90,9 @@ export const useSessionStore = create<SessionState>((set) => ({
         failure = null;
         appliance = true;
       } catch (error) {
-        if (apiStatus(error) !== 404 || appliance) {
+        // With no answer at all, the session and the mode known so far stay.
+        const nothingNew = statusFailed && failure !== null && get().activeSession !== null;
+        if ((apiStatus(error) !== 404 || appliance) && !nothingNew) {
           if (read.overtaken()) return;
           set({
             activeSession: null,

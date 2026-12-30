@@ -107,9 +107,25 @@ const reads = (node: ts.Node): boolean =>
 const asks = (node: Fn) =>
   node.parameters.some((parameter) => parameter.name.getText() === "overtaken") ||
   holds(node.body!, (inner) => ts.isVariableDeclaration(inner) && /\.begin\(\)$/.test(inner.initializer?.getText() ?? ""));
-const sets = (node: ts.Node) => holds(node, (inner) => ts.isCallExpression(inner) && /^set(?:[A-Z]\w*)?$/.test(inner.expression.getText()));
+/** The functions of the file at hand that set state themselves: calling one sets it too. */
+let ownSetters = new Set<string>();
+const sets = (node: ts.Node) =>
+  holds(node, (inner) => ts.isCallExpression(inner) && (/^set(?:[A-Z]\w*)?$/.test(inner.expression.getText()) || ownSetters.has(inner.expression.getText())));
+/** The names of the plain functions declared anywhere in the file, with or without `useCallback`, that set state. */
+function settersOf(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      const made = ts.isCallExpression(node.initializer) && node.initializer.expression.getText() === "useCallback" ? node.initializer.arguments[0] : node.initializer;
+      if (isFn(made) && !isAsync(made) && made.body && sets(made.body) && !reads(made.body)) names.add(node.name.getText());
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return names;
+}
 
-const GUARD = /if \((?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\)|stale|cancelled|!active)\) return;|if \((?:!overtaken\(\)|read\.answered\(\)|!stale|!cancelled|active)\) (?=set|\{)|(?<=if \()(?:!overtaken\(\)|!stale|!cancelled) && /g;
+const GUARD = /if \((?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\)|stale|cancelled|!active)\) (?:return;|\{\s*return;\s*\})|if \((?:!overtaken\(\)|!read\.overtaken\(\)|read\.answered\(\)|!stale|!cancelled|active)\) (?=set|\{)|(?<=if \()(?:!overtaken\(\)|!stale|!cancelled) && /g;
 
 /** The statements that set state after a wait without asking whether the answer still counts. */
 function unasked(body: ts.Block, answered = false): string[] {
@@ -172,7 +188,10 @@ function readers(text: string): { name: string; unasked: string[] }[] {
     }
     ts.forEachChild(node, visit);
   };
-  visit(parse(text));
+  const source = parse(text);
+  ownSetters = new Set();
+  ownSetters = settersOf(source);
+  visit(source);
   return found;
 }
 
@@ -245,7 +264,7 @@ describe("a read that sets state", () => {
       }
     }
     assert.ok(removed > 200, String(removed));
-    // These stand before a write and before a retry, not before state is set; their own tests cover them.
+    // These stand before a write and before a retry, not before state is set.
     const columns = join("hooks", "useColumnVisibility.ts");
     assert.deepEqual(missed, [columns, columns, join("store", "permissions-store.ts")]);
   });

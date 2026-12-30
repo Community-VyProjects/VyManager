@@ -114,6 +114,21 @@ describe("session answers that overlap", () => {
     });
   }
 
+  it("keeps the known session and mode when nothing answers, and names the router when none is known", async () => {
+    const outage = async () => { throw { message: "HTTP error! status: 502", status: 502 }; };
+    Object.assign(sessionService, { getOnboardingStatus: outage, getCurrentSession: outage, connectLocal: outage });
+    const state = () => {
+      const { errorKey, appliance, isLoading } = useSessionStore.getState();
+      return [shown(), errorKey, appliance, isLoading];
+    };
+    useSessionStore.setState({ activeSession: on("one") });
+    await useSessionStore.getState().loadSession();
+    assert.deepEqual(state(), ["one", "session.loadFailed", false, false]);
+    useSessionStore.setState({ activeSession: null });
+    await useSessionStore.getState().loadSession();
+    assert.deepEqual(state(), [null, "session.connectRouterFailed", true, false]);
+  });
+
   it("says nothing of a failed session read when a newer one answered, but fails a connect that failed", async () => {
     let fail: (reason: unknown) => void = () => undefined;
     sessionService.connect = async () => ({ success: true });
