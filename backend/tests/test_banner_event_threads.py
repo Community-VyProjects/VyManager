@@ -7,6 +7,7 @@ waited for the next unrelated wake-up (the 30 s keepalive).
 """
 
 import asyncio
+import json
 import threading
 from types import SimpleNamespace
 from typing import cast
@@ -46,7 +47,7 @@ def test_emit_from_a_worker_thread_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, asyncio.to_thread)
 
     assert '"x": 1' in asyncio.run(main())
@@ -58,7 +59,7 @@ def test_emit_through_run_in_threadpool_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, run_in_threadpool)
 
     assert '"x": 1' in asyncio.run(main())
@@ -69,7 +70,7 @@ def test_subscribers_change_while_a_worker_emits():
     manager = EventManager()
 
     async def main():
-        queues = [manager.subscribe("inst") for _ in range(50)]
+        queues = [manager.subscribe("inst", {EVENT_CONFIG_DIFF}) for _ in range(50)]
 
         def burst():
             for _ in range(200):
@@ -77,7 +78,7 @@ def test_subscribers_change_while_a_worker_emits():
 
         worker = asyncio.ensure_future(asyncio.to_thread(burst))
         for _ in range(200):
-            q = manager.subscribe("inst")
+            q = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             manager.unsubscribe("inst", q)
             await asyncio.sleep(0)
         await worker
@@ -87,23 +88,26 @@ def test_subscribers_change_while_a_worker_emits():
     assert asyncio.run(main()) == 200
 
 
-def test_emit_on_the_loop_delivers_immediately():
+def test_emit_on_the_loop_does_not_overtake_one_from_a_worker():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
-        manager.emit("inst", EVENT_CONFIG_DIFF, None)
-        return queue.get_nowait()
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
+        worker = threading.Thread(target=manager.emit, args=("inst", EVENT_CONFIG_DIFF, "worker"))
+        worker.start()
+        worker.join()  # its put is handed to the loop, which has not run since
+        manager.emit("inst", EVENT_CONFIG_DIFF, "loop")
+        return [json.loads(await asyncio.wait_for(queue.get(), timeout=2))["data"] for _ in range(2)]
 
-    assert '"config_diff"' in asyncio.run(main())
+    assert asyncio.run(main()) == ["worker", "loop"]
 
 
 def test_emit_only_reaches_that_instance():
     manager = EventManager()
 
     async def main():
-        mine = manager.subscribe("inst")
-        other = manager.subscribe("other")
+        mine = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
+        other = manager.subscribe("other", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, None)
         await asyncio.wait_for(mine.get(), timeout=2)
         return other.qsize()
@@ -119,7 +123,7 @@ def test_emit_after_the_loop_closed_does_not_raise():
     manager = EventManager()
 
     async def main():
-        manager.subscribe("inst")
+        manager.subscribe("inst", {EVENT_CONFIG_DIFF})
 
     asyncio.run(main())
     errors = []
@@ -151,7 +155,7 @@ def test_each_queue_is_served_on_its_own_loop():
 
     def other_loop():
         async def run():
-            queue = manager.subscribe("inst")
+            queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             ready.set()
             started = time.monotonic()
             seen["other"] = await asyncio.wait_for(queue.get(), timeout=3)
@@ -163,7 +167,7 @@ def test_each_queue_is_served_on_its_own_loop():
     assert ready.wait(2)
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, {"n": 1})
         return await asyncio.wait_for(queue.get(), timeout=2)
 

@@ -36,6 +36,6 @@ Confirming stops the timer and makes the change permanent in the running config.
 - `GET /vyos/config/commit-confirm/status` — `active` plus countdown details when a commit-confirm is pending on the active instance's router. With none pending it says whether this instance arms one on every save (`enabled`) and the router's action, so the unsaved-changes banner can warn before the next save when that action is `reboot`.
 - `POST /vyos/config/commit-confirm/confirm` — confirm the pending commit. Returns 409 if none is pending on the router.
 
-Pending state is also pushed to the UI over the server-sent-events banner stream, so every connected user of every instance row on that router sees the countdown.
+Pending state is also pushed to the UI over the server-sent-events banner stream, so every connected user with read on the configuration, on every instance row of that router, sees the countdown.
 
 Implementation details are in [Talking to VyOS](../architecture/vyos-communication#commit-confirm).

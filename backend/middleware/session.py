@@ -321,6 +321,21 @@ async def granted_connection(conn, user_id: str, user_site_role):
     )
 
 
+# Requests that are not the user's activity: neither the login (AuthenticationMiddleware) nor
+# the connection to an instance is kept alive by them. An open page sends them by itself: the
+# banner stream, and what its events make the page read again.
+POLLING_ENDPOINTS = frozenset({
+    "/session/current",
+    "/vyos/events/banners",
+    "/vyos/config/diff",
+    "/vyos/config/commit-confirm/status",
+    "/vyos/config/pending",
+    "/vyos/config/pending/diff",
+    "/vyos/config/pending/history",
+    "/vyos/power/status",
+})
+
+
 class SessionMiddleware(BaseHTTPMiddleware):
     """
     Middleware to resolve active VyOS instance for authenticated users.
@@ -333,15 +348,6 @@ class SessionMiddleware(BaseHTTPMiddleware):
     Protected routes then read it with ``active_instance(request)`` to know
     which VyOS device the request is for.
     """
-
-    # Endpoints that should NOT update activity timestamp
-    # These are background polling endpoints - not real user activity
-    POLLING_ENDPOINTS = {
-        "/vyos/config/diff",
-        "/session/current",
-        "/vyos/power/status",
-        "/vyos/events/banners",  # SSE stream - long-lived connection
-    }
 
     def __init__(self, app):
         super().__init__(app)
@@ -358,7 +364,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                 return None
 
             # Session tokens match - update activity (skip background polling).
-            if path not in self.POLLING_ENDPOINTS:
+            if path not in POLLING_ENDPOINTS:
                 await conn.execute(
                     'UPDATE active_sessions SET "lastActivityAt" = NOW() WHERE "userId" = $1',
                     user_id,

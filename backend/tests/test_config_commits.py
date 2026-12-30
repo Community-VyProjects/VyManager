@@ -11,7 +11,7 @@ import pytest
 
 import config_commits
 import device_keys
-from events.event_manager import event_manager
+from events.event_manager import EVENT_CONFIG_COMMITTED, event_manager
 
 ROUTER = "r-history.lab:443"
 CHANGES = [{
@@ -133,7 +133,7 @@ def watching(attached):
         device_keys.verified(row)
 
     async def subscribe(row):
-        return event_manager.subscribe(row)
+        return event_manager.subscribe(row, {EVENT_CONFIG_COMMITTED})
 
     queues = {row: attached.run(subscribe(row)) for row in ("inst-1", "inst-2", "inst-9")}
 

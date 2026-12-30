@@ -113,22 +113,29 @@ def note(instance_id: str, host: str, port: int | str | None, org_id: Optional[s
     return candidate
 
 
-def verified(instance_id: str) -> None:
+def verified(instance_id: str) -> bool:
     """The row's credentials worked against the router it names: share its state.
+
+    Gives whether the row did not share it until now.
 
     Whoever tells this must be talking to that router with the row's present
     settings: a service does only until it is retired (``VyOSService.retire``).
     """
     with _lock:
         candidate = _candidate_by_instance.get(instance_id)
-        if candidate is not None:
-            _key_by_instance[instance_id] = candidate
+        if candidate is None or _key_by_instance.get(instance_id) == candidate:
+            return False
+        _key_by_instance[instance_id] = candidate
+        return True
 
 
-def rejected(instance_id: str) -> None:
-    """The router refused the row's credentials (401/403): it stops sharing the router's state."""
+def rejected(instance_id: str) -> bool:
+    """The router refused the row's credentials (401/403): it stops sharing the router's state.
+
+    Gives whether the row shared it until now.
+    """
     with _lock:
-        _key_by_instance.pop(instance_id, None)
+        return _key_by_instance.pop(instance_id, None) is not None
 
 
 def register_key(instance_id: str, key: str) -> None:

@@ -1,7 +1,7 @@
 // "The router's pending changes may have changed": raised by the banner
-// event stream (someone staged, removed or committed) and by this browser's
-// own saves, which reach users whose stream is not open (it needs read on
-// the configuration). Listeners fetch the list again.
+// event stream (someone staged, removed or committed), which every user of
+// the router gets, and by this browser's own saves, which need no stream.
+// Listeners fetch the list again.
 
 type Listener = () => void;
 
