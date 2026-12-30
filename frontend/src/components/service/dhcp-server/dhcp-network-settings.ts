@@ -1,5 +1,6 @@
 import type { DHCPBatchOperation, DHCPSharedNetwork } from "@/lib/api/dhcp-server";
 import { flag, leaf, multi } from "@/lib/save-ops";
+import { leafValueProblem, type CatalogValueProblem } from "./dhcp-catalog";
 
 export interface NetworkSettingsDraft {
   description: string;
@@ -19,6 +20,15 @@ export function networkSettingsDraft(network: DHCPSharedNetwork): NetworkSetting
     domainName: network.domain_name ?? "",
     domainSearch: [...network.domain_search],
   };
+}
+
+/** The first name server or domain the device would refuse, or null; the description has its own check. */
+export function networkSettingsProblem(draft: NetworkSettingsDraft): CatalogValueProblem | null {
+  return (
+    leafValueProblem("name-server", draft.nameServers) ??
+    leafValueProblem("domain-name", [draft.domainName]) ??
+    leafValueProblem("domain-search", draft.domainSearch)
+  );
 }
 
 /** Batch ops that move the stored shared network to the draft. */

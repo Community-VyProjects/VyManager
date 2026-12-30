@@ -49,6 +49,9 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         )
         return query, {"address": address}
 
+    def failover_address_families(self) -> List[str]:
+        return ["ipv4", "ipv6"]
+
     def ddns_toggle_values(self) -> List[str]:
         return ["enable", "disable"]
 

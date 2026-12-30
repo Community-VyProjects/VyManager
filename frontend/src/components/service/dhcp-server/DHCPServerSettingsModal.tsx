@@ -17,8 +17,10 @@ import { Settings2 } from "lucide-react";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { withDraftValue } from "@/lib/multi-value-drafts";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { catalogDraftFrom, catalogOps, catalogRangeProblem, type CatalogDraft } from "./dhcp-catalog";
+import { catalogDraftFrom, catalogOps, catalogProblem, type CatalogDraft } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
@@ -46,6 +48,7 @@ export function DHCPServerSettingsModal({
 }: DHCPServerSettingsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const globalLeaves = capabilities?.catalog?.global ?? NO_LEAVES;
@@ -63,9 +66,15 @@ export function DHCPServerSettingsModal({
   const canHostDeclName = capabilities?.fields.host_decl_name?.supported ?? false;
 
   const handleSubmit = async () => {
-    const badOption = catalogRangeProblem(globalLeaves, catalogDraft);
+    const addresses = withDraftValue(listenAddresses, addressDraft);
+    const badAddress = addresses.find((address) => !isIPv4Address(address));
+    if (badAddress !== undefined) {
+      setError(t("catalog.valueInvalid", { field: t("settings.listenAddresses"), value: badAddress }));
+      return;
+    }
+    const badOption = catalogProblem(globalLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
     setLoading(true);
@@ -80,7 +89,7 @@ export function DHCPServerSettingsModal({
       );
       await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
-        listen_addresses: withDraftValue(listenAddresses, addressDraft),
+        listen_addresses: addresses,
         listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,

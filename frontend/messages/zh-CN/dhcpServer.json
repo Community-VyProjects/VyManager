@@ -157,10 +157,6 @@
       "rangeOverlap": "DHCP 范围 {start} - {stop} 与该子网中的另一个范围重叠",
       "excludeInvalid": "排除 IP 地址无效：{value}",
       "excludeOutside": "排除地址 {value} 必须位于子网内",
-      "bootfileNameInvalid": "引导文件名只能包含 ASCII 字符，最多 253 个",
-      "bootfileServerInvalid": "引导文件服务器必须是 IPv4 地址或主机名",
-      "tftpServerNameInvalid": "TFTP 服务器名称必须是 IPv4 地址或主机名",
-      "timeOffsetInvalid": "时间偏移必须是整数秒，例如 -18000",
       "timeServerInvalid": "时间服务器 IP 地址无效：{value}",
       "ntpServerInvalid": "NTP 服务器 IP 地址无效：{value}。NTP 服务器必须是 IP 地址，而不是主机名",
       "winsServerInvalid": "WINS 服务器 IP 地址无效：{value}"
@@ -375,6 +371,8 @@
     "addRoute": "添加路由",
     "routePrefix": "路由前缀",
     "routeNextHop": "下一跳",
+    "routeIncomplete": "静态路由需要同时设置前缀和下一跳",
+    "valueInvalid": "{field}：{value} 不是有效的值",
     "parameters": "参数",
     "labels": {
       "ignore-client-id": "忽略客户端 ID",

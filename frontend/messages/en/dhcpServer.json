@@ -157,10 +157,6 @@
       "rangeOverlap": "DHCP range {start} - {stop} overlaps another range in the subnet",
       "excludeInvalid": "Invalid exclude IP address: {value}",
       "excludeOutside": "Exclude address {value} must be within the subnet",
-      "bootfileNameInvalid": "Bootfile name can only contain ASCII characters, up to 253",
-      "bootfileServerInvalid": "Bootfile server must be an IPv4 address or a host name",
-      "tftpServerNameInvalid": "TFTP server name must be an IPv4 address or a host name",
-      "timeOffsetInvalid": "Time offset must be a whole number of seconds, such as -18000",
       "timeServerInvalid": "Invalid time server IP address: {value}",
       "ntpServerInvalid": "Invalid NTP server IP address: {value}. NTP servers must be IP addresses, not hostnames",
       "winsServerInvalid": "Invalid WINS server IP address: {value}"
@@ -375,6 +371,8 @@
     "addRoute": "Add route",
     "routePrefix": "Route prefix",
     "routeNextHop": "Next hop",
+    "routeIncomplete": "A static route needs both a prefix and a next hop",
+    "valueInvalid": "{field}: {value} is not a valid value",
     "parameters": "Parameters",
     "labels": {
       "ignore-client-id": "Ignore client ID",

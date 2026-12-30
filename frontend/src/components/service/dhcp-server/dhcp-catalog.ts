@@ -7,6 +7,10 @@ import type {
 } from "@/lib/api/dhcp-server";
 import { flag, leaf, multi, requiredLeaf, texts, wholeLeaf } from "@/lib/save-ops";
 import { rangeIssue } from "@/lib/save-issue";
+import { isAsciiText, quoteIn } from "@/lib/validators/config-value";
+import { isFqdn, isIPAddress, isIPv4AddressOrFqdn } from "@/lib/validators/ip-address";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 
 export type CatalogDraft = Record<string, DhcpCatalogValue>;
 
@@ -68,13 +72,59 @@ export function editMultiRow(values: string[], index: number, nextValue: string)
   return next;
 }
 
-/** The first number outside the range its leaf carries: the leaf's token and that range. */
-export function catalogRangeProblem(
-  leaves: DhcpCatalogLeaf[],
-  draft: CatalogDraft,
-): { token: DhcpCatalogToken; min: number; max: number } | null {
-  for (const { token, range } of leaves) {
-    if (range && rangeIssue("rangeError", asText(draft[token]), range)) return { token, ...range };
+/** What the lab validator of a leaf takes, the same on both versions and in every scope that has the leaf. */
+const LEAF_SYNTAX: Partial<Record<DhcpCatalogToken, (value: string) => boolean>> = {
+  "bootfile-name": (value) => isAsciiText(value, 253),
+  "bootfile-server": isIPv4AddressOrFqdn,
+  "capwap-controller": isIPv4Address,
+  "default-router": isIPv4Address,
+  "domain-name": isFqdn,
+  "domain-search": isFqdn,
+  "generated-prefix": isFqdn,
+  "name-server": isIPv4Address,
+  "ntp-server": isIPv4Address,
+  "pop-server": isIPv4Address,
+  "qualifying-suffix": isFqdn,
+  "server-identifier": isIPv4Address,
+  "smtp-server": isIPv4Address,
+  "tftp-server-name": isIPv4AddressOrFqdn,
+  "time-offset": (value) => /^-?[0-9]+$/.test(value),
+  "time-server": isIPv4Address,
+  "unifi-controller": isIPv4Address,
+  "wins-server": isIPv4Address,
+};
+
+/** The first filled value its leaf refuses. A leaf with no validator takes any text without a quote. */
+export function leafValueProblem(token: DhcpCatalogToken, values: string[]): CatalogValueProblem | null {
+  const syntax = LEAF_SYNTAX[token];
+  const value = texts(values).find((typed) => quoteIn(typed) !== null || (syntax && !syntax(typed)));
+  return value === undefined ? null : { key: "catalog.valueInvalid", token, value };
+}
+
+export type CatalogValueProblem = { key: "catalog.valueInvalid"; token: DhcpCatalogToken; value: string };
+
+export type CatalogProblem =
+  | CatalogValueProblem
+  | { key: "catalog.routeIncomplete" }
+  | { key: "rangeError"; token: DhcpCatalogToken; min: number; max: number };
+
+/** Why the device would refuse the catalog options, or null. A route row needs both parts; a blank one is nothing. */
+export function catalogProblem(leaves: DhcpCatalogLeaf[], draft: CatalogDraft): CatalogProblem | null {
+  for (const { token, kind, range } of leaves) {
+    if (range) {
+      if (rangeIssue("rangeError", asText(draft[token]), range)) return { key: "rangeError", token, ...range };
+    } else if (kind === "route") {
+      for (const route of asRoutes(draft[token])) {
+        const [target, hop] = [route.prefix.trim(), route.next_hop.trim()];
+        if (!target && !hop) continue;
+        if (!target || !hop) return { key: "catalog.routeIncomplete" };
+        if (!isIPv4Prefix(target)) return { key: "catalog.valueInvalid", token, value: target };
+        if (!isIPAddress(hop)) return { key: "catalog.valueInvalid", token, value: hop };
+      }
+    } else if (kind !== "flag") {
+      const bad = leafValueProblem(token, kind === "multi" ? asList(draft[token]) : [asText(draft[token])]);
+      if (bad) return bad;
+    }
   }
   return null;
 }

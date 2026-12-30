@@ -3,7 +3,10 @@ import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { isIPAddress } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
+import { isTagName } from "../validators/tag-name";
 import {
   firstDuplicate,
   flag,
@@ -205,6 +208,8 @@ interface DHCPFieldCapability {
 interface DHCPFailoverCapability extends DHCPFieldCapability {
   modes: string[];
   statuses: string[];
+  /** What the peer and source address leaves take. */
+  address_families: ("ipv4" | "ipv6")[];
 }
 
 interface DHCPDdnsKeaCapability extends DHCPFieldCapability {
@@ -243,6 +248,20 @@ export function failoverProblem(updated: Omit<DHCPFailoverConfig, "mode">): Fail
   const field = FAILOVER_REQUIRED.find((name) => !text(updated[name]));
   if (field) return { ...saveIssue("required"), field };
   return Boolean(certificate) === Boolean(caCertificate) ? null : saveIssue("certificatePair");
+}
+
+/** The first high-availability value the device refuses, or null; `families` are the served address families. */
+export function failoverValueProblem(
+  updated: Omit<DHCPFailoverConfig, "mode">,
+  families: ("ipv4" | "ipv6")[],
+): { field: "name" | "remote" | "source_address"; value: string } | null {
+  const isAddress = families.includes("ipv6") ? isIPAddress : isIPv4Address;
+  const checks = { name: isTagName, remote: isAddress, source_address: isAddress };
+  for (const field of ["name", "remote", "source_address"] as const) {
+    const value = text(updated[field]);
+    if (value && !checks[field](value)) return { field, value };
+  }
+  return null;
 }
 
 /** A TSIG key as the form holds it. */

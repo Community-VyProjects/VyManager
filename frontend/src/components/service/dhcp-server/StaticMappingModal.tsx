@@ -34,9 +34,10 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
   emptyMappingDraft,
@@ -74,6 +75,7 @@ export function StaticMappingModal({
 }: StaticMappingModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
   const mappingLeaves = capabilities.catalog?.static_mapping ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored mapping.
@@ -110,9 +112,9 @@ export function StaticMappingModal({
       setError(typeof validationError === "string" ? t(validationError) : tc(validationError.problem, validationError.params));
       return;
     }
-    const badOption = catalogRangeProblem(mappingLeaves, catalogDraft);
+    const badOption = catalogProblem(mappingLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 

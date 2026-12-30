@@ -28,10 +28,11 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
@@ -73,6 +74,7 @@ export function DHCPServerModal({
 }: DHCPServerModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -188,14 +190,18 @@ export function DHCPServerModal({
         setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
         return;
       }
+      if (validationError.key === "catalog.valueInvalid") {
+        setError(problemText(validationError));
+        return;
+      }
       const { key } = validationError;
       const values = "values" in validationError ? validationError.values : undefined;
       setError(isDescriptionProblem(key) ? tc(key, values) : t(key, values));
       return;
     }
-    const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);
+    const badOption = catalogProblem(subnetLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 

@@ -198,19 +198,21 @@ describe("dhcp server form", () => {
       assert.equal(validateServerCreate(filledCreate({ networkName }), RANGES)?.key, "subnetForm.errors.networkNameInvalid");
     }
     const stored = subnet();
-    const cases: [keyof ServerDraft, string, string[], string[]][] = [
-      ["bootfileName", "bootfileNameInvalid", ["pxe/a b.0", "x".repeat(253)], ["é", "x".repeat(254)]],
-      ["bootfileServer", "bootfileServerInvalid", ["192.168.1.5", "boot.lan"], ["a b", "2001:db8::1"]],
-      ["tftpServerName", "tftpServerNameInvalid", ["192.168.1.5", "tftp.lan"], ["a b", "2001:db8::1"]],
-      ["timeOffset", "timeOffsetInvalid", ["-18000", "0", "3600"], ["abc", "+1", "1.5", "-"]],
+    const cases: [keyof ServerDraft, string, string, string][] = [
+      ["bootfileName", "bootfile-name", "pxe/a b.0", "a'b"],
+      ["bootfileServer", "bootfile-server", "boot.lan", "a b"],
+      ["tftpServerName", "tftp-server-name", "192.168.1.5", "2001:db8::1"],
+      ["timeOffset", "time-offset", "-18000", "abc"],
+      ["wpadUrl", "wpad-url", "http://a/b c", "http://a/'b"],
     ];
-    for (const [field, key, good, bad] of cases) {
+    for (const [field, token, good, bad] of cases) {
       const found = (value: string) => [
         validateServerCreate(filledCreate({ [field]: value }), RANGES),
         validateServerShared({ ...serverDraftFrom("LAN", stored), [field]: value }, stored, RANGES),
-      ].map((error) => error?.key.replace("subnetForm.errors.", ""));
-      for (const value of [...good, ""]) assert.deepEqual(found(value), [undefined, undefined], `${field} ${value}`);
-      for (const value of bad) assert.deepEqual(found(value), [key, key], `${field} ${value}`);
+      ];
+      const problem = { key: "catalog.valueInvalid", token, value: bad };
+      for (const value of [good, ""]) assert.deepEqual(found(value), [null, null], `${field} ${value}`);
+      assert.deepEqual(found(bad), [problem, problem], field);
     }
   });
 

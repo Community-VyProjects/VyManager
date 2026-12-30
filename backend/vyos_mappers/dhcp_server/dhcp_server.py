@@ -143,6 +143,10 @@ class DHCPServerMapper(VersionedNodeMapper):
     def failover_modes(self) -> List[str]:
         return ["active-active", "active-passive"]
 
+    def failover_address_families(self) -> List[str]:
+        """What the high-availability ``remote`` and ``source-address`` leaves take."""
+        return ["ipv4"]
+
     def failover_statuses(self) -> List[str]:
         return ["primary", "secondary"]
 

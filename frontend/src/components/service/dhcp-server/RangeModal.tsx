@@ -31,9 +31,10 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import {
   emptyRangeDraft,
   nextRangeId,
@@ -69,6 +70,7 @@ export function RangeModal({
 }: RangeModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
   const rangeLeaves = capabilities.catalog?.range ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored range.
@@ -103,9 +105,9 @@ export function RangeModal({
       setError(typeof validationError === "string" ? t(validationError) : t(validationError.key, validationError.values));
       return;
     }
-    const badOption = catalogRangeProblem(rangeLeaves, catalogDraft);
+    const badOption = catalogProblem(rangeLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 

@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import {
   dhcpServerService,
   failoverProblem,
+  failoverValueProblem,
   type DHCPCapabilitiesResponse,
   type DHCPFailoverConfig,
 } from "@/lib/api/dhcp-server";
@@ -70,15 +71,20 @@ export function DHCPFailoverModal({
   };
 
   const handleSubmit = async () => {
+    const labels = {
+      name: tc("name"),
+      remote: t("failover.remote"),
+      source_address: tc("sourceAddress"),
+      status: tc("status"),
+    };
     const problem = failoverProblem(form);
     if (problem) {
-      const labels = {
-        name: tc("name"),
-        remote: t("failover.remote"),
-        source_address: tc("sourceAddress"),
-        status: tc("status"),
-      };
       setError(problem.field ? tp("required", { label: labels[problem.field] }) : t("failover.certificatePair"));
+      return;
+    }
+    const badValue = failoverValueProblem(form, failoverCaps?.address_families ?? []);
+    if (badValue) {
+      setError(t("catalog.valueInvalid", { field: labels[badValue.field], value: badValue.value }));
       return;
     }
     setLoading(true);

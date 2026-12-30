@@ -5,7 +5,7 @@ import { DHCP_SHARED_NETWORK_GROUP } from "@/components/vrf/schema/dhcpEntities"
 import { DHCPV6_SHARED_NETWORK_GROUP } from "@/components/vrf/schema/dhcpv6Entities";
 import { DHCP_SCHEMA } from "@/components/vrf/schema/schemas";
 import type { EntityGroupSpec, SectionSpec } from "@/components/vrf/schema/types";
-import { failoverProblem } from "./dhcp-server";
+import { failoverProblem, failoverValueProblem } from "./dhcp-server";
 import {
   buildSchemaOps,
   initialSchemaValue,
@@ -203,5 +203,15 @@ describe("the leaves check in the dialogs", () => {
     assert.equal(failoverProblem({ name: " ", certificate: "" }), null);
     assert.deepEqual(failoverProblem({ ...full, source_address: " " }), { problem: "required", params: {}, field: "source_address" });
     assert.deepEqual(failoverProblem({ ...full, certificate: "C" }), { problem: "certificatePair", params: {} });
+  });
+
+  it("checks the global high-availability name and addresses with the served families", () => {
+    const full = { name: "a", remote: " 10.0.0.2 ", source_address: "10.0.0.1", status: "primary" };
+    assert.equal(failoverValueProblem(full, ["ipv4"]), null);
+    assert.equal(failoverValueProblem({}, ["ipv4"]), null);
+    assert.deepEqual(failoverValueProblem({ ...full, name: "a b" }, ["ipv4"]), { field: "name", value: "a b" });
+    assert.deepEqual(failoverValueProblem({ ...full, source_address: "x" }, ["ipv4", "ipv6"]), { field: "source_address", value: "x" });
+    assert.deepEqual(failoverValueProblem({ ...full, remote: "2001:db8::2" }, ["ipv4"]), { field: "remote", value: "2001:db8::2" });
+    assert.equal(failoverValueProblem({ ...full, remote: "2001:db8::2" }, ["ipv4", "ipv6"]), null);
   });
 });

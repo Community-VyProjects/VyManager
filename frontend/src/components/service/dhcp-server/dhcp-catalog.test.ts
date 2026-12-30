@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { DhcpCatalogLeaf } from "@/lib/api/dhcp-server";
-import { catalogCreateOps, catalogDraftFrom, catalogOps, catalogRangeProblem, editMultiRow, keptListValues } from "./dhcp-catalog";
+import { catalogCreateOps, catalogDraftFrom, catalogOps, catalogProblem, editMultiRow, keptListValues } from "./dhcp-catalog";
 
 const leaves: DhcpCatalogLeaf[] = [
   {
@@ -81,20 +81,54 @@ describe("catalogOps", () => {
   });
 });
 
-describe("catalogRangeProblem", () => {
+describe("catalogProblem", () => {
   const size = (value: string) => ({ ...catalogDraftFrom(leaves, {}), "bootfile-size": value });
 
   it("names a numeric leaf outside the range it carries", () => {
     for (const bad of ["0", "17", "64e", "1.5", "-1", "abc"]) {
-      assert.deepEqual(catalogRangeProblem(leaves, size(bad)), { token: "bootfile-size", min: 1, max: 16 }, bad);
+      assert.deepEqual(catalogProblem(leaves, size(bad)), { key: "rangeError", token: "bootfile-size", min: 1, max: 16 }, bad);
     }
-    for (const ok of ["", " ", "1", "16", " 04 "]) assert.equal(catalogRangeProblem(leaves, size(ok)), null, ok);
+    for (const ok of ["", " ", "1", "16", " 04 "]) assert.equal(catalogProblem(leaves, size(ok)), null, ok);
   });
 
   it("follows the served range and skips a leaf with none", () => {
     const wider = leaves.map((leaf) => (leaf.range ? { ...leaf, range: { min: 1, max: 32 } } : leaf));
-    assert.equal(catalogRangeProblem(wider, size("17")), null);
-    assert.equal(catalogRangeProblem(leaves.map((leaf) => ({ ...leaf, range: null })), size("abc")), null);
+    assert.equal(catalogProblem(wider, size("17")), null);
+    assert.equal(catalogProblem(leaves.map((leaf) => ({ ...leaf, range: null })), size("abc")), null);
+  });
+
+  it("names a value the lab validator of its leaf refuses, and a quote in any text", () => {
+    const text = (token: DhcpCatalogLeaf["token"], kind: "text" | "multi" = "text"): DhcpCatalogLeaf => ({
+      token, kind, choices: [], group: "options", range: null,
+    });
+    const cases: [DhcpCatalogLeaf, string[], string[]][] = [
+      [text("bootfile-name"), ["pxe/a b.0", "x".repeat(253)], ["é", "x".repeat(254), "a'b"]],
+      [text("bootfile-server"), ["192.0.2.1", "boot.lan"], ["a b", "2001:db8::1"]],
+      [text("tftp-server-name"), ["192.0.2.1", "tftp.lan"], ["a b"]],
+      [text("time-offset"), ["-18000", "0"], ["abc", "+1", "1.5", "-"]],
+      [text("server-identifier"), ["192.0.2.1"], ["router", "192.0.2.01"]],
+      [text("qualifying-suffix"), ["lan.example"], ["-lan", "a_b"]],
+      [text("captive-portal"), ["http://a/b?c=d e"], [`a'b`, `a"b`]],
+      [text("hostname-char-set"), ["[^A-Za-z0-9.-]"], [`["]`]],
+      [text("pop-server", "multi"), ["192.0.2.1"], ["mail.lan"]],
+      [text("domain-search", "multi"), ["lan.example"], ["a b"]],
+    ];
+    for (const [leaf, good, bad] of cases) {
+      const found = (value: string) => catalogProblem([leaf], { [leaf.token]: leaf.kind === "multi" ? [" ", value] : value });
+      for (const value of ["", ...good]) assert.equal(found(value), null, `${leaf.token} ${value}`);
+      for (const value of bad) assert.deepEqual(found(value), { key: "catalog.valueInvalid", token: leaf.token, value });
+    }
+  });
+
+  it("refuses half a static route instead of dropping or deleting it", () => {
+    const routes = (prefix: string, next_hop: string) =>
+      catalogProblem(leaves, { ...catalogDraftFrom(leaves, {}), "static-route": [{ prefix, next_hop }] });
+    assert.equal(routes("10.0.0.0/24", "192.0.2.1"), null);
+    assert.equal(routes(" ", ""), null);
+    assert.deepEqual(routes("10.0.0.0/24", ""), { key: "catalog.routeIncomplete" });
+    assert.deepEqual(routes("", "192.0.2.1"), { key: "catalog.routeIncomplete" });
+    assert.deepEqual(routes("10.0.0.1/24", "192.0.2.1"), { key: "catalog.valueInvalid", token: "static-route", value: "10.0.0.1/24" });
+    assert.deepEqual(routes("10.0.0.0/24", "gw"), { key: "catalog.valueInvalid", token: "static-route", value: "gw" });
   });
 
   it("sends a padded number plain and reads it equal to the stored one", () => {
@@ -110,9 +144,9 @@ describe("catalogRangeProblem", () => {
       ["DHCPNetworkOptionsModal", "leaves"], ["DHCPServerSettingsModal", "globalLeaves"],
     ]) {
       const source = readFileSync(`src/components/service/dhcp-server/${file}.tsx`, "utf8");
-      const check = source.indexOf(`catalogRangeProblem(${name}, catalogDraft)`);
+      const check = source.indexOf(`catalogProblem(${name}, catalogDraft);`);
       assert.ok(check > 0 && check < source.search(/catalog(?:Create)?Ops\(/), file);
-      assert.ok(source.includes('setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));\n      return;'), file);
+      assert.ok(source.includes("setError(problemText(badOption));\n      return;"), file);
     }
     const fields = readFileSync("src/components/service/dhcp-server/DhcpCatalogFields.tsx", "utf8");
     assert.match(fields, /leaf\.range \? \(\s*<NumberField/);

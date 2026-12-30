@@ -21,10 +21,12 @@ import {
   type DHCPSharedNetwork,
 } from "@/lib/api/dhcp-server";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { catalogDraftFrom, catalogOps, catalogRangeProblem, type CatalogDraft } from "./dhcp-catalog";
+import { catalogDraftFrom, catalogOps, catalogProblem, type CatalogDraft } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import {
   networkSettingsDraft,
   networkSettingsOps,
+  networkSettingsProblem,
   type NetworkSettingsDraft,
 } from "./dhcp-network-settings";
 import { caughtMessage } from "@/lib/api-error";
@@ -50,6 +52,7 @@ export function DHCPNetworkOptionsModal({
 }: DHCPNetworkOptionsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const leaves = capabilities?.catalog?.shared_network ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored network.
   const [draft, setDraft] = useState<NetworkSettingsDraft>(() => networkSettingsDraft(network));
@@ -76,9 +79,9 @@ export function DHCPNetworkOptionsModal({
       setError(tc(described.problem, described.params));
       return;
     }
-    const badOption = catalogRangeProblem(leaves, catalogDraft);
+    const badOption = networkSettingsProblem(draft) ?? catalogProblem(leaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
     const operations = [

@@ -507,3 +507,8 @@ def _batch_op(monkeypatch, op, value):
 def test_the_served_mapping_name_pattern_is_the_tag_syntax_of_the_lab(version, taken, refused):
     pattern = DHCPServerBatchBuilder(version).get_capabilities()["patterns"]["static_mapping_name"]
     assert [name for name in taken + refused if re.fullmatch(pattern, name)] == taken
+
+
+@pytest.mark.parametrize("version, families", [("1.4", ["ipv4"]), ("1.5", ["ipv4", "ipv6"])])
+def test_the_served_failover_address_families_are_those_of_the_lab_validators(version, families):
+    assert DHCPServerBatchBuilder(version).get_capabilities()["fields"]["failover"]["address_families"] == families

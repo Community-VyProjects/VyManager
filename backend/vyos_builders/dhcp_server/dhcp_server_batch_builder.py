@@ -1175,6 +1175,7 @@ class DHCPServerBatchBuilder(BatchBuilder):
                     "description": "DHCP high-availability peer",
                     "modes": mapper.failover_modes(),
                     "statuses": mapper.failover_statuses(),
+                    "address_families": mapper.failover_address_families(),
                 },
                 "failover_certificate": {
                     "supported": "high-availability certificate" in nodes
