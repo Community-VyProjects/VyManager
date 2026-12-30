@@ -171,6 +171,7 @@ SAMPLES: Dict[str, Any] = {
 # Arguments of one method (mapper class or a base of it, method), where no combination of the pool fits
 # or where the method takes the node name. Several rows: the method is read once with each.
 METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any], ...]]] = {
+    ("AccessListMapper", "get_rule_endpoint_leaf"): {"list_type": "ipv4", "endpoint": "source", "leaf": "host"},
     ("AccessListMapper", "get_rule_endpoint_leaf_path"): {"list_type": "ipv4", "endpoint": "source", "leaf": "any"},
     ("AccessListMapper", "get_rule_endpoint_path"): {"list_type": "ipv4", "endpoint": "source"},
     ("BgpMapper", "get_af_local_install_delete"): {"afi": "ipv4-flowspec"},
