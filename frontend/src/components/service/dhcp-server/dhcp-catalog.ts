@@ -1,6 +1,7 @@
 import type {
   DHCPBatchOperation,
   DhcpCatalogLeaf,
+  DhcpCatalogToken,
   DhcpCatalogValue,
   DhcpRoute,
 } from "@/lib/api/dhcp-server";
@@ -67,13 +68,13 @@ export function editMultiRow(values: string[], index: number, nextValue: string)
   return next;
 }
 
-/** The first number outside the range its leaf carries, as the values of `common.rangeError`. */
+/** The first number outside the range its leaf carries: the leaf's token and that range. */
 export function catalogRangeProblem(
   leaves: DhcpCatalogLeaf[],
   draft: CatalogDraft,
-): { field: string; min: number; max: number } | null {
-  for (const { token, label, range } of leaves) {
-    if (range && rangeIssue("rangeError", asText(draft[token]), range)) return { field: label, ...range };
+): { token: DhcpCatalogToken; min: number; max: number } | null {
+  for (const { token, range } of leaves) {
+    if (range && rangeIssue("rangeError", asText(draft[token]), range)) return { token, ...range };
   }
   return null;
 }

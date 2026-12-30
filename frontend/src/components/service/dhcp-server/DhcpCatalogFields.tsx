@@ -7,17 +7,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import type { DhcpCatalogLeaf, DhcpCatalogValue, DhcpRoute } from "@/lib/api/dhcp-server";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import type { DhcpCatalogGroup, DhcpCatalogLeaf, DhcpCatalogValue, DhcpRoute } from "@/lib/api/dhcp-server";
 import { editMultiRow, keptListValues } from "./dhcp-catalog";
-
-const NONE = "__none__";
 
 interface DhcpCatalogFieldsProps {
   leaves: DhcpCatalogLeaf[];
@@ -48,35 +40,41 @@ export function DhcpCatalogFields({
   idPrefix = "dhcp-opt",
   disabled = false,
 }: DhcpCatalogFieldsProps) {
+  const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   if (leaves.length === 0) return null;
+  const groupLabels: Record<DhcpCatalogGroup, string> = {
+    subnet: t("subnet"),
+    options: t("subnetForm.tabs.options"),
+    parameters: t("catalog.parameters"),
+    server: tc("server"),
+    "dynamic-dns": t("page.dynamicDns"),
+  };
   return (
     <div className="space-y-4">
       {leaves.map((leaf, index) => {
         const showGroup = index === 0 || leaf.group !== leaves[index - 1].group;
         const id = `${idPrefix}-${leaf.token}`;
+        const label = t(`catalog.labels.${leaf.token}`);
         return (
           <div key={leaf.token} className="space-y-2">
             {showGroup && (
-              <p className="text-sm font-medium text-foreground pt-2">{leaf.group}</p>
+              <p className="text-sm font-medium text-foreground pt-2">{groupLabels[leaf.group]}</p>
             )}
             {leaf.kind === "flag" ? (
-              <div className="flex items-start space-x-3">
+              <div className="flex items-center space-x-3">
                 <Checkbox
                   id={id}
                   checked={values[leaf.token] === true}
                   onCheckedChange={(checked) => onChange(leaf.token, checked === true)}
                   disabled={disabled}
                 />
-                <div className="space-y-1">
-                  <Label htmlFor={id} className="cursor-pointer">{leaf.label}</Label>
-                  <p className="text-xs text-muted-foreground">{leaf.help}</p>
-                </div>
+                <Label htmlFor={id} className="cursor-pointer">{label}</Label>
               </div>
             ) : leaf.kind === "multi" ? (
               <MultiField
                 id={id}
-                leaf={leaf}
+                label={label}
                 values={listValue(values[leaf.token])}
                 onChange={(next) => onChange(leaf.token, next)}
                 disabled={disabled}
@@ -84,54 +82,44 @@ export function DhcpCatalogFields({
             ) : leaf.kind === "route" ? (
               <RouteField
                 id={id}
-                leaf={leaf}
+                label={label}
                 values={routeValue(values[leaf.token])}
                 onChange={(next) => onChange(leaf.token, next)}
                 disabled={disabled}
               />
             ) : leaf.choices.length > 0 ? (
               <div>
-                <Label htmlFor={id}>{leaf.label}</Label>
-                <Select
-                  value={textValue(values[leaf.token]) || NONE}
-                  onValueChange={(value) => onChange(leaf.token, value === NONE ? "" : value)}
+                <Label htmlFor={id}>{label}</Label>
+                <NamedListSelect
+                  id={id}
+                  value={textValue(values[leaf.token])}
+                  names={leaf.choices}
+                  onValueChange={(value) => onChange(leaf.token, value)}
                   disabled={disabled}
-                >
-                  <SelectTrigger id={id}>
-                    <SelectValue placeholder={tc("notSet")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tc("notSet")}</SelectItem>
-                    {leaf.choices.map((choice) => (
-                      <SelectItem key={choice} value={choice}>{choice}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
+                  noneLabel={tc("notSet")}
+                />
               </div>
             ) : leaf.range ? (
               <div>
                 <NumberField
                   id={id}
                   className=""
-                  label={leaf.label}
+                  label={label}
                   value={textValue(values[leaf.token])}
                   onChange={(value) => onChange(leaf.token, value)}
                   range={leaf.range}
                   disabled={disabled}
                 />
-                <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
               </div>
             ) : (
               <div>
-                <Label htmlFor={id}>{leaf.label}</Label>
+                <Label htmlFor={id}>{label}</Label>
                 <Input
                   id={id}
                   value={textValue(values[leaf.token])}
                   onChange={(event) => onChange(leaf.token, event.target.value)}
                   disabled={disabled}
                 />
-                <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
               </div>
             )}
           </div>
@@ -143,13 +131,13 @@ export function DhcpCatalogFields({
 
 function MultiField({
   id,
-  leaf,
+  label,
   values,
   onChange,
   disabled,
 }: {
   id: string;
-  leaf: DhcpCatalogLeaf;
+  label: string;
   values: string[];
   onChange: (next: string[]) => void;
   disabled: boolean;
@@ -159,13 +147,13 @@ function MultiField({
   const rows = values.length === 0 ? [""] : values;
   return (
     <div>
-      <Label htmlFor={id}>{leaf.label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       <div className="space-y-2 mt-2">
         {rows.map((value, index) => (
           <div key={index} className="flex gap-2">
             <Input
               id={index === 0 ? id : undefined}
-              aria-label={index === 0 ? undefined : leaf.label}
+              aria-label={index === 0 ? undefined : label}
               value={value}
               onChange={(event) => {
                 onChange(editMultiRow(values, index, event.target.value));
@@ -178,7 +166,7 @@ function MultiField({
               size="icon"
               onClick={() => onChange(rows.filter((_, item) => item !== index))}
               disabled={disabled}
-              aria-label={tc("removeValue", { value: value || leaf.label })}
+              aria-label={tc("removeValue", { value: value || label })}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -186,23 +174,22 @@ function MultiField({
         ))}
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, ""])} disabled={disabled}>
           <Plus className="h-4 w-4 mr-2" />
-          {t("catalog.addItem", { label: leaf.label })}
+          {t("catalog.addItem", { label: label })}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
     </div>
   );
 }
 
 function RouteField({
   id,
-  leaf,
+  label,
   values,
   onChange,
   disabled,
 }: {
   id: string;
-  leaf: DhcpCatalogLeaf;
+  label: string;
   values: DhcpRoute[];
   onChange: (next: DhcpRoute[]) => void;
   disabled: boolean;
@@ -216,7 +203,7 @@ function RouteField({
   };
   return (
     <div>
-      <Label id={`${id}-label`}>{leaf.label}</Label>
+      <Label id={`${id}-label`}>{label}</Label>
       <div role="group" aria-labelledby={`${id}-label`} className="space-y-2 mt-2">
         {rows.map((row, index) => (
           <div key={index} className="flex gap-2">
@@ -240,7 +227,7 @@ function RouteField({
               size="icon"
               onClick={() => onChange(rows.filter((_, item) => item !== index))}
               disabled={disabled}
-              aria-label={tc("removeValue", { value: row.prefix || leaf.label })}
+              aria-label={tc("removeValue", { value: row.prefix || label })}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -257,7 +244,6 @@ function RouteField({
           {t("catalog.addRoute")}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground mt-1">{leaf.help}</p>
     </div>
   );
 }

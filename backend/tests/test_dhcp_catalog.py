@@ -1,10 +1,14 @@
 """DHCP catalog paths and version gates."""
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_mappers.dhcp_server.dhcp_server_versions import get_dhcp_server_mapper
-from vyos_mappers.dhcp_server.dhcp_server_catalog import parse_scope
+from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAVES, parse_scope
 
 
 def test_ignore_client_id_is_15_only_and_not_under_option():
@@ -370,3 +374,34 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
     for version in ("1.4", "1.5"):
         monkeypatch.setattr(type(get_dhcp_server_mapper(version)), "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
         assert DHCPServerBatchBuilder(version).get_capabilities()["ranges"] == {"lease": {"min": 7, "max": 9}}
+
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_catalog_serves_no_display_text(version):
+    """Labels are the screen's, by token and group key, so every locale has them (#1194)."""
+    served = get_dhcp_server_mapper(version).catalog()
+    leaves = [leaf for scope in served.values() for leaf in scope]
+    assert leaves
+    for leaf in leaves:
+        assert set(leaf) == {"token", "kind", "choices", "group", "range"}
+
+
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_every_catalog_token_has_a_label(locale):
+    labels = json.loads((FRONTEND / "messages" / locale / "dhcpServer.json").read_text(encoding="utf-8"))["catalog"]["labels"]
+    assert list(labels) == [leaf.token for leaf in LEAVES]
+    assert all(text.strip() for text in labels.values())
+
+
+def test_the_screen_names_leaves_and_groups_itself_and_shows_no_help_line():
+    fields = (FRONTEND / "src/components/service/dhcp-server/DhcpCatalogFields.tsx").read_text()
+    assert "t(`catalog.labels.${leaf.token}`)" in fields
+    assert "{groupLabels[leaf.group]}" in fields
+    table = re.search(r"const groupLabels: Record<DhcpCatalogGroup, string> = \{(.*?)\n  \};", fields, re.S)
+    assert table is not None
+    assert set(re.findall(r'^\s+"?([a-z-]+)"?: tc?\("', table.group(1), re.M)) == {leaf.group for leaf in LEAVES}
+    for served_text in ("leaf.label", "leaf.help"):
+        assert served_text not in fields
