@@ -41,7 +41,7 @@ function interfaceHref(name: string, type: string, typeOf: ReadonlyMap<string, s
   const parent = name.split(".")[0];
   const listed = level ? typeOf.get(parent) : type;
   if (listed === "openvpn") return "/vpn/openvpn";
-  if (listed === "vrf") return buildHref("/network/vrf", { vrf: parent });
+  if (listed === "vrf") return buildHref("/network/vrf", { vrf: name });
   const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
   if (vlanParent) return buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level });
   const vppSubTab = listed === "vpp" && ALL_VPP_SUB_TYPES.find((kind) => VPP_NAME_PATTERNS[kind].test(parent));

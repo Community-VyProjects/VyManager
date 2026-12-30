@@ -372,6 +372,7 @@ describe("indexed objects", () => {
         { name: "vpplo0.9", type: "vif" },
         { name: "vppgre1", type: "vpp" },
         { name: "red", type: "vrf" },
+        { name: "cust.a", type: "vrf" },
         { name: "tailscale0", type: "none" },
       ],
     },
@@ -507,6 +508,7 @@ describe("indexed objects", () => {
     assert.equal(await href("interface-vpplo0.9"), "/network/interfaces?type=vpp&vppSubTab=loopback");
     assert.equal(await href("interface-vppgre1"), "/network/interfaces?type=vpp&vppSubTab=gre");
     assert.equal(await href("interface-red"), "/network/vrf?vrf=red");
+    assert.equal(await href("interface-cust.a"), "/network/vrf?vrf=cust.a");
     assert.equal(await href("interface-tailscale0"), "/network/interfaces");
   });
 });
