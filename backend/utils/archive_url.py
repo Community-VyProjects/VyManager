@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 # Only allow filenames matching VyOS backup pattern
 _FILENAME_RE = re.compile(r"config\.boot[\w.\-]*", re.ASCII)
 
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
+
 # One network operation: a lookup, an SSH handshake, an FTP or HTTP read.
 _CONNECTION_TIMEOUT = 10
 # One TCP connect, so that an address that drops packets leaves time for the next one.
@@ -53,6 +55,10 @@ _MAX_FTP_REPLY_LINES = 200
 # The part of a file asked for in one SFTP request: the size every SFTP server answers in full.
 # Left to asyncssh it is what the server offers, which may be more than asyncssh takes in one packet.
 _SFTP_READ_BLOCK_BYTES = 32 * 1024
+# Everything a server may send over SSH, whatever it is asked for: for a listing (ten thousand
+# names take about 3 MB), and for a file twice its limit and this much more.
+_MAX_SFTP_LISTING_BYTES = 16 * 1024 * 1024
+_SSH_OVERHEAD_BYTES = 4 * 1024 * 1024
 
 # 0.0.0.0/8 is "this host on this network"; Linux connects 0.0.0.0 to itself.
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
@@ -110,7 +116,12 @@ def _location(archive_url: str) -> _Location:
     ``?`` or ``#``; it is replaced by a fixed text. The user name and the
     password are taken as written, without percent-decoding, as the router
     does when it writes the archive (``vyos.remote``).
+
+    A control character is refused: ``urlsplit`` drops tabs and line breaks
+    without a word, and what is left is another location than the one written.
     """
+    if _CONTROL_CHARACTER.search(archive_url):
+        raise ArchiveError("Archive location is not a valid URL")
     try:
         parsed = urlsplit(archive_url)
         path = parsed.path if parsed.path.endswith("/") else parsed.path + "/"
@@ -281,16 +292,81 @@ async def list_archive_files(
     return [by_name[name] for name in sorted(by_name, reverse=True)]
 
 
+class _BoundedInput(asyncio.Protocol):
+    """
+    Passes an SSH connection what its socket receives, and drops the socket past ``most`` bytes.
+
+    asyncssh limits a packet, not their number or their use: a server may
+    answer a read of 32 KiB with 4 MiB, name files in megabytes, or send
+    packets that carry nothing. Counted here, none of it goes on.
+    """
+
+    def __init__(self, conn: Any, most: int) -> None:
+        self.conn = conn
+        self._left = most
+        self._transport: Optional[asyncio.Transport] = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self._transport = cast(asyncio.Transport, transport)
+        self.conn.connection_made(transport)
+
+    def data_received(self, data: bytes) -> None:
+        if self._left < 0:
+            return
+        self._left -= len(data)
+        if self._left >= 0:
+            self.conn.data_received(data)
+            return
+        logger.warning("SFTP connection dropped: the server sent too much")
+        if self._transport is not None:
+            self._transport.abort()
+
+    def eof_received(self) -> Optional[bool]:
+        return self.conn.eof_received()
+
+    def connection_lost(self, exc: Optional[Exception]) -> None:
+        self.conn.connection_lost(exc)
+
+    def pause_writing(self) -> None:
+        self.conn.pause_writing()
+
+    def resume_writing(self) -> None:
+        self.conn.resume_writing()
+
+
+class _CheckedConnector:
+    """
+    What asyncssh opens the connection with (its ``tunnel``): the socket connected to the checked address.
+
+    With ``sock=`` nothing would stand between the socket and asyncssh to
+    count what the server sends. The host and the port asyncssh asks for are
+    not used.
+    """
+
+    def __init__(self, sock: socket.socket, most: int) -> None:
+        self.sock = sock
+        self._most = most
+
+    async def create_connection(
+        self, session_factory: Callable[[], Any], remote_host: str, remote_port: int,
+    ) -> Tuple[asyncio.BaseTransport, Any]:
+        transport, bounded = await asyncio.get_running_loop().create_connection(
+            lambda: _BoundedInput(session_factory(), self._most), sock=self.sock,
+        )
+        return transport, bounded.conn
+
+
 async def _connect_sftp(
-    location: _Location, *, open_conn=None, instance_id: Optional[str] = None,
+    location: _Location, *, most: int, open_conn=None, instance_id: Optional[str] = None,
 ) -> asyncssh.SSHClientConnection:
     """
     Open the pinned SSH connection of an scp:// or sftp:// archive.
 
     The TCP connection goes to an address that passed the archive address
-    rule; the host key pin stays keyed on the name in the location.
-    Raises ArchiveAddressRefused for a refused address and ArchiveError when
-    the server cannot be reached.
+    rule; the host key pin stays keyed on the name in the location. The
+    server is dropped once it has sent more than ``most`` bytes. Raises
+    ArchiveAddressRefused for a refused address and ArchiveError when the
+    server cannot be reached.
     """
     if open_conn is None or instance_id is None:
         raise ValueError("SFTP archive connections require an active instance")
@@ -313,7 +389,7 @@ async def _connect_sftp(
                 host=location.hostname,
                 port=port,
                 username=location.username or "vyos",
-                sock=sock,
+                tunnel=_CheckedConnector(sock, most),
                 **connect_kwargs,
             ),
             timeout=_CONNECTION_TIMEOUT,
@@ -331,13 +407,15 @@ async def _connect_sftp(
 
 async def _over_sftp(
     location: _Location, work: Callable[[asyncssh.SFTPClient], Awaitable[_T]],
-    *, open_conn=None, instance_id: Optional[str] = None,
+    *, most: int, open_conn=None, instance_id: Optional[str] = None,
 ) -> _T:
     """
-    Run ``work`` on an SFTP session of the archive server.
+    Run ``work`` on an SFTP session of the archive server, which may send ``most`` bytes in all.
 
-    asyncssh (2.25 and later) refuses an SSH packet above 256 KiB, packed or
-    unpacked, and an SFTP packet above 4 MiB, from the first byte on. Paths and names are bytes (``path_encoding=None``): a name that is not
+    One packet is limited by asyncssh (2.25 and later): 256 KiB for SSH,
+    packed or unpacked, and 4 MiB for SFTP, from the first byte on.
+
+    Paths and names are bytes (``path_encoding=None``): a name that is not
     text does not fail a listing.
 
     The connection is dropped afterwards, not closed in turn: a polite close
@@ -347,7 +425,7 @@ async def _over_sftp(
     connection ends whatever the work waits for, its own clean-up included
     (asyncssh closes a directory handle with one more request).
     """
-    conn = await _connect_sftp(location, open_conn=open_conn, instance_id=instance_id)
+    conn = await _connect_sftp(location, most=most, open_conn=open_conn, instance_id=instance_id)
 
     async def session() -> _T:
         return await work(await conn.start_sftp_client(path_encoding=None))
@@ -400,7 +478,9 @@ async def _list_sftp(
         return files
 
     try:
-        return await _over_sftp(location, read, open_conn=open_conn, instance_id=instance_id)
+        return await _over_sftp(
+            location, read, most=_MAX_SFTP_LISTING_BYTES, open_conn=open_conn, instance_id=instance_id,
+        )
     except ArchiveAddressRefused:
         raise
     except ArchiveError:
@@ -729,8 +809,8 @@ async def _http_get(
     raise failure or httpx.ConnectError("no archive address answered")
 
 
-# What an HTTP request fails with. InvalidURL: a location httpx does not take (a control character in
-# the path). OSError: the configured certificate authorities cannot be read.
+# What an HTTP request fails with. InvalidURL: a location httpx does not take (one longer
+# than it allows). OSError: the configured certificate authorities cannot be read.
 _HTTP_FAILURES = (httpx.HTTPError, httpx.InvalidURL, OSError)
 
 
@@ -804,7 +884,9 @@ async def _fetch_sftp_content(
         return await remote.read(max_bytes + 1)
 
     try:
-        data = await _over_sftp(location, read, open_conn=open_conn, instance_id=instance_id)
+        data = await _over_sftp(
+            location, read, most=2 * max_bytes + _SSH_OVERHEAD_BYTES, open_conn=open_conn, instance_id=instance_id,
+        )
     except _SFTP_FAILURES as exc:
         logger.warning("SFTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("SFTP file read failed") from None

@@ -243,6 +243,10 @@ UNPARSED = [
     ("ftp://vyos:pa?ss@backup.lab/cfg/", "pa"),
     ("sftp://vyos:Sup3r\u2100secret@backup.lab/cfg/", "Sup3r"),   # NFKC: netloc is quoted in full
     ("sftp://backup.lab:99999/cfg/", "99999"),
+    # urlsplit drops a tab or a line break: the first would become "sftp://vyos:...@backup.lab/cfg/".
+    ("sftp:\t//vyos:Sup3r@backup.lab/cfg/", "Sup3r"),
+    ("sftp:/\n/vyos:Sup3r@backup.lab/cfg/", "Sup3r"),
+    ("http://backup.lab/cf\x01g/", "cf"),
 ]
 
 
@@ -259,7 +263,8 @@ def test_a_location_that_does_not_parse_is_a_fixed_error(location, quoted):
             call()
         assert str(raised.value) == "Archive location is not a valid URL"
         # Neither the text nor a chained error carries the part that was quoted.
-        assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
+        assert raised.value.__cause__ is None
+        assert raised.value.__context__ is None or raised.value.__suppress_context__ is True
         assert quoted not in str(raised.value)
 
 
@@ -612,8 +617,8 @@ def test_a_failed_http_read_does_not_name_the_address(monkeypatch):
 
 
 @pytest.mark.parametrize("location, environment", [
-    # A control character in the path: httpx refuses the URL before any request.
-    ("http://archive.example/cf\x01g/", {}),
+    # httpx refuses a URL of this length before any request.
+    (f"http://archive.example/{'a' * 70_000}/", {}),
     # The configured certificate authorities cannot be read.
     ("https://archive.example/cfg/", {"SSL_CERT_FILE": "/nonexistent/ca.pem"}),
 ])
@@ -1441,7 +1446,7 @@ class _HostileSFTP(asyncssh.SSHServerSession):
         self.served[0] += 1
 
         async def pump():
-            # The length a packet announces; asyncssh would wait for that many bytes.
+            # The length a packet announces; before 2.25 asyncssh waited for that many bytes.
             self.chan.write((0xDC000000).to_bytes(4, "big"))
             while not self.gone and self.sent[0] < 256 * 1024 * 1024:
                 await self.writable.wait()
@@ -1499,6 +1504,60 @@ def test_an_sftp_server_cannot_fill_the_memory_or_fail_the_request_with_a_reply(
     # Both calls got the hostile answer, and neither waited for the packet it announced.
     assert served[0] == 2
     assert sent[0] < 8 * 1024 * 1024
+
+
+class _GenerousSFTPServer(asyncssh.SFTPServer):
+    """Answers each read with thirty times what was asked for, and names its files in 8,000 characters."""
+
+    async def scandir(self, path):
+        for number in range(2000):
+            yield asyncssh.SFTPName(b"config.boot." + str(number).encode() + b"a" * 8_000, attrs=asyncssh.SFTPAttrs())
+
+    def open(self, path, pflags, attrs):
+        return object()
+
+    def read(self, file_obj, offset, size):
+        return b"x" * (30 * size)
+
+    def close(self, file_obj):
+        return None
+
+
+@pytest.mark.parametrize("read", ["listing", "file"])
+def test_an_sftp_server_that_sends_more_than_it_is_asked_for_is_left_at_a_limit(monkeypatch, caplog, read):
+    """Each packet is one asyncssh takes; together they would be 32 MB of names, or 30 MB for a file of one."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_MAX_SFTP_LISTING_BYTES", 2 * 1024 * 1024)
+    monkeypatch.setattr(archive_url, "_SSH_OVERHEAD_BYTES", 1024 * 1024)
+    caplog.set_level(logging.WARNING)
+    taken = [0]
+    received = archive_url._BoundedInput.data_received
+
+    def counted(self, data):
+        taken[0] += len(data)
+        received(self, data)
+
+    monkeypatch.setattr(archive_url._BoundedInput, "data_received", counted)
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_GenerousSFTPServer)
+        location = f"sftp://vyos:pw@backup.example:{port}/cfg/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            if read == "listing":
+                assert await archive_url.list_archive_files(location, **kwargs) == []
+            else:
+                with pytest.raises(archive_url.ArchiveError) as raised:
+                    await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=1024 * 1024, **kwargs)
+                assert str(raised.value) == "SFTP file read failed"
+        finally:
+            server.close()
+
+    _run(scenario())
+    assert "SFTP connection dropped: the server sent too much" in [r.getMessage() for r in caplog.records]
+    # The limit of 2 or 3 MiB and at most the one read that passed it.
+    assert 2 * 1024 * 1024 < taken[0] < 4 * 1024 * 1024
 
 
 @_limits_packets
@@ -1647,7 +1706,7 @@ def test_the_socket_is_closed_when_the_ssh_handshake_fails_or_times_out(monkeypa
             ))
         assert str(raised.value) == error
         assert left.fileno() == -1
-        assert seen["sock"] is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
+        assert seen["tunnel"].sock is left and seen["host"] == "backup.example" and seen["username"] == "vyos"
     finally:
         right.close()
 

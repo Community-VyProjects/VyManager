@@ -711,8 +711,6 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
         def close(self):
             return None
 
-        open_session = None
-
         def abort(self):
             return None
 
