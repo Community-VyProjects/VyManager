@@ -83,13 +83,14 @@ class SignedIn:
     instance_id: str
 
 
-def _login_ended(login) -> str | None:
-    """Why the login a ``read_login`` answered for is over, or None while it is good."""
+async def _signed_in_user(conn, websocket: WebSocket) -> str:
+    """The user whose login the WebSocket's cookie carries. Raises ``SignInRefused`` when it is over."""
+    login = await read_login(conn, websocket)
     if login is None:
-        return LOGIN_GONE
+        raise SignInRefused(LOGIN_GONE)
     if not login["in_date"]:
-        return LOGIN_EXPIRED
-    return None
+        raise SignInRefused(LOGIN_EXPIRED)
+    return login["user_id"]
 
 
 async def sign_in_websocket(websocket: WebSocket) -> SignedIn:
@@ -103,14 +104,11 @@ async def sign_in_websocket(websocket: WebSocket) -> SignedIn:
     if login_token(websocket) is None:
         raise SignInRefused("Not authenticated")
     async with ws_conn(websocket) as conn:
-        login = await read_login(conn, websocket)
-        ended = _login_ended(login)
-        if ended:
-            raise SignInRefused(ended)
-        instance_id = await connected_instance_id(conn, websocket, login["user_id"])
+        user_id = await _signed_in_user(conn, websocket)
+        instance_id = await connected_instance_id(conn, websocket, user_id)
     if instance_id is None:
         raise SignInRefused("No active instance. Connect to an instance first.")
-    return SignedIn(user_id=login["user_id"], instance_id=instance_id)
+    return SignedIn(user_id=user_id, instance_id=instance_id)
 
 
 async def stream_close_reason(
@@ -125,12 +123,15 @@ async def stream_close_reason(
     async def check() -> bool:
         nonlocal reason
         async with ws_org_conn(websocket, user_id, instance_id) as conn:
-            reason = _login_ended(await read_login(conn, websocket))
-            if reason is None and not await check_permission(
-                conn, user_id, instance_id, feature, PermissionLevel.WRITE
-            ):
+            try:
+                await _signed_in_user(conn, websocket)
+            except SignInRefused as refused:
+                reason = refused.reason
+                return False
+            # The permission first: a removed grant also ends the hold on the instance.
+            if not await check_permission(conn, user_id, instance_id, feature, PermissionLevel.WRITE):
                 reason = DENIED
-            if reason is None and not await still_acts_on(conn, websocket, user_id, instance_id):
+            elif not await still_acts_on(conn, websocket, user_id, instance_id):
                 reason = INSTANCE_LEFT
         return reason is None
 

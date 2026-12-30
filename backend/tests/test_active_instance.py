@@ -75,6 +75,9 @@ MAY_CALL = {
     "disconnect_from_instance": set(),
     "read_login": {
         "middleware/session.py:_login_is_live",
+        "stream_auth.py:_signed_in_user",
+    },
+    "_signed_in_user": {
         "stream_auth.py:sign_in_websocket",
         "stream_auth.py:stream_close_reason.check",
     },
