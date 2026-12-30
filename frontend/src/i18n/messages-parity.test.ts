@@ -102,6 +102,8 @@ const OWN_RANGES: Record<string, string> = {
 /** A call of a translator, or a name that holds a translated label (`label`, `MATCH_LABELS[key]`). */
 const TRANSLATED = /\bt[a-zA-Z]*(?:\.\w+)?\(|\b\w*labels?\b/i;
 
+const OPTIONAL_NOTE = /[(（](?:optional|可选)[)）]/i;
+
 /** Places in a screen that type a colon, brackets or a star beside a text, which keeps the English glyphs in every language. */
 function typedDecorations(source: string): string[] {
   const file = ts.createSourceFile("screen.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -117,7 +119,7 @@ function typedDecorations(source: string): string[] {
         if (/^\s*[:：]\s/.test(child.text) || (/^\s*[:：]/.test(child.text) && (index > 0 || drawn.length === 1))) add(drawn[index - 1], ":");
         if (/[(（]\s*$/.test(child.text) && drawn[index + 1] && TRANSLATED.test(drawn[index + 1].getText(file))) add(drawn[index + 1], "()");
         if (!red && /^\s*\*\s*$/.test(child.text)) add(drawn[index - 1], "*");
-        if (/[(（](?:optional|可选)[)）]/i.test(child.text)) add(drawn[index - 1], "(optional)");
+        if (OPTIONAL_NOTE.test(child.text)) add(drawn[index - 1], "(optional)");
       });
     }
     if (ts.isTemplateExpression(node)) {
@@ -126,6 +128,7 @@ function typedDecorations(source: string): string[] {
         if (TRANSLATED.test(span.expression.getText(file))) {
           if (/^\s*[:：]/.test(span.literal.text)) add(span.expression, ":");
           if (/^\s*\*\s*$/.test(span.literal.text)) add(span.expression, "*");
+          if (OPTIONAL_NOTE.test(span.literal.text)) add(span.expression, "(optional)");
           if (/[(（]$/.test(before)) add(span.expression, "()");
         }
         before = span.literal.text;
@@ -134,8 +137,9 @@ function typedDecorations(source: string): string[] {
     if (ts.isStringLiteral(node)) {
       const joined = ts.isJsxExpression(node.parent) || ts.isConditionalExpression(node.parent) || (ts.isBinaryExpression(node.parent) && node.parent.right === node);
       const shownWhen = ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
-      if (joined && /^\s*[:：]\s+$/.test(node.text)) add(node.parent, ":");
-      if (joined && (shownWhen ? /^\s*\*$/ : /^\s+\*$/).test(node.text)) add(node.parent, "*");
+      if (joined && (ts.isJsxExpression(node.parent) || TRANSLATED.test(node.parent.getText(file)) ? /^\s*[:：]\s*$/ : /^\s*[:：]\s+$/).test(node.text)) add(node.parent, ":");
+      if (joined && OPTIONAL_NOTE.test(node.text)) add(node.parent, "(optional)");
+      if (joined && (shownWhen || (ts.isConditionalExpression(node.parent) && [node.parent.whenTrue, node.parent.whenFalse].some((other) => ts.isStringLiteral(other) && other.text === "")) ? /^\s*\*$/ : /^\s+\*$/).test(node.text)) add(node.parent, "*");
     }
     ts.forEachChild(node, visit);
   };
@@ -584,6 +588,7 @@ describe("message catalogs", () => {
       '<p>({t("a")})</p>', '<p>{x} ({t("a")})</p>', '<p>{x && ` (${t("a")})`}</p>', '<p>{t("a")}{x && " *"}</p>', "<p>{label} *</p>",
       "<p>{`${label}: ${x}`}</p>", "<p>{`${LABELS[k]}: ${x}`}</p>", "<p>{label}<b>:</b> {x}</p>", '<p>{r ? " *" : ""}</p>', '<p>{r && "*"}</p>', '<p title={`${t("a")} *`} />',
       "<p>{x} ({label})</p>", '<p>{t("a")} (optional)</p>',
+      '<p>{o && " (optional)"}</p>', '<p>{o ? "(optional)" : ""}</p>', '<p title={`${t("a")} (optional)`} />', '<p>{t("a") + ":"}</p>', '<p>{t("a")}{":"}</p>', '<p>{r ? "*" : ""}</p>',
     ]) {
       assert.equal(typedDecorations(copy).length, 1, copy);
     }

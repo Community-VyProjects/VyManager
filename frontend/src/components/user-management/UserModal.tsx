@@ -48,7 +48,6 @@ interface UserModalProps {
   onCallerChanged: () => void;
 }
 
-
 export function UserModal({ open, onOpenChange, onSuccess, existing, callerId, onCallerChanged }: UserModalProps) {
   const t = useTranslations("userManagement");
   const isEdit = modalIsEdit(existing);
