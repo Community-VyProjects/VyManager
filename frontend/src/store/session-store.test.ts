@@ -17,7 +17,7 @@ const original = {
 
 afterEach(() => {
   Object.assign(sessionService, original);
-  useSessionStore.setState({ activeSession: null, isLoading: false, error: null, errorKey: null, appliance: false });
+  useSessionStore.setState({ activeSession: null, isLoading: false, error: null, errorKey: null, appliance: false, modeKnown: false });
 });
 
 const ACTIONS = [
@@ -114,28 +114,46 @@ describe("session answers that overlap", () => {
     });
   }
 
-  it("keeps the known session and mode when nothing answers, and names the router when none is known", async () => {
-    const outage = async () => { throw { message: "HTTP error! status: 502", status: 502 }; };
-    Object.assign(sessionService, { getOnboardingStatus: outage, getCurrentSession: outage, connectLocal: outage });
-    const state = () => {
-      const { errorKey, appliance, isLoading } = useSessionStore.getState();
-      return [shown(), errorKey, appliance, isLoading];
-    };
-    useSessionStore.setState({ activeSession: on("one") });
-    await useSessionStore.getState().loadSession();
-    assert.deepEqual(state(), ["one", "session.loadFailed", false, false]);
-    useSessionStore.setState({ activeSession: null });
-    await useSessionStore.getState().loadSession();
-    assert.deepEqual(state(), [null, "session.connectRouterFailed", true, false]);
-    // The mode is taken from whoever answers about it, also when the session stays unknown.
-    sessionService.connectLocal = async () => { throw { message: "x", status: 404 }; };
-    await useSessionStore.getState().loadSession();
-    assert.deepEqual(state(), [null, "session.loadFailed", false, false]);
-    useSessionStore.setState({ appliance: true });
-    sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
-    await useSessionStore.getState().loadSession();
-    assert.deepEqual(state(), [null, "session.loadFailed", false, false]);
-  });
+  // Each call answers, fails (502) or, for connect-local, says there is no local router (404).
+  type Status = boolean | "fails";
+  type Session = string | null | "fails";
+  const fails = (status: number) => async () => { throw { message: `HTTP error! status: ${status}`, status }; };
+  const VPS = { appliance: false, modeKnown: true };
+  const APPLIANCE = { appliance: true, modeKnown: true };
+  const UNKNOWN = { appliance: false, modeKnown: false };
+  const LOAD = "session.loadFailed";
+  const REACH = "session.connectRouterFailed";
+  for (const [name, before, status, sessions, connect, after] of [
+    ["nothing answers, nothing known", [null, UNKNOWN], "fails", ["fails"], 502, [null, REACH, true, false]],
+    ["nothing answers, a session known", ["one", UNKNOWN], "fails", ["fails"], 502, ["one", LOAD, false, false]],
+    ["nothing answers, a VPS known", [null, VPS], "fails", ["fails"], 502, [null, LOAD, false, true]],
+    ["nothing answers, an appliance known", ["one", APPLIANCE], "fails", ["fails"], 502, ["one", REACH, true, true]],
+    ["only connect-local answers: not an appliance", [null, APPLIANCE], "fails", ["fails"], 404, [null, LOAD, false, true]],
+    ["only connect-local answers: connected", ["one", UNKNOWN], "fails", ["fails", "fails"], 200, ["one", REACH, true, true]],
+    ["the session fails on a VPS", ["one", APPLIANCE], false, ["fails"], 404, ["one", LOAD, false, true]],
+    ["the session and the router fail on an appliance", ["one", UNKNOWN], true, ["fails"], 502, ["one", REACH, true, true]],
+    ["the appliance is not connected and its router fails", ["one", APPLIANCE], true, [null], 502, [null, REACH, true, true]],
+    ["only the session answers on an appliance", ["one", APPLIANCE], "fails", ["two"], 502, ["two", null, true, true]],
+    ["no session on a VPS", ["one", VPS], false, [null], 404, [null, null, false, true]],
+    ["the appliance connects itself", [null, UNKNOWN], true, [null, "two"], 200, ["two", null, true, true]],
+  ] as [string, [string | null, typeof VPS], Status, Session[], number, unknown[]][]) {
+    it(`keeps what was not answered: ${name}`, async () => {
+      const [instance, mode] = before;
+      useSessionStore.setState({ activeSession: instance === null ? null : on(instance), ...mode });
+      sessionService.getOnboardingStatus = status === "fails" ? fails(502) : async () => ({ needs_onboarding: false, appliance: status }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
+      const answers = [...sessions];
+      sessionService.getCurrentSession = async () => {
+        const answer = answers.shift() ?? null;
+        return answer === "fails" ? fails(502)() : answer === null ? null : on(answer);
+      };
+      sessionService.connectLocal = connect === 200 ? async () => ({ success: true }) : fails(connect);
+      await useSessionStore.getState().loadSession();
+      const { errorKey, appliance, modeKnown, isLoading } = useSessionStore.getState();
+      assert.deepEqual([shown(), errorKey, appliance, modeKnown], after);
+      assert.equal(isLoading, false);
+      assert.deepEqual(answers, []);
+    });
+  }
 
   it("says nothing of a failed session read when a newer one answered, but fails a connect that failed", async () => {
     let fail: (reason: unknown) => void = () => undefined;

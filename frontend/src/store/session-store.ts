@@ -27,6 +27,9 @@ interface SessionState {
 
   appliance: boolean;
 
+  // Whether the backend ever said which mode it runs in; until then `appliance` is a guess.
+  modeKnown: boolean;
+
   // Actions
   loadSession: () => Promise<void>;
   connectToInstance: (instanceId: string) => Promise<void>;
@@ -61,6 +64,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   error: null,
   errorKey: null,
   appliance: false,
+  modeKnown: false,
 
   /**
    * Load the current active session from the backend.
@@ -75,47 +79,45 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       sessionService.getOnboardingStatus(),
       sessionService.getCurrentSession(),
     ]);
+    // What was answered: null for a mode nobody answered, undefined for a session nobody answered.
+    let mode = statusResult.status === "fulfilled" ? isApplianceMode(statusResult.value) : null;
+    let session = sessionResult.status === "fulfilled" ? sessionResult.value : undefined;
+    let failure = sessionResult.status === "rejected" ? sessionError(sessionResult.reason, "session.loadFailed") : null;
+    let connectFailed = false;
 
-    let appliance =
-      statusResult.status === "fulfilled" && isApplianceMode(statusResult.value);
-    let session =
-      sessionResult.status === "fulfilled" ? sessionResult.value : null;
-    let failure = sessionResult.status === "rejected" ? sessionResult.reason : null;
-
-    const statusFailed = statusResult.status === "rejected";
-    // Without an answer about the mode, a known session keeps the mode it came with.
-    let modeKnown = !statusFailed;
-    if (!session && (appliance || statusFailed)) {
+    if (!session && mode !== false) {
       try {
         await sessionService.connectLocal();
+        mode = true;
+        session = undefined; // the answer from before connecting is old
         session = await sessionService.getCurrentSession();
         failure = null;
-        appliance = true;
       } catch (error) {
-        const notAppliance = apiStatus(error) === 404 && !appliance;
-        modeKnown ||= notAppliance;
-        const keepsKnown = !modeKnown && failure !== null && get().activeSession !== null;
-        if (!notAppliance && !keepsKnown) {
-          if (read.overtaken()) return;
-          set({
-            activeSession: null,
-            isLoading: false,
-            ...sessionError(error, "session.connectRouterFailed"),
-            appliance: true,
-          });
-          return;
+        if (apiStatus(error) === 404 && mode === null) {
+          mode = false;
+        } else {
+          failure = sessionError(error, "session.connectRouterFailed");
+          connectFailed = true;
         }
       }
     }
 
-    // Not knowing the session is not the answer that there is none.
-    if (failure !== null) {
-      if (read.overtaken()) return;
-      set({ ...sessionError(failure, "session.loadFailed"), isLoading: false, ...(modeKnown && { appliance }) });
-      return;
-    }
-    if (!read.answered()) return;
-    set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
+    if (failure === null) {
+      if (!read.answered()) return;
+    } else if (read.overtaken()) return;
+    // What was not answered stays as it was known. With nothing known, a router that cannot be
+    // reached is taken for the appliance's own.
+    const known = get();
+    const appliance = mode ?? (known.modeKnown || known.activeSession ? known.appliance : connectFailed);
+    set({
+      activeSession: session === undefined ? known.activeSession : session,
+      isLoading: false,
+      appliance,
+      modeKnown: known.modeKnown || mode !== null,
+      error: failure?.error ?? null,
+      // Without a router of its own there was none to connect to.
+      errorKey: failure?.errorKey && !appliance ? "session.loadFailed" : failure?.errorKey ?? null,
+    });
   },
 
   /**
@@ -151,7 +153,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       read = answers.begin();
       const session = await sessionService.getCurrentSession();
       if (!read.answered()) return;
-      set({ activeSession: session, isLoading: false, appliance: true });
+      set({ activeSession: session, isLoading: false, appliance: true, modeKnown: true });
     } catch (error) {
       // Connected, and a session read since has said to what.
       if (read?.overtaken()) return;

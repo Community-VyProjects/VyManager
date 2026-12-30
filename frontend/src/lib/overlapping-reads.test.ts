@@ -151,7 +151,7 @@ function unasked(body: ts.Block, answered = false): string[] {
         }
         const inThen = walk(then, sure || COUNTS.test(condition));
         const inElse = statement.elseStatement ? walk(block(statement.elseStatement), sure) : sure;
-        sure = (then.some(ts.isReturnStatement) || (sure && inThen)) && inElse;
+        sure = (then.some(ts.isReturnStatement) || inThen) && inElse;
       } else {
         const waiting = waits(statement);
         if (sets(statement) && (!sure || waiting)) found.push(statement.getText().split("\n")[0]);
