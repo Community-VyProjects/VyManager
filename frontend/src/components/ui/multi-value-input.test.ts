@@ -371,6 +371,8 @@ type KeyedMerge = [string, string, string, string, string, string?, [string, str
 const KEYED_MERGES: KeyedMerge[] = [
   ["src/components/dashboard/router-setup.ts", "withDraftValue(draft.nameServers, draft.nameServerDraft, canonicalAddress)",
     "src/components/dashboard/RouterSetupWizard.tsx", "draft.nameServers", "canonicalAddress"],
+  ["src/components/load-balancing/HAProxyServiceModal.tsx", "withDraftValue(form.listen_addresses, drafts.address, canonicalAddress)",
+    "src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "canonicalAddress"],
   ["src/components/service/lldp/LLDPSettingsModal.tsx", "withDraftValue(draft.managementAddresses, addressDraft, canonicalAddress)",
     "src/components/service/lldp/LLDPSettingsModal.tsx", "draft.managementAddresses", "canonicalAddress"],
   ["src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "withDraftValue(draft.masters, masterDraft, canonicalAddress)",
@@ -565,7 +567,6 @@ describe("multi-value input", () => {
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_end", "drafts.end"],
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_exact", "drafts.exact"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "drafts.address"],
-      ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "drafts.cert"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "drafts.mime"],
     ];
     for (const [file, values, draft] of lists) {
@@ -685,18 +686,20 @@ describe("multi-value input", () => {
       assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
     }
     for (const file of [...CALLERS.slice(CALLERS.indexOf("src/components/pim6/Pim6RpAddressModal.tsx")), ...CALLERS_WITH_OTHER_BADGES]) {
-      const src = read(file);
+      const own = read(file);
+      // A dialog on the shared form frame: the frame holds the error line, the close guard and the Cancel.
+      const src = own.includes("<FormDialog") ? own + read("src/components/ui/form-dialog.tsx") : own;
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
       assert.ok(!src.includes("AlertCircle"), file);
       assert.ok(!src.includes("err instanceof Error"), file);
       assert.ok(!src.includes("ScrollArea"), file);
       // Esc or an overlay click cannot close the dialog while its save runs, and Cancel goes the same way.
       assert.match(src, /<Dialog open(=\{open\})? onOpenChange=\{(handleOpenChange|close)\}>|<Dialog open=\{open\} onOpenChange=\{\(o\) => \{ if \(!loading\) \{/, file);
-      assert.match(src, /if \(!next && loading\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
+      assert.match(src, /if \(!next && (loading|saving)\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
       assert.ok(!src.includes("onOpenChange={onOpenChange}"), file);
       // The footer Cancel is disabled while the save runs.
-      assert.match(src, /<Button variant="outline" onClick=\{\(\) => (\{ if \(!isEdit\) resetForm\(\); onOpenChange\(false\); \}|(handleOpenChange|close)\(false\))\} disabled=\{loading\}>/, file);
-      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\]/, file);
+      assert.match(src, /<Button (type="button" )?variant="outline" onClick=\{\(\) => (\{ if \(!isEdit\) resetForm\(\); onOpenChange\(false\); \}|(handleOpenChange|close)\(false\))\} disabled=\{(loading|saving)\}>/, file);
+      assert.match(src, /<DialogContent className=(\{cn\()?"[^"]*max-h-\[85vh\]/, file);
     }
   });
 

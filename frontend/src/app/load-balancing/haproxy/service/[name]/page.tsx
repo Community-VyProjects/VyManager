@@ -1,6 +1,6 @@
 "use client";
 
-import { use } from "react";
+import { Suspense, use } from "react";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { HAProxyServiceDetail } from "@/components/load-balancing/HAProxyServiceDetail";
 import { useNavTitle } from "@/i18n/nav-title";
@@ -15,7 +15,9 @@ export default function HAProxyServicePage({ params }: Props) {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.LOAD_BALANCING} page={navTitle("HAProxy")}>
-      <HAProxyServiceDetail serviceName={decodeURIComponent(name)} />
+      <Suspense>
+        <HAProxyServiceDetail serviceName={decodeURIComponent(name)} />
+      </Suspense>
     </ReadGate>
   );
 }

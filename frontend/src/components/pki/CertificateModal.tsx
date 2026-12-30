@@ -29,13 +29,15 @@ import {
   type CertificateForm,
 } from "@/lib/api/pki-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { GenerateKeyFields, SubjectFields } from "./PkiFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface CertificateModalProps extends PkiDialogProps {
+interface CertificateModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKICertificate | null;
   capabilities: PKICapabilities;
@@ -57,7 +59,7 @@ export function CertificateModal({
 }: CertificateModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
   const { rsa_key_sizes: acmeKeySizes, listen_address_ipv6: listenIpv6 } = capabilities.features.acme;
 
   const [mode, setMode] = useState<PkiMode>("import");
@@ -251,7 +253,7 @@ export function CertificateModal({
   };
 
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={FileText}
@@ -290,6 +292,6 @@ export function CertificateModal({
           />
         </>
       )}
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

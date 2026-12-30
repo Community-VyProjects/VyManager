@@ -81,7 +81,8 @@ def _rp(key):
             "http-response-headers": {"X-A": {"value": "1"}},
             "logging": {"facility": {"local1": {"level": "err"}}},
             "ssl": {"ca-certificate": "ca1", "no-verify": {}},
-            "timeout": {"check": "5", "connect": "6", "server": "7"},
+            "timeout": {"check": "5", "connect": "6", "server": "7", **({"tunnel": "8"} if key == "haproxy" else {})},
+            **({"http-server-close": {}} if key == "haproxy" else {}),
             "server": {"s1": {"address": "192.0.2.10", "port": "80", "backup": {},
                               "check": {"port": "8080"} if key == "haproxy" else {},
                               "send-proxy": {}}},
@@ -108,7 +109,7 @@ def _rp(key):
             **({"http-compression": {"algorithm": "gzip", "mime-type": "text/html"},
                 "timeout": {"client": "30"}} if key == "haproxy" else {}),
         }},
-        **({"timeout": {"check": "1", "client": "2", "connect": "3", "server": "4"}}
+        **({"timeout": {"check": "1", "client": "2", "connect": "3", "server": "4", "tunnel": "5"}}
            if key == "haproxy" else {}),
     }
 
@@ -138,6 +139,7 @@ TREE = {
     "1.4": {"load-balancing": {"reverse-proxy": _rp("reverse-proxy"), "wan": WAN}},
     "1.5": {"load-balancing": {"haproxy": _rp("haproxy"), "wan": {
         **WAN,
+        "only-default-route": {},
         "rule": {"10": {
             **WAN["rule"]["10"],
             "source": {"group": {"address-group": "SRC", "port-group": "SP"}},

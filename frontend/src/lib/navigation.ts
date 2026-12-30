@@ -277,10 +277,10 @@ export const navigation: NavItem[] = [
   },
   { title: "Load Balancing", icon: Scale, requiredPermission: FeatureGroup.LOAD_BALANCING, children: [
       { title: "HAProxy", href: "/load-balancing/haproxy", icon: Scale, requiredPermission: FeatureGroup.LOAD_BALANCING, sections: [
-          { id: "haproxy-frontends", title: "Frontends", href: "/load-balancing/haproxy", description: "HAProxy frontends and listeners", searchParams: { tab: "frontends" } },
+          { id: "haproxy-frontends", title: "Frontends", href: "/load-balancing/haproxy", description: "HAProxy frontends and listeners", searchParams: { tab: "services" } },
           { id: "haproxy-backends", title: "Backends", href: "/load-balancing/haproxy", description: "HAProxy backends and servers", searchParams: { tab: "backends" } },
           { id: "haproxy-services", title: "Services", href: "/load-balancing/haproxy", description: "HAProxy services and backends rules", searchParams: { tab: "services" } },
-          { id: "haproxy-rules", title: "Routing Rules", href: "/load-balancing/haproxy", description: "HAProxy routing and HTTP rules", searchParams: { tab: "rules" } },
+          { id: "haproxy-rules", title: "Routing Rules", href: "/load-balancing/haproxy", description: "HAProxy routing and HTTP rules", searchParams: { tab: "services" } },
         ] },
       { title: "WAN", href: "/load-balancing/wan", icon: Globe, requiredPermission: FeatureGroup.LOAD_BALANCING },
     ],

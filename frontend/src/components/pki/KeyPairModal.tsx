@@ -14,13 +14,15 @@ import {
   type KeyPairForm,
 } from "@/lib/api/pki-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { GenerateKeyFields } from "./PkiFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface KeyPairModalProps extends PkiDialogProps {
+interface KeyPairModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKIKeyPair | null;
   /** Names already configured (Add refuses them). */
@@ -30,7 +32,7 @@ interface KeyPairModalProps extends PkiDialogProps {
 export function KeyPairModal({ open, onOpenChange, onSuccess, existing, existingNames }: KeyPairModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
 
   const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
@@ -95,7 +97,7 @@ export function KeyPairModal({ open, onOpenChange, onSuccess, existing, existing
 
   const generating = !existing && mode === "generate";
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={Key}
@@ -123,6 +125,6 @@ export function KeyPairModal({ open, onOpenChange, onSuccess, existing, existing
           />
         </>
       )}
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

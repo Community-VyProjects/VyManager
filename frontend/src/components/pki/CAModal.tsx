@@ -20,13 +20,15 @@ import {
   type CAForm,
 } from "@/lib/api/pki-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { GenerateKeyFields, SubjectFields } from "./PkiFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface CAModalProps extends PkiDialogProps {
+interface CAModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKICA | null;
   x509Defaults: PKIX509Defaults;
@@ -37,7 +39,7 @@ interface CAModalProps extends PkiDialogProps {
 export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults, existingNames }: CAModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
 
   const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
@@ -125,7 +127,7 @@ export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults,
 
   const generating = !existing && mode === "generate";
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={ShieldCheck}
@@ -176,6 +178,6 @@ export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults,
         checked={form.systemInstall}
         onChange={(systemInstall) => update({ systemInstall })}
       />
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

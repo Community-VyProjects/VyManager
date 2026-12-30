@@ -6,6 +6,8 @@ the tree.
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from ..local_addresses import local_addresses
+
 if TYPE_CHECKING:
     from .load_balancing import LoadBalancingMapper
 
@@ -37,11 +39,12 @@ def _parse_headers(headers_cfg: Optional[Dict[str, Any]]) -> Dict[str, Optional[
     return headers
 
 
-def _parse_reverse_proxy(rp: Dict[str, Any]) -> Dict[str, Any]:
+def _parse_reverse_proxy(rp: Dict[str, Any], configured: bool) -> Dict[str, Any]:
     global_params = rp.get("global-parameters", {}) or {}
     timeout = rp.get("timeout", {}) or {}
 
     return {
+        "configured": configured,
         "global_parameters": {
             "max_connections": global_params.get("max-connections"),
             "ssl_bind_ciphers": _to_list(global_params.get("ssl-bind-ciphers")),
@@ -53,6 +56,7 @@ def _parse_reverse_proxy(rp: Dict[str, Any]) -> Dict[str, Any]:
             "client": timeout.get("client"),
             "connect": timeout.get("connect"),
             "server": timeout.get("server"),
+            "tunnel": timeout.get("tunnel"),
         },
         "vrf": rp.get("vrf"),
         "backends": _parse_backends(rp.get("backend", {}) or {}),
@@ -84,17 +88,19 @@ def _parse_backends(backends_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "status": expect_cfg.get("status"),
                     "string": expect_cfg.get("string"),
                 },
-            } if http_check_cfg else None,
+            } if "http-check" in cfg else None,
             "http_response_headers": _parse_headers(cfg.get("http-response-headers")),
+            "http_server_close": "http-server-close" in cfg,
             "logging": _parse_logging(cfg.get("logging", {}) or {}),
             "ssl": {
                 "ca_certificate": ssl_cfg.get("ca-certificate"),
                 "no_verify": "no-verify" in ssl_cfg,
-            } if ssl_cfg else None,
+            } if "ssl" in cfg else None,
             "timeout": {
                 "check": timeout_cfg.get("check"),
                 "connect": timeout_cfg.get("connect"),
                 "server": timeout_cfg.get("server"),
+                "tunnel": timeout_cfg.get("tunnel"),
             },
             "servers": _parse_backend_servers(cfg.get("server", {}) or {}),
             "rules": _parse_rules(cfg.get("rule", {}) or {}, is_service=False),
@@ -184,16 +190,16 @@ def _parse_services(services_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
             "redirect_http_to_https": "redirect-http-to-https" in cfg,
             "ssl": {
                 "certificates": _to_list(ssl_cfg.get("certificate")),
-            } if ssl_cfg else None,
+            } if "ssl" in cfg else None,
             "http_compression": {
                 "algorithm": http_compression_cfg.get("algorithm"),
                 "mime_types": _to_list(http_compression_cfg.get("mime-type")),
-            } if http_compression_cfg else None,
+            } if "http-compression" in cfg else None,
             "http_response_headers": _parse_headers(cfg.get("http-response-headers")),
             "logging": _parse_logging(cfg.get("logging", {}) or {}),
             "tcp_request": {
                 "inspect_delay": tcp_request_cfg.get("inspect-delay"),
-            } if tcp_request_cfg else None,
+            } if "tcp-request" in cfg else None,
             "timeout": {
                 "client": timeout_cfg.get("client"),
             },
@@ -202,12 +208,14 @@ def _parse_services(services_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     return result
 
 
-def _parse_wan(wan: Dict[str, Any]) -> Dict[str, Any]:
+def _parse_wan(wan: Dict[str, Any], configured: bool) -> Dict[str, Any]:
     sticky = wan.get("sticky-connections", {}) or {}
     return {
+        "configured": configured,
         "disable_source_nat": "disable-source-nat" in wan,
         "enable_local_traffic": "enable-local-traffic" in wan,
         "flush_connections": "flush-connections" in wan,
+        "only_default_route": "only-default-route" in wan,
         "hook": wan.get("hook"),
         "sticky_connections": {
             "inbound": "inbound" in sticky,
@@ -292,7 +300,7 @@ def _parse_wan_rules(rules_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "period": limit_cfg.get("period"),
                 "rate": limit_cfg.get("rate"),
                 "threshold": limit_cfg.get("threshold"),
-            } if limit_cfg else None,
+            } if "limit" in cfg else None,
             "source": _parse_endpoint(cfg.get("source", {}) or {}),
             "destination": _parse_endpoint(cfg.get("destination", {}) or {}),
         })
@@ -303,10 +311,13 @@ def parse_config(mapper: "LoadBalancingMapper", full_config: Dict[str, Any]) -> 
     """Parse ``load-balancing`` into the shape the router's ``LBConfig`` declares.
 
     The reverse-proxy section key comes from the mapper (``reverse-proxy`` on
-    1.4, ``haproxy`` on 1.5).
+    1.4, ``haproxy`` on 1.5). ``configured`` says the section's node is there,
+    with nothing under it too, so the screen can offer to remove it.
     """
     lb_config = full_config.get("load-balancing", {}) or {}
+    rp_key = mapper.rp_section()
     return {
-        "reverse_proxy": _parse_reverse_proxy(lb_config.get(mapper.rp_section(), {}) or {}),
-        "wan": _parse_wan(lb_config.get("wan", {}) or {}),
+        "local_addresses": local_addresses(full_config.get("interfaces")),
+        "reverse_proxy": _parse_reverse_proxy(lb_config.get(rp_key, {}) or {}, rp_key in lb_config),
+        "wan": _parse_wan(lb_config.get("wan", {}) or {}, "wan" in lb_config),
     }

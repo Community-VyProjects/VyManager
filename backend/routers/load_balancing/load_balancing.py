@@ -125,6 +125,7 @@ class LBBackendTimeout(BaseModel):
     check: Optional[str] = None
     connect: Optional[str] = None
     server: Optional[str] = None
+    tunnel: Optional[str] = None
 
 
 class LBBackend(BaseModel):
@@ -135,6 +136,7 @@ class LBBackend(BaseModel):
     health_check: Optional[str] = None
     http_check: Optional[LBHttpCheck] = None
     http_response_headers: Dict[str, Optional[str]]
+    http_server_close: bool
     logging: Dict[str, LBLogLevel]
     ssl: Optional[LBBackendSsl] = None
     timeout: LBBackendTimeout
@@ -193,9 +195,11 @@ class LBTimeout(BaseModel):
     client: Optional[str] = None
     connect: Optional[str] = None
     server: Optional[str] = None
+    tunnel: Optional[str] = None
 
 
 class LBReverseProxy(BaseModel):
+    configured: bool
     global_parameters: LBGlobalParameters
     timeout: LBTimeout
     vrf: Optional[str] = None
@@ -264,9 +268,11 @@ class LBWanStickyConnections(BaseModel):
 
 
 class LBWanConfig(BaseModel):
+    configured: bool
     disable_source_nat: bool
     enable_local_traffic: bool
     flush_connections: bool
+    only_default_route: bool
     hook: Optional[str] = None
     sticky_connections: LBWanStickyConnections
     interface_health: List[LBWanInterfaceHealth]
@@ -274,6 +280,8 @@ class LBWanConfig(BaseModel):
 
 
 class LBConfig(BaseModel):
+    # The router's own interface addresses, which a service can listen on.
+    local_addresses: List[str]
     reverse_proxy: LBReverseProxy
     wan: LBWanConfig
 

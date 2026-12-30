@@ -25,10 +25,10 @@ describe("PKI dialogs", () => {
   });
 
   it("the shared frame ignores close while saving, locks its fields and shows the error", () => {
-    const frame = read("PkiFormDialog.tsx");
+    const frame = read("../ui/form-dialog.tsx");
     assert.match(frame, /if \(!next && saving\) return;/);
     assert.match(frame, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);
-    assert.match(frame, /max-h-\[85vh\] overflow-y-auto/);
+    assert.match(frame, /cn\("max-h-\[85vh\] overflow-y-auto", className\)/);
     assert.match(frame, /<form noValidate onSubmit=\{handleSubmit\}/);
     assert.match(frame, /<fieldset disabled=\{saving\}/);
     assert.match(frame, /<FormErrorLine message=\{error\} \/>/);
@@ -40,8 +40,8 @@ describe("PKI dialogs", () => {
     const source = read(file);
 
     it(`${file} is the shared frame, seeded once per open`, () => {
-      assert.equal(source.match(/<PkiFormDialog\n/g)?.length, 1);
-      assert.match(source, /= usePkiSave\(\{ onOpenChange, onSuccess \}\);/);
+      assert.equal(source.match(/<FormDialog\n/g)?.length, 1);
+      assert.match(source, /= useFormSave\(\{ onOpenChange, onSuccess \}, usePkiProblemText\(\)\);/);
       assert.doesNotMatch(source, /useEffect|<Dialog\b|exhaustive-deps/);
     });
 

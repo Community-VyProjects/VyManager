@@ -27,6 +27,7 @@ import type {
   OspfSummaryAddress,
 } from "@/lib/api/ospf";
 import { ospfPrefixFlag, ospfRange, type OspfPrefixFlag } from "@/lib/api/ospf-save-ops";
+import { replaceAt } from "@/lib/replace-at";
 
 interface OspfAdvancedListsProps {
   editing: boolean;
@@ -45,10 +46,6 @@ interface OspfAdvancedListsProps {
   prefixFlags: string[];
   /** Segment routing exists on this tree (not below a VRF). */
   segmentRoutingSupported: boolean;
-}
-
-function replaceAt<T>(items: T[], idx: number, patch: Partial<T>): T[] {
-  return items.map((item, i) => (i === idx ? { ...item, ...patch } : item));
 }
 
 function RemoveButton({ onClick, label }: { onClick: () => void; label: string }) {

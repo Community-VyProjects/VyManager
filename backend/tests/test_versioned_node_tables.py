@@ -68,41 +68,6 @@ EXEMPT = {
     ("vrf/vrf_versions/v1_5.py", "VrfMapperV1_5"),
 }
 
-# The one table owner that still has its own copy of the two gate methods. Issue
-# #1336 rewrites that file; it moves onto ``VersionedNodeMapper`` there.
-OWN_GATE = {("load_balancing/load_balancing.py", "LoadBalancingMapper")}
-
-# Public methods a version subclass has, the shared class lacks and the table
-# does not name (#2321). Remove a name when its row, or the shared class, has it.
-INCOMPLETE_TABLES: Dict[str, Tuple[str, ...]] = {
-    "LoadBalancingMapperV1_5": (
-        "get_rp_backend_server_check_port_delete_path",
-        "get_rp_service_http_compression_algorithm_delete_path",
-        "get_rp_service_http_compression_algorithm_path",
-        "get_rp_service_http_compression_mime_type_path",
-        "get_rp_service_rule_wildcard_domain_path",
-        "get_rp_service_timeout_client_path",
-        "get_rp_timeout_check_delete_path",
-        "get_rp_timeout_check_path",
-        "get_rp_timeout_client_delete_path",
-        "get_rp_timeout_client_path",
-        "get_rp_timeout_connect_delete_path",
-        "get_rp_timeout_connect_path",
-        "get_rp_timeout_server_delete_path",
-        "get_rp_timeout_server_path",
-        "get_wan_rule_destination_group_address_path",
-        "get_wan_rule_destination_group_delete_path",
-        "get_wan_rule_destination_group_domain_path",
-        "get_wan_rule_destination_group_network_path",
-        "get_wan_rule_destination_group_port_path",
-        "get_wan_rule_source_group_delete_path",
-        "get_wan_rule_source_group_domain_path",
-        "get_wan_rule_source_group_network_path",
-        "get_wan_rule_source_group_port_path",
-    ),
-}
-
-
 # ----------------------------------------------------------------------------
 # Source scan: one set of names in every mapper, builder and router
 # ----------------------------------------------------------------------------
@@ -134,7 +99,7 @@ def _mapper_classes() -> Iterator[Tuple[str, str, Set[str]]]:
 
 def test_only_the_base_class_defines_the_allowlist_and_the_gate():
     own = {(path, name) for path, name, members in _mapper_classes() if members & {ALLOWLIST, GATE}}
-    assert own == {("base.py", "VersionedNodeMapper")} | OWN_GATE | EXEMPT
+    assert own == {("base.py", "VersionedNodeMapper")} | EXEMPT
 
 
 def test_the_allowlist_has_one_set_of_names():
@@ -225,7 +190,7 @@ def test_the_walk_finds_the_mapper_families():
 
 
 def test_every_table_owner_extends_the_base_and_every_child_of_the_base_owns_a_table():
-    owners = {owner for owner, _subs in FAMILIES if owner.__name__ not in {name for _path, name in OWN_GATE}}
+    owners = {owner for owner, _subs in FAMILIES}
     assert owners == set(VersionedNodeMapper.__subclasses__())
 
 
@@ -241,8 +206,6 @@ def test_only_the_shared_class_has_the_table_and_the_label(owner, subclasses):
 
 @pytest.mark.parametrize("owner, subclasses", FAMILIES, ids=FAMILY_IDS)
 def test_every_row_is_a_tuple_of_methods(owner, subclasses):
-    if owner.__name__ in {name for _path, name in OWN_GATE}:
-        return
     for node, methods in getattr(owner, TABLE).items():
         assert isinstance(methods, tuple) and methods, node
         assert len(set(methods)) == len(methods), node
@@ -342,13 +305,10 @@ def test_the_table_names_every_method_only_a_version_subclass_has(owner, subclas
             for name, member in vars(sub).items()
             if inspect.isfunction(member) and not name.startswith("_") and not hasattr(owner, name) and name not in listed
         )
-        assert unlisted == sorted(INCOMPLETE_TABLES.get(sub.__name__, ())), sub.__name__
+        assert unlisted == [], sub.__name__
 
 
 def test_the_pinned_rows_name_real_classes_and_builders():
-    known = {sub.__name__ for _owner, subs in FAMILIES for sub in subs}
-    assert set(INCOMPLETE_TABLES) <= known
-    assert all(INCOMPLETE_TABLES.values())
     assert set(LABELS) <= set(FAMILY_IDS)
     assert set(COMPUTED_GATES) <= set(_gating_builder_files())
 
@@ -509,15 +469,12 @@ def test_every_gated_method_of_every_builder_is_a_table_row(builder_file):
     owner = _table_owner(builder_file)
     table = getattr(owner, TABLE)
     listed = {(node, method) for node, entry in table.items() for method in _methods(entry)}
-    known: Set[Tuple[str, str]] = set()
-    for sub in _subclasses(owner):
-        known |= {(node, method) for node in table for method in INCOMPLETE_TABLES.get(sub.__name__, ())}
     gated, computed = _gated_reads(builder_file)
     nodes_of = COMPUTED_GATES.get(builder_file, {})
     assert set(computed) == set(nodes_of), builder_file
     gated |= {(node, method) for op, method in computed.items() for node in nodes_of[op]}
     assert {node for node, _method in gated} <= set(table)
-    assert sorted(gated - listed - known) == []
+    assert sorted(gated - listed) == []
 
 
 def test_every_builder_gates_through_versioned_path():

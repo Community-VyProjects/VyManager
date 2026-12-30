@@ -200,6 +200,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("log.filterEntries")}
+              aria-label={t("log.filterEntries")}
               className="h-7 pl-6 pr-2 text-xs w-44"
             />
             {search && (

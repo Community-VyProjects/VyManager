@@ -15,6 +15,7 @@ import type {
   IsisSrPrefix,
   IsisTrafficEngineering,
 } from "./isis";
+import { firstIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
@@ -150,14 +151,6 @@ function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange | unde
   return name === undefined
     ? { key: "range", label, min: range.min, max: range.max }
     : { key: "rowRange", label, name, min: range.min, max: range.max };
-}
-
-function firstProblem(...checks: (() => IsisProblem | null)[]): IsisProblem | null {
-  for (const check of checks) {
-    const problem = check();
-    if (problem) return problem;
-  }
-  return null;
 }
 
 /** The mask typed as, or around, the password `label` names. */
@@ -477,7 +470,7 @@ export function isisInterfaceProblem(
   opts: { fastReroute: boolean },
 ): IsisProblem | null {
   if (!text(form.name)) return { key: "interfaceRequired" };
-  const problem = firstProblem(
+  const problem = firstIssue(
     () => rangeProblem(form.metric, "metric", ranges.interface_metric),
     () => rangeProblem(form.hello_interval, "helloInterval", ranges.hello_interval),
     () => rangeProblem(form.hello_multiplier, "helloMultiplier", ranges.hello_multiplier),
@@ -607,7 +600,7 @@ export function isisGeneralProblem(
     });
     if (conflict) return { key: "levelRedistributeConflict", name: level, level: text(conflict.level) };
   }
-  return firstProblem(
+  return firstIssue(
     () => isisNetProblem(form.net, true),
     () => passwordProblem("areaPassword", original.area_password_md5, original.area_password_plaintext, form.area_password),
     () => passwordProblem("domainPassword", original.domain_password_md5, original.domain_password_plaintext,
@@ -673,7 +666,7 @@ export function isisTimersProblem(
   caps: Pick<IsisCapabilities, "ranges" | "lsp_timer_defaults">,
 ): IsisProblem | null {
   const { ranges } = caps;
-  const problem = firstProblem(
+  const problem = firstIssue(
     () => rangeProblem(form.lsp_mtu, "lspMtu", ranges.lsp_mtu),
     () => rangeProblem(form.lsp_gen_interval, "lspGenInterval", ranges.lsp_gen_interval),
     () => rangeProblem(form.lsp_refresh_interval, "lspRefreshInterval", ranges.lsp_refresh_interval),

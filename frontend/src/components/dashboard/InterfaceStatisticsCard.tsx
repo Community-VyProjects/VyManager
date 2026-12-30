@@ -407,6 +407,7 @@ export function InterfaceStatisticsCard({
         <div className="flex items-center gap-1.5">
           <Input
             placeholder={t("interfaceStatistics.filterPlaceholder")}
+            aria-label={t("interfaceStatistics.filterPlaceholder")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             className="h-7 w-28 text-xs"

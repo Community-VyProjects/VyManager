@@ -196,6 +196,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
                 setSelectedId(null);
               }}
               placeholder={t("placeholder")}
+              aria-label={t("placeholder")}
               className="border-0 bg-transparent text-base shadow-none focus-visible:ring-0 h-11 px-0"
             />
             {isIndexing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />}

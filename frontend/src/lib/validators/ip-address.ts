@@ -39,6 +39,11 @@ export function isIPAddressOrLinkLocal(value: string): boolean {
   return isIPAddress(value) || isIPv6LinkLocal(value);
 }
 
+/** An `ip-address` value outside fe80::/10, for a daemon that cannot listen on a link-local address. */
+export function isIPAddressNotLinkLocal(value: string): boolean {
+  return isIPAddress(value) && !isIPv6LinkLocal(value);
+}
+
 /** An address family the family-scoped checks take. */
 export type IPFamily = "ipv4" | "ipv6";
 

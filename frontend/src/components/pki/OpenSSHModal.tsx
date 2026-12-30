@@ -15,13 +15,15 @@ import {
   type OpenSSHForm,
 } from "@/lib/api/pki-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { KeySizeSelect } from "./PkiFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface OpenSSHModalProps extends PkiDialogProps {
+interface OpenSSHModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKIOpenSSH | null;
   capabilities: PKICapabilities;
@@ -39,7 +41,7 @@ export function OpenSSHModal({
 }: OpenSSHModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
   const publicTypes = capabilities.features.openssh.public_types;
 
   const [mode, setMode] = useState<PkiMode>("import");
@@ -119,7 +121,7 @@ export function OpenSSHModal({
 
   const generating = !existing && mode === "generate";
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={Terminal}
@@ -156,6 +158,6 @@ export function OpenSSHModal({
           />
         </>
       )}
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

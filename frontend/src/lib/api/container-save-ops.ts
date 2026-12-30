@@ -295,7 +295,7 @@ export function emptyContainer(name = ""): ContainerInstance {
 }
 
 /** A port row of the container editor: it holds the add-box text of its own listen addresses. */
-export type ContainerPortRow = ContainerPort & { pendingListen?: string };
+export type ContainerPortRow = ContainerPort & { listenDraft?: string };
 
 /** The container as the editor holds it. */
 export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };
@@ -326,9 +326,9 @@ export function containerWithDrafts(form: ContainerForm, drafts: ContainerDrafts
     name_servers: withDraftValue(form.name_servers, drafts.nameServers),
     networks: form.networks.map((net, index) =>
       index === 0 ? { ...net, addresses: withDraftValue(net.addresses, drafts.addresses) } : net),
-    ports: form.ports.map(({ pendingListen, ...row }) => ({
+    ports: form.ports.map(({ listenDraft, ...row }) => ({
       ...row,
-      listen_addresses: withDraftValue(row.listen_addresses, pendingListen ?? ""),
+      listen_addresses: withDraftValue(row.listen_addresses, listenDraft ?? ""),
     })),
   };
 }

@@ -141,6 +141,9 @@ STORED: Dict[Tuple[str, str], str] = {
         "its number, or a stored value a delete names"
     ),
     ("vyos_mappers/dns_forwarding/dns_forwarding.py", "_tag"): "binder: NAPTR rule and SRV entry numbers, both tags",
+    ("vyos_mappers/load_balancing/load_balancing.py", "LoadBalancingMapper._stored_number"): (
+        "binder: HAProxy and WAN rule numbers and the WAN test number, all tags"
+    ),
     ("vyos_mappers/qos/qos.py", "QoSMapper._class_table"): "QoS class number: a tag",
     ("vyos_mappers/qos/qos.py", "QoSMapper.get_precedence"): "QoS precedence number: a tag",
     ("vyos_mappers/suricata/suricata_versions/v1_5.py", "SuricataMapperV1_5.get_port_delete"): (
@@ -200,6 +203,12 @@ BOUND: Dict[Tuple[str, str], Dict[str, str]] = {
     ("vyos_mappers/dns_forwarding/dns_forwarding.py", "_tag"): {
         "DNSForwardingMapper.get_auth_naptr_rule": "NAPTR rule number: a tag",
         "DNSForwardingMapper.get_auth_srv_entry": "SRV entry number: a tag",
+    },
+    ("vyos_mappers/load_balancing/load_balancing.py", "LoadBalancingMapper._stored_number"): {
+        "LoadBalancingMapper.get_rp_backend_rule_path": "HAProxy backend rule number: a tag",
+        "LoadBalancingMapper.get_rp_service_rule_path": "HAProxy service rule number: a tag",
+        "LoadBalancingMapper.get_wan_interface_health_test_path": "WAN health test number: a tag",
+        "LoadBalancingMapper.get_wan_rule_path": "WAN rule number: a tag",
     },
 }
 
@@ -639,6 +648,7 @@ DIGIT_READERS: Dict[str, str] = {
     "stored_number": "the rule of a stored number: ASCII digits with leading zeros, then `_in_bounds` of the number",
     "_in_bounds": "the bounds compare of both rules; no other function calls it",
     "number_or_span": "each end through `number`; `int()` only orders the two ends it has checked",
+    "match_protocol": "`isdecimal` tells a protocol number from a name; the number goes through `number`",
     "port_or_range": "`_PLAIN_DECIMAL` tells two numbers from a service name; each number goes through `number`",
     "seconds_or_units": "a count before a time unit is `_PLAIN_DECIMAL` (via `_TIME_PART`); bare seconds go through `number`",
     "address_or_prefix": "prefix length: `_PREFIX_LENGTH`, a plain decimal of three digits at most; the address library bounds it",

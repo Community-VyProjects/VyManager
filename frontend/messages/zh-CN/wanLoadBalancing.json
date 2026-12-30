@@ -4,24 +4,37 @@
   "subtitle": "在多条上行链路之间分配流量并实现故障转移",
   "globalSettings": "全局设置",
   "disableSourceNat": "禁用源 NAT",
+  "onlyDefaultRoute": "仅默认路由",
   "healthTests": "健康检测",
   "interface": "接口",
   "nexthopGateway": "下一跳（网关）",
   "addRule": "添加规则",
   "outboundInterfaces": "出站接口",
+  "remove": "移除 WAN 负载均衡",
+  "removeTitle": "移除 WAN 负载均衡？",
+  "removeDescription": "这将移除 WAN 负载均衡的所有接口健康检查、规则和全局设置。",
+  "issues": {
+    "healthRequired": "WAN 负载均衡需要接口健康检查。请先添加一个。",
+    "nexthopRequired": "下一跳为必填项。",
+    "nexthopInvalid": "下一跳 {value} 不是 IPv4 地址。",
+    "targetInvalid": "目标 {value} 不是 IPv4 地址。",
+    "scriptRequired": "用户自定义检测需要脚本。",
+    "scriptInvalid": "脚本不能包含引号或控制字符。",
+    "ruleNumberRequired": "规则 ID 为必填项。",
+    "inboundRequired": "入站接口为必填项。",
+    "outboundRequired": "除非规则被排除，否则需要出站接口。",
+    "protocolNotInvertible": "协议 {value} 不能取反。",
+    "groupRequired": "请选择一个组。",
+    "addressInvalid": "{value} 不是 IPv4 地址、不含主机位的前缀，或类似 192.0.2.1-192.0.2.9 的范围。",
+    "portInvalid": "{value} 不是由端口、端口范围或服务名组成的列表，例如 22,http,1001-1005。"
+  },
   "globals": {
     "title": "WAN 全局设置",
     "description": "配置适用于所有 WAN 负载均衡规则的全局选项。",
-    "disableSourceNatHelp": "在出站接口上禁用 MASQUERADE（当上游已处理 NAT 时使用）。",
     "enableLocalTraffic": "启用本地流量",
-    "enableLocalTrafficHelp": "对路由器自身产生的流量也进行负载均衡。",
     "flushConnections": "故障转移时清除连接",
-    "flushConnectionsHelp": "当 WAN 接口发生故障转移时重置现有连接。",
     "stickyInbound": "粘性连接（入站）",
-    "stickyInboundHelp": "将入站回复流量经由与出站流相同的接口返回。",
-    "hookScript": "钩子脚本",
-    "hookScriptHelp": "发生 WAN 负载均衡事件时运行的可选脚本。",
-    "saveSettings": "保存设置"
+    "hookScript": "钩子脚本"
   },
   "summary": {
     "localTraffic": "本地流量",
@@ -40,7 +53,8 @@
     "emptyHint": "添加 WAN 接口以监控其健康状态并启用故障转移。",
     "failureSuccessCount": "失败 / 成功次数",
     "removeTitle": "移除接口“{name}”？",
-    "removeDescription": "这将移除此接口的所有健康监控配置。"
+    "removeDescription": "这将移除此接口的所有健康监控配置。",
+    "removeLast": "{name} 是最后一个健康检查，没有健康检查时 VyOS 不会保留 WAN 规则或设置。这将移除 WAN 负载均衡的所有接口健康检查、规则和全局设置。"
   },
   "rules": {
     "title": "负载均衡规则",
@@ -58,7 +72,6 @@
     "deleteDescription": "这将删除该 WAN 负载均衡规则。此操作无法撤销。"
   },
   "interfaceModal": {
-    "nexthopRequired": "下一跳地址为必填项",
     "editTitle": "编辑接口健康检查",
     "addTitle": "添加接口健康检查",
     "description": "为 WAN 接口及其网关配置健康监控。",
@@ -67,27 +80,24 @@
     "addTest": "添加检测",
     "testN": "检测 {id}",
     "type": "类型",
-    "userDefined": "用户自定义",
     "script": "脚本",
     "target": "目标",
-    "testPing": "Ping 探测"
+    "nexthopAddress": "IPv4 地址",
+    "respTime": "响应时间（秒）",
+    "ttlLimit": "TTL 限制"
   },
   "ruleModal": {
-    "groupName": "组名称",
     "addressNetwork": "地址 / 网络",
     "addressGroup": "地址组",
     "networkGroup": "网络组",
     "domainGroup": "域名组",
     "portGroup": "端口组",
-    "ruleIdRequired": "规则 ID 为必填项",
-    "interfaceRequired": "至少需要一个出站接口",
     "editTitle": "编辑 WAN 规则",
     "addTitle": "添加 WAN 规则",
     "description": "为 WAN 负载均衡定义流量匹配条件和出站接口选择。",
     "ruleId": "规则 ID",
     "inboundInterface": "入站接口",
     "protocol": "协议",
-    "any": "任意",
     "failoverMode": "故障转移模式",
     "perPacketBalancing": "逐包均衡",
     "exclude": "排除（绕过负载均衡）",
@@ -100,6 +110,11 @@
     "matchCriteria": "匹配条件（源 / 目标）",
     "source": "源",
     "destination": "目标",
-    "create": "创建规则"
+    "create": "创建规则",
+    "protocolByNumber": "以数字输入协议",
+    "invert": "取反：{field}",
+    "outboundN": "出站接口 {n}",
+    "matchAddressBy": "地址匹配方式",
+    "matchPortBy": "端口匹配方式"
   }
 }

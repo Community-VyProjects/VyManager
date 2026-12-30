@@ -1,3 +1,4 @@
+import { changedValue } from "./save-ops";
 import { inRange, type NumberRange } from "./validators/number-range";
 
 /** A failed save check: a message key and the values its text names. */
@@ -41,6 +42,24 @@ export function firstRangeIssue<F extends string>(
   for (const field of Object.keys(ranges) as F[]) {
     const issue = rangeIssue("rangeError", values[field], ranges[field]);
     if (issue) return { ...issue, field };
+  }
+  return null;
+}
+
+/** The first number the edit changed to a value outside its served range. */
+export function changedNumberIssue<F extends string>(
+  before: Record<NoInfer<F>, string>, after: Record<NoInfer<F>, string>, ranges: Partial<Record<F, NumberRange>>,
+): FieldRangeIssue<F> | null {
+  const typed: Record<F, string> = { ...after };
+  for (const field of Object.keys(ranges) as F[]) typed[field] = changedValue(before[field], after[field]) ?? "";
+  return firstRangeIssue<F>(typed, ranges);
+}
+
+/** The first issue the checks find, in their order; the ones after it do not run. */
+export function firstIssue<Issue>(...checks: (() => Issue | null)[]): Issue | null {
+  for (const check of checks) {
+    const issue = check();
+    if (issue) return issue;
   }
   return null;
 }

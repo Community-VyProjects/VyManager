@@ -6,13 +6,15 @@ import { Key } from "lucide-react";
 import { pkiService, type PKIDH } from "@/lib/api/pki";
 import { dhProblem, KEEP, KEY_SIZES, nameProblem, type StoredValue } from "@/lib/api/pki-save-ops";
 import { TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { FormDialog, useFormSave, type FormDialogHandlers } from "@/components/ui/form-dialog";
 import { KeySizeSelect } from "./PkiFields";
-import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
 import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
+import { usePkiProblemText } from "./usePkiProblemText";
 
-interface DHModalProps extends PkiDialogProps {
+interface DHModalProps extends FormDialogHandlers {
+  open: boolean;
   /** null for Add. */
   existing: PKIDH | null;
   /** Names already configured (Add refuses them). */
@@ -22,7 +24,7 @@ interface DHModalProps extends PkiDialogProps {
 export function DHModal({ open, onOpenChange, onSuccess, existing, existingNames }: DHModalProps) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
+  const { saving, error, clearError, save } = useFormSave({ onOpenChange, onSuccess }, usePkiProblemText());
 
   const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
@@ -62,7 +64,7 @@ export function DHModal({ open, onOpenChange, onSuccess, existing, existingNames
 
   const generating = !existing && mode === "generate";
   return (
-    <PkiFormDialog
+    <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       icon={Key}
@@ -104,6 +106,6 @@ export function DHModal({ open, onOpenChange, onSuccess, existing, existingNames
           />
         </>
       )}
-    </PkiFormDialog>
+    </FormDialog>
   );
 }

@@ -138,6 +138,16 @@ def ip_address(label: str, value: str) -> str:
     return value
 
 
+def listen_address(label: str, value: str) -> str:
+    """An address a service can bind without an interface: an IPv6 link-local one
+    is refused, with its zone index (``fe80::1%eth0``) or without."""
+    address, zone, _interface = value.partition("%")
+    parsed = ipaddress.ip_address(ip_address(label, address))
+    if parsed.version == 6 and parsed.is_link_local:
+        raise ValueError(f"{label} must not be an IPv6 link-local address")
+    return ip_address(label, value) if zone else value
+
+
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
 # a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
 # line, so a name starting with vtun passes on both labs.
@@ -362,6 +372,58 @@ def port_list(label: str, value: str) -> str:
     """Comma-separated ports, port ranges and service names, without spaces."""
     for entry in value.split(","):
         port_or_range(label, entry)
+    return value
+
+
+# What a firewall and a WAN rule match on: each ``match_*`` check takes a leading ``!``, which inverts the match.
+
+
+def match_address(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """An address, prefix or range.
+
+    An IPv6 prefix may have host bits set (``2001:db8::1/64``); an IPv4 one may not.
+    """
+    plain = value.removeprefix("!")
+    if family == "ipv6" and "/" in plain:
+        address, _, length = plain.partition("/")
+        address_or_prefix(label, address, "ipv6")
+        address_or_prefix(label, f"::/{length}", "ipv6")
+        return value
+    (address_or_range if "-" in plain else address_or_prefix)(label, plain, family)
+    return value
+
+
+def match_ports(label: str, value: str) -> str:
+    """Comma-separated ports, ranges and service names; one leading ``!`` inverts them all."""
+    port_list(label, value.removeprefix("!"))
+    return value
+
+
+def firewall_group_name(label: str, value: str) -> str:
+    word(label, value)
+    if value.startswith("!"):
+        raise ValueError(f"{label} must be a group name")
+    return value
+
+
+def match_group(label: str, value: str) -> str:
+    firewall_group_name(label, value.removeprefix("!"))
+    return value
+
+
+def match_protocol(value: str, names: tuple[str, ...]) -> str:
+    """A protocol name, or a number (which takes no ``!``)."""
+    if value == "!all":
+        raise ValueError("protocol all cannot be inverted")
+    try:
+        if value.isdecimal():
+            return number("protocol", value, IP_PROTOCOL)
+        choice("protocol", value.removeprefix("!"), names)
+    except ValueError:
+        raise ValueError(
+            f"protocol must be a number from {IP_PROTOCOL['min']} to {IP_PROTOCOL['max']}, "
+            f"or a name with an optional '!', one of: {', '.join(names)}"
+        ) from None
     return value
 
 
