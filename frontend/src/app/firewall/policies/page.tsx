@@ -175,7 +175,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const { separators, setSeparators, load: loadSeparators, move, renumber, deleteAction } =
+  const { separators, save: saveSeparator, load: loadSeparators, move, renumber, deleteAction } =
     useFirewallSeparators(setNotice);
 
   // Dialogs keep their subject after close, so the text does not change while they animate out.
@@ -838,7 +838,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
           chainLabel={label}
           editing={separatorEditor.editing}
           defaultPosition={separatorEditor.position}
-          onSaved={setSeparators}
+          onSave={saveSeparator}
         />
       )}
 

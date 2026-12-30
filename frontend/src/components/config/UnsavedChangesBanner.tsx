@@ -69,19 +69,19 @@ export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onCo
     if (!asksConfirm) {
       return;
     }
-    let current = true;
+    let stale = false;
     apiClient
       .background(() => configService.getCommitConfirmStatus())
       .then((status) => {
         // Kept under the timer the reply itself is about, which may not be the one that asked.
         const about = commitConfirmIdentity(status);
-        if (current && about !== null) {
+        if (!stale && about !== null) {
           setKnownConfirm({ of: about, may: status.can_confirm ?? null });
         }
       })
       .catch(() => undefined);
     return () => {
-      current = false;
+      stale = true;
     };
   }, [asksConfirm, pendingConfirm]);
   const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm, refusedConfirm));

@@ -106,10 +106,7 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
     } catch (err) {
       if (!overtaken()) setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
-      if (!overtaken()) {
-        setLoading(false);
-        setRefreshing(false);
-      }
+      if (!overtaken()) setLoading(false);
     }
   }, [t, loads]);
 
@@ -122,12 +119,13 @@ export function FailoverContent({ scope }: { scope?: FailoverScope }) {
     await fetchData(true);
   };
 
+  const [reloads] = useState(() => new Loads());
   /** Re-read after a save without swapping the page (and its dialogs) for the spinner. */
   const reload = async () => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
-    if (!scope) return fetchData(true);
-    await scope.reload();
-    setRefreshing(false);
+    await (scope ? scope.reload() : fetchData(true));
+    if (!overtaken()) setRefreshing(false);
   };
 
   // Writes need the capability lists the route dialog reads.

@@ -408,7 +408,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
 
   // Coloured separators (UI-only metadata, shared per instance). On this page a
   // separator's chain is the custom chain backing a zone-pair.
-  const { separators, setSeparators, load: loadSeparators, move: moveSeparator, renumber, deleteAction } =
+  const { separators, save: saveSeparator, load: loadSeparators, move: moveSeparator, renumber, deleteAction } =
     useFirewallSeparators(setError);
   const [deletingSeparator, setDeletingSeparator] = useState<FirewallSeparator | null>(null);
   const [deleteSeparatorOpen, setDeleteSeparatorOpen] = useState(false);
@@ -1479,7 +1479,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
             chainLabel={focusedChain}
             editing={editingSeparator}
             defaultPosition={separatorAnchor}
-            onSaved={setSeparators}
+            onSave={saveSeparator}
           />
         )}
 

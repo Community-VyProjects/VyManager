@@ -90,6 +90,30 @@ describe("session answers that overlap", () => {
     assert.deepEqual([shown(), errorKey, isLoading], ["one", null, false]);
   });
 
+  for (const [name, status] of [
+    ["the session alone", async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>],
+    ["both answers", async () => { throw { message: "Network error occurred" }; }],
+  ] as const) {
+    it(`does not take a read that failed to get ${name} for an answer of no session`, async () => {
+      const session = held<ActiveSession | null>();
+      sessionService.getOnboardingStatus = status;
+      sessionService.connectLocal = async () => { throw { message: "x", status: 404 }; };
+      sessionService.getCurrentSession = session.call;
+      const { loadSession } = useSessionStore.getState();
+      const older = loadSession();
+      sessionService.getCurrentSession = async () => { throw { message: "HTTP error! status: 502", status: 502 }; };
+      await loadSession();
+      assert.equal(useSessionStore.getState().errorKey, "session.loadFailed");
+      session.open[0](on("one"));
+      await older;
+      const { errorKey, isLoading } = useSessionStore.getState();
+      assert.deepEqual([shown(), errorKey, isLoading], ["one", null, false]);
+      // A later failure leaves the known session alone.
+      await loadSession();
+      assert.equal(shown(), "one");
+    });
+  }
+
   it("says nothing of a failed session read when a newer one answered, but fails a connect that failed", async () => {
     let fail: (reason: unknown) => void = () => undefined;
     sessionService.connect = async () => ({ success: true });

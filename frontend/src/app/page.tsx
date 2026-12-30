@@ -171,8 +171,6 @@ export default function Home() {
         return;
       }
 
-      if (stale) return;
-
       await loadSession();
       if (stale) return;
 
@@ -189,7 +187,6 @@ export default function Home() {
         // (send the user to the site manager to pick one).
         try {
           const sites = await sessionService.listSites();
-          if (stale) return;
           let instanceCount = 0;
           if (sites.length > 0) {
             const instanceLists = await Promise.all(

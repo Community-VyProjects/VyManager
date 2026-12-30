@@ -43,6 +43,9 @@ describe("Answers", () => {
     answers.supersede();
     const after = answers.begin();
     assert.deepEqual([before.answered(), after.answered()], [false, true]);
+    assert.equal(after.newest(), true);
+    answers.begin();
+    assert.equal(after.newest(), false); // its failure is not the last word
   });
 });
 
@@ -73,8 +76,10 @@ describe("InOrder", () => {
   });
 });
 
-/** A read of the backend, by the name it is called with. */
-const READ = /(?:[sS]ervice(?:\([^)]*\))?\.(?:get|list|read|load|check|fetch|status|diff|history|device)\w*|\breadPickLists|\bdataFetcher!?)$/;
+/** A read of the backend, by the name of the service method it is called with. */
+const READ = /(?:[sS]ervice(?:\([^)]*\))?\.(?:get|list|read|load|check|fetch|status|diff|history|device|preview)\w*|\breadPickLists|\bdataFetcher!?)$/;
+/** The functions modules keep that read in turn, such as `readSiteInstances`: found below. */
+const readHelpers = new Set<string>();
 /** What says that the answer still counts: a helper of this module, or an effect's own cleanup flag. */
 const OLD = /^(?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\)|stale|cancelled|!active)$/;
 const COUNTS = /^(?:!overtaken\(\)|!read\.overtaken\(\)|read\.answered\(\)|!stale|!cancelled|active)(?: && |$)/;
@@ -91,12 +96,20 @@ function holds(node: ts.Node, test: (node: ts.Node) => boolean): boolean {
   return ts.forEachChild(node, (child) => (isFn(child) ? undefined : holds(child, test) || undefined)) ?? false;
 }
 const waits = (node: ts.Node) => holds(node, ts.isAwaitExpression);
-const reads = (node: ts.Node) => holds(node, (inner) => ts.isCallExpression(inner) && READ.test(inner.expression.getText().replace(/\s+/g, "")));
+/** Also a read handed on to be run, as in `apiClient.background(() => service.getStatus())`. */
+const reads = (node: ts.Node): boolean =>
+  holds(node, (inner) => {
+    if (!ts.isCallExpression(inner)) return false;
+    const called = inner.expression.getText().replace(/\s+/g, "");
+    return READ.test(called) || readHelpers.has(called) || inner.arguments.some((given) => ts.isArrowFunction(given) && (!ts.isBlock(given.body) || isAsync(given)) && reads(given.body));
+  });
 /** It asks already, or is handed the question by the load it is part of. */
 const asks = (node: Fn) =>
   node.parameters.some((parameter) => parameter.name.getText() === "overtaken") ||
   holds(node.body!, (inner) => ts.isVariableDeclaration(inner) && /\.begin\(\)$/.test(inner.initializer?.getText() ?? ""));
 const sets = (node: ts.Node) => holds(node, (inner) => ts.isCallExpression(inner) && /^set(?:[A-Z]\w*)?$/.test(inner.expression.getText()));
+
+const GUARD = /if \((?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\)|stale|cancelled|!active)\) return;|if \((?:!overtaken\(\)|read\.answered\(\)|!stale|!cancelled|active)\) (?=set|\{)|(?<=if \()(?:!overtaken\(\)|!stale|!cancelled) && /g;
 
 /** The statements that set state after a wait without asking whether the answer still counts. */
 function unasked(body: ts.Block, answered = false): string[] {
@@ -116,6 +129,7 @@ function unasked(body: ts.Block, answered = false): string[] {
         const condition = statement.expression.getText();
         const then = block(statement.thenStatement);
         if (OLD.test(condition) && then.some(ts.isReturnStatement)) {
+          walk(then, false); // it is old: it may set nothing on its way out either
           sure = true;
           continue;
         }
@@ -162,6 +176,16 @@ function readers(text: string): { name: string; unasked: string[] }[] {
   return found;
 }
 
+/** The names of the module's own functions that read the backend and hand back what they read. */
+function helpersOf(text: string): string[] {
+  return parse(text).statements.flatMap((statement) => {
+    const declared: [ts.Node | undefined, ts.Node | undefined][] = ts.isFunctionDeclaration(statement)
+      ? [[statement.name, statement]]
+      : ts.isVariableStatement(statement) ? statement.declarationList.declarations.map((one) => [one.name, one.initializer]) : [];
+    return declared.flatMap(([name, fn]) => (name && fn && isFn(fn) && fn.body && !sets(fn.body) && reads(fn.body) ? [name.getText()] : []));
+  });
+}
+
 /** Reads that cannot run twice at once, or whose answer is of what the user did, each with its reason. */
 const ONCE: Record<string, string> = {
   "app/login/page.tsx checkOnboarding": "run once, when the page opens",
@@ -169,20 +193,30 @@ const ONCE: Record<string, string> = {
   "app/onboarding/page.tsx checkOnboardingAccess": "run once, when the page opens",
   "app/sites/page.tsx openDeleteSite": "opens a question: every control that could ask another waits (`counting`)",
   "components/bug-report/BugReportModal.tsx handleConnect": "one button, which waits for it with the dialog kept open (`busy`)",
+  "components/bug-report/BugReportModal.tsx handlePreview": "one button: the form waits for it (`busy`)",
+  "components/config/UnsavedChangesBanner.tsx handleConfirm": "a confirm: its button waits for it, and the answer is about that confirm",
   "components/container/ContainerFilesModal.tsx openFile": "no other file can be opened, nor this one left, until it is read (`loading`)",
   "components/dashboard/PppoeStatsCard.tsx fetchStats": "one button, which waits for it; the outcome is kept with the payload it began beside",
   "components/dashboard/InterfaceStatisticsCard.tsx InterfaceStatisticsCard": "run once, when the card is mounted",
   "components/dashboard/NetworkSpeedCard.tsx NetworkSpeedCard": "run once, when the card is mounted",
+  "components/dashboard/RouterSetupWizard.tsx goOn": "one button: the wizard waits for it (`busy`)",
   "components/monitoring/SSHKeySetup.tsx refreshStatus": "read after a change: every button waits for that change (`busy`)",
   "components/service/dhcp-server/DHCPServerModal.tsx handleSubmit": "a save: its button waits for it",
+  "components/session/BackupRestoreModal.tsx handlePreview": "one button: the file, its passphrase and the dialog wait for it (`busy`)",
   "components/sites/OwnCertificateOffer.tsx read": "one button, which waits for it (`reading`), or the question it opened",
 };
 
 describe("a read that sets state", () => {
-  const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts") && !path.startsWith(join("lib", "api")))
+  const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
+    .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts"))
     .sort()
     .map((path) => [path, sourceCode(path)] as const);
+  // A helper may call another one: again until none is new.
+  for (let known = -1; known !== readHelpers.size; ) {
+    known = readHelpers.size;
+    for (const [, text] of sources) for (const name of helpersOf(text)) readHelpers.add(name);
+  }
+  const files = sources.filter(([path]) => !path.startsWith(join("lib", "api")));
   const all = files.flatMap(([path, text]) => readers(text).map((reader) => ({ ...reader, key: `${path} ${reader.name}` })));
 
   it("asks whether its answer still counts before it sets anything, in every screen, dialog, hook and store", () => {
@@ -197,14 +231,13 @@ describe("a read that sets state", () => {
   });
 
   it("is found by the check when one question is taken out", () => {
-    // Each guard line of each reader, removed one at a time.
+    // Each question of each file, removed one at a time: before a return, a statement, a block or a further condition.
     let removed = 0;
     const missed: string[] = [];
     for (const [path, text] of files) {
       const clean = readers(text);
-      if (clean.every(({ unasked: found }) => found.length > 0)) continue;
       const count = clean.reduce((sum, { unasked: found }) => sum + found.length, 0);
-      for (const guard of text.matchAll(/if \((?:overtaken\(\)|read\??\.overtaken\(\)|!read\.answered\(\))\) return;|if \((?:!overtaken\(\)|read\.answered\(\))\) (?=set)/g)) {
+      for (const guard of text.matchAll(GUARD)) {
         const without = text.slice(0, guard.index) + text.slice(guard.index + guard[0].length);
         const mutated = readers(without).reduce((sum, { unasked: found }) => sum + found.length, 0);
         if (mutated > count) removed += 1;
@@ -212,8 +245,9 @@ describe("a read that sets state", () => {
       }
     }
     assert.ok(removed > 200, String(removed));
-    // The retry that ends before it asks again: the store's own test covers it.
-    assert.deepEqual(missed, [join("store", "permissions-store.ts")]);
+    // These stand before a write and before a retry, not before state is set; their own tests cover them.
+    const columns = join("hooks", "useColumnVisibility.ts");
+    assert.deepEqual(missed, [columns, columns, join("store", "permissions-store.ts")]);
   });
 
   it("keeps no counter of its own", () => {

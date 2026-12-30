@@ -9,6 +9,7 @@ import {
   type FirewallSeparator,
   type RuleRenumber,
   type SeparatorFamily,
+  type SeparatorUpsert,
 } from "@/lib/api/firewall-separators";
 import { Answers, InOrder } from "@/lib/overlapping-reads";
 import { isRefused } from "@/lib/refused-reads";
@@ -28,13 +29,14 @@ export function useFirewallSeparators(onError: (message: string) => void) {
     setShown(list);
   }, []);
 
-  /** The list a write answered with: a read begun before that is older. */
-  const setSeparators = useCallback((list: FirewallSeparator[]) => {
+  /** Every write goes through here: a read begun before its answer is older than the list it answers with. */
+  const write = async (send: () => Promise<FirewallSeparator[]>) => {
+    const list = await writes.run(send);
     answers.supersede();
     show(list);
-  }, [answers, show]);
+  };
 
-  const write = async (send: () => Promise<FirewallSeparator[]>) => setSeparators(await writes.run(send));
+  const save = (separator: SeparatorUpsert) => write(() => firewallSeparatorsService.save(separator));
 
   const load = useCallback(async () => {
     const read = answers.begin();
@@ -42,7 +44,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
       const list = await firewallSeparatorsService.list();
       if (read.answered()) show(list);
     } catch (err) {
-      if (!isRefused(err) && !read.overtaken()) onError(caughtMessage(err, t("separators.loadFailed")));
+      if (!isRefused(err) && read.newest()) onError(caughtMessage(err, t("separators.loadFailed")));
     }
   }, [onError, t, answers, show]);
 
@@ -52,7 +54,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
     if (!separator || separator.position === position) return;
     setShown((current) => current.map((entry) => (entry.id === id ? { ...entry, position } : entry)));
     try {
-      await write(() => firewallSeparatorsService.save({ ...separator, position }));
+      await save({ ...separator, position });
     } catch (err) {
       setShown(stored.current);
       onError(caughtMessage(err, t("separators.moveFailed")));
@@ -81,5 +83,5 @@ export function useFirewallSeparators(onError: (message: string) => void) {
     ),
   });
 
-  return { separators, setSeparators, load, move, renumber, deleteAction };
+  return { separators, save, load, move, renumber, deleteAction };
 }

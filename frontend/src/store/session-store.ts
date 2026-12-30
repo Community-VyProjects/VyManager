@@ -71,48 +71,44 @@ export const useSessionStore = create<SessionState>((set) => ({
   loadSession: async () => {
     const read = answers.begin();
     set({ isLoading: true, error: null, errorKey: null });
-    try {
-      const [statusResult, sessionResult] = await Promise.allSettled([
-        sessionService.getOnboardingStatus(),
-        sessionService.getCurrentSession(),
-      ]);
+    const [statusResult, sessionResult] = await Promise.allSettled([
+      sessionService.getOnboardingStatus(),
+      sessionService.getCurrentSession(),
+    ]);
 
-      let appliance =
-        statusResult.status === "fulfilled" && isApplianceMode(statusResult.value);
-      let session =
-        sessionResult.status === "fulfilled" ? sessionResult.value : null;
+    let appliance =
+      statusResult.status === "fulfilled" && isApplianceMode(statusResult.value);
+    let session =
+      sessionResult.status === "fulfilled" ? sessionResult.value : null;
 
-      const statusFailed = statusResult.status === "rejected";
-      if (!session && (appliance || statusFailed)) {
-        try {
-          await sessionService.connectLocal();
-          session = await sessionService.getCurrentSession();
-          appliance = true;
-        } catch (error) {
-          if (apiStatus(error) === 404 && !appliance) {
-            appliance = false;
-          } else {
-            if (read.overtaken()) return;
-            set({
-              activeSession: null,
-              isLoading: false,
-              ...sessionError(error, "session.connectRouterFailed"),
-              appliance: true,
-            });
-            return;
-          }
+    const statusFailed = statusResult.status === "rejected";
+    if (!session && (appliance || statusFailed)) {
+      try {
+        await sessionService.connectLocal();
+        session = await sessionService.getCurrentSession();
+        appliance = true;
+      } catch (error) {
+        if (apiStatus(error) !== 404 || appliance) {
+          if (read.overtaken()) return;
+          set({
+            activeSession: null,
+            isLoading: false,
+            ...sessionError(error, "session.connectRouterFailed"),
+            appliance: true,
+          });
+          return;
         }
       }
-
-      if (!read.answered()) return;
-      set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
-    } catch (error) {
-      if (read.overtaken()) return;
-      set({
-        ...sessionError(error, "session.loadFailed"),
-        isLoading: false,
-      });
     }
+
+    // Not knowing the session is not the answer that there is none.
+    if (!session && sessionResult.status === "rejected") {
+      if (read.overtaken()) return;
+      set({ ...sessionError(sessionResult.reason, "session.loadFailed"), isLoading: false });
+      return;
+    }
+    if (!read.answered()) return;
+    set({ activeSession: session, isLoading: false, appliance, error: null, errorKey: null });
   },
 
   /**

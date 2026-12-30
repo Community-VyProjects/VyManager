@@ -1,5 +1,6 @@
 // Reads of the same thing can overlap (a refresh and a save, two signals, another selection) and
-// end in any order. Every read that sets state asks one of these two before it does.
+// end in any order. Before a read sets state it asks `Loads` or `Answers` whether it still counts, or,
+// in an effect that owns it, the flag the effect's cleanup sets. `InOrder` does the same for writes.
 
 /**
  * For a screen's load: only the one begun last may set what is shown, its error and its loading
@@ -21,6 +22,8 @@ export interface AnswerRead {
   answered(): boolean;
   /** Whether a newer answer is shown already. For a read that failed: it answered nothing. */
   overtaken(): boolean;
+  /** Whether nothing was read or shown since it began. For a failure no later answer would take back. */
+  newest(): boolean;
 }
 
 /**
@@ -37,6 +40,7 @@ export class Answers {
     const overtaken = () => mine < this.shown;
     return {
       overtaken,
+      newest: () => mine === this.begun,
       answered: () => {
         if (overtaken()) return false;
         this.shown = mine;

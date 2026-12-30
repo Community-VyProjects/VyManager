@@ -142,10 +142,7 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     } catch (err) {
       if (!overtaken()) setError(caughtMessage(err, t("errors.loadConfig")));
     } finally {
-      if (!overtaken()) {
-        setLoading(false);
-        setRefreshing(false);
-      }
+      if (!overtaken()) setLoading(false);
     }
   }, [t, configLoads]);
 
@@ -176,14 +173,12 @@ export function RpkiContent({ scope }: { scope?: RpkiScope }) {
     void loadSshKeys();
   };
 
+  const [reloads] = useState(() => new Loads());
   const reload = async () => {
+    const overtaken = reloads.begin();
     setRefreshing(true);
-    if (scope) {
-      await scope.reload();
-      setRefreshing(false);
-      return;
-    }
-    await Promise.all([fetchData(true), loadSshKeys()]);
+    await (scope ? scope.reload() : Promise.all([fetchData(true), loadSshKeys()]));
+    if (!overtaken()) setRefreshing(false);
   };
 
   // ============================================================================
