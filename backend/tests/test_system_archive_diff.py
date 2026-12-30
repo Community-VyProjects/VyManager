@@ -140,6 +140,9 @@ SMALL = "system {\n    host-name r0\n    login {\n        user bob {\n        }\
 REPEATED = "a {\n    b {\n" + "".join(f"        c {n}\n" for n in range(30)) + "    }\n}\n"
 # Five leaves under a name of a hundred characters: the name is in the path of each, and of each value.
 LONG_NAMED = f"{'x' * 100} {{\n" + "".join(f"    leaf{n} v\n" for n in range(5)) + "}\n"
+# U+FDFA reads as eighteen characters once it is NFKC-normalized, which the masking does to every part of a path.
+WIDE = "\ufdfa"
+EXPANDING = f"{WIDE * 10} {{\n    leaf {WIDE}\n}}\n"
 
 
 def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
@@ -150,6 +153,8 @@ def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
     assert router._tree_size(parse_vyos_config(SMALL, strict=True)) == (5, 1 + 2 + 2 + 3 + 3 + 4, 6 + 15 + 11 + 17 + 15 + 18)
     assert router._tree_size(parse_vyos_config(REPEATED, strict=True)) == (3, 1 + 2 + 3 + 30 * 4, 1 + 2 + 3 + 10 * 4 + 20 * 5)
     assert router._tree_size(parse_vyos_config(LONG_NAMED, strict=True)) == (2, 1 + 5 * 2 + 5 * 3, 100 + 5 * 105 + 5 * 106)
+    # The name as 180 characters, the leaf under it, and its value as eighteen.
+    assert router._tree_size(parse_vyos_config(EXPANDING, strict=True)) == (2, 1 + 2 + 3, 180 + 184 + 202)
     assert router._tree_size({}) == (1, 0, 0)
 
 
@@ -160,6 +165,8 @@ def test_the_size_of_a_tree_counts_the_whole_path_of_every_node_and_value():
     (REPEATED, "MAX_ARCHIVE_DIFF_PATH_PARTS", 126, "it has too many nodes"),
     # Few parts, one long name above every leaf.
     (LONG_NAMED, "MAX_ARCHIVE_DIFF_PATH_CHARS", 1155, "its names and values are too long"),
+    # Thirteen characters as written, 566 as the masking reads them.
+    (EXPANDING, "MAX_ARCHIVE_DIFF_PATH_CHARS", 566, "its names and values are too long"),
 ])
 def test_a_backup_no_config_looks_like_is_refused_before_the_diff(client, fetched, monkeypatch, content, limit, most, fault):
     """Hiding the secrets looks up the whole path of every node and value: the work is bounded before it starts."""

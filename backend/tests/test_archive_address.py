@@ -1739,7 +1739,7 @@ def test_a_failed_restore_does_not_show_the_url_the_router_quotes(client, servic
     # The router was told the real URL, and quoted it back twice.
     assert service.loaded == ["sftp://vyos:Sup3rSecret@backup.lab/cfg/config.boot"]
     assert response.json() == {
-        "success": False, "data": None, "error": "The router could not load the backup from its archive location",
+        "success": False, "data": None, "error": system_router.RESTORE_ERROR_WITHHELD,
     }
 
 
@@ -1764,12 +1764,28 @@ HIDDEN = [
 ]
 
 
+TOKEN_URL = "http://tok123@archive.example/cfg/config.boot"
+AT_IN_PATH_URL = "http://arch:pw77@archive.example/a@b/config.boot"
+
+
 @pytest.mark.parametrize("error", SHOWN)
-def test_a_load_error_that_names_no_url_is_shown(error):
-    assert system_router._load_error(error, LOAD_URL) == error
-    assert system_router._load_error(error, "tftp://archive.example/cfg/config.boot") == error
+@pytest.mark.parametrize("load_url", [LOAD_URL, TOKEN_URL, AT_IN_PATH_URL, "tftp://archive.example/cfg/config.boot"])
+def test_a_load_error_that_names_no_url_is_shown(error, load_url):
+    assert system_router._load_error(error, load_url) == error
 
 
 @pytest.mark.parametrize("error", HIDDEN)
-def test_a_load_error_that_names_a_url_or_holds_the_password_is_replaced(error):
-    assert system_router._load_error(error, LOAD_URL) == "The router could not load the backup from its archive location"
+def test_a_load_error_that_names_a_url_or_holds_the_password_is_withheld(error):
+    assert system_router._load_error(error, LOAD_URL) == system_router.RESTORE_ERROR_WITHHELD
+
+
+@pytest.mark.parametrize("load_url, error", [
+    # A token as the user name alone is the secret, as the masked location shows it.
+    (TOKEN_URL, "530 User tok123 cannot log in"),
+    # The login ends inside the host part, whatever the path holds.
+    (AT_IN_PATH_URL, "login failed for arch with pw77"),
+])
+def test_the_secret_of_a_load_url_is_the_one_the_router_logs_in_with(load_url, error):
+    assert system_router._load_error(error, load_url) == system_router.RESTORE_ERROR_WITHHELD
+    # With a password, the user name is no secret.
+    assert system_router._load_error("530 User arch cannot log in", AT_IN_PATH_URL) == "530 User arch cannot log in"

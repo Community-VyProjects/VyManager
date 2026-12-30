@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, Tuple, cast
-from urllib.parse import quote
+import unicodedata
+from urllib.parse import quote, urlsplit
 import logging
 
 from routers.config.config import shown_changes
@@ -64,7 +65,9 @@ MAX_ARCHIVE_DIFF_PATH_PARTS = 2_000_000
 MAX_ARCHIVE_DIFF_PATH_CHARS = 24_000_000
 # What a router answers when it cannot load a backup may quote the URL it was
 # told to load, with the login in it.
-RESTORE_FAILED_AT_THE_ARCHIVE = "The router could not load the backup from its archive location"
+RESTORE_ERROR_WITHHELD = (
+    "The router could not load the backup. Its message is not shown, because it may hold the archive login."
+)
 
 
 def _tree_size(tree: Any) -> Tuple[int, int, int]:
@@ -72,9 +75,14 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
 
     The parts and the characters are those of the full path of every node and
     of every value, added up: a name is counted once for each node and value
-    under it, a value of a multi leaf like any other. Iterative, so any depth
-    is safe.
+    under it, a value of a multi leaf like any other. The characters are
+    counted as the masking reads them, NFKC-normalized: one character can
+    stand for eighteen. Iterative, so any depth is safe.
     """
+
+    def read_length(text: str) -> int:
+        return len(text) if text.isascii() else len(unicodedata.normalize("NFKC", text))
+
     deepest = parts = chars = 0
     # A node with the number of parts and of characters of the path to it.
     stack = [(tree, 0, 0)]
@@ -83,7 +91,7 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
         if isinstance(node, dict):
             deepest = max(deepest, depth + 1)
             for name, child in node.items():
-                here = length + len(str(name))
+                here = length + read_length(str(name))
                 parts += depth + 1
                 chars += here
                 stack.append((child, depth + 1, here))
@@ -91,7 +99,7 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
             stack.extend((item, depth, length) for item in node)
         else:
             parts += depth + 1
-            chars += length + len(str(node))
+            chars += length + read_length(str(node))
     return deepest, parts, chars
 
 
@@ -101,15 +109,19 @@ def _load_error(error: str, load_url: str) -> str:
     VyOS 1.4 quotes the URL it could not load, and an HTTP error quotes the
     URL that was asked for in the end: after a redirect, with the path
     normalized and the login percent-encoded, and cut where the reply was.
-    No rewriting finds every form, so an error naming a URL, or holding the
-    password in any spelling, is replaced; one that names none (a config the
-    router refuses, a connection it cannot open) is shown.
+    No rewriting finds every form, so an error naming any URL, or holding the
+    login's secret in any spelling, is withheld; any other is shown. The
+    secret is the password, or the user name when the login is a token alone
+    (``mask_archive_location``).
     """
-    userinfo = load_url.partition("://")[2].rpartition("@")[0]
-    password = userinfo.partition(":")[2]
-    spellings = {password, quote(password), quote(password, safe="")} if password else set()
+    try:
+        login = urlsplit(load_url)
+        secret = login.username if login.password is None else login.password
+    except ValueError:
+        return RESTORE_ERROR_WITHHELD
+    spellings = {secret, quote(secret), quote(secret, safe="")} if secret else set()
     if "://" in error or any(spelling in error for spelling in spellings):
-        return RESTORE_FAILED_AT_THE_ARCHIVE
+        return RESTORE_ERROR_WITHHELD
     return error
 
 
