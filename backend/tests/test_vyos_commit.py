@@ -22,6 +22,7 @@ def _service() -> VyOSService:
     service._record_managed_config = lambda instance_id: recorded.append(instance_id)
     # A failed commit re-reads the config; nothing changed on this stub router.
     service.get_full_config = lambda refresh=False: {}
+    service._read_router_config = lambda refresh=False: {}
     return service
 
 

@@ -174,7 +174,9 @@ def test_a_rejection_to_a_row_the_router_never_answers_is_not_history(svc, given
 
     assert device_keys.key_for("inst-stage") != ROUTER
     assert svc.noted == []
-    assert len(reads) == 1  # the one a failed batch makes anyway: the router is not asked again for the history
+    # What a failed batch reads anyway (after a 400 also for the secrets its error may quote): the
+    # router is not asked again for the history.
+    assert len(reads) == (2 if given.status == 400 else 1)
 
 
 def test_vyos_s_own_rejection_of_a_load_or_a_discard_from_a_row_not_verified_before_is_history(svc):
