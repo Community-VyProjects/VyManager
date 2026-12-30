@@ -80,12 +80,14 @@ export const useSessionStore = create<SessionState>((set) => ({
       statusResult.status === "fulfilled" && isApplianceMode(statusResult.value);
     let session =
       sessionResult.status === "fulfilled" ? sessionResult.value : null;
+    let failure = sessionResult.status === "rejected" ? sessionResult.reason : null;
 
     const statusFailed = statusResult.status === "rejected";
     if (!session && (appliance || statusFailed)) {
       try {
         await sessionService.connectLocal();
         session = await sessionService.getCurrentSession();
+        failure = null;
         appliance = true;
       } catch (error) {
         if (apiStatus(error) !== 404 || appliance) {
@@ -102,9 +104,9 @@ export const useSessionStore = create<SessionState>((set) => ({
     }
 
     // Not knowing the session is not the answer that there is none.
-    if (!session && sessionResult.status === "rejected") {
+    if (failure !== null) {
       if (read.overtaken()) return;
-      set({ ...sessionError(sessionResult.reason, "session.loadFailed"), isLoading: false });
+      set({ ...sessionError(failure, "session.loadFailed"), isLoading: false });
       return;
     }
     if (!read.answered()) return;
