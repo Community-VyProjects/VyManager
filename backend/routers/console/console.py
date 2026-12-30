@@ -20,7 +20,6 @@ WebSocket protocol:
 
 import asyncio
 import logging
-from datetime import datetime
 from typing import Optional
 
 import asyncssh
@@ -28,24 +27,33 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel
 
 from fastapi_permissions import require_read_permission
-from middleware.session import active_instance, still_acts_on
-from org_scope import request_scoped_conn, ws_conn, ws_org_conn
+from middleware.session import active_instance
+from org_scope import request_scoped_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
-from session_cookie import verify_session_cookie
 from ssh_key_manager import open_private_key
-from stream_auth import watch_stream_revocation
+from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
+from utils.stream_tasks import (
+    NOT_JSON,
+    SshIdle,
+    SshLost,
+    close_socket,
+    read_output,
+    run_until_first_ends,
+    send_last,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/console", tags=["console"])
 
 # Active console sessions: user_id -> asyncio.Task
-_active_console_sessions: dict[str, asyncio.Task] = {}
+_active_console_sessions: dict[str, asyncio.Task | None] = {}
 
 IDLE_TIMEOUT_SECONDS = 600    # 10 minutes of inactivity disconnects the session
 MAX_DURATION_SECONDS = 14400  # 4 hour hard cap
+SSH_TIMEOUT_SECONDS = 15      # for the login, and again for opening the shell
 
 DEFAULT_COLS = 220
 DEFAULT_ROWS = 50
@@ -128,61 +136,57 @@ async def websocket_console(websocket: WebSocket):
 
     await websocket.accept()
 
-    user_info = await _authenticate_websocket(websocket)
+    try:
+        signed_in = await sign_in_websocket(websocket)
 
-    if not user_info:
+    except SignInRefused as refused:
+        await send_last(websocket, {
+            "type": "error",
+            "message": refused.reason,
+        })
+
+        await close_socket(websocket)
         return
 
-    user_id = user_info["user_id"]
-    instance_id = user_info["instance_id"]
-
+    user_id = signed_in.user_id
+    instance_id = signed_in.instance_id
 
     # If the user has an existing console session, cancel it so this new one can
     # take over. This handles browser refreshes, React Strict Mode double-mount in
     # dev, navigating away and back, etc. — all of which would otherwise hit a
     # race where the previous task hasn't cleaned up yet.
+    # Registered before the wait, so a still newer session ends this one, not the other way round.
     existing = _active_console_sessions.get(user_id)
-
-    if existing is not None and not existing.done():
-        existing.cancel()
-
-        try:
-            await existing
-
-        except asyncio.CancelledError:
-            pass  # We just cancelled it; that is the normal exit.
-
-        except Exception:
-            logger.exception(
-                "Console: error while cancelling existing session for user %s",
-                user_id,
-            )
-
-    _active_console_sessions.pop(user_id, None)
-
-    # RBAC: require SSH_CONSOLE WRITE permission
-    async with ws_org_conn(websocket, user_id, instance_id) as conn:
-        has_perm = await check_permission(
-            conn,
-            user_id,
-            instance_id,
-            FeatureGroup.SSH_CONSOLE,
-            PermissionLevel.WRITE,
-        )
-
-    if not has_perm:
-        await websocket.send_json({
-            "type": "error",
-            "message": "You do not have permission to access the SSH console.",
-        })
-
-        await websocket.close()
-        return
+    this_session = asyncio.current_task()
+    _active_console_sessions[user_id] = this_session
 
     ssh_conn = None
     ssh_process = None
 
     try:
+        if existing is not None and not existing.done():
+            existing.cancel()
+            await asyncio.wait([existing])
+
+        # RBAC: require SSH_CONSOLE WRITE permission
+        async with ws_org_conn(websocket, user_id, instance_id) as conn:
+            has_perm = await check_permission(
+                conn,
+                user_id,
+                instance_id,
+                FeatureGroup.SSH_CONSOLE,
+                PermissionLevel.WRITE,
+            )
+
+        if not has_perm:
+            await websocket.send_json({
+                "type": "error",
+                "message": "You do not have permission to access the SSH console.",
+            })
+
+            await websocket.close()
+            return
+
         async with ws_org_conn(websocket, user_id, instance_id) as conn:
             instance = await conn.fetchrow(
                 """
@@ -249,19 +253,17 @@ async def websocket_console(websocket: WebSocket):
             return
 
         try:
-            ssh_conn = await asyncio.wait_for(
-                connect_ssh(
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
+                ssh_conn = await connect_ssh(
                     open_conn=lambda: ws_org_conn(websocket, user_id, instance_id),
                     instance_id=instance_id,
                     host=instance["host"],
                     port=instance["sshPort"],
                     username=ssh_username,
                     client_keys=[private_key],
-                ),
-                timeout=15,
-            )
+                )
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await websocket.send_json({
                 "type": "error",
                 "message": "SSH connection timed out",
@@ -297,13 +299,15 @@ async def websocket_console(websocket: WebSocket):
         # With request_pty=True the PTY merges stderr into stdout at the OS
         # level, so we do not pass stderr=asyncssh.STDOUT.
         try:
-            ssh_process = await ssh_conn.create_process(
-                term_type="xterm-256color",
-                term_size=(DEFAULT_COLS, DEFAULT_ROWS),
-                request_pty=True,
-            )
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
+                ssh_process = await ssh_conn.create_process(
+                    term_type="xterm-256color",
+                    term_size=(DEFAULT_COLS, DEFAULT_ROWS),
+                    request_pty=True,
+                    errors="replace",  # a byte that is not UTF-8 must not end the shell
+                )
 
-        except asyncssh.Error:
+        except (OSError, asyncssh.Error):
             logger.exception(
                 "Console: failed to open shell on instance %s",
                 instance_id,
@@ -319,61 +323,49 @@ async def websocket_console(websocket: WebSocket):
 
         await websocket.send_json({"type": "connected"})
 
-        start_time = asyncio.get_event_loop().time()
-        last_activity = start_time
-
-        _active_console_sessions[user_id] = asyncio.current_task()
-
         async def stream_output():
             """Forward SSH stdout to WebSocket."""
-            nonlocal last_activity
-
             try:
                 while True:
-                    data = await asyncio.wait_for(
-                        ssh_process.stdout.read(4096),
-                        timeout=IDLE_TIMEOUT_SECONDS,
-                    )
+                    data = await read_output(ssh_process, IDLE_TIMEOUT_SECONDS)
 
                     if not data:
                         break
-
-                    last_activity = asyncio.get_event_loop().time()
-
-                    if isinstance(data, bytes):
-                        data = data.decode("utf-8", errors="replace")
 
                     await websocket.send_json({
                         "type": "output",
                         "data": data,
                     })
 
-            except asyncio.TimeoutError:
-                await _safe_send(websocket, {
+            except SshIdle:
+                await send_last(websocket, {
                     "type": "disconnected",
                     "reason": (
                         "Session timed out due to inactivity (10 minutes)"
                     ),
                 })
 
-            except (ConnectionError, WebSocketDisconnect):
-                return  # Client disconnected normally; stop forwarding output.
+            except SshLost:
+                logger.warning("Console: SSH connection to instance %s lost", instance_id)
+
+                await send_last(websocket, {
+                    "type": "disconnected",
+                    "reason": "SSH connection lost",
+                })
+
+            except WebSocketDisconnect:
+                pass  # The client left; the caller tears down.
 
         async def forward_input():
-            nonlocal last_activity
-
             while True:
                 try:
                     msg = await websocket.receive_json()
 
-                except WebSocketDisconnect:
-                    return
+                except NOT_JSON:
+                    continue  # Drop the frame, keep the session alive.
 
-                except Exception:
-                    # Malformed JSON or transport hiccup — drop this frame, keep session alive.
-                    continue
-
-                last_activity = asyncio.get_event_loop().time()
+                except (WebSocketDisconnect, RuntimeError):
+                    return  # Closed: receive_json raises RuntimeError at once from then on.
 
                 if not isinstance(msg, dict):
                     continue
@@ -400,8 +392,7 @@ async def websocket_console(websocket: WebSocket):
                         ssh_process.stdin.write(data)
 
                     except Exception:
-                        # SSH channel closed — let stream_output detect EOF and end the session.
-                        return
+                        continue  # SSH channel closed: stream_output ends the session and says why.
 
                 elif msg_type == "resize":
                     try:
@@ -415,7 +406,7 @@ async def websocket_console(websocket: WebSocket):
                             min(int(msg.get("rows", DEFAULT_ROWS)), MAX_ROWS),
                         )
 
-                    except (TypeError, ValueError):
+                    except (TypeError, ValueError, OverflowError):
                         continue
 
                     try:
@@ -426,141 +417,24 @@ async def websocket_console(websocket: WebSocket):
                         pass
                 # Unknown msg_type: silently ignore (forwards-compat).
 
-        async def monitor_auth():
-            """
-            Continuously verify:
-            - session still exists
-            - session not expired
-            - still connected to this instance, by this login (``still_acts_on``)
-            - user still has SSH_CONSOLE WRITE permission
-            """
-
-            while True:
-                await asyncio.sleep(30)
-               
-                try:
-                    async with ws_conn(websocket) as conn:
-                        session = await conn.fetchrow(
-                            """
-                            SELECT s."expiresAt"
-                            FROM sessions s
-                            WHERE s.token = $1
-                            """,
-                            verify_session_cookie(
-                                websocket.cookies.get("better-auth.session_token")
-                                or websocket.cookies.get("__Secure-better-auth.session_token")
-                                or ""
-                            ),
-                        )
-
-                        if not session:
-                            logger.warning(
-                                "Console: session revoked for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Session revoked",
-                            })
-
-                            return
-
-                        if session["expiresAt"] < datetime.utcnow():
-                            logger.warning(
-                                "Console: session expired for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Session expired",
-                            })
-
-                            return
-
-                    # On a connection scoped to the instance's organization: the
-                    # permission first (a removed grant closes as "Permissions revoked",
-                    # as the revocation watch closes it), then still connected to this
-                    # instance by this login (the rule every stream is held to).
-                    async with ws_org_conn(
-                            websocket, user_id, instance_id) as conn:
-                        still_allowed = await check_permission(
-                            conn,
-                            user_id,
-                            instance_id,
-                            FeatureGroup.SSH_CONSOLE,
-                            PermissionLevel.WRITE,
-                        )
-                        still_connected = still_allowed and await still_acts_on(
-                            conn, websocket, user_id, instance_id)
-
-                    if still_allowed and not still_connected:
-                        logger.warning(
-                            "Console: active instance removed for user %s",
-                            user_id,
-                        )
-
-                        await _safe_send(websocket, {
-                            "type": "disconnected",
-                            "reason": "Active instance removed",
-                        })
-
-                        return
-
-                    if not still_allowed:
-                        logger.warning(
-                            "Console: permissions revoked for user %s",
-                            user_id,
-                        )
-
-                        await _safe_send(websocket, {
-                            "type": "disconnected",
-                            "reason": "Permissions revoked",
-                        })
-
-                        return
-
-                except Exception:
-                    logger.exception(
-                        "Console: auth revalidation failed for user %s",
-                        user_id,
-                    )
-
-                    await _safe_send(websocket, {
-                        "type": "disconnected",
-                        "reason": "Authorization check failed",
-                    })
-
-                    return
-        
         async def check_max_duration():
             """Enforce the maximum session duration hard cap."""
-            while True:
-                await asyncio.sleep(60)
+            await asyncio.sleep(MAX_DURATION_SECONDS)
 
-                elapsed = asyncio.get_event_loop().time() - start_time
+            await send_last(websocket, {
+                "type": "disconnected",
+                "reason": "Maximum session duration reached (4 hours)",
+            })
 
-                if elapsed >= MAX_DURATION_SECONDS:
-                    await _safe_send(websocket, {
-                        "type": "disconnected",
-                        "reason": (
-                            "Maximum session duration reached (4 hours)"
-                        ),
-                    })
-
-                    return
-
-        async def watch_revocation():
-            """Close the shell instantly when a revocation removes access
-            (the 30s monitor_auth loop is the floor)."""
+        async def watch_access():
+            """End the shell once the login, the connection to the instance or the permission is gone."""
             async def on_close(reason):
-                await _safe_send(websocket, {
+                await send_last(websocket, {
                     "type": "disconnected",
                     "reason": reason,
                 })
 
-            await watch_stream_revocation(
+            await watch_stream_access(
                 websocket,
                 user_id,
                 instance_id,
@@ -568,46 +442,12 @@ async def websocket_console(websocket: WebSocket):
                 on_close,
             )
 
-        output_task = asyncio.create_task(stream_output())
-        input_task = asyncio.create_task(forward_input())
-        duration_task = asyncio.create_task(check_max_duration())
-        auth_task = asyncio.create_task(monitor_auth())
-        revocation_task = asyncio.create_task(watch_revocation())
-
-        done, pending = await asyncio.wait(
-            [
-                output_task,
-                input_task,
-                duration_task,
-                auth_task,
-                revocation_task,
-            ],
-            return_when=asyncio.FIRST_COMPLETED,
+        await run_until_first_ends(
+            stream_output(),
+            forward_input(),
+            check_max_duration(),
+            watch_access(),
         )
-
-        # Remove the session entry immediately so a reconnect attempt
-        # is not blocked by the "already active" check while we await cleanup.
-        _active_console_sessions.pop(user_id, None)
-
-        for task in pending:
-            task.cancel()
-
-            try:
-                await task
-
-            except asyncio.CancelledError:
-                pass  # We just cancelled it; that is the normal exit.
-
-            except Exception:
-                logger.exception(
-                    "Console: error while cancelling pending task",
-                )
-
-        for task in done:
-            exc = task.exception()
-
-            if exc and not isinstance(exc, asyncio.CancelledError):
-                raise exc
 
     except WebSocketDisconnect:
         pass  # Client left; the finally block below does the cleanup.
@@ -615,25 +455,25 @@ async def websocket_console(websocket: WebSocket):
     except Exception:
         logger.exception("Unexpected error in console WebSocket")
 
-        await _safe_send(websocket, {
+        await send_last(websocket, {
             "type": "error",
             "message": "Internal server error",
         })
 
     finally:
-        _active_console_sessions.pop(user_id, None)
+        # A new session need not wait for the SSH cleanup below.
+        if _active_console_sessions.get(user_id) is this_session:
+            del _active_console_sessions[user_id]
 
         if ssh_process:
             try:
                 ssh_process.terminate()
 
                 try:
-                    await asyncio.wait_for(
-                        ssh_process.wait_closed(),
-                        timeout=5,
-                    )
+                    async with asyncio.timeout(5):
+                        await ssh_process.wait_closed()
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(
                         "Console: forcing zombie shell kill for user %s",
                         user_id,
@@ -642,12 +482,10 @@ async def websocket_console(websocket: WebSocket):
                     ssh_process.kill()
 
                     try:
-                        await asyncio.wait_for(
-                            ssh_process.wait_closed(),
-                            timeout=5,
-                        )
+                        async with asyncio.timeout(5):
+                            await ssh_process.wait_closed()
 
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         logger.warning(
                             "Console: shell still not closed after SIGKILL",
                         )
@@ -662,12 +500,10 @@ async def websocket_console(websocket: WebSocket):
                 ssh_conn.close()
 
                 try:
-                    await asyncio.wait_for(
-                        ssh_conn.wait_closed(),
-                        timeout=5,
-                    )
+                    async with asyncio.timeout(5):
+                        await ssh_conn.wait_closed()
 
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(
                         "Console: SSH connection close timed out",
                     )
@@ -677,126 +513,9 @@ async def websocket_console(websocket: WebSocket):
                     "Console: failed during SSH connection cleanup",
                 )
 
-        await _safe_send(websocket, {
+        await send_last(websocket, {
             "type": "disconnected",
             "reason": "Session ended",
         })
 
-        try:
-            await websocket.close()
-
-        except Exception:
-            pass  # Best effort: the socket may already be closed.
-
-
-# ============================================================================
-# Helper Functions
-# ============================================================================
-
-async def _safe_send(websocket: WebSocket, data: dict) -> None:
-    try:
-        await websocket.send_json(data)
-
-    except Exception:
-        pass  # Best effort: the client may already be gone.
-
-
-async def _authenticate_websocket(websocket: WebSocket) -> Optional[dict]:
-    """
-    Authenticate a WebSocket connection via session cookie.
-    Returns {user_id, instance_id, email} or None if auth fails (connection closed).
-    """
-
-    db_pool = getattr(websocket.app.state, "db_pool", None)
-
-    if not db_pool:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Database not available",
-        })
-
-        await websocket.close()
-        return None
-
-    cookies = websocket.cookies
-
-    session_token = (
-        cookies.get("better-auth.session_token")
-        or cookies.get("__Secure-better-auth.session_token")
-    )
-
-    if not session_token:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Not authenticated",
-        })
-
-        await websocket.close()
-        return None
-
-    token_id = verify_session_cookie(session_token)
-
-    if not token_id:
-        await websocket.send_json({
-            "type": "error",
-            "message": "Invalid session token",
-        })
-
-        await websocket.close()
-        return None
-
-    async with ws_conn(websocket) as conn:
-        session = await conn.fetchrow(
-            """
-            SELECT s.id,
-                   s."userId",
-                   s."expiresAt",
-                   u.email
-            FROM sessions s
-            JOIN users u
-              ON s."userId" = u.id
-            WHERE s.token = $1
-            """,
-            token_id,
-        )
-
-        if not session:
-            await websocket.send_json({
-                "type": "error",
-                "message": "Session not found",
-            })
-
-            await websocket.close()
-            return None
-
-        if session["expiresAt"] < datetime.utcnow():
-            await websocket.send_json({
-                "type": "error",
-                "message": "Session expired",
-            })
-
-            await websocket.close()
-            return None
-
-        active = await conn.fetchrow(
-            'SELECT "instanceId" FROM active_sessions WHERE "userId" = $1',
-            session["userId"],
-        )
-
-        if not active:
-            await websocket.send_json({
-                "type": "error",
-                "message": (
-                    "No active instance. "
-                    "Connect to an instance first."
-                ),
-            })
-
-            await websocket.close()
-            return None
-
-    return {
-        "user_id": session["userId"],
-        "instance_id": active["instanceId"],
-        "email": session["email"],
-    }
+        await close_socket(websocket)

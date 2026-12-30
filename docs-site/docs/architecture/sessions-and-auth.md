@@ -22,7 +22,7 @@ Email and password sign-in can require a second factor. Better Auth's twoFactor 
 
 Requests pass through three middlewares, in this order:
 
-1. **AuthenticationMiddleware** — verifies the cookie signature or API token, loads the session, attaches `request.state.user`. Rejects with 401 otherwise. A small set of paths is public (`/`, `/docs`, `/openapi.json`, `/session/onboarding-status`, sign-in/sign-up, the monitoring WebSocket which authenticates inside the handler, and `/vyos/version/check`). `/session/restore` authenticates only if a session is present — the handler decides, so a backup can be restored on a system that has no users yet.
+1. **AuthenticationMiddleware** — verifies the cookie signature or API token, loads the session, attaches `request.state.user`. Rejects with 401 otherwise. A small set of paths is public (`/`, `/docs`, `/openapi.json`, `/session/onboarding-status`, sign-in/sign-up, and `/vyos/version/check`). `/session/restore` authenticates only if a session is present — the handler decides, so a backup can be restored on a system that has no users yet.
 2. **SessionMiddleware** — resolves which VyOS instance the user is connected to and attaches `request.state.instance` and `request.state.site`, including the instance's API key (wrapped so it never appears in logs or serialized output).
 3. **AuditMiddleware** — records config-mutating calls (POST/PUT/PATCH/DELETE under `/vyos/*`) to the `audit_logs` table: user, action, path, status code, auth method, token ID and target instance. Audit failures never break the request being recorded.
 
@@ -37,6 +37,8 @@ Every authenticated request updates the session's `lastActivityAt` — except a 
 Being logged in and being connected to a router are separate things. The `active_sessions` table holds one row per user: the instance they are currently managing, set by `POST /session/connect` from the Sites page. `SessionMiddleware` reads it on every request; handlers that touch a router return 400 ("No active instance") when it is missing.
 
 The row also stores the login session token it was created under. If the same user logs in from another device, the stored token no longer matches and the instance connection is cleared — the user must reconnect to an instance on the new device.
+
+The middlewares do not run for a WebSocket. The console and monitoring sockets sign in through `sign_in_websocket` (`stream_auth.py`), which goes by the same rules: a login that exists and has not expired, and the instance that login is connected to. While a socket is open, the login, the connection to the instance and the write permission are asked again every 30 seconds, and at once when an access revocation arrives. When one no longer holds, the socket is closed with the reason and the SSH command or shell ends.
 
 ## API tokens
 

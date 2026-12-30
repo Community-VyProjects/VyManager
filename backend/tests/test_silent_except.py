@@ -17,6 +17,8 @@ import pytest
 
 import routers.monitoring.monitoring as monitoring
 import utils.archive_url as archive_url
+from stream_auth import SignedIn
+from utils import stream_tasks
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -112,10 +114,8 @@ class _FakeWebSocket:
 def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
     # When the output stream ends, the other tasks are cancelled and
     # awaited. A task that fails during that teardown used to vanish.
-    user = {"user_id": "u_mon", "instance_id": "i_mon"}
-
-    async def authenticate(_ws):
-        return user
+    async def sign_in(_ws):
+        return SignedIn(user_id="u_mon", instance_id="i_mon")
 
     class Conn:
         async def fetchrow(self, *args):
@@ -152,31 +152,31 @@ def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
     async def connect(**kwargs):
         return SshConn()
 
-    async def revocation_watch_that_fails_on_cancel(*args):
+    async def access_watch_that_fails_on_cancel(*args):
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
             raise RuntimeError("teardown failed")
 
     monkeypatch.setattr(monitoring, "websocket_origin_allowed", lambda origin: True)
-    monkeypatch.setattr(monitoring, "_authenticate_websocket", authenticate)
+    monkeypatch.setattr(monitoring, "sign_in_websocket", sign_in)
     monkeypatch.setattr(monitoring, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring, "check_permission", allowed)
     monkeypatch.setattr(monitoring, "build_command", lambda name, params: "show version")
     monkeypatch.setattr(monitoring, "open_private_key", lambda *args: object())
     monkeypatch.setattr(monitoring, "connect_ssh", connect)
     monkeypatch.setattr(
-        monitoring, "watch_stream_revocation", revocation_watch_that_fails_on_cancel
+        monitoring, "watch_stream_access", access_watch_that_fails_on_cancel
     )
     monkeypatch.setattr(monitoring, "_active_sessions", {})
-    caplog.set_level(logging.ERROR, logger=monitoring.logger.name)
+    caplog.set_level(logging.ERROR, logger=stream_tasks.logger.name)
 
     ws = _FakeWebSocket()
     asyncio.run(asyncio.wait_for(monitoring.websocket_monitor(ws), timeout=5))
 
     teardown = [
         r for r in caplog.records
-        if r.getMessage() == "Monitoring: error while cancelling pending task"
+        if r.getMessage() == "A stream task failed while it was ended"
     ]
     assert len(teardown) == 1
     assert isinstance(teardown[0].exc_info[1], RuntimeError)

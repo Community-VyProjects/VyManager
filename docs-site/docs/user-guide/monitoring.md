@@ -14,7 +14,7 @@ VyManager sets SSH up itself when an instance is added, and later from the SSH t
 
 To log in as a user of your own instead, enter its name as the SSH username under **Advanced** on that tab and save. Then use the manual key setup there: with a session connected to that instance, **Generate SSH Keypair** creates an ed25519 keypair server-side and stages the public key for that user (for `vyos` when no username is saved) as a pending change, which you commit. The `set system login user ... authentication public-keys ...` commands shown with the public key are the alternative by hand. Once the key is on the router, mark it as configured. See [The SSH tab](sites#the-ssh-tab).
 
-The SSH port (default 22) is stored on the instance. The private key never leaves the backend; the browser talks to the backend over a WebSocket authenticated by your login session.
+The SSH port (default 22) is stored on the instance. The private key never leaves the backend; the browser talks to the backend over a WebSocket authenticated by your login session. A running capture or shell ends within about 30 seconds of your login ending, of your disconnecting from the instance or connecting to another, or of the permission being removed.
 
 ## Monitoring
 

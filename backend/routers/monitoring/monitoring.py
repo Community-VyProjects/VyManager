@@ -11,7 +11,6 @@ Architecture:
 
 import asyncio
 import logging
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import asyncssh
@@ -23,25 +22,31 @@ from rbac_permissions import FeatureGroup, check_permission, PermissionLevel
 from fastapi_permissions import require_read_permission
 from middleware.session import active_instance
 from managed_instance import NOT_FOUND, managed_instance, write_ssh_key
-from org_scope import (
-    request_scoped_conn,
-    ws_conn,
-    ws_org_conn,
-)
-from session_cookie import verify_session_cookie
+from org_scope import request_scoped_conn, ws_org_conn
 from ssh_key_manager import Keypair, generate_keypair, open_private_key
-from stream_auth import watch_stream_revocation
+from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh, forget_instance_pins
+from utils.stream_tasks import (
+    NOT_JSON,
+    SshIdle,
+    SshLost,
+    close_socket,
+    read_output,
+    run_until_first_ends,
+    send_last,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/monitoring", tags=["monitoring"])
 
 # Track active monitoring sessions: user_id -> asyncio.Task
-_active_sessions: dict[str, asyncio.Task] = {}
+_active_sessions: dict[str, asyncio.Task | None] = {}
 
 # Timeouts
+SSH_TIMEOUT_SECONDS = 15      # for the login, and again for starting the command
+COMMAND_TIMEOUT_SECONDS = 30  # from "ready" to the command
 IDLE_TIMEOUT_SECONDS = 300   # 5 minutes
 MAX_DURATION_SECONDS = 1800  # 30 minutes
 
@@ -78,6 +83,12 @@ class MonitoringStatusResponse(BaseModel):
 
 class CommandsListResponse(BaseModel):
     commands: List[Dict[str, Any]]
+
+
+class MonitorCommand(BaseModel):
+    """The first frame a client sends on the monitoring WebSocket."""
+    command: str
+    params: Dict[str, str] = Field(default_factory=dict)
 
 
 # ============================================================================
@@ -206,59 +217,55 @@ async def websocket_monitor(websocket: WebSocket):
 
     await websocket.accept()
 
-    # Authenticate via session cookie
-    user_info = await _authenticate_websocket(websocket)
-    if not user_info:
+    try:
+        signed_in = await sign_in_websocket(websocket)
+    except SignInRefused as refused:
+        await send_last(websocket, {"type": "error", "data": refused.reason})
+        await close_socket(websocket)
         return
 
-    user_id = user_info["user_id"]
-    instance_id = user_info["instance_id"]
+    user_id = signed_in.user_id
+    instance_id = signed_in.instance_id
 
     # Check if user already has an active monitoring session
-    if user_id in _active_sessions and not _active_sessions[user_id].done():
-        await websocket.send_json({
+    existing = _active_sessions.get(user_id)
+    if existing is not None and not existing.done():
+        await send_last(websocket, {
             "type": "error",
             "data": "You already have an active monitoring session. Stop it first.",
         })
-        await websocket.close()
+        await close_socket(websocket)
         return
 
-    # Check WRITE permission for MONITORING on a short org-scoped connection.
-    async with ws_org_conn(websocket, user_id, instance_id) as conn:
-        has_permission = await check_permission(
-            conn, user_id, instance_id,
-            FeatureGroup.MONITORING, PermissionLevel.WRITE,
-        )
-    if not has_permission:
-        await websocket.send_json({
-            "type": "error",
-            "data": "Insufficient permissions for monitoring.",
-        })
-        await websocket.close()
-        return
+    # Before the first await: a second socket opened at the same moment finds this one.
+    this_session = asyncio.current_task()
+    _active_sessions[user_id] = this_session
 
     ssh_conn = None
     ssh_process = None
 
     try:
-        # Signal ready to receive command
-        await websocket.send_json({"type": "ready"})
-
-        raw = await asyncio.wait_for(websocket.receive_json(), timeout=30)
-
-        command_name = raw.get("command")
-        command_params = raw.get("params", {})
-
-        if not command_name:
-            await websocket.send_json({"type": "error", "data": "No command specified"})
+        # Check WRITE permission for MONITORING on a short org-scoped connection.
+        async with ws_org_conn(websocket, user_id, instance_id) as conn:
+            has_permission = await check_permission(
+                conn, user_id, instance_id,
+                FeatureGroup.MONITORING, PermissionLevel.WRITE,
+            )
+        if not has_permission:
+            await websocket.send_json({
+                "type": "error",
+                "data": "Insufficient permissions for monitoring.",
+            })
             await websocket.close()
             return
 
-        # Validate and build command
+        # Signal ready to receive command
+        await websocket.send_json({"type": "ready"})
+
         try:
-            command_str = build_command(command_name, command_params)
-        except ValueError as e:
-            await websocket.send_json({"type": "error", "data": str(e)})
+            command_str = await _receive_command(websocket)
+        except ValueError as refused:
+            await websocket.send_json({"type": "error", "data": str(refused)})
             await websocket.close()
             return
 
@@ -310,18 +317,16 @@ async def websocket_monitor(websocket: WebSocket):
         await websocket.send_json({"type": "status", "data": "Connecting via SSH..."})
 
         try:
-            ssh_conn = await asyncio.wait_for(
-                connect_ssh(
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
+                ssh_conn = await connect_ssh(
                     open_conn=lambda: ws_org_conn(websocket, user_id, instance_id),
                     instance_id=instance_id,
                     host=instance["host"],
                     port=instance["sshPort"],
                     username=ssh_username,
                     client_keys=[private_key],
-                ),
-                timeout=15,
-            )
-        except asyncio.TimeoutError:
+                )
+        except TimeoutError:
             await websocket.send_json({
                 "type": "error",
                 "data": "SSH connection timed out",
@@ -348,95 +353,87 @@ async def websocket_monitor(websocket: WebSocket):
 
         # Start SSH command - wrap in vbash for VyOS operational mode
         vbash_command = f"vbash -ic '{command_str}'"
-        ssh_process = await ssh_conn.create_process(
-            vbash_command,
-            stderr=asyncssh.STDOUT,
-        )
-
-        start_time = asyncio.get_event_loop().time()
-
-        # Register active session
-        _active_sessions[user_id] = asyncio.current_task()
+        try:
+            async with asyncio.timeout(SSH_TIMEOUT_SECONDS):
+                ssh_process = await ssh_conn.create_process(
+                    vbash_command,
+                    stderr=asyncssh.STDOUT,
+                    errors="replace",  # a byte that is not UTF-8 must not end the capture
+                )
+        except (OSError, asyncssh.Error):
+            logger.exception("Monitoring: failed to start the command on instance %s", instance_id)
+            await websocket.send_json({"type": "error", "data": "Failed to start the command"})
+            await websocket.close()
+            return
 
         async def stream_output():
             """Read SSH stdout and send to WebSocket."""
             try:
                 while True:
-                    data = await asyncio.wait_for(
-                        ssh_process.stdout.read(4096),
-                        timeout=IDLE_TIMEOUT_SECONDS,
-                    )
+                    data = await read_output(ssh_process, IDLE_TIMEOUT_SECONDS)
                     if not data:
                         break
                     await websocket.send_json({"type": "output", "data": data})
-            except asyncio.TimeoutError:
-                await websocket.send_json({
+            except SshIdle:
+                await send_last(websocket, {
                     "type": "status",
                     "data": "Session timed out due to inactivity",
                 })
-            except (ConnectionError, WebSocketDisconnect):
-                pass  # SSH or client side closed; the caller tears down.
+            except SshLost:
+                logger.warning("Monitoring: SSH connection to instance %s lost", instance_id)
+                await send_last(websocket, {"type": "error", "data": "SSH connection lost"})
+            except WebSocketDisconnect:
+                pass  # The client left; the caller tears down.
 
         async def listen_for_stop():
-            """Listen for stop command from client."""
-            try:
-                while True:
+            """Return when the client sends stop or leaves."""
+            while True:
+                try:
                     msg = await websocket.receive_json()
-                    if msg.get("type") == "stop":
-                        return
-            except (WebSocketDisconnect, Exception):
-                return
+                except NOT_JSON:
+                    continue  # Drop the frame, keep the capture running.
+                except (WebSocketDisconnect, RuntimeError):
+                    return  # Closed: receive_json raises RuntimeError at once from then on.
+                if isinstance(msg, dict) and msg.get("type") == "stop":
+                    return
 
         async def check_max_duration():
             """Enforce maximum session duration."""
-            while True:
-                await asyncio.sleep(10)
-                elapsed = asyncio.get_event_loop().time() - start_time
-                if elapsed >= MAX_DURATION_SECONDS:
-                    await websocket.send_json({
-                        "type": "status",
-                        "data": "Maximum session duration reached (30 minutes)",
-                    })
-                    return
+            await asyncio.sleep(MAX_DURATION_SECONDS)
+            await send_last(websocket, {
+                "type": "status",
+                "data": "Maximum session duration reached (30 minutes)",
+            })
 
-        async def watch_revocation():
-            """Close the stream when a revocation removes MONITORING access."""
-            await watch_stream_revocation(
+        async def watch_access():
+            """End the capture once the login, the connection to the instance or the permission is gone."""
+            async def on_close(reason):
+                # An "error" frame: the page keeps showing it after the capture has ended.
+                await send_last(websocket, {"type": "error", "data": reason})
+
+            await watch_stream_access(
                 websocket,
                 user_id,
                 instance_id,
                 FeatureGroup.MONITORING,
+                on_close,
             )
 
-        output_task = asyncio.create_task(stream_output())
-        stop_task = asyncio.create_task(listen_for_stop())
-        duration_task = asyncio.create_task(check_max_duration())
-        revocation_task = asyncio.create_task(watch_revocation())
-
-        done, pending = await asyncio.wait(
-            [output_task, stop_task, duration_task, revocation_task],
-            return_when=asyncio.FIRST_COMPLETED,
+        await run_until_first_ends(
+            stream_output(),
+            listen_for_stop(),
+            check_max_duration(),
+            watch_access(),
         )
-
-        for task in pending:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass  # We just cancelled it; that is the normal exit.
-            except Exception:
-                logger.exception("Monitoring: error while cancelling pending task")
 
     except WebSocketDisconnect:
         pass  # Client left; the finally block below does the cleanup.
     except Exception:
         logger.exception("Unexpected error in monitoring WebSocket")
-        try:
-            await websocket.send_json({"type": "error", "data": "Internal server error"})
-        except Exception:
-            pass  # Best effort: the client may already be gone.
+        await send_last(websocket, {"type": "error", "data": "Internal server error"})
     finally:
-        _active_sessions.pop(user_id, None)
+        if _active_sessions.get(user_id) is this_session:
+            del _active_sessions[user_id]
 
         if ssh_process:
             try:
@@ -450,85 +447,22 @@ async def websocket_monitor(websocket: WebSocket):
             except Exception:
                 pass  # Best effort: the connection may already be closed.
 
-        try:
-            await websocket.send_json({"type": "stopped"})
-        except Exception:
-            pass  # Best effort: the client may already be gone.
+        await send_last(websocket, {"type": "stopped"})
 
-        try:
-            await websocket.close()
-        except Exception:
-            pass  # Best effort: the socket may already be closed.
+        await close_socket(websocket)
 
 
 # ============================================================================
 # Helper Functions
 # ============================================================================
 
-async def _authenticate_websocket(websocket: WebSocket) -> Optional[dict]:
-    """
-    Authenticate WebSocket connection using session cookie.
-    Returns user_info dict or None if auth fails.
-    """
-    if getattr(websocket.app.state, "db_pool", None) is None:
-        await websocket.send_json({"type": "error", "data": "Database not available"})
-        await websocket.close()
-        return None
-
-    cookies = websocket.cookies
-    session_token = cookies.get("better-auth.session_token") or cookies.get(
-        "__Secure-better-auth.session_token"
-    )
-
-    if not session_token:
-        await websocket.send_json({"type": "error", "data": "Not authenticated"})
-        await websocket.close()
-        return None
-
-    token_id = verify_session_cookie(session_token)
-    if not token_id:
-        await websocket.send_json({"type": "error", "data": "Invalid session token"})
-        await websocket.close()
-        return None
-
-    async with ws_conn(websocket) as conn:
-        session = await conn.fetchrow(
-            """
-            SELECT s.id, s."userId", s."expiresAt", u.email, u.name
-            FROM sessions s
-            JOIN users u ON s."userId" = u.id
-            WHERE s.token = $1
-            """,
-            token_id,
-        )
-
-        if not session:
-            await websocket.send_json({"type": "error", "data": "Session not found"})
-            await websocket.close()
-            return None
-
-        if session["expiresAt"] < datetime.utcnow():
-            await websocket.send_json({"type": "error", "data": "Session expired"})
-            await websocket.close()
-            return None
-
-        active = await conn.fetchrow(
-            """
-            SELECT "instanceId" FROM active_sessions WHERE "userId" = $1
-            """,
-            session["userId"],
-        )
-
-        if not active:
-            await websocket.send_json({
-                "type": "error",
-                "data": "No active instance. Connect to an instance first.",
-            })
-            await websocket.close()
-            return None
-
-        return {
-            "user_id": session["userId"],
-            "instance_id": active["instanceId"],
-            "email": session["email"],
-        }
+async def _receive_command(websocket: WebSocket) -> str:
+    """The validated command line of the client's first frame. Raises ``ValueError`` with what the client is told."""
+    try:
+        async with asyncio.timeout(COMMAND_TIMEOUT_SECONDS):
+            start = MonitorCommand.model_validate(await websocket.receive_json())
+    except TimeoutError as exc:
+        raise ValueError("No command received") from exc
+    except NOT_JSON as exc:
+        raise ValueError("Invalid command message") from exc
+    return build_command(start.command, start.params)

@@ -96,19 +96,45 @@ def session_row_is_of_this_login(stored_token: Optional[str], request) -> bool:
     return not (stored_token and current and stored_token != current)
 
 
-async def _login_is_live(conn, request) -> bool:
-    """Whether the login this request's cookie carries still exists and has not expired."""
+async def read_login(conn, request) -> Optional[Mapping[str, Any]]:
+    """The login this request's cookie carries: ``user_id``, and ``in_date`` while it has not expired.
+
+    None when the cookie carries no login, or one that was deleted (signed out, revoked, idle).
+    ``request`` may be a WebSocket.
+    """
     token = login_token(request)
     if not token:
-        return False
-    live = await conn.fetchval(
+        return None
+    return await conn.fetchrow(
         """
-        SELECT 1 FROM sessions
-        WHERE token = $1 AND "expiresAt" > (NOW() AT TIME ZONE 'UTC')
+        SELECT "userId" AS user_id,
+               "expiresAt" > (NOW() AT TIME ZONE 'UTC') AS in_date
+        FROM sessions
+        WHERE token = $1
         """,
         token,
     )
-    return live is not None
+
+
+async def _login_is_live(conn, request) -> bool:
+    """Whether the login this request's cookie carries still exists and has not expired."""
+    login = await read_login(conn, request)
+    return login is not None and login["in_date"]
+
+
+async def connected_instance_id(conn, request, user_id: str) -> Optional[str]:
+    """The id of the instance this browser login is connected to, or None.
+
+    For a WebSocket, which ``SessionMiddleware`` does not run for. It does not look at the
+    user's grants: the caller checks the permission it needs on the instance.
+    """
+    row = await conn.fetchrow(
+        'SELECT "instanceId", "sessionToken" FROM active_sessions WHERE "userId" = $1',
+        user_id,
+    )
+    if row is None or not session_row_is_of_this_login(row["sessionToken"], request):
+        return None
+    return row["instanceId"]
 
 
 async def _token_is_live(conn, request) -> bool:
