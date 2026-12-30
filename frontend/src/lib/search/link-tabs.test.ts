@@ -35,6 +35,7 @@ describe("the tab lists links are checked against", () => {
       ["app/system/settings/page.tsx", SYSTEM_SETTINGS_TABS, "SYSTEM_SETTINGS_TABS"],
       ["app/vpn/l2tp/page.tsx", L2TP_TABS, "L2TP_TABS"],
       ["app/vpn/ipsec/page.tsx", IPSEC_TABS, "IPSEC_TABS"],
+      ["app/pki/page.tsx", PKI_TABS, "PKI_TABS"],
       ["app/service/pppoe-server/page.tsx", PPPOE_SERVER_TABS, "PPPOE_SERVER_TABS"],
       ["app/service/ipoe-server/page.tsx", IPOE_SERVER_TABS, "IPOE_SERVER_TABS"],
       ["app/routing/static-failover/static-routes/page.tsx", STATIC_ROUTE_TABS, 'STATIC_ROUTE_TABS, { param: "section" }'],
@@ -59,11 +60,14 @@ describe("the tab lists links are checked against", () => {
     ] as const).map(([path, tabs, hook]): [string, string[], readonly string[], string] => [path, panes(path), tabs, hook]),
     ["app/network/nat/page.tsx", [...new Set([...read("app/network/nat/page.tsx").matchAll(/pickType\("([^"]+)"\)/g)].map((match) => match[1]))], NAT_TYPES, 'NAT_TYPES, { param: "type" }'],
     ["app/network/nat66/page.tsx", [...read("app/network/nat66/page.tsx").matchAll(/setSelectedType\("([^"]+)"\)/g)].map((match) => match[1]), NAT66_TYPES, 'NAT66_TYPES, { param: "type" }'],
+    ["app/policies/access-list/page.tsx", null, ROUTE_FAMILIES, 'ROUTE_FAMILIES, { param: "section" }'],
+    ["app/policies/prefix-list/page.tsx", null, ROUTE_FAMILIES, 'ROUTE_FAMILIES, { param: "section" }'],
+    ["app/policies/local-route/page.tsx", null, ROUTE_FAMILIES, 'ROUTE_FAMILIES, { param: "section" }'],
+    ["app/policies/route/page.tsx", null, ROUTE_POLICY_TYPES, 'ROUTE_POLICY_TYPES, { param: "section" }'],
     ["app/routing/static-failover/static-routes/page.tsx", null, ROUTE_FAMILIES, 'ROUTE_FAMILIES, { param: "family" }'],
     ["app/network/interfaces/page.tsx", triggers("app/network/interfaces/page.tsx").slice(0, 2), VLAN_PARENTS, 'VLAN_PARENTS, { param: "vlanParent", of: { type: "vlan" } }'],
     ["app/network/interfaces/page.tsx", triggers("app/network/interfaces/page.tsx").slice(2), VLAN_LEVELS, 'VLAN_LEVELS, { param: "vlanSubTab", of: { type: "vlan" } }'],
     ["app/network/interfaces/page.tsx", null, ALL_VPP_SUB_TYPES, 'ALL_VPP_SUB_TYPES, { param: "vppSubTab", of: { type: "vpp" } }'],
-    ["app/pki/page.tsx", [...read("app/pki/page.tsx").matchAll(/<TabsTrigger\s+value="([^"]+)"/g)].map((match) => match[1]), PKI_TABS, "PKI_TABS"],
   ];
   for (const [path, drawn, tabs, hook] of SCREENS) {
     it(`${path} draws these tabs and opens on the one its link names: ${hook}`, () => {
@@ -81,10 +85,13 @@ describe("the tab lists links are checked against", () => {
     }
   });
 
-  it("keep the NAT66 dialog on the list it was opened for when a link switches the page", () => {
+  it("keep a rule or route dialog on the list it was opened for when a link switches the page", () => {
     const page = read("app/network/nat66/page.tsx");
     assert.match(page, /ruleType=\{ruleSubject\.type\}\n\s*editingRule=\{ruleSubject\.rule\}/);
     assert.match(page, /nextRuleNumber=\{nextNumber\(ruleSubject\.type\)\}/);
+    const routes = read("app/routing/static-failover/static-routes/page.tsx");
+    assert.match(routes, /family=\{routeSubject\.family\}\n\s*existing=\{routeSubject\.route\}/);
+    assert.match(routes, /configured=\{routesOf\(routeSubject\.family\)\.map\(/);
   });
 
   it("name the tabs of High Availability and the cards of Global Options", () => {

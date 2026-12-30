@@ -55,7 +55,7 @@ import { RoutingTableModal } from "@/components/routing/RoutingTableModal";
 import { RoutingTablesAccordion, type RoutingTableDeleteSubject } from "@/components/routing/RoutingTablesAccordion";
 import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
-import type { NeighborProxyFields, NeighborProxyKind } from "@/lib/api/static-routes-save-ops";
+import type { NeighborProxyFields, NeighborProxyKind, RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
@@ -90,7 +90,8 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   // flip while the dialog animates out; modalKey remounts the dialog on every open.
   const [modalKey, setModalKey] = useState(0);
   const [routeModalOpen, setRouteModalOpen] = useState(false);
-  const [editingRoute, setEditingRoute] = useState<StaticRoute | null>(null);
+  // A new route goes to the family its dialog was opened for: a link can switch the list under it.
+  const [routeSubject, setRouteSubject] = useState<{ family: RouteFamily; route: StaticRoute | null }>({ family: "ipv4", route: null });
   const [arpModalOpen, setArpModalOpen] = useState(false);
   const [editingArpEntry, setEditingArpEntry] = useState<{ entry: ArpEntry; interface: string } | null>(null);
   const [mrouteModalOpen, setMrouteModalOpen] = useState(false);
@@ -139,7 +140,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
 
   const openRoute = (route: StaticRoute | null) => {
     if (!hasWrite) return;
-    setEditingRoute(route);
+    setRouteSubject({ family: selectedType, route });
     setModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
@@ -177,11 +178,8 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
     setRouteMapModalOpen(true);
   };
 
-  // Get current routes based on selected type
-  const currentRoutes = selectedType === "ipv4"
-    ? (config?.ipv4_routes || [])
-    : (config?.ipv6_routes || []);
-
+  const routesOf = (family: RouteFamily) => (family === "ipv4" ? config?.ipv4_routes : config?.ipv6_routes) ?? [];
+  const currentRoutes = routesOf(selectedType);
 
   const query = searchQuery.trim().toLowerCase();
   const matches = (...values: (string | null | undefined)[]) =>
@@ -1123,11 +1121,11 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
             onOpenChange={setRouteModalOpen}
             onSuccess={reload}
             scope={{ kind: "global" }}
-            family={selectedType}
-            existing={editingRoute}
+            family={routeSubject.family}
+            existing={routeSubject.route}
             features={routeFeatures}
             ranges={capabilities.ranges}
-            configured={currentRoutes.map((route) => route.destination)}
+            configured={routesOf(routeSubject.family).map((route) => route.destination)}
           />
 
           <ArpEntryModal

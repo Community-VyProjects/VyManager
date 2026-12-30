@@ -50,10 +50,9 @@ import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { useSectionFilter } from "@/hooks/useSectionFilter";
+import { ROUTE_FAMILIES } from "@/lib/query-tabs";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
-
-const LIST_TYPES = ["ipv4", "ipv6"] as const satisfies readonly PrefixListType[];
 
 /** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
@@ -94,7 +93,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // The list type comes from the URL (`?section=`, set by the sidebar or a search hit);
   // the user's own tab pick wins until the URL changes.
-  const [requestedType, setRequestedType] = useLinkedSection(LIST_TYPES, { param: "section" });
+  const [requestedType, setRequestedType] = useLinkedSection(ROUTE_FAMILIES, { param: "section" });
   const [selected, setSelected] = useState<{ type: PrefixListType; name: string } | null>(null);
 
   // One modal at a time; the subject stays set after close so the text does not flip.

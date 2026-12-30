@@ -51,10 +51,9 @@ import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { useSectionFilter } from "@/hooks/useSectionFilter";
+import { ROUTE_POLICY_TYPES } from "@/lib/query-tabs";
 
 type ModalKind = "createList" | "editList" | "interfaces" | "createRule" | "editRule";
-
-const LIST_TYPES = ["route", "route6"] as const satisfies readonly RoutePolicyType[];
 
 /** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
@@ -96,7 +95,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // The list type comes from the URL (`?section=`, set by the sidebar or a search hit);
   // the user's own tab pick wins until the URL changes.
-  const [requestedType, setRequestedType] = useLinkedSection(LIST_TYPES, { param: "section" });
+  const [requestedType, setRequestedType] = useLinkedSection(ROUTE_POLICY_TYPES, { param: "section" });
   const [selected, setSelected] = useState<{ type: RoutePolicyType; name: string } | null>(null);
 
   // One modal at a time; the subject stays set after close so the text does not flip.

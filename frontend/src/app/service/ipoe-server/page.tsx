@@ -188,7 +188,6 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
     setConfirmOpen(true);
   };
 
-
   // An unset mode is the lab default, local.
   const authMode = config?.authentication.mode || "local";
   const authInterfaces = config?.authentication.interfaces ?? [];

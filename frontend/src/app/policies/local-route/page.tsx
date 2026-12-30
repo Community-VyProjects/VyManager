@@ -44,8 +44,7 @@ import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { useSectionFilter } from "@/hooks/useSectionFilter";
-
-const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
+import { ROUTE_FAMILIES } from "@/lib/query-tabs";
 
 /** The rule dialog's subject, held as it was when the dialog opened; no rule is a create. */
 interface ModalState {
@@ -80,7 +79,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // The family comes from the URL (`?section=`, set by the sidebar or a search hit);
   // the user's own tab pick wins until the URL changes.
-  const [requestedType, setRequestedType] = useLinkedSection(RULE_TYPES, { param: "section" });
+  const [requestedType, setRequestedType] = useLinkedSection(ROUTE_FAMILIES, { param: "section" });
 
   // The subject stays set after close so the text does not flip.
   const [modal, setModal] = useState<ModalState | null>(null);
@@ -281,7 +280,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
 
           <Tabs value={selectedType} onValueChange={handleTabChange}>
             <TabsList>
-              {RULE_TYPES.map((type) => (
+              {ROUTE_FAMILIES.map((type) => (
                 <TabsTrigger key={type} value={type} disabled={hasReorder} className="flex items-center gap-2">
                   {familyLabel(type)}
                   <Badge variant="secondary" className="ml-1">

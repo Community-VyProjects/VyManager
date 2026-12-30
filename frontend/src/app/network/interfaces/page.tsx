@@ -145,7 +145,6 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  // A click on a type holds until the link changes.
   const [vlanSubTab, setVlanSubTab] = useLinkedSection(VLAN_LEVELS, { param: "vlanSubTab", of: { type: "vlan" } });
   const [vlanParent, setVlanParent] = useLinkedSection(VLAN_PARENTS, { param: "vlanParent", of: { type: "vlan" } });
 

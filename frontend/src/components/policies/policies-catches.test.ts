@@ -178,7 +178,7 @@ describe("the policies pages", () => {
       const page = read(path);
       assert.doesNotMatch(page, /useEffect\(\(\) => \{\n\s*set\w+\(/, path);
       if (path.includes("route-map")) continue;
-      assert.match(page, /useLinkedSection\((LIST|RULE)_TYPES, \{ param: "section" \}\)/, path);
+      assert.match(page, /useLinkedSection\((ROUTE_FAMILIES|ROUTE_POLICY_TYPES), \{ param: "section" \}\)/, path);
       assert.match(page, /<Suspense>/, path);
     }
   });
