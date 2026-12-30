@@ -185,11 +185,11 @@ describe("the rule reorder banner", () => {
     for (const path of hosts) assert.match(read(path), drag[path], path);
 
     // Zones: reorder mode has its own exit, and nothing else leaves it or reloads under it.
-    const zones = read("app/firewall/zones/page.tsx");
+    const zones = sourceCode("app/firewall/zones/page.tsx");
     assert.equal(zones.match(/\n\s*dragDisabled=\{savingReorder\}\n/g)?.length, zones.match(/<SortableRuleRow\n/g)?.length);
     assert.equal(zones.match(/if \(isReordering\) handleCancelReorder\(\); \}\}\n\s*disabled=\{savingReorder\}\n/g)?.length, 2);
     assert.match(zones, /if \(isLocalSelf \|\| savingReorder\) return;/);
-    assert.match(zones, /disabled=\{savingReorder\}\n\s*onClick=\{\(\) => \{\n\s*setPickedPair\("all"\);\n[^\n]*\n\s*if \(isReordering\) handleCancelReorder\(\);/);
+    assert.match(zones, /disabled=\{savingReorder\}\n\s*onClick=\{\(\) => \{\n\s*setPickedPair\("all"\);\s*if \(isReordering\) handleCancelReorder\(\);/);
     assert.match(zones, /disabled=\{savingReorder \|\| \(!isReordering && !canReorder\)\}\n\s*onClick=\{isReordering \? handleCancelReorder : handleEnterReorder\}/);
     assert.match(zones, /onClick=\{\(\) => setCreateOpen\(true\)\} disabled=\{isReordering\}/);
     assert.match(zones, /onClick=\{\(\) => setEditOpen\(true\)\} disabled=\{isReordering\}/);

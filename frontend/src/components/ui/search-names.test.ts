@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { sourceCode, withoutComments } from "@/lib/test-source";
 
 // A search box has no visible label, and a placeholder is not a name every screen reader reads.
 
@@ -12,8 +12,7 @@ const SRC = fileURLToPath(new URL("../..", import.meta.url));
 function searchInputs(source: string): string[] {
   const input = "<Input\\b((?:(?!\\/>)[\\s\\S])*)\\/>";
   const icon = "<Search(?:Icon)?\\b[^>]*\\/>";
-  const between = "(?:\\s|\\{\\/\\*[\\s\\S]*?\\*\\/\\})*";
-  return [`${icon}${between}${input}`, `${input}${between}${icon}`]
+  return [`${icon}\\s*${input}`, `${input}\\s*${icon}`]
     .flatMap((pattern) => [...source.matchAll(new RegExp(pattern, "g"))].map((match) => match[1]));
 }
 
@@ -30,7 +29,7 @@ describe("search boxes", () => {
   it("each have an accessible name", () => {
     const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
     const found = files.flatMap((file) => {
-      const source = readFileSync(join(SRC, file), "utf8");
+      const source = sourceCode(file);
       return [...searchInputs(source), ...filterInputs(source)].map((attributes) => ({ file, attributes }));
     });
     assert.ok(found.length > 40, `only ${found.length} search boxes found`);
@@ -46,6 +45,6 @@ describe("search boxes", () => {
     for (const source of [`<Search className="h-4" />\n  ${unnamed}`, `${unnamed}\n<Search className="h-4" />`]) {
       assert.deepEqual(searchInputs(source).map(isNamed), [false]);
     }
-    assert.deepEqual(searchInputs('<Search />{/* box */}<Input aria-label={t("search")} />').map(isNamed), [true]);
+    assert.deepEqual(searchInputs(withoutComments('<><Search />{/* box */}<Input aria-label={t("search")} /></>')).map(isNamed), [true]);
   });
 });

@@ -577,9 +577,9 @@ describe("taking the key off the router before a delete", () => {
   });
 
   it("reloads the list when a delete stopped after a removal may have cleared a key", () => {
-    const page = readFileSync("src/app/sites/page.tsx", "utf8");
+    const page = sourceCode("app/sites/page.tsx");
     assert.match(page, /if \(stop\.at === "delete" \|\| "unsaved" in stop\.stop\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
-    assert.match(page, /if \(!stop\) return;\n\s*setSaveFor\(stop\.at === "removal" && stoppedUnsaved\(stop\) \? stop\.instanceId : null\);\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(!stop\) return;\n\s*setSaveFor\(stop\.at === "removal" && stoppedUnsaved\(stop\) \? stop\.instanceId : null\);\s*reloadInstances\(\);\n\s*throw new Error\(/);
     // Only keys this delete took off a router are told as removed.
     assert.match(page, /keyRemoved: t\("routerAccess\.keysRemovedSiteKept", \{ count: stop\.removed \}\),/);
   });
@@ -1273,7 +1273,7 @@ describe("the router setup panel's source", () => {
       assert.equal(panel.attributes.get("onBusyChange"), "{setRouterBusy}");
     }
     // A saved instance's panel is for a System Administrator, as its routes are.
-    assert.match(modal, /\{isAdmin && current && !sessionPending && \(\n[^\n]*\n\s*<fieldset disabled=\{keyBusy\}[^>]*>\n[^\n]*\n\s*<RouterAccessPanel\n/);
+    assert.match(modal, /\{isAdmin && current && !sessionPending && \(\s*<fieldset disabled=\{keyBusy\}[^>]*>\n[^\n]*\n\s*<RouterAccessPanel\n/);
   });
 
   it("keeps the SSH fields the setup writes in the dialog, and saves against the row as it is now", () => {
@@ -1331,8 +1331,8 @@ describe("the router setup panel's source", () => {
     assert.deepEqual(rowAfterRun(result(idle, true, "ops")), { ssh_username: "ops", ssh_key_configured: true });
     // No step is read for it: an answer that says "managed" under a skipped login is taken at its word.
     assert.equal(sshUserKind(rowAfterRun(result(idle, false, "vymanager"))), "managed");
-    const panel = readFileSync(PANEL, "utf8");
-    assert.match(panel, /setResult\(ran\);\n[^\n]*\n\s*onRowChange\?\.\(rowAfterRun\(ran\)\);/);
+    const panel = withoutComments(readFileSync(PANEL, "utf8"));
+    assert.match(panel, /setResult\(ran\);\s*onRowChange\?\.\(rowAfterRun\(ran\)\);/);
   });
 
   it("follows a key the manual setup marked, generated or deleted", () => {
