@@ -127,8 +127,8 @@ def _walks_of_the_backend(source: str, file: Path) -> List[int]:
     """Lines that walk ``backend/``, or a directory above it, for Python files.
 
     Read are ``rglob``, ``glob("**...")``, ``walk`` and ``os.walk`` on a path
-    written out from ``__file__`` or on the ``BACKEND`` of ``tests.backend_sources``.
-    A path handed to a function as a parameter is not followed, and of a name
+    written out from ``__file__`` or on a ``BACKEND`` imported from another test
+    module. A path handed to a function as a parameter is not followed, and of a name
     set twice in one function only the last value is read.
     """
     lines = []
@@ -142,7 +142,7 @@ def _walks_of_the_backend(source: str, file: Path) -> List[int]:
         for node in sorted(nodes, key=lambda node: getattr(node, "lineno", 0)):
             if isinstance(node, ast.Assign):
                 names.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
-            elif isinstance(node, ast.ImportFrom) and node.module == "tests.backend_sources":
+            elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("tests."):
                 names.update({alias.asname or alias.name: BACKEND for alias in node.names if alias.name == "BACKEND"})
         for node in nodes:
             root = _path_of(_walked(node), names, file)
@@ -159,7 +159,7 @@ def test_no_test_walks_the_backend_itself():
     found = {
         name: lines
         for name, source in backend_sources(backend=TESTS)
-        if ("__file__" in source or "backend_sources" in source)  # nothing else names the backend's directory
+        if ("__file__" in source or "BACKEND" in source)  # what the scan can follow starts at one of the two
         and (lines := _walks_of_the_backend(source, TESTS / name))
     }
     assert found == {}
@@ -181,6 +181,7 @@ def test_no_test_walks_the_backend_itself():
     ("class TestX:\n    def test(self):\n        Path(__file__).parents[1].rglob('*.py')", True),
     ("from tests.backend_sources import BACKEND\nBACKEND.rglob('*.py')", True),
     ("from tests.backend_sources import BACKEND as B\nB.rglob('*.py')", True),
+    ("from tests.test_value_checks_shared import BACKEND\nBACKEND.rglob('*.py')", True),
     ("BACKEND = Path(__file__).resolve().parents[1]\n(BACKEND / 'routers').rglob('*.py')", False),
     ("BACKEND = Path(__file__).resolve().parents[1]\nBACKEND.glob('*.py')", False),
     ("Path(__file__).parent.rglob('*.py')", False),

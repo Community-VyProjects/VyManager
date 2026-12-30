@@ -675,8 +675,10 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
     call and a lambda used as a callback. A function defined inside is judged
     where it is called: by its name, like any other helper.
 
-    A helper imported under another name is followed in a tree from ``parsed``,
-    which reads it by its own. Not followed: a sync function handed around as a value and called on the
+    A helper imported under another name is followed in a tree from
+    ``parsed``, which reads it by its own.
+
+    Not followed: a sync function handed around as a value and called on the
     loop elsewhere, a class whose ``__init__`` reads the router, and a
     property that does.
     """
