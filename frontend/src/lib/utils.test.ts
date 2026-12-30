@@ -44,10 +44,14 @@ describe("formatBytes", () => {
     const source = (path: string) => readFileSync(join(src, path), "utf8");
     const files = readdirSync(src, { recursive: true, encoding: "utf8" })
       .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path));
-    // A division by 1024 with a unit after it: `${(size / 1024).toFixed(1)} KB`
-    const own = files.filter((path) => /\/ \(?1024\b[^`\n]*\} ?[KMGTPEZY]i?B\b/.test(source(path)));
-    assert.deepEqual(own, []);
-    const named = files.filter((path) => /(?:function|const) formatBytes\b/.test(source(path)));
-    assert.deepEqual(named, [join("lib", "utils.ts")]);
+    const forms = [
+      // `${(size / 1024).toFixed(1)} KB` and (size / 1024).toFixed(1) + " KB"
+      /\/ \(?1024\b[^\n]*?(?:\} ?|\+ ?["'`] ?)[KMGTPEZY]i?B\b/,
+      // ["B", "KB", "MB"]
+      /["'`]Ki?B["'`],\s*["'`]Mi?B["'`]/,
+      /(?:function|const) formatBytes\b/,
+    ];
+    const own = files.filter((path) => forms.some((form) => form.test(source(path))));
+    assert.deepEqual(own, [join("lib", "utils.ts")]);
   });
 });
