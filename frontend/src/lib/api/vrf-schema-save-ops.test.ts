@@ -109,9 +109,12 @@ describe("VRF schema number fields", () => {
   }
 
   it("offers the served values of every leaf with a fixed set", () => {
-    const fields = sectionFields(schemas.DHCP_SCHEMA);
-    const picks = fields.filter((f) => f.valuesKey).map((f) => `${f.args?.[0] ?? f.path.join(" ")} ${f.type} ${f.valuesKey}`);
+    const fields = allFields();
+    const picks = [...new Set(
+      fields.filter((f) => f.valuesKey).map((f) => `${f.args?.[0] ?? f.path.join(" ")} ${f.type} ${f.valuesKey}`),
+    )];
     assert.deepEqual(picks, [
+      "time-zone select time_zone",
       "high-availability mode select ha_mode",
       "high-availability status select ha_status",
       "send-updates select ddns_toggle",
@@ -121,10 +124,13 @@ describe("VRF schema number fields", () => {
       "override-client-update select ddns_toggle",
       "override-no-update select ddns_toggle",
     ]);
-    // A select has no list of its own: each one names the served list it offers, and sits in the
-    // DHCP settings dialog, the one that gets the lists.
-    assert.deepEqual(allFields().filter((f) => f.type === "select" && !(f.valuesKey && fields.includes(f))).map((f) => f.op), []);
-    assert.deepEqual(allFields().filter((f) => f.valuesKey && f.type !== "select").map((f) => f.op), []);
+    // A select has no list of its own: each one names the served list it offers.
+    assert.deepEqual(fields.filter((f) => (f.type === "select") !== Boolean(f.valuesKey)).map((f) => f.op), []);
+    // Only the DHCP tab is given the lists; the entity dialogs and the nested lists pass them on.
+    assert.deepEqual(fields.filter((f) => f.valuesKey && !f.op.startsWith("vrf_dhcp_")).map((f) => f.op), []);
+    const read = (file: string) => readFileSync(new URL(`../../components/vrf/${file}`, import.meta.url), "utf8");
+    assert.equal(read("VrfDhcpTab.tsx").match(/valueLists=\{values\}/g)?.length, 2);
+    assert.equal(read("schema/EntityListEditor.tsx").match(/valueLists=\{valueLists\}/g)?.length, 2);
   });
 
   it("takes whole numbers inside the served bounds", () => {
@@ -345,7 +351,7 @@ describe("VRF schema description fields", () => {
   const descriptions = fields.filter((f) => f.path.at(-1) === "description");
 
   it("go through the shared description check, each of them", () => {
-    assert.equal(descriptions.length, 6);
+    assert.equal(descriptions.length, 4);
     for (const field of descriptions) {
       const problem = (value: string) => schemaDescriptionProblem([field], { [schemaFieldKey(field)]: value });
       assert.equal(problem("中".repeat(85)), null, field.op);

@@ -40,7 +40,7 @@ export interface EntityGroupSpec<K extends string> {
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
-  /** The delete for the last entity, where the device refuses the empty node its own delete would leave. */
+  /** The whole op that deletes the last entity, where the device refuses the empty node its own delete would leave. */
   lastDeleteOp?: string;
   /** Per-entity flat fields. */
   schema: SectionSpec<K>[];
