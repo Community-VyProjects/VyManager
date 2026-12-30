@@ -24,7 +24,7 @@ Security / safety notes:
 import asyncio
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Tuple, cast
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -36,9 +36,7 @@ from middleware.session import SERVICE_SELECT, service_instance
 from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_vyos_service import instance_service
-from system_updates import SystemUpdatesInfo, parse_system_updates
-from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.updates import SystemUpdatesMapper
+from system_updates import UpdatesRefused, read_system_updates
 
 import logging
 
@@ -125,29 +123,13 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
 
     try:
         service = instance_service(service_instance(inst, row_read), inst["org_id"])
-        mapper = cast(
-            SystemUpdatesMapper,
-            CommandMapperRegistry.get_mapper("system_updates", service.get_version()),
-        )
-        response = service.device.show(path=mapper.get_updates_show_path())
-
-        # pyvyos sets ``error`` on an HTTP 200 the device refused and unwraps
-        # the reply's ``data`` into ``result``, a str for op commands.
-        if response.status != 200 or response.error:
-            logger.warning(
-                "Update check refused for instance %s (status %s): %s",
-                inst["instance_id"],
-                response.status,
-                response.error,
-            )
-            return InstanceUpdateStatus(status="error", **base)
-
-        output = response.result if isinstance(response.result, str) else ""
-
-        info: SystemUpdatesInfo = parse_system_updates(output)
+        info = read_system_updates(service)
         return InstanceUpdateStatus(**info.model_dump(), **base)
     except HTTPException:
         raise
+    except UpdatesRefused as e:
+        logger.warning("Update check refused for instance %s (%s)", inst["instance_id"], e)
+        return InstanceUpdateStatus(status="error", **base)
     except Exception as e:
         logger.warning(
             "Update check failed for instance %s: %s", inst["instance_id"], type(e).__name__

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
@@ -90,8 +91,7 @@ def _function(rel: str, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
         ("routers/power/power.py", "_action_path"),
         ("routers/power/power.py", "_run_power_action"),
         ("routers/power/power.py", "get_scheduled_power_status"),
-        ("routers/show.py", "get_system_updates"),
-        ("routers/site_updates/site_updates.py", "_check_one_instance"),
+        ("system_updates.py", "read_system_updates"),
     ],
     ids=lambda value: value,
 )
@@ -202,6 +202,19 @@ def test_system_updates_failed_read_is_a_500(client, holder, reply, detail):
     response = client.get("/vyos/show/system-updates")
     assert response.status_code == 500
     assert response.json()["detail"] == detail
+
+
+def test_a_check_url_that_never_answers_is_a_failed_check(client, site, holder):
+    # The router waits for the URL without a limit, so its own reply never comes.
+    holder["reply"] = requests.exceptions.ReadTimeout("read timed out")
+    response = client.get("/vyos/show/system-updates")
+    assert (response.status_code, response.json()["status"]) == (200, "check_failed")
+    assert site_updates._check_one_instance(INSTANCE, 0).status == "check_failed"
+
+    # A router that could not be connected to is another thing.
+    holder["reply"] = requests.exceptions.ConnectTimeout("no route")
+    assert client.get("/vyos/show/system-updates").status_code == 500
+    assert site_updates._check_one_instance(INSTANCE, 0).status == "unreachable"
 
 
 def test_system_updates_session_400_survives(client, monkeypatch):

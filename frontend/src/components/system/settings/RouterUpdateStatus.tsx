@@ -61,12 +61,13 @@ export function RouterUpdateStatus() {
   // The image URL comes from the update server's list: shown, never made a link.
   const details = [
     { label: t("uc.currentVersion"), value: info.current_version },
+    { label: t("uc.availableVersion"), value: info.available_version },
     { label: t("uc.imageUrl"), value: info.update_url },
   ];
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <UpdateStatusBadge update={info} />
+        <UpdateStatusBadge update={{ ...info, available_version: null }} />
         <Button type="button" variant="ghost" size="sm" onClick={checkAgain} disabled={checking}>
           <RefreshCw className={cn("h-4 w-4", checking && "animate-spin")} />
           {t("uc.checkAgain")}
