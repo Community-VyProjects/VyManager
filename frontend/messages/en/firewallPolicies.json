@@ -51,7 +51,7 @@
   "chainModal": {
     "createTitle": "Create Custom Chain",
     "settingsTitle": "Settings of the {chain} chain",
-    "name": "Chain Name *",
+    "name": "Chain Name",
     "defaultAction": "Default Action",
     "defaultJumpTarget": "Default Jump Target",
     "defaultLog": "Log default action",

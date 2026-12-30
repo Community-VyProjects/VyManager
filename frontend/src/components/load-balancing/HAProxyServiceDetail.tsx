@@ -190,7 +190,7 @@ export function HAProxyServiceDetail({ serviceName }: Props) {
                   {service.listen_addresses.length > 0
                     ? service.listen_addresses.map((la) => (
                         <Badge key={la.address} variant="secondary" className="text-xs font-mono mr-1">
-                          {la.address}{la.accept_proxy && ` (${tc("shown.proxy")})`}
+                          {la.accept_proxy ? tc("noted", { text: la.address, note: tc("shown.proxy") }) : la.address}
                         </Badge>
                       ))
                     : <span className="text-muted-foreground">{t("allAddresses")}</span>

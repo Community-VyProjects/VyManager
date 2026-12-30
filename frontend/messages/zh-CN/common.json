@@ -121,6 +121,8 @@
   "instanceCount": "{count, plural, one {# 个实例} other {# 个实例}}",
   "role": "角色",
   "optionalField": "{label}<muted>（可选）</muted>",
+  "inlineLabel": "{label}：",
+  "noted": "{text}（{note}）",
   "secretIsMask": "{field}：*** 代表已保存的密钥，不能作为新值保存。请输入实际的值。",
   "secretContainsMask": "{field}：文本仍包含代表已保存密钥的 ***。请清空该字段并输入完整的新值。如需使用包含 *** 的值，请先将该字段留空并保存（如果允许留空）。",
   "ruleDrag": {

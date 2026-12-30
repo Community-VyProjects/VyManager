@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface NumberFieldProps {
   id: string;
@@ -23,6 +24,8 @@ interface NumberFieldProps {
   mono?: boolean;
   /** The leaf takes a fraction (`inputMode="decimal"`). */
   decimal?: boolean;
+  /** Says on the label that the field may stay empty. */
+  optional?: boolean;
   /** Marks the label of a field the save check requires. */
   required?: boolean;
   /** The leaf takes a minus sign, which a numeric touch keypad does not have. */
@@ -49,6 +52,7 @@ export function NumberField({
   mono,
   decimal,
   signed,
+  optional,
   required,
   autoComplete,
 }: NumberFieldProps) {
@@ -56,7 +60,7 @@ export function NumberField({
   return (
     <div className={className ?? "space-y-2"}>
       <Label htmlFor={id} className={labelClassName}>
-        {label}
+        {optional ? <OptionalText label={label} /> : label}
         {required && <span className="text-destructive"> *</span>}
       </Label>
       <Input

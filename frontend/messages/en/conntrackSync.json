@@ -56,7 +56,7 @@
     "noInterfaces": "No interfaces configured. Add one below.",
     "interface": "Interface",
     "noInterfacesFound": "No interfaces found",
-    "peerIp": "Peer IP (optional)",
+    "peerIp": "Peer IP",
     "peerIpPlaceholder": "e.g. 10.0.0.2",
     "acceptProtocols": "Accept Protocols",
     "expectSync": "Expect Sync",

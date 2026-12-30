@@ -92,8 +92,7 @@
     "confirm": "Delete {type, select, interface {Interface} redistribution {Redistribution} networkDistance {Network Distance} network {Network} neighbor {Neighbor} route {Static Route} passiveInterface {Passive Interface} rip {RIP} other {Interface Filter}}"
   },
   "modal": {
-    "adding": "Adding...",
-    "optionalHint": "(optional)"
+    "adding": "Adding..."
   },
   "validation": {
     "selectInterface": "Please select an interface",
@@ -144,7 +143,6 @@
     "addTitle": "Add Redistribution",
     "editDescription": "Modify redistribution settings for {protocol}.",
     "addDescription": "Configure a new protocol to redistribute into RIP.",
-    "selectProtocol": "Select protocol",
-    "metricHint": "(optional, {min}–{max})"
+    "selectProtocol": "Select protocol"
   }
 }

@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RoutingTableModalProps {
   open: boolean;
@@ -134,7 +135,7 @@ export function RoutingTableModal({
           />
 
           <div className="space-y-2">
-            <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>
+            <Label htmlFor="description"><OptionalText label={tc("description")} /></Label>
             <Input
               id="description"
               placeholder={t("routingTableModal.descriptionPlaceholder")}
@@ -146,11 +147,11 @@ export function RoutingTableModal({
           {isEdit && (
             <div className="bg-muted/50 rounded-lg p-3 space-y-1">
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">{t("routingTableModal.ipv4Routes")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("routingTableModal.ipv4Routes") })}</span>
                 <span className="font-mono">{existing.ipv4_routes.length}</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">{t("routingTableModal.ipv6Routes")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("routingTableModal.ipv6Routes") })}</span>
                 <span className="font-mono">{existing.ipv6_routes.length}</span>
               </div>
             </div>

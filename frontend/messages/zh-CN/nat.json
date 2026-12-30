@@ -140,8 +140,7 @@
     }
   },
   "form": {
-    "ruleNumber": "规则编号：",
-    "ruleNumberAuto": "规则编号（自动分配）：",
+    "ruleNumberAuto": "规则编号（自动分配）",
     "descriptionPlaceholder": "此规则的描述（可选）",
     "tabBasic": "基本",
     "tabAdvanced": "高级",

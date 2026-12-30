@@ -8,8 +8,6 @@
     "routeMap": "路由映射",
     "protocol": "协议",
     "addressFamily": "地址族",
-    "metricOptional": "度量值（可选）",
-    "routeMapOptional": "路由映射（可选）",
     "always": "始终",
     "selectLevel": "选择级别",
     "selectProtocol": "选择协议",

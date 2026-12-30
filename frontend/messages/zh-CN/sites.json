@@ -6,7 +6,6 @@
   "deleteConfirm": "确定要删除 <strong>{name}</strong> 吗？",
   "deleteInstance": "删除实例",
   "deleteSite": "删除站点",
-  "descriptionOptional": "描述（可选）",
   "disconnect": "断开连接",
   "editSite": "编辑站点",
   "host": "主机",
@@ -86,7 +85,7 @@
     "tabConnection": "连接",
     "tabSsh": "SSH / 监控",
     "timeout": "API 超时（秒）",
-    "updateCredentials": "更新 API 凭据（可选）",
+    "updateCredentials": "更新 API 凭据",
     "updateFailed": "更新实例失败",
     "verifySsl": "验证 SSL 证书",
     "vyosVersion": "VyOS 版本"

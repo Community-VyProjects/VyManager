@@ -82,7 +82,7 @@
     "zonesText": "For several networks: rules between each pair of zones."
   },
   "title": "Set up this router",
-  "vlan": "VLAN (optional)",
+  "vlan": "VLAN",
   "wanAddress": "WAN address",
   "wanMode": "Connection",
   "wanPort": "WAN port"

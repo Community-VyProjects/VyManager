@@ -685,7 +685,7 @@ export function DHCPv6ServerContent() {
                   )}
                   {currentNetwork.interface && (
                     <p className="text-xs text-muted-foreground mt-1">
-                      {t("labels.interface")}: <span className="font-mono">{currentNetwork.interface}</span>
+                      {tc("inlineLabel", { label: t("labels.interface") })} <span className="font-mono">{currentNetwork.interface}</span>
                     </p>
                   )}
                 </div>

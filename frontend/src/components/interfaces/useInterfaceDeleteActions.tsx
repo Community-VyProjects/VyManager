@@ -302,12 +302,12 @@ export function useInterfaceDeleteActions() {
           details={[
             iface.server ? (
               <>
-                {tSstpc("delete.server")} {strong(iface.port ? `${iface.server}:${iface.port}` : iface.server)}
+                {tc("inlineLabel", { label: tc("server") })} {strong(iface.port ? `${iface.server}:${iface.port}` : iface.server)}
               </>
             ) : null,
             username ? (
               <>
-                {tSstpc("delete.user")} {strong(username)}
+                {tc("inlineLabel", { label: tSstpc("delete.user") })} {strong(username)}
               </>
             ) : null,
             iface.description,

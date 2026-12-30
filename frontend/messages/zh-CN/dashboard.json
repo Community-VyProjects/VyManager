@@ -141,7 +141,7 @@
   "interfaceStatistics": {
     "title": "接口统计",
     "filterPlaceholder": "筛选...",
-    "sort": "排序：",
+    "sort": "排序",
     "count": "{count} 个接口",
     "noMatch": "没有匹配“{filter}”的接口",
     "noInterfaces": "没有接口",
@@ -220,7 +220,7 @@
     "uptime": "运行时间 {value}",
     "minutes": "{count} 分钟",
     "memory": "内存",
-    "used": "已用：",
+    "used": "已用",
     "free": "空闲：{value}",
     "total": "总计：{value}",
     "diskUsage": "磁盘使用率"

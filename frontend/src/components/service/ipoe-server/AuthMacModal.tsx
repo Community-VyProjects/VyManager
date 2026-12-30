@@ -21,6 +21,7 @@ import { ipoeServerService, IPoECapabilities, IPoEAuthMac, IPoEAuthInterface } f
 import { authMacProblem, type IPoEAuthMacDraft } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isFieldRange } from "@/lib/save-issue";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface AuthMacModalProps {
   open: boolean;
@@ -126,7 +127,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ipoe-auth-mac-ip">{t("authMacModal.staticIp")}</Label>
+            <Label htmlFor="ipoe-auth-mac-ip"><OptionalText label={t("authMacModal.staticIp")} /></Label>
             <Input
               id="ipoe-auth-mac-ip"
               value={ipAddress}
@@ -137,6 +138,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
           <NumberField
             id="ipoe-auth-mac-vlan"
             label={t("authMacModal.vlan")}
+            optional
             value={vlan}
             onChange={setVlan}
             range={capabilities.ranges.vlan}

@@ -71,7 +71,7 @@
     "createdTitle": "Zone Created",
     "createdMessage": "Zone <code>{name}</code> was provisioned successfully.",
     "localCreated": "A <code>LOCAL</code> zone was automatically created for the router's own traffic.",
-    "provisionedChains": "Provisioned chains:",
+    "provisionedChains": "Provisioned chains",
     "chainsHelp": "IPv4 chains and their -V6 IPv6 variants. Each chain has rule 10 accept-all; delete it to start restricting traffic.",
     "done": "Done",
     "willProvision": "Will be provisioned",

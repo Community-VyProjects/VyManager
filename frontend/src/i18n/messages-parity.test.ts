@@ -37,6 +37,28 @@ const OWN_WORDS: Record<string, string> = {
   "sharedUi.unifiedView.client.description": "registry text",
 };
 
+// A catalog holds the bare name of a field. What is put around it comes from one place: the colon from
+// common.inlineLabel, "(optional)" from common.optionalField, and the red star is markup.
+const DECORATED_LABEL = /[(（](?:optional|opt\.|可选)[)）]|\s\*$|[:：]\s*$/i;
+const OWN_DECORATIONS: Record<string, string> = {
+  "common.inlineLabel": "the shared colon",
+  "common.optionalField": "the shared note",
+  "nat.form.descriptionPlaceholder": "a sentence in English",
+  "backupBugReport.bugReport.step1": "a step that leads to the code under it",
+  "backupBugReport.bugReport.step2": "a step that leads to the button under it",
+  "configChanges.pending.leftOnRouter": "a sentence that leads to a list",
+  "monitoring.sshKey.runCommands": "a sentence that leads to the commands",
+  "routerSetup.reasons.cutOff": "a sentence that leads to an address",
+  "routerSetup.reasons.lanOverlap": "a sentence that leads to a network",
+  "routerSetup.reasons.outsideZones": "a sentence that leads to interfaces",
+  "routerSetup.reasons.routeUnsafe": "a sentence that leads to an address",
+  "routerSetup.reasons.sourceLan": "a sentence that leads to an address",
+  "routerSetup.reasons.uiElsewhere": "a sentence that leads to a port",
+  "routerSetup.reasons.unzoned": "a sentence that leads to an interface",
+  "sites.routerAccess.reasons.wanCutOff": "a sentence that leads to an address",
+  "snmp.view.errors.maskInvalid": "names the colon as a separator",
+};
+
 // "Default: {value}" is the one wording for a default, in a placeholder, an
 // unset select item and a shown value alike.
 const DEFAULT_VALUE = /^\(?default(?::| \()|\(default\)$/i;
@@ -122,11 +144,17 @@ function sameText(value: string): string {
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
 
+/** A text without the brackets, dashes, star or colon around it. */
+function undecorated(value: string): string {
+  const text = value.replace(/^[\s(（\[—–•·-]+|[\s)）\]—–•·*:：-]+$/g, "");
+  return text === value ? value : text.slice(0, 1).toUpperCase() + text.slice(1);
+}
+
 /** The common.json key a feature string copies. `{a}: {b}` (`rowError`) is a format many rows share, not a copy. */
 function commonCopy(common: Record<string, string>, value: string): string | undefined {
   return Object.keys(common).filter((key) => key !== "rowError").find((key) =>
     // A grouped word (`shown.up` is "UP") is spelled for its place.
-    key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value),
+    key.includes(".") ? common[key] === value : [value, undecorated(value)].some((text) => sameText(common[key]) === sameText(text)),
   );
 }
 
@@ -439,6 +467,7 @@ describe("message catalogs", () => {
     const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rangePlaceholder: "{min}–{max}", rowError: "{name}: {error}", "shown.up": "UP" };
     for (const [copy, key] of [
       ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["{from}–{to}", "rangePlaceholder"], ["UP", "shown.up"],
+      ["Port:", "port"], ["Port *", "port"], ["— Port —", "port"], [" (port)", "port"], ["Port: ", "port"],
     ]) {
       assert.equal(commonCopy(common, copy), key, copy);
     }
@@ -449,6 +478,41 @@ describe("message catalogs", () => {
     const source = readFileSync(join(messagesRoot, "../src/components/ui/loading-spinner.tsx"), "utf8");
     assert.match(source, /\{message \?\? tc\("loading"\)\}/);
     assert.doesNotMatch(source, /message = /);
+  });
+
+  it("puts the colon, the star and the optional note on a label from one place", () => {
+    const decorated = new Set<string>();
+    for (const catalog of catalogs.values()) {
+      for (const [file, keys] of catalog) {
+        for (const [path, value] of Object.entries(keys)) {
+          if (DECORATED_LABEL.test(value)) decorated.add(file.replace(/json$/, "") + path);
+        }
+      }
+    }
+    assert.deepEqual([...decorated].sort(), Object.keys(OWN_DECORATIONS).sort());
+    for (const copy of ["Server:", "VRF: ", "Name *", "MTU (optional)", "Interface (opt.)", "(Optional)", "端口：", "VLAN（可选）"]) {
+      assert.match(copy, DECORATED_LABEL, copy);
+    }
+    for (const fine of ["Server", "Optional description", "{name}: {error}", "Rule number (auto-assigned)"]) {
+      assert.doesNotMatch(fine, DECORATED_LABEL, fine);
+    }
+
+    const srcRoot = join(messagesRoot, "../src");
+    // A translated text with a colon or brackets typed beside it keeps the English glyphs in every language.
+    const typed = /\bt[a-zA-Z]*\("[^"\n]+"(?:, \{[^{}\n]*\})?\)\}(?:<\/\w+>)?:(?!:)|[( ]\((?:\$?\{)t[a-zA-Z]*\("/;
+    const inCode: string[] = [];
+    for (const file of walkFiles(srcRoot, ".tsx")) {
+      readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+        if (typed.test(line)) inCode.push(`${file.slice(srcRoot.length + 1)}:${index + 1}`);
+      });
+    }
+    assert.deepEqual(inCode, []);
+    for (const copy of ['{t("labels.interface")}: <span>', '`${t("exporter.peers")}: ${count}`', '<span>{t("a")}</span>:', '{address && ` (${tc("shown.proxy")})`}']) {
+      assert.match(copy, typed, copy);
+    }
+    for (const fine of ['{tc("inlineLabel", { label: t("a") })} <b>', 't("a", { b: "c" })', 'x ? `${t("a")}` : y']) {
+      assert.doesNotMatch(fine, typed, fine);
+    }
   });
 
   it("words a default value one way", () => {

@@ -102,6 +102,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { afiFamily, bgpRange, neighborSession, peerGroupMembersOf, type BgpRangeKey } from "@/lib/api/bgp-ranges";
 import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { Loads } from "@/lib/overlapping-reads";
+import { OptionalText } from "@/components/ui/optional-text";
 
 const DASH = <span className="text-muted-foreground">—</span>;
 
@@ -1330,7 +1331,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                             </div>
                             {networkHas("route-map") && (
                               <div className="flex-1 min-w-[180px] space-y-1">
-                                <Label htmlFor="bgp-af-network-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
+                                <Label htmlFor="bgp-af-network-route-map" className="text-xs"><OptionalText label={t("content.routeMap")} /></Label>
                                 <NamedListSelect
                                   id="bgp-af-network-route-map"
                                   value={networkDraft.route_map}
@@ -1496,7 +1497,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               </Select>
                             </div>
                             <div className="flex-1 space-y-1">
-                              <Label htmlFor="bgp-af-redist-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
+                              <Label htmlFor="bgp-af-redist-route-map" className="text-xs"><OptionalText label={t("content.routeMap")} /></Label>
                               <NamedListSelect
                                 id="bgp-af-redist-route-map"
                                 value={redistributeRouteMapDraft}
@@ -1644,7 +1645,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               />
                             </div>
                             <div className="flex-1 space-y-1">
-                              <Label htmlFor="bgp-af-agg-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
+                              <Label htmlFor="bgp-af-agg-route-map" className="text-xs"><OptionalText label={t("content.routeMap")} /></Label>
                               <NamedListSelect
                                 id="bgp-af-agg-route-map"
                                 value={aggregateRouteMapDraft}

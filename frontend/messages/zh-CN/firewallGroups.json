@@ -55,7 +55,6 @@
     "portGroups": "端口组",
     "searchPlaceholder": "按名称、描述或成员搜索...",
     "filterAll": "全部（{count}）",
-    "filterType": "{label}（{count}）",
     "createGroup": "创建分组",
     "editGroup": "编辑 {name}",
     "deleteGroup": "删除 {name}",
@@ -64,9 +63,9 @@
     "includedCount": "包含 {count} 个",
     "members": "成员（{count}）",
     "more": "+{count} 个",
-    "allMembers": "全部成员（{count}）：",
+    "allMembers": "全部成员（{count}）",
     "includes": "包含（{count}）",
-    "allIncluded": "全部包含的分组（{count}）：",
+    "allIncluded": "全部包含的分组（{count}）",
     "showing": "显示 {shown} / {total} 个分组"
   },
   "form": {

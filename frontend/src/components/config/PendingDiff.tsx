@@ -34,6 +34,7 @@ const MARK: Record<PendingDiffLine["status"], string> = { added: "+", removed: "
 
 function Line({ line, diff }: { line: PendingDiffLine; diff: PendingDiff }) {
   const t = useTranslations("configChanges.pending");
+  const tc = useTranslations("common");
   const locale = useLocale();
   const status = diffStatusKey(line.status);
   const old = diffOldValue(line);
@@ -44,7 +45,7 @@ function Line({ line, diff }: { line: PendingDiffLine; diff: PendingDiff }) {
       style={{ paddingLeft: `${line.depth * 1.25 + 1.25}rem` }}
     >
       <span aria-hidden="true" className="absolute select-none" style={{ marginLeft: "-1rem" }}>{MARK[line.status]}</span>
-      {status && <span className="sr-only">{t("diffLineStatus", { status: t(status) })}</span>}
+      {status && <span className="sr-only">{tc("inlineLabel", { label: t(status) })} </span>}
       {line.more > 0 ? (
         <span className="italic">{t("diffMore", { count: line.more })}</span>
       ) : (

@@ -241,7 +241,7 @@ describe("the administration panels' catches", () => {
   it("build no brackets around a translated text in the markup", () => {
     assert.deepEqual(lines(/\(\{t[a-z]?(?:\.rich)?\(|\(\{[\w.]+\}\)/g, screens), []);
     for (const path of ["src/components/user-management/UserModal.tsx", "src/components/organizations/OrgModal.tsx"]) {
-      assert.match(read(path), /tc\.rich\("optionalField", \{ label: tc\("\w+"\), muted \}\)/, path);
+      assert.match(read(path), /<OptionalText label=\{tc\("\w+"\)\} \/>/, path);
     }
     for (const locale of ["en", "zh-CN"]) {
       const text: string = JSON.parse(read(`messages/${locale}/common.json`)).optionalField;

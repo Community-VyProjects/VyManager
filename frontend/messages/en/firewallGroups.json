@@ -55,7 +55,6 @@
     "portGroups": "Port Groups",
     "searchPlaceholder": "Search by name, description, or members...",
     "filterAll": "All ({count})",
-    "filterType": "{label} ({count})",
     "createGroup": "Create Group",
     "editGroup": "Edit {name}",
     "deleteGroup": "Delete {name}",
@@ -64,9 +63,9 @@
     "includedCount": "{count} included",
     "members": "Members ({count})",
     "more": "+{count} more",
-    "allMembers": "All Members ({count}):",
+    "allMembers": "All Members ({count})",
     "includes": "Includes ({count})",
-    "allIncluded": "All Included Groups ({count}):",
+    "allIncluded": "All Included Groups ({count})",
     "showing": "Showing {shown} of {total} {count, plural, one {group} other {groups}}"
   },
   "form": {

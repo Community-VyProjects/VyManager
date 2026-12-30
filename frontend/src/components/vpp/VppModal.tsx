@@ -572,7 +572,7 @@ export function VppModal({
     if (isEdit && selectedSubType) {
       return (
         <>
-          {t("modal.editTitle", { type: subTypeLabel(selectedSubType) })}{" "}
+          {tc("inlineLabel", { label: t("modal.editTitle", { type: subTypeLabel(selectedSubType) }) })}{" "}
           <code className="font-mono text-base">{existing.name}</code>
         </>
       );

@@ -8,9 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Plus, X } from "lucide-react";
 import { withDraftValue } from "@/lib/multi-value-drafts";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   label: string;
+  /** Says on the label that the list may stay empty. */
+  optional?: boolean;
   values: string[];
   onChange: (values: string[]) => void;
   placeholder?: string;
@@ -52,6 +55,7 @@ interface Props {
 /** Reusable editor for a VyOS multi-value list rendered as removable chips. */
 export function MultiValueInput({
   label,
+  optional,
   values,
   onChange,
   placeholder,
@@ -87,7 +91,7 @@ export function MultiValueInput({
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={inputId}>{label}</Label>
+      <Label htmlFor={inputId}>{optional ? <OptionalText label={label} /> : label}</Label>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {values.map((v, index) => (

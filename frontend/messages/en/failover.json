@@ -65,15 +65,13 @@
     "addDescription": "Configure a new failover route with health-checked next-hops.",
     "addNextHop": "Add Next-Hop",
     "nextHopN": "Next-Hop #{n}",
-    "addressRequired": "Address *",
+    "address": "Address",
     "metric": "Metric",
     "interface": "Interface",
-    "interfaceRequired": "Interface *",
     "onlink": "Onlink",
     "createFailed": "Failed to create the failover route",
     "updateFailed": "Failed to update the failover route",
     "addDhcpInterface": "Add DHCP Interface",
-    "dhcpInterfaceN": "DHCP Interface #{n}",
-    "nameRequired": "Name *"
+    "dhcpInterfaceN": "DHCP Interface #{n}"
   }
 }

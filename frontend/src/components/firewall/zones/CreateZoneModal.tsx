@@ -143,7 +143,7 @@ export function CreateZoneModal({
             )}
 
             <div className="space-y-1">
-              <p className="text-sm font-medium">{t("createZone.provisionedChains")}</p>
+              <p className="text-sm font-medium">{tc("inlineLabel", { label: t("createZone.provisionedChains") })}</p>
               {chainBadges("secondary")}
               <p className="text-xs text-muted-foreground">{t("createZone.chainsHelp")}</p>
             </div>

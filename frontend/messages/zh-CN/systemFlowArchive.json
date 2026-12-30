@@ -81,7 +81,7 @@
     "restoreSelected": "恢复所选",
     "confirmRestore": "确认恢复",
     "confirmDescription": "这将立即替换你的运行配置。",
-    "restoringFile": "要恢复的文件：",
+    "restoringFile": "要恢复的文件",
     "addedInline": "+{count} 新增",
     "removedInline": "-{count} 删除",
     "modifiedInline": "~{count} 修改",

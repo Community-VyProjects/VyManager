@@ -26,6 +26,7 @@ import type { RipRanges, RipRedistribute } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { ripRedistributeProblem } from "@/lib/api/rip-save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RipRedistributeModalProps {
   open: boolean;
@@ -130,17 +131,17 @@ export function RipRedistributeModal({
           {/* Metric */}
           <NumberField
             id="rip-redist-metric"
-            label={`${t("redistribute.metric")} ${t("redistModal.metricHint", { min: ranges.metric.min, max: ranges.metric.max })}`}
+            label={t("redistribute.metric")}
+            optional
             value={metric}
             onChange={setMetric}
             range={ranges.metric}
-            placeholder={tc("default")}
             disabled={loading}
           />
 
           {/* Route Map */}
           <div className="space-y-2">
-            <Label htmlFor="rip-redist-route-map">{t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span></Label>
+            <Label htmlFor="rip-redist-route-map"><OptionalText label={t("redistribute.routeMap")} /></Label>
             <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} disabled={loading} />
           </div>
         </div>

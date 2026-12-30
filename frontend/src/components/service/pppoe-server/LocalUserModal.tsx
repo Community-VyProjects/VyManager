@@ -23,6 +23,7 @@ import { localUserProblem, type PPPoELocalUserDraft } from "@/lib/api/pppoe-serv
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isFieldRange } from "@/lib/save-issue";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface LocalUserModalProps {
   open: boolean;
@@ -115,7 +116,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, capabilities, ex
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="pppoe-user-ip">{t("localUser.staticIp")}</Label>
+            <Label htmlFor="pppoe-user-ip"><OptionalText label={t("localUser.staticIp")} /></Label>
             <Input
               id="pppoe-user-ip"
               value={draft.static_ip}

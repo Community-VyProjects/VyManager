@@ -100,7 +100,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, range
             <fieldset disabled={saving} className="space-y-4">
               <div className="flex items-center gap-2 bg-muted/30 border border-muted rounded-md px-3 py-2">
                 <span className="text-xs text-muted-foreground">
-                  {isEdit ? t("form.ruleNumber") : t("form.ruleNumberAuto")}
+                  {tc("inlineLabel", { label: isEdit ? t("fields.ruleNumber") : t("form.ruleNumberAuto") })}
                 </span>
                 <span className="font-mono font-semibold text-sm text-primary">
                   {original ? original.rule_number : ruleNumber ?? "—"}

@@ -38,6 +38,7 @@ import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
 import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
+import { OptionalText } from "@/components/ui/optional-text";
 
 const PICKS = ["pki"] as const;
 
@@ -422,7 +423,7 @@ export function RemoteAccessModal({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="ra-x509-passphrase">{t("modal.passphrase")}</Label>
+                    <Label htmlFor="ra-x509-passphrase"><OptionalText label={t("modal.passphrase")} /></Label>
                     <SecretInput
                       id="ra-x509-passphrase"
                       value={draft.x509_passphrase}

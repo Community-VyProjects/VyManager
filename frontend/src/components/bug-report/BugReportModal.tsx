@@ -38,6 +38,7 @@ import {
   hasRecentErrors,
 } from "@/lib/error-capture";
 import { Loads } from "@/lib/overlapping-reads";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface BugReportModalProps {
   open: boolean;
@@ -359,7 +360,7 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="br-error">{t("bugReport.errorLabel")}</Label>
+                <Label htmlFor="br-error"><OptionalText label={t("bugReport.errorLabel")} /></Label>
                 {errorText.trim() && (
                   <button
                     type="button"

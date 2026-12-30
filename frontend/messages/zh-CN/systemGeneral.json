@@ -42,7 +42,6 @@
     "saved": "主机映射 {name} 已保存",
     "title": "添加静态主机映射",
     "editTitle": "编辑静态主机映射：{name}",
-    "ipAddresses": "IP 地址",
-    "aliasesOptional": "别名（可选）"
+    "ipAddresses": "IP 地址"
   }
 }

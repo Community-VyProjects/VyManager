@@ -153,7 +153,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                   value={draft.network_type ?? ""}
                   names={values.network_types || []}
                   onValueChange={(v) => set({ network_type: v || null })}
-                  noneLabel={tm("modal.defaultOption")}
+                  noneLabel={tc("default")}
                 />
               </div>
             )}

@@ -27,6 +27,7 @@ import { ripngRange, ripngRedistributeProblem } from "@/lib/api/ripng-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useRipngProblemText } from "./useRipngProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RipngRedistributeModalProps {
   open: boolean;
@@ -129,18 +130,18 @@ export function RipngRedistributeModal({
           {/* Metric */}
           <NumberField
             id="ripng-redist-metric"
-            label={`${t("redistribute.metric")} ${metricRange ? t("redistModal.metricHint", metricRange) : t("modal.optionalHint")}`}
+            label={t("redistribute.metric")}
+            optional
             value={metric}
             onChange={setMetric}
             range={metricRange}
-            placeholder={tc("default")}
             disabled={loading}
           />
 
           {/* Route Map */}
           <div className="space-y-2">
             <Label htmlFor="ripng-redist-route-map">
-              {t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span>
+              <OptionalText label={t("redistribute.routeMap")} />
             </Label>
             <NamedListSelect
               id="ripng-redist-route-map"

@@ -376,7 +376,7 @@ export function FailoverRouteModal({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-addr`}>{t("modal.addressRequired")}</Label>
+                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-addr`}>{t("modal.address")} <span className="text-destructive">*</span></Label>
                     <Input
                       id={`nh-${nhIndex}-addr`}
                       className="h-8 text-xs font-mono"
@@ -386,7 +386,7 @@ export function FailoverRouteModal({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-iface`}>{t("modal.interfaceRequired")}</Label>
+                    <Label className="text-xs" htmlFor={`nh-${nhIndex}-iface`}>{t("modal.interface")} <span className="text-destructive">*</span></Label>
                     <InterfaceSelect
                       id={`nh-${nhIndex}-iface`}
                       disabled={loading}
@@ -443,7 +443,7 @@ export function FailoverRouteModal({
 
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <Label className="text-xs" htmlFor={`dhcp-${dIndex}-name`}>{t("modal.nameRequired")}</Label>
+                          <Label className="text-xs" htmlFor={`dhcp-${dIndex}-name`}>{tc("name")} <span className="text-destructive">*</span></Label>
                           <InterfaceSelect
                             id={`dhcp-${dIndex}-name`}
                             disabled={loading}

@@ -127,6 +127,7 @@ interface CustomTooltipProps {
 
 function SpeedTooltip({ active, payload, label }: CustomTooltipProps) {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-background border rounded-lg shadow-lg px-3 py-2 text-xs space-y-1">
@@ -140,7 +141,7 @@ function SpeedTooltip({ active, payload, label }: CustomTooltipProps) {
             style={{ backgroundColor: p.color }}
           />
           <span className="text-muted-foreground">
-            {p.dataKey === "rx" ? t("networkSpeed.download") : t("networkSpeed.upload")}:
+            {tc("inlineLabel", { label: p.dataKey === "rx" ? t("networkSpeed.download") : t("networkSpeed.upload") })}
           </span>
           <span className="font-semibold tabular-nums" style={{ color: p.color }}>
             {formatSpeed(p.value)}

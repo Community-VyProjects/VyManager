@@ -128,7 +128,7 @@
     "pullFailedSeeAbove": "拉取镜像失败 — 详见上方。",
     "unexpectedError": "发生意外错误",
     "title": "安装 {name}",
-    "selectOption": "— 请选择 —",
+    "selectOption": "请选择",
     "fixedConfig": "固定配置",
     "fixedImage": "镜像：{image}",
     "fixedRestart": "重启策略：{restart}",
@@ -140,7 +140,7 @@
     "modeExistingHelp": "连接到已配置的 VyOS 容器网络。",
     "modeNewHelp": "在安装过程中创建新的 VyOS 容器网络。",
     "network": "网络",
-    "chooseNetwork": "— 选择网络 —",
+    "chooseNetwork": "选择网络",
     "noNetworksYet": "尚未配置网络。",
     "subnetPrefix": "子网前缀",
     "review": "确认",
@@ -153,7 +153,6 @@
     "deploying": "正在部署…",
     "deploy": "部署",
     "ipAddress": "IP 地址",
-    "macAddress": "MAC 地址",
-    "optionalSuffix": "（可选）"
+    "macAddress": "MAC 地址"
   }
 }

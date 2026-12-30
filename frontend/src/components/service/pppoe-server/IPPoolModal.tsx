@@ -21,6 +21,7 @@ import { pppoeServerService, PPPoEIPv4Pool } from "@/lib/api/pppoe-server";
 import { ipPoolProblem, type PPPoEIPPoolDraft } from "@/lib/api/pppoe-server-save-ops";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface IPPoolModalProps {
   open: boolean;
@@ -111,7 +112,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
           />
 
           <div className="space-y-2">
-            <Label htmlFor="pppoe-pool-next">{t("ipPool.nextPool")}</Label>
+            <Label htmlFor="pppoe-pool-next"><OptionalText label={t("ipPool.nextPool")} /></Label>
             <NamedListSelect
               id="pppoe-pool-next"
               value={draft.next_pool}

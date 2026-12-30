@@ -381,7 +381,7 @@ describe("the review of what the pending changes do", () => {
   it("has every message of the review in both languages, with the values the screen passes", () => {
     const WORDS: Record<string, string[]> = {
       tabResult: [], tabByChange: ["count"], diffLoading: [], diffFailed: [], diffNothing: [], diffMore: ["count"],
-      diffAdded: [], diffRemoved: [], diffChanged: [], diffLineStatus: ["status"], diffWas: ["value"],
+      diffAdded: [], diffRemoved: [], diffChanged: [], diffWas: ["value"],
       diffSecretChanged: [], diffLeftOut: ["count"],
     };
     const placeholders = (message: string) =>

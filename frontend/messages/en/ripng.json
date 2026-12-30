@@ -80,8 +80,7 @@
     "confirm": "Delete {type, select, interface {Interface} redistribution {Redistribution} network {Network} aggregateAddress {Aggregate Address} route {Static Route} passiveInterface {Passive Interface} ripng {RIPng} other {Interface Filter}}"
   },
   "modal": {
-    "adding": "Adding...",
-    "optionalHint": "(optional)"
+    "adding": "Adding..."
   },
   "validation": {
     "selectInterface": "Please select an interface",
@@ -110,7 +109,6 @@
     "addTitle": "Add Redistribution",
     "editDescription": "Modify redistribution settings for {protocol}.",
     "addDescription": "Configure a new protocol to redistribute into RIPng.",
-    "selectProtocol": "Select protocol",
-    "metricHint": "(optional, {min}–{max})"
+    "selectProtocol": "Select protocol"
   }
 }

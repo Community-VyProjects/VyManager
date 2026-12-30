@@ -4,7 +4,6 @@
   "filter": "筛选",
   "all": "全部",
   "allTypes": "全部类型",
-  "columnsLabel": "显示列：",
   "columns": {
     "title": "标题",
     "context": "位置",

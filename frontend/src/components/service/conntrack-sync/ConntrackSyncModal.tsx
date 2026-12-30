@@ -38,6 +38,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { isFieldRange } from "@/lib/save-issue";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
@@ -173,7 +174,7 @@ export function ConntrackSyncModal({ config, capabilities, onClose, onSubmit }: 
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor={`conntrack-peer-${index}`} className="text-xs">{t("modal.peerIp")}</Label>
+                      <Label htmlFor={`conntrack-peer-${index}`} className="text-xs"><OptionalText label={t("modal.peerIp")} /></Label>
                       <Input
                         id={`conntrack-peer-${index}`}
                         placeholder={t("modal.peerIpPlaceholder")}

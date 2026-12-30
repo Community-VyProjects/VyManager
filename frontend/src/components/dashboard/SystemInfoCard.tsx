@@ -93,6 +93,7 @@ export function SystemInfoCard({
   onHeightChange,
 }: SystemInfoCardProps) {
   const t = useTranslations("dashboard");
+  const tc = useTranslations("common");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { data: sseData } = useDashboardData();
   const streamError = useChannelError("system-info");
@@ -215,7 +216,7 @@ export function SystemInfoCard({
                 <>
                   <div className="flex justify-between text-xs text-muted-foreground">
                     <span>
-                      {t("systemInfo.used")} <span className="text-foreground font-medium">{memory.used}</span>
+                      {tc("inlineLabel", { label: t("systemInfo.used") })} <span className="text-foreground font-medium">{memory.used}</span>
                     </span>
                     <span className="font-medium">{memPct.toFixed(1)}%</span>
                   </div>

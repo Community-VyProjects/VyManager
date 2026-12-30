@@ -145,7 +145,7 @@ export function ArchiveRestoreModal({
         <>
           {t("archive.confirmDescription")}
           <span className="mt-3 block rounded border px-3 py-2 bg-muted/30">
-            <span className="block text-xs text-muted-foreground">{t("archive.restoringFile")}</span>
+            <span className="block text-xs text-muted-foreground">{tc("inlineLabel", { label: t("archive.restoringFile") })}</span>
             <span className="block font-mono text-sm font-medium break-all text-foreground">{filename}</span>
           </span>
           {summary && (summary.added > 0 || summary.removed > 0 || summary.modified > 0) && (

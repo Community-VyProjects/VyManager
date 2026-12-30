@@ -118,7 +118,7 @@ export function FirewallChainModal({
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             {!existing && (
               <div className="space-y-2">
-                <Label htmlFor="chain-name">{t("chainModal.name")}</Label>
+                <Label htmlFor="chain-name">{t("chainModal.name")} <span className="text-destructive">*</span></Label>
                 <Input id="chain-name" value={name} onChange={(e) => setName(e.target.value)} className="font-mono" />
               </div>
             )}
