@@ -351,9 +351,9 @@ export function BridgeRuleModal({
       textField(field, label, rangePlaceholder(field))
     );
 
-  const pickField = (field: BridgeValueField, label: string, names: string[]) => (
+  const pickField = (field: BridgeValueField, label: string, names: string[], required = false) => (
     <div className="space-y-2" key={field}>
-      <Label htmlFor={`bridge-${field}`}>{label}</Label>
+      <Label htmlFor={`bridge-${field}`}>{label}{required && <span className="text-destructive"> *</span>}</Label>
       <NamedListSelect
         disabled={saving}
         id={`bridge-${field}`}
@@ -568,7 +568,7 @@ export function BridgeRuleModal({
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="bridge-action">{t("ruleModal.actionRequired")}</Label>
+                    <Label htmlFor="bridge-action">{t("page.tableAction")} <span className="text-destructive">*</span></Label>
                     <Select value={draft.action} onValueChange={setAction} disabled={saving}>
                       <SelectTrigger id="bridge-action">
                         <SelectValue />
@@ -582,7 +582,7 @@ export function BridgeRuleModal({
                       </SelectContent>
                     </Select>
                   </div>
-                  {draft.action === "jump" && pickField("jump_target", t("ruleModal.jumpTarget"), jumpTargets)}
+                  {draft.action === "jump" && pickField("jump_target", t("ruleModal.jumpTarget"), jumpTargets, true)}
                   {draft.action === "queue" && rangedField("queue", t("ruleModal.queueNumber"))}
                 </div>
 

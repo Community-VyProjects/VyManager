@@ -165,7 +165,6 @@
     "selectCa": "选择 CA",
     "assignedClient": "已分配的客户端",
     "manual": "其他 / 手动选择证书",
-    "disabledClient": "{name}（已禁用）",
     "matchedCert": "已匹配证书 <mono>{cert}</mono>",
     "fixedIp": "· 服务器分配固定 IP <mono>{ip}</mono>",
     "noMatch": "没有证书的通用名称（CN）为 <mono>{name}</mono>。除非导出证书的 CN 与之匹配，否则按客户端设置（固定 IP、路由）不会生效。请在下方选择证书。",

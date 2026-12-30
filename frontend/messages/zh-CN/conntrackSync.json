@@ -56,7 +56,7 @@
     "noInterfaces": "尚未配置接口。请在下方添加。",
     "interface": "接口",
     "noInterfacesFound": "未找到接口",
-    "peerIp": "对端 IP（可选）",
+    "peerIp": "对端 IP",
     "peerIpPlaceholder": "例如 10.0.0.2",
     "acceptProtocols": "接受的协议",
     "expectSync": "期望连接同步",

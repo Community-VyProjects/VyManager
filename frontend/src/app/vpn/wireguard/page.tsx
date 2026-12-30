@@ -504,12 +504,12 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="flex items-center gap-2">
                 <Shield className="h-4 w-4 text-primary" />
-                <span className="text-muted-foreground">{t("page.tunnelsLabel")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.tunnels") })}</span>
                 <span className="font-medium">{config?.interfaces.length || 0}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-purple-500" />
-                <span className="text-muted-foreground">{t("page.peersLabel")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.peers") })}</span>
                 <span className="font-medium">
                   {config?.interfaces.reduce((sum, i) => sum + i.peer_count, 0) || 0}
                 </span>

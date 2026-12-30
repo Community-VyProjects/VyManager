@@ -32,7 +32,7 @@
   },
   "modal": {
     "createTitle": "创建 VPP 接口",
-    "editTitle": "编辑 VPP {type}：",
+    "editTitle": "编辑 VPP {type}",
     "selectTypeDescription": "选择要创建的 VPP 接口类型。",
     "editDescription": "修改 VPP {type} 接口配置。",
     "createDescription": "配置新的 VPP {type} 接口。",

@@ -376,4 +376,8 @@ describe("shared whole-number normalizer", () => {
       assert.ok(!COPIES.some((shape) => shape.test(fine)), fine);
     }
   });
+
+  it("says on the label that an optional field may stay empty", () => {
+    assert.ok(read("src/components/ui/number-field.tsx").includes("{optional ? <OptionalText label={label} /> : label}"));
+  });
 });

@@ -51,7 +51,7 @@
   "chainModal": {
     "createTitle": "创建自定义链",
     "settingsTitle": "{chain} 链的设置",
-    "name": "链名称 *",
+    "name": "链名称",
     "defaultAction": "默认动作",
     "defaultJumpTarget": "默认跳转目标",
     "defaultLog": "记录默认动作日志",

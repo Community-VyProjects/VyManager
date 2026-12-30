@@ -8,8 +8,6 @@
     "routeMap": "Route Map",
     "protocol": "Protocol",
     "addressFamily": "Address family",
-    "metricOptional": "Metric (optional)",
-    "routeMapOptional": "Route Map (optional)",
     "always": "Always",
     "selectLevel": "Select level",
     "selectProtocol": "Select protocol",

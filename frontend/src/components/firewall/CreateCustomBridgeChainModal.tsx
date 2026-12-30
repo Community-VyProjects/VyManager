@@ -96,7 +96,7 @@ export function CreateCustomBridgeChainModal({
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="bridge-chain-name">{t("createChain.chainName")}</Label>
+              <Label htmlFor="bridge-chain-name">{t("createChain.chainName")} <span className="text-destructive">*</span></Label>
               <Input
                 id="bridge-chain-name"
                 placeholder={t("createChain.chainNamePlaceholder")}

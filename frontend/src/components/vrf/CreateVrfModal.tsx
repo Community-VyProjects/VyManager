@@ -76,7 +76,7 @@ export function CreateVrfModal({ open, onOpenChange, onCreated, instances, capab
 
         <fieldset disabled={saving} className="space-y-4 min-w-0">
           <div className="space-y-2">
-            <Label htmlFor="vrf-name">{t("create.nameLabel")}</Label>
+            <Label htmlFor="vrf-name">{tc("name")} <span className="text-destructive">*</span></Label>
             <Input
               id="vrf-name"
               placeholder={t("example", { value: "MGMT, CUSTOMER" })}
@@ -87,7 +87,8 @@ export function CreateVrfModal({ open, onOpenChange, onCreated, instances, capab
 
           <NumberField
             id="vrf-table"
-            label={t("create.tableLabel")}
+            label={t("tableId")}
+            required
             value={form.table}
             onChange={(table) => patch({ table })}
             range={capabilities.ranges.table}

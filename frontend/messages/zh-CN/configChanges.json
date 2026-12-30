@@ -12,8 +12,8 @@
     "noAdded": "没有新增项",
     "noRemoved": "没有删除项",
     "noModified": "没有修改项",
-    "old": "旧值：",
-    "new": "新值：",
+    "old": "旧值",
+    "new": "新值",
     "noCommands": "没有可显示的命令",
     "noDifferences": "与当前配置无差异"
   },
@@ -38,7 +38,6 @@
     "discardedMessage": "配置已恢复到上次保存的状态。",
     "unsavedTitle": "未保存的配置更改",
     "detected": "检测到 {count} 项更改",
-    "withDetails": "{summary}（{details}）",
     "addedPart": "新增 {count} 项",
     "removedPart": "删除 {count} 项",
     "modifiedPart": "修改 {count} 项",
@@ -108,7 +107,6 @@
     "diffAdded": "新增",
     "diffRemoved": "删除",
     "diffChanged": "修改",
-    "diffLineStatus": "{status}：",
     "diffWas": "原为 <old>{value}</old>",
     "diffSecretChanged": "机密值已更改",
     "diffLeftOut": "{count, plural, other {# 项待提交的更改未包含在此比较中：它们在此处无法读取、为其他 VyOS 版本保存、已不再符合配置，或保存时所用的写入权限您已不再拥有。可在“按更改”中查看。}}"

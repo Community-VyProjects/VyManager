@@ -58,6 +58,7 @@ import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 import type { NumberRange } from "@/lib/validators/number-range";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface InterfaceModalProps {
   open: boolean;
@@ -169,6 +170,7 @@ export function InterfaceModal({
     value: string,
     onChange: (value: string) => void,
     range?: NumberRange,
+    optional?: boolean,
   ) => (
     <NumberField
       id={id}
@@ -176,6 +178,7 @@ export function InterfaceModal({
       value={value}
       onChange={onChange}
       range={range}
+      optional={optional}
     />
   );
 
@@ -255,7 +258,7 @@ export function InterfaceModal({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="wg-description">{t("shared.descriptionOptional")}</Label>
+                  <Label htmlFor="wg-description"><OptionalText label={tc("description")} /></Label>
                   <Input
                     id="wg-description"
                     value={form.description}
@@ -352,7 +355,8 @@ export function InterfaceModal({
 
                 <MultiValueInput
                   id="wg-addresses"
-                  label={isEdit ? t("interfaceModal.addresses") : t("interfaceModal.addressesOptional")}
+                  label={t("interfaceModal.addresses")}
+                  optional={!isEdit}
                   values={form.addresses}
                   onChange={(addresses) => update({ addresses })}
                   draft={drafts.addresses}
@@ -364,13 +368,13 @@ export function InterfaceModal({
               </TabsContent>
 
               <TabsContent value="advanced" className="space-y-4 mt-4">
-                {numberField("wg-mtu", t("interfaceModal.mtuOptional"), form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"))}
+                {numberField("wg-mtu", t("importConfig.mtu"), form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"), true)}
 
-                {numberField("wg-fwmark", t("interfaceModal.fwmarkOptional"), form.fwmark, (fwmark) => update({ fwmark }), wireguardRange(capabilities, "fwmark"))}
+                {numberField("wg-fwmark", t("importConfig.fwmark"), form.fwmark, (fwmark) => update({ fwmark }), wireguardRange(capabilities, "fwmark"), true)}
 
                 {maxDnsRetrySupported(capabilities) &&
-                  numberField("wg-maxDnsRetry", t("interfaceModal.maxDnsRetryOptional"), form.maxDnsRetry,
-                    (maxDnsRetry) => update({ maxDnsRetry }), wireguardRange(capabilities, "max_dns_retry"))}
+                  numberField("wg-maxDnsRetry", t("interfaceModal.maxDnsRetry"), form.maxDnsRetry,
+                    (maxDnsRetry) => update({ maxDnsRetry }), wireguardRange(capabilities, "max_dns_retry"), true)}
 
                 <div className="flex items-center space-x-2 rounded-lg border p-3">
                   <Checkbox

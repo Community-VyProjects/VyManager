@@ -12,8 +12,8 @@
     "noAdded": "No items added",
     "noRemoved": "No items removed",
     "noModified": "No items modified",
-    "old": "Old:",
-    "new": "New:",
+    "old": "Old",
+    "new": "New",
     "noCommands": "No commands to show",
     "noDifferences": "No differences from current config"
   },
@@ -38,7 +38,6 @@
     "discardedMessage": "Configuration has been reverted to the last saved state.",
     "unsavedTitle": "Unsaved Configuration Changes",
     "detected": "{count, plural, one {# change} other {# changes}} detected",
-    "withDetails": "{summary} ({details})",
     "addedPart": "{count} added",
     "removedPart": "{count} removed",
     "modifiedPart": "{count} modified",
@@ -108,7 +107,6 @@
     "diffAdded": "added",
     "diffRemoved": "removed",
     "diffChanged": "changed",
-    "diffLineStatus": "{status}: ",
     "diffWas": "was <old>{value}</old>",
     "diffSecretChanged": "secret value changed",
     "diffLeftOut": "{count, plural, one {# pending change is not in this comparison: it cannot be read here, was saved for another VyOS version, no longer fits the configuration, or was saved with a write permission you no longer have. It is listed under By change.} other {# pending changes are not in this comparison: they cannot be read here, were saved for another VyOS version, no longer fit the configuration, or were saved with a write permission you no longer have. They are listed under By change.}}"

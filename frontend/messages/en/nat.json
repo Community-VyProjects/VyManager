@@ -140,8 +140,7 @@
     }
   },
   "form": {
-    "ruleNumber": "Rule number:",
-    "ruleNumberAuto": "Rule number (auto-assigned):",
+    "ruleNumberAuto": "Rule number (auto-assigned)",
     "descriptionPlaceholder": "Optional description for this rule",
     "tabBasic": "Basic",
     "tabAdvanced": "Advanced",

@@ -126,7 +126,7 @@ export function AddLeaseToStaticMappingModal({
           {/* Context Info */}
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
-            <span>{t("networkLabel")}{" "}<span className="font-medium text-foreground">{network.name}</span></span>
+            <span>{tc("inlineLabel", { label: t("network") })}{" "}<span className="font-medium text-foreground">{network.name}</span></span>
           </div>
 
           {/* Original Lease Info */}

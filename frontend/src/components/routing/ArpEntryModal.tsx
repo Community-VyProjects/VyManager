@@ -25,6 +25,7 @@ import {
 } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
+import { OptionalText } from "@/components/ui/optional-text";
 
 export interface ArpExisting {
   interface: string;
@@ -160,7 +161,7 @@ export function ArpEntryModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="description">{t("shared.descriptionOptional")}</Label>
+            <Label htmlFor="description"><OptionalText label={tc("description")} /></Label>
             <Input
               id="description"
               placeholder={t("arpModal.descriptionPlaceholder")}

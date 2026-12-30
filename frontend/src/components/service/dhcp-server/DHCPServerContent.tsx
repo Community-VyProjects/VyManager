@@ -534,22 +534,22 @@ export function DHCPServerContent() {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div className="flex items-center gap-2">
                 <Server className="h-4 w-4 text-blue-500" />
-                <span className="text-muted-foreground">{t("page.stats.networks")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.stats.networks") })}</span>
                 <span className="font-medium">{totalNetworks}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-green-500" />
-                <span className="text-muted-foreground">{t("page.stats.subnets")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.tabs.subnets") })}</span>
                 <span className="font-medium">{totalSubnets}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-emerald-500" />
-                <span className="text-muted-foreground">{t("page.stats.leases")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.tabs.leases") })}</span>
                 <span className="font-medium">{leasesError ? "—" : totalActiveLeases}</span>
               </div>
               <div className="flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-purple-500" />
-                <span className="text-muted-foreground">{t("page.stats.static")}</span>
+                <span className="text-muted-foreground">{tc("inlineLabel", { label: t("page.columns.static") })}</span>
                 <span className="font-medium">{totalStatic}</span>
               </div>
             </div>
@@ -862,7 +862,7 @@ export function DHCPServerContent() {
                     {/* Filters and Add Button */}
                     <div className="flex flex-wrap items-center gap-4 mb-4">
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
+                        <span className="text-sm text-muted-foreground">{tc("inlineLabel", { label: t("subnet") })}</span>
                         <Select value={rangeSubnet} onValueChange={setRangeSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
@@ -1023,7 +1023,7 @@ export function DHCPServerContent() {
                         />
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
+                        <span className="text-sm text-muted-foreground">{tc("inlineLabel", { label: t("subnet") })}</span>
                         <Select value={staticSubnet} onValueChange={setStaticSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
@@ -1178,7 +1178,7 @@ export function DHCPServerContent() {
                         />
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{t("page.stateLabel")}</span>
+                        <span className="text-sm text-muted-foreground">{tc("inlineLabel", { label: t("page.columns.state") })}</span>
                         <Select value={leaseState} onValueChange={setLeaseStateFilter}>
                           <SelectTrigger aria-label={t("page.columns.state")} className="w-[160px]">
                             <SelectValue placeholder={t("page.all")} />
@@ -1194,7 +1194,7 @@ export function DHCPServerContent() {
                         </Select>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
+                        <span className="text-sm text-muted-foreground">{tc("inlineLabel", { label: t("subnet") })}</span>
                         <Select value={leaseSubnetValue} onValueChange={setLeaseSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />

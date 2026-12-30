@@ -135,7 +135,7 @@
     "authMode": "Authentication Mode",
     "preSharedKey": "Pre-Shared Key",
     "pskRequired": "Pre-shared secret mode needs a pre-shared key",
-    "passphrase": "Passphrase (optional)",
+    "passphrase": "Passphrase",
     "caRequired": "Select at least one CA certificate",
     "certificateRequired": "Select a certificate",
     "localAddressPlaceholder": "any or IP address",

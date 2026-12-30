@@ -80,8 +80,7 @@
     "confirm": "删除{type, select, interface {接口} redistribution {重分发} network {网络} aggregateAddress {聚合地址} route {静态路由} passiveInterface {被动接口} ripng {RIPng} other {接口过滤器}}"
   },
   "modal": {
-    "adding": "正在添加...",
-    "optionalHint": "（可选）"
+    "adding": "正在添加..."
   },
   "validation": {
     "selectInterface": "请选择一个接口",
@@ -110,7 +109,6 @@
     "addTitle": "添加重分发",
     "editDescription": "修改 {protocol} 的重分发设置。",
     "addDescription": "配置一个要重分发到 RIPng 的新协议。",
-    "selectProtocol": "选择协议",
-    "metricHint": "（可选，{min}–{max}）"
+    "selectProtocol": "选择协议"
   }
 }

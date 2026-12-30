@@ -135,7 +135,7 @@
     "authMode": "认证模式",
     "preSharedKey": "预共享密钥",
     "pskRequired": "预共享密钥模式需要预共享密钥",
-    "passphrase": "口令（可选）",
+    "passphrase": "口令",
     "caRequired": "请至少选择一个 CA 证书",
     "certificateRequired": "请选择证书",
     "localAddressPlaceholder": "any 或 IP 地址",

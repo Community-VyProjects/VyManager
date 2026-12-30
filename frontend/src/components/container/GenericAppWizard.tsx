@@ -44,6 +44,7 @@ import {
 import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useContainerProblemText, useNetworkProblemText } from "./useContainerProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 type NetworkMode = "host" | "existing" | "new";
 type TaskStatus = "pending" | "running" | "done" | "error";
@@ -773,7 +774,7 @@ function IpMacFields({ allowStaticIp, showMac, macKeywords, netAddress, setNetAd
     <div className="grid gap-3 grid-cols-1">
       {allowStaticIp && (
         <div className="space-y-1.5">
-          <Label htmlFor="wiz-address">{t("wizard.ipAddress")} <span className="text-muted-foreground font-normal">{t("wizard.optionalSuffix")}</span></Label>
+          <Label htmlFor="wiz-address"><OptionalText label={t("wizard.ipAddress")} /></Label>
           <Input
             id="wiz-address"
             value={netAddress}
@@ -786,7 +787,7 @@ function IpMacFields({ allowStaticIp, showMac, macKeywords, netAddress, setNetAd
       {showMac && (
         <AttachmentMacSelect
           id="wiz-mac"
-          label={<>{t("wizard.macAddress")} <span className="text-muted-foreground font-normal">{t("wizard.optionalSuffix")}</span></>}
+          label={<OptionalText label={t("wizard.macAddress")} />}
           value={netMac}
           onChange={setNetMac}
           keywords={macKeywords}

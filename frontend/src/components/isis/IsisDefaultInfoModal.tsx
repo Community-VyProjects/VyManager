@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/isis-save-ops";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface IsisDefaultInfoModalProps {
   open: boolean;
@@ -134,14 +135,15 @@ export function IsisDefaultInfoModal({
             </div>
             <NumberField
               id="isis-di-metric"
-              label={t("fields.metricOptional")}
+              label={t("fields.metric")}
+              optional
               value={form.metric}
               onChange={(v) => setForm({ ...form, metric: v })}
               range={ranges.route_metric}
               placeholder={tc("default")}
             />
             <div className="space-y-2">
-              <Label htmlFor="isis-di-route-map">{t("fields.routeMapOptional")}</Label>
+              <Label htmlFor="isis-di-route-map"><OptionalText label={t("fields.routeMap")} /></Label>
               <NamedListSelect
                 id="isis-di-route-map"
                 value={form.route_map}

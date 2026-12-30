@@ -75,6 +75,7 @@ interface SearchOverlayProps {
 
 export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
   const t = useTranslations("search");
+  const tc = useTranslations("common");
   const navTitle = useNavTitle();
   const router = useRouter();
   const { openUnifiedView } = useUnifiedView();
@@ -257,7 +258,7 @@ export function SearchOverlay({ open, onOpenChange }: SearchOverlayProps) {
 
           {/* Column toggles */}
           <div className="flex shrink-0 flex-wrap gap-1.5 px-4 py-1.5 border-b border-border/30 text-[11px]">
-            <span className="text-muted-foreground mr-1 self-center">{t("columnsLabel")}</span>
+            <span className="text-muted-foreground mr-1 self-center">{tc("inlineLabel", { label: tc("columnToggle.columns") })}</span>
             {(["title", "context", "kind", "description"] as SearchColumn[]).map((col) => (
               <button
                 key={col}

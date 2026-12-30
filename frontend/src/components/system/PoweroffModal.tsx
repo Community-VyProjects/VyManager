@@ -13,6 +13,7 @@ import { AlertCircle, PowerOff } from "lucide-react";
 import { powerService } from "@/lib/api/power";
 import { SCHEDULE_MINUTES_RANGE, scheduleRequest } from "@/lib/api/power-schedule";
 import { caughtMessage } from "@/lib/api-error";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface PoweroffModalProps {
   open: boolean;
@@ -121,7 +122,7 @@ export function PoweroffModal({ open, onOpenChange, onSuccess }: PoweroffModalPr
                   </div>
                   <div>
                     <Label htmlFor="date" className="text-sm text-muted-foreground">
-                      {t("modal.dateLabel")}
+                      <OptionalText label={t("modal.dateLabel")} />
                     </Label>
                     <Input
                       id="date"

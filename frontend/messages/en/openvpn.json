@@ -165,7 +165,6 @@
     "selectCa": "Select CA",
     "assignedClient": "Assigned client",
     "manual": "Other / pick certificate manually",
-    "disabledClient": "{name} (disabled)",
     "matchedCert": "Matched certificate <mono>{cert}</mono>",
     "fixedIp": "· server assigns fixed IP <mono>{ip}</mono>",
     "noMatch": "No certificate has a Common Name of <mono>{name}</mono>. Per-client settings (fixed IP, routes) won't apply unless the exported certificate's CN matches. Pick a certificate below.",

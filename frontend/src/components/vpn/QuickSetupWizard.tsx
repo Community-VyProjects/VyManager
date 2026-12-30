@@ -64,6 +64,7 @@ export function QuickSetupWizard({
   interfaces,
 }: QuickSetupWizardProps) {
   const t = useTranslations("wireguard");
+  const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
   const peerRequired = peerRequiredOnCreate(capabilities);
 
@@ -348,11 +349,11 @@ export function QuickSetupWizard({
                   {t("quickSetup.serverDetails")}
                 </h4>
                 <div className="grid grid-cols-2 gap-2 text-sm">
-                  <span className="text-muted-foreground">{t("quickSetup.interfaceLabel")}</span>
+                  <span className="text-muted-foreground">{tc("inlineLabel", { label: t("importConfig.interface") })}</span>
                   <span className="font-mono">{result.interfaceName}</span>
-                  <span className="text-muted-foreground">{t("quickSetup.addressLabel")}</span>
+                  <span className="text-muted-foreground">{tc("inlineLabel", { label: t("importConfig.address") })}</span>
                   <span className="font-mono">{result.interfaceAddress}</span>
-                  <span className="text-muted-foreground">{t("quickSetup.portLabel")}</span>
+                  <span className="text-muted-foreground">{tc("inlineLabel", { label: tc("port") })}</span>
                   <span className="font-mono">{result.port}</span>
                 </div>
                 <div className="pt-2 border-t">

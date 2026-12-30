@@ -62,6 +62,7 @@ import { PrepareRouterBlock } from "./PrepareRouterBlock";
 import { RouterAccessPanel } from "./RouterAccessPanel";
 import { sshUserKind, type SshRow } from "./router-access";
 import { useSitesProblemText } from "./useSitesProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface InstanceModalProps {
   open: boolean;
@@ -259,7 +260,7 @@ export function InstanceModal({
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="instance-description">{t("descriptionOptional")}</Label>
+                    <Label htmlFor="instance-description"><OptionalText label={tc("description")} /></Label>
                     <Textarea
                       id="instance-description"
                       value={draft.description}
@@ -358,7 +359,7 @@ export function InstanceModal({
                   />
 
                   <div className={isEdit ? "rounded-lg border border-border bg-muted/50 p-4 space-y-3" : "space-y-4"}>
-                    {isEdit && <p className="text-sm font-medium">{t("instanceModal.updateCredentials")}</p>}
+                    {isEdit && <p className="text-sm font-medium"><OptionalText label={t("instanceModal.updateCredentials")} /></p>}
 
                     <div className="space-y-2">
                       <Label htmlFor="instance-protocol">{t("instanceModal.protocol")}</Label>

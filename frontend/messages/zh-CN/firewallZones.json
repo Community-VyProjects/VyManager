@@ -71,7 +71,7 @@
     "createdTitle": "区域已创建",
     "createdMessage": "区域 <code>{name}</code> 已成功创建。",
     "localCreated": "已自动为路由器自身的流量创建 <code>LOCAL</code> 区域。",
-    "provisionedChains": "已创建的链：",
+    "provisionedChains": "已创建的链",
     "chainsHelp": "IPv4 链及带 -V6 后缀的 IPv6 链。每条链都有允许全部流量的规则 10，删除它即可开始限制流量。",
     "done": "完成",
     "willProvision": "将要创建",

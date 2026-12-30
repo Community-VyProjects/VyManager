@@ -578,8 +578,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
                                         )}
                                       >
                                         <ArrowRight className="h-3 w-3 mr-1" />
-                                        {nh.address}
-                                        {nh.disable && t("routes.disabledSuffix")}
+                                        {nh.disable ? tc("noted", { text: nh.address, note: tc("disabled") }) : nh.address}
                                       </Badge>
                                     ))}
                                     {route.next_hops.length > 2 && (
@@ -604,8 +603,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
                                           iface.disable && "bg-orange-500/10 text-orange-500 border-orange-500/20"
                                         )}
                                       >
-                                        {iface.interface}
-                                        {iface.disable && t("routes.disabledSuffix")}
+                                        {iface.disable ? tc("noted", { text: iface.interface, note: tc("disabled") }) : iface.interface}
                                       </Badge>
                                     ))}
                                     {route.interfaces.length > 2 && (

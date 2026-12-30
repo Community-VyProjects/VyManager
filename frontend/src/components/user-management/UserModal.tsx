@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,7 @@ import {
   validateUserShared,
   type UserDraft,
 } from "./user-form";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface UserModalProps {
   open: boolean;
@@ -46,8 +47,6 @@ interface UserModalProps {
   /** Called after a save changed what the caller's own session holds. */
   onCallerChanged: () => void;
 }
-
-const muted = (chunks: ReactNode) => <span className="text-muted-foreground text-xs">{chunks}</span>;
 
 export function UserModal({ open, onOpenChange, onSuccess, existing, callerId, onCallerChanged }: UserModalProps) {
   const t = useTranslations("userManagement");
@@ -146,7 +145,7 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
     <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="user-name">{tc.rich("optionalField", { label: tc("name"), muted })}</Label>
+          <Label htmlFor="user-name"><OptionalText label={tc("name")} /></Label>
           <Input
             id="user-name"
             placeholder={t("form.namePlaceholder")}

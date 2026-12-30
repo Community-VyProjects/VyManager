@@ -4,7 +4,7 @@
     "description": "You're already signed in on {count, plural, one {another device} other {other devices}}. Do you want to sign out of {count, plural, one {that session} other {those sessions}} and continue here?",
     "securityNotice": "Security Notice",
     "securityText": "Continuing will sign you out of your other active {count, plural, one {session} other {sessions}}. This action cannot be undone.",
-    "listTitle": "Active {count, plural, one {Session} other {Sessions}}:",
+    "listTitle": "Active {count, plural, one {Session} other {Sessions}}",
     "unknownDevice": "Unknown device",
     "browser": "{name} Browser",
     "webBrowser": "Web Browser",

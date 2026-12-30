@@ -117,7 +117,8 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
 
           <MultiValueInput
             id="host-mapping-aliases"
-            label={t("hostModal.aliasesOptional")}
+            label={t("hostMap.aliases")}
+            optional
             values={aliases}
             onChange={setAliases}
             draft={aliasDraft}

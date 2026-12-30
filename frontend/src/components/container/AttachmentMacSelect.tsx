@@ -29,6 +29,7 @@ interface Props {
  */
 export function AttachmentMacSelect({ id, label, value, onChange, keywords, disabled }: Props) {
   const t = useTranslations("containers");
+  const tc = useTranslations("common");
   const [custom, setCustom] = useState(() => !!value && !keywords.includes(value));
   const mode = custom ? CUSTOM : value && keywords.includes(value) ? value : NONE_SENTINEL;
 
@@ -46,7 +47,7 @@ export function AttachmentMacSelect({ id, label, value, onChange, keywords, disa
         >
           <SelectTrigger id={id}><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE_SENTINEL}>{t("modal.defaultOption")}</SelectItem>
+            <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
             {keywords.map((keyword) => (
               <SelectItem key={keyword} value={keyword} className="font-mono">{keyword}</SelectItem>
             ))}

@@ -228,7 +228,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
       <Tooltip>
         <TooltipTrigger asChild>
           <Badge variant="outline" className="text-xs h-5 cursor-help">
-            {label}: {groupName}
+            {tc("inlineLabel", { label })} {groupName}
           </Badge>
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-xs">

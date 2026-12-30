@@ -56,6 +56,7 @@ import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useContainerProblemText } from "./useContainerProblemText";
+import { useOptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   open: boolean;
@@ -107,6 +108,8 @@ export function ContainerModal({
   const t = useTranslations("containers");
   const tr = useTranslations("containerResources");
   const tc = useTranslations("common");
+  const optionalText = useOptionalText();
+  const valueLabel = optionalText(t("modal.value"));
   const problemText = useContainerProblemText();
   const isEditMode = !!container;
   const { features, values, ranges } = capabilities;
@@ -385,7 +388,7 @@ export function ContainerModal({
                     value={draft.restart ?? ""}
                     names={values.restart_policies || []}
                     onValueChange={(v) => set({ restart: v })}
-                    noneLabel={t("modal.defaultOption")}
+                    noneLabel={tc("default")}
                   />
                 </div>
 
@@ -398,7 +401,7 @@ export function ContainerModal({
                       value={draft.log_driver ?? ""}
                       names={values.log_drivers || []}
                       onValueChange={(v) => set({ log_driver: v })}
-                      noneLabel={t("modal.defaultOption")}
+                      noneLabel={tc("default")}
                     />
                   </div>
                 )}
@@ -511,7 +514,7 @@ export function ContainerModal({
                         >
                           <SelectTrigger id="c-hc-interval"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value={NONE_SENTINEL}>{t("modal.defaultOption")}</SelectItem>
+                            <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
                             {intervalKeywords.map((keyword) => (
                               <SelectItem key={keyword} value={keyword} className="font-mono">{keyword}</SelectItem>
                             ))}
@@ -626,7 +629,7 @@ export function ContainerModal({
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
                           onValueChange={(v) => patchPort(index, { protocol: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          noneLabel={tc("default")}
                         />
                       </div>
                       <Input aria-label={t("modal.hostPort")} value={row.source ?? ""} onChange={(e) => patchPort(index, { source: e.target.value })} placeholder={t("modal.hostPort")} className="font-mono" />
@@ -693,7 +696,7 @@ export function ContainerModal({
                           value={row.mode ?? ""}
                           names={values.volume_modes || []}
                           onValueChange={(v) => update({ mode: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          noneLabel={tc("default")}
                         />
                       </div>
                       <div className="space-y-1">
@@ -704,7 +707,7 @@ export function ContainerModal({
                           value={row.propagation ?? ""}
                           names={values.volume_propagations || []}
                           onValueChange={(v) => update({ propagation: v })}
-                          noneLabel={t("modal.defaultOption")}
+                          noneLabel={tc("default")}
                         />
                       </div>
                     </>
@@ -766,7 +769,7 @@ export function ContainerModal({
                   {(row, _index, update) => (
                     <>
                       <Input aria-label={t("modal.variableName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder={t("modal.variableName")} className="font-mono" />
-                      <Input aria-label={t("modal.valueOptional")} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={t("modal.valueOptional")} className="font-mono" />
+                      <Input aria-label={valueLabel} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={valueLabel} className="font-mono" />
                     </>
                   )}
                 </RowList>
@@ -843,7 +846,7 @@ export function ContainerModal({
                   {(row, _index, update) => (
                     <>
                       <Input aria-label={t("modal.parameterName")} value={row.name} onChange={(e) => update({ name: e.target.value })} placeholder="net.ipv4.ip_forward" className="font-mono" />
-                      <Input aria-label={t("modal.valueOptional")} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={t("modal.valueOptional")} className="font-mono" />
+                      <Input aria-label={valueLabel} value={row.value ?? ""} onChange={(e) => update({ value: e.target.value })} placeholder={valueLabel} className="font-mono" />
                     </>
                   )}
                 </RowList>

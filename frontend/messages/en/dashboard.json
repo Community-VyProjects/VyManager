@@ -141,7 +141,7 @@
   "interfaceStatistics": {
     "title": "Interface Statistics",
     "filterPlaceholder": "Filter...",
-    "sort": "Sort:",
+    "sort": "Sort",
     "count": "{count, plural, one {# interface} other {# interfaces}}",
     "noMatch": "No interfaces matching \"{filter}\"",
     "noInterfaces": "No interfaces",
@@ -220,7 +220,7 @@
     "uptime": "Uptime {value}",
     "minutes": "{count} min",
     "memory": "Memory",
-    "used": "Used:",
+    "used": "Used",
     "free": "Free: {value}",
     "total": "Total: {value}",
     "diskUsage": "Disk Usage"

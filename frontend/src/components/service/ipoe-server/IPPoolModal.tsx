@@ -21,6 +21,7 @@ import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
 import { ipPoolProblem, type IPoEIPPoolDraft } from "@/lib/api/ipoe-server-save-ops";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface IPPoolModalProps {
   open: boolean;
@@ -105,7 +106,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
           />
 
           <div className="space-y-2">
-            <Label htmlFor="ipoe-next-pool">{t("ipPoolModal.nextPool")}</Label>
+            <Label htmlFor="ipoe-next-pool"><OptionalText label={t("pools.nextPool")} /></Label>
             <NamedListSelect
               id="ipoe-next-pool"
               value={nextPool}

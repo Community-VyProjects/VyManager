@@ -1229,4 +1229,8 @@ describe("chip editor structure", () => {
     const empty: string[] = [];
     assert.equal(withDraftValue(empty, "   "), empty);
   });
+
+  it("says on the label that an optional list may stay empty", () => {
+    assert.ok(read(SHARED).includes("{optional ? <OptionalText label={label} /> : label}"));
+  });
 });

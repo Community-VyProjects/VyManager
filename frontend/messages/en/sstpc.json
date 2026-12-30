@@ -2,8 +2,7 @@
   "delete": {
     "title": "Delete Interface: {name}",
     "confirm": "Are you sure you want to delete this SSTPC interface? This will tear down the SSTP session and cannot be undone.",
-    "server": "Server:",
-    "user": "User:",
+    "user": "User",
     "failed": "Failed to delete SSTPC interface"
   },
   "modal": {

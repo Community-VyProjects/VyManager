@@ -30,6 +30,7 @@ import { HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { cn } from "@/lib/utils";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface SyncGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -175,7 +176,7 @@ export function SyncGroupModal({
             <Separator />
 
             <div className="space-y-3" role="group" aria-labelledby="sync-health-check">
-              <p id="sync-health-check" className="text-sm font-medium leading-none">{t("healthCheckOptional")}</p>
+              <p id="sync-health-check" className="text-sm font-medium leading-none"><OptionalText label={t("healthCheck")} /></p>
               <HealthCheckFields
                 value={draft.health_check}
                 onChange={(health_check) => setDraft((p) => ({ ...p, health_check }))}

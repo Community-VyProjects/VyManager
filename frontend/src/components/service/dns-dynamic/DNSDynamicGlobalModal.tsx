@@ -25,6 +25,7 @@ import {
   type DNSDynamicGlobalDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   open: boolean;
@@ -89,7 +90,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
             mono
           />
           <div className="space-y-2">
-            <Label htmlFor="ddns-vrf">{t("global.vrfOptional")}</Label>
+            <Label htmlFor="ddns-vrf"><OptionalText label={tc("vrf")} /></Label>
             <VrfSelect
               id="ddns-vrf"
               value={draft.vrf}

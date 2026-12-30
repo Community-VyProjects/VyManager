@@ -39,7 +39,6 @@
     "emptyTitle": "未找到路由",
     "noMatch": "没有符合搜索条件的路由",
     "emptyType": "未配置 {type} 静态路由",
-    "disabledSuffix": "（已禁用）",
     "active": "生效中",
     "partial": "部分"
   },

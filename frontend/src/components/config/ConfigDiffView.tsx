@@ -15,6 +15,7 @@ import { generateCommands, renderValue } from "./config-diff-commands";
  */
 export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
   const t = useTranslations("configChanges");
+  const tc = useTranslations("common");
   const { added, removed, modified, summary } = diff;
   const hasAdded = summary.added > 0;
   const hasRemoved = summary.removed > 0;
@@ -124,11 +125,11 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
                         <p className="text-sm font-semibold text-yellow-600 break-all">{path}</p>
                         <div className="mt-2 space-y-2">
                           <div>
-                            <span className="text-xs font-semibold text-red-600">{t("diff.old")}</span>
+                            <span className="text-xs font-semibold text-red-600">{tc("inlineLabel", { label: t("diff.old") })}</span>
                             <div className="text-sm line-through opacity-60">{renderValue(change.old)}</div>
                           </div>
                           <div>
-                            <span className="text-xs font-semibold text-green-600">{t("diff.new")}</span>
+                            <span className="text-xs font-semibold text-green-600">{tc("inlineLabel", { label: t("diff.new") })}</span>
                             <div className="text-sm">{renderValue(change.new)}</div>
                           </div>
                         </div>

@@ -341,7 +341,7 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
                 aria-pressed={typeFilter === type}
                 onClick={() => setTypeFilter(type)}
               >
-                {t("page.filterType", { label: t(`typesShort.${message}`), count: String(groups?.by_type[type] ?? 0) })}
+                {tc("noted", { text: t(`typesShort.${message}`), note: String(groups?.by_type[type] ?? 0) })}
               </Button>
             ))}
           </div>
@@ -468,7 +468,7 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
                                     </TooltipTrigger>
                                     <TooltipContent side="bottom" className="max-w-md">
                                       <div className="space-y-1">
-                                        <p className="font-semibold text-xs mb-2">{t("page.allMembers", { count: String(group.members.length) })}</p>
+                                        <p className="font-semibold text-xs mb-2">{tc("inlineLabel", { label: t("page.allMembers", { count: String(group.members.length) }) })}</p>
                                         <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto">
                                           {group.members.map((member, idx) => (
                                             <code
@@ -520,7 +520,7 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
                                       <div className="space-y-1">
                                         <p className="font-semibold text-xs mb-2 flex items-center gap-1">
                                           <Link2 className="h-3 w-3" />
-                                          {t("page.allIncluded", { count: String(group.included_groups.length) })}
+                                          {tc("inlineLabel", { label: t("page.allIncluded", { count: String(group.included_groups.length) }) })}
                                         </p>
                                         <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto">
                                           {group.included_groups.map((includedGroup, idx) => (

@@ -42,7 +42,6 @@
     "saved": "Host mapping {name} saved",
     "title": "Add Static Host Mapping",
     "editTitle": "Edit Static Host Mapping: {name}",
-    "ipAddresses": "IP Addresses",
-    "aliasesOptional": "Aliases (optional)"
+    "ipAddresses": "IP Addresses"
   }
 }

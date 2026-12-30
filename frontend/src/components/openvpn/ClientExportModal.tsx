@@ -104,7 +104,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
     certificates.filter((c) => c.cn).map((c) => [c.name, t("export.certificateWithCn", { name: c.name, cn: c.cn ?? "" })]),
   );
   const clientLabels = Object.fromEntries(
-    clients.filter((c) => c.disable).map((c) => [c.name, t("export.disabledClient", { name: c.name })]),
+    clients.filter((c) => c.disable).map((c) => [c.name, tc("noted", { text: c.name, note: tc("disabled") })]),
   );
   const busy = loading || optionsLoading;
   /** A changed field ends the error the last check or request left. */

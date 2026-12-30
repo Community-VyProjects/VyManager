@@ -6,7 +6,6 @@
   "deleteConfirm": "Are you sure you want to delete <strong>{name}</strong>?",
   "deleteInstance": "Delete Instance",
   "deleteSite": "Delete Site",
-  "descriptionOptional": "Description (Optional)",
   "disconnect": "Disconnect",
   "editSite": "Edit Site",
   "host": "Host",
@@ -86,7 +85,7 @@
     "tabConnection": "Connection",
     "tabSsh": "SSH / Monitoring",
     "timeout": "API Timeout (seconds)",
-    "updateCredentials": "Update API Credentials (Optional)",
+    "updateCredentials": "Update API Credentials",
     "updateFailed": "Failed to update instance",
     "verifySsl": "Verify SSL certificate",
     "vyosVersion": "VyOS Version"

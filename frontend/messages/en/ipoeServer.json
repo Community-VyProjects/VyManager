@@ -74,7 +74,7 @@
   "localAuth": {
     "inactive": "Local authentication not active",
     "inactiveHelp": "Local authentication is only active when auth mode is set to 'local'.",
-    "currentMode": "Current mode:",
+    "currentMode": "Current mode",
     "title": "Local MAC Authentication",
     "addMac": "Add MAC",
     "noInterfaces": "No local authentication interfaces configured",
@@ -185,8 +185,8 @@
     "saveFailed": "Failed to save MAC entry",
     "interface": "Interface",
     "macAddress": "MAC Address",
-    "staticIp": "Static IP Address (optional)",
-    "vlan": "VLAN (optional)",
+    "staticIp": "Static IP Address",
+    "vlan": "VLAN",
     "rateDownload": "Rate Limit Download (kbit/s)",
     "rateUpload": "Rate Limit Upload (kbit/s)",
     "addEntry": "Add Entry"
@@ -280,8 +280,7 @@
     "description": "Configure an IPv4 client address pool.",
     "saveFailed": "Failed to save pool",
     "ranges": "Ranges",
-    "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
-    "nextPool": "Next Pool (optional)"
+    "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254"
   },
   "ipv6PoolModal": {
     "createTitle": "Create IPv6 Pool",

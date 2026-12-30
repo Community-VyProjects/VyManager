@@ -7,7 +7,6 @@
   "saveSuccess": "Configuration saved successfully",
   "saveFailed": "Failed to save configuration",
   "options": {
-    "notSetDefault": "Not Set (Default)",
     "enable": "Enable",
     "disable": "Disable",
     "accept": "Accept",
