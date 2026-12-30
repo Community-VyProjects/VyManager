@@ -45,9 +45,10 @@ def verify_session_cookie(signed_value: str) -> str | None:
 
     expected_sig = base64.b64encode(
         hmac.new(_secret, session_id.encode("utf-8"), digestmod=hashlib.sha256).digest()
-    ).decode("ascii")
+    )
 
-    if not hmac.compare_digest(expected_sig, received_sig):
+    # Bytes: compare_digest raises on a str with non-ASCII characters, which a cookie can hold.
+    if not hmac.compare_digest(expected_sig, received_sig.encode("utf-8")):
         logger.warning("Session cookie signature verification failed")
         return None
 

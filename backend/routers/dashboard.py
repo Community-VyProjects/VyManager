@@ -11,7 +11,7 @@ from typing import Dict, Any, Optional
 import json
 import uuid
 
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
 import logging
@@ -61,12 +61,8 @@ async def get_dashboard_layout(request: Request):
         if not user:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        instance = request.state.instance
-        if not instance:
-            raise HTTPException(status_code=404, detail="No active instance")
-
         user_id = user["id"]
-        instance_id = instance["id"]
+        instance_id = require_instance(request)["id"]
 
         async with request_scoped_conn(request) as conn:
             result = await conn.fetchrow(
@@ -118,12 +114,8 @@ async def save_dashboard_layout(request: Request, body: DashboardLayoutRequest):
         if not user:
             raise HTTPException(status_code=401, detail="Not authenticated")
 
-        instance = request.state.instance
-        if not instance:
-            raise HTTPException(status_code=404, detail="No active instance")
-
         user_id = user["id"]
-        instance_id = instance["id"]
+        instance_id = require_instance(request)["id"]
 
         async with request_scoped_conn(request) as conn:
             # Generate a unique ID for new records

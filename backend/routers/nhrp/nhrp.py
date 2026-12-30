@@ -19,6 +19,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.nhrp import NhrpMapper
 from vyos_builders.nhrp import NhrpBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
@@ -127,9 +128,7 @@ async def get_nhrp_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = NhrpBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise

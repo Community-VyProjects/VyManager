@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op, resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
@@ -344,9 +345,7 @@ async def get_nat_capabilities(request: Request):
         builder = NATBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:

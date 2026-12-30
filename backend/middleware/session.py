@@ -75,6 +75,14 @@ def active_instance(request: Request) -> Optional[Dict[str, Any]]:
     return getattr(request.state, "instance", None)
 
 
+def add_instance_identity(capabilities: Dict[str, Any], request: Request) -> None:
+    """Say in a capabilities answer which instance it is of; nothing for a request without one."""
+    instance = active_instance(request)
+    if instance:
+        capabilities["instance_name"] = instance.get("name")
+        capabilities["instance_id"] = instance.get("id")
+
+
 def uses_api_token(request: Request) -> bool:
     """Whether the request signed in with an API token, which has no row in ``active_sessions``."""
     return getattr(request.state, "auth_method", None) == "api_token"

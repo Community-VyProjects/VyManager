@@ -14,7 +14,7 @@ from session_vyos_service import get_session_vyos_service
 from vyos_builders.pppoe_server import PPPoEServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pppoe_server import PPPoEServerMapper
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from org_scope import request_scoped_conn
 from starlette.concurrency import run_in_threadpool
@@ -272,13 +272,6 @@ DEFAULT_PPPoE_SESSION_LABELS: List[Dict[str, Any]] = [
 ]
 
 
-def _require_instance(request: Request) -> str:
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(status_code=404, detail="No active instance")
-    return instance["id"]
-
-
 def _row_to_label_response(row) -> PPPoESessionLabelDefinitionResponse:
     rules = row["rules"]
     if isinstance(rules, str):
@@ -345,7 +338,7 @@ async def get_pppoe_session_labels(request: Request):
     this instance is seeded with the shipped traffic-skew default once.
     """
     await require_read_permission(request, FeatureGroup.PPPOE)
-    instance_id = _require_instance(request)
+    instance_id = require_instance(request)["id"]
     try:
         async with request_scoped_conn(request) as conn:
             await _seed_default_labels(conn, instance_id)
@@ -425,7 +418,7 @@ async def save_pppoe_session_labels(request: Request, body: List[PPPoESessionLab
     an operator can delete the shipped traffic-skew entry.
     """
     await require_write_permission(request, FeatureGroup.PPPOE)
-    instance_id = _require_instance(request)
+    instance_id = require_instance(request)["id"]
     labels = _checked_labels(body)
     try:
 

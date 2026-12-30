@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import resolve_batch_method
 from fastapi_permissions import FeatureGroup, require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.value_checks import choice
@@ -151,9 +152,7 @@ def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
             builder = FirewallFamilyBatchBuilder(version=service.get_version(), family=family)
             capabilities = builder.get_capabilities()
 
-            if hasattr(request.state, "instance") and request.state.instance:
-                capabilities["instance_name"] = request.state.instance.get("name")
-                capabilities["instance_id"] = request.state.instance.get("id")
+            add_instance_identity(capabilities, request)
 
             return capabilities
         except HTTPException:

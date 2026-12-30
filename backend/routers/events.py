@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from session_vyos_service import cached_session_service, get_live_vyos_service, _session_device_registry
-from fastapi_permissions import has_permission, require_read_permission
+from fastapi_permissions import has_permission, require_instance, require_read_permission
 from middleware.session import active_instance, still_acts_on, uses_api_token
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
@@ -221,7 +221,7 @@ def _format_sse(event_type: str, data: Any) -> str:
 
 async def _gather_banner_state(request: Request) -> Dict[str, Any]:
     """Collect current config_diff, commit_confirm, and power_status for an instance."""
-    instance_id = active_instance(request)["id"]
+    instance_id = require_instance(request)["id"]
 
     config_diff = await _get_config_diff_state(request)
     cc_status = _get_commit_confirm_state(instance_id)
@@ -259,7 +259,7 @@ async def _get_config_diff_state(request: Request) -> Dict[str, Any]:
     """Get config diff state without going through the HTTP endpoint."""
     try:
         service = get_live_vyos_service(request)
-        return await _config_diff_for(active_instance(request)["id"], service, during_a_write="known")
+        return await _config_diff_for(require_instance(request)["id"], service, during_a_write="known")
     except Exception:
         logger.exception("Failed to get config diff for SSE")
         return _no_config_changes()
@@ -281,7 +281,7 @@ async def _get_power_status_state(request: Request) -> Dict[str, Any]:
             return {"scheduled": False}
         status = await get_scheduled_power_status(
             lambda: request_scoped_conn(request),
-            active_instance(request)["id"],
+            require_instance(request)["id"],
             lambda: get_live_vyos_service(request),
         )
         return status.model_dump(mode="json")

@@ -41,7 +41,8 @@ from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.container.container import ContainerMapper, GraphQLMutation
 from vyos_builders.container import ContainerBatchBuilder
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from org_scope import independent_org_conn, request_scoped_conn
 from rbac_permissions import FeatureGroup
 from ssh_key_manager import open_private_key
@@ -407,14 +408,7 @@ async def _require_ssh_key_configured(request: Request) -> None:
     these operations are allowed. This keeps the gate identical to the SSH
     path (both the API key and an SSH key that opens must be present).
     """
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(
-            status_code=400,
-            detail="No active instance. Connect to a VyOS instance first.",
-        )
-
-    await _stored_key(request, instance["id"])
+    await _stored_key(request, require_instance(request)["id"])
 
 
 def _json_object(value: Any) -> Dict[str, Any]:
@@ -520,10 +514,7 @@ async def _get_ssh_connection(request: Request) -> asyncssh.SSHClientConnection:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    instance = getattr(request.state, "instance", None)
-    if not instance:
-        raise HTTPException(status_code=400, detail="No active instance.")
-
+    instance = require_instance(request)
     row, private_key = await _stored_key(request, instance["id"])
 
     try:
@@ -604,9 +595,7 @@ async def get_container_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = ContainerBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise

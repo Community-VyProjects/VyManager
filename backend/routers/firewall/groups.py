@@ -14,6 +14,7 @@ from vyos_builders.firewall import FirewallGroupsBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from fastapi_permissions import require_read_permission, require_write_permission, FeatureGroup
+from middleware.session import add_instance_identity
 import logging
 from batch_dispatch import call_item_batch_op
 logger = logging.getLogger(__name__)
@@ -109,9 +110,7 @@ async def get_groups_capabilities(request: Request):
         capabilities = builder.get_capabilities()
 
         # Add instance info
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:

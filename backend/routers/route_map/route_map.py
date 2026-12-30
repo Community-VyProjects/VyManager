@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.route_map import RouteMapBatchBuilder
@@ -222,9 +223,7 @@ async def get_route_map_capabilities(http_request: Request):
         builder = RouteMapBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
-        if hasattr(http_request.state, "instance") and http_request.state.instance:
-            capabilities["instance_name"] = http_request.state.instance.get("name")
-            capabilities["instance_id"] = http_request.state.instance.get("id")
+        add_instance_identity(capabilities, http_request)
         return capabilities
     except HTTPException:
         raise

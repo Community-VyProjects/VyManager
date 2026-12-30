@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional, Callable, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
-from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
+from fastapi_permissions import caller_is_administrator, require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import candidate_state
 import commit_confirm_state
@@ -303,7 +303,7 @@ async def get_config_diff(request: Request):
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)
-        instance_id = request.state.instance['id']
+        instance_id = require_instance(request)["id"]
         # Changes made outside VyManager are absorbed into the baseline, so the
         # banner only reports VyManager's own pending edits. While a commit
         # runs the answer is what was last known.
@@ -329,7 +329,7 @@ async def save_config(request: Request):
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)
-        instance_id = request.state.instance['id']
+        instance_id = require_instance(request)["id"]
 
         response = await run_in_threadpool(saved_config.save_boot_config, service, instance_id)
 
@@ -367,7 +367,7 @@ async def discard_config(request: Request):
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)
-        instance_id = request.state.instance['id']
+        instance_id = require_instance(request)["id"]
         response = await run_in_threadpool(_discard_unsaved, service, instance_id)
         if response is None:
             return SaveConfigResponse(success=True, message="No changes to discard")
@@ -485,7 +485,7 @@ async def confirm_commit(request: Request):
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
         service = get_live_vyos_service(request)
-        instance_id = request.state.instance["id"]
+        instance_id = require_instance(request)["id"]
         actor = commit_confirm_state.current_actor.get()
         # Asked before the router's write lock is taken (the lookup is a database read). The
         # answer is about the caller; which timer it applies to is decided under the lock.
