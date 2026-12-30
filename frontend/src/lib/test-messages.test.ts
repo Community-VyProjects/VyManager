@@ -81,9 +81,10 @@ const COPIES: { helper: string; pattern: RegExp; samples: string[]; others?: str
   },
   {
     helper: "messageText",
-    pattern: /\.split\("\."\)(?:\s*\.reduce\b[^;]*?\(\(?\w+, (\w+)\) =>[^;]*?\[\1\]|\) \w+ = [^;\n]*\[\w+\])/,
+    pattern: /\.split\("\."\)(?:\s*\.reduce\b[^;]*?\(\(\w+(?:: [^;()]*?)?, (\w+)(?:: \w+)?\) =>[^;]*?\[\1\]|\) \w+ = [^;\n]*\[\w+\])/,
     samples: [
       'path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], messages)',
+      'path.split(".").reduce((node: Record<string, unknown>, key: string) => node?.[key], messages)',
       'for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];',
     ],
     others: [
