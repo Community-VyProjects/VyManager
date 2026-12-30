@@ -27,7 +27,7 @@ import {
   schemaFieldKey,
   schemaDescriptionProblem,
   schemaNumberProblem,
-  schemaValuesWithDrafts,
+  withDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
@@ -124,7 +124,7 @@ export function SchemaEditor<K extends string>({
     }
     const ops = [
       ...schemaCreateOps(createOp, prefix),
-      ...buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, drafts)),
+      ...buildSchemaOps(allFields, prefix, initial, withDrafts(allFields, values, drafts)),
     ];
     if (ops.length === 0) {
       onOpenChange(false);

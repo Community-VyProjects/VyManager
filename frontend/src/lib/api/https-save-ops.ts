@@ -184,9 +184,9 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
 }
 
 /** The keys with the one in the add boxes; unchanged while the boxes are blank or `httpsNewKeyProblem` refuses it. */
-export function httpsKeysWithDraft(keys: HTTPSApiKey[], id: string, secret: string): HTTPSApiKey[] {
-  if (!id.trim() || httpsNewKeyProblem(keys, id, secret)) return keys;
-  return [...keys, { id: id.trim(), key: secret }];
+export function httpsKeysWithDraft(keys: HTTPSApiKey[], idDraft: string, secretDraft: string): HTTPSApiKey[] {
+  if (!idDraft.trim() || httpsNewKeyProblem(keys, idDraft, secretDraft)) return keys;
+  return [...keys, { id: idDraft.trim(), key: secretDraft }];
 }
 
 /** The form with each add-box text appended to its list. */

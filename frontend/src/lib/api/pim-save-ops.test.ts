@@ -361,7 +361,7 @@ describe("interfaces", () => {
 
   it("merges the typed join group and each group's typed source once, trimmed and compared as typed", () => {
     const joins = [{ group: "239.1.1.1", source_addresses: ["192.0.2.1"] }];
-    const sourceDraft = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+    const sourceDraft = (drafts: Record<string, string>) => (group: string) => drafts[group] ?? "";
     assert.deepEqual(pimJoinsWithDrafts(joins, ["239.1.1.1"], " 239.2.2.2 ", sourceDraft({ "239.1.1.1": " 192.0.2.2 ", "239.2.2.2": "192.0.2.3" })), [
       { group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.2"] },
       { group: "239.2.2.2", source_addresses: ["192.0.2.3"] },

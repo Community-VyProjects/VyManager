@@ -201,8 +201,8 @@ export function withDrafts(form: RouteRuleForm, drafts: RouteRuleDrafts): RouteR
 }
 
 /** The policy form with the interface pattern typed but not added. */
-export function policyWithDraft(form: PolicyForm, pattern: string): PolicyForm {
-  return { ...form, interfaces: withDraftValue(form.interfaces, pattern) };
+export function policyWithDraft(form: PolicyForm, patternDraft: string): PolicyForm {
+  return { ...form, interfaces: withDraftValue(form.interfaces, patternDraft) };
 }
 
 // ============================================================================

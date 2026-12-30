@@ -410,8 +410,8 @@ describe("entry lab validators", () => {
   });
 
   it("checks a typed host-name on Save only, and a listed one as it is shown", () => {
-    const check = (typed: string, hostnames = ["b.example"]) =>
-      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), typed, ["home"], CAPS);
+    const check = (hostnameDraft: string, hostnames = ["b.example"]) =>
+      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), hostnameDraft, ["home"], CAPS);
     const typing = check("host.");
     assert.deepEqual(typing.onSave, { key: "hostnameInvalid", values: { value: "host." } });
     assert.equal(typing.shown, null);

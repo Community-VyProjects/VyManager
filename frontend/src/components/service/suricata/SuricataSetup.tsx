@@ -38,14 +38,14 @@ export function SuricataSetup({
   const issueText = useIssueText();
   const [selected, setSelected] = useState<string[]>([]);
   const [prefixes, setPrefixes] = useState(PRIVATE_RANGES);
-  const [prefix, setPrefix] = useState("");
+  const [prefixDraft, setPrefixDraft] = useState("");
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [standard, setStandard] = useState(true);
   const [logging, setLogging] = useState(true);
   const [localError, setLocalError] = useState<SuricataIssue | null>(null);
 
   function addPrefix() {
-    const value = prefix.trim();
+    const value = prefixDraft.trim();
     if (!isIPPrefix(value)) {
       setPrefixError(t("prefixError"));
       return;
@@ -55,7 +55,7 @@ export function SuricataSetup({
       return;
     }
     setPrefixes([...prefixes, value]);
-    setPrefix("");
+    setPrefixDraft("");
     setPrefixError(null);
   }
 
@@ -111,9 +111,9 @@ export function SuricataSetup({
         </div>
         <div className="flex gap-2">
           <Input
-            value={prefix}
+            value={prefixDraft}
             onChange={(event) => {
-              setPrefix(event.target.value);
+              setPrefixDraft(event.target.value);
               setPrefixError(null);
             }}
             placeholder="192.0.2.0/24"
@@ -126,7 +126,7 @@ export function SuricataSetup({
               }
             }}
           />
-          <Button type="button" variant="outline" disabled={!hasWrite || saving || !prefix.trim()} onClick={addPrefix}>
+          <Button type="button" variant="outline" disabled={!hasWrite || saving || !prefixDraft.trim()} onClick={addPrefix}>
             {t("addPrefix")}
           </Button>
         </div>

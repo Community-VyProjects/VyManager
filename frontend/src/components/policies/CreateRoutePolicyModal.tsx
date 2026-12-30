@@ -40,7 +40,7 @@ export function CreateRoutePolicyModal({
   const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
   const [form, setForm] = useState<PolicyForm>({ name: "", description: "", default_log: false, interfaces: [] });
-  const [pattern, setPattern] = useState("");
+  const [patternDraft, setPatternDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const family = familyLabel(policyType);
@@ -48,7 +48,7 @@ export function CreateRoutePolicyModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     // A pattern still in the box counts as added, so the save sees it.
-    const saved = policyWithDraft(form, pattern);
+    const saved = policyWithDraft(form, patternDraft);
     const issue = policyProblem(saved, existingNames, capabilities);
     if (issue) {
       const { problem: key, params } = issue;
@@ -109,8 +109,8 @@ export function CreateRoutePolicyModal({
               id="route-policy-interfaces"
               values={form.interfaces}
               onChange={(interfaces) => setForm((prev) => ({ ...prev, interfaces }))}
-              pattern={pattern}
-              onPatternChange={setPattern}
+              patternDraft={patternDraft}
+              onPatternDraftChange={setPatternDraft}
               saving={saving}
             />
 

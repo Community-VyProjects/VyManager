@@ -61,7 +61,7 @@ export function initialSchemaValue(field: SchemaField<string>, raw: SchemaRaw): 
 }
 
 /** The values with each list field's add-box text (held by field key) merged into its list. */
-export function schemaValuesWithDrafts(
+export function withDrafts(
   fields: SchemaField<string>[],
   values: Record<string, SchemaValue>,
   drafts: Record<string, string>,

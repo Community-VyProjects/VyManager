@@ -26,7 +26,7 @@ import { ntpService, type NTPCapabilities, type NTPConfig } from "@/lib/api/ntp"
 import {
   ntpRange,
   ntpSettingsProblem,
-  ntpSettingsWithDrafts,
+  withDrafts,
   settingsDraftFromConfig,
   type NTPSettingsDraft,
   type NTPSettingsProblem,
@@ -95,7 +95,7 @@ export function NTPGlobalSettingsModal({
   };
 
   const handleSubmit = async () => {
-    const next = ntpSettingsWithDrafts(
+    const next = withDrafts(
       draft,
       { listenAddresses: listenDraft, allowClients: allowDraft, sourceAddresses: sourceDraft },
       capabilities,

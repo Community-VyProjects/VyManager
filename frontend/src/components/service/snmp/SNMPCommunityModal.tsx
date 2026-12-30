@@ -26,6 +26,7 @@ import {
   snmpCommunitySaveOps,
   snmpCommunityTypedCheck,
   type SNMPCommunityDraft,
+  NO_COMMUNITY_DRAFTS,
   type SNMPCommunityDrafts,
 } from "@/lib/api/snmp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
@@ -49,7 +50,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
   const [draft, setDraft] = useState<SNMPCommunityDraft>(() => snmpCommunityDraft(entry));
   // A client or network typed into its add box but not added is saved too.
-  const [drafts, setDrafts] = useState<SNMPCommunityDrafts>({ clients: "", networks: "" });
+  const [drafts, setDrafts] = useState<SNMPCommunityDrafts>(NO_COMMUNITY_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

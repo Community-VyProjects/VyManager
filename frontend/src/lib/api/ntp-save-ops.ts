@@ -73,7 +73,7 @@ export type NTPSettingsDrafts = Record<"listenAddresses" | "allowClients" | "sou
  * The settings with each add-box text merged into its list, by the key the save check and the
  * diff compare an address by. The source addresses are merged only where the device has the leaf.
  */
-export function ntpSettingsWithDrafts(draft: NTPSettingsDraft, drafts: NTPSettingsDrafts, caps: Caps): NTPSettingsDraft {
+export function withDrafts(draft: NTPSettingsDraft, drafts: NTPSettingsDrafts, caps: Caps): NTPSettingsDraft {
   return {
     ...draft,
     listenAddresses: withDraftValue(draft.listenAddresses, drafts.listenAddresses, canonicalPrefix),

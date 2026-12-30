@@ -186,8 +186,8 @@ describe("save check", () => {
   });
 
   it("checks and saves a value typed into an add box but not added", () => {
-    const typedService = (typed: string) => draft({ allowServices: withDraftValue(draft().allowServices, typed) });
-    const typedDomain = (typed: string) => draft({ browseDomains: withDraftValue(draft().browseDomains, typed) });
+    const typedService = (text: string) => draft({ allowServices: withDraftValue(draft().allowServices, text) });
+    const typedDomain = (text: string) => draft({ browseDomains: withDraftValue(draft().browseDomains, text) });
     assert.deepEqual(mdnsProblem(typedService(" bad/name "), RANGE), {
       key: "allowServiceInvalid",
       values: { value: "bad/name" },

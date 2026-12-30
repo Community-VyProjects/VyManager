@@ -821,10 +821,10 @@ describe("targeted neighbors", () => {
 // ---------------------------------------------------------------------------
 
 describe("targeted neighbor add boxes", () => {
-  const check = (ldp: MplsLdpConfig, typed: { ipv4: string; ipv6: string }, edit: (draft: MplsLdpTargetedDraft) => void = () => {}) => {
+  const check = (ldp: MplsLdpConfig, drafts: { ipv4: string; ipv6: string }, edit: (draft: MplsLdpTargetedDraft) => void = () => {}) => {
     const draft = mplsLdpTargetedDraft(ldp);
     edit(draft);
-    return { draft, ...mplsLdpTargetedTypedCheck(ldp, draft, typed, RANGES) };
+    return { draft, ...mplsLdpTargetedTypedCheck(ldp, draft, drafts, RANGES) };
   };
   const ops = (ldp: MplsLdpConfig, submitted: MplsLdpTargetedDraft) =>
     record(mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(submitted))).map((op) => op.op);
@@ -857,8 +857,8 @@ describe("targeted neighbor add boxes", () => {
 
   it("shows nothing for half-typed text, keeps Save enabled and has Save return the problem", () => {
     const ldp = emptyLdp();
-    for (const [typed, family, address] of [[{ ipv4: "192.", ipv6: "" }, "IPv4", "192."], [{ ipv4: "", ipv6: " 2001:db8: " }, "IPv6", "2001:db8:"]] as const) {
-      const half = check(ldp, typed);
+    for (const [drafts, family, address] of [[{ ipv4: "192.", ipv6: "" }, "IPv4", "192."], [{ ipv4: "", ipv6: " 2001:db8: " }, "IPv6", "2001:db8:"]] as const) {
+      const half = check(ldp, drafts);
       assert.equal(half.shown, null);
       assert.ok(ops(ldp, half.submitted).length > 0);
       assert.deepEqual(half.onSave, { key: "targetedAddressInvalid", values: { family, address } });

@@ -185,7 +185,7 @@ export function NhrpTunnelModal({
               values={draft.multicast}
               onChange={(values) => update("multicast", values)}
               draft={draft.multicastDraft}
-              onDraftChange={(draft) => update("multicastDraft", draft)}
+              onDraftChange={(multicastDraft) => update("multicastDraft", multicastDraft)}
               compareKey={canonicalPrefix}
               suggestions={capabilities.values.multicast}
               placeholder={capabilities.multicast_address ? t("eg", { value: "192.0.2.1" }) : undefined}

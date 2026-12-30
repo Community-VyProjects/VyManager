@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { withActiveServer } from "./service-monitoring";
+import { activeServersWithDraft } from "./service-monitoring";
 import { rangeIssue } from "../save-issue";
 import { parseWhole } from "../validators/number-range";
 
@@ -20,7 +20,7 @@ describe("service monitoring ranges", () => {
         "bufferFlushInterval: caps.ranges.zabbix_buffer_flush_interval",
         "bufferSize: caps.ranges.zabbix_buffer_size",
         "logSize: caps.ranges.zabbix_log_size",
-        "rangeIssue(\"rangeError\", activePortInput, caps.ranges.zabbix_server_active_port)",
+        "rangeIssue(\"rangeError\", activePortDraft, caps.ranges.zabbix_server_active_port)",
       ]],
       ["PrometheusExporterModal", [
         "caps.ranges[`${type}_exporter_port`]", "rangeIssue(\"rangeError\", port, portRange)",
@@ -77,21 +77,21 @@ describe("service monitoring ranges", () => {
 
   it("adds a typed Zabbix active server once and takes a port typed for a listed one", () => {
     const listed = [{ address: "192.0.2.1", port: 10051 }, { address: "192.0.2.2", port: null }];
-    assert.deepEqual(withActiveServer(listed, " ", ""), listed);
-    assert.deepEqual(withActiveServer(listed, "192.0.2.3", " 010052 "), [...listed, { address: "192.0.2.3", port: 10052 }]);
-    assert.deepEqual(withActiveServer(listed, "192.0.2.1", ""), listed);
-    assert.deepEqual(withActiveServer(listed, " 192.0.2.2 ", "10053"), [listed[0], { address: "192.0.2.2", port: 10053 }]);
+    assert.deepEqual(activeServersWithDraft(listed, " ", ""), listed);
+    assert.deepEqual(activeServersWithDraft(listed, "192.0.2.3", " 010052 "), [...listed, { address: "192.0.2.3", port: 10052 }]);
+    assert.deepEqual(activeServersWithDraft(listed, "192.0.2.1", ""), listed);
+    assert.deepEqual(activeServersWithDraft(listed, " 192.0.2.2 ", "10053"), [listed[0], { address: "192.0.2.2", port: 10053 }]);
   });
 
   it("refuses a Zabbix active server port typed without an address", () => {
     const src = modal("ZabbixModal");
-    assert.ok(src.includes("if (activePortInput.trim() && !activeAddrInput.trim()) {"));
+    assert.ok(src.includes("if (activePortDraft.trim() && !activeAddressDraft.trim()) {"));
     assert.ok(src.includes("const badActive = activePortProblem();"));
   });
 
   it("saves a Zabbix active server typed but not added, and labels its row controls", () => {
     const src = modal("ZabbixModal");
-    assert.ok(src.includes("servers_active: withActiveServer(serversActive, activeAddrInput, activePortInput)"));
+    assert.ok(src.includes("servers_active: activeServersWithDraft(serversActive, activeAddressDraft, activePortDraft)"));
     assert.ok(src.includes('aria-label={tc("addValue", { label: t("zabbix.activeServers") })}'));
     assert.ok(src.includes('aria-label={tc("removeValue", { value: s.address })}'));
   });

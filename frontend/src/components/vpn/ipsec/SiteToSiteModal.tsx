@@ -533,7 +533,7 @@ export function SiteToSiteModal({
                             values={tun.local_prefixes}
                             onChange={(local_prefixes) => updateTunnel(tun.number, { local_prefixes })}
                             draft={tun.localDraft}
-                            onDraftChange={(localDraft) => updateTunnel(tun.number, { localDraft })}
+                            onDraftChange={(text) => updateTunnel(tun.number, { localDraft: text })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.0.0.0/24" })}
                             disabled={loading}
                           />
@@ -543,7 +543,7 @@ export function SiteToSiteModal({
                             values={tun.remote_prefixes}
                             onChange={(remote_prefixes) => updateTunnel(tun.number, { remote_prefixes })}
                             draft={tun.remoteDraft}
-                            onDraftChange={(remoteDraft) => updateTunnel(tun.number, { remoteDraft })}
+                            onDraftChange={(text) => updateTunnel(tun.number, { remoteDraft: text })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.1.0.0/24" })}
                             disabled={loading}
                           />

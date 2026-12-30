@@ -48,7 +48,7 @@ export function GroupDialog({
   const [nameInput, setNameInput] = useState(initial?.name ?? "");
   const [members, setMembers] = useState<SuricataMember[]>(initial?.members ?? []);
   const [refs, setRefs] = useState<SuricataMember[]>(initial?.groups ?? []);
-  const [entry, setEntry] = useState("");
+  const [entryDraft, setEntryDraft] = useState("");
   const [excludeEntry, setExcludeEntry] = useState(false);
   const [refName, setRefName] = useState("");
   const [excludeRef, setExcludeRef] = useState(false);
@@ -59,7 +59,7 @@ export function GroupDialog({
   const refChoices = others.filter((item) => item !== name);
 
   function addMember() {
-    const value = entry.trim();
+    const value = entryDraft.trim();
     if (!check(value)) {
       setError(kind === "address" ? t("addressEntryError") : t("portEntryError"));
       return;
@@ -69,7 +69,7 @@ export function GroupDialog({
       return;
     }
     setMembers([...members, { value, exclude: excludeEntry }]);
-    setEntry("");
+    setEntryDraft("");
     setExcludeEntry(false);
     setError(null);
   }
@@ -147,8 +147,8 @@ export function GroupDialog({
             <div className="flex gap-2">
               <Input
                 id="suricata-group-entry"
-                value={entry}
-                onChange={(event) => setEntry(event.target.value)}
+                value={entryDraft}
+                onChange={(event) => setEntryDraft(event.target.value)}
                 placeholder={kind === "address" ? t("addressOrPrefix") : t("portOrRange")}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
@@ -157,7 +157,7 @@ export function GroupDialog({
                   }
                 }}
               />
-              <Button type="button" variant="outline" onClick={addMember} disabled={!entry.trim()}>
+              <Button type="button" variant="outline" onClick={addMember} disabled={!entryDraft.trim()}>
                 {tc("add")}
               </Button>
             </div>

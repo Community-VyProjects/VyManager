@@ -29,12 +29,12 @@ export function ManagePolicyInterfacesModal({
   const t = useTranslations("routePolicy");
   const tc = useTranslations("common");
   const [interfaces, setInterfaces] = useState<string[]>(() => [...policy.interfaces]);
-  const [pattern, setPattern] = useState("");
+  const [patternDraft, setPatternDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // A pattern still in the box counts as added, so Save sees it.
-  const saved = policyWithDraft({ ...policyFormFrom(policy), interfaces }, pattern);
+  const saved = policyWithDraft({ ...policyFormFrom(policy), interfaces }, patternDraft);
   const hasChanges = policyUpdateOps(policy, saved).length > 0;
 
   const handleSubmit = async (event: FormEvent) => {
@@ -78,8 +78,8 @@ export function ManagePolicyInterfacesModal({
               id="route-policy-manage-interfaces"
               values={interfaces}
               onChange={setInterfaces}
-              pattern={pattern}
-              onPatternChange={setPattern}
+              patternDraft={patternDraft}
+              onPatternDraftChange={setPatternDraft}
               saving={saving}
             />
           </fieldset>

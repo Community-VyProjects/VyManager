@@ -259,7 +259,7 @@ export function DNSForwardingAuthDomainModal({
         values={row.values}
         onChange={(values) => patchRow(type, index, { values })}
         draft={row.draft}
-        onDraftChange={(draft) => patchRow(type, index, { draft })}
+        onDraftChange={(text) => patchRow(type, index, { draft: text })}
         compareKey={multiRecordKey(type)}
         addLabel={tc("addValue", { label })}
         removeLabel={(value) => tc("removeValue", { value })}

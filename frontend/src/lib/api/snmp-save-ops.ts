@@ -624,6 +624,8 @@ export interface SNMPCommunityDrafts {
   networks: string;
 }
 
+export const NO_COMMUNITY_DRAFTS: SNMPCommunityDrafts = { clients: "", networks: "" };
+
 /**
  * The first reason the lab would reject this community, or null. A client or network equal to its
  * `unchecked` text (still being typed) counts as present, but its own address check waits for Save.
@@ -876,10 +878,10 @@ export function snmpV3TrapTargetProblem(
   const updated = normalizeV3TrapTargetDraft(draft);
   const blank = normalizeV3TrapTargetDraft(snmpV3TrapTargetDraft(null));
   // A typed mask, or a mode switch with no new value, sends nothing but is still an edit to reject.
-  const pending = (credential: CredentialSetting, stored: SNMPv3Credential | null | undefined) =>
+  const unsent = (credential: CredentialSetting, stored: SNMPv3Credential | null | undefined) =>
     isSecretMask(credential.secret.value) ||
     (storedSecretMode(stored) !== null && storedSecretMode(stored) !== credential.secret.mode);
-  const edited = pending(updated.auth, original?.auth) || pending(updated.privacy, original?.privacy);
+  const edited = unsent(updated.auth, original?.auth) || unsent(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
   if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };

@@ -573,7 +573,7 @@ describe("multi-value input", () => {
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${draft}}`), `${file} ${draft}`);
       assert.match(src, new RegExp(`withDraftValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${draft}\\)?(, \\w+)?\\)`), `${file} ${draft} saved`);
-      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(src), file);
+      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(src), file);
     }
   });
 
@@ -615,7 +615,7 @@ describe("multi-value input", () => {
     assert.match(src, /virtualEthernetService\.saveInterface\([^)]*, saved, capabilities, others\)/);
     // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
     assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<PageConfirmDialog"));
-    assert.ok(!/VifForm|newVif|withPending/.test(src));
+    assert.ok(!/VifForm|newVif|withDraftValue/.test(src));
     for (const gone of ["CreateVirtualEthernetModal", "EditVirtualEthernetModal"]) {
       assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);
     }
@@ -632,7 +632,7 @@ describe("multi-value input", () => {
     assert.ok(src.includes("wwanProblem(original, saved, capabilities, others)"));
     assert.match(src, /wwanService\.saveInterface\([^)]*, saved, capabilities\)/);
     // The interface has neither a MAC address nor VLAN levels.
-    assert.ok(!/\bmac\b|macAddress|VLANModal|withPending|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(src));
+    assert.ok(!/\bmac\b|macAddress|VLANModal|withDraftValue|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(src));
   });
 
   it("draws the wireless chip lists through the shared ethernet sections and the shared editor, and saves their add-box text", () => {
@@ -797,7 +797,7 @@ describe("multi-value input", () => {
   });
 
   it("merges the SSH, LLDP and router advertisement add boxes with the shared helper", () => {
-    assert.doesNotMatch(read("src/components/service/ssh/ssh-form.ts"), /withPending\b/);
+    assert.doesNotMatch(read("src/components/service/ssh/ssh-form.ts"), /\bwithDraft(?:Value)?\b/);
     const merges: [string, string[]][] = [
       [
         "src/components/service/ssh/SSHConnectionModal.tsx",
@@ -828,7 +828,7 @@ describe("multi-value input", () => {
     for (const [file, calls] of merges) {
       const src = read(file);
       for (const call of calls) assert.ok(src.includes(call), `${file}: ${call}`);
-      assert.ok(!/\bwithPending\(|pending \? \[\.\.\./.test(src), file);
+      assert.ok(!/\bwithDraft\(|[dD]rafts?(?:\.\w+|\[\w+\])? \? \[\.\.\./.test(src), file);
     }
   });
 
@@ -959,33 +959,69 @@ describe("chip editor structure", () => {
   });
 
   it("names the add-box text one way: draft, drafts and withDrafts", () => {
-    // What a merge helper or its blank state may not be called, with samples; the last is a word order.
-    const other = /\b(?:with(?:Pending|Typed)\w*|\w+With(?:Pending|Typed)\w*|NO_(?:\w+_)?(?:PENDING|TYPED)|with[A-Z]\w*Drafts?)\b/g;
-    for (const name of ["withPending", "withPendingValue", "withTyped", "interfaceWithPending", "keysWithTyped", "NO_PENDING", "NO_LIST_TYPED", "withBridgeDrafts", "withInterfaceDraft"]) {
+    // The text itself: `listenDraft`, `row.subnet_draft`, `sourceDraft(group)`, or a field or key of `drafts`.
+    const path = (expr: string) =>
+      expr
+        .replace(/\s*\?\?\s*""\s*$/, "")
+        .replace(/!$/, "")
+        .replace(/\([^()]*\)/g, "()")
+        .replace(/\[(?:[^[\]]|\[[^\]]*\])*\]/g, "[]")
+        .replace(/\?\.(?=\[)/g, "")
+        .replace(/\?\./g, ".");
+    const OLD_WORD = /[pP]ending|PENDING|[tT]yped|TYPED|Input\b/;
+    const named = (expr: string) => /(?:[dD]raft(?:\(\))?|[dD]rafts(?:\.\w+|\[\])+)$/.test(path(expr)) && !OLD_WORD.test(path(expr));
+    for (const expr of ["draft", "listenDraft", "ipv6Draft", "row.subnet_draft", 'row.excludeDraft ?? ""', "sourceDraft(join.group)", "drafts.addresses", 'form.drafts[id(key, index)] ?? ""', "drafts?.[key]", "drafts?.addresses", "drafts[key]!"]) {
+      assert.ok(named(expr), expr);
+    }
+    for (const expr of ["typed", "pendingListen", "pendingDraft", "typed.draft", "draft.typed", "draft.nameServerInput", 'pending[draft] ?? ""', "drafts.pending", "form.drafts"]) {
+      assert.ok(!named(expr), expr);
+    }
+
+    // The names a file that holds or merges add-box text may not use, helper names of another word order included.
+    const other = /\b(?:\w*(?:[pP]ending|PENDING|_TYPED)\w*|\w+Typed|with[A-Z]\w*Drafts?)\b/g;
+    for (const name of ["pending", "withPendingValue", "emptyPending", "PendingText", "SNMPCommunityTyped", "optionPendingEdit", "NO_PENDING_VALUES", "NO_LIST_TYPED", "withBridgeDrafts", "withInterfaceDraft"]) {
       assert.deepEqual(name.match(other), [name]);
     }
-    assert.equal("withDraftValue withDrafts bridgeWithDrafts peerWithDraft NO_DRAFTS NO_LIST_DRAFTS".match(other), null);
-    // The add-box text itself: `listenDraft`, `row.subnet_draft`, `sourceDraft(group)`, or a field or key of `drafts`.
-    const named = /(?:^|[._a-z])(?:[dD]raft(?:\(\))?|[dD]rafts(?:\.\w+|\[\])+)$/;
-    const path = (expr: string) => expr.replace(/\s*\?\?\s*""\s*$/, "").replace(/\([^()]*\)/g, "()").replace(/\[(?:[^[\]]|\[[^\]]*\])*\]/g, "[]");
-    for (const expr of ["draft", "listenDraft", "row.subnet_draft", 'row.excludeDraft ?? ""', "sourceDraft(join.group)", "drafts.addresses", 'form.drafts[id(key, index)] ?? ""', 'drafts.vifAddresses[i] ?? ""']) {
-      assert.match(path(expr), named, expr);
-    }
-    for (const expr of ["typed", "pendingListen", "draft.typed", "draft.nameServerInput", 'pending[draft] ?? ""', "pending.draftId"]) {
-      assert.doesNotMatch(path(expr), named, expr);
-    }
-    // The time of a day row is a field of that row, not text of an add box.
-    const exempt = new Set(["withTypedTimes"]);
+    assert.equal("withDraftValue withDrafts bridgeWithDrafts peerWithDraft NO_DRAFTS typed dhcpRelayTypedCheck".match(other), null);
+    // Other jobs that use such a word: [file, name, why].
+    const OTHER_JOBS: [string, string, string][] = [
+      ["src/components/ospfv3/Ospfv3AreaModal.tsx", "subTyped", "an area of a type that has sub-leaves"],
+      ["src/components/sites/router-access.ts", "already_pending", "a staged change, as the backend names it"],
+      ["src/components/sites/router-access.ts", "commit_confirm_pending", "a running rollback timer, as the backend names it"],
+      ["src/lib/api/firewall-groups-save-ops.ts", "asTyped", "the compare key of values compared as they were typed"],
+    ];
+    const exempt = new Set(OTHER_JOBS.map(([file, name]) => `${file}: ${name}`));
+    const met = new Set<string>();
     const found: string[] = [];
+    let merges = 0;
     for (const file of SOURCES) {
       const src = read(file);
-      for (const name of src.match(other) ?? []) if (!exempt.has(name)) found.push(`${file}: ${name}`);
-      for (const element of editors(src)) {
+      const elements = editors(src);
+      for (const element of elements) {
         const expr = attribute(element, "draft") ?? "";
-        if (!named.test(path(expr))) found.push(`${file}: draft={${expr}}`);
+        if (!named(expr)) found.push(`${file}: draft={${expr}}`);
+      }
+      const code = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$|"[^"\n]*"/gm, "");
+      const helpers = new Set([...code.matchAll(/\b(\w+WithDrafts?|withDrafts|withDraftValue)\(/g)].map(([, name]) => name));
+      for (const helper of helpers) {
+        for (const args of callArguments(code, helper)) {
+          // A form that holds its own add-box text is the only argument. Else the text, or the record or
+          // object of texts, comes after the list or form, in a call and in the declaration alike.
+          if (args.length < 2 || file === SHARED) continue;
+          const texts = args.slice(1).map((arg) => arg.replace(/^(\w+)\??: [\s\S]*$/, "$1").replace(/^\w+\((\w+)\)$/, "$1").replace(/\s*\?\?\s*$/, ""));
+          if (!texts.some((text) => named(text) || /[dD]rafts$/.test(text) || /^\{[\s\S]*[dD]raft\b/.test(text))) found.push(`${file}: ${helper}(${args.join(", ")})`);
+          merges++;
+        }
+      }
+      if (elements.length === 0 && helpers.size === 0) continue;
+      for (const name of new Set(code.match(other) ?? [])) {
+        met.add(`${file}: ${name}`);
+        if (!exempt.has(`${file}: ${name}`)) found.push(`${file}: ${name}`);
       }
     }
     assert.deepEqual(found, []);
+    assert.ok(merges > 100, `${merges} merges found`);
+    assert.deepEqual([...exempt].filter((entry) => !met.has(entry)), []);
   });
 
   it("has the add-box text of every chip editor read by a merge, not only shown and set", () => {

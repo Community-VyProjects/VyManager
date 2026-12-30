@@ -193,8 +193,8 @@ export function withNegation(value: string, negated: boolean): string {
 /** The draft with the text still in its chip boxes. */
 export function withDrafts(draft: RuleNodes, drafts: Record<string, string>): RuleNodes {
   let next = draft;
-  for (const [node, text] of Object.entries(drafts)) {
-    if (text.trim()) next = withNode(next, node, withDraftValue(next[node] ?? [], text));
+  for (const [node, nodeDraft] of Object.entries(drafts)) {
+    if (nodeDraft.trim()) next = withNode(next, node, withDraftValue(next[node] ?? [], nodeDraft));
   }
   return next;
 }

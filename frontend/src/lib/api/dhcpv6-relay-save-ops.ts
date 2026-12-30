@@ -101,9 +101,9 @@ export function dhcpv6RelayProblem(
   }
   for (const row of updated.upstream_interfaces) {
     const seen = new Set<string>();
-    const typed = unchecked[row.interface] ?? "";
+    const unfinished = unchecked[row.interface] ?? "";
     for (const addr of row.addresses) {
-      if (typed !== "" && addr === typed) continue;
+      if (unfinished !== "" && addr === unfinished) continue;
       if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
       if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
       seen.add(canonicalPrefix(addr));

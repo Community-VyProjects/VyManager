@@ -1238,7 +1238,7 @@ describe("the typed interface pattern", () => {
     assert.deepEqual(policyUpdateOps(policy, policyWithDraft(policyFormFrom(policy), "wg*")), [
       { op: "set_interface_policy", value: "wg*" },
     ]);
-    // Nothing pending and nothing changed: no ops (Save stays off).
+    // Nothing typed and nothing changed: no ops (Save stays off).
     assert.deepEqual(policyUpdateOps(policy, policyWithDraft(policyFormFrom(policy), "")), []);
   });
 });

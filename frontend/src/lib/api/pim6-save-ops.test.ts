@@ -718,7 +718,7 @@ describe("padded whole numbers", () => {
 });
 
 describe("PIM6 add boxes", () => {
-  const sourceDraft = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+  const sourceDraft = (drafts: Record<string, string>) => (group: string) => drafts[group] ?? "";
 
   it("merge the typed join group and each group's typed source once, trimmed", () => {
     const joins = [{ group: G, sources: [S1] }];

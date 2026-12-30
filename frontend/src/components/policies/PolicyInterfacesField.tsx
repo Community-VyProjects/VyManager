@@ -15,8 +15,8 @@ interface PolicyInterfacesFieldProps {
   values: string[];
   onChange: (values: string[]) => void;
   /** The typed pattern, held by the modal so a submit can add it (see `policyWithDraft`). */
-  pattern: string;
-  onPatternChange: (pattern: string) => void;
+  patternDraft: string;
+  onPatternDraftChange: (patternDraft: string) => void;
   /** The save runs: the surrounding fieldset locks the inputs, the picker needs it said. */
   saving: boolean;
 }
@@ -27,17 +27,17 @@ interface PolicyInterfacesFieldProps {
  * typed or loaded, shows as a removable chip. A pattern still in the box is
  * added by the modal's submit.
  */
-export function PolicyInterfacesField({ id, values, onChange, pattern, onPatternChange, saving }: PolicyInterfacesFieldProps) {
+export function PolicyInterfacesField({ id, values, onChange, patternDraft, onPatternDraftChange, saving }: PolicyInterfacesFieldProps) {
   const t = useTranslations("routePolicy.interfacesField");
   const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
-  const trimmed = pattern.trim();
+  const trimmed = patternDraft.trim();
   const canAdd = interfacePatternValid(trimmed) && !values.includes(trimmed);
 
   const add = () => {
     if (!canAdd) return;
     onChange([...values, trimmed]);
-    onPatternChange("");
+    onPatternDraftChange("");
   };
 
   return (
@@ -48,8 +48,8 @@ export function PolicyInterfacesField({ id, values, onChange, pattern, onPattern
       <div className="flex gap-2">
         <Input
           id={`${id}-pattern`}
-          value={pattern}
-          onChange={(e) => onPatternChange(e.target.value)}
+          value={patternDraft}
+          onChange={(e) => onPatternDraftChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
