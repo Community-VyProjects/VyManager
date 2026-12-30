@@ -13,7 +13,7 @@ import saved_config
 from routers import events
 from routers.config import config as config_router
 from config_candidate.masking import MASK
-from routers.config.config import _diff_by_path, _discard_operations
+from config_candidate.restore import operations_between
 from tests.config_diff import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
@@ -202,7 +202,7 @@ def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
     assert saved["interfaces"]["ethernet"]["eth0"] == {"address": ["192.0.2.1/24"], "description": "uplink"}
     # Nothing in the running JSON says this leaf is multi, so it keeps the text's shape.
     assert saved["system"] == {"host-name": "lab", "name-server": "192.0.2.53"}
-    assert _discard_operations(*_diff_by_path(now, saved)) == [
+    assert operations_between(now, saved) == [
         {"op": "set", "path": ["interfaces", "ethernet", "eth0", "description", "uplink"]},
         {"op": "set", "path": ["system", "name-server", "192.0.2.53"]},
     ]
@@ -673,7 +673,10 @@ def test_discard_after_a_restart_reverts_the_unsaved_change(banner_first):
     response = config_router._discard_unsaved(router, ROW)
 
     assert response.status == 200
-    assert committed == [{"op": "set", "path": ["system", "host-name", "lab"]}]
+    assert committed == [
+        {"op": "delete", "path": ["system", "host-name", "edited"]},
+        {"op": "set", "path": ["system", "host-name", "lab"]},
+    ]
 
 
 def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
@@ -684,7 +687,29 @@ def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
 
     config_router._discard_unsaved(router, ROW)
 
-    assert committed == [{"op": "set", "path": ["system", "host-name", "lab"]}]
+    assert committed == [
+        {"op": "delete", "path": ["system", "host-name", "edited"]},
+        {"op": "set", "path": ["system", "host-name", "lab"]},
+    ]
+
+
+def test_a_value_added_by_hand_beside_one_the_boot_file_gave_as_a_string_is_absorbed():
+    """A multi leaf that was gone at the seeding is a string in the baseline, and a list of one once it is back."""
+    now = live()
+    del now["system"]["name-server"]
+    router = Router(now, running=RUNNING.replace("    name-server 192.0.2.53\n", ""))
+    asyncio.run(events._config_diff_for(ROW, router))
+    assert config_state.get_saved_config(ROW)["system"]["name-server"] == "192.0.2.53"
+
+    router.live_config = live()  # set back by VyManager
+    config_state.set_managed_config(ROW, router.live_config)
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+
+    router.live_config = live()
+    router.live_config["system"]["name-server"].append("192.0.2.54")  # by hand
+
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+    assert config_router._discard_unsaved(router, ROW) is None
 
 
 def test_a_second_request_after_a_restart_does_not_read_the_router_again():
@@ -831,7 +856,7 @@ def test_discard_still_restores_the_saved_secret():
     config_router._discard_unsaved(router, ROW)
 
     assert diff["modified"] == {".".join(PASSWORD): {"old": MASK, "new": MASK}}
-    assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
+    assert committed == [{"op": "delete", "path": PASSWORD + ["$6$new"]}, {"op": "set", "path": PASSWORD + ["$6$saved"]}]
 
 
 def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_banner_masked():
@@ -852,7 +877,7 @@ def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_
     after = asyncio.run(events._config_diff_for(ROW, router))
 
     assert set(before["modified"]) == {KEY, ".".join(PASSWORD)}
-    assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
+    assert committed == [{"op": "delete", "path": PASSWORD + ["$6$new"]}, {"op": "set", "path": PASSWORD + ["$6$saved"]}]
     assert after["modified"] == {KEY: {"old": MASK, "new": MASK}}
     assert after["added"] == {} and after["removed"] == {}
     assert "s3cret" not in json.dumps(after) and "$6$saved" not in json.dumps(after)
@@ -905,9 +930,9 @@ def test_the_baseline_and_what_is_boot_only_in_it_are_read_in_one_step(monkeypat
     reconcile = config_state._reconcile
     held = []
 
-    def watched(key, current):
+    def watched(key, current, version):
         held.append(config_state._lock._is_owned())
-        return reconcile(key, current)
+        return reconcile(key, current, version)
 
     monkeypatch.setattr(config_state, "_reconcile", watched)
 

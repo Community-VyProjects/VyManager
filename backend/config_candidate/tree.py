@@ -60,6 +60,20 @@ class Step:
         return self.role == LEAF and "v" in self.code
 
 
+def leaf_values(leaf: Any) -> List[str]:
+    """A leaf's values. One value of a multi leaf is a list of one in the router's JSON, a string in a config text."""
+    return [str(item) for item in leaf] if isinstance(leaf, list) else [str(leaf)]
+
+
+def same(one: Any, other: Any) -> bool:
+    """Whether two config nodes are the same. The order of a multi leaf's values counts; one value as a list does not."""
+    if isinstance(one, dict) and isinstance(other, dict):
+        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
+    if isinstance(one, dict) or isinstance(other, dict):
+        return False
+    return leaf_values(one) == leaf_values(other)
+
+
 def _invalid(path: Sequence[str]) -> PathError:
     return PathError(f"Configuration path: [{' '.join(path)}] is not valid")
 
