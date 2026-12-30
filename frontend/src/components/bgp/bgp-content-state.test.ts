@@ -23,7 +23,7 @@ function effectBodies(text: string): string[] {
 
 describe("BgpContent's loaded values", () => {
   it("are derived during render, not copied into state by an effect", () => {
-    const copies = effectBodies(source).filter((body) => /\bset(AfMax|BmpBuffer|AfRedist|MaxPaths)/.test(body));
+    const copies = effectBodies(source).filter((body) => /\bset(AfMax|BmpBuffer|Redistribute|MaxPaths)/.test(body));
     assert.deepEqual(copies, []);
     assert.deepEqual(effectBodies(source).filter((body) => !/fetchData\(false\)/.test(body)), [], "only the load effect remains");
   });
@@ -41,13 +41,13 @@ describe("BgpContent's loaded values", () => {
     assert.match(source, /<Select value=\{selectedAfi\} onValueChange=\{handlePickAfi\} disabled=\{writeBusy\}>/);
     assert.match(
       source,
-      /const handlePickAfi = \(afi: string\) => \{\n\s*setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/,
+      /const handlePickAfi = \(afi: string\) => \{\n\s*setPickedAfi\(afi\);\n\s*setRedistributeProtocolDraft\(""\);\n\s*setRedistributeTableDraft\(""\);/,
     );
     // Every pick, edit and the error line of the previous family goes.
     const body = source.slice(source.indexOf("const handlePickAfi = "), source.indexOf("};", source.indexOf("const handlePickAfi = ")));
     for (const reset of [
-      'setAfRedistRouteMap("")', 'setAfRedistMetric("")', 'setAfAggPrefix("")', "setAfAggAsSet(false)", "setAfAggSummaryOnly(false)",
-      'setAfAggRouteMap("")', "setMaxPathsEdit(null)", "setAfNetwork(BLANK_NETWORK)", "setRowEdit(null)", "setAfError(null)",
+      'setRedistributeRouteMapDraft("")', 'setRedistributeMetricDraft("")', 'setAggregatePrefixDraft("")', "setAggregateAsSetDraft(false)", "setAggregateSummaryOnlyDraft(false)",
+      'setAggregateRouteMapDraft("")', "setMaxPathsEdit(null)", "setNetworkDraft(BLANK_NETWORK)", "setRowEdit(null)", "setAfError(null)",
     ]) {
       assert.ok(body.includes(reset), reset);
     }

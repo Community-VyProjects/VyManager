@@ -287,17 +287,17 @@ function rangeOps(ops: Op[], id: string, original: Ospfv3AreaRange | null, updat
  */
 export function ospfv3RangesWithDraft(
   ranges: Ospfv3AreaRange[],
-  draft: string,
-  mode: Ospfv3RangeMode,
+  prefixDraft: string,
+  modeDraft: Ospfv3RangeMode,
 ): { ranges: Ospfv3AreaRange[]; problem: Ospfv3Problem | null } {
-  const prefix = draft.trim();
+  const prefix = prefixDraft.trim();
   if (!prefix) return { ranges, problem: null };
   if (!isIPv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
   if (ranges.some((r) => canonicalPrefix(text(r.prefix)) === canonicalPrefix(prefix))) {
     return { ranges, problem: { key: "rangeDuplicate" } };
   }
   return {
-    ranges: [...ranges, { prefix, advertise: mode === "advertise", not_advertise: mode === "not-advertise" }],
+    ranges: [...ranges, { prefix, advertise: modeDraft === "advertise", not_advertise: modeDraft === "not-advertise" }],
     problem: null,
   };
 }

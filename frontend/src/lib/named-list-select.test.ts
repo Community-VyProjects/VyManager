@@ -184,12 +184,12 @@ describe("named list select", () => {
       assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
     assert.match(page, /\}, \[scoped, pickListText\]\);/);
-    assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], afNetwork, ranges\)/);
+    assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], networkDraft, ranges\)/);
     assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
     assert.match(page, /names=\{lists\.routingTables\.filter\(/);
     assert.doesNotMatch(page, /type="number"/);
-    assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
-    assert.match(page, /bgpBmpTargetProblem\(null, bmpNew, \{ ranges, configuredNames: bmpNames \}\)/);
+    assert.match(page, /setPickedAfi\(afi\);\n\s*setRedistributeProtocolDraft\(""\);\n\s*setRedistributeTableDraft\(""\);/);
+    assert.match(page, /bgpBmpTargetProblem\(null, bmpTargetDraft, \{ ranges, configuredNames: bmpNames \}\)/);
     assert.match(page, /overview\.save\(bgpOverviewProblem\(form, ranges\), async \(\) => \{/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);
     const peerFields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");

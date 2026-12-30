@@ -71,7 +71,7 @@ export function NdpProxyInterfaceModal({
   const [editingPrefixIdx, setEditingPrefixIdx] = useState<number | null>(null);
   const [editingPrefixForm, setEditingPrefixForm] = useState<PrefixDraft>(() => prefixDraft(null));
   const [addingPrefix, setAddingPrefix] = useState(false);
-  const [newPrefix, setNewPrefix] = useState<PrefixDraft>(() => prefixDraft(null));
+  const [addedPrefixDraft, setAddedPrefixDraft] = useState<PrefixDraft>(() => prefixDraft(null));
 
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -105,7 +105,7 @@ export function NdpProxyInterfaceModal({
     setPrefixError(null);
   };
   const changeNewPrefix = (next: PrefixDraft) => {
-    setNewPrefix(next);
+    setAddedPrefixDraft(next);
     setPrefixError(null);
   };
 
@@ -137,7 +137,7 @@ export function NdpProxyInterfaceModal({
 
   const startAddPrefix = () => {
     setAddingPrefix(true);
-    setNewPrefix(prefixDraft(null));
+    setAddedPrefixDraft(prefixDraft(null));
     setPrefixError(null);
   };
 
@@ -148,11 +148,11 @@ export function NdpProxyInterfaceModal({
   };
 
   const confirmAddPrefix = () => {
-    const err = rowError(newPrefix, null);
+    const err = rowError(addedPrefixDraft, null);
     if (err) { setPrefixError(err); return; }
-    setPrefixes((prev) => [...prev, { ...newPrefix }]);
+    setPrefixes((prev) => [...prev, { ...addedPrefixDraft }]);
     setAddingPrefix(false);
-    setNewPrefix(prefixDraft(null));
+    setAddedPrefixDraft(prefixDraft(null));
     setPrefixError(null);
   };
 
@@ -348,7 +348,7 @@ export function NdpProxyInterfaceModal({
               {/* Add form */}
               {addingPrefix && (
                 <PrefixInlineForm
-                  form={newPrefix}
+                  form={addedPrefixDraft}
                   onChange={changeNewPrefix}
                   onSave={confirmAddPrefix}
                   onCancel={cancelAddPrefix}
