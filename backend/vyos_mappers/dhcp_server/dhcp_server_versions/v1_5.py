@@ -9,6 +9,7 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 """
 from typing import Any, Dict, List, Tuple
 
+from gql_show import KEY_VARIABLE, EnumValue, Variable, op_field
 from vyos_builders.value_checks import choice, interface_name, route_map_name
 
 from ..dhcp_server import DDNS_DOMAIN_KINDS, DDNS_SCALAR_FIELDS, DHCPServerMapper
@@ -40,14 +41,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
 
     def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
         # Family is fixed to inet: an inet6 clear reaches the DHCPv6 server.
-        query = (
-            "mutation ($key: String, $address: String!) {"
-            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: inet, address: $address}}) {{"
-            "    success errors op_mode_error { name message }"
-            "  }"
-            "}"
-        )
-        return query, {"address": address}
+        op = self.LEASE_CLEAR_MUTATION
+        args = {"family": EnumValue("inet"), "address": Variable("address")}
+        field = op_field(op, op, KEY_VARIABLE, args, op_error=True)
+        return "mutation ($key: String, $address: String!) { " + field + " }", {"address": address}
 
     def failover_address_families(self) -> List[str]:
         return ["ipv4", "ipv6"]

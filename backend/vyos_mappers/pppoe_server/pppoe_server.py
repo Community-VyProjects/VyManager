@@ -7,6 +7,7 @@ ipv6-peer-interface-id-secret`` leaves live on the 1.5 subclass in
 """
 from typing import Any, Dict, List, Tuple
 
+from gql_show import KEY_VARIABLE, op_field
 from vyos_builders.value_checks import interface_name
 
 from ..base import VersionedNodeMapper
@@ -678,19 +679,13 @@ class PPPoEServerMapper(VersionedNodeMapper):
 
         ``$key`` is the API key, sent as a variable.
         """
-        return (
-            "query ($key: String) { "
-            'ShowSessionsAccelppp(data: {key: $key, protocol: "pppoe"}) '
-            "{ success errors data { result } } "
-            "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
-        )
+        sessions = op_field("ShowSessionsAccelppp", "ShowSessionsAccelppp", KEY_VARIABLE, {"protocol": "pppoe"})
+        interfaces = op_field("ShowInterfaces", "ShowInterfaces", KEY_VARIABLE)
+        return "query ($key: String) { " + sessions + " " + interfaces + " }"
 
     def interfaces_mtu_query(self) -> str:
         """GraphQL query for kernel MTUs only, used after the text-table read."""
-        return (
-            "query ($key: String) { "
-            "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
-        )
+        return "query ($key: String) { " + op_field("ShowInterfaces", "ShowInterfaces", KEY_VARIABLE) + " }"
 
     # ========================================================================
     # Config parsing

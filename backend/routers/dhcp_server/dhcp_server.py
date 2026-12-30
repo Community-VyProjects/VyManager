@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Dict, Optional, Any, cast
+from gql_show import gql_errors, gql_result, gql_succeeded, op_unconfigured
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.dhcp_server import DHCPServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -380,15 +381,6 @@ class _GraphQLUnavailable(Exception):
     """The GraphQL endpoint itself failed, so the lease read falls back to REST."""
 
 
-def _op_refusal_text(node: Dict[str, Any]) -> Optional[str]:
-    """Device text of a refused GraphQL op: the op-mode message, else its errors."""
-    op_error = node.get("op_mode_error") or {}
-    if op_error.get("message"):
-        return str(op_error["message"])
-    errors = [str(e) for e in (node.get("errors") or []) if str(e) != "op_mode_error"]
-    return "; ".join(errors) or None
-
-
 async def _fetch_leases_graphql(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
     """Fetch IPv4 DHCP server leases via the VyOS GraphQL API.
 
@@ -417,16 +409,13 @@ async def _fetch_leases_graphql(service, mapper: DHCPServerMapper) -> List[DHCPL
     data = body.get("data") or {}
     deduped: Dict[tuple, DHCPLease] = {}
     for alias in mapper.LEASE_LIST_ALIASES:
-        node = data.get(alias) or {}
-        if not node.get("success"):
-            op_error = node.get("op_mode_error") or {}
-            if op_error.get("name") == mapper.LEASE_READ_UNCONFIGURED:
-                continue
-            text = _op_refusal_text(node)
+        if op_unconfigured(data, alias):
+            continue
+        if not gql_succeeded(data, alias):
+            text = gql_errors(data, alias)
             logger.error("GraphQL lease op %s refused: %s", alias, text)
             raise HTTPException(status_code=502, detail=text or "Failed to read DHCP leases")
-        rows = (node.get("data") or {}).get("result")
-        for lease in _parse_gql_lease_rows(rows):
+        for lease in _parse_gql_lease_rows(gql_result(data, alias)):
             deduped.setdefault((lease.ip_address, lease.mac_address), lease)
     return list(deduped.values())
 
@@ -602,10 +591,10 @@ async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest
             logger.error("Clear DHCP lease GraphQL errors: %s", body["errors"])
             raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
 
-        node = (body.get("data") or {}).get(mapper.LEASE_CLEAR_MUTATION) or {}
-        if not node.get("success"):
+        data = body.get("data")
+        if not gql_succeeded(data, mapper.LEASE_CLEAR_MUTATION):
             # No device text leaves error empty, so the screen shows its own translated one.
-            return VyOSResponse(success=False, error=_op_refusal_text(node))
+            return VyOSResponse(success=False, error=gql_errors(data, mapper.LEASE_CLEAR_MUTATION) or None)
 
         if await _lease_still_held(service, mapper, address):
             logger.warning("DHCP lease %s still held after a clear the device accepted", address)

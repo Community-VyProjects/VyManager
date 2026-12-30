@@ -65,7 +65,7 @@ class _FakeAsyncClient:
     async def post(self, url, json=None, auth=None):
         type(self).last_url = url
         return _FakeResponse(
-            {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+            {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
         )
 
 
