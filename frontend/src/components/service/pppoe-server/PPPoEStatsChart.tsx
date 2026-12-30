@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatBytes } from "@/lib/utils";
 
 export interface PPPoEStatsPoint {
   timestamp: number;
@@ -35,11 +36,7 @@ type ChartMetric = "rate" | "pps" | "traffic" | "sessions";
 function formatValue(value: number, metric: ChartMetric): string {
   if (metric === "sessions") return `${Math.round(value)}`;
   if (metric === "pps") return `${Math.round(value)} pps`;
-  if (metric === "traffic") {
-    if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GiB`;
-    if (value >= 1024 ** 2) return `${(value / 1024 ** 2).toFixed(1)} MiB`;
-    return `${(value / 1024).toFixed(1)} KiB`;
-  }
+  if (metric === "traffic") return formatBytes(value);
   if (value >= 1e9) return `${(value / 1e9).toFixed(1)} Gbit/s`;
   if (value >= 1e6) return `${(value / 1e6).toFixed(1)} Mbit/s`;
   if (value >= 1e3) return `${(value / 1e3).toFixed(1)} kbit/s`;

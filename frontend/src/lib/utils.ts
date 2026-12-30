@@ -49,13 +49,19 @@ export function getInterfaceType(interfaceName: string): string {
   }
 }
 
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
+
+/** A byte count in the largest unit that fits, 1024 to a unit: 1536 is "1.5 KB". */
 export const formatBytes = (bytes: number) => {
-  if (bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"];
-  // A counter past the last unit stays on it instead of reading "1 undefined".
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
-  return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i];
+  const rounded = (value: number) => Math.round(value * 100) / 100;
+  let value = bytes;
+  let unit = 0;
+  // Compared after rounding, so one byte short of a megabyte is "1 MB" and not "1024 KB".
+  while (rounded(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${rounded(value)} ${BYTE_UNITS[unit]}`;
 };
 
 export const formatNumber = (num: number) => {
