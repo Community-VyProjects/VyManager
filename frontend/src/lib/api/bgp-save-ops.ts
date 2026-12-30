@@ -52,7 +52,7 @@ import {
   type PeerGroupRangeField,
   type BmpTargetRangeField,
 } from "./bgp-ranges";
-import { firstRangeIssue, isFieldRange } from "../save-issue";
+import { firstRangeIssue, isFieldRange, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -82,9 +82,7 @@ import {
  * `rangeError` and the label `port`, which `bgpProblemText` reads from `common`,
  * and a description problem, which the peer modals read from `common`.
  */
-export interface BgpSaveProblem<K extends string, F extends string = never> {
-  key: K;
-  values?: Record<string, string | number>;
+export interface BgpSaveProblem<K extends string, F extends string = never> extends SaveIssue<K> {
   fieldKey?: F;
   /** The card of the field, where its own label does not name it. */
   sectionKey?: F;
@@ -225,15 +223,15 @@ function distancePrefixProblem(
 ): BgpSaveProblem<BgpDistancePrefixProblemKey> | null {
   const seen = new Set<string>();
   for (const row of distanceRows(rows)) {
-    if (!row.prefix) return { key: "content.af.distancePrefixRequired" };
+    if (!row.prefix) return saveIssue("content.af.distancePrefixRequired");
     if (!isFamilyPrefix(row.prefix, family)) {
-      return { key: "content.af.distancePrefixInvalid", values: { prefix: row.prefix, family: family === "ipv6" ? "IPv6" : "IPv4" } };
+      return saveIssue("content.af.distancePrefixInvalid", { prefix: row.prefix, family: family === "ipv6" ? "IPv6" : "IPv4" });
     }
     const key = canonicalPrefix(row.prefix);
-    if (seen.has(key)) return { key: "content.af.distancePrefixDuplicate", values: { prefix: row.prefix } };
+    if (seen.has(key)) return saveIssue("content.af.distancePrefixDuplicate", { prefix: row.prefix });
     seen.add(key);
     if (!row.distance || !inRange(row.distance, range)) {
-      return { key: "content.af.distancePrefixValueRange", values: { prefix: row.prefix, ...range } };
+      return saveIssue("content.af.distancePrefixValueRange", { prefix: row.prefix, ...range });
     }
   }
   return null;
@@ -294,18 +292,13 @@ export function bgpAfDistanceProblem(
   const trio = TRIO.map((leaf) => wholeText(form[leaf]));
   const outside = TRIO.find((_, index) => !inRange(trio[index], distanceRange));
   if (outside) {
-    return {
-      key: "rangeError",
-      values: { ...distanceRange },
-      fieldKey: `content.params.distance.${outside}`,
-      sectionKey: "content.af.distanceTitle",
-    };
+    return { ...saveIssue("rangeError", { ...distanceRange }), fieldKey: `content.params.distance.${outside}`, sectionKey: "content.af.distanceTitle" };
   }
   const setCount = trio.filter(Boolean).length;
-  if (setCount > 0 && setCount < trio.length) return { key: "content.af.distanceIncomplete" };
+  if (setCount > 0 && setCount < trio.length) return saveIssue("content.af.distanceIncomplete");
   const prefixProblem = distancePrefixProblem(form.prefixes, afiFamily(afi), distanceRange);
   if (prefixProblem) return prefixProblem;
-  if (distanceRows(form.prefixes).length > 0 && setCount === 0) return { key: "content.af.distancePrefixNeedsTrio" };
+  if (distanceRows(form.prefixes).length > 0 && setCount === 0) return saveIssue("content.af.distancePrefixNeedsTrio");
   return null;
 }
 
@@ -464,19 +457,19 @@ export function bgpAfVpnProblem(form: BgpAfVpnForm, served: BgpKeywordLeaves): B
   const labelRange = bgpRange(served.ranges, "label");
   const sidRange = bgpRange(served.ranges, "sid_index");
   if (!keywordNumberOk(vpn.label_vpn_export, served.labelKeywords, labelRange)) {
-    return { key: "content.af.vpn.labelInvalid", values: { ...labelRange }, lists: { keywords: [...served.labelKeywords] } };
+    return { ...saveIssue("content.af.vpn.labelInvalid", { ...labelRange }), lists: { keywords: [...served.labelKeywords] } };
   }
   if (!keywordNumberOk(vpn.sid_vpn_export, served.sidKeywords, sidRange)) {
-    return { key: "content.af.vpn.sidInvalid", values: { ...sidRange }, lists: { keywords: [...served.sidKeywords] } };
+    return { ...saveIssue("content.af.vpn.sidInvalid", { ...sidRange }), lists: { keywords: [...served.sidKeywords] } };
   }
-  if (vpn.nexthop_vpn_export && !isIPAddress(vpn.nexthop_vpn_export)) return { key: "content.af.vpn.nexthopInvalid" };
-  if (vpn.rd_vpn_export && !isRdOrRouteTarget(vpn.rd_vpn_export)) return { key: "content.af.vpn.rdInvalid" };
+  if (vpn.nexthop_vpn_export && !isIPAddress(vpn.nexthop_vpn_export)) return saveIssue("content.af.vpn.nexthopInvalid");
+  if (vpn.rd_vpn_export && !isRdOrRouteTarget(vpn.rd_vpn_export)) return saveIssue("content.af.vpn.rdInvalid");
   const bad = VPN_ROUTE_TARGETS.flatMap((name) => vpn[name]).find((target) => !isRdOrRouteTarget(target));
-  if (bad) return { key: "content.af.vpn.routeTargetInvalid", values: { value: bad } };
+  if (bad) return saveIssue("content.af.vpn.routeTargetInvalid", { value: bad });
   const targets = (name: VpnRouteTargets) => vpn[name].length > 0;
   // Lab: "conflicts with route-target vpn both".
   if (targets("route_target_vpn_both") && (targets("route_target_vpn_import") || targets("route_target_vpn_export"))) {
-    return { key: "content.af.vpn.routeTargetBothConflict" };
+    return saveIssue("content.af.vpn.routeTargetBothConflict");
   }
   // Lab: `import vrf` / `route-map vrf import` and the VPN leaking leaves of
   // the same address family refuse each other.
@@ -484,7 +477,7 @@ export function bgpAfVpnProblem(form: BgpAfVpnForm, served: BgpKeywordLeaves): B
   const vpnLeak = vpn.import_vpn || vpn.export_vpn || vpn.rd_vpn_export
     || VPN_ROUTE_TARGETS.some(targets)
     || vpn.route_map_vpn_import || vpn.route_map_vpn_export;
-  if (vrfLeak && vpnLeak) return { key: "content.af.vpn.importVrfWithVpn" };
+  if (vrfLeak && vpnLeak) return saveIssue("content.af.vpn.importVrfWithVpn");
   return null;
 }
 
@@ -595,19 +588,19 @@ export function bgpNeighborInterfaceProblem(
   if (form.mode === "none") return null;
   // The text `bgpNeighborInterfaceFromForm` sends: a number in one spelling, a word as typed.
   const remoteAs = wholeText(form.remoteAs);
-  if (!remoteAs && !text(form.peerGroup)) return { key: "neighborModal.interfaceSessionRequired" };
+  if (!remoteAs && !text(form.peerGroup)) return saveIssue("neighborModal.interfaceSessionRequired");
   const asnRange = bgpRange(context.ranges, "asn");
   if (remoteAs && !context.remoteAsWords.includes(remoteAs) && !(/^\d+$/.test(remoteAs) && inRange(remoteAs, asnRange))) {
-    return { key: "form.remoteAsInvalid", values: { ...asnRange }, lists: { words: [...context.remoteAsWords] } };
+    return { ...saveIssue("form.remoteAsInvalid", { ...asnRange }), lists: { words: [...context.remoteAsWords] } };
   }
   // The session against its peer group and the local-as / route-reflector
   // rules, as peerProblem reads an address neighbor: the effective remote-as
   // is the session's own, else its peer group's.
   const peerGroup = text(form.peerGroup);
   const inherited = peerGroup ? text(context.peerGroupRemoteAs?.[peerGroup]) : "";
-  if (!remoteAs && !inherited) return { key: "form.remoteAsRequired" };
+  if (!remoteAs && !inherited) return saveIssue("form.remoteAsRequired");
   // Lab: 'Peer-group member "<if>" cannot override remote-as of peer-group "<pg>"!'
-  if (remoteAs && inherited) return { key: "form.remoteAsOverridesPeerGroup" };
+  if (remoteAs && inherited) return saveIssue("form.remoteAsOverridesPeerGroup");
   const systemAs = wholeText(context.systemAs);
   const localAs = wholeText(context.localAs);
   const effective = remoteAs || inherited;
@@ -615,15 +608,15 @@ export function bgpNeighborInterfaceProblem(
   const numeric = /^\d+$/.test(effective);
   // Lab: members must be all internal or all external; `auto` counts as external.
   if (peerGroup && (context.memberRemoteAs ?? []).some((asn) => asn && isIbgp(asn) !== isIbgp(effective))) {
-    return { key: "form.peerGroupMixed" };
+    return saveIssue("form.peerGroupMixed");
   }
-  if (localAs && localAs === systemAs) return { key: "form.localAsIsSystemAs" };
-  if (localAs && numeric && wholeText(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
+  if (localAs && localAs === systemAs) return saveIssue("form.localAsIsSystemAs");
+  if (localAs && numeric && wholeText(effective) === localAs) return saveIssue("form.localAsIsRemoteAs");
   // Lab: local-as is refused only against a numeric remote-as equal to the
   // system AS; `internal` (own or inherited) commits.
-  if (localAs && numeric && wholeText(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
+  if (localAs && numeric && wholeText(effective) === systemAs) return saveIssue("form.localAsNeedsEbgp");
   // Lab: route-reflector-client only for iBGP peers; `auto` counts as external.
-  if (context.routeReflectorClient && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
+  if (context.routeReflectorClient && !isIbgp(effective)) return saveIssue("form.routeReflectorNeedsIbgp");
   return null;
 }
 
@@ -835,10 +828,7 @@ export type BgpPeerAfProblemKey =
   | "form.addpathPerAsNeedsDeterministicMed"
   | "form.prefixListWithDistributeList";
 
-export interface BgpPeerAfProblem
-  extends BgpSaveProblem<BgpPeerAfProblemKey, (typeof AF_RANGE_LABEL_KEYS)[NeighborAfRangeField]> {
-  values: Record<string, string | number>;
-}
+export type BgpPeerAfProblem = BgpSaveProblem<BgpPeerAfProblemKey, (typeof AF_RANGE_LABEL_KEYS)[NeighborAfRangeField]>;
 
 /**
  * First save problem of the enabled address families of a neighbor or
@@ -861,22 +851,21 @@ export function bgpPeerAfProblem(
     };
     for (const field of Object.keys(afRanges) as NeighborAfRangeField[]) {
       const range = afRanges[field];
-      if (!inRange(wholeText(ranges[field]), range)) {
-        return { key: "rangeError", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
-      }
+      const issue = rangeIssue("rangeError", wholeText(ranges[field]), range, { afi });
+      if (issue) return { ...issue, fieldKey: AF_RANGE_LABEL_KEYS[field] };
     }
     const advertise = text(af.conditionally_advertise_advertise_map);
     const conditions = [af.conditionally_advertise_exist_map, af.conditionally_advertise_non_exist_map].filter((m) => text(m)).length;
-    if (!advertise && conditions > 0) return { key: "form.conditionalAdvertiseNeedsAdvertiseMap", values: { afi } };
-    if (advertise && conditions !== 1) return { key: "form.conditionalAdvertiseNeedsOneCondition", values: { afi } };
+    if (!advertise && conditions > 0) return saveIssue("form.conditionalAdvertiseNeedsAdvertiseMap", { afi });
+    if (advertise && conditions !== 1) return saveIssue("form.conditionalAdvertiseNeedsOneCondition", { afi });
     // Lab: "Prefix/distribute list can not co-exist" in the same direction.
     for (const direction of ["import", "export"] as const) {
       if (text(af[`prefix_list_${direction}`]) && text(af[`distribute_list_${direction}`])) {
-        return { key: "form.prefixListWithDistributeList", values: { afi, direction } };
+        return saveIssue("form.prefixListWithDistributeList", { afi, direction });
       }
     }
     if (af.addpath_tx_per_as && !context.deterministicMed) {
-      return { key: "form.addpathPerAsNeedsDeterministicMed", values: { afi } };
+      return saveIssue("form.addpathPerAsNeedsDeterministicMed", { afi });
     }
   }
   return null;
@@ -916,11 +905,11 @@ export function bgpOverviewProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<"content.systemAsRequired" | "rangeError" | "form.ipv4Invalid", OverviewLabelKey> | null {
   const now = { systemAs: wholeText(form.systemAs), keepalive: wholeText(form.keepalive), holdtime: wholeText(form.holdtime) };
-  if (!now.systemAs) return { key: "content.systemAsRequired" };
+  if (!now.systemAs) return saveIssue("content.systemAsRequired");
   const range = firstRangeIssue(now, bgpFieldRanges(ranges, OVERVIEW_RANGE_KEYS));
-  if (range) return { key: "rangeError", values: range.params, fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
+  if (range) return { ...saveIssue("rangeError", range.params), fieldKey: OVERVIEW_RANGE_LABEL_KEYS[range.field] };
   const routerId = text(form.routerId);
-  if (routerId && !isIPv4Address(routerId)) return { key: "form.ipv4Invalid", fieldKey: "content.overview.routerId" };
+  if (routerId && !isIPv4Address(routerId)) return { ...saveIssue("form.ipv4Invalid"), fieldKey: "content.overview.routerId" };
   return null;
 }
 
@@ -978,17 +967,16 @@ export function bgpListenProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<BgpListenProblemKey, "content.overview.connectionLimit"> | null {
   const limitRange = bgpRange(ranges, "listen_limit");
-  if (!inRange(wholeText(form.limit), limitRange)) {
-    return { key: "rangeError", values: { ...limitRange }, fieldKey: "content.overview.connectionLimit" };
-  }
+  const limit = rangeIssue("rangeError", wholeText(form.limit), limitRange);
+  if (limit) return { ...limit, fieldKey: "content.overview.connectionLimit" };
   const seen = new Set<string>();
   for (const row of listenRows(form)) {
-    if (!row.prefix) return { key: "content.listen.prefixRequired" };
-    if (!isIPPrefix(row.prefix)) return { key: "content.listen.prefixInvalid", values: { prefix: row.prefix } };
+    if (!row.prefix) return saveIssue("content.listen.prefixRequired");
+    if (!isIPPrefix(row.prefix)) return saveIssue("content.listen.prefixInvalid", { prefix: row.prefix });
     const key = canonicalPrefix(row.prefix);
-    if (seen.has(key)) return { key: "content.listen.prefixDuplicate", values: { prefix: row.prefix } };
+    if (seen.has(key)) return saveIssue("content.listen.prefixDuplicate", { prefix: row.prefix });
     seen.add(key);
-    if (!row.peerGroup) return { key: "content.listen.peerGroupRequired", values: { prefix: row.prefix } };
+    if (!row.peerGroup) return saveIssue("content.listen.peerGroupRequired", { prefix: row.prefix });
   }
   return null;
 }
@@ -1035,7 +1023,7 @@ export function bgpSrv6Problem(
 ): BgpSaveProblem<"content.af.vpn.sidInvalid"> | null {
   const range = bgpRange(served.ranges, "sid_index");
   if (!keywordNumberOk(wholeText(form.sidExport), served.sidKeywords, range)) {
-    return { key: "content.af.vpn.sidInvalid", values: { ...range }, lists: { keywords: [...served.sidKeywords] } };
+    return { ...saveIssue("content.af.vpn.sidInvalid", { ...range }), lists: { keywords: [...served.sidKeywords] } };
   }
   return null;
 }
@@ -1320,30 +1308,30 @@ export function bgpParametersProblem(
     bgpFieldRanges(ranges, PARAMETERS_RANGE_KEYS),
   );
   if (range) {
-    const problem = { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] } as const;
+    const problem = { ...saveIssue(range.problem, range.params), fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
     return isFieldRange(PARAMETERS_SECTION_KEYS, range.field)
       ? { ...problem, sectionKey: PARAMETERS_SECTION_KEYS[range.field] }
       : problem;
   }
-  if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { key: "form.ipv4Invalid", fieldKey: "content.params.clusterId" };
+  if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { ...saveIssue("form.ipv4Invalid"), fieldKey: "content.params.clusterId" };
   const med = deterministicMedOffProblem(config, config.parameters.deterministic_med, now.flags.deterministic_med);
   if (med) return med;
   const filled = (group: Record<string, string>) => Object.values(group).filter(Boolean).length;
   const distances = filled(now.distance);
-  if (distances > 0 && distances < TRIO.length) return { key: "content.params.distanceIncomplete" };
-  if (now.update_delay_establish_wait && !now.update_delay_max_delay) return { key: "content.params.updateDelayNeedsMaxDelay" };
+  if (distances > 0 && distances < TRIO.length) return saveIssue("content.params.distanceIncomplete");
+  if (now.update_delay_establish_wait && !now.update_delay_max_delay) return saveIssue("content.params.updateDelayNeedsMaxDelay");
   if (now.update_delay_establish_wait && Number(now.update_delay_establish_wait) > Number(now.update_delay_max_delay)) {
-    return { key: "content.params.updateDelayEstablishTooLarge" };
+    return saveIssue("content.params.updateDelayEstablishTooLarge");
   }
   const keepalive = filled(now.tcp_keepalive);
-  if (keepalive > 0 && keepalive < TCP_KEEPALIVE_LEAVES.length) return { key: "content.params.tcpKeepaliveIncomplete" };
+  if (keepalive > 0 && keepalive < TCP_KEEPALIVE_LEAVES.length) return saveIssue("content.params.tcpKeepaliveIncomplete");
   if (now.dampening.half_life) {
     const rest = [now.dampening.re_use, now.dampening.start_suppress_time, now.dampening.max_suppress_time].filter(Boolean).length;
-    if (rest > 0 && rest < 3) return { key: "content.params.dampeningIncomplete" };
+    if (rest > 0 && rest < 3) return saveIssue("content.params.dampeningIncomplete");
   }
   const asnRange = bgpRange(ranges, "asn");
   const badPeer = now.confederation.peers.find((peer) => !/^\d+$/.test(peer) || !inRange(peer, asnRange));
-  if (badPeer) return { key: "content.params.confederationPeerInvalid", values: { value: badPeer, ...asnRange } };
+  if (badPeer) return saveIssue("content.params.confederationPeerInvalid", { value: badPeer, ...asnRange });
   // `parameters distance prefix` is an IPv4 network.
   return distancePrefixProblem(now.distance_prefixes, "ipv4", bgpRange(ranges, "distance"));
 }
@@ -1471,15 +1459,16 @@ export function bgpNetworkProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<BgpNetworkProblemKey, "content.af.pathLimit" | "content.af.label"> | null {
   const now = networkLeaves(leaves, form);
-  if (!isFamilyPrefix(now.prefix, afiFamily(afi))) return { key: "content.prefixInvalid", values: { prefix: now.prefix, afi } };
+  if (!isFamilyPrefix(now.prefix, afiFamily(afi))) return saveIssue("content.prefixInvalid", { prefix: now.prefix, afi });
   if (networks.some((n) => canonicalPrefix(n.prefix) === canonicalPrefix(now.prefix))) {
-    return { key: "content.networkExists", values: { prefix: now.prefix } };
+    return saveIssue("content.networkExists", { prefix: now.prefix });
   }
   const pathLimit = bgpPathLimitProblem(now.path_limit, ranges);
   if (pathLimit) return pathLimit;
   const labelRange = bgpRange(ranges, "label");
-  if (!inRange(now.label, labelRange)) return { key: "rangeError", values: { ...labelRange }, fieldKey: "content.af.label" };
-  if (now.rd && !isRdOrRouteTarget(now.rd)) return { key: "content.af.vpn.rdInvalid" };
+  const label = rangeIssue("rangeError", now.label, labelRange);
+  if (label) return { ...label, fieldKey: "content.af.label" };
+  if (now.rd && !isRdOrRouteTarget(now.rd)) return saveIssue("content.af.vpn.rdInvalid");
   return null;
 }
 
@@ -1501,7 +1490,8 @@ export function bgpPathLimitProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<"rangeError", "content.af.pathLimit"> | null {
   const range = bgpRange(ranges, "network_path_limit");
-  return inRange(wholeText(value), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.af.pathLimit" };
+  const issue = rangeIssue("rangeError", wholeText(value), range);
+  return issue && { ...issue, fieldKey: "content.af.pathLimit" };
 }
 
 /** The path-limit of a configured network: a set replaces, a cleared value deletes the leaf (the network stays). */
@@ -1572,7 +1562,8 @@ export function bgpRedistributeMetricProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<"rangeError", "content.af.metric"> | null {
   const range = bgpRange(ranges, "redistribute_metric");
-  return inRange(wholeText(metric), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.af.metric" };
+  const issue = rangeIssue("rangeError", wholeText(metric), range);
+  return issue && { ...issue, fieldKey: "content.af.metric" };
 }
 
 /** Ops that redistribute one protocol, or one routing table (`table` set), into the address family. */
@@ -1625,9 +1616,9 @@ export function bgpAggregateProblem(
   prefix: string,
 ): BgpSaveProblem<"content.prefixInvalid" | "content.aggregateExists"> | null {
   const now = text(prefix);
-  if (!isFamilyPrefix(now, afiFamily(afi))) return { key: "content.prefixInvalid", values: { prefix: now, afi } };
+  if (!isFamilyPrefix(now, afiFamily(afi))) return saveIssue("content.prefixInvalid", { prefix: now, afi });
   if (aggregates.some((aggregate) => canonicalPrefix(aggregate.prefix) === canonicalPrefix(now))) {
-    return { key: "content.aggregateExists", values: { prefix: now } };
+    return saveIssue("content.aggregateExists", { prefix: now });
   }
   return null;
 }
@@ -1681,7 +1672,7 @@ export function bgpMaximumPathsProblem(
   const range = bgpRange(ranges, "maximum_paths");
   const outside = (["ebgp", "ibgp"] as const).find((field) => !inRange(wholeText(form[field]), range));
   return outside
-    ? { key: "rangeError", values: { ...range }, fieldKey: `content.af.${outside}`, sectionKey: "content.af.maximumPaths" }
+    ? { ...saveIssue("rangeError", { ...range }), fieldKey: `content.af.${outside}`, sectionKey: "content.af.maximumPaths" }
     : null;
 }
 
@@ -1864,35 +1855,34 @@ export function bgpEvpnProblem(
 ): BgpSaveProblem<BgpEvpnProblemKey, "content.af.evpn.eviLimit"> | null {
   const now = normalEvpn(form);
   const loaded = af?.evpn?.vnis ?? [];
-  if (now.advertise_pip && !isIPv4Address(now.advertise_pip)) return { key: "content.af.evpn.advertisePipInvalid" };
+  if (now.advertise_pip && !isIPv4Address(now.advertise_pip)) return saveIssue("content.af.evpn.advertisePipInvalid");
   const eviRange = bgpRange(ranges, "evi_limit");
-  if (!inRange(now.ead_es_frag_evi_limit, eviRange)) {
-    return { key: "rangeError", values: { ...eviRange }, fieldKey: "content.af.evpn.eviLimit" };
-  }
-  if (now.rd && !isRdOrRouteTarget(now.rd)) return { key: "content.af.vpn.rdInvalid" };
-  if (now.mac_vrf_soo && !isRdOrRouteTarget(now.mac_vrf_soo)) return { key: "content.af.evpn.sooInvalid" };
+  const eviLimit = rangeIssue("rangeError", now.ead_es_frag_evi_limit, eviRange);
+  if (eviLimit) return { ...eviLimit, fieldKey: "content.af.evpn.eviLimit" };
+  if (now.rd && !isRdOrRouteTarget(now.rd)) return saveIssue("content.af.vpn.rdInvalid");
+  if (now.mac_vrf_soo && !isRdOrRouteTarget(now.mac_vrf_soo)) return saveIssue("content.af.evpn.sooInvalid");
   for (const values of [...EVPN_RT_LISTS.map((name) => now[name]), now.ead_es_route_target_export]) {
     const bad = values.find((value) => !isRdOrRouteTarget(value));
-    if (bad) return { key: "content.af.vpn.routeTargetInvalid", values: { value: bad } };
+    if (bad) return saveIssue("content.af.vpn.routeTargetInvalid", { value: bad });
   }
   const vniRange = bgpRange(ranges, "vni");
   const seen = new Set<string>();
   for (const row of now.vnis) {
     // A row whose number was cleared still holds data: refused, not dropped.
-    if (!row.vni) return { key: "content.af.evpn.vniRequired" };
+    if (!row.vni) return saveIssue("content.af.evpn.vniRequired");
     // A loaded VNI is named as it is stored; only a new one is a number in range.
     const stored = storedVni(loaded, row.vni);
     if (!stored && (!/^\d+$/.test(row.vni) || !inRange(row.vni, vniRange))) {
-      return { key: "content.af.evpn.vniRange", values: { vni: row.vni, ...vniRange } };
+      return saveIssue("content.af.evpn.vniRange", { vni: row.vni, ...vniRange });
     }
     const tag = stored?.vni ?? wholeText(row.vni);
-    if (seen.has(tag)) return { key: "content.af.evpn.vniDuplicate", values: { vni: row.vni } };
+    if (seen.has(tag)) return saveIssue("content.af.evpn.vniDuplicate", { vni: row.vni });
     seen.add(tag);
-    if (row.rd && !isRdOrRouteTarget(row.rd)) return { key: "content.af.evpn.vniRdInvalid", values: { vni: row.vni } };
+    if (row.rd && !isRdOrRouteTarget(row.rd)) return saveIssue("content.af.evpn.vniRdInvalid", { vni: row.vni });
     const bad = EVPN_RT_LISTS.flatMap((name) => row[name]).find((value) => !isRdOrRouteTarget(value));
-    if (bad) return { key: "content.af.evpn.vniRouteTargetInvalid", values: { vni: row.vni, value: bad } };
+    if (bad) return saveIssue("content.af.evpn.vniRouteTargetInvalid", { vni: row.vni, value: bad });
     if ((row.rd || EVPN_RT_LISTS.some((name) => row[name].length > 0)) && !now.flags.includes("advertise-all-vni")) {
-      return { key: "content.af.evpn.vniNeedsAdvertiseAllVni", values: { vni: row.vni } };
+      return saveIssue("content.af.evpn.vniNeedsAdvertiseAllVni", { vni: row.vni });
     }
   }
   return null;
@@ -2025,13 +2015,13 @@ export function bgpBmpTargetProblem(
   context: { ranges: BgpRanges | null | undefined; configuredNames: readonly string[] },
 ): BgpSaveProblem<"content.bmpTargetExists" | "form.ipAddressInvalid" | "rangeError", (typeof BMP_RANGE_LABEL_KEYS)[BmpTargetRangeField] | "content.address"> | null {
   const name = text(form.name);
-  if (!original && context.configuredNames.includes(name)) return { key: "content.bmpTargetExists", values: { name } };
-  if (!isIPAddress(text(form.address))) return { key: "form.ipAddressInvalid", fieldKey: "content.address" };
+  if (!original && context.configuredNames.includes(name)) return saveIssue("content.bmpTargetExists", { name });
+  if (!isIPAddress(text(form.address))) return { ...saveIssue("form.ipAddressInvalid"), fieldKey: "content.address" };
   const range = firstRangeIssue(
     { port: wholeText(form.port), minRetry: wholeText(form.min_retry), maxRetry: wholeText(form.max_retry) },
     bgpFieldRanges(context.ranges, BMP_TARGET_RANGE_KEYS),
   );
-  return range ? { key: "rangeError", values: range.params, fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
+  return range ? { ...saveIssue("rangeError", range.params), fieldKey: BMP_RANGE_LABEL_KEYS[range.field] } : null;
 }
 
 export function bgpBmpTargetOps(original: BgpBmpTarget | null, form: BgpBmpTargetForm): Ops {
@@ -2049,7 +2039,8 @@ export function bgpBmpMirrorBufferProblem(
   ranges: BgpRanges | null | undefined,
 ): BgpSaveProblem<"rangeError", "content.bmp.mirrorBufferLimit"> | null {
   const range = bgpRange(ranges, "bmp_mirror_buffer_limit");
-  return inRange(wholeText(value), range) ? null : { key: "rangeError", values: { ...range }, fieldKey: "content.bmp.mirrorBufferLimit" };
+  const issue = rangeIssue("rangeError", wholeText(value), range);
+  return issue && { ...issue, fieldKey: "content.bmp.mirrorBufferLimit" };
 }
 
 /**
@@ -2495,28 +2486,28 @@ function peerLeafProblem(
   context: BgpPeerContext,
 ): PeerProblemResult<BgpPeerProblemKey> {
   if (remoteAsWordProblem(now.remote_as, context.remoteAsWords)) {
-    return { key: "form.remoteAsInvalid", values: { ...bgpRange(context.ranges, "asn") }, lists: { words: [...context.remoteAsWords] } };
+    return { ...saveIssue("form.remoteAsInvalid", { ...bgpRange(context.ranges, "asn") }), lists: { words: [...context.remoteAsWords] } };
   }
   const described = descriptionIssue(now.description);
-  if (described) return { key: described.problem, values: described.params };
+  if (described) return described;
   const mask = secretMaskProblem(stored?.password, now.password);
-  if (mask) return { key: mask };
+  if (mask) return saveIssue(mask);
   // Lab: a space inside or behind the password fails the commit, and one in front is dropped by the BGP daemon.
-  if (/\s/.test(now.password)) return { key: "form.passwordWhitespace" };
-  if (now.update_source_kind === "interface" && !now.update_source) return { key: "form.updateSourceInterfaceRequired" };
+  if (/\s/.test(now.password)) return saveIssue("form.passwordWhitespace");
+  if (now.update_source_kind === "interface" && !now.update_source) return saveIssue("form.updateSourceInterfaceRequired");
   if (now.update_source_kind === "address" && !isIPAddress(now.update_source)) {
-    return { key: "form.ipAddressInvalid", fieldKey: "form.updateSource" };
+    return { ...saveIssue("form.ipAddressInvalid"), fieldKey: "form.updateSource" };
   }
   const range = firstRangeIssue(rangeValues as Record<string, string>, bgpFieldRanges(context.ranges, rangeKeys));
   if (range) {
-    return { key: "rangeError", values: range.params, fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
+    return { ...saveIssue("rangeError", range.params), fieldKey: PEER_RANGE_LABEL_KEYS[range.field as NeighborRangeField] };
   }
   return null;
 }
 
 function peerAfsProblem(now: BgpPeerDraft, context: BgpPeerContext): PeerProblemResult<BgpPeerProblemKey> {
   const family = labeledUnicastConflict(Object.keys(now.address_families));
-  if (family) return { key: "form.unicastWithLabeled", values: { family } };
+  if (family) return saveIssue("form.unicastWithLabeled", { family });
   return bgpPeerAfProblem(now.address_families, { deterministicMed: context.deterministicMed, ranges: context.ranges });
 }
 
@@ -2557,10 +2548,10 @@ export function bgpNeighborProblem(
 ): PeerProblemResult<BgpNeighborProblemKey> {
   const now = normalNeighbor(draft);
   const address = stored?.address ?? now.address;
-  if (!address) return { key: now.by_interface ? "neighborModal.interfaceRequired" : "neighborModal.addressRequired" };
-  if (!stored && !now.by_interface && !isIPAddress(address)) return { key: "neighborModal.addressInvalid" };
+  if (!address) return saveIssue(now.by_interface ? "neighborModal.interfaceRequired" : "neighborModal.addressRequired");
+  if (!stored && !now.by_interface && !isIPAddress(address)) return saveIssue("neighborModal.addressInvalid");
   if (!stored && context.configuredAddresses.some((configured) => sameNeighborAddress(configured, address))) {
-    return { key: "neighborModal.addressExists", values: { address } };
+    return saveIssue("neighborModal.addressExists", { address });
   }
   const leafProblem = peerLeafProblem(
     stored,
@@ -2594,7 +2585,7 @@ export function bgpNeighborProblem(
       memberRemoteAs: others(now.peer_group),
     },
   });
-  if (problem) return { key: `form.${problem}` };
+  if (problem) return saveIssue(`form.${problem}`);
   if (now.by_interface) {
     const ifaceProblem = bgpNeighborInterfaceProblem(now.iface, {
       remoteAsWords: context.remoteAsWords,
@@ -2626,8 +2617,8 @@ export function bgpPeerGroupProblem(
 ): PeerProblemResult<BgpPeerGroupProblemKey> {
   const now = normalPeer(draft);
   const name = stored?.name ?? text(now.name);
-  if (!name) return { key: "peerGroupModal.nameRequired" };
-  if (!stored && context.configuredNames.includes(name)) return { key: "peerGroupModal.nameExists", values: { name } };
+  if (!name) return saveIssue("peerGroupModal.nameRequired");
+  if (!stored && context.configuredNames.includes(name)) return saveIssue("peerGroupModal.nameExists", { name });
   const leafProblem = peerLeafProblem(stored, now, sharedRangeValues(now), PEER_GROUP_RANGE_KEYS, context);
   if (leafProblem) return leafProblem;
   const problem = peerProblem({
@@ -2640,7 +2631,7 @@ export function bgpPeerGroupProblem(
     routeReflectorClient: usesRouteReflector(now),
     members: context.members,
   });
-  if (problem) return { key: `form.${problem}` };
+  if (problem) return saveIssue(`form.${problem}`);
   return peerAfsProblem(now, context);
 }
 
@@ -2666,7 +2657,7 @@ export function bgpPeerGroupDeleteProblem(
   name: string,
 ): BgpSaveProblem<"deletePeerGroup.listenRangeInUse"> | null {
   const ranges = (config.listen?.ranges ?? []).filter((range) => range.peer_group === name).map((range) => range.prefix);
-  return ranges.length ? { key: "deletePeerGroup.listenRangeInUse", values: { name, count: ranges.length }, lists: { ranges } } : null;
+  return ranges.length ? { ...saveIssue("deletePeerGroup.listenRangeInUse", { name, count: ranges.length }), lists: { ranges } } : null;
 }
 
 // ============================================================================
@@ -2683,7 +2674,7 @@ export function bgpDeleteProblem(
   scoped: boolean,
 ): BgpSaveProblem<"content.deleteBgp.dependentVrfs"> | null {
   if (scoped || !dependentVrfs?.length) return null;
-  return { key: "content.deleteBgp.dependentVrfs", lists: { vrfs: [...dependentVrfs] } };
+  return { ...saveIssue("content.deleteBgp.dependentVrfs"), lists: { vrfs: [...dependentVrfs] } };
 }
 
 /** Neighbors and peer-groups with addpath-tx-per-as in any address family. */
@@ -2707,5 +2698,5 @@ export function deterministicMedOffProblem(
 ): BgpSaveProblem<"content.params.deterministicMedInUse"> | null {
   if (!before || after) return null;
   const users = addpathPerAsUsers(config);
-  return users.length ? { key: "content.params.deterministicMedInUse", lists: { peers: users } } : null;
+  return users.length ? { ...saveIssue("content.params.deterministicMedInUse"), lists: { peers: users } } : null;
 }

@@ -85,20 +85,20 @@ export function CreateMrouteModal({
   const updateTarget = (list: TargetList, index: number, fields: Partial<MrouteTargetFields>) =>
     setDraft((d) => ({ ...d, [list]: d[list].map((row, i) => (i === index ? { ...row, ...fields } : row)) }));
 
-  const problemMessage = (problem: MrouteProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: MrouteProblem): string => {
+    switch (issue.problem) {
       case "range": {
-        const error = tc("rangeError", { field: t("shared.distance"), min: problem.min, max: problem.max });
-        return tc("rowError", { name: problem.name, error });
+        const error = tc("rangeError", { field: t("shared.distance"), min: issue.params.min, max: issue.params.max });
+        return tc("rowError", { name: issue.params.name, error });
       }
       case "nextHopDuplicate":
       case "interfaceDuplicate":
-        return t(`validation.${problem.key}`, { name: problem.name });
+        return t(`validation.${issue.problem}`, { name: issue.params.name });
       case "nextHopAddressRequired":
         return t("validation.nextHopAddressRequired");
       case "mrouteExists":
       case "nextHopAddressInvalid":
-        return t(`mrouteModal.${problem.key}`, { name: problem.name });
+        return t(`mrouteModal.${issue.problem}`, { name: issue.params.name });
       case "prefixRequired":
         return t("mrouteModal.prefixRequired");
       case "prefixInvalid":

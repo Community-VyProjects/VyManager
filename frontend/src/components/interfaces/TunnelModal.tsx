@@ -160,18 +160,18 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
 
   // An empty name reuses the shared common message.
   const problemText = (p: TunnelProblem) => {
-    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {
-      return te(`errors.${p.key}`, { ...p.values, ...list(p.lists) });
+    if (isDescriptionProblem(p.problem) || isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (p.problem === "ipAdjustMssInvalid" || p.problem === "ipv6AdjustMssInvalid") {
+      return te(`errors.${p.problem}`, { ...p.params, ...list(p.lists) });
     }
-    if (isFieldRange(erspanLabels, p.key)) {
-      const error = tc("rangeError", { field: erspanLabels[p.key], ...p.values });
+    if (isFieldRange(erspanLabels, p.problem)) {
+      const error = tc("rangeError", { field: erspanLabels[p.problem], ...p.params });
       return tc("rowError", { name: t("parameters.erspan"), error });
     }
-    if (isFieldRange(rangeLabels, p.key)) return tc("rangeError", { field: rangeLabels[p.key], ...p.values });
-    return t(`modal.errors.${p.key}`, p.values);
+    if (isFieldRange(rangeLabels, p.problem)) return tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return t(`modal.errors.${p.problem}`, p.params);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -179,7 +179,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
     const saved = withDrafts(form, drafts);
     const issue = tunnelProblem(original, saved, capabilities, { others });
     if (issue) {
-      setTab(PROBLEM_TAB[issue.key]);
+      setTab(PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

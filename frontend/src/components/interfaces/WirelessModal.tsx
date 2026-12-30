@@ -132,28 +132,28 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
   const problemText = (p: WirelessProblem) => {
     if (!isOwnProblem(p)) return sharedProblemText(p);
     // The username texts are the ones the PPPoE dialog shows.
-    if (p.source === "authentication") return tp(`modal.errors.${p.key}`, p.values);
-    if (p.key === "range") {
-      const line = tc("rangeError", { field: rangeLabel(p.field), min: p.values.min, max: p.values.max });
+    if (p.source === "authentication") return tp(`modal.errors.${p.problem}`, p.params);
+    if (p.problem === "range") {
+      const line = tc("rangeError", { field: rangeLabel(p.field), min: p.params.min, max: p.params.max });
       // A field two sections have is named with its section.
       return p.section ? tc("rowError", { name: sectionTitle(p.section), error: line }) : line;
     }
-    if (p.key === "stbcRxInvalid") {
+    if (p.problem === "stbcRxInvalid") {
       return tc("rowError", { name: sectionTitle(p.section), error: t("validation.stbcRxInvalid", { digits: list(p.lists).digits }) });
     }
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (isSecretMaskProblem(p.key)) {
-      const server = p.values?.server;
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (isSecretMaskProblem(p.problem)) {
+      const server = p.params.server;
       return server
-        ? tc("rowError", { name: server, error: tc(p.key, { field: t("security.sharedSecret") }) })
-        : tc(p.key, { field: te("modal.passphrase") });
+        ? tc("rowError", { name: server, error: tc(p.problem, { field: t("security.sharedSecret") }) })
+        : tc(p.problem, { field: te("modal.passphrase") });
     }
-    if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
-    return t(`validation.${p.key}`, p.values);
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    return t(`validation.${p.problem}`, p.params);
   };
 
   /** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */
-  const problemTab = (p: WirelessProblem): WirelessTab => (p.key === "capabilitiesMissing" ? tab : wirelessProblemTab(p));
+  const problemTab = (p: WirelessProblem): WirelessTab => (p.problem === "capabilitiesMissing" ? tab : wirelessProblemTab(p));
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

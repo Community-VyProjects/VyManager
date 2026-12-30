@@ -19,7 +19,8 @@ import { isIPv4WithLength } from "@/lib/validators/ipv4-prefix";
 import { isInterfaceAddress } from "@/lib/validators/interface-address";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
-import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "@/lib/save-issue";
+import { ANY_WHOLE, inRange, wholeText } from "@/lib/validators/number-range";
 
 /** Every group whose settings the setup writes (`FEATURES` in the backend's `router_setup`). */
 export const ROUTER_SETUP_FEATURES: readonly FeatureGroup[] = [
@@ -197,23 +198,25 @@ export const lanAddressOf = (offer: RouterSetupOffer, draft: SetupDraft): string
 // ============================================================================
 
 export type SetupProblem =
-  | {
-      key:
-        | "wanPort"
-        | "wanAddress"
-        | "gateway"
-        | "nameServerRequired"
-        | "accountCharacters"
-        | "lanPort"
-        | "lanAddress"
-        | "hostName"
-        | "timeZone";
-    }
-  | { key: "vlan" | "prefixLength" | "lanPrefix"; values: NumberRange }
-  | { key: "nameServer"; values: { value: string } }
-  | { key: "nameServerCount"; values: { max: number } }
-  | { key: "account"; problem: AuthenticationProblem }
-  | { key: "lanOverlap"; values: { name: string } };
+  | SaveIssue<
+      | "wanPort"
+      | "wanAddress"
+      | "gateway"
+      | "nameServerRequired"
+      | "accountCharacters"
+      | "lanPort"
+      | "lanAddress"
+      | "hostName"
+      | "timeZone"
+      | "vlan"
+      | "prefixLength"
+      | "lanPrefix"
+      | "nameServer"
+      | "nameServerCount"
+      | "lanOverlap"
+    >
+  /** What the PPPoE sign-in check found. */
+  | (SaveIssue<"account"> & { account: AuthenticationProblem });
 
 const nameServersOf = (draft: SetupDraft) => withDraftValue(draft.nameServers, draft.nameServerDraft, canonicalAddress);
 
@@ -221,34 +224,34 @@ const NO_ACCOUNT = { username: "", password: "" };
 
 /** The PPPoE page's own check, and what no account may hold: see `CREDENTIAL` in the backend's router. */
 function accountProblem({ username, password }: SetupDraft, limits: RouterSetupOffer["limits"]): SetupProblem | null {
-  if (username === "" || password === "") return { key: "account", problem: { key: "authenticationIncomplete" } };
+  if (username === "" || password === "") return { ...saveIssue("account"), account: saveIssue("authenticationIncomplete") };
   const problem = authenticationProblem({ username, password }, NO_ACCOUNT, {
     username: limits.authentication_username ?? null,
     password: limits.authentication_password ?? null,
   });
-  if (problem) return { key: "account", problem };
+  if (problem) return { ...saveIssue("account"), account: problem };
   const barred = [username, password].some((value) => quoteIn(value) !== null || !/^[^\\\x00-\x1f\x7f]+$/.test(value));
-  return barred ? { key: "accountCharacters" } : null;
+  return barred ? saveIssue("accountCharacters") : null;
 }
 
 function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | null {
   const { ranges, limits } = offer;
-  if (draft.wanPort === "") return { key: "wanPort" };
+  if (draft.wanPort === "") return saveIssue("wanPort");
   if (draft.vlan.trim() !== "" && ranges.vlan && !inRange(wholeText(draft.vlan), ranges.vlan)) {
-    return { key: "vlan", values: ranges.vlan };
+    return saveIssue("vlan", ranges.vlan);
   }
   if (draft.mode === "static") {
     const network = hostNetwork(draft.wanAddress);
-    if (!network) return { key: "wanAddress" };
+    if (!network) return saveIssue("wanAddress");
     const typed = draft.gateway.trim();
     const gateway = networkOf(`${typed}/32`);
-    if (!gateway || !overlaps(gateway, network) || typed === draft.wanAddress.trim().split("/")[0]) return { key: "gateway" };
+    if (!gateway || !overlaps(gateway, network) || typed === draft.wanAddress.trim().split("/")[0]) return saveIssue("gateway");
     const servers = nameServersOf(draft);
     const invalid = servers.find((server) => !isHostAddress(server));
-    if (invalid !== undefined) return { key: "nameServer", values: { value: invalid } };
-    if (servers.length === 0) return { key: "nameServerRequired" };
+    if (invalid !== undefined) return saveIssue("nameServer", { value: invalid });
+    if (servers.length === 0) return saveIssue("nameServerRequired");
     if (limits.name_servers !== undefined && servers.length > limits.name_servers) {
-      return { key: "nameServerCount", values: { max: limits.name_servers } };
+      return saveIssue("nameServerCount", { max: limits.name_servers });
     }
   }
   if (draft.mode === "pppoe") {
@@ -258,24 +261,25 @@ function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | 
   // `inRange` takes a blank, which is an unset leaf elsewhere; here it is a length left out.
   const length = wholeText(draft.prefixLength);
   if (draft.ipv6 && ranges.prefix_length && (length === "" || !inRange(length, ranges.prefix_length))) {
-    return { key: "prefixLength", values: ranges.prefix_length };
+    return saveIssue("prefixLength", ranges.prefix_length);
   }
   return null;
 }
 
 function lanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | null {
-  if (draft.lanPort === "" || draft.lanPort === draft.wanPort) return { key: "lanPort" };
+  if (draft.lanPort === "" || draft.lanPort === draft.wanPort) return saveIssue("lanPort");
   const network = hostNetwork(lanAddressOf(offer, draft));
-  if (!network) return { key: "lanAddress" };
+  if (!network) return saveIssue("lanAddress");
   const range = offer.ranges.lan_prefix;
-  if (range && !inRange(String(network.length), range)) return { key: "lanPrefix", values: range };
+  const lanPrefix = rangeIssue("lanPrefix", String(network.length), range);
+  if (lanPrefix) return lanPrefix;
   const other = otherNetworks(offer, draft).find((candidate) => overlaps(candidate.network, network));
-  return other ? { key: "lanOverlap", values: { name: other.name } } : null;
+  return other ? saveIssue("lanOverlap", { name: other.name }) : null;
 }
 
 function routerProblem(draft: SetupDraft): SetupProblem | null {
-  if (!/^[A-Za-z0-9][-.A-Za-z0-9]{0,61}[A-Za-z0-9]$/.test(draft.hostName.trim())) return { key: "hostName" };
-  return draft.timeZone === "" ? { key: "timeZone" } : null;
+  if (!/^[A-Za-z0-9][-.A-Za-z0-9]{0,61}[A-Za-z0-9]$/.test(draft.hostName.trim())) return saveIssue("hostName");
+  return draft.timeZone === "" ? saveIssue("timeZone") : null;
 }
 
 /** The first thing to correct before the wizard leaves this step. */

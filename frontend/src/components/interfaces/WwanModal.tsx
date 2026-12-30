@@ -93,16 +93,16 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
     if (!isOwnProblem(p)) return sharedProblemText(p);
     // The username and password texts are the ones the PPPoE dialog shows.
     if (p.source === "authentication") {
-      return isSecretMaskProblem(p.key) ? tc(p.key, { field: tc("password") }) : tp(`modal.errors.${p.key}`, p.values);
+      return isSecretMaskProblem(p.problem) ? tc(p.problem, { field: tc("password") }) : tp(`modal.errors.${p.problem}`, p.params);
     }
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
-    return t(`validation.${p.key}`, p.values);
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "alreadyConfigured") return tc("alreadyConfigured", { name: p.params.name ?? "" });
+    return t(`validation.${p.problem}`, p.params);
   };
 
   /** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */
   const problemTab = (p: WwanProblem): WwanTab => {
-    if (p.key === "capabilitiesMissing") return tab;
+    if (p.problem === "capabilitiesMissing") return tab;
     return p.area === "eapol" ? "basic" : p.area;
   };
 

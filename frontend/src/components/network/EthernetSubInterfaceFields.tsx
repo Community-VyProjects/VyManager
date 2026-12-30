@@ -82,14 +82,14 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
     }
   };
   return (p) => {
-    if (p.key === "range" && p.field) {
-      return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
+    if (p.problem === "range" && p.field) {
+      return tc("rangeError", { field: rangeLabel(p.field), min: p.params.min ?? "", max: p.params.max ?? "" });
     }
-    if (p.key === "nameRequired") return tc("interfaceNameRequired");
-    if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
-    if (isSecretMaskProblem(p.key)) return tc(p.key, { field: t("modal.passphrase") });
-    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
-    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem | DescriptionProblemKey | MirrorProblemKey>}`, { ...p.values, ...list(p.lists) });
+    if (p.problem === "nameRequired") return tc("interfaceNameRequired");
+    if (p.problem === "capabilitiesMissing") return tc("capabilitiesMissing");
+    if (isSecretMaskProblem(p.problem)) return tc(p.problem, { field: t("modal.passphrase") });
+    if (isDescriptionProblem(p.problem) || isMirrorProblem(p.problem)) return tc(p.problem, p.params);
+    return t(`errors.${p.problem as Exclude<EthernetProblemKey, "range" | "nameRequired" | "capabilitiesMissing" | SecretMaskProblem | DescriptionProblemKey | MirrorProblemKey>}`, { ...p.params, ...list(p.lists) });
   };
 }
 

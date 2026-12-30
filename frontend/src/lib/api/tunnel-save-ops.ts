@@ -17,7 +17,7 @@ import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
@@ -26,6 +26,7 @@ import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -548,20 +549,9 @@ export type TunnelProblemKey =
   | "dadTransmitsRange"
   | MirrorProblemKey;
 
-export interface TunnelProblem {
-  key: TunnelProblemKey;
-  values?: Record<string, string | number>;
+export interface TunnelProblem extends SaveIssue<TunnelProblemKey> {
   /** Allowed values the message lists. */
   lists?: Record<string, readonly string[]>;
-}
-
-function problem(key: TunnelProblemKey, values?: Record<string, string | number>): TunnelProblem {
-  return values ? { key, values } : { key };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be digits inside the range. */
-function rangeProblem(value: string, range: NumberRange, key: TunnelProblemKey): TunnelProblem | null {
-  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
 /** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
@@ -605,14 +595,13 @@ export function tunnelProblem(
   caps: Caps,
   ctx: TunnelSaveContext = {},
 ): TunnelProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
   const mssKeywords = caps.values.adjust_mss_keywords;
   const stored = original ? normalize(tunnelForm(original)) : null;
   const n = effectiveForm(stored, form);
   const touched = (...fields: (keyof TunnelForm)[]) => !stored || fields.some((f) => !same(f, stored[f], n[f]));
   const added = (value: string, before: string[] | undefined) => addedValues(before, [value], valueKey).length > 0;
-  const first = (...checks: (TunnelProblem | null)[]) => checks.find((c) => c !== null) ?? null;
   const ownName = original ? original.name : n.name;
   const shown = tunnelControls(n.encapsulation);
   const ipv6 = tunnelIpv6Endpoints(n.encapsulation);
@@ -620,41 +609,41 @@ export function tunnelProblem(
 
   // General: name, encapsulation and endpoints
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.others ?? []).some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
   }
-  if (!n.encapsulation) return problem("encapsulationRequired");
+  if (!n.encapsulation) return saveIssue("encapsulationRequired");
   if (touched("encapsulation", "source_address", "source_interface") && !n.source_address && !n.source_interface) {
     // sit, gretap and ip6gretap take no source interface, so only the address is offered.
-    return problem(shown.sourceInterface ? "sourceRequired" : "sourceAddressRequired");
+    return saveIssue(shown.sourceInterface ? "sourceRequired" : "sourceAddressRequired");
   }
   if (touched("encapsulation", "source_address") && n.source_address && !endpointValid(n.source_address, ipv6)) {
-    return problem("sourceAddressInvalid", { encapsulation: n.encapsulation, family });
+    return saveIssue("sourceAddressInvalid", { encapsulation: n.encapsulation, family });
   }
   if (touched("encapsulation", "remote")) {
     if (!n.remote && !tunnelRemoteOptional(n.encapsulation)) {
-      return problem("remoteRequired", { encapsulation: n.encapsulation });
+      return saveIssue("remoteRequired", { encapsulation: n.encapsulation });
     }
     if (n.remote && !endpointValid(n.remote, ipv6)) {
-      return problem("remoteInvalid", { encapsulation: n.encapsulation, family });
+      return saveIssue("remoteInvalid", { encapsulation: n.encapsulation, family });
     }
   }
   const described = touched("description") ? descriptionIssue(n.description) : null;
-  if (described) return problem(described.problem, described.params);
+  if (described) return described;
   if (touched("mtu")) {
-    const mtu = rangeProblem(n.mtu, ranges.mtu, "mtuRange");
+    const mtu = rangeIssue("mtuRange", n.mtu, ranges.mtu);
     if (mtu) return mtu;
   }
 
   // Addresses
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
   for (const value of n.ipv6_address_eui64) {
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
   }
   // An MTU below the IPv6 minimum commits only with IPv6 off: no default
   // link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
@@ -668,42 +657,42 @@ export function tunnelProblem(
       noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
     })
   ) {
-    return problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU });
+    return saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU });
   }
 
   // Parameters: values
   const values = first(
-    touched("parameters_ip_tos") ? rangeProblem(n.parameters_ip_tos, ranges.parameters_ip_tos, "tosRange") : null,
-    touched("parameters_ip_ttl") ? rangeProblem(n.parameters_ip_ttl, ranges.parameters_ip_ttl, "ttlRange") : null,
-    touched("parameters_ip_key") ? rangeProblem(n.parameters_ip_key, ranges.parameters_ip_key, "keyRange") : null,
+    touched("parameters_ip_tos") ? rangeIssue("tosRange", n.parameters_ip_tos, ranges.parameters_ip_tos) : null,
+    touched("parameters_ip_ttl") ? rangeIssue("ttlRange", n.parameters_ip_ttl, ranges.parameters_ip_ttl) : null,
+    touched("parameters_ip_key") ? rangeIssue("keyRange", n.parameters_ip_key, ranges.parameters_ip_key) : null,
     touched("parameters_ipv6_encaplimit") &&
       n.parameters_ipv6_encaplimit !== ENCAPLIMIT_NONE &&
       !inRange(n.parameters_ipv6_encaplimit, ranges.parameters_ipv6_encaplimit)
-      ? problem("encaplimitInvalid", { min: ranges.parameters_ipv6_encaplimit.min, max: ranges.parameters_ipv6_encaplimit.max, keyword: ENCAPLIMIT_NONE })
+      ? saveIssue("encaplimitInvalid", { min: ranges.parameters_ipv6_encaplimit.min, max: ranges.parameters_ipv6_encaplimit.max, keyword: ENCAPLIMIT_NONE })
       : null,
-    touched("parameters_ipv6_hoplimit") ? rangeProblem(n.parameters_ipv6_hoplimit, ranges.parameters_ipv6_hoplimit, "hoplimitRange") : null,
+    touched("parameters_ipv6_hoplimit") ? rangeIssue("hoplimitRange", n.parameters_ipv6_hoplimit, ranges.parameters_ipv6_hoplimit) : null,
     touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel)
-      ? problem("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT })
+      ? saveIssue("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT })
       : null,
     touched("parameters_ipv6_tclass") && n.parameters_ipv6_tclass && !TCLASS_RE.test(n.parameters_ipv6_tclass)
-      ? problem("tclassInvalid", TCLASS_BOUNDS)
+      ? saveIssue("tclassInvalid", TCLASS_BOUNDS)
       : null,
     touched("parameters_erspan_index")
-      ? rangeProblem(n.parameters_erspan_index, ranges.parameters_erspan_index, "erspanIndexRange")
+      ? rangeIssue("erspanIndexRange", n.parameters_erspan_index, ranges.parameters_erspan_index)
       : null,
     touched("parameters_erspan_hw_id")
-      ? rangeProblem(n.parameters_erspan_hw_id, ranges.parameters_erspan_hw_id, "erspanHwIdRange")
+      ? rangeIssue("erspanHwIdRange", n.parameters_erspan_hw_id, ranges.parameters_erspan_hw_id)
       : null,
-    touched("sixrd_prefix") && n.sixrd_prefix && !isIPv6Prefix(n.sixrd_prefix) ? problem("sixrdPrefixInvalid") : null,
+    touched("sixrd_prefix") && n.sixrd_prefix && !isIPv6Prefix(n.sixrd_prefix) ? saveIssue("sixrdPrefixInvalid") : null,
     touched("sixrd_relay_prefix") && n.sixrd_relay_prefix && !isIPv4Prefix(n.sixrd_relay_prefix)
-      ? problem("sixrdRelayPrefixInvalid")
+      ? saveIssue("sixrdRelayPrefixInvalid")
       : null,
   );
   if (values) return values;
 
   // Parameters: rules between leaves
   if (shown.erspan && touched("encapsulation", "parameters_ip_key") && !n.parameters_ip_key) {
-    return problem("keyRequired", { encapsulation: n.encapsulation });
+    return saveIssue("keyRequired", { encapsulation: n.encapsulation });
   }
   if (
     n.encapsulation === "gre" &&
@@ -711,21 +700,21 @@ export function tunnelProblem(
     n.source_address === "0.0.0.0" &&
     !n.parameters_ip_key
   ) {
-    return problem("anySourceNeedsKey");
+    return saveIssue("anySourceNeedsKey");
   }
   if (
     touched("encapsulation", "parameters_ip_no_pmtu_discovery", "parameters_ip_ttl") &&
     n.parameters_ip_no_pmtu_discovery &&
     n.parameters_ip_ttl !== NO_PMTU_DISCOVERY_TTL
   ) {
-    return problem("noPmtuDiscoveryNeedsTtl", { ttl: NO_PMTU_DISCOVERY_TTL });
+    return saveIssue("noPmtuDiscoveryNeedsTtl", { ttl: NO_PMTU_DISCOVERY_TTL });
   }
   if (
     touched("encapsulation", "parameters_ip_ignore_df", "parameters_ip_no_pmtu_discovery") &&
     n.parameters_ip_ignore_df &&
     !n.parameters_ip_no_pmtu_discovery
   ) {
-    return problem("ignoreDfNeedsNoPmtuDiscovery");
+    return saveIssue("ignoreDfNeedsNoPmtuDiscovery");
   }
   if (
     shown.erspan &&
@@ -733,34 +722,34 @@ export function tunnelProblem(
   ) {
     const version = n.parameters_erspan_version || tunnelDefault(caps, "parameters_erspan_version");
     if (version === "1" && (n.parameters_erspan_direction || n.parameters_erspan_hw_id)) {
-      return problem("erspanVersion1Fields");
+      return saveIssue("erspanVersion1Fields");
     }
-    if (version === "2" && !n.parameters_erspan_direction) return problem("erspanVersion2NeedsDirection");
+    if (version === "2" && !n.parameters_erspan_direction) return saveIssue("erspanVersion2NeedsDirection");
   }
 
   // Another tunnel on the same endpoints
   if (touched("encapsulation", "source_address", "source_interface", "remote", "parameters_ip_key")) {
     const other = collision(n, (ctx.others ?? []).filter((o) => o.name !== ownName));
-    if (other) return problem("endpointsInUse", { name: other });
+    if (other) return saveIssue("endpointsInUse", { name: other });
   }
 
   // IP / IPv6
   const ip = first(
     touched("ip_adjust_mss") ? adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ip_arp_cache_timeout")
-      ? rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange")
+      ? rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout)
       : null,
     touched("ipv6_adjust_mss") ? adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords) : null,
     touched("ipv6_base_reachable_time")
-      ? rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange")
+      ? rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time)
       : null,
     touched("ipv6_dup_addr_detect_transmits")
-      ? rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange")
+      ? rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits)
       : null,
   );
   if (ip) return ip;
 
   // Advanced: mirror / redirect
   const mirror = touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirror ? mirror : null;
 }

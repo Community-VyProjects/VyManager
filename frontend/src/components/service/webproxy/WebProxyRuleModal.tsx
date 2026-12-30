@@ -118,17 +118,17 @@ export function WebProxyRuleModal({
       local_ok: withDraftValue(form.local_ok, drafts.local_ok),
       local_ok_url: withDraftValue(form.local_ok_url, drafts.local_ok_url),
     };
-    const problem = ruleProblem(submitted, caps.ranges, existingNumbers, isEdit);
-    if (problem) {
+    const issue = ruleProblem(submitted, caps.ranges, existingNumbers, isEdit);
+    if (issue) {
       const fieldLabels = {
         number: t("rule.number"),
         local_block: t("filter.localBlockSites"),
         local_ok: t("filter.localAllowSites"),
       };
       setError(
-        problem.key === "range"
-          ? tc("rangeError", { ...problem.values, field: t("rule.number") })
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        issue.problem === "range"
+          ? tc("rangeError", { ...issue.params, field: t("rule.number") })
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

@@ -1,4 +1,4 @@
-import { firstRangeIssue } from "../save-issue";
+import { firstRangeIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { isIPAddressOrFqdn, isIPv4AddressOrFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
@@ -235,10 +235,8 @@ type ProblemKey =
 /** The keys `nameProblem` returns. */
 type NameProblemKey = "required" | "comma" | "exists";
 
-interface WebProxyProblem<F extends string, K extends ProblemKey | DescriptionProblemKey = ProblemKey> {
-  key: K;
+interface WebProxyProblem<F extends string, K extends ProblemKey | DescriptionProblemKey = ProblemKey> extends SaveIssue<K> {
   field: F;
-  values: Record<string, string | number>;
 }
 
 function problem<F extends string, K extends ProblemKey | DescriptionProblemKey>(
@@ -246,7 +244,7 @@ function problem<F extends string, K extends ProblemKey | DescriptionProblemKey>
   field: F,
   values: Record<string, string | number> = {},
 ): WebProxyProblem<F, K> {
-  return { key, field, values };
+  return { ...saveIssue(key, values), field };
 }
 
 /** `time-period <name> days <day> time`: the lab regex, matched whole (no spaces). */
@@ -657,7 +655,8 @@ export function ruleProblem(
 ): WebProxyProblem<"number" | LocalSiteField> | null {
   const number = rule.number.trim();
   if (!number) return problem("required", "number");
-  if (!inRange(number, ranges.rule_number)) return problem("range", "number", { ...ranges.rule_number });
+  const outside = rangeIssue("range", number, ranges.rule_number);
+  if (outside) return { ...outside, field: "number" };
   if (!isEdit && existing.some((other) => text(other) === number)) {
     return problem("exists", "number", { value: number });
   }

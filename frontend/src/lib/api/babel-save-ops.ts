@@ -9,9 +9,10 @@ import type {
   DistributeListFilter,
   DistributeListInterfaceFilter,
 } from "./babel";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
 import { hasWhitespaceOrControl } from "../validators/config-value";
 import { isPlainName } from "../validators/tag-name";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, texts, type Scalar } from "../save-ops";
 
 type Op = BabelBatchOperation;
@@ -47,17 +48,7 @@ export type BabelProblemKey =
   | "prefixListInvalid";
 
 /** A keyed error: a range key carries the bounds, any other is a ``validation`` message; value names the rejected text. */
-export interface BabelProblem {
-  key: BabelProblemKey;
-  min?: number;
-  max?: number;
-  value?: string;
-}
-
-/** Values for the text of a problem. */
-export function babelProblemArgs(problem: BabelProblem): { min: string; max: string; value: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? ""), value: problem.value ?? "" };
-}
+export type BabelProblem = SaveIssue<BabelProblemKey>;
 
 type Caps = Pick<BabelCapabilities, "ranges" | "features"> | null | undefined;
 
@@ -66,23 +57,18 @@ export function babelRange(caps: Pick<BabelCapabilities, "ranges"> | null | unde
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-function first(...problems: (BabelProblem | null)[]): BabelProblem | null {
-  return problems.find((p) => p !== null) ?? null;
-}
-
 /** A changed numeric value outside its served range. Blank passes (that clears the leaf). */
 function rangeProblem(caps: Caps, key: BabelRangeKey, problem: BabelProblemKey, before: Scalar, after: Scalar): BabelProblem | null {
   const trimmed = wholeOrNull(after);
   const range = babelRange(caps, key);
-  if (trimmed === null || trimmed === wholeOrNull(before) || !range || inRange(trimmed, range)) return null;
-  return { key: problem, min: range.min, max: range.max };
+  return trimmed === wholeOrNull(before) ? null : rangeIssue(problem, trimmed, range);
 }
 
 /** A changed value not in the capability list. */
 function choiceProblem(allowed: string[] | undefined, problem: BabelProblemKey, before: Scalar, after: Scalar): BabelProblem | null {
   const trimmed = textOrNull(after);
   if (trimmed === null || trimmed === textOrNull(before) || !allowed || allowed.includes(trimmed)) return null;
-  return { key: problem, value: trimmed };
+  return saveIssue(problem, { value: trimmed });
 }
 
 // ============================================================================
@@ -131,8 +117,7 @@ function channelProblem(caps: Caps, before: Scalar, after: Scalar): BabelProblem
   if (trimmed === null || trimmed === wholeOrNull(before) || !caps) return null;
   if (caps.features?.interfaces?.channel_keywords?.includes(trimmed)) return null;
   const range = babelRange(caps, "channel");
-  if (!range || inRange(trimmed, range)) return null;
-  return { key: "channelRange", min: range.min, max: range.max };
+  return rangeIssue("channelRange", trimmed, range);
 }
 
 export function babelInterfaceProblem(
@@ -142,8 +127,8 @@ export function babelInterfaceProblem(
   configured: string[] = [],
 ): BabelProblem | null {
   const name = text(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists", value: name };
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists", { value: name });
   const values = caps?.features?.interfaces;
   return first(
     choiceProblem(values?.type_values, "typeInvalid", original?.type, updated.type),
@@ -225,7 +210,7 @@ export function babelRedistributeProblem(original: BabelRedistribute, updated: B
   for (const af of FAMILIES) {
     const before = protocolSet(original[af]);
     for (const proto of protocolSet(updated[af])) {
-      if (!before.has(proto) && !protocols[af].includes(proto)) return { key: "protocolInvalid", value: proto };
+      if (!before.has(proto) && !protocols[af].includes(proto)) return saveIssue("protocolInvalid", { value: proto });
     }
   }
   return null;
@@ -252,12 +237,11 @@ function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, b
   // Every list is a pick of a stored object: an access-list number is compared and sent in its stored spelling.
   const trimmed = textOrNull(after);
   if (trimmed === null || trimmed === textOrNull(before)) return null;
-  if (field.startsWith("prefix")) return isPlainName(trimmed) ? null : { key: "prefixListInvalid", value: trimmed };
+  if (field.startsWith("prefix")) return isPlainName(trimmed) ? null : saveIssue("prefixListInvalid", { value: trimmed });
   // access-list6 is a free text tag, sent as one CLI word.
-  if (af === "ipv6") return hasWhitespaceOrControl(trimmed) ? { key: "accessList6Invalid", value: trimmed } : null;
+  if (af === "ipv6") return hasWhitespaceOrControl(trimmed) ? saveIssue("accessList6Invalid", { value: trimmed }) : null;
   const range = babelRange(caps, "access_list");
-  if (!range || inRange(trimmed, range)) return null;
-  return { key: "accessListInvalid", value: trimmed, min: range.min, max: range.max };
+  return rangeIssue("accessListInvalid", trimmed, range, { value: trimmed });
 }
 
 function filterProblem(af: BabelAddressFamily, original: DistributeListFilter | null, updated: DistributeListFilter, caps: Caps) {
@@ -311,11 +295,11 @@ export function babelDistributeListInterfaceProblem(
   configured: string[] = [],
 ): BabelProblem | null {
   const iface = text(updated.interface);
-  if (!iface) return { key: "selectInterface" };
+  if (!iface) return saveIssue("selectInterface");
   if (original === null) {
-    if (configured.map(text).includes(iface)) return { key: "interfaceExists", value: iface };
+    if (configured.map(text).includes(iface)) return saveIssue("interfaceExists", { value: iface });
     // An edit may clear every list (that deletes the entry); a new entry must name one.
-    if (babelDistributeListInterfaceEmpty(updated)) return { key: "selectList" };
+    if (babelDistributeListInterfaceEmpty(updated)) return saveIssue("selectList");
   }
   return filterProblem(af, original, updated, caps);
 }

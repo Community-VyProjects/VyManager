@@ -40,6 +40,7 @@ import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 import { isMacAddress, isMulticastMac } from "../validators/mac-address";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { text, textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bonding`. */
@@ -299,11 +300,9 @@ export type BondingOwnProblemKey =
   | "esSysMacInvalid";
 
 /** A problem of an own leaf or rule (texts in the `bonding` catalog, or the common range line). */
-export interface BondingOwnProblem {
+export interface BondingOwnProblem extends SaveIssue<BondingOwnProblemKey> {
   source: "bonding";
-  key: BondingOwnProblemKey;
   area: BondingArea;
-  values?: Record<string, string | number>;
   /** Set for `range`: which field. */
   field?: BondingRangeField;
 }
@@ -317,11 +316,11 @@ export function isOwnProblem(p: BondingProblem): p is BondingOwnProblem {
 }
 
 function own(key: BondingOwnProblemKey, area: BondingArea, values?: Record<string, string | number>): BondingOwnProblem {
-  return values ? { source: "bonding", key, area, values } : { source: "bonding", key, area };
+  return { ...saveIssue(key, values), source: "bonding", area };
 }
 
 function rangeProblem(field: BondingRangeField, area: BondingArea, range: NumberRange): BondingOwnProblem {
-  return { source: "bonding", key: "range", area, field, values: { min: range.min, max: range.max } };
+  return { ...saveIssue("range", { min: range.min, max: range.max }), source: "bonding", area, field };
 }
 
 /** What the save check reads besides the form: the page's other bonds and its ethernet interfaces. */

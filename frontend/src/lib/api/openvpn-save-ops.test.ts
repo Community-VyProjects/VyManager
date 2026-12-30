@@ -926,7 +926,7 @@ function key(
   ctx?: OpenvpnSaveContext,
 ): OpenvpnProblemKey | undefined {
   const form = loaded ? edit(loaded, change) : newForm(change);
-  return openvpnProblem(loaded, form, caps, ctx)?.key;
+  return openvpnProblem(loaded, form, caps, ctx)?.problem;
 }
 
 const asClient = (f: OpenvpnForm) => {
@@ -2090,29 +2090,17 @@ describe("save checks", () => {
     // The name is locked on edit: the stored one is not checked again.
     assert.equal(key(client(), CAPS14, (f) => { f.name = "x"; }, { existingNames: ["vtun0"] }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES); }), undefined);
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES + 1); }), CAPS14), {
-      key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX_BYTES },
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "d".repeat(DESCRIPTION_MAX_BYTES + 1); }), CAPS14), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } });
     // The limit is in UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258.
     assert.equal(key(client(), CAPS14, (f) => { f.description = "中".repeat(85); }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.description = "中".repeat(86); }), "descriptionTooLong");
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "it's"; }), CAPS14), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "a\nb"; }), CAPS14), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "it's"; }), CAPS14), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.description = "a\nb"; }), CAPS14), { problem: "descriptionMultiline", params: {} });
     assert.equal(key(null, CAPS14, () => {}), "modeRequired");
   });
 
   it("protocol by mode", () => {
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.protocol = "tcp-passive"; }), CAPS14), {
-      key: "protocolForbidden",
-      values: { protocol: "tcp-passive", mode: "client" },
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.protocol = "tcp-passive"; }), CAPS14), { problem: "protocolForbidden", params: { protocol: "tcp-passive", mode: "client" } });
     assert.equal(key(client(), CAPS14, (f) => { f.protocol = "tcp-active"; }), undefined);
     assert.equal(key(server(), CAPS14, (f) => { f.protocol = "tcp-active"; }), "protocolForbidden");
     assert.equal(key(server(), CAPS14, (f) => { f.protocol = "tcp-passive"; }), undefined);
@@ -2135,11 +2123,11 @@ describe("save checks", () => {
     const loaded = s2sPsk(CAPS14);
     assert.deepEqual(
       openvpnProblem(loaded, edit(loaded, (f) => { f.local_addresses.push({ address: " ", subnet_mask: "255.255.255.0" }); }), CAPS14),
-      { key: "localAddressBlank", values: { row: 2 } },
+      { problem: "localAddressBlank", params: { row: 2 } },
     );
     assert.deepEqual(
       openvpnProblem(loaded, edit(loaded, (f) => { f.local_addresses.push({ address: " 10.255.0.1 ", subnet_mask: "" }); }), CAPS14),
-      { key: "localAddressDuplicate", values: { address: "10.255.0.1" } },
+      { problem: "localAddressDuplicate", params: { address: "10.255.0.1" } },
     );
     // A row added and never filled is dropped.
     assert.equal(key(loaded, CAPS14, (f) => { f.local_addresses.push({ address: "", subnet_mask: " " }); }), undefined);
@@ -2152,14 +2140,8 @@ describe("save checks", () => {
     assert.equal(key(loaded, CAPS14, (f) => { f.remote_address = []; }), "remoteAddressRequired");
     assert.equal(key(loaded, CAPS14, (f) => { f.local_addresses.push({ address: "2001:db8::1", subnet_mask: "" }); }), "localAddressIpv6NeedsRemote");
     assert.equal(key(loaded, CAPS14, (f) => { f.local_addresses.push({ address: "2001:db8::1", subnet_mask: "" }); f.remote_address.push("2001:db8::2"); }), undefined);
-    assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => { f.remote_address = ["10.255.0.1"]; }), CAPS14), {
-      key: "localRemoteSame",
-      values: { address: "10.255.0.1" },
-    });
-    assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => { f.device_type = "tap"; }), CAPS14), {
-      key: "localAddressMaskRequired",
-      values: { address: "10.255.0.1" },
-    });
+    assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => { f.remote_address = ["10.255.0.1"]; }), CAPS14), { problem: "localRemoteSame", params: { address: "10.255.0.1" } });
+    assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => { f.device_type = "tap"; }), CAPS14), { problem: "localAddressMaskRequired", params: { address: "10.255.0.1" } });
     assert.equal(key(loaded, CAPS14, (f) => { f.device_type = "tap"; f.local_addresses[0].subnet_mask = "255.255.255.0"; f.remote_address = []; }), undefined);
   });
 
@@ -2207,7 +2189,7 @@ describe("save checks", () => {
       const { min, max } = CAPS14.ranges[leaf];
       assert.equal(key(loaded, CAPS14, (f) => set(f, String(min))), undefined, `${problemKey} min`);
       assert.equal(key(loaded, CAPS14, (f) => set(f, ` ${max} `)), undefined, `${problemKey} max`);
-      assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => set(f, String(max + 1))), CAPS14), { key: problemKey, values: { min, max } }, problemKey);
+      assert.deepEqual(openvpnProblem(loaded, edit(loaded, (f) => set(f, String(max + 1))), CAPS14), { problem: problemKey, params: { min, max } }, problemKey);
       if (min > 0) assert.equal(key(loaded, CAPS14, (f) => set(f, String(min - 1))), problemKey, `${problemKey} below`);
       // Text a number input would report as empty is a problem, never a delete.
       for (const text of ["64e", "1.5", "-1", "abc"]) assert.equal(key(loaded, CAPS14, (f) => set(f, text)), problemKey, `${problemKey} ${text}`);
@@ -2223,7 +2205,7 @@ describe("save checks", () => {
       assert.equal(key(client(), CAPS14, (f) => set(f, String(mss.min))), undefined, `${problemKey} min`);
       assert.equal(key(client(), CAPS14, (f) => set(f, ` ${mss.max} `)), undefined, `${problemKey} max`);
       for (const text of [String(mss.max + 1), String(mss.min - 1), "64e", "clamp", CUSTOM_UNTYPED]) {
-        assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => set(f, text)), CAPS14), { key: problemKey, values: mss, lists }, `${problemKey} ${text}`);
+        assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => set(f, text)), CAPS14), { problem: problemKey, params: mss, lists }, `${problemKey} ${text}`);
       }
     }
     for (const keyword of CAPS14.values.adjust_mss_keywords) {
@@ -2233,10 +2215,7 @@ describe("save checks", () => {
 
   it("encryption", () => {
     for (const caps of BOTH) {
-      assert.deepEqual(openvpnProblem(s2sPsk(caps), edit(s2sPsk(caps), (f) => { f.cipher = "aes256gcm"; }), caps), {
-        key: "gcmWithSharedSecret",
-        values: { cipher: "aes256gcm" },
-      });
+      assert.deepEqual(openvpnProblem(s2sPsk(caps), edit(s2sPsk(caps), (f) => { f.cipher = "aes256gcm"; }), caps), { problem: "gcmWithSharedSecret", params: { cipher: "aes256gcm" } });
     }
     assert.equal(key(s2sTls(CAPS14), CAPS14, (f) => { f.cipher = "aes256gcm"; }), undefined);
     // Where the device has the fallback leaf, site-to-site needs a cipher or the fallback.
@@ -2260,10 +2239,7 @@ describe("save checks", () => {
     assert.equal(key(s2sTls(CAPS14), CAPS14, (f) => { f.tls_dh_params = "T-dh"; }), undefined);
     assert.equal(key(client(), CAPS14, (f) => { f.tls_key_mode = "auth"; }), "tlsKeyRequired");
     assert.equal(key(client(), CAPS14, (f) => { f.tls_key_mode = "crypt"; f.tls_key = " "; }), "tlsKeyRequired");
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.tls_peer_fingerprints = ["AA:BB"]; }), CAPS14), {
-      key: "fingerprintInvalid",
-      values: { value: "AA:BB" },
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.tls_peer_fingerprints = ["AA:BB"]; }), CAPS14), { problem: "fingerprintInvalid", params: { value: "AA:BB" } });
     assert.equal(key(client(), CAPS14, (f) => { f.drafts.tls_peer_fingerprints = FP1.replaceAll(":", ""); }), "fingerprintInvalid");
     assert.equal(key(client(), CAPS14, (f) => { f.tls_peer_fingerprints = [FP1, FP2]; }), undefined);
     // Only a fingerprint this save adds is checked: a kept one is not read again.
@@ -2280,9 +2256,7 @@ describe("save checks", () => {
     assert.equal(key(stored, CAPS14, (f) => { f.password = "  "; }), undefined);
     assert.equal(key(stored, CAPS14, (f) => { f.username = ""; f.password = "p"; }), "authenticationIncomplete");
     assert.equal(key(stored, CAPS14, (f) => { f.username = "other"; }), undefined);
-    assert.deepEqual(openvpnProblem(stored, edit(stored, (f) => { f.password = MASKED_SECRET; }), CAPS14), {
-      key: "secretIsMask",
-    });
+    assert.deepEqual(openvpnProblem(stored, edit(stored, (f) => { f.password = MASKED_SECRET; }), CAPS14), { problem: "secretIsMask", params: {} });
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = MASKED_SECRET; }), "secretIsMask");
     // The field loads blank, so text that holds the mask was typed on purpose.
     assert.equal(key(stored, CAPS14, (f) => { f.password = `a${MASKED_SECRET}b`; }), undefined);
@@ -2290,14 +2264,8 @@ describe("save checks", () => {
     assert.equal(key(client(), CAPS14, (f) => { f.username = "ü"; f.password = "p"; }), "usernameNotAscii");
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u"; f.password = "pä"; }), "passwordNotAscii");
     assert.equal(key(client(), CAPS14, (f) => { f.username = "u".repeat(128); f.password = "p".repeat(128); }), undefined);
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.username = "u".repeat(129); f.password = "p"; }), CAPS14), {
-      key: "usernameTooLong",
-      values: { max: 128 },
-    });
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.username = "u"; f.password = "p".repeat(129); }), CAPS14), {
-      key: "passwordTooLong",
-      values: { max: 128 },
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.username = "u".repeat(129); f.password = "p"; }), CAPS14), { problem: "usernameTooLong", params: { max: 128 } });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.username = "u"; f.password = "p".repeat(129); }), CAPS14), { problem: "passwordTooLong", params: { max: 128 } });
     assert.equal(key(client(), CAPS15, (f) => { f.username = "u"; f.password = "p".repeat(512); }), undefined);
     assert.equal(key(client(), CAPS15, (f) => { f.username = "u"; f.password = "p".repeat(513); }), "passwordTooLong");
     // A server shows no authentication: text left in the form is neither checked nor sent.
@@ -2311,27 +2279,15 @@ describe("save checks", () => {
     assert.equal(key(server(), CAPS14, (f) => { f.server_subnets = ["2001:db8:8::/64", "2001:db8:9::/64"]; }), "serverSubnetOnePerFamily");
     assert.equal(key(server(), CAPS14, (f) => { f.server_subnets.push("2001:db8:8::/64"); }), undefined);
     assert.equal(key(server(), CAPS14, (f) => { f.server_subnets = ["10.8.0.0/29"]; }), undefined);
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_subnets = ["10.8.0.0/30"]; }), CAPS14), {
-      key: "serverSubnetTooSmall",
-      values: { subnet: "10.8.0.0/30", prefix: 29 },
-    });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_subnets = ["10.8.0.0/30"]; }), CAPS14), { problem: "serverSubnetTooSmall", params: { subnet: "10.8.0.0/30", prefix: 29 } });
     assert.equal(key(server(), CAPS14, (f) => { f.server_subnets = ["10.8.0.0/30"]; f.device_type = "tap"; }), undefined);
   });
 
   it("push routes, bridge, pools and clients", () => {
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "10.9.0.0/24", metric: "" }, { route: "", metric: "5" }]; }), CAPS14), {
-      key: "pushRouteBlank",
-      values: { row: 2 },
-    });
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "2001:db8::/48", metric: "" }, { route: " 2001:DB8::/48 ", metric: "" }]; }), CAPS14), {
-      key: "pushRouteDuplicate",
-      values: { route: "2001:DB8::/48" },
-    });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "10.9.0.0/24", metric: "" }, { route: "", metric: "5" }]; }), CAPS14), { problem: "pushRouteBlank", params: { row: 2 } });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "2001:db8::/48", metric: "" }, { route: " 2001:DB8::/48 ", metric: "" }]; }), CAPS14), { problem: "pushRouteDuplicate", params: { route: "2001:DB8::/48" } });
     const metric = CAPS14.ranges.server_push_route_metric;
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "10.9.0.0/24", metric: "x" }]; }), CAPS14), {
-      key: "pushRouteMetricRange",
-      values: { route: "10.9.0.0/24", min: metric.min, max: metric.max },
-    });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_push_routes = [{ route: "10.9.0.0/24", metric: "x" }]; }), CAPS14), { problem: "pushRouteMetricRange", params: { route: "10.9.0.0/24", min: metric.min, max: metric.max } });
     assert.equal(key(server(), CAPS14, (f) => { f.server_push_routes = [{ route: "10.9.0.0/24", metric: String(metric.max) }]; }), undefined);
 
     const tap = server({ device_type: "tap" });
@@ -2350,19 +2306,10 @@ describe("save checks", () => {
     // The IPv6 pool commits without an IPv6 subnet.
     assert.equal(key(server(), CAPS14, (f) => { f.pool6_base = "2001:db8:8::1000/112"; }), undefined);
 
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "c1" }, { ...NEW_CLIENT, name: " ", ip: "10.8.0.5" }]; }), CAPS14), {
-      key: "clientNameBlank",
-      values: { row: 2 },
-    });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "c1" }, { ...NEW_CLIENT, name: " ", ip: "10.8.0.5" }]; }), CAPS14), { problem: "clientNameBlank", params: { row: 2 } });
     assert.equal(key(server(), CAPS14, (f) => { f.server_clients = [{ ...NEW_CLIENT, subnet_draft: "10.30.0.0/24" }]; }), "clientNameBlank");
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "c1" }, { ...NEW_CLIENT, name: " c1 " }]; }), CAPS14), {
-      key: "clientNameDuplicate",
-      values: { name: "c1" },
-    });
-    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "a:b" }]; }), CAPS14), {
-      key: "clientNameColon",
-      values: { name: "a:b" },
-    });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "c1" }, { ...NEW_CLIENT, name: " c1 " }]; }), CAPS14), { problem: "clientNameDuplicate", params: { name: "c1" } });
+    assert.deepEqual(openvpnProblem(server(), edit(server(), (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "a:b" }]; }), CAPS14), { problem: "clientNameColon", params: { name: "a:b" } });
     assert.equal(key(server(), CAPS14, (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "client one" }, { ...NEW_CLIENT, name: "Client One" }]; }), undefined);
     // A client the CLI named with a colon: an edit that leaves it alone saves, and so does removing it.
     const colon = server();
@@ -2387,10 +2334,7 @@ describe("save checks", () => {
   });
 
   it("ipv6 prefixes and the interface identifier", () => {
-    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.ipv6_address_eui64 = ["2001:db8:1::/48"]; }), CAPS14), {
-      key: "eui64Invalid",
-      values: { value: "2001:db8:1::/48" },
-    });
+    assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => { f.ipv6_address_eui64 = ["2001:db8:1::/48"]; }), CAPS14), { problem: "eui64Invalid", params: { value: "2001:db8:1::/48" } });
     assert.equal(key(client(), CAPS14, (f) => { f.drafts.ipv6_address_eui64 = "2001:db8:1::1/64"; }), "eui64Invalid");
     assert.equal(key(client(), CAPS14, (f) => { f.ipv6_address_eui64 = ["2001:db8:1::/64"]; }), undefined);
     assert.equal(key(client(), CAPS15, (f) => { f.ipv6_address_interface_identifier = "2001:db8::1"; }), "interfaceIdentifierInvalid");
@@ -2698,7 +2642,7 @@ describe("form patches", () => {
 
 describe("every problem of a form (the wizard's steps)", () => {
   const keys = (change: (f: OpenvpnForm) => void, caps: OpenvpnCapabilities | null = CAPS14) =>
-    openvpnProblems(null, newForm(change), caps, { existingNames: [] }).map((p) => p.key);
+    openvpnProblems(null, newForm(change), caps, { existingNames: [] }).map((p) => p.problem);
 
   it("lists a later tab's problem behind an earlier tab's, and the first is the one a save reports", () => {
     const change = (f: OpenvpnForm) => {
@@ -2819,7 +2763,7 @@ describe("source locks", () => {
       assert.equal(source.includes("const problemText = useOpenvpnProblemText();"), true);
       assert.equal(source.includes("t(`errors.${"), false);
     }
-    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("mode: modeLabel(String(problem.values?.mode"), true);
+    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("mode: modeLabel(String(issue.params.mode"), true);
     for (const source of screens) assert.equal(/mode: (interfaceData|iface|i|form|n)\.mode\b/.test(source), false);
   });
 
@@ -2852,10 +2796,10 @@ describe("source locks", () => {
     }
     for (const source of [modal, wizard]) assert.equal(source.includes("<form noValidate"), true);
     assert.equal(modal.includes("openvpnProblem(original, form, capabilities, { existingNames })"), true);
-    assert.equal(modal.includes("setTab(OPENVPN_PROBLEM_TAB[issue.key]);"), true);
+    assert.equal(modal.includes("setTab(OPENVPN_PROBLEM_TAB[issue.problem]);"), true);
     // The wizard reads every problem, so Next stops on the current step's even when a later tab's comes first.
     assert.equal(wizard.includes("wizardStepProblem(openvpnProblems(null, form, capabilities, { existingNames }), step)"), true);
-    assert.equal(wizard.includes("TAB_STEP[OPENVPN_PROBLEM_TAB[problem.key]]"), true);
+    assert.equal(wizard.includes("TAB_STEP[OPENVPN_PROBLEM_TAB[issue.problem]]"), true);
     assert.equal(wizard.includes("openvpnProblem("), false);
     // A failed load of the export lists has its own line beside the form's.
     assert.equal(exportModal.includes("<FormErrorLine message={loadError} />"), true);

@@ -337,7 +337,7 @@ describe("deleteRouteOps", () => {
 
 describe("failoverProblem", () => {
   const key = (original: FailoverRoute | null, f: FailoverForm, c = CAPS15, destinations: string[] = []) =>
-    failoverProblem(original, f, c, { destinations })?.key ?? null;
+    failoverProblem(original, f, c, { destinations })?.problem ?? null;
   const problem = (original: FailoverRoute | null, f: FailoverForm, c = CAPS15) =>
     failoverProblem(original, f, c, { destinations: [] });
 
@@ -358,10 +358,7 @@ describe("failoverProblem", () => {
       f.destination = destination;
       assert.equal(key(null, f), expected, destination);
     }
-    assert.deepEqual(failoverProblem(null, fullForm(), CAPS15, { destinations: ["10.0.0.0/24"] }), {
-      key: "destinationExists",
-      values: { destination: "10.0.0.0/24" },
-    });
+    assert.deepEqual(failoverProblem(null, fullForm(), CAPS15, { destinations: ["10.0.0.0/24"] }), { problem: "destinationExists", params: { destination: "10.0.0.0/24" } });
   });
 
   it("refuses removing the last next-hop (1.4) and the last gateway (1.5)", () => {
@@ -369,35 +366,23 @@ describe("failoverProblem", () => {
     original14.dhcp_interfaces = [];
     const f14 = failoverForm(original14);
     f14.next_hops = [];
-    assert.deepEqual(problem(original14, f14, CAPS14), {
-      key: "nextHopRequired",
-      values: { destination: "10.0.0.0/24" },
-    });
+    assert.deepEqual(problem(original14, f14, CAPS14), { problem: "nextHopRequired", params: { destination: "10.0.0.0/24" } });
     const f15 = edit((f) => {
       f.next_hops = [];
       f.dhcp_interfaces = [];
     });
-    assert.deepEqual(problem(loaded(), f15), {
-      key: "nextHopOrDhcpRequired",
-      values: { destination: "10.0.0.0/24" },
-    });
+    assert.deepEqual(problem(loaded(), f15), { problem: "nextHopOrDhcpRequired", params: { destination: "10.0.0.0/24" } });
     // A DHCP interface alone carries the route on 1.5.
     assert.equal(key(loaded(), edit((f) => { f.next_hops = []; })), null);
   });
 
   it("drops a blank added row but refuses a cleared address that still holds data", () => {
     assert.equal(key(loaded(), edit((f) => { f.next_hops.push(emptyNextHopRow()); })), null);
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = " "; })), {
-      key: "nextHopAddressMissing",
-      values: { n: 1 },
-    });
-    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).name = ""; })), {
-      key: "dhcpNameMissing",
-      values: { n: 1 },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = " "; })), { problem: "nextHopAddressMissing", params: { n: 1 } });
+    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).name = ""; })), { problem: "dhcpNameMissing", params: { n: 1 } });
     assert.deepEqual(
       problem(loaded(), edit((f) => { nh(f).check.targets.push({ address: "", interface: "eth0", vrf: "" }); })),
-      { key: "targetAddressMissing", values: { name: "192.0.2.1", n: 2 } },
+      { problem: "targetAddressMissing", params: { name: "192.0.2.1", n: 2 } },
     );
     // A blank target row is dropped.
     assert.equal(key(loaded(), edit((f) => { nh(f).check.targets.push(emptyTargetRow()); })), null);
@@ -406,75 +391,51 @@ describe("failoverProblem", () => {
   it("refuses duplicates after trim", () => {
     assert.deepEqual(
       problem(loaded(), edit((f) => { f.next_hops.push({ ...nh(f), address: " 192.0.2.1" }); })),
-      { key: "nextHopDuplicate", values: { address: "192.0.2.1" } },
+      { problem: "nextHopDuplicate", params: { address: "192.0.2.1" } },
     );
     assert.deepEqual(
       problem(loaded(), edit((f) => { f.dhcp_interfaces.push({ ...dh(f), name: "eth1 " }); })),
-      { key: "dhcpDuplicate", values: { name: "eth1" } },
+      { problem: "dhcpDuplicate", params: { name: "eth1" } },
     );
     assert.deepEqual(
       problem(loaded(), edit((f) => { nh(f).check.targets.push({ address: "198.51.100.1 ", interface: "", vrf: "" }); })),
-      { key: "targetDuplicate", values: { name: "192.0.2.1", address: "198.51.100.1" } },
+      { problem: "targetDuplicate", params: { name: "192.0.2.1", address: "198.51.100.1" } },
     );
   });
 
   it("refuses invalid IPv4 addresses", () => {
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = "192.0.2.300"; })), {
-      key: "nextHopAddressInvalid",
-      values: { address: "192.0.2.300" },
-    });
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets[0].address = "2001:db8::1"; })), {
-      key: "targetAddressInvalid",
-      values: { name: "192.0.2.1", address: "2001:db8::1" },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = "192.0.2.300"; })), { problem: "nextHopAddressInvalid", params: { address: "192.0.2.300" } });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets[0].address = "2001:db8::1"; })), { problem: "targetAddressInvalid", params: { name: "192.0.2.1", address: "2001:db8::1" } });
     // The lab `ipv4-address` validator refuses leading-zero octets.
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = "192.0.2.01"; })), {
-      key: "nextHopAddressInvalid",
-      values: { address: "192.0.2.01" },
-    });
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets[0].address = "198.51.100.01"; })), {
-      key: "targetAddressInvalid",
-      values: { name: "192.0.2.1", address: "198.51.100.01" },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).address = "192.0.2.01"; })), { problem: "nextHopAddressInvalid", params: { address: "192.0.2.01" } });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets[0].address = "198.51.100.01"; })), { problem: "targetAddressInvalid", params: { name: "192.0.2.1", address: "198.51.100.01" } });
     // A lone zero octet is fine.
     assert.equal(key(loaded(), edit((f) => { nh(f).check.targets[0].address = "198.51.0.1"; })), null);
   });
 
   it("requires a next-hop interface but not a DHCP interface interface", () => {
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).interface = ""; })), {
-      key: "nextHopInterfaceRequired",
-      values: { address: "192.0.2.1" },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).interface = ""; })), { problem: "nextHopInterfaceRequired", params: { address: "192.0.2.1" } });
     assert.equal(key(loaded(), edit((f) => { dh(f).interface = ""; })), null);
   });
 
   it("requires at least one check target", () => {
-    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets = []; })), {
-      key: "targetRequired",
-      values: { name: "192.0.2.1" },
-    });
-    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).check.targets = [emptyTargetRow()]; })), {
-      key: "targetRequired",
-      values: { name: "eth1" },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { nh(f).check.targets = []; })), { problem: "targetRequired", params: { name: "192.0.2.1" } });
+    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).check.targets = [emptyTargetRow()]; })), { problem: "targetRequired", params: { name: "eth1" } });
   });
 
   it("requires a port for tcp", () => {
-    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).check.type = "tcp"; })), {
-      key: "tcpPortRequired",
-      values: { name: "eth1" },
-    });
+    assert.deepEqual(problem(loaded(), edit((f) => { dh(f).check.type = "tcp"; })), { problem: "tcpPortRequired", params: { name: "eth1" } });
     assert.equal(key(loaded(), edit((f) => { dh(f).check.type = "tcp"; dh(f).check.port = "80"; })), null);
   });
 
   it("refuses a target interface with tcp and a target vrf with arp on 1.5", () => {
     assert.deepEqual(
       problem(loaded(), edit((f) => { nh(f).check.type = "tcp"; nh(f).check.port = "80"; })),
-      { key: "tcpTargetInterface", values: { name: "192.0.2.1", address: "198.51.100.1" } },
+      { problem: "tcpTargetInterface", params: { name: "192.0.2.1", address: "198.51.100.1" } },
     );
     assert.deepEqual(
       problem(loaded(), edit((f) => { nh(f).check.type = "arp"; nh(f).check.targets[0].vrf = "blue"; })),
-      { key: "arpTargetVrf", values: { name: "192.0.2.1", address: "198.51.100.1" } },
+      { problem: "arpTargetVrf", params: { name: "192.0.2.1", address: "198.51.100.1" } },
     );
     // Unset type is icmp: both children are allowed.
     assert.equal(key(loaded(), edit((f) => { nh(f).check.type = ""; nh(f).check.targets[0].vrf = "blue"; })), null);
@@ -500,9 +461,9 @@ describe("failoverProblem", () => {
     ];
     for (const [change, expected, min, max] of cases) {
       const issue = problem(loaded(), edit(change));
-      assert.equal(issue?.key, expected);
-      assert.equal(issue?.values?.min, min);
-      assert.equal(issue?.values?.max, max);
+      assert.equal(issue?.problem, expected);
+      assert.equal(issue?.params?.min, min);
+      assert.equal(issue?.params?.max, max);
     }
     assert.equal(key(loaded(), edit((f) => { nh(f).metric = "255"; nh(f).check.timeout = "255"; nh(f).check.port = "65535"; })), null);
   });

@@ -16,7 +16,8 @@ import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isOspfAreaId } from "../validators/ospf-area-id";
-import { first, pimRange, rangeProblem } from "./pim-save-ops";
+import { pimRange, rangeProblem } from "./pim-save-ops";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import { byKey, firstDuplicate, flag, leaf, multi, text, textOrNull, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = Ospfv3BatchOperation;
@@ -55,16 +56,7 @@ export type Ospfv3ProblemKey =
   | "protocolRequired";
 
 /** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
-export interface Ospfv3Problem {
-  key: Ospfv3ProblemKey;
-  min?: number;
-  max?: number;
-}
-
-/** Values for the text of a problem; a range key always has min and max. */
-export function ospfv3ProblemArgs(problem: Pick<Ospfv3Problem, "min" | "max">): { min: string; max: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
-}
+export type Ospfv3Problem = SaveIssue<Ospfv3ProblemKey>;
 
 type Caps = Pick<Ospfv3Capabilities, "ranges"> | null | undefined;
 
@@ -76,7 +68,7 @@ export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null
 /** The area ID problem with the served bounds, for the keyed message. */
 function areaIdProblem(caps: Caps, key: "areaIdInvalid" | "interfaceAreaInvalid"): Ospfv3Problem {
   const range = ospfv3Range(caps, "area_id");
-  return { key, min: range?.min, max: range?.max };
+  return saveIssue(key, { min: range?.min ?? "", max: range?.max ?? "" });
 }
 
 // ============================================================================
@@ -92,7 +84,7 @@ export interface Ospfv3ParametersDraft {
 
 export function ospfv3ParametersProblem(draft: Ospfv3ParametersDraft, caps: Caps): Ospfv3Problem | null {
   const rid = text(draft.router_id);
-  if (rid && !isIPv4Address(rid)) return { key: "routerIdInvalid" };
+  if (rid && !isIPv4Address(rid)) return saveIssue("routerIdInvalid");
   return rangeProblem(caps, "reference_bandwidth", "referenceBandwidthRange", draft.auto_cost_reference_bandwidth);
 }
 
@@ -149,9 +141,7 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
 const DISTANCE_FIELDS = ["external", "inter_area", "intra_area"] as const;
 
 /** A distance outside the served range; `key` names which of the four. */
-export interface Ospfv3DistanceProblem extends Pick<Ospfv3Problem, "min" | "max"> {
-  key: "global_value" | (typeof DISTANCE_FIELDS)[number];
-}
+export type Ospfv3DistanceProblem = SaveIssue<"global_value" | (typeof DISTANCE_FIELDS)[number]>;
 
 export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospfv3DistanceProblem | null {
   return first(
@@ -176,8 +166,8 @@ export function ospfv3DistanceOps(original: Ospfv3Distance, updated: Ospfv3Dista
 export function ospfv3GracefulRestartProblem(updated: Ospfv3GracefulRestart, caps: Caps): Ospfv3Problem | null {
   if (!updated.enabled) return null;
   const ids = updated.helper.enable ? (updated.helper.router_ids || []).map(text) : [];
-  if (ids.some((id) => !isIPv4Address(id))) return { key: "helperRouterIdInvalid" };
-  if (firstDuplicate(ids) !== null) return { key: "helperRouterIdDuplicate" };
+  if (ids.some((id) => !isIPv4Address(id))) return saveIssue("helperRouterIdInvalid");
+  if (firstDuplicate(ids) !== null) return saveIssue("helperRouterIdDuplicate");
   return first(
     rangeProblem(caps, "grace_period", "gracePeriodRange", updated.grace_period),
     rangeProblem(caps, "supported_grace_time", "supportedGraceTimeRange", updated.helper.supported_grace_time),
@@ -194,8 +184,8 @@ export function ospfv3RouterIdsWithDraft(
 ): { ids: string[]; problem: Ospfv3Problem | null } {
   const id = draft.trim();
   if (!id) return { ids, problem: null };
-  if (!isIPv4Address(id)) return { ids, problem: { key: "helperRouterIdInvalid" } };
-  if (ids.includes(id)) return { ids, problem: { key: "helperRouterIdDuplicate" } };
+  if (!isIPv4Address(id)) return { ids, problem: saveIssue("helperRouterIdInvalid") };
+  if (ids.includes(id)) return { ids, problem: saveIssue("helperRouterIdDuplicate") };
   return { ids: [...ids, id], problem: null };
 }
 
@@ -253,15 +243,15 @@ export function ospfv3AreaProblem(
   opts: { existingIds?: string[] } = {},
 ): Ospfv3Problem | null {
   const id = wholeText(updated.area_id);
-  if (!id) return { key: "areaIdRequired" };
+  if (!id) return saveIssue("areaIdRequired");
   if (!isOspfAreaId(id, ospfv3Range(caps, "area_id"))) return areaIdProblem(caps, "areaIdInvalid");
   // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
-  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
+  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return saveIssue("areaIdExists");
   const seen = new Set<string>();
   for (const range of updated.ranges) {
     const prefix = text(range.prefix);
-    if (!isIPv6Prefix(prefix)) return { key: "rangePrefixInvalid" };
-    if (seen.has(canonicalPrefix(prefix))) return { key: "rangeDuplicate" };
+    if (!isIPv6Prefix(prefix)) return saveIssue("rangePrefixInvalid");
+    if (seen.has(canonicalPrefix(prefix))) return saveIssue("rangeDuplicate");
     seen.add(canonicalPrefix(prefix));
   }
   return null;
@@ -292,9 +282,9 @@ export function ospfv3RangesWithDraft(
 ): { ranges: Ospfv3AreaRange[]; problem: Ospfv3Problem | null } {
   const prefix = prefixDraft.trim();
   if (!prefix) return { ranges, problem: null };
-  if (!isIPv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
+  if (!isIPv6Prefix(prefix)) return { ranges, problem: saveIssue("rangePrefixInvalid") };
   if (ranges.some((r) => canonicalPrefix(text(r.prefix)) === canonicalPrefix(prefix))) {
-    return { ranges, problem: { key: "rangeDuplicate" } };
+    return { ranges, problem: saveIssue("rangeDuplicate") };
   }
   return {
     ranges: [...ranges, { prefix, advertise: modeDraft === "advertise", not_advertise: modeDraft === "not-advertise" }],
@@ -371,7 +361,7 @@ const INTERFACE_RANGES: [keyof Ospfv3Interface, Ospfv3RangeKey, Ospfv3ProblemKey
 ];
 
 export function ospfv3InterfaceProblem(updated: Ospfv3Interface, caps: Caps): Ospfv3Problem | null {
-  if (!text(updated.name)) return { key: "interfaceRequired" };
+  if (!text(updated.name)) return saveIssue("interfaceRequired");
   const area = text(updated.area);
   if (area && !isOspfAreaId(area, ospfv3Range(caps, "area_id"))) return areaIdProblem(caps, "interfaceAreaInvalid");
   return first(...INTERFACE_RANGES.map(([field, key, problem]) =>
@@ -403,7 +393,7 @@ export function ospfv3InterfaceOps(original: Ospfv3Interface | null, updated: Os
 // ============================================================================
 
 export function ospfv3RedistributeProblem(updated: Ospfv3Redistribute, caps: Caps): Ospfv3Problem | null {
-  if (!text(updated.protocol)) return { key: "protocolRequired" };
+  if (!text(updated.protocol)) return saveIssue("protocolRequired");
   return rangeProblem(caps, "metric", "metricRange", updated.metric);
 }
 

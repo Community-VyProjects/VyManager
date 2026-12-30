@@ -19,7 +19,8 @@
 import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from "./failover";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, wholeText } from "../validators/number-range";
+import { wholeText } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, op, requiredLeaf, text } from "../save-ops";
 
 // ============================================================================
@@ -271,10 +272,7 @@ export type FailoverProblemKey =
   | "tcpTargetInterface"
   | "arpTargetVrf";
 
-export interface FailoverProblem {
-  key: FailoverProblemKey;
-  values?: Record<string, string | number>;
-}
+export type FailoverProblem = SaveIssue<FailoverProblemKey>;
 
 export interface FailoverSaveContext {
   /** Destinations already configured (checked on create). */
@@ -284,21 +282,23 @@ export interface FailoverSaveContext {
 function gatewayProblem(g: NormGateway, caps: FailoverCapabilities): FailoverProblem | null {
   const name = g.key;
   const { check_port: port, check_timeout: timeout, metric } = caps.ranges;
-  if (!inRange(g.metric, metric)) return { key: "metricRange", values: { name, ...metric } };
+  const metricIssue = rangeIssue("metricRange", g.metric, metric, { name });
+  if (metricIssue) return metricIssue;
   const c = g.check;
-  if (!inRange(c.port, port)) return { key: "portRange", values: { name, ...port } };
-  if (!inRange(c.timeout, timeout)) return { key: "timeoutRange", values: { name, ...timeout } };
+  const outside = rangeIssue("portRange", c.port, port, { name })
+    ?? rangeIssue("timeoutRange", c.timeout, timeout, { name });
+  if (outside) return outside;
   const type = failoverEffectiveCheckType(c.type);
-  if (type === "tcp" && !c.port) return { key: "tcpPortRequired", values: { name } };
-  if (c.targets.length === 0) return { key: "targetRequired", values: { name } };
+  if (type === "tcp" && !c.port) return saveIssue("tcpPortRequired", { name });
+  if (c.targets.length === 0) return saveIssue("targetRequired", { name });
   const seen = new Set<string>();
   for (const t of c.targets) {
-    if (!t.address) return { key: "targetAddressMissing", values: { name, n: t.index + 1 } };
-    if (!isIPv4Address(t.address)) return { key: "targetAddressInvalid", values: { name, address: t.address } };
-    if (seen.has(t.address)) return { key: "targetDuplicate", values: { name, address: t.address } };
+    if (!t.address) return saveIssue("targetAddressMissing", { name, n: t.index + 1 });
+    if (!isIPv4Address(t.address)) return saveIssue("targetAddressInvalid", { name, address: t.address });
+    if (seen.has(t.address)) return saveIssue("targetDuplicate", { name, address: t.address });
     seen.add(t.address);
-    if (type === "tcp" && t.interface) return { key: "tcpTargetInterface", values: { name, address: t.address } };
-    if (type === "arp" && t.vrf) return { key: "arpTargetVrf", values: { name, address: t.address } };
+    if (type === "tcp" && t.interface) return saveIssue("tcpTargetInterface", { name, address: t.address });
+    if (type === "arp" && t.vrf) return saveIssue("arpTargetVrf", { name, address: t.address });
   }
   return null;
 }
@@ -316,28 +316,28 @@ export function failoverProblem(
   const n = normalize(form, caps);
   const destination = original ? original.destination : n.destination;
   if (!original) {
-    if (!destination) return { key: "destinationRequired" };
-    if (!isIPv4Prefix(destination)) return { key: "destinationInvalid", values: { destination } };
+    if (!destination) return saveIssue("destinationRequired");
+    if (!isIPv4Prefix(destination)) return saveIssue("destinationInvalid", { destination });
     if (context.destinations.some((d) => d.trim() === destination)) {
-      return { key: "destinationExists", values: { destination } };
+      return saveIssue("destinationExists", { destination });
     }
   }
 
   const nextHops = new Set<string>();
   for (const nh of n.nextHops) {
-    if (!nh.key) return { key: "nextHopAddressMissing", values: { n: nh.index + 1 } };
-    if (!isIPv4Address(nh.key)) return { key: "nextHopAddressInvalid", values: { address: nh.key } };
-    if (nextHops.has(nh.key)) return { key: "nextHopDuplicate", values: { address: nh.key } };
+    if (!nh.key) return saveIssue("nextHopAddressMissing", { n: nh.index + 1 });
+    if (!isIPv4Address(nh.key)) return saveIssue("nextHopAddressInvalid", { address: nh.key });
+    if (nextHops.has(nh.key)) return saveIssue("nextHopDuplicate", { address: nh.key });
     nextHops.add(nh.key);
-    if (!nh.interface) return { key: "nextHopInterfaceRequired", values: { address: nh.key } };
+    if (!nh.interface) return saveIssue("nextHopInterfaceRequired", { address: nh.key });
     const issue = gatewayProblem(nh, caps);
     if (issue) return issue;
   }
 
   const dhcps = new Set<string>();
   for (const d of n.dhcps) {
-    if (!d.key) return { key: "dhcpNameMissing", values: { n: d.index + 1 } };
-    if (dhcps.has(d.key)) return { key: "dhcpDuplicate", values: { name: d.key } };
+    if (!d.key) return saveIssue("dhcpNameMissing", { n: d.index + 1 });
+    if (dhcps.has(d.key)) return saveIssue("dhcpDuplicate", { name: d.key });
     dhcps.add(d.key);
     const issue = gatewayProblem(d, caps);
     if (issue) return issue;
@@ -345,8 +345,8 @@ export function failoverProblem(
 
   if (n.nextHops.length === 0 && n.dhcps.length === 0) {
     return failoverSupports(caps, "dhcp_interface")
-      ? { key: "nextHopOrDhcpRequired", values: { destination } }
-      : { key: "nextHopRequired", values: { destination } };
+      ? saveIssue("nextHopOrDhcpRequired", { destination })
+      : saveIssue("nextHopRequired", { destination });
   }
   return null;
 }

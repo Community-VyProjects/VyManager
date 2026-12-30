@@ -62,12 +62,12 @@ export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, 
   };
 
   const handleSubmit = async () => {
-    const problem = listenAddressProblem(draft, caps.ranges, existingAddresses, isEdit);
-    if (problem) {
+    const issue = listenAddressProblem(draft, caps.ranges, existingAddresses, isEdit);
+    if (issue) {
       setError(
-        problem.key === "range"
-          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
-          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+        issue.problem === "range"
+          ? tc("rangeError", { ...issue.params, field: fieldLabels[issue.field] })
+          : t(`errors.${issue.problem}`, { ...issue.params, field: fieldLabels[issue.field] }),
       );
       return;
     }

@@ -42,6 +42,7 @@ import type {
   WirelessValueKey,
 } from "./wireless";
 import { isMacAddress } from "../validators/mac-address";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { hasLoadedKey, isSecretMask, rawText, secretMaskProblem, type SecretMaskProblem, secretText, textList, texts } from "../save-ops";
 import { isAsciiText } from "../validators/config-value";
 
@@ -692,10 +693,10 @@ type Values = Record<string, string | number>;
  * (`wireless`), or of the WPA username, whose texts are the PPPoE username's.
  */
 export type WirelessOwnProblem =
-  | { source: "wireless"; area: WirelessTab; key: WirelessOwnProblemKey; values?: Values }
-  | { source: "wireless"; area: WirelessTab; key: "range"; field: WirelessRangeField; section?: WirelessSection; values: Values }
-  | { source: "wireless"; area: "capabilities"; key: "stbcRxInvalid"; section: "ht" | "vht"; lists: { digits: readonly string[] } }
-  | { source: "authentication"; area: "security"; key: "usernameNotAscii" | "usernameTooLong"; values?: Values };
+  | (SaveIssue<WirelessOwnProblemKey> & { source: "wireless"; area: WirelessTab })
+  | (SaveIssue<"range"> & { source: "wireless"; area: WirelessTab; field: WirelessRangeField; section?: WirelessSection })
+  | (SaveIssue<"stbcRxInvalid"> & { source: "wireless"; area: "capabilities"; section: "ht" | "vht"; lists: { digits: readonly string[] } })
+  | (SaveIssue<"usernameNotAscii" | "usernameTooLong"> & { source: "authentication"; area: "security" });
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
 export type WirelessProblem = EthernetProblem | WirelessOwnProblem;
@@ -708,12 +709,12 @@ export function isOwnProblem(p: WirelessProblem): p is WirelessOwnProblem {
 /** The tab holding the field a problem names (the addresses have a tab of their own here). */
 export function wirelessProblemTab(p: WirelessProblem): WirelessTab {
   if (isOwnProblem(p)) return p.area;
-  if (p.key === "addressInvalid") return "addresses";
+  if (p.problem === "addressInvalid") return "addresses";
   return p.area === "eapol" ? "basic" : p.area;
 }
 
 function own(key: WirelessOwnProblemKey, area: WirelessTab, values?: Values): WirelessOwnProblem {
-  return values ? { source: "wireless", area, key, values } : { source: "wireless", area, key };
+  return { ...saveIssue(key, values), source: "wireless", area };
 }
 
 function range(
@@ -722,10 +723,7 @@ function range(
   bounds: NumberRange,
   sectionName?: WirelessSection,
 ): WirelessOwnProblem {
-  const values = { min: bounds.min, max: bounds.max };
-  return sectionName
-    ? { source: "wireless", area, key: "range", field, section: sectionName, values }
-    : { source: "wireless", area, key: "range", field, values };
+  return { ...saveIssue("range", { min: bounds.min, max: bounds.max }), source: "wireless", area, field, ...(sectionName && { section: sectionName }) };
 }
 
 /** Another configured wireless interface, as the one-station-per-radio rule reads it. */
@@ -848,10 +846,10 @@ export function wirelessProblem(
     // Before the length check: the mask is not what the user means to set.
     const mask = secretMaskProblem(stored?.wpa.passphrase, w.passphrase);
     if (mask) return own(mask, "security");
-    if (!isAsciiText(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
+    if (!isAsciiText(w.username)) return { ...saveIssue("usernameNotAscii"), source: "authentication", area: "security" };
     const usernameMax = caps.limits.wpa_username;
     if (usernameMax !== undefined && characters(w.username) > usernameMax) {
-      return { source: "authentication", area: "security", key: "usernameTooLong", values: { max: usernameMax } };
+      return { ...saveIssue("usernameTooLong", { max: usernameMax }), source: "authentication", area: "security" };
     }
     // Only a passphrase typed in this save is measured; a stored one is the mask. Its characters
     // are left to the device: one version takes non-ASCII text, the other reports it.
@@ -899,7 +897,7 @@ export function wirelessProblem(
     ["vht", vht, caps.patterns.vht_stbc_rx],
   ] as const) {
     if (sec.stbc_rx && !new RegExp(`^(?:${pattern})$`).test(sec.stbc_rx)) {
-      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, lists: { digits: stbcRxDigits(pattern) } };
+      return { ...saveIssue("stbcRxInvalid"), source: "wireless", area: "capabilities", section: name, lists: { digits: stbcRxDigits(pattern) } };
     }
   }
   if (!inRange(vht.antenna_count, r.vht_antenna_count)) {

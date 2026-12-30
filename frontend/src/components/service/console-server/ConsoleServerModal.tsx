@@ -83,12 +83,12 @@ export function ConsoleServerModal({
 
   const handleSubmit = async () => {
     const others = devices.filter((item) => item.name !== device?.name);
-    const problem = deviceProblem(draft, others, !isEditing, portRange);
-    if (problem) {
+    const issue = deviceProblem(draft, others, !isEditing, portRange);
+    if (issue) {
       setError(
-        isDescriptionProblem(problem.key) ? tc(problem.key, problem.values)
-          : problem.key === "sshPortRange" ? tc("rangeError", { field: t("modal.sshPort"), ...problem.values })
-          : t(`modal.${problem.key}`, problem.values),
+        isDescriptionProblem(issue.problem) ? tc(issue.problem, issue.params)
+          : issue.problem === "sshPortRange" ? tc("rangeError", { field: t("modal.sshPort"), ...issue.params })
+          : t(`modal.${issue.problem}`, issue.params),
       );
       return;
     }

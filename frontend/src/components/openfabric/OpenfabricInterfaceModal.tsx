@@ -79,10 +79,10 @@ export function OpenfabricInterfaceModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = openfabricInterfaceProblem(existing, draft, capabilities);
-    if (problem) {
-      setTab(interfaceProblemTab(problem.key));
-      setError(problemText(problem));
+    const issue = openfabricInterfaceProblem(existing, draft, capabilities);
+    if (issue) {
+      setTab(interfaceProblemTab(issue.problem));
+      setError(problemText(issue));
       return;
     }
     setSubmitting(true);

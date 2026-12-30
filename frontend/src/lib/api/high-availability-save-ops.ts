@@ -13,6 +13,7 @@ import type {
 } from "./high-availability";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import {
   firstDuplicate,
   flag,
@@ -35,16 +36,8 @@ export type HAField = HARangeKey | HAV15RangeKey;
 /** The VRRP password validator accepts at most this many characters. */
 export const HA_PASSWORD_MAX = 8;
 
-export interface HAProblem<K extends string> {
-  key: K | "outOfRange";
+export interface HAProblem<K extends string> extends SaveIssue<K | "outOfRange"> {
   field?: HAField;
-  min?: number;
-  max?: number;
-  address?: string;
-  /** The object a problem names (a sync group, or a VRRP group). */
-  name?: string;
-  /** The values a description problem's text names. */
-  params?: Record<string, string | number>;
 }
 
 /** `garp-interval` is the one decimal leaf; more than 3 fraction digits is refused. */
@@ -56,7 +49,7 @@ function rangeProblem(field: HAField, value: string, range: NumberRange): HAProb
     field === "garp_interval"
       ? decimalInRange(value, range) && !GARP_INTERVAL_FRACTION.test(value.trim())
       : inRange(value, range);
-  return ok ? null : { key: "outOfRange", field, min: range.min, max: range.max };
+  return ok ? null : { ...saveIssue("outOfRange", { min: range.min, max: range.max }), field };
 }
 
 type RangeCheck = [field: HAField, value: string, range: NumberRange];
@@ -346,29 +339,29 @@ export function vrrpGroupProblem(
   ranges: HARanges,
 ): HAProblem<VrrpGroupProblemKey> | null {
   const next = normalizeVrrpGroup(draft);
-  if (!next.name) return { key: "nameRequired" };
-  if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
+  if (!next.name) return saveIssue("nameRequired");
+  if (!original && existingNames.includes(next.name)) return saveIssue("nameExists");
   const described = descriptionIssue(next.description);
-  if (described) return { key: described.problem, params: described.params };
-  if (!next.vrid) return { key: "vridRequired" };
-  if (!next.interface) return { key: "interfaceRequired" };
+  if (described) return described;
+  if (!next.vrid) return saveIssue("vridRequired");
+  if (!next.interface) return saveIssue("interfaceRequired");
   const addresses = texts(draft.addresses.map((item) => item.address));
-  if (addresses.length === 0) return { key: "addressRequired" };
+  if (addresses.length === 0) return saveIssue("addressRequired");
   for (const list of [addresses, texts(draft.excluded_addresses.map((item) => item.address))]) {
     const repeated = firstDuplicate(list);
-    if (repeated) return { key: "duplicateAddress", address: repeated };
+    if (repeated) return saveIssue("duplicateAddress", { address: repeated });
   }
   // Without a type the form hides the password and the save does not send it.
   if (next.auth_type) {
     const mask = secretMaskProblem(null, next.auth_password);
-    if (mask) return { key: mask };
-    if (!next.auth_password && !original?.authentication) return { key: "passwordRequired" };
-    if (next.auth_password.length > HA_PASSWORD_MAX) return { key: "passwordTooLong", max: HA_PASSWORD_MAX };
+    if (mask) return saveIssue(mask);
+    if (!next.auth_password && !original?.authentication) return saveIssue("passwordRequired");
+    if (next.auth_password.length > HA_PASSWORD_MAX) return saveIssue("passwordTooLong", { max: HA_PASSWORD_MAX });
   }
-  if (next.health_check.ping && next.health_check.script) return { key: "healthCheckPingAndScript" };
+  if (next.health_check.ping && next.health_check.script) return saveIssue("healthCheckPingAndScript");
   const syncGroup = syncGroups.find((group) => group.members.includes(next.name));
   if (syncGroup && HEALTH_CHECK_KEYS.some((key) => next.health_check[key])) {
-    return { key: "syncMemberHealthCheck", name: syncGroup.name };
+    return saveIssue("syncMemberHealthCheck", { name: syncGroup.name });
   }
   return firstRange([
     ["vrid", next.vrid, ranges.vrid],
@@ -515,12 +508,12 @@ export function vrrpSyncGroupProblem(
   ranges: HARanges,
 ): HAProblem<VrrpSyncGroupProblemKey> | null {
   const next = normalizeSyncGroup(draft);
-  if (!next.name) return { key: "nameRequired" };
-  if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
-  if (next.members.length === 0) return { key: "membersRequired" };
-  if (next.health_check.ping && next.health_check.script) return { key: "healthCheckPingAndScript" };
+  if (!next.name) return saveIssue("nameRequired");
+  if (!original && existingNames.includes(next.name)) return saveIssue("nameExists");
+  if (next.members.length === 0) return saveIssue("membersRequired");
+  if (next.health_check.ping && next.health_check.script) return saveIssue("healthCheckPingAndScript");
   const blocked = next.members.find((member) => groupsWithHealthCheck.includes(member));
-  if (blocked) return { key: "memberHasHealthCheck", name: blocked };
+  if (blocked) return saveIssue("memberHasHealthCheck", { name: blocked });
   return firstRange(healthCheckRanges(next.health_check, ranges));
 }
 
@@ -636,17 +629,17 @@ export function virtualServerProblem(
   ranges: HARanges,
 ): HAProblem<VirtualServerProblemKey> | null {
   const next = normalizeVirtualServer(draft);
-  if (!next.name) return { key: "nameRequired" };
-  if (!original && existingNames.includes(next.name)) return { key: "nameExists" };
-  if (!next.address && !next.fwmark) return { key: "addressOrFwmarkRequired" };
-  if (!next.port && !next.fwmark) return { key: "portOrFwmarkRequired" };
-  if (next.port && next.fwmark) return { key: "portAndFwmark" };
-  if (next.real_servers.length === 0) return { key: "realServerRequired" };
+  if (!next.name) return saveIssue("nameRequired");
+  if (!original && existingNames.includes(next.name)) return saveIssue("nameExists");
+  if (!next.address && !next.fwmark) return saveIssue("addressOrFwmarkRequired");
+  if (!next.port && !next.fwmark) return saveIssue("portOrFwmarkRequired");
+  if (next.port && next.fwmark) return saveIssue("portAndFwmark");
+  if (next.real_servers.length === 0) return saveIssue("realServerRequired");
   const seen = new Set<string>();
   for (const item of next.real_servers) {
-    if (!item.address) return { key: "realServerAddressRequired" };
-    if (!item.port) return { key: "realServerPortRequired", address: item.address };
-    if (seen.has(item.address)) return { key: "duplicateRealServer", address: item.address };
+    if (!item.address) return saveIssue("realServerAddressRequired");
+    if (!item.port) return saveIssue("realServerPortRequired", { address: item.address });
+    if (seen.has(item.address)) return saveIssue("duplicateRealServer", { address: item.address });
     seen.add(item.address);
   }
   const serverRange = firstRange([
@@ -657,11 +650,11 @@ export function virtualServerProblem(
   ]);
   if (serverRange) return serverRange;
   for (const item of next.real_servers) {
-    const problem = firstRange([
+    const issue = firstRange([
       ["port", item.port, ranges.port],
       ["connection_timeout", item.connection_timeout, ranges.connection_timeout],
     ]);
-    if (problem) return { ...problem, address: item.address };
+    if (issue) return { ...issue, params: { ...issue.params, address: item.address } };
   }
   return null;
 }

@@ -52,6 +52,7 @@ import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { mirrorIssue, removesMirrorNode, type MirrorProblemKey } from "../mirror-redirect";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 
@@ -947,10 +948,8 @@ export type EthernetProblemKey =
   | "egressQosInvalid"
   | "ingressQosInvalid";
 
-export interface EthernetProblem {
-  key: EthernetProblemKey;
+export interface EthernetProblem extends SaveIssue<EthernetProblemKey> {
   area: ProblemArea;
-  values?: Record<string, string | number>;
   /** Lists the message names, joined for the locale where it is shown. */
   lists?: { keywords: readonly string[] };
   /** Set for `range`: which field. */
@@ -962,11 +961,11 @@ export function problem(
   area: ProblemArea,
   values?: Record<string, string | number>,
 ): EthernetProblem {
-  return values ? { key, area, values } : { key, area };
+  return { ...saveIssue(key, values), area };
 }
 
 function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange): EthernetProblem {
-  return { key: "range", area, field, values: { min: range.min, max: range.max } };
+  return { ...saveIssue("range", { min: range.min, max: range.max }), area, field };
 }
 
 const QOS_RE = /^[:0-7 ]+$/;

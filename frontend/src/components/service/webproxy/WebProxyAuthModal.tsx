@@ -63,9 +63,9 @@ export function WebProxyAuthModal({ open, onOpenChange, auth, caps, onSubmit }: 
   };
 
   const handleSubmit = async () => {
-    const problem = webProxyAuthProblem(draft, caps.ranges);
-    if (problem) {
-      setError(tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] }));
+    const issue = webProxyAuthProblem(draft, caps.ranges);
+    if (issue) {
+      setError(tc("rangeError", { ...issue.params, field: fieldLabels[issue.field] }));
       return;
     }
     const mask = webProxyAuthSecretProblem(auth, draft);

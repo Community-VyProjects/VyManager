@@ -4,10 +4,9 @@ import { useTranslations } from "next-intl";
 import type { NhrpProblem } from "@/lib/api/nhrp-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 import { isSecretMaskProblem, type SecretMaskProblem } from "@/lib/save-ops";
-import { nhrpProblemArgs } from "./nhrp-form";
 
 /** The text of a failed NHRP save check. */
-export function useNhrpProblemText(): (problem: NhrpProblem<NhrpProblem["key"] | SecretMaskProblem>) => string {
+export function useNhrpProblemText(): (problem: NhrpProblem<NhrpProblem["problem"] | SecretMaskProblem>) => string {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
   const rangeLabels = {
@@ -15,12 +14,11 @@ export function useNhrpProblemText(): (problem: NhrpProblem<NhrpProblem["key"] |
     mtuRange: t("shared.mtu"),
     networkIdRange: t("shared.networkId"),
   };
-  return (problem) => {
-    if (isSecretMaskProblem(problem.key)) return tc(problem.key, { field: t("shared.passPhrase") });
-    if (problem.key === "holdingTimeInvalid") return tc("wholeNumber", { field: rangeLabels.holdingTimeRange });
-    const params = nhrpProblemArgs(problem, t("listSeparator"));
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+  return ({ problem, params, lists }) => {
+    if (isSecretMaskProblem(problem)) return tc(problem, { field: t("shared.passPhrase") });
+    if (problem === "holdingTimeInvalid") return tc("wholeNumber", { field: rangeLabels.holdingTimeRange });
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, { ...params, keywords: (lists?.keywords ?? []).join(t("listSeparator")) });
   };
 }

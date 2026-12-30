@@ -12,10 +12,11 @@ import type {
   DHCPv6Subnet,
 } from "./dhcpv6-server";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, firstFreeId, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isTagName } from "../validators/tag-name";
 import { withDraftValue } from "../multi-value-drafts";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
@@ -110,10 +111,8 @@ export type DHCPv6ProblemKey =
   | "mappingIdentity"
   | "tftpMax";
 
-export interface DHCPv6Problem<K extends DHCPv6ProblemKey = DHCPv6ProblemKey> {
-  key: K;
+export interface DHCPv6Problem<K extends DHCPv6ProblemKey = DHCPv6ProblemKey> extends SaveIssue<K> {
   label?: DHCPv6Label;
-  values: Record<string, string | number>;
   /** The modal tab holding the field. */
   tab?: "basic" | "options";
   /** The object a server-wide check found the problem on (the modals leave it out). */
@@ -126,11 +125,7 @@ function problem<K extends DHCPv6ProblemKey>(
   values: Record<string, string | number> = {},
   tab?: DHCPv6Problem["tab"],
 ): DHCPv6Problem<K> {
-  return { key, label, values, tab };
-}
-
-function first(...problems: (DHCPv6Problem | null)[]): DHCPv6Problem | null {
-  return problems.find((p) => p !== null) ?? null;
+  return { ...saveIssue(key, values), label, tab };
 }
 
 /**
@@ -143,8 +138,8 @@ function numberProblem(
   label: DHCPv6Label,
   tab?: DHCPv6Problem["tab"],
 ): DHCPv6Problem | null {
-  if (!range || inRange(value, range)) return null;
-  return problem("range", label, { min: range.min, max: range.max }, tab);
+  const issue = rangeIssue("range", value, range);
+  return issue && { ...issue, label, tab };
 }
 
 function duplicateProblem(values: string[], label: DHCPv6Label, tab?: DHCPv6Problem["tab"]): DHCPv6Problem | null {

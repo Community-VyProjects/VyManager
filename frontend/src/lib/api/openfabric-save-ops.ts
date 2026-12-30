@@ -18,8 +18,9 @@ import type {
   OpenfabricInterfaceConfig,
   OpenfabricRangeKey,
 } from "./openfabric";
-import { first, rangeProblem } from "./pim-save-ops";
+import { rangeProblem } from "./pim-save-ops";
 import { wholeText } from "../validators/number-range";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   leaf,
@@ -174,18 +175,10 @@ export type OpenfabricProblemKey =
   | "domainPasswordRemove";
 
 /** A keyed error: a range key carries the served min and max, any other is a `validation` message. */
-export interface OpenfabricProblem<K extends string = OpenfabricProblemKey> {
-  key: K;
-  min?: number;
-  max?: number;
-}
+export type OpenfabricProblem<K extends string = OpenfabricProblemKey> = SaveIssue<K>;
 
 /** The domain and interface forms also have a password, whose mask texts are the `common` ones. */
 export type OpenfabricFormProblemKey = OpenfabricProblemKey | SecretMaskProblem;
-
-function problem(key: OpenfabricProblemKey): OpenfabricProblem {
-  return { key };
-}
 
 /** A new protocol needs `net` in the same batch as its first domain. */
 export function openfabricNeedsNet(config: Pick<OpenfabricConfig, "enabled" | "net">): boolean {
@@ -198,8 +191,8 @@ export function isNet(value: string, caps: Pick<Caps, "patterns">): boolean {
 }
 
 function netProblem(net: string, caps: Caps): OpenfabricProblem | null {
-  if (!net) return problem("netRequired");
-  if (!isNet(net, caps)) return problem("netInvalid");
+  if (!net) return saveIssue("netRequired");
+  if (!isNet(net, caps)) return saveIssue("netInvalid");
   return null;
 }
 
@@ -216,11 +209,11 @@ function passwordProblem(
   removable: boolean,
 ): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const before = beforeType ?? "";
-  if (!afterType) return before && !removable ? problem("domainPasswordRemove") : null;
-  if (!password) return problem("passwordRequired");
+  if (!afterType) return before && !removable ? saveIssue("domainPasswordRemove") : null;
+  if (!password) return saveIssue("passwordRequired");
   // The mask stands for the password of the stored type only, but the field still shows it after a type switch.
   const mask = secretMaskProblem(afterType === before ? MASKED_SECRET : null, password, !!before);
-  return mask && { key: mask };
+  return mask && saveIssue(mask);
 }
 
 type RangeField<D> = [keyof D & string, OpenfabricRangeKey, OpenfabricProblemKey];
@@ -259,8 +252,8 @@ export function openfabricInterfaceProblem(
   caps: Caps,
 ): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const d = normalizeInterface(draft);
-  if (!original && !d.name) return problem("interfaceRequired");
-  if (!d.ipv4 && !d.ipv6) return problem("addressFamilyRequired");
+  if (!original && !d.name) return saveIssue("interfaceRequired");
+  if (!d.ipv4 && !d.ipv6) return saveIssue("addressFamilyRequired");
   return first(
     rangesProblem(INTERFACE_RANGES, d, caps),
     passwordProblem(original?.password_type, d.passwordType, d.password, true),
@@ -280,9 +273,9 @@ export function openfabricDomainProblem(
 ): OpenfabricProblem<OpenfabricFormProblemKey> | null {
   const d = normalizeDomain(draft);
   if (!original) {
-    if (!d.name) return problem("nameRequired");
-    if (d.name.includes(",")) return problem("nameComma");
-    if (config.domains.some((domain) => text(domain.name) === d.name)) return problem("nameExists");
+    if (!d.name) return saveIssue("nameRequired");
+    if (d.name.includes(",")) return saveIssue("nameComma");
+    if (config.domains.some((domain) => text(domain.name) === d.name)) return saveIssue("nameExists");
     if (openfabricNeedsNet(config)) {
       const net = netProblem(d.net, caps);
       if (net) return net;

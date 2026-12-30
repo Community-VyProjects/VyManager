@@ -19,13 +19,11 @@ export function useSSHProblemMessage(): (problem: SSHProblem) => string {
     rekeyDataRange: t("connection.dataMb"),
     rekeyTimeRange: t("connection.timeMinutes"),
   };
-  return (problem) => {
-    if (!("values" in problem)) return t(`problem.${problem.key}`);
-    const { key, values } = problem;
-    if (isFieldRange(rangeLabels, key)) return tc("rangeError", { field: rangeLabels[key], ...values });
-    if (isFieldRange(rekeyLabels, key)) {
-      return tc("rowError", { name: t("connection.rekeyLimits"), error: tc("rangeError", { field: rekeyLabels[key], ...values }) });
+  return ({ problem, params }) => {
+    if (isFieldRange(rangeLabels, problem)) return tc("rangeError", { field: rangeLabels[problem], ...params });
+    if (isFieldRange(rekeyLabels, problem)) {
+      return tc("rowError", { name: t("connection.rekeyLimits"), error: tc("rangeError", { field: rekeyLabels[problem], ...params }) });
     }
-    return t(`problem.${key}`, values);
+    return t(`problem.${problem}`, params);
   };
 }

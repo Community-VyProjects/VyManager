@@ -7,7 +7,7 @@ import { saveIssue } from "../save-issue";
 // wants is `required` on its field instead.
 
 const shapeIssue = (found: DHCPv6Problem<Exclude<SchemaProblemKey, "certificatePair">> | null): SchemaCheckIssue | null =>
-  found && saveIssue(found.key, found.values);
+  found && found;
 
 export const highAvailabilityCheck: SchemaCheck = (read) => {
   const leaf = (name: string) => read("high-availability", name)[0];

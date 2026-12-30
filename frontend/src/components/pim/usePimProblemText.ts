@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { pimProblemArgs, type PimProblem } from "@/lib/api/pim-save-ops";
+import type { PimProblem } from "@/lib/api/pim-save-ops";
 import { isFieldRange } from "@/lib/save-issue";
 
 /** The text of a failed PIM save check. */
@@ -23,14 +23,13 @@ export function usePimProblemText(): (problem: PimProblem) => string {
     queryIntervalRange: t("interfaceModal.queryInterval"),
     queryMaxResponseRange: t("interfaceModal.queryMaxResponseTime"),
   };
-  return (problem) => {
-    const params = pimProblemArgs(problem);
-    if (isFieldRange(igmpLabels, problem.key)) {
-      const error = tc("rangeError", { field: igmpLabels[problem.key], ...params });
+  return ({ problem, params }) => {
+    if (isFieldRange(igmpLabels, problem)) {
+      const error = tc("rangeError", { field: igmpLabels[problem], ...params });
       return tc("rowError", { name: "IGMP", error });
     }
-    return isFieldRange(rangeLabels, problem.key)
-      ? tc("rangeError", { field: rangeLabels[problem.key], ...params })
-      : t(`validation.${problem.key}`, params);
+    return isFieldRange(rangeLabels, problem)
+      ? tc("rangeError", { field: rangeLabels[problem], ...params })
+      : t(`validation.${problem}`, params);
   };
 }

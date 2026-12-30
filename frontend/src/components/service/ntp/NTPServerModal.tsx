@@ -75,13 +75,13 @@ export function NTPServerModal({
     onOpenChange(next);
   };
 
-  const problemMessage = (problem: NTPServerProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: NTPServerProblem): string => {
+    switch (issue.problem) {
       case "nameInvalid":
       case "nameExists":
-        return t(`server.${problem.key}`, problem.values);
+        return t(`server.${issue.problem}`, issue.params);
       default:
-        return t(`server.${problem.key}`);
+        return t(`server.${issue.problem}`);
     }
   };
 

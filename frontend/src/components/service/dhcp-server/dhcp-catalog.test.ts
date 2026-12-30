@@ -86,7 +86,7 @@ describe("catalogProblem", () => {
 
   it("names a numeric leaf outside the range it carries", () => {
     for (const bad of ["0", "17", "64e", "1.5", "-1", "abc"]) {
-      assert.deepEqual(catalogProblem(leaves, size(bad)), { key: "rangeError", token: "bootfile-size", min: 1, max: 16 }, bad);
+      assert.deepEqual(catalogProblem(leaves, size(bad)), { problem: "rangeError", params: { min: 1, max: 16 }, token: "bootfile-size" }, bad);
     }
     for (const ok of ["", " ", "1", "16", " 04 "]) assert.equal(catalogProblem(leaves, size(ok)), null, ok);
   });
@@ -116,7 +116,7 @@ describe("catalogProblem", () => {
     for (const [leaf, good, bad] of cases) {
       const found = (value: string) => catalogProblem([leaf], { [leaf.token]: leaf.kind === "multi" ? [" ", value] : value });
       for (const value of ["", ...good]) assert.equal(found(value), null, `${leaf.token} ${value}`);
-      for (const value of bad) assert.deepEqual(found(value), { key: "catalog.valueInvalid", token: leaf.token, value });
+      for (const value of bad) assert.deepEqual(found(value), { problem: "catalog.valueInvalid", params: { value }, token: leaf.token });
     }
   });
 
@@ -125,16 +125,16 @@ describe("catalogProblem", () => {
       catalogProblem(leaves, { ...catalogDraftFrom(leaves, {}), "static-route": [{ prefix, next_hop }] });
     assert.equal(routes("10.0.0.0/24", "192.0.2.1"), null);
     assert.equal(routes(" ", ""), null);
-    assert.deepEqual(routes("10.0.0.0/24", ""), { key: "catalog.routeIncomplete" });
-    assert.deepEqual(routes("", "192.0.2.1"), { key: "catalog.routeIncomplete" });
-    assert.deepEqual(routes("10.0.0.1/24", "192.0.2.1"), { key: "catalog.valueInvalid", token: "static-route", value: "10.0.0.1/24" });
-    assert.deepEqual(routes("10.0.0.0/24", "gw"), { key: "catalog.valueInvalid", token: "static-route", value: "gw" });
+    assert.deepEqual(routes("10.0.0.0/24", ""), { problem: "catalog.routeIncomplete", params: {} });
+    assert.deepEqual(routes("", "192.0.2.1"), { problem: "catalog.routeIncomplete", params: {} });
+    assert.deepEqual(routes("10.0.0.1/24", "192.0.2.1"), { problem: "catalog.valueInvalid", params: { value: "10.0.0.1/24" }, token: "static-route" });
+    assert.deepEqual(routes("10.0.0.0/24", "gw"), { problem: "catalog.valueInvalid", params: { value: "gw" }, token: "static-route" });
   });
 
   it("refuses a route prefix listed twice instead of keeping the last next hop", () => {
     const rows = [{ prefix: "10.0.0.0/24", next_hop: "192.0.2.1" }, { prefix: " 10.0.0.0/24 ", next_hop: "192.0.2.2" }];
     const draft = { ...catalogDraftFrom(leaves, {}), "static-route": rows };
-    assert.deepEqual(catalogProblem(leaves, draft), { key: "catalog.routeTwice", value: "10.0.0.0/24" });
+    assert.deepEqual(catalogProblem(leaves, draft), { problem: "catalog.routeTwice", params: { value: "10.0.0.0/24" } });
   });
 
   it("sends a padded number plain and reads it equal to the stored one", () => {

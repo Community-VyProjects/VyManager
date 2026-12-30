@@ -132,9 +132,9 @@ export function FailoverRouteModal({
   // ==========================================================================
 
   const problemText = (p: FailoverProblem) => {
-    if (!isFieldRange(rangeLabels, p.key)) return t(`validation.${p.key}`, p.values);
-    const error = tc("rangeError", { field: rangeLabels[p.key], ...p.values });
-    return tc("rowError", { name: p.values?.name ?? "", error });
+    if (!isFieldRange(rangeLabels, p.problem)) return t(`validation.${p.problem}`, p.params);
+    const error = tc("rangeError", { field: rangeLabels[p.problem], ...p.params });
+    return tc("rowError", { name: p.params.name ?? "", error });
   };
 
   const handleSubmit = async () => {

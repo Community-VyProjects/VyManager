@@ -101,8 +101,8 @@ export function NdpProxyInterfaceModal({
   /** A row's problem against every other row, as a translated message. */
   const rowError = (row: PrefixDraft, selfIdx: number | null): string | null => {
     const others = draft.prefixes.filter((_, i) => i !== selfIdx).map((p) => p.prefix);
-    const problem = prefixProblem(row, others);
-    return problem ? t(`validation.${problem.key}`, problem.values) : null;
+    const issue = prefixProblem(row, others);
+    return issue ? t(`validation.${issue.problem}`, issue.params) : null;
   };
 
   const changeEditingPrefix = (next: PrefixDraft) => {
@@ -166,17 +166,17 @@ export function NdpProxyInterfaceModal({
       setError(t("validation.prefixFormOpen"));
       return;
     }
-    const problem = interfaceProblem(draft, isEdit ? null : existingNames, {
+    const issue = interfaceProblem(draft, isEdit ? null : existingNames, {
       timeout: capabilities.ranges.interface_timeout,
       ttl: capabilities.ranges.interface_ttl,
     });
-    if (problem) {
+    if (issue) {
       setError(
-        problem.key === "interfaceRequired"
+        issue.problem === "interfaceRequired"
           ? tc("interfaceNameRequired")
-          : isFieldRange(rangeLabels, problem.key)
-            ? tc("rangeError", { field: rangeLabels[problem.key], ...problem.values })
-            : t(`validation.${problem.key}`, problem.values)
+          : isFieldRange(rangeLabels, issue.problem)
+            ? tc("rangeError", { field: rangeLabels[issue.problem], ...issue.params })
+            : t(`validation.${issue.problem}`, issue.params)
       );
       return;
     }

@@ -24,7 +24,7 @@ import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isTagName } from "@/lib/validators/tag-name";
 import { text, texts } from "@/lib/save-ops";
-import { firstRangeIssue } from "@/lib/save-issue";
+import { firstRangeIssue, saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { firstFreeNumber, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { leafValueProblem, type CatalogValueProblem } from "./dhcp-catalog";
@@ -176,11 +176,11 @@ export function isIPInSubnet(ip: string, subnet: string): boolean {
 export function rangeError(range: DHCPRange, others: DHCPRange[], subnet: string): ServerPoolError | null {
   const start = text(range.start);
   const stop = text(range.stop);
-  if (!isValidIPRange(start, stop, subnet)) return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
+  if (!isValidIPRange(start, stop, subnet)) return saveIssue("subnetForm.errors.rangeInvalid", { start, stop });
   const overlaps = filledRanges(others).some(
     (other) => ipv4ToNumber(start) <= ipv4ToNumber(other.stop) && ipv4ToNumber(other.start) <= ipv4ToNumber(stop),
   );
-  return overlaps ? { key: "subnetForm.errors.rangeOverlap", values: { start, stop } } : null;
+  return overlaps ? saveIssue("subnetForm.errors.rangeOverlap", { start, stop }) : null;
 }
 
 function isValidIPRange(start: string, stop: string, subnet: string): boolean {
@@ -190,43 +190,39 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
 }
 
 /** A numeric field outside its range; the modal names it by its label. */
-type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
+type ServerRangeError = SaveIssue<"rangeError"> & { field: "lease" | "clientPrefixLength" };
 
 /** An address range outside the subnet, reversed, or over another range. */
-export type ServerPoolError = {
-  key: "subnetForm.errors.rangeInvalid" | "subnetForm.errors.rangeOverlap";
-  values: { start: string; stop: string };
-};
+export type ServerPoolError = SaveIssue<
+  | "subnetForm.errors.rangeInvalid"
+  | "subnetForm.errors.rangeOverlap"
+>;
 
 /** A description the lab refuses; the modal words it from `common`. */
-type ServerDescriptionError = { key: DescriptionProblemKey; values: Record<string, string | number> };
+type ServerDescriptionError = SaveIssue<DescriptionProblemKey>;
 
 /** Message key (in the dhcpServer namespace) for a server-modal validation error, a range error, or a description error. */
 export type ServerFormError =
+  | SaveIssue<
+      | "subnetForm.errors.networkNameRequired"
+      | "subnetForm.errors.networkNameInvalid"
+      | "subnetForm.errors.selectExistingNetwork"
+      | "subnetForm.errors.subnetRequired"
+      | "subnetForm.errors.subnetInvalid"
+      | "subnetForm.errors.defaultRouterRequired"
+      | "subnetForm.errors.defaultRouterInvalid"
+      | "subnetForm.errors.defaultRouterOutside"
+      | "subnetForm.errors.nameServerRequired"
+      | "subnetForm.errors.domainNameRequired"
+      | "subnetForm.errors.leaseRequired"
+      | "subnetForm.errors.rangeRequired"
+      | "subnetForm.errors.excludeInvalid"
+      | "subnetForm.errors.excludeOutside"
+    >
   | ServerRangeError
   | ServerDescriptionError
-  | { key: "subnetForm.errors.networkNameRequired" }
-  | { key: "subnetForm.errors.networkNameInvalid" }
-  | { key: "subnetForm.errors.selectExistingNetwork" }
-  | { key: "subnetForm.errors.subnetRequired" }
-  | { key: "subnetForm.errors.subnetInvalid" }
-  | { key: "subnetForm.errors.defaultRouterRequired" }
-  | { key: "subnetForm.errors.defaultRouterInvalid" }
-  | { key: "subnetForm.errors.defaultRouterOutside" }
-  | { key: "subnetForm.errors.nameServerRequired" }
-  | { key: "subnetForm.errors.domainNameRequired" }
-  | { key: "subnetForm.errors.leaseRequired" }
-  | { key: "subnetForm.errors.rangeRequired" }
   | ServerPoolError
-  | CatalogValueProblem
-  | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
-  | { key: "subnetForm.errors.excludeOutside"; values: { value: string } };
-
-function serverError(
-  key: Exclude<ServerFormError, { values: unknown } | CatalogValueProblem>["key"],
-): ServerFormError {
-  return { key };
-}
+  | CatalogValueProblem;
 
 /**
  * The checks of create and edit. `stored` is the subnet the save writes to; the gateway, name servers,
@@ -240,10 +236,10 @@ export function validateServerShared(
   const subnetCidr = stored.subnet;
   const router = draft.defaultRouter.trim();
   if (router && !isIPv4Address(router)) {
-    return serverError("subnetForm.errors.defaultRouterInvalid");
+    return saveIssue("subnetForm.errors.defaultRouterInvalid");
   }
   if (router && !isIPInSubnet(router, subnetCidr)) {
-    return serverError("subnetForm.errors.defaultRouterOutside");
+    return saveIssue("subnetForm.errors.defaultRouterOutside");
   }
 
   const badValue =
@@ -264,14 +260,14 @@ export function validateServerShared(
     { lease: wholeText(draft.lease), clientPrefixLength: wholeText(draft.clientPrefixLength) },
     { lease: ranges.lease, clientPrefixLength: ranges.client_prefix_length },
   );
-  if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
+  if (badNumber) return { ...badNumber, field: badNumber.field };
 
   // A blank row is one the user added and never filled; a stored range is removed with its row's button.
   const storedIds = new Set(stored.ranges.map((range) => range.range_id));
   const pools = draft.ranges.filter((range) => text(range.start) || text(range.stop) || storedIds.has(range.range_id));
   // The commit wants a range or a static mapping.
   if (pools.length === 0 && stored.static_mappings.length === 0) {
-    return serverError("subnetForm.errors.rangeRequired");
+    return saveIssue("subnetForm.errors.rangeRequired");
   }
   for (const [index, range] of pools.entries()) {
     const badRange = rangeError(range, pools.slice(0, index), subnetCidr);
@@ -280,46 +276,46 @@ export function validateServerShared(
 
   for (const exclude of texts(draft.excludes)) {
     if (!isIPv4Address(exclude)) {
-      return { key: "subnetForm.errors.excludeInvalid", values: { value: exclude } };
+      return saveIssue("subnetForm.errors.excludeInvalid", { value: exclude });
     }
     if (!isIPInSubnet(exclude, subnetCidr)) {
-      return { key: "subnetForm.errors.excludeOutside", values: { value: exclude } };
+      return saveIssue("subnetForm.errors.excludeOutside", { value: exclude });
     }
   }
 
   const described = descriptionIssue(draft.description.trim());
-  return described ? { key: described.problem, values: described.params } : null;
+  return described ? described : null;
 }
 
 export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRanges): ServerFormError | null {
   if (draft.mode === "new") {
     if (!draft.networkName.trim()) {
-      return serverError("subnetForm.errors.networkNameRequired");
+      return saveIssue("subnetForm.errors.networkNameRequired");
     }
     if (!isTagName(draft.networkName.trim())) {
-      return serverError("subnetForm.errors.networkNameInvalid");
+      return saveIssue("subnetForm.errors.networkNameInvalid");
     }
   } else if (!draft.selectedNetwork) {
-    return serverError("subnetForm.errors.selectExistingNetwork");
+    return saveIssue("subnetForm.errors.selectExistingNetwork");
   }
 
   if (!draft.subnet.trim()) {
-    return serverError("subnetForm.errors.subnetRequired");
+    return saveIssue("subnetForm.errors.subnetRequired");
   }
   if (!isIPv4Prefix(draft.subnet.trim())) {
-    return serverError("subnetForm.errors.subnetInvalid");
+    return saveIssue("subnetForm.errors.subnetInvalid");
   }
   if (!draft.defaultRouter.trim()) {
-    return serverError("subnetForm.errors.defaultRouterRequired");
+    return saveIssue("subnetForm.errors.defaultRouterRequired");
   }
   if (texts(draft.nameServers).length === 0) {
-    return serverError("subnetForm.errors.nameServerRequired");
+    return saveIssue("subnetForm.errors.nameServerRequired");
   }
   if (!draft.domainName.trim()) {
-    return serverError("subnetForm.errors.domainNameRequired");
+    return saveIssue("subnetForm.errors.domainNameRequired");
   }
   if (!draft.lease.trim()) {
-    return serverError("subnetForm.errors.leaseRequired");
+    return saveIssue("subnetForm.errors.leaseRequired");
   }
   return validateServerShared(draft, { subnet: draft.subnet.trim(), ranges: [], static_mappings: [] }, ranges);
 }
@@ -332,12 +328,11 @@ export function serverClash(
   draft: ServerDraft,
   config: DHCPConfigResponse,
 ):
-  | { key: "subnetForm.errors.networkNameTaken"; values: { network: string } }
-  | { key: "subnetForm.errors.subnetOverlap"; values: { subnet: string; network: string } }
+  | SaveIssue<"subnetForm.errors.networkNameTaken" | "subnetForm.errors.subnetOverlap">
   | null {
   const name = draft.networkName.trim();
   if (draft.mode === "new" && config.shared_networks.some((network) => network.name === name)) {
-    return { key: "subnetForm.errors.networkNameTaken", values: { network: name } };
+    return saveIssue("subnetForm.errors.networkNameTaken", { network: name });
   }
   const added = draft.subnet.trim();
   const base = (cidr: string) => cidr.split("/")[0];
@@ -346,7 +341,7 @@ export function serverClash(
     const other = network.subnets.find(
       ({ subnet }) => isIPInSubnet(base(added), subnet) || isIPInSubnet(base(subnet), added),
     );
-    if (other) return { key: "subnetForm.errors.subnetOverlap", values: { subnet: other.subnet, network: network.name } };
+    if (other) return saveIssue("subnetForm.errors.subnetOverlap", { subnet: other.subnet, network: network.name });
   }
   return null;
 }

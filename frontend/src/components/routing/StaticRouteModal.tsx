@@ -111,35 +111,35 @@ export function StaticRouteModal({
   const updateInterface = (index: number, fields: Partial<InterfaceFields>) =>
     patch({ interfaces: draft.interfaces.map((row, i) => (i === index ? { ...row, ...fields } : row)) });
 
-  const problemMessage = (problem: StaticRouteProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: StaticRouteProblem): string => {
+    switch (issue.problem) {
       case "range":
         // Without a next hop or interface it is of the blackhole or reject section, one of which is on.
         return tc("rowError", {
-          name: problem.name ?? t(draft.reject ? "modal.rejectRoute" : "modal.blackholeRoute"),
+          name: issue.params.name ?? t(draft.reject ? "modal.rejectRoute" : "modal.blackholeRoute"),
           error: tc("rangeError", {
-            field: t(problem.field === "tag" ? "modal.tag" : "modal.distanceMetric"),
-            min: problem.min,
-            max: problem.max,
+            field: t(issue.field === "tag" ? "modal.tag" : "modal.distanceMetric"),
+            min: issue.params.min,
+            max: issue.params.max,
           }),
         });
       case "descriptionQuote":
       case "descriptionTooLong":
       case "descriptionMultiline":
-        return tc(problem.key, problem.params);
+        return tc(issue.problem, issue.params);
       case "nextHopAddressRequired":
         return tr("validation.nextHopAddressRequired");
       case "nextHopDuplicate":
       case "interfaceDuplicate":
-        return tr(`validation.${problem.key}`, { name: problem.name });
+        return tr(`validation.${issue.problem}`, { name: issue.params.name });
       case "destinationExists":
       case "nextHopAddressInvalid":
       case "sourceRequired":
       case "sourceInvalid":
       case "sourceDuplicate":
-        return t(`validation.${problem.key}`, { name: problem.name });
+        return t(`validation.${issue.problem}`, { name: issue.params.name });
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 

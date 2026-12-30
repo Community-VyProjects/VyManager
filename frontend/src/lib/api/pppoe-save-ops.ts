@@ -16,12 +16,13 @@ import { authenticationOps, authenticationProblem, type AuthenticationProblemKey
 import { firstFreeName } from "../free-name";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { firstFreeId, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeId } from "../validators/number-range";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isDuid } from "../validators/dhcp-option";
 import { isPlainName } from "../validators/tag-name";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -476,29 +477,9 @@ export type PppoeProblemKey =
   | "pdSlaIdRange"
   | MirrorProblemKey;
 
-export interface PppoeProblem {
-  key: PppoeProblemKey;
-  values?: Record<string, string | number>;
+export interface PppoeProblem extends SaveIssue<PppoeProblemKey> {
   /** Lists the message names, joined for the locale where it is shown. */
   lists?: { keywords: readonly string[] };
-}
-
-function problem(key: PppoeProblemKey, values?: Record<string, string | number>): PppoeProblem {
-  return values ? { key, values } : { key };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be digits inside the range. */
-function rangeProblem(
-  value: string,
-  range: NumberRange,
-  key: PppoeProblemKey,
-  values: Record<string, string> = {},
-): PppoeProblem | null {
-  return inRange(value, range) ? null : problem(key, { ...values, min: range.min, max: range.max });
-}
-
-function first(...checks: (PppoeProblem | null)[]): PppoeProblem | null {
-  return checks.find((c) => c !== null) ?? null;
 }
 
 /** The longest username and password this device takes. */
@@ -517,14 +498,14 @@ function authenticationLimits(caps: Caps) {
 function mtuProblem(n: PppoeForm, stored: PppoeForm, caps: PppoeCapabilities): PppoeProblem | null {
   const mtuChanged = n.mtu !== stored.mtu;
   const ranges = first(
-    mtuChanged ? rangeProblem(n.mtu, caps.ranges.mtu, "mtuRange") : null,
-    rangeProblem(n.mru, caps.ranges.mru, "mruRange"),
+    mtuChanged ? rangeIssue("mtuRange", n.mtu, caps.ranges.mtu) : null,
+    rangeIssue("mruRange", n.mru, caps.ranges.mru),
   );
   if (ranges) return ranges;
   if (!n.mru || (!mtuChanged && n.mru === stored.mru)) return null;
   const effective = n.mtu || pppoeDefault(caps, "mtu");
   if (!DIGITS_RE.test(effective)) return null;
-  return Number(n.mru) > Number(effective) ? problem("mruAboveMtu", { mtu: effective }) : null;
+  return Number(n.mru) > Number(effective) ? saveIssue("mruAboveMtu", { mtu: effective }) : null;
 }
 
 /** The prefix-delegation rows: ids, lengths and delegated interfaces. */
@@ -533,22 +514,22 @@ function pdProblem(rows: PppoePdInstanceForm[], ranges: PppoeRanges): PppoeProbl
   for (const row of rows) {
     const instance = row.instance;
     // A row whose id was cleared still holds data: refuse it rather than drop it.
-    if (!instance) return problem("pdInstanceRequired");
-    const id = rangeProblem(instance, ranges.pd_id, "pdInstanceRange", { instance });
+    if (!instance) return saveIssue("pdInstanceRequired");
+    const id = rangeIssue("pdInstanceRange", instance, ranges.pd_id, { instance });
     if (id) return id;
-    if (seen.has(instance)) return problem("pdInstanceDuplicate", { instance });
+    if (seen.has(instance)) return saveIssue("pdInstanceDuplicate", { instance });
     seen.add(instance);
-    const length = rangeProblem(row.length, ranges.pd_length, "pdLengthRange", { instance });
+    const length = rangeIssue("pdLengthRange", row.length, ranges.pd_length, { instance });
     if (length) return length;
     const names = new Set<string>();
     for (const iface of row.interfaces) {
       const name = iface.name;
-      if (!name) return problem("pdInterfaceRequired", { instance });
-      if (names.has(name)) return problem("pdInterfaceDuplicate", { instance, name });
+      if (!name) return saveIssue("pdInterfaceRequired", { instance });
+      if (names.has(name)) return saveIssue("pdInterfaceDuplicate", { instance, name });
       names.add(name);
       const issue = first(
-        rangeProblem(iface.address, ranges.pd_interface_address, "pdAddressRange", { instance, name }),
-        rangeProblem(iface.sla_id, ranges.pd_sla_id, "pdSlaIdRange", { instance, name }),
+        rangeIssue("pdAddressRange", iface.address, ranges.pd_interface_address, { instance, name }),
+        rangeIssue("pdSlaIdRange", iface.sla_id, ranges.pd_sla_id, { instance, name }),
       );
       if (issue) return issue;
     }
@@ -569,43 +550,43 @@ export function pppoeProblem(
   caps: Caps,
   ctx: PppoeSaveContext = {},
 ): PppoeProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const { ranges } = caps;
   const { before: stored, after: n } = sides(original, form, caps);
   const ownName = original ? original.name : n.name;
 
   // Basic
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.existingNames ?? []).includes(n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if ((ctx.existingNames ?? []).includes(n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
-  if (!n.source_interface) return problem("sourceInterfaceRequired");
+  if (described) return described;
+  if (!n.source_interface) return saveIssue("sourceInterfaceRequired");
   if (n.access_concentrator && !isPlainName(n.access_concentrator)) {
-    return problem("accessConcentratorInvalid");
+    return saveIssue("accessConcentratorInvalid");
   }
-  if (n.service_name && !SERVICE_NAME_RE.test(n.service_name)) return problem("serviceNameInvalid");
-  if (n.redirect === ownName) return problem("redirectSelf");
+  if (n.service_name && !SERVICE_NAME_RE.test(n.service_name)) return saveIssue("serviceNameInvalid");
+  if (n.redirect === ownName) return saveIssue("redirectSelf");
 
   // PPP
   const ppp = first(authenticationProblem(n, stored, authenticationLimits(caps)), mtuProblem(n, stored, caps));
   if (ppp) return ppp;
-  if (n.local_address && !isIPv4Address(n.local_address)) return problem("localAddressInvalid", { value: n.local_address });
+  if (n.local_address && !isIPv4Address(n.local_address)) return saveIssue("localAddressInvalid", { value: n.local_address });
   if (n.remote_address && !isIPv4Address(n.remote_address)) {
-    return problem("remoteAddressInvalid", { value: n.remote_address });
+    return saveIssue("remoteAddressInvalid", { value: n.remote_address });
   }
   const timers = first(
-    rangeProblem(n.holdoff, ranges.holdoff, "holdoffRange"),
-    rangeProblem(n.idle_timeout, ranges.idle_timeout, "idleTimeoutRange"),
+    rangeIssue("holdoffRange", n.holdoff, ranges.holdoff),
+    rangeIssue("idleTimeoutRange", n.idle_timeout, ranges.idle_timeout),
   );
   if (timers) return timers;
-  if (n.host_uniq && !HOST_UNIQ_RE.test(n.host_uniq)) return problem("hostUniqInvalid", { max: HOST_UNIQ_MAX_BYTES });
+  if (n.host_uniq && !HOST_UNIQ_RE.test(n.host_uniq)) return saveIssue("hostUniqInvalid", { max: HOST_UNIQ_MAX_BYTES });
 
   // Routing
-  if (n.connect_on_demand && n.vrf) return problem("onDemandWithVrf");
-  const distance = rangeProblem(n.default_route_distance, ranges.default_route_distance, "defaultRouteDistanceRange");
+  if (n.connect_on_demand && n.vrf) return saveIssue("onDemandWithVrf");
+  const distance = rangeIssue("defaultRouteDistanceRange", n.default_route_distance, ranges.default_route_distance);
   if (distance) return distance;
 
   // IP / IPv6
@@ -616,15 +597,15 @@ export function pppoeProblem(
   );
   if (ip) return ip;
   if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
-    return problem("interfaceIdentifierInvalid");
+    return saveIssue("interfaceIdentifierInvalid");
   }
 
   // DHCPv6
-  if (n.dhcpv6_duid && !isDuid(n.dhcpv6_duid)) return problem("duidInvalid");
+  if (n.dhcpv6_duid && !isDuid(n.dhcpv6_duid)) return saveIssue("duidInvalid");
   const pd = pdProblem(n.pd, ranges);
   if (pd) return pd;
 
   // Mirror / redirect
   const mirror = mirrorIssue(n, ownName);
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirror ? mirror : null;
 }

@@ -1,8 +1,8 @@
-import { saveIssue, type SaveIssue } from "../save-issue";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { wholeText, type NumberRange } from "../validators/number-range";
 import { isOspfAreaId } from "../validators/ospf-area-id";
-import { first, pimRange, rangeProblem } from "./pim-save-ops";
+import { pimRange, rangeProblem } from "./pim-save-ops";
 import type {
   OspfAccessList,
   OspfAdvancedDraft,
@@ -113,11 +113,7 @@ export type OspfProblemKey =
   | "srLocalNeedsGlobal";
 
 /** A keyed error; min and max fill a range message, and `name` is the list row it belongs to. */
-export interface OspfProblem {
-  key: OspfProblemKey;
-  min?: number;
-  max?: number;
-  name?: string;
+export interface OspfProblem extends SaveIssue<OspfProblemKey> {
   /** The segment-routing label block an `srBlock*` problem is about. */
   block?: "global" | "local";
 }
@@ -133,9 +129,9 @@ export function ospfRange(caps: Caps, key: OspfRangeKey): NumberRange | null {
 function fieldsProblem<T>(
   caps: Caps, item: T, fields: [keyof T, OspfRangeKey, OspfProblemKey][], name?: string,
 ): OspfProblem | null {
-  const problem = first(...fields.map(([field, key, problemKey]) =>
+  const issue = first(...fields.map(([field, key, problemKey]) =>
     rangeProblem<OspfRangeKey, OspfProblemKey>(caps, key, problemKey, item[field] as Scalar)));
-  return problem && name !== undefined ? { ...problem, name } : problem;
+  return issue && name !== undefined ? { ...issue, params: { ...issue.params, name } } : issue;
 }
 
 /** `fieldsProblem` of every row of a list, each named by its key. */
@@ -152,8 +148,8 @@ function listProblem<T>(
   const seen = new Set<string>();
   for (const item of items) {
     const name = text(key(item));
-    if (!name) return { key: blank };
-    if (seen.has(name)) return { key: duplicate };
+    if (!name) return saveIssue(blank);
+    if (seen.has(name)) return saveIssue(duplicate);
     seen.add(name);
   }
   return null;
@@ -254,7 +250,7 @@ export function ospfAuthProblem(
     for (const row of rows) {
       if (!row.id) return saveIssue("md5KeyIdRequired");
       const range = rangeProblem<OspfRangeKey, "md5KeyIdRange">(caps, "md5_key_id", "md5KeyIdRange", row.id);
-      if (range) return saveIssue(range.key, { min: range.min ?? "", max: range.max ?? "", id: row.id });
+      if (range) return saveIssue(range.problem, { min: range.params.min ?? "", max: range.params.max ?? "", id: row.id });
       if (seen.has(row.id)) return saveIssue("md5KeyIdDuplicate");
       seen.add(row.id);
       if (!row.value) return saveIssue("md5KeyValueRequired");
@@ -386,7 +382,7 @@ export function ospfInterfaceProblem(
   opts: { retransmitWindow: boolean; ldpSync: boolean },
 ): OspfProblem | null {
   if (textOrNull(updated.hello_multiplier) !== null && textOrNull(updated.dead_interval) !== null) {
-    return { key: "helloMultiplierDeadInterval" };
+    return saveIssue("helloMultiplierDeadInterval");
   }
   return first(
     fieldsProblem(caps, updated, INTERFACE_RANGES),
@@ -495,12 +491,12 @@ export function ospfAreaProblem(
   opts: { retransmitWindow: boolean; existingIds?: string[] },
 ): OspfProblem | null {
   const id = wholeText(updated.area_id);
-  if (!id) return { key: "areaIdRequired" };
+  if (!id) return saveIssue("areaIdRequired");
   const idRange = ospfRange(caps, "area_id");
-  if (!isOspfAreaId(id, idRange)) return { key: "areaIdInvalid", min: idRange?.min, max: idRange?.max };
+  if (!isOspfAreaId(id, idRange)) return saveIssue("areaIdInvalid", { min: idRange?.min ?? "", max: idRange?.max ?? "" });
   // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
-  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
-  if (firstDuplicate(updated.networks) !== null) return { key: "networkExists" };
+  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return saveIssue("areaIdExists");
+  if (firstDuplicate(updated.networks) !== null) return saveIssue("networkExists");
   const linkRanges: typeof VIRTUAL_LINK_RANGES = opts.retransmitWindow
     ? [...VIRTUAL_LINK_RANGES, ["retransmit_window", "retransmit_window", "retransmitWindowRange"]]
     : VIRTUAL_LINK_RANGES;
@@ -958,15 +954,15 @@ function segmentRoutingProblem(sr: OspfSegmentRouting, caps: Caps): OspfProblem 
     rowsProblem(caps, prefixes, (p) => p.prefix, [["index_value", "sr_prefix_index", "srIndexRange"]]),
   );
   if (problem) return problem;
-  if (prefixes.some((p) => textOrNull(p.index_value) === null)) return { key: "srIndexRequired" };
+  if (prefixes.some((p) => textOrNull(p.index_value) === null)) return saveIssue("srIndexRequired");
   for (const block of ["global", "local"] as const) {
     const low = textOrNull(sr[`${block}_block_low`]);
     const high = textOrNull(sr[`${block}_block_high`]);
-    if ((low === null) !== (high === null)) return { key: "srBlockPair", block };
+    if ((low === null) !== (high === null)) return { ...saveIssue("srBlockPair"), block };
     // Both labs refuse a block of one label ("Invalid SRGB range"), so low equal to high fails too.
-    if (low !== null && high !== null && Number(low) >= Number(high)) return { key: "srBlockOrder", block };
+    if (low !== null && high !== null && Number(low) >= Number(high)) return { ...saveIssue("srBlockOrder"), block };
   }
-  if (textOrNull(sr.local_block_low) !== null && textOrNull(sr.global_block_low) === null) return { key: "srLocalNeedsGlobal" };
+  if (textOrNull(sr.local_block_low) !== null && textOrNull(sr.global_block_low) === null) return saveIssue("srLocalNeedsGlobal");
   return null;
 }
 
@@ -1008,7 +1004,7 @@ export function ospfAdvancedProblem(
     listProblem(draft.summaryAddresses, (a) => a.prefix, "summaryPrefixRequired", "summaryDuplicate"),
     rowsProblem(caps, draft.summaryAddresses, (a) => a.prefix, [["tag", "summary_tag", "summaryTagRange"]]),
     draft.summaryAddresses.some((a) => a.no_advertise && textOrNull(a.tag) !== null)
-      ? { key: "summaryTagNoAdvertise" as const } : null,
+      ? saveIssue("summaryTagNoAdvertise") : null,
     shown.segmentRouting ? segmentRoutingProblem(draft.segmentRouting, caps) : null,
     shown.ldpSync && misc.ldp_sync
       ? fieldsProblem(caps, misc, [["ldp_sync_holddown", "ldp_sync_holddown", "ldpSyncHolddownRange"]]) : null,

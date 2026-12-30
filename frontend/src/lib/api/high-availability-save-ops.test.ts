@@ -225,33 +225,33 @@ describe("vrrpGroupSaveOps", () => {
 
   it("reports the lab's required leaves", () => {
     const blank = vrrpGroupDraft(null);
-    assert.equal(vrrpGroupProblem(null, blank, [], [], RANGES)?.key, "nameRequired");
-    assert.equal(vrrpGroupProblem(null, { ...blank, name: "G1" }, ["G1"], [], RANGES)?.key, "nameExists");
+    assert.equal(vrrpGroupProblem(null, blank, [], [], RANGES)?.problem, "nameRequired");
+    assert.equal(vrrpGroupProblem(null, { ...blank, name: "G1" }, ["G1"], [], RANGES)?.problem, "nameExists");
     const named = { ...blank, name: "G2", vrid: "1", interface: "eth1" };
-    assert.equal(vrrpGroupProblem(null, named, [], [], RANGES)?.key, "addressRequired");
+    assert.equal(vrrpGroupProblem(null, named, [], [], RANGES)?.problem, "addressRequired");
     const addressed = { ...named, addresses: [{ address: "192.0.2.1/24", interface: "" }] };
-    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah" }, [], [], RANGES)?.key, "passwordRequired");
+    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah" }, [], [], RANGES)?.problem, "passwordRequired");
     assert.deepEqual(
       vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "123456789" }, [], [], RANGES),
-      { key: "passwordTooLong", max: 8 },
+      { problem: "passwordTooLong", params: { max: 8 } },
     );
-    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "***" }, [], [], RANGES)?.key, "secretIsMask");
+    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "***" }, [], [], RANGES)?.problem, "secretIsMask");
     // Without a type the password field is hidden and nothing in it is sent.
     for (const auth_password of ["***", "123456789"]) {
       assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "", auth_password }, [], [], RANGES), null, auth_password);
     }
     const masked = { ...vrrpGroupDraft(GROUP), auth_type: "ah", auth_password: "***" };
-    assert.equal(vrrpGroupProblem(GROUP, masked, [], [], RANGES)?.key, "secretIsMask");
+    assert.equal(vrrpGroupProblem(GROUP, masked, [], [], RANGES)?.problem, "secretIsMask");
     assert.equal(vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), auth_type: "ah" }, [], [], RANGES), null);
     assert.deepEqual(
       vrrpGroupProblem(null, {
         ...addressed,
         addresses: [{ address: "192.0.2.1/24", interface: "" }, { address: " 192.0.2.1/24", interface: "" }],
       }, [], [], RANGES),
-      { key: "duplicateAddress", address: "192.0.2.1/24" },
+      { problem: "duplicateAddress", params: { address: "192.0.2.1/24" } },
     );
     assert.equal(
-      vrrpGroupProblem(null, { ...addressed, health_check: { ...addressed.health_check, ping: "x", script: "/s" } }, [], [], RANGES)?.key,
+      vrrpGroupProblem(null, { ...addressed, health_check: { ...addressed.health_check, ping: "x", script: "/s" } }, [], [], RANGES)?.problem,
       "healthCheckPingAndScript",
     );
   });
@@ -260,19 +260,16 @@ describe("vrrpGroupSaveOps", () => {
     const base = { ...vrrpGroupDraft(null), name: "G2", vrid: "1", interface: "eth1", addresses: [{ address: "192.0.2.1/24", interface: "" }] };
     const described = (description: string) => vrrpGroupProblem(null, { ...base, description }, [], [], RANGES);
     assert.equal(described("中".repeat(85)), null);
-    assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", params: { max: 255 } });
-    assert.deepEqual(described("it's"), { key: "descriptionQuote", params: { character: "'" } });
-    assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", params: {} });
+    assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {} });
   });
 
   it("rejects a health-check on a sync-group member", () => {
     const sync: VrrpSyncGroup[] = [{
       name: "S1", members: ["G1"], health_check: { ...EMPTY_HC }, transition_script: { ...EMPTY_TS },
     }];
-    assert.deepEqual(vrrpGroupProblem(GROUP, vrrpGroupDraft(GROUP), [], sync, RANGES), {
-      key: "syncMemberHealthCheck",
-      name: "S1",
-    });
+    assert.deepEqual(vrrpGroupProblem(GROUP, vrrpGroupDraft(GROUP), [], sync, RANGES), { problem: "syncMemberHealthCheck", params: { name: "S1" } });
     const loaded = vrrpGroupDraft(GROUP);
     const cleared = { ...loaded, health_check: { ...loaded.health_check, script: "", interval: "" } };
     assert.equal(vrrpGroupProblem(GROUP, cleared, [], sync, RANGES), null);
@@ -280,11 +277,11 @@ describe("vrrpGroupSaveOps", () => {
 
   it("checks the lab ranges", () => {
     const draft = { ...vrrpGroupDraft(GROUP), vrid: "256" };
-    assert.deepEqual(vrrpGroupProblem(GROUP, draft, [], [], RANGES), { key: "outOfRange", field: "vrid", min: 1, max: 255 });
+    assert.deepEqual(vrrpGroupProblem(GROUP, draft, [], [], RANGES), { problem: "outOfRange", params: { min: 1, max: 255 }, field: "vrid" });
     const garp = { ...vrrpGroupDraft(GROUP), garp: { ...vrrpGroupDraft(GROUP).garp, interval: "0.5" } };
     assert.equal(vrrpGroupProblem(GROUP, garp, [], [], RANGES), null);
     const bad = { ...vrrpGroupDraft(GROUP), garp: { ...vrrpGroupDraft(GROUP).garp, interval: "1001" } };
-    assert.deepEqual(vrrpGroupProblem(GROUP, bad, [], [], RANGES), { key: "outOfRange", field: "garp_interval", min: 0, max: 1000 });
+    assert.deepEqual(vrrpGroupProblem(GROUP, bad, [], [], RANGES), { problem: "outOfRange", params: { min: 0, max: 1000 }, field: "garp_interval" });
   });
 });
 
@@ -319,9 +316,9 @@ describe("vrrpSyncGroupSaveOps", () => {
 
   it("rejects a member that keeps its own health-check", () => {
     const draft = vrrpSyncGroupDraft(SYNC);
-    assert.deepEqual(vrrpSyncGroupProblem(SYNC, draft, [], ["G1"], RANGES), { key: "memberHasHealthCheck", name: "G1" });
+    assert.deepEqual(vrrpSyncGroupProblem(SYNC, draft, [], ["G1"], RANGES), { problem: "memberHasHealthCheck", params: { name: "G1" } });
     assert.equal(vrrpSyncGroupProblem(SYNC, draft, [], [], RANGES), null);
-    assert.equal(vrrpSyncGroupProblem(null, { ...draft, members: [] }, [], [], RANGES)?.key, "membersRequired");
+    assert.equal(vrrpSyncGroupProblem(null, { ...draft, members: [] }, [], [], RANGES)?.problem, "membersRequired");
   });
 });
 
@@ -384,26 +381,26 @@ describe("virtualServerSaveOps", () => {
   it("reports what the lab requires", () => {
     const loaded = virtualServerDraft(VS);
     assert.equal(virtualServerProblem(VS, loaded, [], RANGES_1_5), null);
-    assert.equal(virtualServerProblem(VS, { ...loaded, address: "", fwmark: "" }, [], RANGES_1_5)?.key, "addressOrFwmarkRequired");
-    assert.equal(virtualServerProblem(VS, { ...loaded, port: "" }, [], RANGES_1_5)?.key, "portOrFwmarkRequired");
-    assert.equal(virtualServerProblem(VS, { ...loaded, fwmark: "5" }, [], RANGES_1_5)?.key, "portAndFwmark");
-    assert.equal(virtualServerProblem(VS, { ...loaded, real_servers: [] }, [], RANGES_1_5)?.key, "realServerRequired");
+    assert.equal(virtualServerProblem(VS, { ...loaded, address: "", fwmark: "" }, [], RANGES_1_5)?.problem, "addressOrFwmarkRequired");
+    assert.equal(virtualServerProblem(VS, { ...loaded, port: "" }, [], RANGES_1_5)?.problem, "portOrFwmarkRequired");
+    assert.equal(virtualServerProblem(VS, { ...loaded, fwmark: "5" }, [], RANGES_1_5)?.problem, "portAndFwmark");
+    assert.equal(virtualServerProblem(VS, { ...loaded, real_servers: [] }, [], RANGES_1_5)?.problem, "realServerRequired");
     assert.deepEqual(
       virtualServerProblem(VS, { ...loaded, real_servers: [{ ...loaded.real_servers[0], port: " " }] }, [], RANGES_1_5),
-      { key: "realServerPortRequired", address: "192.0.2.60" },
+      { problem: "realServerPortRequired", params: { address: "192.0.2.60" } },
     );
     assert.deepEqual(
       virtualServerProblem(VS, { ...loaded, real_servers: [loaded.real_servers[0], { ...loaded.real_servers[0] }] }, [], RANGES_1_5),
-      { key: "duplicateRealServer", address: "192.0.2.60" },
+      { problem: "duplicateRealServer", params: { address: "192.0.2.60" } },
     );
     assert.equal(virtualServerProblem(VS, { ...loaded, persistence_timeout: "0" }, [], RANGES_1_5), null);
     assert.deepEqual(
       virtualServerProblem(VS, { ...loaded, persistence_timeout: "0" }, [], RANGES),
-      { key: "outOfRange", field: "persistence_timeout", min: 1, max: 86400 },
+      { problem: "outOfRange", params: { min: 1, max: 86400 }, field: "persistence_timeout" },
     );
     assert.deepEqual(
       virtualServerProblem(VS, { ...loaded, real_servers: [{ ...loaded.real_servers[0], port: "70000" }] }, [], RANGES_1_5),
-      { key: "outOfRange", field: "port", min: 0, max: 65535, address: "192.0.2.60" },
+      { problem: "outOfRange", params: { min: 0, max: 65535, address: "192.0.2.60" }, field: "port" },
     );
   });
 });
@@ -465,17 +462,18 @@ describe("HA range edges", () => {
   const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) =>
     vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), ...over }, [], [], RANGES);
   const garp = (interval: string) => group({ garp: { ...vrrpGroupDraft(GROUP).garp, interval } });
-  const out = (field: keyof HARanges) => ({ key: "outOfRange", field, ...RANGES[field] });
+  const out = (field: keyof HARanges) => ({ problem: "outOfRange", params: { ...RANGES[field] }, field });
+  const at = (field: keyof HARanges, address: string) => ({ ...out(field), params: { ...RANGES[field], address } });
   const NOT_WHOLE = ["+1", "-1", "1e3", "1.5", "1 0", "12345678901"];
 
   it("follows the served bounds", () => {
     const served = { ...RANGES, vrid: { min: 5, max: 9 }, persistence_timeout: { min: 3, max: 4 } };
     const draft = { ...vrrpGroupDraft(GROUP), vrid: "10" };
     assert.equal(vrrpGroupProblem(GROUP, draft, [], [], RANGES), null);
-    assert.deepEqual(vrrpGroupProblem(GROUP, draft, [], [], served), { key: "outOfRange", field: "vrid", min: 5, max: 9 });
+    assert.deepEqual(vrrpGroupProblem(GROUP, draft, [], [], served), { problem: "outOfRange", params: { min: 5, max: 9 }, field: "vrid" });
     const server = { ...virtualServerDraft(VS), persistence_timeout: "5" };
     assert.equal(virtualServerProblem(VS, server, [], RANGES), null);
-    assert.deepEqual(virtualServerProblem(VS, server, [], served), { key: "outOfRange", field: "persistence_timeout", min: 3, max: 4 });
+    assert.deepEqual(virtualServerProblem(VS, server, [], served), { problem: "outOfRange", params: { min: 3, max: 4 }, field: "persistence_timeout" });
   });
 
   it("takes a blank optional value, both edges and surrounding spaces", () => {
@@ -506,17 +504,17 @@ describe("HA range edges", () => {
       assert.deepEqual(server({ port: bad }), out("port"), bad);
       assert.deepEqual(server({ port: "", fwmark: bad }), out("fwmark"), bad);
       assert.deepEqual(server({ delay_loop: bad }), out("delay_loop"), bad);
-      assert.deepEqual(server({ persistence_timeout: bad }), { key: "outOfRange", field: "persistence_timeout", min: 0, max: 86400 }, bad);
+      assert.deepEqual(server({ persistence_timeout: bad }), { problem: "outOfRange", params: { min: 0, max: 86400 }, field: "persistence_timeout" }, bad);
       const [real] = loaded.real_servers;
-      assert.deepEqual(server({ real_servers: [{ ...real, port: bad }] }), { ...out("port"), address: real.address }, bad);
+      assert.deepEqual(server({ real_servers: [{ ...real, port: bad }] }), at("port", real.address), bad);
       assert.deepEqual(
-        server({ real_servers: [{ ...real, connection_timeout: bad }] }), { ...out("connection_timeout"), address: real.address }, bad,
+        server({ real_servers: [{ ...real, connection_timeout: bad }] }), at("connection_timeout", real.address), bad,
       );
     }
   });
 
   it("keeps the required check ahead of the range check for a blank vrid", () => {
-    assert.deepEqual(group({ vrid: " " }), { key: "vridRequired" });
+    assert.deepEqual(group({ vrid: " " }), { problem: "vridRequired", params: {} });
   });
 
   it("reads a leading-zero value by its number, as the emit sends it", () => {
@@ -547,7 +545,7 @@ describe("HA range edges", () => {
     for (const ok of ["", "1", "86400", " 300 "]) assert.equal(persist(ok), null, ok);
     assert.equal(persist("0", RANGES_1_5), null);
     for (const bad of ["0", "86401", ...NOT_WHOLE]) {
-      assert.deepEqual(persist(bad), { key: "outOfRange", field: "persistence_timeout", ...RANGES.persistence_timeout }, bad);
+      assert.deepEqual(persist(bad), { problem: "outOfRange", params: { ...RANGES.persistence_timeout }, field: "persistence_timeout" }, bad);
     }
     const port = (value: string) => virtualServerProblem(VS, { ...loaded, port: value }, [], RANGES_1_5);
     for (const ok of ["0", "65535", " 443 "]) assert.equal(port(ok), null, ok);
@@ -557,7 +555,7 @@ describe("HA range edges", () => {
     const address = loaded.real_servers[0].address;
     for (const ok of ["", "1", "86400"]) assert.equal(real({ connection_timeout: ok }), null, ok);
     for (const bad of ["0", "86401", ...NOT_WHOLE]) {
-      assert.deepEqual(real({ connection_timeout: bad }), { ...out("connection_timeout"), address }, bad);
+      assert.deepEqual(real({ connection_timeout: bad }), at("connection_timeout", address), bad);
     }
   });
 });
@@ -665,7 +663,8 @@ describe("HA leading zeros", () => {
   });
 
   it("checks a padded number by its value: the maximum passes, one more is refused", () => {
-    const out = (field: keyof HARanges) => ({ key: "outOfRange", field, ...RANGES[field] });
+    const out = (field: keyof HARanges) => ({ problem: "outOfRange", params: { ...RANGES[field] }, field });
+    const at = (field: keyof HARanges, address: string) => ({ ...out(field), params: { ...RANGES[field], address } });
     const group = (over: Partial<typeof loadedGroup>) => vrrpGroupProblem(GROUP, { ...loadedGroup, ...over }, [], [], RANGES);
     assert.equal(group({ vrid: "0255" }), null);
     assert.deepEqual(group({ vrid: "0256" }), out("vrid"));
@@ -673,7 +672,7 @@ describe("HA leading zeros", () => {
     const hc = (timeout: string, ranges = RANGES_1_5) =>
       vrrpGroupProblem(GROUP, { ...loadedGroup, health_check: { ...loadedGroup.health_check, timeout } }, [], [], ranges);
     assert.equal(hc("04294967295"), null);
-    assert.deepEqual(hc("04294967296"), { key: "outOfRange", field: "health_check_timeout", min: 1, max: 4294967295 });
+    assert.deepEqual(hc("04294967296"), { problem: "outOfRange", params: { min: 1, max: 4294967295 }, field: "health_check_timeout" });
     const master = (master_delay: string) => group({ garp: { ...loadedGroup.garp, master_delay } });
     assert.equal(master("01000"), null);
     assert.deepEqual(master("01001"), out("garp_master_delay"));
@@ -683,7 +682,7 @@ describe("HA leading zeros", () => {
     const real = (connection_timeout: string) =>
       virtualServerProblem(VS, { ...loadedVs, real_servers: [{ ...loadedVs.real_servers[0], connection_timeout }] }, [], RANGES_1_5);
     assert.equal(real("086400"), null);
-    assert.deepEqual(real("086401"), { ...out("connection_timeout"), address: "192.0.2.60" });
+    assert.deepEqual(real("086401"), at("connection_timeout", "192.0.2.60"));
     const globals = (startup_delay: string) => haGlobalsProblem({ ...haGlobalsDraft(CONFIG), startup_delay }, RANGES);
     assert.equal(globals("00000000600"), null);
     assert.deepEqual(globals("0601"), out("startup_delay"));
@@ -692,12 +691,12 @@ describe("HA leading zeros", () => {
   it("neither checks nor sends the script timeout on 1.4, which serves no bounds for it", () => {
     const group = { ...loadedGroup, health_check: { ...loadedGroup.health_check, timeout: "64e" } };
     assert.equal(vrrpGroupProblem(GROUP, group, [], [], RANGES), null);
-    assert.equal(vrrpGroupProblem(GROUP, group, [], [], RANGES_1_5)?.key, "outOfRange");
+    assert.equal(vrrpGroupProblem(GROUP, group, [], [], RANGES_1_5)?.problem, "outOfRange");
     assert.deepEqual(vrrpGroupSaveOps(GROUP, group, V14), []);
     const loaded = vrrpSyncGroupDraft(SYNC);
     const sync = { ...loaded, health_check: { ...loaded.health_check, timeout: "64e" } };
     assert.equal(vrrpSyncGroupProblem(SYNC, sync, [], [], RANGES), null);
-    assert.equal(vrrpSyncGroupProblem(SYNC, sync, [], [], RANGES_1_5)?.key, "outOfRange");
+    assert.equal(vrrpSyncGroupProblem(SYNC, sync, [], [], RANGES_1_5)?.problem, "outOfRange");
     assert.deepEqual(vrrpSyncGroupSaveOps(SYNC, sync, V14), []);
   });
 
@@ -718,7 +717,7 @@ describe("HA leading zeros", () => {
     ]);
     // A name is text: `007` is not the stored `7`.
     assert.equal(vrrpGroupProblem(null, { ...group, name: "007" }, ["7"], [], RANGES), null);
-    assert.equal(vrrpGroupProblem(null, { ...group, name: "007" }, ["007"], [], RANGES)?.key, "nameExists");
+    assert.equal(vrrpGroupProblem(null, { ...group, name: "007" }, ["007"], [], RANGES)?.problem, "nameExists");
   });
 });
 

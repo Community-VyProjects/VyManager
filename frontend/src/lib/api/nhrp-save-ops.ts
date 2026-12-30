@@ -34,12 +34,13 @@ import type {
   NhrpShortcutTarget,
   NhrpTunnel,
 } from "./nhrp";
-import { first, pimRange, rangeProblem } from "./pim-save-ops";
+import { pimRange, rangeProblem } from "./pim-save-ops";
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { withDraftValue } from "../multi-value-drafts";
+import { first, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   isSecretMask,
@@ -242,20 +243,13 @@ type NhrpProblemKey =
  * A keyed error; useNhrpProblemText has its text. A range key carries the served bounds,
  * `value` the rejected entry and `keywords` the served keyword list.
  */
-export interface NhrpProblem<K extends string = NhrpProblemKey> {
-  key: K;
-  min?: number;
-  max?: number;
-  value?: string;
-  keywords?: string[];
+export interface NhrpProblem<K extends string = NhrpProblemKey> extends SaveIssue<K> {
+  /** Lists the message names, joined for the locale where it is shown. */
+  lists?: { keywords: readonly string[] };
 }
 
 /** The tunnel form also has the pass phrase, whose mask texts are the `common` ones. */
 type NhrpTunnelProblem = NhrpProblem<NhrpProblemKey | SecretMaskProblem>;
-
-function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): NhrpProblem {
-  return { key, ...extra };
-}
 
 /**
  * Blank removes the pass phrase. The mask stands for the stored one, so it
@@ -267,14 +261,14 @@ function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): Nhr
 function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpTunnelProblem | null {
   if (!value) return null;
   const mask = secretMaskProblem(original?.authentication, value);
-  if (mask) return { key: mask };
+  if (mask) return saveIssue(mask);
   if (isSecretMask(value)) return null;
-  return isPassPhrase(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
+  return isPassPhrase(value) ? null : saveIssue("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
 }
 
 /** A holding time the lab does not range-check (1.4): blank, or digits of any length. */
 function holdingTimeInvalid(value: string): NhrpProblem | null {
-  return Number.isNaN(parseWhole(value)) ? problem("holdingTimeInvalid") : null;
+  return Number.isNaN(parseWhole(value)) ? saveIssue("holdingTimeInvalid") : null;
 }
 
 /** The served range when the lab has one; a whole number where it does not check (1.4). */
@@ -288,7 +282,7 @@ function multicastProblem(values: string[], caps: Caps): NhrpProblem | null {
   if (!caps.multicast_address) return null;
   const keywords = caps.values.multicast;
   const bad = values.find((value) => !keywords.includes(value) && !isIPAddress(value));
-  return bad === undefined ? null : problem("multicastAddressInvalid", { value: bad, keywords });
+  return bad === undefined ? null : { ...saveIssue("multicastAddressInvalid", { value: bad }), lists: { keywords } };
 }
 
 /**
@@ -303,7 +297,7 @@ export function nhrpTunnelProblem(
 ): NhrpTunnelProblem | null {
   const d = normalizeTunnel(draft);
   const before = normalizeTunnel(nhrpTunnelDraft(original));
-  if (!original && !d.name) return problem("tunnelRequired");
+  if (!original && !d.name) return saveIssue("tunnelRequired");
   const stored = keyed(before.multicast);
   return first(
     passPhraseProblem(original, d.authentication),
@@ -321,10 +315,10 @@ export function nhrpTunnelProblem(
 /** `changed` false is the stored value of an edit, which is not sent. */
 function mapNbmaProblem(nbma: string, changed: boolean, caps: Caps): NhrpProblem | null {
   const keywords = caps.values.map_nbma;
-  if (!nbma) return caps.map_nbma_required ? problem("nbmaRequired") : null;
+  if (!nbma) return caps.map_nbma_required ? saveIssue("nbmaRequired") : null;
   if (!changed) return null;
-  if (!caps.typed_addresses) return isWord(nbma) ? null : problem("nbmaWordInvalid");
-  return keywords.includes(nbma) || isIPv4Address(nbma) ? null : problem("nbmaInvalid", { keywords });
+  if (!caps.typed_addresses) return isWord(nbma) ? null : saveIssue("nbmaWordInvalid");
+  return keywords.includes(nbma) || isIPv4Address(nbma) ? null : { ...saveIssue("nbmaInvalid"), lists: { keywords } };
 }
 
 /** Blocks a map save the device would reject; an Add also rejects a tunnel IP the tunnel already maps. */
@@ -336,13 +330,13 @@ export function nhrpMapProblem(
 ): NhrpProblem | null {
   const d = normalizeMap(draft);
   if (!original) {
-    if (!d.tunnelIp) return problem("tunnelIpRequired");
+    if (!d.tunnelIp) return saveIssue("tunnelIpRequired");
     if (caps.map_prefix_length) {
-      if (!isIPv4Address(d.tunnelIp) && !isIPv4WithLength(d.tunnelIp)) return problem("mapTunnelIpPrefixInvalid");
+      if (!isIPv4Address(d.tunnelIp) && !isIPv4WithLength(d.tunnelIp)) return saveIssue("mapTunnelIpPrefixInvalid");
     } else if (!isIPv4Address(d.tunnelIp)) {
-      return problem("mapTunnelIpInvalid");
+      return saveIssue("mapTunnelIpInvalid");
     }
-    if (tunnel.maps.some((map) => text(map.tunnel_ip) === d.tunnelIp)) return problem("mapExists");
+    if (tunnel.maps.some((map) => text(map.tunnel_ip) === d.tunnelIp)) return saveIssue("mapExists");
   }
   return mapNbmaProblem(d.nbma, d.nbma !== normalizeMap(nhrpMapDraft(original)).nbma, caps);
 }
@@ -357,14 +351,14 @@ export function nhrpNhsProblem(
   const d = normalizeNhs(draft);
   if (!original) {
     const keywords = caps.values.nhs_tunnel_ip;
-    if (!d.tunnelIp) return problem("tunnelIpRequired");
-    if (!keywords.includes(d.tunnelIp) && !isIPv4Address(d.tunnelIp)) return problem("nhsTunnelIpInvalid", { keywords });
-    if (tunnel.nhs_entries.some((nhs) => text(nhs.tunnel_ip) === d.tunnelIp)) return problem("nhsExists");
+    if (!d.tunnelIp) return saveIssue("tunnelIpRequired");
+    if (!keywords.includes(d.tunnelIp) && !isIPv4Address(d.tunnelIp)) return { ...saveIssue("nhsTunnelIpInvalid"), lists: { keywords } };
+    if (tunnel.nhs_entries.some((nhs) => text(nhs.tunnel_ip) === d.tunnelIp)) return saveIssue("nhsExists");
   }
   // A stored address is not sent again, so it is not checked.
   const stored = keyed(original?.nbma_addresses ?? []);
   const bad = d.nbmaAddresses.find((address) => !stored.has(canonicalPrefix(address)) && !isIPAddress(address));
-  return bad === undefined ? null : problem("nhsNbmaInvalid", { value: bad });
+  return bad === undefined ? null : saveIssue("nhsNbmaInvalid", { value: bad });
 }
 
 /** Blocks a dynamic map save the device would reject: the domain name is required with the network. */
@@ -375,13 +369,13 @@ export function nhrpDynamicMapProblem(
 ): NhrpProblem | null {
   const d = normalizeDynamicMap(draft);
   if (!original) {
-    if (!d.network) return problem("networkRequired");
-    if (!isIPv4WithLength(d.network)) return problem("networkInvalid");
-    if (tunnel.dynamic_maps.some((map) => text(map.network) === d.network)) return problem("dynamicMapExists");
+    if (!d.network) return saveIssue("networkRequired");
+    if (!isIPv4WithLength(d.network)) return saveIssue("networkInvalid");
+    if (tunnel.dynamic_maps.some((map) => text(map.network) === d.network)) return saveIssue("dynamicMapExists");
   }
-  if (!d.nbmaDomainName) return problem("domainRequired");
+  if (!d.nbmaDomainName) return saveIssue("domainRequired");
   if (d.nbmaDomainName === normalizeDynamicMap(nhrpDynamicMapDraft(original)).nbmaDomainName) return null;
-  return isWord(d.nbmaDomainName) ? null : problem("domainInvalid");
+  return isWord(d.nbmaDomainName) ? null : saveIssue("domainInvalid");
 }
 
 /** Blocks a shortcut target save the device would reject; the holding time is optional. */
@@ -392,9 +386,9 @@ export function nhrpShortcutTargetProblem(
 ): NhrpProblem | null {
   const d = normalizeShortcutTarget(draft);
   if (!original) {
-    if (!d.target) return problem("targetRequired");
-    if (!isIPv4WithLength(d.target)) return problem("targetInvalid");
-    if (tunnel.shortcut_targets.some((target) => text(target.target) === d.target)) return problem("targetExists");
+    if (!d.target) return saveIssue("targetRequired");
+    if (!isIPv4WithLength(d.target)) return saveIssue("targetInvalid");
+    if (tunnel.shortcut_targets.some((target) => text(target.target) === d.target)) return saveIssue("targetExists");
   }
   // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.
   if (d.holdingTime === normalizeShortcutTarget(nhrpShortcutTargetDraft(original)).holdingTime) return null;

@@ -15,18 +15,18 @@ export const TE_NUMBER_LABELS = {
 export function useTeProblemText(): (problem: TeProblem) => string {
   const t = useTranslations("trafficEngineering");
   const tc = useTranslations("common");
-  return (problem) => {
-    switch (problem.key) {
+  return (issue) => {
+    switch (issue.problem) {
       case "range":
-        return tc("rangeError", { field: t(TE_NUMBER_LABELS[problem.field]), min: String(problem.min), max: String(problem.max) });
+        return tc("rangeError", { field: t(TE_NUMBER_LABELS[issue.field]), min: String(issue.params.min), max: String(issue.params.max) });
       case "numberInvalid":
-        return tc("wholeNumber", { field: t(TE_NUMBER_LABELS[problem.field]) });
+        return tc("wholeNumber", { field: t(TE_NUMBER_LABELS[issue.field]) });
       case "groupExists":
       case "bitTaken":
       case "interfaceExists":
-        return t(`validation.${problem.key}`, { name: problem.name });
+        return t(`validation.${issue.problem}`, { name: issue.params.name });
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 }

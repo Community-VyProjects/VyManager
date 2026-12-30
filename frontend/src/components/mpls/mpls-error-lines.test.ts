@@ -22,7 +22,7 @@ describe("MPLS error lines", () => {
   it("the delete confirm refuses the last LDP interface with its save check", () => {
     assert.match(
       read("MplsContent.tsx"),
-      /if \(problem\) throw new Error\(t\(`problems\.\$\{problem\.key\}`, problem\.values\)\);\n\s*await runDelete\(target\);/,
+      /if \(issue\) throw new Error\(t\(`problems\.\$\{issue\.problem\}`, issue\.params\)\);\n\s*await runDelete\(target\);/,
     );
   });
 
@@ -40,7 +40,7 @@ describe("MPLS error lines", () => {
     it(`${file} renders the shared error line for its save check and device error`, () => {
       assert.match(
         read(file),
-        /<FormErrorLine message=\{problem \? t\(`problems\.\$\{problem\.key\}`, problem\.values\) : error\} \/>/,
+        /<FormErrorLine message=\{issue \? t\(`problems\.\$\{issue\.problem\}`, issue\.params\) : error\} \/>/,
       );
     });
   }
@@ -48,6 +48,6 @@ describe("MPLS error lines", () => {
   it("MplsLdpNeighborModal.tsx renders it too, a mask problem with the shared text", () => {
     const modal = read("MplsLdpNeighborModal.tsx");
     assert.match(modal, /<FormErrorLine message=\{problemText \?\? error\} \/>/);
-    assert.match(modal, /isSecretMaskProblem\(problem\.key\)\n\s*\? tc\(problem\.key, \{ field: tc\("password"\) \}\)\n\s*: t\(`problems/);
+    assert.match(modal, /isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: tc\("password"\) \}\)\n\s*: t\(`problems/);
   });
 });

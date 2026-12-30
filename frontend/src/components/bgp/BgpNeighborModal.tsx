@@ -119,7 +119,7 @@ export function BgpNeighborModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = bgpNeighborProblem(existingNeighbor, draft, {
+    const issue = bgpNeighborProblem(existingNeighbor, draft, {
       ranges,
       remoteAsWords: words,
       systemAs,
@@ -128,12 +128,12 @@ export function BgpNeighborModal({
       peerGroupRemoteAs,
       peerGroupMembers,
     });
-    if (problem) {
-      setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: tc("password") })
-        : isDescriptionProblem(problem.key)
-          ? tc(problem.key, problem.values)
-          : bgpProblemText(t, tc, { ...problem, key: problem.key }));
+    if (issue) {
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: tc("password") })
+        : isDescriptionProblem(issue.problem)
+          ? tc(issue.problem, issue.params)
+          : bgpProblemText(t, tc, { ...issue, problem: issue.problem }));
       return;
     }
     setLoading(true);

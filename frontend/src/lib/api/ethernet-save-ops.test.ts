@@ -209,7 +209,7 @@ function editVlan(form: VlanForm, change: (f: VlanForm) => void): VlanForm {
 
 const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 const names = (ops: EthernetOp[]) => ops.map((o) => o.op);
-const key = (p: { key: EthernetProblemKey } | null) => p?.key ?? null;
+const key = (p: { problem: EthernetProblemKey } | null) => p?.problem ?? null;
 
 // ============================================================================
 // Wire format
@@ -521,7 +521,7 @@ describe("prefix delegation", () => {
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({ length: "65" })]; })), "pdLengthRange");
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({}), row({})]; })), "pdIdDuplicate");
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({ id: "x" })]; })), "pdIdInvalid");
-    assert.equal(check((f) => { f.dhcpv6_options.pd = [row({}), row({ id: "" })]; })?.values?.position, 2);
+    assert.equal(check((f) => { f.dhcpv6_options.pd = [row({}), row({ id: "" })]; })?.params?.position, 2);
     assert.equal(
       key(check((f) => {
         f.dhcpv6_options.pd = [row({ interfaces: [{ name: "", address: "1", sla_id: "" }] })];
@@ -531,13 +531,13 @@ describe("prefix delegation", () => {
     const dupSla = check((f) => {
       f.dhcpv6_options.pd = [row({ interfaces: [{ name: "eth2", address: "", sla_id: "1" }, { name: "eth3", address: "", sla_id: "01" }] })];
     });
-    assert.deepEqual(dupSla, { key: "pdSlaIdDuplicate", area: "dhcp", values: { id: "0", sla: "1" } });
+    assert.deepEqual(dupSla, { problem: "pdSlaIdDuplicate", params: { id: "0", sla: "1" }, area: "dhcp" });
     // Without an SLA id an interface counts as its position in name order (both labs).
     const sla = (...rows: [string, string][]) => {
       const interfaces = rows.map(([name, sla_id]) => ({ name, address: "", sla_id }));
       return check((f) => { f.dhcpv6_options.pd = [row({ interfaces })]; });
     };
-    const position = (sla: string, name: string) => ({ key: "pdSlaIdPosition", area: "dhcp", values: { id: "0", sla, name } });
+    const position = (sla: string, name: string) => ({ problem: "pdSlaIdPosition", params: { id: "0", sla, name }, area: "dhcp" });
     assert.deepEqual(sla(["dum96", ""], ["dum97", "0"]), position("0", "dum96"));
     assert.deepEqual(sla(["dum96", "1"], ["dum97", ""]), position("1", "dum97"));
     assert.deepEqual(sla(["dum97", ""], ["dum96", "1"]), position("1", "dum97"));
@@ -587,46 +587,24 @@ describe("ethernetProblem", () => {
 
   it("refuses mirror together with redirect", () => {
     assert.equal(key(check((f) => { f.mirror_ingress = "eth3"; f.redirect = "eth4"; })), "mirrorWithRedirect");
-    assert.deepEqual(check((f) => { f.mirror_egress = eth().name; }), {
-      key: "mirrorSelf",
-      area: "advanced",
-      values: { name: eth().name },
-    });
+    assert.deepEqual(check((f) => { f.mirror_egress = eth().name; }), { problem: "mirrorSelf", params: { name: eth().name }, area: "advanced" });
   });
 
   it("counts the description in UTF-8 bytes", () => {
     assert.equal(check((f) => { f.description = "a".repeat(255); }), null);
-    assert.deepEqual(check((f) => { f.description = "é".repeat(128); }), {
-      key: "descriptionTooLong",
-      area: "basic",
-      values: { max: 255 },
-    });
+    assert.deepEqual(check((f) => { f.description = "é".repeat(128); }), { problem: "descriptionTooLong", params: { max: 255 }, area: "basic" });
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(check((f) => { f.description = "中".repeat(85); }), null);
     assert.equal(key(check((f) => { f.description = "中".repeat(86); })), "descriptionTooLong");
-    assert.deepEqual(check((f) => { f.description = "it's"; }), {
-      key: "descriptionQuote",
-      area: "basic",
-      values: { character: "'" },
-    });
-    assert.deepEqual(check((f) => { f.description = "a\nb"; }), { key: "descriptionMultiline", area: "basic", values: {} });
+    assert.deepEqual(check((f) => { f.description = "it's"; }), { problem: "descriptionQuote", params: { character: "'" }, area: "basic" });
+    assert.deepEqual(check((f) => { f.description = "a\nb"; }), { problem: "descriptionMultiline", params: {}, area: "basic" });
   });
 
   it("reads every range from the served capabilities", () => {
     const narrow = caps(true);
     narrow.ranges.mtu = { min: 1280, max: 9000 };
-    assert.deepEqual(check((f) => { f.mtu = "1000"; }, eth(), narrow), {
-      key: "range",
-      area: "basic",
-      field: "mtu",
-      values: { min: 1280, max: 9000 },
-    });
-    assert.deepEqual(check((f) => { f.ring_buffer.rx = "79"; }), {
-      key: "range",
-      area: "advanced",
-      field: "ringBufferRx",
-      values: { min: 80, max: 16384 },
-    });
+    assert.deepEqual(check((f) => { f.mtu = "1000"; }, eth(), narrow), { problem: "range", params: { min: 1280, max: 9000 }, area: "basic", field: "mtu" });
+    assert.deepEqual(check((f) => { f.ring_buffer.rx = "79"; }), { problem: "range", params: { min: 80, max: 16384 }, area: "advanced", field: "ringBufferRx" });
     assert.equal(check((f) => { f.interrupt_coalescing.rx_usecs = "16385"; })?.field, "rx_usecs");
     assert.equal(check((f) => { f.interrupt_coalescing.stats_block_usecs = "16385"; }), null);
     assert.equal(coalesceRangeKey("tx_aggr_time_usecs"), "coalesce_usecs");
@@ -644,9 +622,9 @@ describe("ethernetProblem", () => {
     assert.equal(key(check((f) => { f.ip.adjust_mss = "100"; })), "ipAdjustMssInvalid");
     assert.equal(key(check((f) => { f.ipv6.adjust_mss = "clamp"; })), "ipv6AdjustMssInvalid");
     // Custom picked with nothing typed is refused, not saved as a delete.
-    const refused = { area: "ip", values: { min: 536, max: 65534 }, lists: { keywords: ["clamp-mss-to-pmtu"] } };
-    assert.deepEqual(check((f) => { f.ip.adjust_mss = CUSTOM_UNTYPED; }), { key: "ipAdjustMssInvalid", ...refused });
-    assert.deepEqual(check((f) => { f.ipv6.adjust_mss = CUSTOM_UNTYPED; }), { key: "ipv6AdjustMssInvalid", ...refused });
+    const refused = { area: "ip", params: { min: 536, max: 65534 }, lists: { keywords: ["clamp-mss-to-pmtu"] } };
+    assert.deepEqual(check((f) => { f.ip.adjust_mss = CUSTOM_UNTYPED; }), { problem: "ipAdjustMssInvalid", ...refused });
+    assert.deepEqual(check((f) => { f.ipv6.adjust_mss = CUSTOM_UNTYPED; }), { problem: "ipv6AdjustMssInvalid", ...refused });
     // The served range and keywords decide.
     const served = {
       ...CAPS15,
@@ -661,14 +639,14 @@ describe("ethernetProblem", () => {
     };
     assert.equal(under("other"), null);
     assert.equal(under("700"), null);
-    assert.equal(under("clamp-mss-to-pmtu")?.key, "ipAdjustMssInvalid");
-    assert.deepEqual(under("701"), { key: "ipAdjustMssInvalid", area: "ip", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } });
+    assert.equal(under("clamp-mss-to-pmtu")?.problem, "ipAdjustMssInvalid");
+    assert.deepEqual(under("701"), { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, area: "ip", lists: { keywords: ["other"] } });
   });
 
   it("takes an IPv6 network address only where the device does, on the interface and a VLAN", () => {
     const network = "2001:db8:5::/64";
     for (const [device, supported] of [[caps(false), false], [CAPS15, true]] as const) {
-      const expected = supported ? null : { key: "addressInvalid", area: "basic", values: { value: network } };
+      const expected = supported ? null : { problem: "addressInvalid", params: { value: network }, area: "basic" };
       const f = ethernetForm(null);
       f.name = "eth9";
       f.addresses = [network];
@@ -719,19 +697,15 @@ describe("ethernetProblem", () => {
 
   it("keeps the parent MTU at or above each VLAN's", () => {
     const loaded = eth({ mtu: "9000", vif: [vif({ mtu: "9000" })] });
-    assert.deepEqual(check((f) => { f.mtu = ""; }, loaded), {
-      key: "mtuBelowVlan",
-      area: "basic",
-      values: { vlan: "eth1.10", mtu: "9000" },
-    });
+    assert.deepEqual(check((f) => { f.mtu = ""; }, loaded), { problem: "mtuBelowVlan", params: { vlan: "eth1.10", mtu: "9000" }, area: "basic" });
     // A vif-c under a vif-s without an MTU is capped by the parent too.
     const qinq = eth({ mtu: "9000", vif_s: [vifS({ mtu: null, vif_c: [vifC({ mtu: "2000" })] })] });
-    assert.deepEqual(check((f) => { f.mtu = "1500"; }, qinq)?.values, { vlan: "eth1.200.30", mtu: "2000" });
+    assert.deepEqual(check((f) => { f.mtu = "1500"; }, qinq)?.params, { vlan: "eth1.200.30", mtu: "2000" });
     assert.equal(check((f) => { f.mtu = "2000"; }, qinq), null);
   });
 
   it("needs IPv6 off below the IPv6 minimum MTU", () => {
-    assert.deepEqual(check((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
+    assert.deepEqual(check((f) => { f.mtu = "1279"; }), { problem: "mtuNeedsIpv6Off", params: { min: 1280 }, area: "basic" });
     assert.equal(check((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
     assert.equal(key(check((f) => {
       f.mtu = "1279";
@@ -887,18 +861,14 @@ describe("vlanProblem", () => {
     for (const level of ["vif", "vif-s", "vif-c"] as const) {
       const described = (description: string) => create(level, (v) => { v.vlan_id = "11"; v.description = description; });
       assert.equal(described("中".repeat(85)), null, level);
-      assert.deepEqual(described("中".repeat(86)), { key: "descriptionTooLong", area: "basic", values: { max: 255 } }, level);
-      assert.deepEqual(described("it's"), { key: "descriptionQuote", area: "basic", values: { character: "'" } }, level);
-      assert.deepEqual(described("a\nb"), { key: "descriptionMultiline", area: "basic", values: {} }, level);
+      assert.deepEqual(described("中".repeat(86)), { problem: "descriptionTooLong", params: { max: 255 }, area: "basic" }, level);
+      assert.deepEqual(described("it's"), { problem: "descriptionQuote", params: { character: "'" }, area: "basic" }, level);
+      assert.deepEqual(described("a\nb"), { problem: "descriptionMultiline", params: {}, area: "basic" }, level);
     }
   });
 
   it("needs IPv6 off on a VLAN below the IPv6 minimum MTU", () => {
-    assert.deepEqual(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "1279"; }), {
-      key: "mtuNeedsIpv6Off",
-      area: "basic",
-      values: { min: 1280 },
-    });
+    assert.deepEqual(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "1279"; }), { problem: "mtuNeedsIpv6Off", params: { min: 1280 }, area: "basic" });
     assert.equal(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "1279"; v.ipv6.address_no_default_link_local = true; }), null);
     assert.equal(key(create("vif-c", (v) => {
       v.vlan_id = "31";
@@ -911,27 +881,19 @@ describe("vlanProblem", () => {
   });
 
   it("keeps vif and vif-s ids apart on one parent", () => {
-    assert.deepEqual(create("vif-s", (v) => { v.vlan_id = "10"; }), {
-      key: "vlanIdExists",
-      area: "basic",
-      values: { vlan: "eth1.10" },
-    });
+    assert.deepEqual(create("vif-s", (v) => { v.vlan_id = "10"; }), { problem: "vlanIdExists", params: { vlan: "eth1.10" }, area: "basic" });
     assert.equal(key(create("vif", (v) => { v.vlan_id = "200"; })), "vlanIdExists");
     assert.equal(key(create("vif-c", (v) => { v.vlan_id = "30"; })), "vlanIdExists");
     assert.equal(create("vif-c", (v) => { v.vlan_id = "31"; }), null);
   });
 
   it("keeps a VLAN's MTU at or below its parents'", () => {
-    assert.deepEqual(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "9001"; }), {
-      key: "mtuAboveParent",
-      area: "basic",
-      values: { vlan: "eth1.11", parent: "eth1", mtu: 9000 },
-    });
+    assert.deepEqual(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "9001"; }), { problem: "mtuAboveParent", params: { vlan: "eth1.11", parent: "eth1", mtu: 9000 }, area: "basic" });
     assert.equal(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "9000"; }), null);
-    assert.equal(create("vif-c", (v) => { v.vlan_id = "31"; v.mtu = "1700"; })?.values?.parent, "eth1.200");
+    assert.equal(create("vif-c", (v) => { v.vlan_id = "31"; v.mtu = "1700"; })?.params?.parent, "eth1.200");
     // A vif-s without an MTU does not cap its vif-c; the parent does.
     assert.equal(create("vif-c", (v) => { v.s_vlan_id = "202"; v.vlan_id = "31"; v.mtu = "1700"; }), null);
-    assert.equal(create("vif-c", (v) => { v.s_vlan_id = "202"; v.vlan_id = "31"; v.mtu = "9001"; })?.values?.parent, "eth1");
+    assert.equal(create("vif-c", (v) => { v.s_vlan_id = "202"; v.vlan_id = "31"; v.mtu = "9001"; })?.params?.parent, "eth1");
   });
 
   it("checks QoS mappings on a vif", () => {

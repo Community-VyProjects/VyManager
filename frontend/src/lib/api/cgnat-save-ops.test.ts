@@ -95,10 +95,10 @@ describe("ranges", () => {
 describe("external pool problems", () => {
   it("checks the name on create only against external pools", () => {
     const fields = externalFields(EXTERNAL);
-    assert.deepEqual(externalPoolProblem({ ...fields, name: "  " }, RANGES, []), { key: "nameRequired" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: "a b" }, RANGES, []), { key: "nameInvalid" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: ".x" }, RANGES, []), { key: "nameInvalid" });
-    assert.deepEqual(externalPoolProblem({ ...fields, name: " T-EXT " }, RANGES, ["T-EXT"]), { key: "nameExists", values: { name: "T-EXT" } });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: "  " }, RANGES, []), { problem: "nameRequired", params: {} });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: "a b" }, RANGES, []), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: ".x" }, RANGES, []), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(externalPoolProblem({ ...fields, name: " T-EXT " }, RANGES, ["T-EXT"]), { problem: "nameExists", params: { name: "T-EXT" } });
     assert.equal(externalPoolProblem({ ...fields, name: "T-INT" }, RANGES, ["T-EXT"]), null);
     assert.equal(externalPoolProblem({ ...fields, name: "_a.b+c-1" }, RANGES, []), null);
     assert.equal(externalPoolProblem(fields, RANGES, null), null);
@@ -106,13 +106,13 @@ describe("external pool problems", () => {
 
   it("checks the port range and the per-user port with their bounds", () => {
     const fields = externalFields(EXTERNAL);
-    const portRange = { key: "portRangeInvalid", values: { min: 1, max: 65535 } };
+    const portRange = { problem: "portRangeInvalid", params: { min: 1, max: 65535 } };
     for (const value of ["1024", "0-100", "100-65536", "2000-1000", "a-b", "1-2-3"]) {
       assert.deepEqual(externalPoolProblem({ ...fields, portRange: value }, RANGES, null), portRange, value);
     }
     assert.equal(externalPoolProblem({ ...fields, portRange: " 1-65535 " }, RANGES, null), null);
     assert.equal(externalPoolProblem({ ...fields, portRange: "" }, RANGES, null), null);
-    const perUser = { key: "perUserLimitInvalid", values: { min: 1, max: 65535 } };
+    const perUser = { problem: "perUserLimitInvalid", params: { min: 1, max: 65535 } };
     for (const value of ["0", "65536", "64e", "1.5", "-1"]) {
       assert.deepEqual(externalPoolProblem({ ...fields, perUserLimitPort: value }, RANGES, null), perUser, value);
     }
@@ -121,24 +121,24 @@ describe("external pool problems", () => {
 
   it("checks the range rows", () => {
     const fields = externalFields(EXTERNAL);
-    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [] }, RANGES, null), { key: "rangesRequired" });
-    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [{ range: " ", seq: "" }] }, RANGES, null), { key: "rangesRequired" });
+    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [] }, RANGES, null), { problem: "rangesRequired", params: {} });
+    assert.deepEqual(externalPoolProblem({ ...fields, ranges: [{ range: " ", seq: "" }] }, RANGES, null), { problem: "rangesRequired", params: {} });
     assert.deepEqual(
       externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: "", seq: " 5 " }] }, RANGES, null),
-      { key: "seqWithoutRange", values: { seq: "5" } },
+      { problem: "seqWithoutRange", params: { seq: "5" } },
     );
     assert.deepEqual(
       externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.300", seq: "" }] }, RANGES, null),
-      { key: "rangeInvalid", values: { range: "192.0.2.300" } },
+      { problem: "rangeInvalid", params: { range: "192.0.2.300" } },
     );
     assert.deepEqual(
       externalPoolProblem({ ...fields, ranges: [...fields.ranges, { range: " 192.0.2.0/24 ", seq: "" }] }, RANGES, null),
-      { key: "rangeDuplicate", values: { range: "192.0.2.0/24" } },
+      { problem: "rangeDuplicate", params: { range: "192.0.2.0/24" } },
     );
     for (const seq of ["0", "1000000", "x"]) {
       assert.deepEqual(
         externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.1/32", seq }] }, RANGES, null),
-        { key: "seqInvalid", values: { range: "192.0.2.1/32", min: 1, max: 999999 } },
+        { problem: "seqInvalid", params: { range: "192.0.2.1/32", min: 1, max: 999999 } },
         seq,
       );
     }
@@ -150,14 +150,14 @@ describe("internal pool problems", () => {
   it("checks the name, at least one range, the format and duplicates", () => {
     const fields = internalFields(INTERNAL);
     assert.equal(internalPoolProblem(fields, null), null);
-    assert.deepEqual(internalPoolProblem({ ...fields, name: "" }, []), { key: "nameRequired" });
-    assert.deepEqual(internalPoolProblem({ ...fields, name: "T-INT" }, ["T-INT"]), { key: "nameExists", values: { name: "T-INT" } });
+    assert.deepEqual(internalPoolProblem({ ...fields, name: "" }, []), { problem: "nameRequired", params: {} });
+    assert.deepEqual(internalPoolProblem({ ...fields, name: "T-INT" }, ["T-INT"]), { problem: "nameExists", params: { name: "T-INT" } });
     assert.equal(internalPoolProblem({ ...fields, name: "T-EXT" }, ["T-INT"]), null);
-    assert.deepEqual(internalPoolProblem({ ...fields, ranges: [" "] }, null), { key: "rangesRequired" });
-    assert.deepEqual(internalPoolProblem({ ...fields, ranges: ["100.64.0.0/40"] }, null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
+    assert.deepEqual(internalPoolProblem({ ...fields, ranges: [" "] }, null), { problem: "rangesRequired", params: {} });
+    assert.deepEqual(internalPoolProblem({ ...fields, ranges: ["100.64.0.0/40"] }, null), { problem: "rangeInvalid", params: { range: "100.64.0.0/40" } });
     assert.deepEqual(
       internalPoolProblem({ ...fields, ranges: ["100.64.0.1/32", " 100.64.0.1/32"] }, null),
-      { key: "rangeDuplicate", values: { range: "100.64.0.1/32" } },
+      { problem: "rangeDuplicate", params: { range: "100.64.0.1/32" } },
     );
   });
 });
@@ -168,19 +168,16 @@ describe("internal pool add box", () => {
     assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, " 100.64.1.0/24 ").ranges, ["100.64.0.0/24", "100.64.1.0/24"]);
     assert.deepEqual(internalPoolWithDraft(fields, "  "), fields);
     assert.deepEqual(internalPoolWithDraft({ ...fields, ranges: ["100.64.0.0/24"] }, "100.64.0.0/24 ").ranges, ["100.64.0.0/24"]);
-    assert.deepEqual(internalPoolProblem(internalPoolWithDraft({ ...fields, ranges: [] }, "100.64.0.0/40"), null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
+    assert.deepEqual(internalPoolProblem(internalPoolWithDraft({ ...fields, ranges: [] }, "100.64.0.0/40"), null), { problem: "rangeInvalid", params: { range: "100.64.0.0/40" } });
   });
 });
 
 describe("rule problems and helpers", () => {
   it("requires both pools and a free rule number", () => {
-    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, RANGES, 100), { key: "sourcePoolRequired" });
-    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, 100), { key: "translationPoolRequired" });
+    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, RANGES, 100), { problem: "sourcePoolRequired", params: {} });
+    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, 100), { problem: "translationPoolRequired", params: {} });
     assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, 100), null);
-    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, null), {
-      key: "ruleNumbersExhausted",
-      values: { min: 100, max: 999999 },
-    });
+    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, null), { problem: "ruleNumbersExhausted", params: { min: 100, max: 999999 } });
   });
 
   it("numbers a new rule from the first free number from 100, null when none is free", () => {
@@ -200,13 +197,13 @@ describe("rule problems and helpers", () => {
   });
 
   it("blocks deleting a pool a rule uses and the last rule while pools exist", () => {
-    assert.deepEqual(poolDeleteProblem(CONFIG, "external", "T-EXT2"), { key: "poolInUse", values: { name: "T-EXT2", rule: 101 } });
-    assert.deepEqual(poolDeleteProblem(CONFIG, "internal", "T-INT"), { key: "poolInUse", values: { name: "T-INT", rule: 100 } });
+    assert.deepEqual(poolDeleteProblem(CONFIG, "external", "T-EXT2"), { problem: "poolInUse", params: { name: "T-EXT2", rule: 101 } });
+    assert.deepEqual(poolDeleteProblem(CONFIG, "internal", "T-INT"), { problem: "poolInUse", params: { name: "T-INT", rule: 100 } });
     const spare = { ...CONFIG, internal_pools: [...CONFIG.internal_pools, { name: "T-SPARE", ranges: ["10.0.0.0/24"] }] };
     assert.equal(poolDeleteProblem(spare, "internal", "T-SPARE"), null);
     assert.equal(ruleDeleteProblem(CONFIG, 101), null);
     const one = { ...CONFIG, rules: [RULE] };
-    assert.deepEqual(ruleDeleteProblem(one, 100), { key: "lastRule" });
+    assert.deepEqual(ruleDeleteProblem(one, 100), { problem: "lastRule", params: {} });
     assert.equal(ruleDeleteProblem({ ...one, external_pools: [], internal_pools: [] }, 100), null);
   });
 });

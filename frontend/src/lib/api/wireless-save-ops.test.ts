@@ -379,7 +379,7 @@ function edited(base: WirelessInterface, change: (f: WirelessForm) => void, c: W
 }
 
 function key(p: WirelessProblem | null): string | null {
-  return p ? p.key : null;
+  return p ? p.problem : null;
 }
 
 /** The problem key of an edit of `base` (null: of a create). */
@@ -701,12 +701,7 @@ describe("the WPA passphrase", () => {
     const moved = structuredClone(CAPS15);
     moved.ranges.wpa_passphrase = { min: 10, max: 12 };
     assert.equal(typed("a".repeat(9), moved), "passphraseLength");
-    assert.deepEqual(wirelessProblem(wpa, edit(wpa, (f) => { f.wpa.passphrase = "short"; }), moved, NO_OTHERS), {
-      source: "wireless",
-      area: "security",
-      key: "passphraseLength",
-      values: { min: 10, max: 12 },
-    });
+    assert.deepEqual(wirelessProblem(wpa, edit(wpa, (f) => { f.wpa.passphrase = "short"; }), moved, NO_OTHERS), { problem: "passphraseLength", params: { min: 10, max: 12 }, source: "wireless", area: "security" });
     // Beside a username the passphrase has the enterprise bounds.
     assert.equal(typed("a", CAPS15, "user1"), null);
     assert.equal(typed("a".repeat(256), CAPS15, "user1"), null);
@@ -799,43 +794,18 @@ describe("the RADIUS servers", () => {
         NO_OTHERS,
       );
     assert.equal(row(() => undefined), null);
-    assert.deepEqual(row((r) => { r.server = " "; }), {
-      source: "wireless",
-      area: "security",
-      key: "radiusServerRequired",
-      values: { position: 3 },
-    });
+    assert.deepEqual(row((r) => { r.server = " "; }), { problem: "radiusServerRequired", params: { position: 3 }, source: "wireless", area: "security" });
     for (const server of ["2001:db8::1", "radius.example", "192.0.2.300", "192.0.2.03"]) {
       assert.equal(key(row((r) => { r.server = server; })), "radiusServerInvalid", server);
     }
-    assert.deepEqual(row((r) => { r.server = " 192.0.2.1 "; }), {
-      source: "wireless",
-      area: "security",
-      key: "radiusServerDuplicate",
-      values: { server: "192.0.2.1" },
-    });
-    assert.deepEqual(row((r) => { r.key = ""; }), {
-      source: "wireless",
-      area: "security",
-      key: "radiusKeyRequired",
-      values: { server: "192.0.2.3" },
-    });
-    assert.deepEqual(row((r) => { r.key = MASKED_SECRET; }), {
-      source: "wireless",
-      area: "security",
-      key: "secretIsMask",
-      values: { server: "192.0.2.3" },
-    });
+    assert.deepEqual(row((r) => { r.server = " 192.0.2.1 "; }), { problem: "radiusServerDuplicate", params: { server: "192.0.2.1" }, source: "wireless", area: "security" });
+    assert.deepEqual(row((r) => { r.key = ""; }), { problem: "radiusKeyRequired", params: { server: "192.0.2.3" }, source: "wireless", area: "security" });
+    assert.deepEqual(row((r) => { r.key = MASKED_SECRET; }), { problem: "secretIsMask", params: { server: "192.0.2.3" }, source: "wireless", area: "security" });
     // A new server has no stored key to keep, so a key that only contains the mask is a key.
     assert.equal(key(row((r) => { r.key = `a${MASKED_SECRET}b`; })), null);
     assert.equal(key(row((r) => { r.key = "kéy"; })), "radiusKeyNotAscii");
     assert.equal(key(row((r) => { r.key = "k".repeat(128); })), null);
-    assert.deepEqual(row((r) => { r.key = "k".repeat(129); }), {
-      source: "wireless",
-      area: "security",
-      key: "radiusKeyTooLong",
-      values: { server: "192.0.2.3", max: 128 },
-    });
+    assert.deepEqual(row((r) => { r.key = "k".repeat(129); }), { problem: "radiusKeyTooLong", params: { server: "192.0.2.3", max: 128 }, source: "wireless", area: "security" });
     assert.equal(key(row((r) => { r.port = "0"; })), "radiusPortRange");
     assert.equal(key(row((r) => { r.port = "65536"; })), "radiusPortRange");
     assert.equal(key(row((r) => { r.port = "18e2"; })), "radiusPortRange");
@@ -888,12 +858,7 @@ describe("the WEP keys", () => {
     for (const bad of ["012345678", "0123456789a", "012345678g", "0123456789abcdef"]) {
       assert.equal(key(keys(bad)), "wepKeyInvalid", bad);
     }
-    assert.deepEqual(keys("0123456789", "012345"), {
-      source: "wireless",
-      area: "security",
-      key: "wepKeyInvalid",
-      values: { position: 2 },
-    });
+    assert.deepEqual(keys("0123456789", "012345"), { problem: "wepKeyInvalid", params: { position: 2 }, source: "wireless", area: "security" });
     assert.equal(key(keys("0123456789", "0123456789")), "wepKeyDuplicate");
     // Five keys commit.
     assert.equal(keys(...["1", "2", "3", "4", "5"].map((d) => d.repeat(10))), null);
@@ -1093,31 +1058,11 @@ describe("the capabilities tree", () => {
 
   it("checks the numeric and pattern leaves from the served capabilities", () => {
     const of = (change: (f: WirelessForm) => void) => wirelessProblem(full, edit(full, change), CAPS15, NO_OTHERS);
-    assert.deepEqual(of((f) => { f.capabilities.ht.stbc_rx = "4"; }), {
-      source: "wireless",
-      area: "capabilities",
-      key: "stbcRxInvalid",
-      section: "ht",
-      lists: { digits: ["1", "2", "3"] },
-    });
+    assert.deepEqual(of((f) => { f.capabilities.ht.stbc_rx = "4"; }), { problem: "stbcRxInvalid", params: {}, source: "wireless", area: "capabilities", section: "ht", lists: { digits: ["1", "2", "3"] } });
     assert.equal(key(of((f) => { f.capabilities.vht.stbc_rx = "5"; })), "stbcRxInvalid");
     assert.equal(of((f) => { f.capabilities.vht.stbc_rx = "4"; }), null);
-    assert.deepEqual(of((f) => { f.capabilities.vht.center_channel_freq_1 = "33"; }), {
-      source: "wireless",
-      area: "capabilities",
-      key: "range",
-      field: "centerFreq1",
-      section: "vht",
-      values: { min: 34, max: 177 },
-    });
-    assert.deepEqual(of((f) => { f.capabilities.he.center_channel_freq_2 = "234"; }), {
-      source: "wireless",
-      area: "capabilities",
-      key: "range",
-      field: "centerFreq2",
-      section: "he",
-      values: { min: 1, max: 233 },
-    });
+    assert.deepEqual(of((f) => { f.capabilities.vht.center_channel_freq_1 = "33"; }), { problem: "range", params: { min: 34, max: 177 }, source: "wireless", area: "capabilities", field: "centerFreq1", section: "vht" });
+    assert.deepEqual(of((f) => { f.capabilities.he.center_channel_freq_2 = "234"; }), { problem: "range", params: { min: 1, max: 233 }, source: "wireless", area: "capabilities", field: "centerFreq2", section: "he" });
     assert.equal(key(of((f) => { f.capabilities.vht.antenna_count = "9"; })), "range");
     assert.equal(key(of((f) => { f.capabilities.vht.max_mpdu_exp = "8"; })), "range");
     assert.equal(key(of((f) => { f.capabilities.he.bss_color = "0"; })), "range");
@@ -1133,7 +1078,7 @@ describe("the capabilities tree", () => {
 describe("wirelessProblem", () => {
   it("passes a plain create and needs the capabilities", () => {
     assert.equal(problemOf(null, NEW), null);
-    assert.deepEqual(wirelessProblem(null, edit(null, NEW), null, NO_OTHERS), { key: "capabilitiesMissing", area: "basic" });
+    assert.deepEqual(wirelessProblem(null, edit(null, NEW), null, NO_OTHERS), { problem: "capabilitiesMissing", params: {}, area: "basic" });
     assert.equal(wirelessSubCapabilities(null), null);
     assert.equal(wirelessSupports(null, "bssid"), false);
     assert.equal(wirelessDefault(null, "type"), "");
@@ -1147,12 +1092,7 @@ describe("wirelessProblem", () => {
       assert.equal(problemOf(null, (f) => { NEW(f); f.name = name; }), "namePattern", name);
     }
     const others: WirelessPeer[] = [{ name: "wlan1", wireless_type: "monitor", physical_device: null }];
-    assert.deepEqual(wirelessProblem(null, edit(null, (f) => { NEW(f); f.name = " wlan1 "; }), CAPS15, others), {
-      source: "wireless",
-      area: "basic",
-      key: "alreadyConfigured",
-      values: { name: "wlan1" },
-    });
+    assert.deepEqual(wirelessProblem(null, edit(null, (f) => { NEW(f); f.name = " wlan1 "; }), CAPS15, others), { problem: "alreadyConfigured", params: { name: "wlan1" }, source: "wireless", area: "basic" });
     assert.equal(problemOf(null, (f) => { f.name = "wlan1"; }), "typeRequired");
     // An edit may clear the type: the device falls back to its default.
     assert.equal(problemOf(wlan(), (f) => { f.wireless_type = ""; }), null);
@@ -1187,26 +1127,14 @@ describe("wirelessProblem", () => {
 
   it("checks the radio's own leaves against the served ranges", () => {
     const of = (change: (f: WirelessForm) => void) => wirelessProblem(wlan(), edit(wlan(), change), CAPS15, NO_OTHERS);
-    assert.deepEqual(of((f) => { f.channel = "234"; }), {
-      source: "wireless",
-      area: "basic",
-      key: "range",
-      field: "channel",
-      values: { min: 0, max: 233 },
-    });
+    assert.deepEqual(of((f) => { f.channel = "234"; }), { problem: "range", params: { min: 0, max: 233 }, source: "wireless", area: "basic", field: "channel" });
     assert.equal(of((f) => { f.channel = "0"; }), null);
     assert.equal(key(of((f) => { f.channel = "6e"; })), "range");
-    assert.deepEqual(of((f) => { f.max_stations = "2008"; }), {
-      source: "wireless",
-      area: "ap",
-      key: "range",
-      field: "maxStations",
-      values: { min: 1, max: 2007 },
-    });
+    assert.deepEqual(of((f) => { f.max_stations = "2008"; }), { problem: "range", params: { min: 1, max: 2007 }, source: "wireless", area: "ap", field: "maxStations" });
     assert.equal(key(of((f) => { f.max_stations = "0"; })), "range");
     assert.equal(key(of((f) => { f.reduce_transmit_power = "256"; })), "range");
     assert.equal(of((f) => { f.reduce_transmit_power = "0"; }), null);
-    assert.deepEqual(of((f) => { f.hw_id = "02:00:00"; }), { key: "hwIdInvalid", area: "basic" });
+    assert.deepEqual(of((f) => { f.hw_id = "02:00:00"; }), { problem: "hwIdInvalid", params: {}, area: "basic" });
     assert.equal(key(of((f) => { f.bssid = "02:00:00"; })), "bssidInvalid");
     // The hardware ID and the MAC may be the same address.
     assert.equal(of((f) => { f.hw_id = "02:00:00:00:00:01"; f.mac = "02:00:00:00:00:01"; }), null);
@@ -1224,12 +1152,7 @@ describe("wirelessProblem", () => {
       f.ssid = "T";
       f.physical_device = device;
     };
-    assert.deepEqual(wirelessProblem(wlan(), edit(wlan(), station("phy0")), CAPS15, peers("phy0")), {
-      source: "wireless",
-      area: "basic",
-      key: "stationRadioTaken",
-      values: { name: "wlan1", device: "phy0" },
-    });
+    assert.deepEqual(wirelessProblem(wlan(), edit(wlan(), station("phy0")), CAPS15, peers("phy0")), { problem: "stationRadioTaken", params: { name: "wlan1", device: "phy0" }, source: "wireless", area: "basic" });
     assert.equal(problemOf(wlan(), station("phy0"), CAPS15, peers(null)), "stationRadioTaken");
     assert.equal(problemOf(wlan(), station(""), CAPS15, peers("phy0")), "stationRadioTaken");
     // Two stations that both name no radio commit.
@@ -1308,8 +1231,8 @@ describe("wirelessProblem", () => {
     const own = wirelessProblem(null, edit(null, (f) => { f.name = "x"; }), CAPS15, NO_OTHERS)!;
     assert.equal(isOwnProblem(own), true);
     assert.equal(wirelessProblemTab(own), "basic");
-    assert.equal(wirelessProblemTab({ key: "mirrorWithRedirect", area: "advanced" }), "advanced");
-    assert.equal(wirelessProblemTab({ key: "macInvalid", area: "basic" }), "basic");
+    assert.equal(wirelessProblemTab({ problem: "mirrorWithRedirect", params: {}, area: "advanced" }), "advanced");
+    assert.equal(wirelessProblemTab({ problem: "macInvalid", params: {}, area: "basic" }), "basic");
   });
 });
 
@@ -1465,7 +1388,7 @@ describe("the wireless screen's sources", () => {
     assert.ok(modal.includes("<form noValidate onSubmit={handleSubmit}>"));
     assert.ok(modal.includes("if (!next && loading) return;"));
     assert.ok(modal.includes("setTab(problemTab(issue));"));
-    assert.ok(modal.includes("return t(`validation.${p.key}`, p.values);"));
+    assert.ok(modal.includes("return t(`validation.${p.problem}`, p.params);"));
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));

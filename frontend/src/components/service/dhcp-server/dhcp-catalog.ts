@@ -6,7 +6,7 @@ import type {
   DhcpRoute,
 } from "@/lib/api/dhcp-server";
 import { flag, leaf, multi, requiredLeaf, texts, wholeLeaf } from "@/lib/save-ops";
-import { rangeIssue } from "@/lib/save-issue";
+import { rangeIssue, saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { isAsciiText, quoteIn } from "@/lib/validators/config-value";
 import { isFqdn, isIPAddress, isIPv4AddressOrFqdn } from "@/lib/validators/ip-address";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
@@ -98,31 +98,31 @@ const LEAF_SYNTAX: Partial<Record<DhcpCatalogToken, (value: string) => boolean>>
 export function leafValueProblem(token: DhcpCatalogToken, values: string[]): CatalogValueProblem | null {
   const syntax = LEAF_SYNTAX[token];
   const value = texts(values).find((typed) => quoteIn(typed) !== null || (syntax && !syntax(typed)));
-  return value === undefined ? null : { key: "catalog.valueInvalid", token, value };
+  return value === undefined ? null : { ...saveIssue("catalog.valueInvalid", { value }), token };
 }
 
-export type CatalogValueProblem = { key: "catalog.valueInvalid"; token: DhcpCatalogToken; value: string };
+export type CatalogValueProblem = SaveIssue<"catalog.valueInvalid"> & { token: DhcpCatalogToken };
 
 export type CatalogProblem =
-  | CatalogValueProblem
-  | { key: "catalog.routeIncomplete" }
-  | { key: "catalog.routeTwice"; value: string }
-  | { key: "rangeError"; token: DhcpCatalogToken; min: number; max: number };
+  | SaveIssue<"catalog.routeIncomplete" | "catalog.routeTwice">
+  | (SaveIssue<"rangeError"> & { token: DhcpCatalogToken })
+  | CatalogValueProblem;
 
 /** Why the device would refuse the catalog options, or null. A route row needs both parts; a blank one is nothing. */
 export function catalogProblem(leaves: DhcpCatalogLeaf[], draft: CatalogDraft): CatalogProblem | null {
   for (const { token, kind, range } of leaves) {
     if (range) {
-      if (rangeIssue("rangeError", asText(draft[token]), range)) return { key: "rangeError", token, ...range };
+      const issue = rangeIssue("rangeError", asText(draft[token]), range);
+      if (issue) return { ...issue, token };
     } else if (kind === "route") {
       const seen = new Set<string>();
       for (const route of asRoutes(draft[token])) {
         const [target, hop] = [route.prefix.trim(), route.next_hop.trim()];
         if (!target && !hop) continue;
-        if (!target || !hop) return { key: "catalog.routeIncomplete" };
-        if (!isIPv4Prefix(target)) return { key: "catalog.valueInvalid", token, value: target };
-        if (!isIPAddress(hop)) return { key: "catalog.valueInvalid", token, value: hop };
-        if (seen.has(target)) return { key: "catalog.routeTwice", value: target };
+        if (!target || !hop) return saveIssue("catalog.routeIncomplete");
+        if (!isIPv4Prefix(target)) return { ...saveIssue("catalog.valueInvalid", { value: target }), token };
+        if (!isIPAddress(hop)) return { ...saveIssue("catalog.valueInvalid", { value: hop }), token };
+        if (seen.has(target)) return saveIssue("catalog.routeTwice", { value: target });
         seen.add(target);
       }
     } else if (kind !== "flag") {

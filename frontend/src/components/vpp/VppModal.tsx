@@ -151,32 +151,32 @@ export function VppModal({
   };
 
   const problemText = (p: VppProblem): string => {
-    if (isDescriptionProblem(p.key)) {
-      const line = tc(p.key, p.values);
-      const vlan = p.values?.vlan;
+    if (isDescriptionProblem(p.problem)) {
+      const line = tc(p.problem, p.params);
+      const vlan = p.params.vlan;
       return vlan === undefined ? line : tc("rowError", { name: t("vif.row", { vlan }), error: line });
     }
-    switch (p.key) {
+    switch (p.problem) {
       case "capabilitiesMissing":
         return tc("capabilitiesMissing");
       case "nameRequired":
         return tc("interfaceNameRequired");
       case "nameExists":
-        return tc("alreadyConfigured", p.values);
+        return tc("alreadyConfigured", p.params);
       case "mtuRange":
-        return tc("rangeError", { field: t("form.mtu"), ...p.values });
+        return tc("rangeError", { field: t("form.mtu"), ...p.params });
       case "keyRange":
-        return tc("rangeError", { field: t("form.key"), ...p.values });
+        return tc("rangeError", { field: t("form.key"), ...p.params });
       case "vniRange":
-        return tc("rangeError", { field: t("form.vni"), ...p.values });
+        return tc("rangeError", { field: t("form.vni"), ...p.params });
       case "vifIdRange":
       case "vifMtuRange": {
-        const field = p.key === "vifIdRange" ? t("vif.vlanId") : t("form.mtu");
-        const name = t("vif.row", { vlan: p.values?.vlan ?? "" });
-        return tc("rowError", { name, error: tc("rangeError", { field, ...p.values }) });
+        const field = p.problem === "vifIdRange" ? t("vif.vlanId") : t("form.mtu");
+        const name = t("vif.row", { vlan: p.params.vlan ?? "" });
+        return tc("rowError", { name, error: tc("rangeError", { field, ...p.params }) });
       }
       default:
-        return t(`validation.${p.key}`, p.values);
+        return t(`validation.${p.problem}`, p.params);
     }
   };
 
@@ -186,8 +186,8 @@ export function VppModal({
     const saved = withDrafts(draft, drafts);
     const issue = vppProblem(subType, original, saved, ctx);
     if (issue) {
-      if (issue.key !== "capabilitiesMissing") {
-        setTab(isDescriptionProblem(issue.key) && issue.values?.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.key]);
+      if (issue.problem !== "capabilitiesMissing") {
+        setTab(isDescriptionProblem(issue.problem) && issue.params.vlan !== undefined ? "vif" : VPP_PROBLEM_TAB[issue.problem]);
       }
       setError(problemText(issue));
       return;

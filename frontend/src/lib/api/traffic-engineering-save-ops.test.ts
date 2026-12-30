@@ -59,19 +59,19 @@ describe("admin group save check", () => {
   it("rejects what the lab commit rejects", () => {
     const check = (name: string, bit: string, original: AdminGroup | null = null) =>
       adminGroupProblem({ name, bitPosition: bit }, original, GROUPS, CAPS);
-    assert.deepEqual(check("", "1"), { key: "nameRequired" });
-    assert.deepEqual(check("a_b", "1"), { key: "nameInvalid" });
-    assert.deepEqual(check(" gold ", "1"), { key: "groupExists", name: "gold" });
-    assert.deepEqual(check("bronze", ""), { key: "bitRequired" });
-    assert.deepEqual(check("bronze", " "), { key: "bitRequired" });
-    assert.deepEqual(check("bronze", "1.5"), { key: "numberInvalid", field: "bit_position" });
-    assert.deepEqual(check("bronze", "32"), { key: "range", field: "bit_position", min: 0, max: 31 });
-    assert.deepEqual(check("bronze", "07"), { key: "bitTaken", name: "gold" });
+    assert.deepEqual(check("", "1"), { problem: "nameRequired", params: {} });
+    assert.deepEqual(check("a_b", "1"), { problem: "nameInvalid", params: {} });
+    assert.deepEqual(check(" gold ", "1"), { problem: "groupExists", params: { name: "gold" } });
+    assert.deepEqual(check("bronze", ""), { problem: "bitRequired", params: {} });
+    assert.deepEqual(check("bronze", " "), { problem: "bitRequired", params: {} });
+    assert.deepEqual(check("bronze", "1.5"), { problem: "numberInvalid", params: {}, field: "bit_position" });
+    assert.deepEqual(check("bronze", "32"), { problem: "range", params: { min: 0, max: 31 }, field: "bit_position" });
+    assert.deepEqual(check("bronze", "07"), { problem: "bitTaken", params: { name: "gold" } });
     assert.equal(check("bronze", "31"), null);
     // An edit keeps its own bit, and may not clear it.
     assert.equal(check("", "7", GOLD), null);
-    assert.deepEqual(check("", "", GOLD), { key: "bitRequired" });
-    assert.deepEqual(check("", "0", GOLD), { key: "bitTaken", name: "silver" });
+    assert.deepEqual(check("", "", GOLD), { problem: "bitRequired", params: {} });
+    assert.deepEqual(check("", "0", GOLD), { problem: "bitTaken", params: { name: "silver" } });
   });
 });
 
@@ -108,24 +108,11 @@ describe("interface save check", () => {
   it("rejects an empty or configured interface and out-of-range numbers", () => {
     const check = (fields: TeInterfaceFields, original: TeInterface | null = null) =>
       teInterfaceProblem(fields, original, [ETH0, ETH1], CAPS);
-    assert.deepEqual(check(iface({ name: " " })), { key: "interfaceRequired" });
-    assert.deepEqual(check(iface({ name: "eth0" })), { key: "interfaceExists", name: "eth0" });
-    assert.deepEqual(check(iface({ name: "eth2", metric: "0" })), {
-      key: "range",
-      field: "metric",
-      min: 1,
-      max: 4294967295,
-    });
-    assert.deepEqual(check(iface({ name: "eth2", max_bandwidth: "4294967296" })), {
-      key: "range",
-      field: "max_bandwidth",
-      min: 1,
-      max: 4294967295,
-    });
-    assert.deepEqual(check(iface({ name: "eth2", max_reservable_bandwidth: "-1" })), {
-      key: "numberInvalid",
-      field: "max_reservable_bandwidth",
-    });
+    assert.deepEqual(check(iface({ name: " " })), { problem: "interfaceRequired", params: {} });
+    assert.deepEqual(check(iface({ name: "eth0" })), { problem: "interfaceExists", params: { name: "eth0" } });
+    assert.deepEqual(check(iface({ name: "eth2", metric: "0" })), { problem: "range", params: { min: 1, max: 4294967295 }, field: "metric" });
+    assert.deepEqual(check(iface({ name: "eth2", max_bandwidth: "4294967296" })), { problem: "range", params: { min: 1, max: 4294967295 }, field: "max_bandwidth" });
+    assert.deepEqual(check(iface({ name: "eth2", max_reservable_bandwidth: "-1" })), { problem: "numberInvalid", params: {}, field: "max_reservable_bandwidth" });
     assert.equal(check(iface({ name: "eth2", metric: " 4294967295 " })), null);
     assert.equal(check(iface({}, ETH0), ETH0), null);
   });
@@ -210,30 +197,25 @@ describe("padded numbers: the check and the emit read one text", () => {
   });
 
   it("a padded value outside the range is still refused", () => {
-    assert.deepEqual(bitCheck("00000000032"), { key: "range", field: "bit_position", min: 0, max: 31 });
+    assert.deepEqual(bitCheck("00000000032"), { problem: "range", params: { min: 0, max: 31 }, field: "bit_position" });
     assert.deepEqual(bitCheck("031"), null);
-    assert.deepEqual(ifaceCheck({ metric: "000" }), { key: "range", field: "metric", min: 1, max: 4294967295 });
-    assert.deepEqual(ifaceCheck({ max_bandwidth: "04294967296" }), {
-      key: "range",
-      field: "max_bandwidth",
-      min: 1,
-      max: 4294967295,
-    });
+    assert.deepEqual(ifaceCheck({ metric: "000" }), { problem: "range", params: { min: 1, max: 4294967295 }, field: "metric" });
+    assert.deepEqual(ifaceCheck({ max_bandwidth: "04294967296" }), { problem: "range", params: { min: 1, max: 4294967295 }, field: "max_bandwidth" });
     // A padded bit that another group holds is taken, whatever its padding.
-    assert.deepEqual(bitCheck("00000000007"), { key: "bitTaken", name: "gold" });
+    assert.deepEqual(bitCheck("00000000007"), { problem: "bitTaken", params: { name: "gold" } });
   });
 
   it("text that is not a whole number is numberInvalid, with or without a served range", () => {
     for (const bad of ["-1", "+1", "1e3", "1.0", "0x10", "1 0"]) {
-      assert.deepEqual(ifaceCheck({ metric: bad }), { key: "numberInvalid", field: "metric" }, bad);
-      assert.deepEqual(ifaceCheck({ metric: bad }, null), { key: "numberInvalid", field: "metric" }, bad);
+      assert.deepEqual(ifaceCheck({ metric: bad }), { problem: "numberInvalid", params: {}, field: "metric" }, bad);
+      assert.deepEqual(ifaceCheck({ metric: bad }, null), { problem: "numberInvalid", params: {}, field: "metric" }, bad);
     }
   });
 
   it("a leaf with no served range takes any whole number up to 10 digits", () => {
     assert.equal(ifaceCheck({ metric: "00000000005" }, null), null);
     assert.equal(ifaceCheck({ metric: "9999999999" }, null), null);
-    assert.deepEqual(ifaceCheck({ metric: "10000000000" }, null), { key: "numberInvalid", field: "metric" });
+    assert.deepEqual(ifaceCheck({ metric: "10000000000" }, null), { problem: "numberInvalid", params: {}, field: "metric" });
     assert.equal(bitCheck("099", null), null);
   });
 

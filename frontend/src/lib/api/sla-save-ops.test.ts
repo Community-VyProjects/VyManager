@@ -42,9 +42,9 @@ describe("ports", () => {
   it("checks an enabled server's port against the capability range", () => {
     assert.equal(portProblem(true, "", RANGE), null);
     assert.equal(portProblem(true, "65535", RANGE), null);
-    assert.deepEqual(portProblem(true, "0", RANGE), { key: "portRange", values: RANGE });
-    assert.deepEqual(portProblem(true, "65536", RANGE), { key: "portRange", values: RANGE });
-    assert.deepEqual(portProblem(true, "1e3", RANGE), { key: "portRange", values: RANGE });
+    assert.deepEqual(portProblem(true, "0", RANGE), { problem: "portRange", params: RANGE });
+    assert.deepEqual(portProblem(true, "65536", RANGE), { problem: "portRange", params: RANGE });
+    assert.deepEqual(portProblem(true, "1e3", RANGE), { problem: "portRange", params: RANGE });
     assert.equal(portProblem(false, "junk", RANGE), null);
   });
 
@@ -53,7 +53,7 @@ describe("ports", () => {
       assert.equal(portProblem(true, typed, RANGE), null, typed);
     }
     for (const typed of ["0", "65536", "-862", "+862", "1e3", "86.1", "00000065536", "8 62"]) {
-      assert.deepEqual(portProblem(true, typed, RANGE), { key: "portRange", values: RANGE }, typed);
+      assert.deepEqual(portProblem(true, typed, RANGE), { problem: "portRange", params: RANGE }, typed);
       assert.equal(portProblem(false, typed, RANGE), null, typed);
     }
   });

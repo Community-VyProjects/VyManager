@@ -255,14 +255,12 @@ export function BridgeRuleModal({
     onOpenChange(next);
   };
 
-  const problemMessage = (problem: BridgeRuleProblem): string => {
-    const values: Record<string, string | number> = {};
-    for (const [name, value] of Object.entries(problem.values ?? {})) {
-      // A list in a problem is a set of alternatives: "tcp, udp or tcp_udp".
-      values[name] = Array.isArray(value) ? new Intl.ListFormat(locale, { type: "disjunction" }).format(value) : value;
-    }
-    if (hasFieldLabel(problem.field)) values.field = t(FIELD_LABELS[problem.field]);
-    return problemText(problem.key, values);
+  const problemMessage = (issue: BridgeRuleProblem): string => {
+    const values = { ...issue.params };
+    // The list is a set of alternatives: "tcp, udp or tcp_udp".
+    if (issue.lists) values.protocols = new Intl.ListFormat(locale, { type: "disjunction" }).format(issue.lists.protocols);
+    if (hasFieldLabel(issue.field)) values.field = t(FIELD_LABELS[issue.field]);
+    return problemText(issue.problem, values);
   };
 
   const handleSubmit = async (event: FormEvent) => {

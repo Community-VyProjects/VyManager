@@ -194,12 +194,9 @@ describe("save check", () => {
 
   it("requires an upstream interface, each with an address, and a listen interface", () => {
     const [eth0, eth3] = storedUpstream();
-    assert.deepEqual(problem(STORED, { upstream: [] }), { key: "upstreamRequired", values: {} });
-    assert.deepEqual(problem(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }), {
-      key: "upstreamAddressRequired",
-      values: { iface: "eth3" },
-    });
-    assert.deepEqual(problem(STORED, { listen: [] }), { key: "listenRequired", values: {} });
+    assert.deepEqual(problem(STORED, { upstream: [] }), { problem: "upstreamRequired", params: {} });
+    assert.deepEqual(problem(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }), { problem: "upstreamAddressRequired", params: { iface: "eth3" } });
+    assert.deepEqual(problem(STORED, { listen: [] }), { problem: "listenRequired", params: {} });
     assert.equal(problem(STORED, { upstream: [], listen: [], disabled: true }), null);
     assert.equal(problem(EMPTY, { disabled: true }), null);
   });
@@ -212,27 +209,18 @@ describe("save check", () => {
   it("takes plain IPv6 addresses only, even while disabled", () => {
     const [eth0, eth3] = storedUpstream();
     for (const addr of ["2001:db8::1/64", "fe80::1%eth0", "192.0.2.1", "2001:db8::g"]) {
-      assert.deepEqual(problem(STORED, { listen: [{ interface: "eth1", address: addr }] }), {
-        key: "listenInvalid",
-        values: { iface: "eth1", addr },
-      });
-      assert.deepEqual(problem(STORED, { disabled: true, upstream: [eth0, { ...eth3, addresses: [addr] }] }), {
-        key: "upstreamInvalid",
-        values: { iface: "eth3", addr },
-      });
+      assert.deepEqual(problem(STORED, { listen: [{ interface: "eth1", address: addr }] }), { problem: "listenInvalid", params: { iface: "eth1", addr } });
+      assert.deepEqual(problem(STORED, { disabled: true, upstream: [eth0, { ...eth3, addresses: [addr] }] }), { problem: "upstreamInvalid", params: { iface: "eth3", addr } });
     }
   });
 
   it("rejects a duplicate upstream address in any spelling", () => {
     const [eth0, eth3] = storedUpstream();
-    assert.deepEqual(problem(STORED, { upstream: [{ ...eth0, addresses: ["2001:db8::10", "2001:DB8:0::10"] }, eth3] }), {
-      key: "duplicateAddress",
-      values: { iface: "eth0", addr: "2001:DB8:0::10" },
-    });
+    assert.deepEqual(problem(STORED, { upstream: [{ ...eth0, addresses: ["2001:db8::10", "2001:DB8:0::10"] }, eth3] }), { problem: "duplicateAddress", params: { iface: "eth0", addr: "2001:DB8:0::10" } });
   });
 
   it("checks the hop count range from capabilities, digits only", () => {
-    const range = { key: "hopCountRange", values: { min: 1, max: 255 } };
+    const range = { problem: "hopCountRange", params: { min: 1, max: 255 } };
     assert.deepEqual(problem(STORED, { maxHopCount: "0" }), range);
     assert.deepEqual(problem(STORED, { maxHopCount: "256" }), range);
     assert.deepEqual(problem(STORED, { maxHopCount: "1e1" }), range);
@@ -240,7 +228,7 @@ describe("save check", () => {
   });
 
   it("takes the hop count at both bounds and refuses a sign, exponent or fraction", () => {
-    const range = { key: "hopCountRange", values: { min: 1, max: 255 } };
+    const range = { problem: "hopCountRange", params: { min: 1, max: 255 } };
     for (const typed of ["", "1", "255", " 10 ", "010", "00000000010"]) {
       assert.equal(problem(STORED, { maxHopCount: typed }), null, typed);
     }
@@ -280,7 +268,7 @@ describe("upstream address typed into a row's add box but not added", () => {
 
   it("shows its invalid address only on Save and ignores a listed address in another spelling", () => {
     const invalid = typed(STORED, {}, { eth0: "2001:db8:" });
-    assert.deepEqual(invalid.onSave, { key: "upstreamInvalid", values: { iface: "eth0", addr: "2001:db8:" } });
+    assert.deepEqual(invalid.onSave, { problem: "upstreamInvalid", params: { iface: "eth0", addr: "2001:db8:" } });
     assert.equal(invalid.shown, null);
     const duplicate = typed(STORED, { maxHopCount: "6" }, { eth0: "2001:db8:0::10" });
     assert.deepEqual(duplicate.submitted.upstream, draft(STORED, {}).upstream);
@@ -291,35 +279,20 @@ describe("upstream address typed into a row's add box but not added", () => {
   it("still shows the other problems while typing", () => {
     const [eth0, eth3] = storedUpstream();
     // A stored problem stays shown while another row's text is unfinished.
-    assert.deepEqual(typed(STORED, { listen: [{ interface: "eth1", address: "bad" }] }, { eth0: "2001:db8:" }).shown, {
-      key: "listenInvalid",
-      values: { iface: "eth1", addr: "bad" },
-    });
+    assert.deepEqual(typed(STORED, { listen: [{ interface: "eth1", address: "bad" }] }, { eth0: "2001:db8:" }).shown, { problem: "listenInvalid", params: { iface: "eth1", addr: "bad" } });
     // An empty row whose add box holds text is not reported as missing its address,
     // and the rows and checks after it still run, in any row order.
     assert.equal(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, { eth3: "2001:db8:" }).shown, null);
     const bareEth0 = { ...eth0, addresses: [] };
     const bareEth3 = { ...eth3, addresses: [] };
     for (const upstream of [[bareEth0, bareEth3], [bareEth3, bareEth0]]) {
-      assert.deepEqual(typed(STORED, { upstream }, { eth0: "2001:db8:" }).shown, {
-        key: "upstreamAddressRequired",
-        values: { iface: "eth3" },
-      });
+      assert.deepEqual(typed(STORED, { upstream }, { eth0: "2001:db8:" }).shown, { problem: "upstreamAddressRequired", params: { iface: "eth3" } });
     }
-    assert.deepEqual(typed(STORED, { upstream: [bareEth0, eth3], listen: [] }, { eth0: "2001:db8:" }).shown, {
-      key: "listenRequired",
-      values: {},
-    });
+    assert.deepEqual(typed(STORED, { upstream: [bareEth0, eth3], listen: [] }, { eth0: "2001:db8:" }).shown, { problem: "listenRequired", params: {} });
     // Text equal to an address already in its row adds nothing, so that address keeps its own check.
-    assert.deepEqual(typed(STORED, { upstream: [{ ...eth0, addresses: ["bad"] }, eth3] }, { eth0: "bad" }).shown, {
-      key: "upstreamInvalid",
-      values: { iface: "eth0", addr: "bad" },
-    });
-    assert.deepEqual(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, {}).shown, {
-      key: "upstreamAddressRequired",
-      values: { iface: "eth3" },
-    });
-    assert.deepEqual(typed(STORED, { listen: [] }, { eth0: "2001:db8::12" }).shown, { key: "listenRequired", values: {} });
+    assert.deepEqual(typed(STORED, { upstream: [{ ...eth0, addresses: ["bad"] }, eth3] }, { eth0: "bad" }).shown, { problem: "upstreamInvalid", params: { iface: "eth0", addr: "bad" } });
+    assert.deepEqual(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, {}).shown, { problem: "upstreamAddressRequired", params: { iface: "eth3" } });
+    assert.deepEqual(typed(STORED, { listen: [] }, { eth0: "2001:db8::12" }).shown, { problem: "listenRequired", params: {} });
   });
 });
 

@@ -52,7 +52,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
   const [error, setError] = useState<string | null>(null);
 
   // An address still in an add box is saved too; an error only its unfinished text causes waits for Save.
-  const { submitted, onSave, shown: problem } = mplsLdpTargetedTypedCheck(ldp, draft, drafts, ranges);
+  const { submitted, onSave, shown: issue } = mplsLdpTargetedTypedCheck(ldp, draft, drafts, ranges);
   const hasChanges = mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(submitted)).length > 0;
   const editList = listEditor(() => setError(null));
 
@@ -67,9 +67,9 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     if (onSave) {
-      setError(t(`problems.${onSave.key}`, onSave.values));
+      setError(t(`problems.${onSave.problem}`, onSave.params));
       return;
     }
     setSaving(true);
@@ -144,13 +144,13 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
           })}
         </div>
 
-        <FormErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={issue ? t(`problems.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {tc("save")}
           </Button>

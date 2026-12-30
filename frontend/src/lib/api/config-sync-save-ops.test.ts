@@ -95,34 +95,28 @@ describe("configSyncProblem", () => {
   });
 
   it("requires mode, address and a key on create", () => {
-    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, mode: " " }, RANGES), { key: "modeRequired" });
-    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, address: " " }, RANGES), { key: "addressRequired" });
-    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, key: "  " }, RANGES), { key: "keyRequired" });
-    assert.deepEqual(configSyncProblem(STORED, draft({ address: "" }), RANGES), { key: "addressRequired" });
+    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, mode: " " }, RANGES), { problem: "modeRequired", params: {} });
+    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, address: " " }, RANGES), { problem: "addressRequired", params: {} });
+    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, key: "  " }, RANGES), { problem: "keyRequired", params: {} });
+    assert.deepEqual(configSyncProblem(STORED, draft({ address: "" }), RANGES), { problem: "addressRequired", params: {} });
   });
 
   it("rejects the mask as a typed key", () => {
-    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { key: "secretIsMask" });
+    assert.deepEqual(configSyncProblem(STORED, draft({ key: " *** " }), RANGES), { problem: "secretIsMask", params: {} });
   });
 
   it("checks port and timeout against the capability ranges", () => {
     for (const port of ["0", "65536", "4.5", "x", "64e", "1e3", "-1"]) {
-      assert.deepEqual(configSyncProblem(STORED, draft({ port }), RANGES), {
-        key: "portRange",
-        values: RANGES.port,
-      });
+      assert.deepEqual(configSyncProblem(STORED, draft({ port }), RANGES), { problem: "portRange", params: RANGES.port });
     }
     for (const timeout of ["0", "3601", "2.5", "64e", "1e3", "-1"]) {
-      assert.deepEqual(configSyncProblem(STORED, draft({ timeout }), RANGES), {
-        key: "timeoutRange",
-        values: RANGES.timeout,
-      });
+      assert.deepEqual(configSyncProblem(STORED, draft({ timeout }), RANGES), { problem: "timeoutRange", params: RANGES.timeout });
     }
     assert.equal(configSyncProblem(STORED, draft({ port: " 65535 ", timeout: "1" }), RANGES), null);
   });
 
   it("requires at least one section", () => {
-    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, sections: {} }, RANGES), { key: "sectionRequired" });
+    assert.deepEqual(configSyncProblem(EMPTY, { ...fresh, sections: {} }, RANGES), { problem: "sectionRequired", params: {} });
   });
 });
 

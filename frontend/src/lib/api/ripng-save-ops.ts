@@ -10,7 +10,8 @@ import type {
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
+import { wholeOrNull, type NumberRange } from "../validators/number-range";
+import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = RipNgBatchOperation;
@@ -29,16 +30,7 @@ export type RipNgProblemKey =
   | "selectList";
 
 /** A keyed error: a range key carries the bounds, any other is a ``validation`` message. */
-export interface RipNgProblem {
-  key: RipNgProblemKey;
-  min?: number;
-  max?: number;
-}
-
-/** Values for the text of a problem; a range key always has min and max. */
-export function ripngProblemArgs(problem: Pick<RipNgProblem, "min" | "max">): { min: string; max: string } {
-  return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
-}
+export type RipNgProblem = SaveIssue<RipNgProblemKey>;
 
 type Caps = Pick<RipNgCapabilities, "ranges"> | null | undefined;
 
@@ -50,15 +42,8 @@ export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
 /** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
 function rangeProblem<P extends string>(
   caps: Caps, key: RipNgRangeKey, problem: P, value: Scalar,
-): { key: P; min: number; max: number } | null {
-  const trimmed = wholeOrNull(value);
-  const range = ripngRange(caps, key);
-  if (trimmed === null || !range || inRange(trimmed, range)) return null;
-  return { key: problem, min: range.min, max: range.max };
-}
-
-function first<P>(...problems: (P | null)[]): P | null {
-  return problems.find((p) => p !== null) ?? null;
+): SaveIssue<P> | null {
+  return rangeIssue(problem, wholeOrNull(value), ripngRange(caps, key));
 }
 
 // ============================================================================
@@ -79,15 +64,11 @@ export interface RipNgSettingsDraft {
   timers: RipNgTimersDraft;
 }
 
-/** An overview number outside its served range; `key` is the field it is in. */
-export interface RipNgSettingsProblem {
-  key: "default_metric" | keyof RipNgTimersDraft;
-  min: number;
-  max: number;
-}
+/** An overview number outside its served range; `problem` is the field it is in. */
+export type RipNgSettingsProblem = SaveIssue<"default_metric" | keyof RipNgTimersDraft>;
 
 export function ripngSettingsProblem(draft: RipNgSettingsDraft, caps: Caps): RipNgSettingsProblem | null {
-  return first<RipNgSettingsProblem>(
+  return first(
     rangeProblem(caps, "metric", "default_metric", draft.default_metric),
     rangeProblem(caps, "timer", "update", draft.timers.update),
     rangeProblem(caps, "timer", "timeout", draft.timers.timeout),
@@ -139,12 +120,12 @@ export function ripngListProblem(kind: RipNgListKind, items: string[], value: st
   const trimmed = text(value);
   const stored = items.map(text);
   if (kind === "passiveInterface") {
-    if (!trimmed) return { key: "selectInterface" };
-    return stored.includes(trimmed) ? { key: "interfaceExists" } : null;
+    if (!trimmed) return saveIssue("selectInterface");
+    return stored.includes(trimmed) ? saveIssue("interfaceExists") : null;
   }
-  if (!isIPv6Prefix(trimmed)) return { key: "prefixInvalid" };
+  if (!isIPv6Prefix(trimmed)) return saveIssue("prefixInvalid");
   const key = canonicalPrefix(trimmed);
-  return stored.some((item) => canonicalPrefix(item) === key) ? { key: "prefixExists" } : null;
+  return stored.some((item) => canonicalPrefix(item) === key) ? saveIssue("prefixExists") : null;
 }
 
 /**
@@ -188,8 +169,8 @@ export function ripngInterfaceProblem(
   configured: string[] = [],
 ): RipNgProblem | null {
   const name = text(updated.name);
-  if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(text).includes(name)) return { key: "interfaceExists" };
+  if (!name) return saveIssue("selectInterface");
+  if (original === null && configured.map(text).includes(name)) return saveIssue("interfaceExists");
   return null;
 }
 
@@ -213,7 +194,7 @@ export function ripngInterfaceOps(original: RipNgInterface | null, updated: RipN
 // ============================================================================
 
 export function ripngRedistributeProblem(updated: RipNgRedistribute, caps: Caps): RipNgProblem | null {
-  if (!text(updated.protocol)) return { key: "selectProtocol" };
+  if (!text(updated.protocol)) return saveIssue("selectProtocol");
   return rangeProblem(caps, "metric", "metricRange", updated.metric);
 }
 
@@ -255,11 +236,11 @@ export function ripngDistributeListInterfaceProblem(
   configured: string[] = [],
 ): RipNgProblem | null {
   const iface = text(updated.interface);
-  if (!iface) return { key: "selectInterface" };
+  if (!iface) return saveIssue("selectInterface");
   if (original !== null) return null;
-  if (configured.map(text).includes(iface)) return { key: "interfaceExists" };
+  if (configured.map(text).includes(iface)) return saveIssue("interfaceExists");
   // An edit may clear every list (that deletes the entry); a new entry must name one.
-  if (ripngDistributeListInterfaceEmpty(updated)) return { key: "selectList" };
+  if (ripngDistributeListInterfaceEmpty(updated)) return saveIssue("selectList");
   return null;
 }
 

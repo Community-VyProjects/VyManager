@@ -16,19 +16,19 @@ export const BFD_NUMBER_LABELS = {
 export function useBfdProblemText(): (problem: BfdProblem) => string {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
-  return (problem) => {
-    switch (problem.key) {
+  return (issue) => {
+    switch (issue.problem) {
       case "range":
         return tc("rangeError", {
-          field: t(BFD_NUMBER_LABELS[problem.field]),
-          min: String(problem.min),
-          max: String(problem.max),
+          field: t(BFD_NUMBER_LABELS[issue.field]),
+          min: String(issue.params.min),
+          max: String(issue.params.max),
         });
       case "addressExists":
       case "nameExists":
-        return tc("alreadyConfigured", { name: problem.name });
+        return tc("alreadyConfigured", { name: issue.params.name });
       default:
-        return t(`validation.${problem.key}`);
+        return t(`validation.${issue.problem}`);
     }
   };
 }

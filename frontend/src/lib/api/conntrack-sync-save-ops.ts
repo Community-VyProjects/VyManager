@@ -4,6 +4,7 @@ import type {
   ConntrackSyncConfig,
 } from "./conntrack-sync";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { byKey, flag, leaf, multi, requiredLeaf, text, textList, type Scalar, wholeLeaf } from "../save-ops";
 
 type Op = BatchOperation;
@@ -85,47 +86,44 @@ export type ConntrackSyncProblemKey =
   | "listenFamily"
   | "listenPeerFamily";
 
-export interface ConntrackSyncProblem {
-  key: ConntrackSyncProblemKey;
-  values?: Record<string, string | number>;
-}
+export type ConntrackSyncProblem = SaveIssue<ConntrackSyncProblemKey>;
 
 export function conntrackSyncProblem(
   draft: ConntrackSyncDraft,
   { features, ranges }: Pick<ConntrackSyncCapabilities, "features" | "ranges">,
 ): ConntrackSyncProblem | null {
   // verify: `Interface not defined!`
-  if (draft.interfaces.length === 0) return { key: "interfaceRequired" };
+  if (draft.interfaces.length === 0) return saveIssue("interfaceRequired");
   const seen: string[] = [];
   const peerFamilies: string[] = [];
   for (const row of draft.interfaces) {
     const name = text(row.name);
-    if (!name) return { key: "interfaceNameRequired" };
-    if (seen.includes(name)) return { key: "duplicateInterface", values: { name } };
+    if (!name) return saveIssue("interfaceNameRequired");
+    if (seen.includes(name)) return saveIssue("duplicateInterface", { name });
     seen.push(name);
     const port = wholeText(row.port);
     if (!inRange(port, ranges.interface_port)) {
       const { min, max } = ranges.interface_port;
-      return { key: "portRange", values: { name, min, max } };
+      return saveIssue("portRange", { name, min, max });
     }
     const peer = text(row.peer);
     if (peer) {
       const family = addressFamily(peer);
       if (!features.interface_peer.families.includes(family)) {
-        return { key: "peerFamily", values: { name } };
+        return saveIssue("peerFamily", { name });
       }
       peerFamilies.push(family);
     }
   }
   // verify: `Cannot mix unicast and multicast mode!`
   if (peerFamilies.length > 0 && peerFamilies.length !== draft.interfaces.length) {
-    return { key: "mixedPeers" };
+    return saveIssue("mixedPeers");
   }
   // verify: `No VRRP sync-group defined!`
-  if (!text(draft.sync_group)) return { key: "syncGroupRequired" };
+  if (!text(draft.sync_group)) return saveIssue("syncGroupRequired");
   // verify: `Cannot configure expect-sync "all" with other protocols!`
   const expect = textList(draft.expect_sync);
-  if (expect.length > 1 && expect.includes("all")) return { key: "expectSyncAll" };
+  if (expect.length > 1 && expect.includes("all")) return saveIssue("expectSyncAll");
 
   // purge-timeout has a range, a field and a stored value on 1.5 only.
   const numbers: [Scalar, ConntrackSyncProblemKey, NumberRange | undefined][] = [
@@ -134,23 +132,22 @@ export function conntrackSyncProblem(
     [draft.purge_timeout, "purgeTimeoutRange", ranges.purge_timeout],
   ];
   for (const [value, key, range] of numbers) {
-    if (range && !inRange(wholeText(value), range)) {
-      return { key, values: { min: range.min, max: range.max } };
-    }
+    const issue = rangeIssue(key, wholeText(value), range);
+    if (issue) return issue;
   }
 
   const mcast = text(draft.mcast_group);
   if (mcast && !features.mcast_group.families.includes(addressFamily(mcast))) {
-    return { key: "mcastFamily" };
+    return saveIssue("mcastFamily");
   }
   for (const address of textList(draft.listen_addresses)) {
     const family = addressFamily(address);
     if (!features.listen_address.families.includes(family)) {
-      return { key: "listenFamily", values: { address } };
+      return saveIssue("listenFamily", { address });
     }
     // 1.5 verify: `Listen-address ... does not match address-family of peer`
     if (peerFamilies.some((peer) => peer !== family)) {
-      return { key: "listenPeerFamily", values: { address } };
+      return saveIssue("listenPeerFamily", { address });
     }
   }
   return null;

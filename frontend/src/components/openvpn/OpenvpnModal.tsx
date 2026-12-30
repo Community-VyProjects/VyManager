@@ -100,7 +100,7 @@ export function OpenvpnModal({
     event.preventDefault();
     const issue = openvpnProblem(original, form, capabilities, { existingNames });
     if (issue) {
-      setTab(OPENVPN_PROBLEM_TAB[issue.key]);
+      setTab(OPENVPN_PROBLEM_TAB[issue.problem]);
       setError(problemText(issue));
       return;
     }

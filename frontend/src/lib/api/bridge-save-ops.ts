@@ -37,6 +37,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp, VlanParent } from "./types/ethernet";
 import type { BridgeCapabilities, BridgeFeature, BridgeInterface, BridgeMember } from "./bridge";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { textList } from "../save-ops";
 
 /** The lab tag regex of `interfaces bridge`. */
@@ -369,11 +370,9 @@ export type BridgeOwnProblemKey =
   | "memberGuards";
 
 /** A problem of an own leaf or rule (texts in the `bridgeInterface` catalog, or the common lines). */
-export interface BridgeOwnProblem {
+export interface BridgeOwnProblem extends SaveIssue<BridgeOwnProblemKey> {
   source: "bridge";
-  key: BridgeOwnProblemKey;
   area: BridgeArea;
-  values?: Record<string, string | number>;
   /** Set for `range`: which field. */
   field?: BridgeRangeField;
 }
@@ -387,11 +386,11 @@ export function isOwnProblem(p: BridgeProblem): p is BridgeOwnProblem {
 }
 
 function own(key: BridgeOwnProblemKey, area: BridgeArea, values?: Record<string, string | number>): BridgeOwnProblem {
-  return values ? { source: "bridge", key, area, values } : { source: "bridge", key, area };
+  return { ...saveIssue(key, values), source: "bridge", area };
 }
 
 function rangeProblem(field: BridgeRangeField, range: NumberRange): BridgeOwnProblem {
-  return { source: "bridge", key: "range", area: "bridge", field, values: { min: range.min, max: range.max } };
+  return { ...saveIssue("range", { min: range.min, max: range.max }), source: "bridge", area: "bridge", field };
 }
 
 /** What the save check reads besides the form: the page's other bridges and its interfaces. */

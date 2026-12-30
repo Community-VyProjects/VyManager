@@ -113,17 +113,14 @@ describe("settings", () => {
 
   it("requires a directory and a port in range", () => {
     const key = (patch: Partial<TFTPServerGeneralDraft>) =>
-      generalProblem({ ...generalDraftFromConfig(STORED), ...patch }, RANGE)?.key ?? null;
+      generalProblem({ ...generalDraftFromConfig(STORED), ...patch }, RANGE)?.problem ?? null;
     assert.equal(key({}), null);
     assert.equal(key({ directory: " " }), "directoryRequired");
     assert.equal(key({ port: "" }), null);
     assert.equal(key({ port: "0" }), "portRange");
     assert.equal(key({ port: "65536" }), "portRange");
     assert.equal(key({ port: "1e3" }), "portRange");
-    assert.deepEqual(generalProblem({ ...generalDraftFromConfig(STORED), port: "-1" }, RANGE), {
-      key: "portRange",
-      values: { min: 1, max: 65535 },
-    });
+    assert.deepEqual(generalProblem({ ...generalDraftFromConfig(STORED), port: "-1" }, RANGE), { problem: "portRange", params: { min: 1, max: 65535 } });
   });
 
   it("takes a port at both bounds or zero-padded, and refuses a sign, exponent, fraction or an 11-digit number", () => {
@@ -132,7 +129,7 @@ describe("settings", () => {
       assert.equal(check(port), null, port);
     }
     for (const port of ["0", "65536", "-69", "+69", "1e3", "69.5", "12345678901", "6 9", "065536", "000", "012345678901"]) {
-      assert.deepEqual(check(port), { key: "portRange", values: RANGE }, port);
+      assert.deepEqual(check(port), { problem: "portRange", params: RANGE }, port);
     }
   });
 
@@ -167,16 +164,13 @@ describe("listen addresses", () => {
 
   it("checks the address and refuses one already configured", () => {
     const existing = STORED.listen_addresses.map((a) => a.address);
-    const key = (address: string) => listenProblem({ address, vrf: "" }, existing)?.key ?? null;
+    const key = (address: string) => listenProblem({ address, vrf: "" }, existing)?.problem ?? null;
     assert.equal(key(" "), "addressRequired");
     assert.equal(key("192.0.2.300"), "addressInvalid");
     assert.equal(key("fe80::1%eth0"), "addressInvalid");
     assert.equal(key("1.2.3.4/24"), "addressInvalid");
     assert.equal(key(" 192.0.2.1 "), "addressExists");
-    assert.deepEqual(listenProblem({ address: "2001:DB8:0::1", vrf: "" }, existing), {
-      key: "addressExists",
-      values: { address: "2001:db8::1" },
-    });
+    assert.deepEqual(listenProblem({ address: "2001:DB8:0::1", vrf: "" }, existing), { problem: "addressExists", params: { address: "2001:db8::1" } });
     assert.equal(key("192.0.2.2"), null);
     assert.equal(key("2001:db8::2"), null);
     assert.equal(key("::"), null);

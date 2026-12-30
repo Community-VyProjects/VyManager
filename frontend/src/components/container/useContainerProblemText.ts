@@ -23,13 +23,13 @@ export function useContainerProblemText(): (problem: ContainerProblem) => string
     healthRetryRange: t("modal.healthRetry"),
     healthTimeoutRange: t("modal.healthTimeout"),
   };
-  return ({ key, values, section }) => {
-    if (isDescriptionProblem(key)) return tc(key, values);
-    if (isFieldRange(rangeLabels, key)) return tc("rangeError", { field: rangeLabels[key], ...values });
-    if (isFieldRange(healthLabels, key)) {
-      return tc("rowError", { name: t("modal.healthCheck"), error: tc("rangeError", { field: healthLabels[key], ...values }) });
+  return ({ problem, params, section }) => {
+    if (isDescriptionProblem(problem)) return tc(problem, params);
+    if (isFieldRange(rangeLabels, problem)) return tc("rangeError", { field: rangeLabels[problem], ...params });
+    if (isFieldRange(healthLabels, problem)) {
+      return tc("rowError", { name: t("modal.healthCheck"), error: tc("rangeError", { field: healthLabels[problem], ...params }) });
     }
-    return t(`problems.${key}`, { ...values, section: section ? t(SECTION_LABEL_KEYS[section]) : "" });
+    return t(`problems.${problem}`, { ...params, section: section ? t(SECTION_LABEL_KEYS[section]) : "" });
   };
 }
 
@@ -37,8 +37,8 @@ export function useContainerProblemText(): (problem: ContainerProblem) => string
 export function useNetworkProblemText(): (problem: NetworkProblem) => string {
   const t = useTranslations("containerResources");
   const tc = useTranslations("common");
-  return ({ key, values }) => {
-    if (isDescriptionProblem(key)) return tc(key, values);
-    return key === "mtuRange" ? tc("rangeError", { field: "MTU", ...values }) : t(`networkProblems.${key}`, values);
+  return ({ problem, params }) => {
+    if (isDescriptionProblem(problem)) return tc(problem, params);
+    return problem === "mtuRange" ? tc("rangeError", { field: "MTU", ...params }) : t(`networkProblems.${problem}`, params);
   };
 }

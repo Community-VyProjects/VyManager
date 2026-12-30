@@ -14,13 +14,14 @@ import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -331,20 +332,9 @@ export type L2TPv3ProblemKey =
   | "dadTransmitsRange"
   | MirrorProblemKey;
 
-export interface L2TPv3Problem {
-  key: L2TPv3ProblemKey;
-  values?: Record<string, string | number>;
+export interface L2TPv3Problem extends SaveIssue<L2TPv3ProblemKey> {
   /** Allowed values the message lists. */
   lists?: Record<string, readonly string[]>;
-}
-
-function problem(key: L2TPv3ProblemKey, values?: Record<string, string | number>): L2TPv3Problem {
-  return values ? { key, values } : { key };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumberRange, key: L2TPv3ProblemKey): L2TPv3Problem | null {
-  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
 /** A required id leaf: filled and in range. */
@@ -354,11 +344,7 @@ function idProblem(
   requiredKey: L2TPv3ProblemKey,
   rangeKey: L2TPv3ProblemKey,
 ): L2TPv3Problem | null {
-  return value ? rangeProblem(value, range, rangeKey) : problem(requiredKey);
-}
-
-function first(...checks: (L2TPv3Problem | null)[]): L2TPv3Problem | null {
-  return checks.find((c) => c !== null) ?? null;
+  return value ? rangeIssue(rangeKey, value, range) : saveIssue(requiredKey);
 }
 
 /** The leaves that decide which local UDP socket an interface binds. */
@@ -403,7 +389,7 @@ function mtuIpv6Problem(n: L2TPv3Form): L2TPv3Problem | null {
     noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
     interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
   });
-  return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  return below ? saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The tunnel endpoints and ids: all six are required. */
@@ -414,12 +400,12 @@ function tunnelProblem(
   others: L2TPv3Interface[],
 ): L2TPv3Problem | null {
   const ranges = caps.ranges;
-  if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
-  if (!n.source_address) return problem("sourceAddressRequired");
-  if (!isIPAddress(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
+  if (!n.remote) return saveIssue("remoteRequired");
+  if (!isIPAddress(n.remote)) return saveIssue("remoteInvalid", { value: n.remote });
+  if (!n.source_address) return saveIssue("sourceAddressRequired");
+  if (!isIPAddress(n.source_address)) return saveIssue("sourceAddressInvalid", { value: n.source_address });
   // The tunnel is one family: an IPv4 source with an IPv6 remote fails at apply.
-  if (n.source_address.includes(":") !== n.remote.includes(":")) return problem("addressFamilyMixed");
+  if (n.source_address.includes(":") !== n.remote.includes(":")) return saveIssue("addressFamilyMixed");
   // tunnel-id and session-id cannot change after create, so an edit neither checks nor sends them.
   if (!stored) {
     const ids = first(
@@ -430,13 +416,13 @@ function tunnelProblem(
     // A second interface on the same tunnel-id shares the first one's kernel
     // tunnel, and deleting either tears down the other.
     const sameTunnel = others.find((o) => text(o.tunnel_id) && wholeText(o.tunnel_id) === wholeText(n.tunnel_id));
-    if (sameTunnel) return problem("tunnelIdInUse", { id: n.tunnel_id, name: sameTunnel.name });
+    if (sameTunnel) return saveIssue("tunnelIdInUse", { id: n.tunnel_id, name: sameTunnel.name });
   }
   const rest = first(
     idProblem(n.peer_tunnel_id, ranges.peer_tunnel_id, "peerTunnelIdRequired", "peerTunnelIdRange"),
     idProblem(n.peer_session_id, ranges.peer_session_id, "peerSessionIdRequired", "peerSessionIdRange"),
-    rangeProblem(n.destination_port, ranges.destination_port, "destinationPortRange"),
-    rangeProblem(n.source_port, ranges.source_port, "sourcePortRange"),
+    rangeIssue("destinationPortRange", n.destination_port, ranges.destination_port),
+    rangeIssue("sourcePortRange", n.source_port, ranges.source_port),
   );
   if (rest) return rest;
   // Two UDP interfaces cannot bind the same source address and port. A clash
@@ -445,7 +431,7 @@ function tunnelProblem(
   if (endpoint !== null && !(stored && udpEndpoint(stored, caps) === endpoint)) {
     const clash = others.find((o) => udpEndpoint(o, caps) === endpoint);
     if (clash) {
-      return problem("sourceEndpointInUse", {
+      return saveIssue("sourceEndpointInUse", {
         address: n.source_address,
         port: n.source_port || l2tpv3Default(caps, "source_port"),
         name: clash.name,
@@ -462,7 +448,7 @@ export function l2tpv3Problem(
   caps: Caps,
   ctx: L2TPv3SaveContext = {},
 ): L2TPv3Problem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const ranges = caps.ranges;
   const mssKeywords = caps.values.adjust_mss_keywords;
   const n = normalize(form, caps);
@@ -475,30 +461,30 @@ export function l2tpv3Problem(
 
   // General
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if (others.some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(n.name)) return saveIssue("namePattern");
+    if (others.some((o) => o.name === n.name)) return saveIssue("nameExists", { name: n.name });
   }
   const described = descriptionIssue(n.description);
-  if (described) return problem(described.problem, described.params);
-  const general = first(tunnelProblem(n, stored, caps, others), rangeProblem(n.mtu, ranges.mtu, "mtuRange"));
+  if (described) return described;
+  const general = first(tunnelProblem(n, stored, caps, others), rangeIssue("mtuRange", n.mtu, ranges.mtu));
   if (general) return general;
-  if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");
+  if (ctx.bridgeMember && n.vrf) return saveIssue("bridgeMemberVrf");
 
   // Addresses
   const refusesIpv6Network = !l2tpv3Supports(caps, "address_ipv6_network");
   for (const value of n.addresses) {
     if (!added(value, stored?.addresses)) continue;
     if (!isInterfaceAddress(value) || (refusesIpv6Network && ipv6NetworkBelowHostRoute(value))) {
-      return problem("addressInvalid", { value });
+      return saveIssue("addressInvalid", { value });
     }
   }
-  if (ctx.bridgeMember && n.addresses.length > 0) return problem("bridgeMemberAddress");
+  if (ctx.bridgeMember && n.addresses.length > 0) return saveIssue("bridgeMemberAddress");
   for (const value of n.ipv6_address_eui64) {
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return saveIssue("eui64Invalid", { value });
   }
   if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
-    return problem("interfaceIdentifierInvalid");
+    return saveIssue("interfaceIdentifierInvalid");
   }
   const mtu = mtuIpv6Problem(n);
   if (mtu) return mtu;
@@ -506,14 +492,14 @@ export function l2tpv3Problem(
   // IP / IPv6
   const ip = first(
     adjustMssProblem(n.ip_adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, mssKeywords),
-    rangeProblem(n.ip_arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    rangeIssue("arpCacheTimeoutRange", n.ip_arp_cache_timeout, ranges.arp_cache_timeout),
     adjustMssProblem(n.ipv6_adjust_mss, "ipv6AdjustMssInvalid", ranges.adjust_mss, mssKeywords),
-    rangeProblem(n.ipv6_base_reachable_time, ranges.base_reachable_time, "baseReachableTimeRange"),
-    rangeProblem(n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
+    rangeIssue("baseReachableTimeRange", n.ipv6_base_reachable_time, ranges.base_reachable_time),
+    rangeIssue("dadTransmitsRange", n.ipv6_dup_addr_detect_transmits, ranges.dup_addr_detect_transmits),
   );
   if (ip) return ip;
 
   // Advanced: mirror
   const mirror = mirrorIssue(n, ownName);
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirror ? mirror : null;
 }

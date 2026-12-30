@@ -297,17 +297,15 @@ describe("settings", () => {
   });
 
   it("rejects bad numeric text instead of deleting the leaf", () => {
-    assert.deepEqual(settingsProblem(STORED, settings({ port: "64e" }), V15), {
-      key: "range", label: "port", values: { min: 1, max: 65535 }, tab: "listener",
-    });
+    assert.deepEqual(settingsProblem(STORED, settings({ port: "64e" }), V15), { problem: "range", params: { min: 1, max: 65535 }, label: "port", tab: "listener" });
     assert.equal(settingsProblem(STORED, settings({ ttlPercent: "101" }), V15)?.label, "ttlPercent");
     assert.equal(settingsProblem(STORED, settings({ ttlPercent: "101" }), V14), null);
   });
 
   it("requires a listen address and an allowed network while configured or being created", () => {
-    assert.equal(settingsProblem(STORED, settings({ listenAddresses: [] }), V15)?.key, "listenRequired");
-    assert.equal(settingsProblem(STORED, settings({ allowFrom: [] }), V15)?.key, "allowFromRequired");
-    assert.equal(settingsProblem(EMPTY, settings({ listenAddresses: ["192.0.2.1"] }, EMPTY), V15)?.key, "allowFromRequired");
+    assert.equal(settingsProblem(STORED, settings({ listenAddresses: [] }), V15)?.problem, "listenRequired");
+    assert.equal(settingsProblem(STORED, settings({ allowFrom: [] }), V15)?.problem, "allowFromRequired");
+    assert.equal(settingsProblem(EMPTY, settings({ listenAddresses: ["192.0.2.1"] }, EMPTY), V15)?.problem, "allowFromRequired");
     assert.equal(settingsProblem(EMPTY, settings({}, EMPTY), V15), null);
     assert.equal(
       settingsProblem(EMPTY, settings({ listenAddresses: ["192.0.2.1"], allowFrom: ["0.0.0.0/0"] }, EMPTY), V15),
@@ -316,9 +314,7 @@ describe("settings", () => {
   });
 
   it("rejects a duplicate list value", () => {
-    assert.deepEqual(settingsProblem(STORED, settings({ listenAddresses: ["2001:db8::1", "2001:DB8:0::1"] }), V15), {
-      key: "duplicate", label: "listenAddresses", values: { value: "2001:DB8:0::1" }, tab: "listener",
-    });
+    assert.deepEqual(settingsProblem(STORED, settings({ listenAddresses: ["2001:db8::1", "2001:DB8:0::1"] }), V15), { problem: "duplicate", params: { value: "2001:DB8:0::1" }, label: "listenAddresses", tab: "listener" });
   });
 
   it("removes the service with one op", () => {
@@ -340,10 +336,10 @@ describe("name servers", () => {
   });
 
   it("checks the IP, a duplicate and the port", () => {
-    assert.equal(nameServerProblem(null, { ip: " ", port: "" }, STORED, V15.ranges)?.key, "required");
-    assert.equal(nameServerProblem(null, { ip: "9.9.9.9", port: "" }, STORED, V15.ranges)?.key, "exists");
-    assert.equal(nameServerProblem(null, { ip: "a,b", port: "" }, STORED, V15.ranges)?.key, "comma");
-    assert.equal(nameServerProblem(null, { ip: "8.8.8.8", port: "0" }, STORED, V15.ranges)?.key, "range");
+    assert.equal(nameServerProblem(null, { ip: " ", port: "" }, STORED, V15.ranges)?.problem, "required");
+    assert.equal(nameServerProblem(null, { ip: "9.9.9.9", port: "" }, STORED, V15.ranges)?.problem, "exists");
+    assert.equal(nameServerProblem(null, { ip: "a,b", port: "" }, STORED, V15.ranges)?.problem, "comma");
+    assert.equal(nameServerProblem(null, { ip: "8.8.8.8", port: "0" }, STORED, V15.ranges)?.problem, "range");
   });
 
   it("deletes one, or the node with the last one", () => {
@@ -381,19 +377,19 @@ describe("domain forwarders", () => {
 
   it("needs a name server and rejects duplicates, commas and existing names", () => {
     const ranges = V15.ranges;
-    assert.equal(domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [] }, [], ranges)?.key, "atLeastOne");
-    assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "corp" }, ["corp"], ranges)?.key, "exists");
-    assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "a,b" }, [], ranges)?.key, "comma");
+    assert.equal(domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [] }, [], ranges)?.problem, "atLeastOne");
+    assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "corp" }, ["corp"], ranges)?.problem, "exists");
+    assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "a,b" }, [], ranges)?.problem, "comma");
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", ""), ns("10.0.0.1 ", "")] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", ""), ns("10.0.0.1 ", "")] }, [], ranges)?.problem,
       "rowDuplicate",
     );
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("", "53")] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("", "53")] }, [], ranges)?.problem,
       "rowRequired",
     );
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", "x")] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", "x")] }, [], ranges)?.problem,
       "rowRange",
     );
   });
@@ -674,11 +670,11 @@ describe("authoritative domains", () => {
     const dupRule = authDomainProblem(padded, auth((d) => {
       d.records.naptr[0].rules.push({ ...d.records.naptr[0].rules[0], rule: "10" });
     }, padded), [], V15.ranges);
-    assert.deepEqual([dupRule?.key, dupRule?.label, dupRule?.values.value], ["rowDuplicate", "rules", "10"]);
+    assert.deepEqual([dupRule?.problem, dupRule?.label, dupRule?.params.value], ["rowDuplicate", "rules", "10"]);
     const dupEntry = authDomainProblem(padded, auth((d) => {
       d.records.srv[0].entries.push({ ...d.records.srv[0].entries[0], entry: "7" });
     }, padded), [], V15.ranges);
-    assert.deepEqual([dupEntry?.key, dupEntry?.label, dupEntry?.values.value], ["rowDuplicate", "entries", "7"]);
+    assert.deepEqual([dupEntry?.problem, dupEntry?.label, dupEntry?.params.value], ["rowDuplicate", "entries", "7"]);
     // The stored spelling belongs to its own record: the same id under a new hostname is a new row.
     assert.deepEqual(
       authDomainOps(padded, auth((d) => { d.records.srv[0].hostname = "_sip._udp"; d.records.srv[0].entries.pop(); }, padded))
@@ -706,27 +702,25 @@ describe("authoritative domains", () => {
     assert.ok(sent.some((x) => x.op === "set_auth_srv_entry_port" && x.value === "new,_sip._tcp,5,5060"));
     assert.equal(sent.some((x) => (x.value ?? "").includes("0000")), false);
     assert.equal(authDomainProblem(null, fresh((d) => { d.records.naptr[0].rules[0].rule = "065535"; }), [], V15.ranges), null);
-    assert.equal(authDomainProblem(null, fresh((d) => { d.records.naptr[0].rules[0].rule = "065536"; }), [], V15.ranges)?.key, "rowRange");
-    assert.equal(authDomainProblem(null, fresh((d) => { d.records.srv[0].entries[0].entry = "065536"; }), [], V15.ranges)?.key, "rowRange");
+    assert.equal(authDomainProblem(null, fresh((d) => { d.records.naptr[0].rules[0].rule = "065536"; }), [], V15.ranges)?.problem, "rowRange");
+    assert.equal(authDomainProblem(null, fresh((d) => { d.records.srv[0].entries[0].entry = "065536"; }), [], V15.ranges)?.problem, "rowRange");
   });
 
   it("checks the lab's required leaves and the save rules", () => {
     const r = V15.ranges;
     const p = (mutate: (d: AuthDomainDraft) => void) => authDomainProblem(AUTH, auth(mutate), ["lan"], r);
-    assert.deepEqual(p((d) => { d.records.a[0].values = []; }), {
-      key: "atLeastOne", label: "addresses", values: { name: "A www" }, tab: "a",
-    });
+    assert.deepEqual(p((d) => { d.records.a[0].values = []; }), { problem: "atLeastOne", params: { name: "A www" }, label: "addresses", tab: "a" });
     assert.equal(p((d) => { d.records.naptr[0].rules[0].service = " "; })?.label, "service");
     assert.equal(p((d) => { d.records.naptr[0].rules[0].replacement = ""; })?.label, "replacement");
     assert.equal(p((d) => { d.records.srv[0].entries[0].hostname = ""; })?.label, "hostname");
     assert.equal(p((d) => { d.records.srv[0].entries[0].port = ""; })?.label, "port");
-    assert.equal(p((d) => { d.records.cname[0].value = ""; })?.key, "rowRequired");
-    assert.equal(p((d) => { d.records.mx[0].servers = []; })?.key, "atLeastOne");
-    assert.equal(p((d) => { d.records.mx[0].servers[0].priority = "1000"; })?.key, "rowRange");
-    assert.equal(p((d) => { d.records.mx[0].servers[0].server = "a,b"; })?.key, "rowComma");
-    assert.equal(p((d) => { d.records.a.push({ ...d.records.a[0] }); })?.key, "rowDuplicate");
-    assert.equal(p((d) => { d.records.a[0].ttl = "1e3"; })?.key, "rowRange");
-    assert.equal(p((d) => { d.records.a[0].hostname = ""; })?.key, "rowRequired");
+    assert.equal(p((d) => { d.records.cname[0].value = ""; })?.problem, "rowRequired");
+    assert.equal(p((d) => { d.records.mx[0].servers = []; })?.problem, "atLeastOne");
+    assert.equal(p((d) => { d.records.mx[0].servers[0].priority = "1000"; })?.problem, "rowRange");
+    assert.equal(p((d) => { d.records.mx[0].servers[0].server = "a,b"; })?.problem, "rowComma");
+    assert.equal(p((d) => { d.records.a.push({ ...d.records.a[0] }); })?.problem, "rowDuplicate");
+    assert.equal(p((d) => { d.records.a[0].ttl = "1e3"; })?.problem, "rowRange");
+    assert.equal(p((d) => { d.records.a[0].hostname = ""; })?.problem, "rowRequired");
     assert.equal(p((d) => { d.records.ptr.push(emptyRecord("ptr")); }), null);
     // Blank rows the user added (each with its own row id) drop out.
     assert.equal(p((d) => {
@@ -735,9 +729,9 @@ describe("authoritative domains", () => {
       d.records.srv[0].entries.push(emptySrvEntry());
     }), null);
     assert.equal(authDomainProblem(null, auth(() => {}, null), ["lan"], r)?.label, "zone");
-    assert.equal(authDomainProblem(null, auth(() => {}, null), ["lan"], r)?.key, "required");
+    assert.equal(authDomainProblem(null, auth(() => {}, null), ["lan"], r)?.problem, "required");
     assert.equal(authDomainProblem(null, { ...auth(() => {}, null), domain: "lan" }, ["lan"], r)?.label, "zone");
-    assert.equal(authDomainProblem(null, { ...auth(() => {}, null), domain: "lan" }, ["lan"], r)?.key, "exists");
+    assert.equal(authDomainProblem(null, { ...auth(() => {}, null), domain: "lan" }, ["lan"], r)?.problem, "exists");
     assert.equal(p(() => {}), null);
   });
 
@@ -793,8 +787,8 @@ describe("zone cache", () => {
     const r = V15.ranges;
     assert.equal(zoneCacheProblem(ZONE, { ...zoneCacheDraftFromConfig(ZONE), url: " " }, [], r)?.label, "url");
     assert.equal(zoneCacheProblem(ZONE, { ...zoneCacheDraftFromConfig(ZONE), retryInterval: "0" }, [], r)?.label, "retryInterval");
-    assert.equal(zoneCacheProblem(null, { ...zoneCacheDraftFromConfig(ZONE) }, ["example.com"], r)?.key, "exists");
-    assert.equal(zoneCacheProblem(null, { ...zoneCacheDraftFromConfig(ZONE), zone: "a,b" }, [], r)?.key, "comma");
+    assert.equal(zoneCacheProblem(null, { ...zoneCacheDraftFromConfig(ZONE) }, ["example.com"], r)?.problem, "exists");
+    assert.equal(zoneCacheProblem(null, { ...zoneCacheDraftFromConfig(ZONE), zone: "a,b" }, [], r)?.problem, "comma");
   });
 
   it("deletes one zone, or the node with the last one", () => {

@@ -1,6 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddressOrLinkLocal, isIPAddressOrPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { firstDuplicate, flag, leaf, multi, textList, textOrNull, texts } from "../save-ops";
 
 export type SSHRangeField =
@@ -85,36 +86,38 @@ type RangeKey =
   | "rekeyDataRange"
   | "rekeyTimeRange";
 
-export type SSHProblem =
-  | { key: "portInvalid"; values: { port: string; min: number; max: number } }
-  | { key: "listenAddressInvalid"; values: { address: string } }
-  | { key: "userInvalid"; values: { name: string } }
-  | { key: "groupInvalid"; values: { name: string } }
-  | { key: "allowFromInvalid"; values: { value: string } }
-  | { key: "duplicate"; values: { value: string } }
-  | { key: RangeKey; values: NumberRange }
-  | { key: "rekeyDataRequired" };
+export type SSHProblem = SaveIssue<
+  | "portInvalid"
+  | "listenAddressInvalid"
+  | "userInvalid"
+  | "groupInvalid"
+  | "allowFromInvalid"
+  | "duplicate"
+  | RangeKey
+  | "rekeyDataRequired"
+>;
 
 /** Blocks a save the lab validators or verify would reject. */
 export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | null {
   const c = normalizeConfig(config);
   for (const port of c.ports) {
-    if (!inRange(port, ranges.port)) return { key: "portInvalid", values: { port, ...ranges.port } };
+    const portIssue = rangeIssue("portInvalid", port, ranges.port, { port });
+    if (portIssue) return portIssue;
   }
   for (const address of c.listen_addresses) {
-    if (!isIPAddressOrLinkLocal(address)) return { key: "listenAddressInvalid", values: { address } };
+    if (!isIPAddressOrLinkLocal(address)) return saveIssue("listenAddressInvalid", { address });
   }
   const ac = c.access_control;
   for (const name of [...ac.allow_users, ...ac.deny_users]) {
-    if (!USER.test(name)) return { key: "userInvalid", values: { name } };
+    if (!USER.test(name)) return saveIssue("userInvalid", { name });
   }
   for (const name of [...ac.allow_groups, ...ac.deny_groups]) {
-    if (!GROUP.test(name)) return { key: "groupInvalid", values: { name } };
+    if (!GROUP.test(name)) return saveIssue("groupInvalid", { name });
   }
   const dp = c.dynamic_protection;
   if (dp.enabled) {
     for (const value of dp.allow_from) {
-      if (!isIPAddressOrPrefix(value)) return { key: "allowFromInvalid", values: { value } };
+      if (!isIPAddressOrPrefix(value)) return saveIssue("allowFromInvalid", { value });
     }
   }
   const numbers: [string | null, NumberRange, RangeKey][] = [
@@ -126,10 +129,10 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
     [c.rekey.time, ranges.rekey_time, "rekeyTimeRange"],
   ];
   for (const [value, range, key] of numbers) {
-    if (value && !inRange(value, range)) return { key, values: { ...range } };
+    if (value && !inRange(value, range)) return saveIssue(key, { ...range });
   }
   // verify: `rekey` needs `data`.
-  if (c.rekey.time && !c.rekey.data) return { key: "rekeyDataRequired" };
+  if (c.rekey.time && !c.rekey.data) return saveIssue("rekeyDataRequired");
 
   const lists: [string[], (value: string) => string][] = [
     // Already `wholeText` from the normalizer: `022` and `22` are one port.
@@ -144,7 +147,7 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
   ];
   for (const [values, canonical] of lists) {
     const duplicate = firstDuplicate(values, canonical);
-    if (duplicate !== null) return { key: "duplicate", values: { value: duplicate } };
+    if (duplicate !== null) return saveIssue("duplicate", { value: duplicate });
   }
   return null;
 }
