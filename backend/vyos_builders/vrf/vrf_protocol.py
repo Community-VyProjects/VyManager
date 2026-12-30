@@ -23,6 +23,7 @@ from vyos_builders.rpki.rpki_batch_builder import RpkiBatchBuilder
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
 from vyos_builders.value_checks import supported
 from vyos_builders.vrf.feature_modes import DIRECT, DROP
+from vyos_builders.vrf.legacy_ops import LEGACY_OPS
 from vyos_mappers.feature_leaves import (
     DhcpExtraLeaves,
     Dhcpv6ExtraLeaves,
@@ -160,14 +161,19 @@ def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     return capabilities
 
 
-def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
+def _refused_in_a_vrf(verb: str, proto: str) -> Dict[str, Tuple[str, ...]]:
+    """Capability flag -> the global builder's op suffixes no version takes below a VRF."""
     refused = {
         **NOT_IN_VRF_TREE.get(proto, {}),
         **{flag: suffixes for flag, (_leaf, suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items()},
     }
     if verb == "set":
         refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
-    for flag, suffixes in refused.items():
+    return refused
+
+
+def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
+    for flag, suffixes in _refused_in_a_vrf(verb, proto).items():
         if suffix in suffixes:
             raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
     if verb != "set":
@@ -227,8 +233,12 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
     return parts
 
 
+def _parameters(method: Callable[..., Any]) -> List[str]:
+    return [name for name in inspect.signature(method).parameters if name != "self"]
+
+
 def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
-    params = [p for p in inspect.signature(method).parameters if p != "self"]
+    params = _parameters(method)
     if not params:
         if value is not None:
             # Dropping it would run a wider op than the one asked for.
@@ -310,7 +320,6 @@ def _feature_mapper_cls(proto: str):
 
 
 def _feature_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:
-    from .legacy_ops import LEGACY_OPS
     name = f"{verb}_vrf_{proto}" if not suffix else f"{verb}_vrf_{proto}_{suffix}"
     return name in LEGACY_OPS
 
@@ -335,6 +344,12 @@ def _call_aliased(inner: Any, verb: str, proto: str, suffix: str, value: Optiona
     _call_with_packed_value(method, value)
 
 
+def _leaf_method(proto: str, verb: str, suffix: Optional[str]) -> Optional[Callable[..., List[str]]]:
+    """The mapper method giving the path of a leaf the global builder does not expose."""
+    name = _leaf_name(verb, suffix)
+    return getattr(_LEAF_CLASSES[proto], name, None) or getattr(_feature_mapper_cls(proto), name, None)
+
+
 def _emit_leaf(
     inner: Any,
     proto: str,
@@ -349,12 +364,10 @@ def _emit_leaf(
     that path with add_set or add_delete.
     """
     gname = _leaf_name(verb, suffix)
-    raw = getattr(_LEAF_CLASSES[proto], gname, None)
-    if raw is None:
-        raw = getattr(_feature_mapper_cls(proto), gname, None)
+    raw = _leaf_method(proto, verb, suffix)
     if raw is None:
         return False
-    params = [p for p in inspect.signature(raw).parameters if p != "self"]
+    params = _parameters(raw)
     if not params and value is not None:
         raise ArityError("takes no value")
     args = tuple(_split_value(value, len(params))) if params else ()
@@ -371,7 +384,7 @@ def _emit_leaf(
 
 def _drop_set_leaf(inner: Any, proto: str, suffix: str, value: Optional[str]) -> None:
     method = getattr(inner, f"set_{_alias(proto, suffix)}")
-    params = [p for p in inspect.signature(method).parameters if p != "self"]
+    params = _parameters(method)
     tokens = _split_value(value, len(params) - 1) if len(params) > 1 else []
     method(*tokens, "_")
     ops = inner.get_operations()
@@ -443,3 +456,49 @@ def run_vrf_protocol_op(
         path = op.get("path") or []
         owner._operations.append({"op": op["op"], "path": prefix + list(path)})
     return owner
+
+
+def _op_target(verb: str, proto: str, suffix: Optional[str]) -> Tuple[Optional[Callable[..., Any]], List[str]]:
+    """The global builder method an op runs, None for a bare leaf, and the parameters its packed value fills."""
+    if suffix is None and proto in PROTOCOL_BUILDERS:
+        return None, []
+    if suffix is not None:
+        builder = _ALL_BUILDERS[proto]
+        if _mode_key(proto, verb, suffix) in DROP:
+            # The global set runs with a placeholder for its last parameter.
+            return None, _parameters(getattr(builder, f"set_{_alias(proto, suffix)}"))[:-1]
+        method = getattr(builder, f"{verb}_{_alias(proto, suffix)}", None)
+        if method is not None:
+            return method, _parameters(method)
+    leaf = _leaf_method(proto, verb, suffix)
+    if leaf is None:
+        raise AttributeError(f"{verb}_vrf_{proto}_{suffix}")
+    return None, _parameters(leaf)
+
+
+def vrf_protocol_ops() -> List[Tuple[str, Optional[Callable[..., Any]], List[str]]]:
+    """Every per-protocol op ``VrfBatchBuilder`` resolves by name: name, global builder method, parameters.
+
+    The parameters are the instance, then what the packed value holds. An op
+    no version takes below a VRF is left out.
+    """
+    names = set(LEGACY_OPS)
+    for proto, builder in PROTOCOL_BUILDERS.items():
+        for verb in ("set", "delete"):
+            names.add(f"{verb}_vrf_{proto}")
+            names.update(
+                f"{verb}_vrf_{proto}_{method[len(verb) + 1:]}"
+                for method, _ in inspect.getmembers(builder, inspect.isfunction)
+                if method.startswith(f"{verb}_")
+            )
+    rows: List[Tuple[str, Optional[Callable[..., Any]], List[str]]] = []
+    for name in sorted(names):
+        parsed = parse_vrf_protocol_op(name)
+        if parsed is None:
+            raise AttributeError(name)
+        verb, proto, suffix = parsed
+        if any(suffix in suffixes for suffixes in _refused_in_a_vrf(verb, proto).values()):
+            continue
+        method, params = _op_target(verb, proto, suffix)
+        rows.append((name, method, ["vrf_name", *params]))
+    return rows

@@ -159,7 +159,7 @@ def test_unresolvable_protocol_op_is_400(client, commit, version):
 def test_protocol_route_map_without_both_parts_is_400(client, family, value):
     resp = _post(client, [{"op": f"set_vrf_{family}_protocol_route_map", "value": value}])
     assert resp.status_code == 400, resp.text
-    assert "requires 'protocol,route-map'" in resp.json()["detail"]
+    assert resp.json()["detail"] == f"Operation set_vrf_{family}_protocol_route_map requires 3 values"
     assert client.executed == []
 
 
