@@ -256,6 +256,49 @@ def test_baseline_is_always_json_serializable(instance, saved, managed, current)
 
 
 # ---------------------------------------------------------------------------
+# A tag node (``dummy``, ``rule``): absent is the same as without a value (#2588)
+# ---------------------------------------------------------------------------
+
+def dummies(*names):
+    return {"interfaces": {"dummy": {name: {} for name in names}} if names else {}}
+
+
+def chain(**rules):
+    """A chain with these rules, each named by its action."""
+    return {"firewall": {"ipv4": {"name": {"FOO": {"rule": {n[1:]: {"action": a} for n, a in rules.items()}}}}}}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("saved,managed,current,expected", [
+    # dum0 deleted by hand, dum1 is VyManager's.
+    (dummies("dum0"), dummies("dum0", "dum1"), dummies("dum1"), {"interfaces": {}}),
+    # The chain the emptied tag node is in was saved, and stays.
+    (chain(r10="accept"), chain(r10="accept", r20="drop"), chain(r20="drop"),
+     {"firewall": {"ipv4": {"name": {"FOO": {}}}}}),
+    # dum5 added by hand, beside the first dummy interface VyManager added.
+    (dummies(), dummies("dum1"), dummies("dum1", "dum5"), dummies("dum5")),
+    # dum5 added by hand after VyManager deleted the last one.
+    (dummies("dum0"), dummies(), dummies("dum5"), dummies("dum0", "dum5")),
+    # All deleted by hand, VyManager's dum1 too.
+    (dummies("dum0"), dummies("dum0", "dum1"), dummies(), {"interfaces": {}}),
+    # An object VyManager added stays its own as a whole, whatever is changed in it by hand.
+    (dummies(), dummies("dum1"), {"interfaces": {"dummy": {"dum1": {"mtu": "1400"}}}}, {"interfaces": {}}),
+    # A plain node without anything in it is a state the router has.
+    ({"service": {"ssh": {"port": "22"}}}, {"service": {"ssh": {"port": "22", "loglevel": "info"}}},
+     {"service": {"ssh": {"loglevel": "info"}}}, {"service": {"ssh": {}}}),
+], ids=[
+    "last-saved-value-gone", "in-a-saved-object", "added-beside", "added-after", "all-gone", "changed-in-a-new-object",
+    "plain-node",
+])
+def test_a_tag_node_is_merged_value_by_value(instance, version, saved, managed, current, expected):
+    set_saved_config(instance, saved)
+    set_managed_config(instance, managed)
+
+    assert reconcile_baseline(instance, current, version=version) == expected
+    assert get_saved_config(instance) == expected
+
+
+# ---------------------------------------------------------------------------
 # Missing or absent snapshots
 # ---------------------------------------------------------------------------
 

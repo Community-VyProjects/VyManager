@@ -223,12 +223,14 @@ def seed_baseline(
         # An earlier read that met a write is not used: it is read again here,
         # under the lock, where no write runs but this thread's own.
         if earlier_read is not None and earlier_mark is not None and device_keys.undisturbed(earlier_mark):
-            baseline = config_state.reconcile_baseline(instance_id, earlier_read, read=earlier_mark)
+            baseline = config_state.reconcile_baseline(
+                instance_id, earlier_read, read=earlier_mark, version=service.get_version(),
+            )
             if baseline is not None:
                 return earlier_read, baseline  # another request seeded it meanwhile
         mark = device_keys.read_mark(instance_id)
         running = service.get_full_config(refresh=True)
-        baseline = config_state.reconcile_baseline(instance_id, running, read=mark)
+        baseline = config_state.reconcile_baseline(instance_id, running, read=mark, version=service.get_version())
         if baseline is not None:
             return running, baseline
         saved = read_saved_config(service, running)
@@ -267,7 +269,7 @@ def banner_trees(
             raise
         return known
     try:
-        baseline = config_state.shown_baseline(instance_id, current, read=mark)
+        baseline = config_state.shown_baseline(instance_id, current, read=mark, version=service.get_version())
     except config_state.ReadMetWrite:
         if during_a_write != "known":
             raise
@@ -289,7 +291,9 @@ def seed_shown_baseline(
         running, _baseline = seed_baseline(service, instance_id, earlier_read, earlier_mark)
         # Under the write lock no save or discard replaces the baseline in between,
         # and ``running`` was read with no write running (seed_baseline saw to it).
-        shown = config_state.shown_baseline(instance_id, running, read=device_keys.read_mark(instance_id))
+        shown = config_state.shown_baseline(
+            instance_id, running, read=device_keys.read_mark(instance_id), version=service.get_version(),
+        )
         # None when the row stopped naming this router meanwhile (its key was
         # refused, the instance was edited). Never the real baseline then: it
         # may hold what only the boot file gave. No changes are shown instead,

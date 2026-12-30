@@ -19,7 +19,7 @@ import device_keys
 import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
-from config_candidate import kinds, masking, restore, tree
+from config_candidate import kinds, masking, restore
 from config_state import node_at, reconcile_baseline, with_node_as_in
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
@@ -151,16 +151,6 @@ def _keeping(
     return target, kept
 
 
-def _possible(baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
-    """The baseline without what no router can hold: a tag node without a value.
-
-    Reconciling leaves one (``interfaces dummy: {}``) when its saved values
-    were deleted outside VyManager and VyManager added one of its own. It
-    would show as a change, and the router refuses to set it.
-    """
-    return tree.without_empty_tag_nodes(baseline, kinds.kinds_for(version))
-
-
 def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) -> Dict[str, Any]:
     """What differs between two config trees as clients are shown it, the secrets hidden.
 
@@ -204,7 +194,6 @@ def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) 
 
 def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
     """The unsaved changes as clients are shown them (``ConfigDiffResponse``), the secrets in them hidden."""
-    baseline = _possible(baseline, version)
     return {
         **shown_changes(running, baseline, version),
         "discard_keeps": bool(_keeping(baseline, running, version)[1]),
@@ -225,20 +214,20 @@ def _discard_unsaved(service, instance_id: str):
     Returns the commit response, or None when there is nothing to discard.
     """
     with device_keys.writing(instance_id), candidate_state.live_reads():
+        version = service.get_version()
         mark = device_keys.read_mark(instance_id)
         current_config = service.get_full_config(refresh=True)
 
         # Reconcile first. Without this, discard diffs against a baseline that
         # has not absorbed external changes yet, so it also reverts edits made
         # by SSH or the CLI since the last poll (#855).
-        baseline = reconcile_baseline(instance_id, current_config, read=mark)
+        baseline = reconcile_baseline(instance_id, current_config, read=mark, version=version)
         if baseline is None:
             # Nothing has looked at this router since the backend started:
             # what is unsaved is told from its saved config.
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
-        version = service.get_version()
-        target, kept = _keeping(_possible(baseline, version), current_config, version)
+        target, kept = _keeping(baseline, current_config, version)
         operations = restore.operations_between(current_config, target)
         if not operations:
             return None

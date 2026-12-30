@@ -23,26 +23,11 @@ from config_candidate.masking import MASK
 from routers.config import config as config_router
 
 
-def post_discard(monkeypatch, service, instance_id):
-    """The answer of POST /vyos/config/discard for a caller that may write, on this instance."""
-    async def allow(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(config_router, "require_write_permission", allow)
-    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _req: service)
-    app = FastAPI()
-
-    @app.middleware("http")
-    async def add_instance(request, call_next):
-        request.state.instance = {"id": instance_id}
-        return await call_next(request)
-
-    app.include_router(config_router.router)
-    return TestClient(app).post("/vyos/config/discard")
-
-
 def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
     saved = []
+
+    async def allow(*_args, **_kwargs):
+        return None
 
     class Service:
         def get_version(self):
@@ -54,10 +39,22 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
         def commit_operations(self, operations, history=None):
             return ApiResponse(status=400, request={}, result={}, error="rejected")
 
+    monkeypatch.setattr("routers.config.config.require_write_permission", allow)
+    monkeypatch.setattr("routers.config.config.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr("routers.config.config.reconcile_baseline", lambda _id, _cfg, **_read: {"nat": {}})
     monkeypatch.setattr("config_state.set_saved_config", lambda *args: saved.append(args))
 
-    response = post_discard(monkeypatch, Service(), "inst")
+    from routers.config.config import router
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def add_instance(request, call_next):
+        request.state.instance = {"id": "inst"}
+        return await call_next(request)
+
+    app.include_router(router)
+    response = TestClient(app).post("/vyos/config/discard")
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -693,7 +690,7 @@ def test_a_tag_node_that_reconciling_emptied_is_no_change(row, node, by_hand, by
     banner(router)  # absorbs what was deleted by hand
     router.running = after(router.running, ("delete", deleted))
     config_state.set_managed_config(ROW, router.running)
-    assert config_state.node_at(config_state.get_saved_config(ROW), tuple(node)) == {}
+    assert config_state.node_at(config_state.get_saved_config(ROW), tuple(node)) is None
 
     shown = banner(router)
     response = config_router._discard_unsaved(router, ROW)
@@ -706,3 +703,20 @@ def test_a_tag_node_that_reconciling_emptied_is_no_change(row, node, by_hand, by
     assert banner(router) == events._no_config_changes()
     if set_back:
         assert config_state.node_at(router.running, tuple(set_back)) == {}
+
+
+def test_what_is_added_by_hand_where_reconciling_emptied_a_tag_node_is_not_reverted(row):
+    def dummies(*names):
+        return {"service": {"https": API}, "interfaces": {"dummy": {name: {} for name in names}} if names else {}}
+
+    router = unsaved(dummies("dum0"), dummies("dum0", "dum1"))
+    router.running = dummies("dum1")  # dum0 deleted by hand
+    banner(router)
+    router.running = dummies()  # dum1 deleted by VyManager
+    config_state.set_managed_config(ROW, router.running)
+    banner(router)
+    router.running = dummies("dum5")  # added by hand
+
+    assert banner(router) == events._no_config_changes()
+    assert config_router._discard_unsaved(router, ROW) is None
+    assert router.committed == []

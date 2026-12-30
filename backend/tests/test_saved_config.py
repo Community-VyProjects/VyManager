@@ -911,9 +911,9 @@ def test_the_baseline_and_what_is_boot_only_in_it_are_read_in_one_step(monkeypat
     reconcile = config_state._reconcile
     held = []
 
-    def watched(key, current):
+    def watched(key, current, version):
         held.append(config_state._lock._is_owned())
-        return reconcile(key, current)
+        return reconcile(key, current, version)
 
     monkeypatch.setattr(config_state, "_reconcile", watched)
 

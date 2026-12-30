@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from config_candidate.kinds import kinds_for
-from config_candidate.tree import PathError, apply_operations, node_path, parse_operation, split_path, without_empty_tag_nodes
+from config_candidate.tree import PathError, apply_operations, node_path, parse_operation, split_path
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "config_candidate"
 LAB_VERSIONS = {"sagitta": "1.4.3", "rolling": "2026.09.23-0027-rolling"}
@@ -260,27 +260,3 @@ def test_the_result_matches_what_the_lab_router_committed(train, scopes, case):
     result = apply_operations(case["before"], kinds, case["ops"])
 
     assert recorded_objects(result, scopes) == case["after"]
-
-
-def test_a_tag_node_without_a_value_is_left_out_and_nothing_else_is():
-    config = {
-        "interfaces": {"dummy": {"dum0": {"vif": {}, "disable": {}, "ip": {}}, "dum1": {}}},
-        "system": {}, "unknown": {"dummy": {}},
-    }
-    before = json.dumps(config)
-
-    assert without_empty_tag_nodes(config, KINDS) == {
-        "interfaces": {"dummy": {"dum0": {"disable": {}, "ip": {}}, "dum1": {}}},
-        "system": {}, "unknown": {"dummy": {}},
-    }
-    assert without_empty_tag_nodes({"interfaces": {"dummy": {}}}, KINDS) == {"interfaces": {}}
-    assert json.dumps(config) == before
-
-
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_a_tag_node_without_a_value_is_told_by_the_routers_own_tree(version):
-    config = {"firewall": {"ipv4": {"name": {"FOO": {"rule": {}}}}}, "service": {"ssh": {}, "lldp": {"interface": {}}}}
-
-    assert without_empty_tag_nodes(config, kinds_for(version)) == {
-        "firewall": {"ipv4": {"name": {"FOO": {}}}}, "service": {"ssh": {}, "lldp": {}},
-    }

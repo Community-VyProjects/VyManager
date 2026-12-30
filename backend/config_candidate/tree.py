@@ -166,25 +166,6 @@ def _delete(config: Config, steps: List[Step], value: Optional[str]) -> None:
         del parents[-1][steps[-2].name]
 
 
-def without_empty_tag_nodes(config: Config, kinds: Kinds) -> Config:
-    """The config without its tag nodes that have no value. What the reference tree does not know stays."""
-    kept: Config = {}
-    for name, node in config.items():
-        known = kinds.get(name)
-        if isinstance(node, dict) and isinstance(known, dict):
-            if known.get(KINDS_KEY, "N").startswith("T"):
-                if not node:
-                    continue
-                node = {
-                    value: without_empty_tag_nodes(below, known) if isinstance(below, dict) else below
-                    for value, below in node.items()
-                }
-            else:
-                node = without_empty_tag_nodes(node, known)
-        kept[name] = node
-    return kept
-
-
 def apply_operation(config: Config, kinds: Kinds, operation: Operation) -> None:
     """Apply one ``{"op": "set"|"delete", "path": [...]}`` to config in place."""
     op, steps, value = parse_operation(kinds, operation)

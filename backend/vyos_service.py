@@ -1555,7 +1555,7 @@ class VyOSService:
         except Exception:
             logger.warning("Could not read the router before arming a commit-confirm for instance %s", instance_id)
             return commit_confirm_state.DEFAULT_ACTION, True, None
-        baseline = reconcile_baseline(instance_id, before, read=mark)
+        baseline = reconcile_baseline(instance_id, before, read=mark, version=self.get_version())
         saved = saved_config.read_saved_config(self, before)
         on_disk = saved.tree if saved is not None else baseline
         return commit_confirm_state.router_action(before), on_disk is None or on_disk != before, None
