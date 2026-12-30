@@ -136,3 +136,8 @@ class AccessListMapper(BaseFeatureMapper):
         path = self.get_rule_endpoint_path(list_type, name, rule, endpoint)
         leaves = tuple(sorted(ENDPOINT_LEAVES[list_type][endpoint]))
         return path + [choice(f"{FAMILIES[list_type]} rule {endpoint}", leaf, leaves)]
+
+    def get_rule_endpoint_leaf(
+        self, list_type: str, name: str, rule: str, endpoint: str, leaf: str, value: str
+    ) -> List[str]:
+        return self.get_rule_endpoint_leaf_path(list_type, name, rule, endpoint, leaf) + [value]

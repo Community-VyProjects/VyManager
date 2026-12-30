@@ -355,7 +355,7 @@ def _emit_leaf(
     proto: str,
     verb: str,
     suffix: Optional[str],
-    vrf_name: str,
+    vrf_path: List[str],
     value: Optional[str],
 ) -> bool:
     """Queue one leaf the global builder does not expose.
@@ -373,7 +373,7 @@ def _emit_leaf(
     args = tuple(_split_value(value, len(params))) if params else ()
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
-        wrapped = PathPrefixMapper(_LEAF_CLASSES[proto](), ["vrf", "name", vrf_name])
+        wrapped = PathPrefixMapper(_LEAF_CLASSES[proto](), vrf_path)
     path = getattr(wrapped, gname)(*args)
     if verb == "set":
         inner.add_set(path)
@@ -403,7 +403,8 @@ def _run_feature_op(
 ) -> Any:
     owner.mappers["vrf"].require_feature(proto)
     inner = FEATURE_BUILDERS[proto](owner.version)
-    _install_prefix(inner, ["vrf", "name", vrf_name])
+    vrf_path = owner.mappers["vrf"].get_vrf_path(vrf_name)
+    _install_prefix(inner, vrf_path)
     key = _mode_key(proto, verb, suffix)
     if suffix and key in DIRECT:
         _call_aliased(inner, verb, proto, suffix, value)
@@ -416,7 +417,7 @@ def _run_feature_op(
         if method is not None:
             _call_with_packed_value(method, value)
             return _queue(owner, inner)
-    if not _emit_leaf(inner, proto, verb, suffix, vrf_name, value):
+    if not _emit_leaf(inner, proto, verb, suffix, vrf_path, value):
         raise AttributeError(f"{verb}_vrf_{proto}" + (f"_{suffix}" if suffix else ""))
     return _queue(owner, inner)
 
@@ -438,11 +439,10 @@ def run_vrf_protocol_op(
     if proto in FEATURE_BUILDERS:
         return _run_feature_op(owner, verb, proto, suffix, vrf_name, value)
 
-    prefix = ["vrf", "name", vrf_name]
     if suffix is None:
         if value is not None:
             raise ArityError("takes no value")
-        path = prefix + ["protocols", proto]
+        path = owner.mappers["vrf"].get_vrf_protocol(vrf_name, proto)
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
     inner = PROTOCOL_BUILDERS[proto](owner.version)
@@ -452,9 +452,9 @@ def run_vrf_protocol_op(
     if method is None:
         raise AttributeError(inner_name)
     _call_with_packed_value(method, value)
+    prefix = owner.mappers["vrf"].get_vrf_path(vrf_name)
     for op in inner.get_operations():
-        path = op.get("path") or []
-        owner._operations.append({"op": op["op"], "path": prefix + list(path)})
+        owner._operations.append({"op": op["op"], "path": prefix + op["path"]})
     return owner
 
 

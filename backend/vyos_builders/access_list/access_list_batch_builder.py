@@ -65,12 +65,12 @@ class AccessListBatchBuilder(BatchBuilder):
     ) -> "AccessListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
         # The leaf check runs first, so a leaf the list type lacks is named as such.
-        path = mapper.get_rule_endpoint_leaf_path(list_type, name, rule, endpoint, leaf)
+        mapper.get_rule_endpoint_leaf_path(list_type, name, rule, endpoint, leaf)
         if leaf == "network" and list_type == "ipv6":
             value = prefix("network", value, "ipv6")
         else:
             value = ipv4_address("address", value)
-        return self.add_set(path + [value])
+        return self.add_set(mapper.get_rule_endpoint_leaf(list_type, name, rule, endpoint, leaf, value))
 
     def _delete_leaf(self, list_type: str, name: str, rule: str, endpoint: str, leaf: str) -> "AccessListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
