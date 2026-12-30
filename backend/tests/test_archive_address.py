@@ -283,6 +283,8 @@ def test_a_location_that_does_not_parse_is_a_fixed_error(location, quoted):
     ("http://u:pw@[2001:db8::1]:8080/a", "http://u:pw@[2001:db8::1]:8080/a/config.boot"),
     ("HTTPS://u:pw@h/a/", "https://u:pw@h/a/config.boot"),
     ("https://h/a", "https://h/a/config.boot"),
+    # The query the listing and the diff send.
+    ("https://u:pw@h/a?tok=1", "https://u:pw@h/a/config.boot?tok=1"),
     ("tftp://h/cfg", "tftp://h/cfg/config.boot"),
     ("tftp://u@h/cfg", "tftp://h/cfg/config.boot"),
 ])
@@ -1765,6 +1767,46 @@ def test_a_server_that_only_speaks_compressed_ssh_is_refused(monkeypatch):
             await server.wait_closed()
 
     assert _run(scenario()) == ([], "SFTP connection failed")
+
+
+@pytest.mark.parametrize("failing", ["version line", "algorithm names", "user name"])
+def test_a_connect_that_fails_on_text_is_a_failed_connection(monkeypatch, caplog, failing):
+    """asyncssh raises a plain ValueError for text it cannot decode or prepare, not an error of its own."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    caplog.set_level(logging.WARNING)
+    # A KEXINIT: the cookie, then a first name list of one byte that is not ASCII.
+    kexinit = b"\x14" + b"c" * 16 + (1).to_bytes(4, "big") + b"\xe9" + (0).to_bytes(4, "big") * 9 + b"\0" * 5
+    padding = 8 - (len(kexinit) + 5) % 8 + 8
+    packet = (len(kexinit) + padding + 1).to_bytes(4, "big") + bytes([padding]) + kexinit + b"\0" * padding
+    greeting = b"SSH-2.0-Sauvegarde\xe9\r\n" if failing == "version line" else b"SSH-2.0-backup\r\n" + packet
+
+    async def greet(reader, writer):
+        writer.write(greeting)
+        await reader.read()
+        writer.close()
+
+    async def scenario():
+        if failing == "user name":
+            server, port, _key = await _ssh_server(sftp_factory=_SFTPServer)
+        else:
+            server = await asyncio.start_server(greet, "127.0.0.1", 0)
+            port = server.sockets[0].getsockname()[1]
+        user = "\u0221" if failing == "user name" else "vyos"
+        location = f"sftp://{user}:pw@backup.example:{port}/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            assert await archive_url.list_archive_files(location, **kwargs) == []
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return str(raised.value)
+        finally:
+            server.close()
+
+    assert _run(scenario()) == "SFTP connection failed"
+    failures = [r.getMessage() for r in caplog.records if r.name == "utils.archive_url"]
+    expected = "SASLPrepError" if failing == "user name" else "UnicodeDecodeError"
+    assert failures == [f"SFTP connection failed: {expected}"] * 2
 
 
 def test_the_checked_addresses_are_tried_in_turn(monkeypatch):

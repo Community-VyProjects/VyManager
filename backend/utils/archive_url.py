@@ -28,7 +28,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import asyncssh
 import httpx
-from asyncssh.packet import PacketDecodeError
 from utils.ssh import connect as connect_ssh
 
 logger = logging.getLogger(__name__)
@@ -371,7 +370,7 @@ async def _connect_sftp(
     server cannot be reached.
     """
     if open_conn is None or instance_id is None:
-        raise ValueError("SFTP archive connections require an active instance")
+        raise RuntimeError("SFTP archive connections require an active instance")
     port = location.port or 22
     # No compression: _BoundedInput counts what arrives, and a few packed megabytes unpack to gigabytes.
     connect_kwargs: Dict[str, Any] = {"compression_algs": ["none"]}
@@ -408,7 +407,8 @@ async def _connect_sftp(
         if isinstance(exc, asyncio.TimeoutError):
             logger.warning("SFTP connection timed out")
             raise ArchiveError("SFTP connection timed out") from None
-        if isinstance(exc, (OSError, asyncssh.Error)):
+        if isinstance(exc, (OSError, asyncssh.Error, ValueError)):
+            # ValueError: a version line or an algorithm name that is not ASCII, a user name SSH has no form for.
             logger.warning("SFTP connection failed: %s", type(exc).__name__)
             raise ArchiveError("SFTP connection failed") from None
         raise
@@ -458,8 +458,8 @@ def _unix_time(seconds: Optional[int]) -> Optional[str]:
         return None
 
 
-# What an SFTP session fails with: the server's refusal, a lost connection, a reply that does not parse.
-_SFTP_FAILURES = (asyncssh.Error, OSError, PacketDecodeError)
+# What an SFTP session fails with: the server's refusal, a lost connection, a reply that does not parse (ValueError).
+_SFTP_FAILURES = (asyncssh.Error, OSError, ValueError)
 
 
 async def _list_sftp(
@@ -903,6 +903,8 @@ async def _fetch_sftp_content(
         data = await _over_sftp(
             location, read, most=2 * max_bytes + _SSH_OVERHEAD_BYTES, open_conn=open_conn, instance_id=instance_id,
         )
+    except ArchiveError:
+        raise
     except _SFTP_FAILURES as exc:
         logger.warning("SFTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("SFTP file read failed") from None
@@ -966,7 +968,8 @@ def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
     host keeps its brackets, SCP is written like SFTP, and the credentials
     stay. A caller that shows the URL, or an error quoting it, masks it.
 
-      - SCP/SFTP/FTP/HTTP/HTTPS: the location with the filename appended
+      - SCP/SFTP/FTP: the location with the filename appended to its path
+      - HTTP/HTTPS: the same, with the location's query as the diff asks for it
       - TFTP: the same; it has no login
       - git+https: Not supported for load
 
@@ -988,7 +991,8 @@ def transform_archive_to_load_url(archive_url: str, filename: str) -> str:
         credentials = f"{location.username}:{location.password}@" if location.password else f"{location.username}@"
 
     if location.scheme in ("scp", "sftp", "ftp", "http", "https"):
-        return f"{location.scheme}://{credentials}{location.host}{port}{location.path}{filename}"
+        query = f"?{location.query}" if location.query and location.scheme in ("http", "https") else ""
+        return f"{location.scheme}://{credentials}{location.host}{port}{location.path}{filename}{query}"
     if location.scheme == "tftp":
         return f"{location.scheme}://{location.host}{port}{location.path}{filename}"
     raise ArchiveError("Unsupported protocol")

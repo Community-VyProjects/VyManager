@@ -362,7 +362,7 @@ def test_sftp_archive_without_instance_does_not_connect(monkeypatch):
         raise AssertionError("unpinned SSH connect")
 
     monkeypatch.setattr(archive_url.asyncssh, "connect", fail_connect)
-    with pytest.raises(ValueError, match="active instance"):
+    with pytest.raises(RuntimeError, match="active instance"):
         _run(archive_url.list_archive_files("scp://backup.example/cfg/"))
 
 
@@ -715,7 +715,7 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
             return None
 
         def start_sftp_client(self, **kwargs):
-            raise ValueError("archive read failed")
+            raise RuntimeError("archive read failed")
 
     async def fake_connect(*args, **kwargs):
         assert conn.held == 0
@@ -724,7 +724,7 @@ def test_pin_survives_a_later_sftp_failure(monkeypatch):
     monkeypatch.setattr(ssh.asyncssh, "connect", fake_connect)
     _archive_host_answers(monkeypatch)
     conn = _Conn(row=None)
-    with pytest.raises(ValueError, match="archive read failed"):
+    with pytest.raises(RuntimeError, match="archive read failed"):
         _run(archive_url.list_archive_files(
             "sftp://vyos:secret@backup.example/cfg/",
             open_conn=_opener(conn),
