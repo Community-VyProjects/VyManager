@@ -104,8 +104,8 @@ def op_result_key(name: Any) -> str:
 def gql_result(gql: Optional[dict], alias: str) -> Optional[Any]:
     """The ``data.result`` of one alias, or ``None`` when that read failed.
 
-    Logged at debug level: the dashboard polls every few seconds, and each
-    caller keeps its card's last snapshot.
+    Logged at debug level: the dashboard reads through this every few seconds.
+    A caller that reports a failure takes its text from ``gql_errors``.
     """
     node = (gql or {}).get(alias)
     if not isinstance(node, dict):
