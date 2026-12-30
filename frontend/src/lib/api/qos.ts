@@ -1,3 +1,4 @@
+import type { Messages } from "next-intl";
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "../validators/number-range";
@@ -213,8 +214,12 @@ export interface QoSInterfaceStats {
   classes: QoSClassStats[];
 }
 
+/** A CAKE tin is named by its key in `qos.cake.tins`. */
+export type QoSCakeTinKey = keyof Messages["qos"]["cake"]["tins"];
+
 export interface QoSCakeTin {
-  name: string;                    // "Bulk", "Best Effort", "Voice", "Tin 0", ...
+  index: number;                   // position in the qdisc's tins
+  key: QoSCakeTinKey | null;       // null when the diffserv mode names no tins: the screen numbers it
   threshold_rate: number | null;   // bits/s
   sent_bytes: number;
   sent_packets: number;

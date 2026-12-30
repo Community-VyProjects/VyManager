@@ -1,3 +1,4 @@
+import type { Messages } from "next-intl";
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { VyOSResponse } from "../types/api";
@@ -28,13 +29,16 @@ export interface DhcpRoute {
 
 export type DhcpCatalogValue = boolean | string | string[] | DhcpRoute[];
 
+/** A catalog leaf is named by its token in `dhcpServer.catalog.labels`. */
+export type DhcpCatalogToken = keyof Messages["dhcpServer"]["catalog"]["labels"];
+/** The heading over a run of leaves; the screen holds its text. */
+export type DhcpCatalogGroup = "subnet" | "options" | "parameters" | "server" | "dynamic-dns";
+
 export interface DhcpCatalogLeaf {
-  token: string;
+  token: DhcpCatalogToken;
   kind: "flag" | "text" | "multi" | "route";
-  label: string;
-  help: string;
   choices: string[];
-  group: string;
+  group: DhcpCatalogGroup;
   /** The bounds of a numeric leaf; null on every other leaf. */
   range: NumberRange | null;
 }

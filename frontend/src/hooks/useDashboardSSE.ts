@@ -123,7 +123,6 @@ export interface BgpPeerData {
 
 export interface BgpAddressFamilyData {
   afi: string;                   // raw key, e.g. "ipv4_unicast"
-  label: string;                 // display label, e.g. "IPv4 Unicast"
   router_id: string | null;
   local_as: number | null;
   vrf_name: string | null;

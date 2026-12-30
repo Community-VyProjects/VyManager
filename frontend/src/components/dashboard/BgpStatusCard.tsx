@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { X, Route, Clock, ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
+import { formatUnknownAfi, statusAfiNameKey } from "@/components/bgp/afi-name";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
@@ -82,10 +83,12 @@ function PeerRow({ peer }: { peer: BgpPeerData }) {
 
 function FamilySection({ family }: { family: BgpAddressFamilyData }) {
   const t = useTranslations("dashboard");
+  const tb = useTranslations("bgp");
+  const nameKey = statusAfiNameKey(family.afi);
   return (
     <div>
       <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/40 border-b text-[11px] text-muted-foreground sticky top-0">
-        <span className="font-semibold tracking-wide uppercase">{family.label}</span>
+        <span className="font-semibold tracking-wide uppercase">{nameKey ? tb(`content.afiNames.${nameKey}`) : formatUnknownAfi(family.afi)}</span>
         {family.local_as != null && <span className="font-mono">{t("bgp.localAs", { as: String(family.local_as) })}</span>}
         {family.router_id && <span className="font-mono opacity-70">{t("bgp.routerId", { id: family.router_id })}</span>}
         <div className="flex-1" />

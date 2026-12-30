@@ -111,7 +111,7 @@ export function StaticMappingModal({
     }
     const badOption = catalogRangeProblem(mappingLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", badOption));
+      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
       return;
     }
 

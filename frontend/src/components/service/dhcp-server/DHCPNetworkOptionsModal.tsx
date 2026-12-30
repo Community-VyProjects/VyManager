@@ -78,7 +78,7 @@ export function DHCPNetworkOptionsModal({
     }
     const badOption = catalogRangeProblem(leaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", badOption));
+      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
       return;
     }
     const operations = [
@@ -192,7 +192,7 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="net-domain-name">{t("subnetForm.domainName")}</Label>
+            <Label htmlFor="net-domain-name">{t("catalog.labels.domain-name")}</Label>
             <Input
               id="net-domain-name"
               value={draft.domainName}

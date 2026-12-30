@@ -65,7 +65,7 @@ export function DHCPServerSettingsModal({
   const handleSubmit = async () => {
     const badOption = catalogRangeProblem(globalLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", badOption));
+      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
       return;
     }
     setLoading(true);
