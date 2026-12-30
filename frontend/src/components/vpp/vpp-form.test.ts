@@ -6,6 +6,7 @@ import type { VppLoopbackConfig } from "@/lib/api/vpp";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs } from "./vpp-form";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { messageCatalog } from "@/lib/test-messages";
+import { sourceCode } from "@/lib/test-source";
 
 describe("vppTabs", () => {
   it("gives bonding addresses, members and VIFs", () => {
@@ -71,10 +72,10 @@ describe("VPP dialogs", () => {
   });
 
   it("refuses to delete a bond, bridge or xconnect member without posting", () => {
-    const page = source("../../app/network/interfaces/page.tsx");
+    const page = sourceCode("app/network/interfaces/page.tsx");
     assert.match(
       page,
-      /run: async \(\) => \{[\s\S]{0,120}?const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw new Error\(message\);\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
+      /run: async \(\) => \{\s*const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw new Error\(message\);\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
     );
     for (const key of ['tVpp("delete.inUse", { name, owner: hold.owner })', 'tVpp("delete.inFeature", { name, held: hold.held })', 'tVpp("delete.inPppoe", { name, held: hold.held })']) {
       assert.ok(page.includes(key), key);

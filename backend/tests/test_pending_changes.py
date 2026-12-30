@@ -148,14 +148,28 @@ def test_with_no_organization_on_either_side_nobody_is_named_but_oneself(client,
 
     assert [change["author"] for change in listed(client)] == [
         {"name": "Alice", "mine": True, "other_organization": False},
-        {"name": None, "mine": False, "other_organization": True},
+        {"name": None, "mine": False, "other_organization": False},
     ]
+
+
+@pytest.mark.parametrize("theirs, viewers", [(None, "org-1"), ("org-1", None)])
+def test_an_organization_known_on_one_side_only_is_not_called_another_one(client, monkeypatch, theirs, viewers):
+    staged(BOB, org=theirs)
+    monkeypatch.setitem(client.orgs, "alice", viewers)
+
+    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": False}
+
+
+def test_ones_own_change_staged_in_another_organization_is_still_ones_own(client):
+    staged(ALICE, org="org-2", row="inst-2")
+
+    assert listed(client)[0]["author"] == {"name": "Alice", "mine": True, "other_organization": False}
 
 
 def test_a_change_staged_with_no_user_is_nobodys(client):
     candidate_state.stage("inst-1", (operation("system", "host-name", "edge"),), "rolling", "system")
 
-    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": True}
+    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": False}
 
 
 M = masking.MASK
@@ -648,7 +662,7 @@ def test_nobody_is_told_when_nothing_was_taken_out(client, told):
     staged(ALICE)
     del told[:]
 
-    assert candidate_state.remove("inst-1", ["no-such-id"]) == []
+    assert candidate_state.remove_on(candidate_tests.ROUTER, ["no-such-id"]) == []
     assert client.http.post("/vyos/config/pending/discard", headers={"x-test-user": "bob"}).json()["removed"] == 0
     assert told == []
 
@@ -692,7 +706,7 @@ def test_a_change_taken_out_while_the_caller_was_being_checked_is_a_404(client, 
     bobs = staged(BOB)
 
     async def is_admin(conn, user_id):
-        candidate_state.remove("inst-1", [bobs.id])  # its author discards it meanwhile
+        candidate_state.remove_on(candidate_tests.ROUTER, [bobs.id])  # its author discards it meanwhile
         return True
 
     monkeypatch.setattr(fastapi_permissions, "_is_admin", is_admin)
@@ -911,14 +925,31 @@ def test_a_removal_is_noted_for_the_router_it_was_made_on_though_the_row_loses_i
     assert [(entry["device_key"], [change["id"] for change in entry["changes"]]) for entry in noted] == [(router, [bobs.id])]
 
 
+def test_nothing_is_removed_for_a_row_that_does_not_share_the_router(client, noted):
+    bobs = staged(BOB)
+    pending.device_keys.rejected("inst-1")  # it still names the router
+
+    assert pending._remove_between_commits("inst-1", [bobs], None) == []
+
+    assert candidate_state.pending_on(candidate_tests.ROUTER) == (bobs,)
+    assert noted == []
+
+
 def test_the_router_is_looked_up_once_for_a_removal(client, noted, monkeypatch):
     bobs = staged(BOB)
     client.admins.add("u-alice")
-    monkeypatch.setattr(candidate_state, "remove", None)  # removing by the row would look the router up again
+    router_of = candidate_state.router_of
 
-    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+    def then_the_router_refuses_the_row(instance_id):
+        router = router_of(instance_id)
+        pending.device_keys.rejected(instance_id)  # a second lookup would find no router
+        return router
 
-    assert len(noted) == 1 and pending_ids() == []
+    monkeypatch.setattr(candidate_state, "router_of", then_the_router_refuses_the_row)
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").json() == {"success": True, "removed": 1}
+
+    assert len(noted) == 1 and candidate_state.pending_on(candidate_tests.ROUTER) == ()
 
 
 def test_a_removal_is_noted_before_the_routers_write_lock_is_let_go(client, monkeypatch):

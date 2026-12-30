@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { messageCatalog } from "@/lib/test-messages";
+import { sourceCode } from "@/lib/test-source";
 
 // The page Cancel / Apply confirm is one shared dialog. These checks catch a screen
 // growing its own copy again.
@@ -475,7 +476,7 @@ describe("page confirm dialog", () => {
   });
 
   it("builds the PPPoE server deletes and session reset each render and closes the confirm when its subject goes", () => {
-    const page = read("src/app/service/pppoe-server/page.tsx");
+    const page = sourceCode("app/service/pppoe-server/page.tsx");
     assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
     assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
     assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
@@ -484,7 +485,7 @@ describe("page confirm dialog", () => {
     // the confirm, so a failed reset's error stays; the config subjects still close when they go.
     assert.match(page, /case "sessionReset": return true;/);
     assert.match(page, /case "interface": return config\.interfaces\.some\(/);
-    assert.match(page, /run: \(\) => pppoeServerService\.resetSession\(subject\.username\),\n(\s*\/\/[^\n]*\n)?\s*onSuccess: \(\) => void fetchSessions\(\),/);
+    assert.match(page, /run: \(\) => pppoeServerService\.resetSession\(subject\.username\),\s*onSuccess: \(\) => void fetchSessions\(\),/);
     assert.match(page, /\} from "@\/components\/service\/pppoe-server";/);
     // Every delete and the session reset go through the confirm: seven calls, seven confirm openers.
     assert.equal(page.match(/pppoeServerService\.(delete\w*|resetSession)\(/g)?.length, 7);
@@ -542,7 +543,7 @@ describe("page confirm dialog", () => {
     assert.match(openvpn, /const subjectPresent = confirmSubject !== null && existingNames\.includes\(confirmSubject\.name\);/);
     assert.match(openvpn, /run: \(\) => openvpnService\.deleteInterface\(subject\.name\),\n\s*onSuccess: reload,/);
     assert.equal(openvpn.match(/openConfirm\(\{ kind:/g)?.length, 1);
-    const wireguard = read("src/app/vpn/wireguard/page.tsx");
+    const wireguard = sourceCode("app/vpn/wireguard/page.tsx");
     assert.match(
       wireguard,
       /\(confirmSubject\?\.kind !== "peer" \|\| confirmIface\.peers\.some\(\(p\) => p\.name === confirmSubject\.name\)\);/,
@@ -551,7 +552,7 @@ describe("page confirm dialog", () => {
     assert.match(wireguard, /if \(blocked\) throw new Error\(problemText\(blocked\)\);\n\s*return wireguardService\.deletePeer\(subject\.interface, subject\.name\);/);
     assert.equal(wireguard.match(/problemText\(blocked\)/g)?.length, 1);
     // Deleting the selected interface clears the selection after the dialog closed.
-    assert.match(wireguard, /onSuccess: \(\) => \{\n(\s*\/\/[^\n]*\n)?\s*setSelectedInterface\(\(selected\) => \(selected === subject\.name \? null : selected\)\);/);
+    assert.match(wireguard, /onSuccess: \(\) => \{\s*setSelectedInterface\(\(selected\) => \(selected === subject\.name \? null : selected\)\);/);
     assert.equal(wireguard.match(/wireguardService\.delete\w*\(/g)?.length, 2);
     assert.equal(wireguard.match(/openConfirm\(\{ kind:/g)?.length, 2);
   });

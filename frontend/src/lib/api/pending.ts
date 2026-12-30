@@ -4,9 +4,10 @@ import { apiClient } from "./client";
 // backend/routers/config/pending.py.
 
 export interface PendingAuthor {
-  /** Null for a user in another organization, and for a change staged with no user. */
+  /** Given for the caller, and for a user known to be in the caller's organization; else null. */
   name: string | null;
   mine: boolean;
+  /** Only when both organizations are known and differ. */
   other_organization: boolean;
 }
 

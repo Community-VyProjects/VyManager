@@ -153,7 +153,7 @@ def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeyp
             assert outcome.confirm_until == timer.expires_at  # a lost answer may have armed it too
         finally:
             commit_confirm_state.clear("inst-stage")
-            candidate_state.clear("inst-stage")
+            candidate_state.remove_on(ROUTER, [change.id])
 
 
 def test_a_timer_that_has_run_out_when_the_commit_is_done_is_still_the_commits(stored, monkeypatch):
@@ -488,14 +488,17 @@ def test_the_write_lock_is_held_from_the_read_to_the_removal(stored, monkeypatch
     change = stage(svc, HOST_NAME)
     lock = device_keys.write_lock("inst-stage")
     held = []
-    show, send, remove = svc.device.show, svc.device.configure_multiple_op, candidate_state.remove
-    svc.device.show = lambda path=None: (held.append(lock._is_owned()), show(path))[1]
-    svc.device.configure_multiple_op = lambda op_path=None: (held.append(lock._is_owned()), send(op_path))[1]
-    monkeypatch.setattr(candidate_state, "remove", lambda *args: (held.append(lock._is_owned()), remove(*args))[1])
+    show, send, remove = svc.device.show, svc.device.configure_multiple_op, candidate_state.remove_on
+    svc.device.show = lambda path=None: (held.append(("read", lock._is_owned())), show(path))[1]
+    svc.device.configure_multiple_op = lambda op_path=None: (held.append(("send", lock._is_owned())), send(op_path))[1]
+    monkeypatch.setattr(
+        candidate_state, "remove_on", lambda *args: (held.append(("remove", lock._is_owned())), remove(*args))[1],
+    )
 
     svc.commit_staged([change.id])
 
-    assert held and all(held) and len(held) >= 3
+    assert {step for step, _ in held} == {"read", "send", "remove"}
+    assert all(owned for _, owned in held), held
     assert not lock._is_owned()
 
 
@@ -1920,6 +1923,28 @@ def test_the_history_shows_commits_that_did_not_go_through_staging(api, monkeypa
         "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
     }]
     assert (restore["scope"], restore["status"], restore["changes"]) == ("restore", "applied", [])
+
+
+def test_a_commit_with_no_recorded_user_is_not_put_in_another_organization(api, monkeypatch):
+    stage(api.svc, HOST_NAME)
+    when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    async def recent(device_key, limit):
+        return [pending.config_commits.Entry(
+            id="e1", device_key=ROUTER, instance_id="inst-stage", actor_id=None, actor_name=None, actor_org_id=None,
+            scope="direct", status="applied", created_at=when, confirm_until=when, confirmed_at=when,
+            changes=[{
+                "id": "c1", "feature": None, "train": "rolling", "author_id": None, "author_name": None,
+                "author_org_id": None, "operations": [],
+            }],
+        )]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    commit = history(api).json()["commits"][0]
+
+    nobody = {"name": None, "mine": False, "other_organization": False}
+    assert commit["actor"] == commit["changes"][0]["author"] == commit["confirmation"]["by"] == nobody
 
 
 def test_the_history_needs_read_on_the_configuration(api, monkeypatch):

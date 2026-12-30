@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
 import { messageCatalog } from "@/lib/test-messages";
+import { withoutComments } from "@/lib/test-source";
 
 // Every page that shows a router feature renders through ReadGate and decides nothing about access
 // itself: no page keeps its own wait for the permissions, failed-read line or refusal.
@@ -1648,11 +1649,11 @@ describe("a failed read", () => {
 
   it("runs the first load again on the two pages whose load lives in their mount effect", () => {
     for (const path of ["src/app/console/page.tsx", "src/app/monitoring/page.tsx"]) {
-      const text = readFileSync(path, "utf8");
+      const text = withoutComments(readFileSync(path, "utf8"));
       // The retry counts up, and the count is what the effect that loads depends on.
       assert.deepEqual(attributesOf(jsxElements(parsed[path]).filter((element) => tagOf(element) === "PageLoadFailed")[0]), { message: "loadError", onRetry: "() => setAttempt((count) => count + 1)" }, path);
       assert.match(text, /const \[attempt, setAttempt\] = useState\(0\);/, path);
-      assert.match(text, /const load = async \(\) => \{\s*try \{\s*setLoading\(true\);\s*setLoadError\(null\);[\s\S]*?\n    load\(\);\n    return \(\) => \{\n      stale = true;\n    \};\n[^\n]*\n  \}, \[attempt\]\);/, path);
+      assert.match(text, /const load = async \(\) => \{\s*try \{\s*setLoading\(true\);\s*setLoadError\(null\);[\s\S]*?\n    load\(\);\n    return \(\) => \{\n      stale = true;\n    \};\s*\}, \[attempt\]\);/, path);
       assert.equal(text.match(/\battempt\b/g)?.length, 2, path);
     }
   });

@@ -7,6 +7,7 @@ import ts from "typescript";
 import { parse, isArgumentElement, isNumberElement, isPluralElement, isPoundElement, isSelectElement, isTagElement } from "@formatjs/icu-messageformat-parser";
 import { locales } from "./config";
 import { messageCatalog, messageTexts } from "@/lib/test-messages";
+import { withoutComments } from "@/lib/test-source";
 
 const messagesRoot = join(dirname(fileURLToPath(import.meta.url)), "../../messages");
 
@@ -357,20 +358,18 @@ export function proseParenPlurals(source: string): string[] {
   const hits: string[] = [];
   const lines = source.split("\n");
   for (const line of lines) {
-    if (/^\s*(\/\/|\*|{\/\*)/.test(line)) continue;
     const quoted = [...line.matchAll(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g)].map((match) => match[0]);
     const templates = [...line.matchAll(/`(?:[^`\\]|\\.)*`/g)].map((match) => match[0]);
     for (const chunk of [...quoted, ...templates]) {
       for (const match of chunk.matchAll(pattern)) hits.push(match[0]);
     }
   }
-  const textLines = lines.map((line) => (/^\s*(\/\/|\*|{\/\*)/.test(line) ? "" : line));
   const pieces: string[] = [];
   let elementDepth = 0;
   let expressionDepth = 0;
   const expressionStack: number[] = [];
   const elementStack: number[] = [];
-  for (const line of textLines) {
+  for (const line of lines) {
     let index = 0;
     let text = "";
     while (index < line.length) {
@@ -721,7 +720,7 @@ describe("message catalogs", () => {
     for (const suffix of [".tsx", ".ts"]) {
       for (const file of walkFiles(srcRoot, suffix)) {
         if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
-        const hits = proseParenPlurals(readFileSync(file, "utf8"));
+        const hits = proseParenPlurals(withoutComments(readFileSync(file, "utf8"), file));
         for (const hit of hits) hacks.push(`${file} ${hit}`);
       }
     }
@@ -786,7 +785,6 @@ describe("message catalogs", () => {
     assert.deepEqual(proseParenPlurals("<Row onChange={handle(s)} />\nif (sources.includes(s)) {"), []);
     assert.deepEqual(proseParenPlurals("<Row onChange={(s) => pick(s)} />\nif (sources.includes(s)) {"), []);
     assert.deepEqual(proseParenPlurals("`${m}:${String(s).padStart(2, \"0\")}`"), []);
-    assert.deepEqual(proseParenPlurals("// remove the old row(s)"), []);
   });
 
   it("does not use a singular branch a language never selects", () => {
