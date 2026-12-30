@@ -2,13 +2,14 @@
 
 import ast
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, Iterator, List, Optional, Union
 
 import pytest
 
 from tests.backend_sources import BACKEND, backend_sources, backend_trees, parsed
 
 TESTS = BACKEND / "tests"
+Names = Dict[str, Union[ast.AST, Path]]
 
 
 def _write(root: Path, *names: str) -> None:
@@ -70,7 +71,7 @@ def test_a_renamed_import_is_read_by_its_own_name(source, read_as):
 # ---------------------------------------------------------------------------
 
 
-def _path_of(node: Union[ast.AST, Path, None], names: Dict[str, Union[ast.AST, Path]], file: Path) -> Optional[Path]:
+def _path_of(node: Union[ast.AST, Path, None], names: Names, file: Path) -> Optional[Path]:
     """The path an expression built from ``__file__`` stands for; ``None`` when it is not such an expression."""
     if isinstance(node, Path):
         return node
@@ -80,9 +81,13 @@ def _path_of(node: Union[ast.AST, Path, None], names: Dict[str, Union[ast.AST, P
         others = {name: value for name, value in names.items() if name != node.id}
         return _path_of(names.get(node.id), others, file)
     if isinstance(node, ast.Call):
-        if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute"):
+        called = getattr(node.func, "attr", getattr(node.func, "id", None))
+        if isinstance(node.func, ast.Attribute) and called in ("resolve", "absolute"):
             return _path_of(node.func.value, names, file)
-        return _path_of(node.args[0], names, file) if len(node.args) == 1 else None
+        if called not in ("Path", "str", "abspath", "realpath", "dirname") or len(node.args) != 1:
+            return None
+        path = _path_of(node.args[0], names, file)
+        return path and (path.parent if called == "dirname" else path)
     if isinstance(node, ast.Attribute) and node.attr == "parent":
         below = _path_of(node.value, names, file)
         return below and below.parent
@@ -95,41 +100,59 @@ def _path_of(node: Union[ast.AST, Path, None], names: Dict[str, Union[ast.AST, P
     return None
 
 
+def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of a module or function; a function inside it is given, but not what is in that one."""
+    todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        node = todo.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            todo.extend(ast.iter_child_nodes(node))
+
+
+def _walked(node: ast.AST) -> Optional[ast.AST]:
+    """The directory a call walks for Python files; ``None`` when the node is no such call."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+        return None
+    owner, method = node.func.value, node.func.attr
+    if method == "walk":
+        return node.args[0] if isinstance(owner, ast.Name) and owner.id == "os" and node.args else owner
+    pattern = ast.unparse(node.args[0]).strip("'\"") if node.args else ""
+    if (method == "rglob" or (method == "glob" and "**" in pattern)) and pattern.endswith((".py", "*")):
+        return owner
+    return None
+
+
 def _walks_of_the_backend(source: str, file: Path) -> List[int]:
     """Lines that walk ``backend/``, or a directory above it, for Python files.
 
     Read are ``rglob``, ``glob("**...")``, ``walk`` and ``os.walk`` on a path
-    written out from ``__file__`` or on ``BACKEND`` of this module's helper. A
-    path handed to a function as a parameter is not followed.
+    written out from ``__file__`` or on the ``BACKEND`` of ``tests.backend_sources``.
+    A path handed to a function as a parameter is not followed, and of a name
+    set twice in one function only the last value is read.
     """
-    tree = ast.parse(source)
-    names: Dict[str, Union[ast.AST, Path]] = {
-        target.id: node.value
-        for node in ast.walk(tree) if isinstance(node, ast.Assign)
-        for target in node.targets if isinstance(target, ast.Name)
-    }
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "tests.backend_sources":
-            names.update({alias.asname or alias.name: BACKEND for alias in node.names if alias.name == "BACKEND"})
     lines = []
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-            continue
-        owner, method = node.func.value, node.func.attr
-        pattern = ast.unparse(node.args[0]) if node.args else ""
-        if method == "rglob" or (method == "glob" and "**" in pattern):
-            if not pattern.strip("'\"").endswith((".py", "*")):
-                continue  # other files: documentation, JSON
-            root = _path_of(owner, names, file)
-        elif method == "walk" and isinstance(owner, ast.Name) and owner.id == "os" and node.args:
-            root = _path_of(node.args[0], names, file)
-        elif method == "walk":
-            root = _path_of(owner, names, file)
-        else:
-            continue
-        if root is not None and (root == BACKEND or root in BACKEND.parents):
-            lines.append(node.lineno)
-    return lines
+
+    def visit(scope: ast.AST, outer: Names) -> None:
+        nodes = list(_own_nodes(scope))
+        names = dict(outer)
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for parameter in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs):
+                names.pop(parameter.arg, None)
+        for node in sorted(nodes, key=lambda node: getattr(node, "lineno", 0)):
+            if isinstance(node, ast.Assign):
+                names.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
+            elif isinstance(node, ast.ImportFrom) and node.module == "tests.backend_sources":
+                names.update({alias.asname or alias.name: BACKEND for alias in node.names if alias.name == "BACKEND"})
+        for node in nodes:
+            root = _path_of(_walked(node), names, file)
+            if root is not None and (root == BACKEND or root in BACKEND.parents):
+                lines.append(getattr(node, "lineno"))
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visit(node, names)
+
+    visit(ast.parse(source), {})
+    return sorted(lines)
 
 
 def test_no_test_walks_the_backend_itself():
@@ -150,13 +173,25 @@ def test_no_test_walks_the_backend_itself():
     ("ROOT = Path(__file__).resolve().parents[2]\nROOT.rglob('*.py')", True),
     ("os.walk(Path(__file__).parents[1])", True),
     ("Path(__file__).parents[1].walk()", True),
+    ("os.walk(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))", True),
+    (
+        "def test_a():\n    root = Path(__file__).parents[1]\n    root.rglob('*.py')\n"
+        "def test_b(tmp_path):\n    root = tmp_path\n    root.rglob('*.py')", True,
+    ),
+    ("class TestX:\n    def test(self):\n        Path(__file__).parents[1].rglob('*.py')", True),
     ("from tests.backend_sources import BACKEND\nBACKEND.rglob('*.py')", True),
     ("from tests.backend_sources import BACKEND as B\nB.rglob('*.py')", True),
     ("BACKEND = Path(__file__).resolve().parents[1]\n(BACKEND / 'routers').rglob('*.py')", False),
     ("BACKEND = Path(__file__).resolve().parents[1]\nBACKEND.glob('*.py')", False),
     ("Path(__file__).parent.rglob('*.py')", False),
     ("ROOT = Path(__file__).resolve().parents[2]\n(ROOT / 'docs-site').rglob('*.md')", False),
+    (
+        "def test_a():\n    root = Path(__file__).parents[1] / 'routers'\n    root.rglob('*.py')\n"
+        "def test_b():\n    root = Path(__file__).parents[1]\n    root / 'app.py'", False,
+    ),
+    ("os.walk(os.path.dirname(os.path.abspath(__file__)))", False),
     ("def scan(root):\n    root.rglob('*.py')", False),
+    ("root = Path(__file__).parents[1]\ndef scan(root):\n    root.rglob('*.py')", False),
 ])
 def test_the_scan_knows_a_walk_of_the_backend(source, caught):
     assert bool(_walks_of_the_backend(source, TESTS / "test_x.py")) is caught

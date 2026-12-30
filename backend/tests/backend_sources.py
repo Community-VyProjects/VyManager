@@ -43,12 +43,13 @@ def backend_sources(*, with_tests: bool = False, backend: Path = BACKEND) -> Ite
 
 
 def parsed(source: str) -> ast.Module:
-    """The tree of a module, with each function or class it imports under another name read by its own name.
+    """The tree of a module, with every name of a ``from ... import x as y`` read as ``x``.
 
     After ``from device_keys import write_lock as lock`` a ``lock(...)`` in the
     tree is a call of ``write_lock``, so a scan that looks for the name finds it.
     The whole module is read that way: a local variable that happens to be
-    called ``lock`` is renamed too.
+    called ``lock`` is renamed too. ``import device_keys as keys`` is left as it
+    is: ``keys.write_lock`` still ends in the name.
     """
     tree = ast.parse(source)
     own_name = {

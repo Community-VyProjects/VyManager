@@ -30,6 +30,7 @@ from routers.monitoring import monitoring
 from routers.pppoe_server import pppoe_server
 from routers.session import session as session_router
 from tests.backend_sources import BACKEND, backend_trees
+
 SESSION_ROWS = re.compile(r"\b(?:FROM|JOIN|INTO|UPDATE)\s+active_sessions\b")
 
 # Every function that reads or writes ``active_sessions``, and why it may.

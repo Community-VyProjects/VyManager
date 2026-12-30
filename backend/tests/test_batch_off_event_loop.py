@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.backend_sources import BACKEND, backend_trees
+from tests.backend_sources import BACKEND, backend_trees, parsed
 
 # handler, file, blocking attribute, expected offload count
 OFFLOADED = [
@@ -675,7 +675,8 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
     call and a lambda used as a callback. A function defined inside is judged
     where it is called: by its name, like any other helper.
 
-    Not followed: a sync function handed around as a value and called on the
+    A helper imported under another name is followed in a tree from ``parsed``,
+    which reads it by its own. Not followed: a sync function handed around as a value and called on the
     loop elsewhere, a class whose ``__init__`` reads the router, and a
     property that does.
     """
@@ -775,7 +776,7 @@ PRELUDE = (
 
 
 def _scan(source: str) -> list[str]:
-    tree = ast.parse(PRELUDE + source)
+    tree = parsed(PRELUDE + source)
     return blocking_calls_on_the_event_loop(tree, blocking_helpers([tree]) | {"run_interface_batch"})
 
 
@@ -786,6 +787,7 @@ def _scan(source: str) -> list[str]:
         "return vyos_service.get_full_config(refresh=True)",
         "service.device.reboot()",
         "x = [service.config_file_save() for _ in range(1)]",
+        "from router_writes import _commit as write\n    write(service, builder)",
         # every commit path and device call, on any receiver
         "svc = service; return svc.execute_batch(builder)",
         "return get_session_vyos_service(request).commit_operations([])",

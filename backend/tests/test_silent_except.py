@@ -22,7 +22,6 @@ from utils import stream_tasks
 from vyos_mappers.ipsec.ipsec import IPSecMapper
 
 
-
 def _silent_handlers(src: str):
     tree = ast.parse(src)
     comment_lines = {

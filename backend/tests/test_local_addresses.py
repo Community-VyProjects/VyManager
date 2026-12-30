@@ -11,7 +11,6 @@ from vyos_mappers.local_addresses import local_addresses
 from vyos_mappers.vrf.config_parse import parse_vrf_members, vrf_member_paths
 
 
-
 def test_one_walker_names_every_interface_and_vlan_level():
     interfaces = {
         "ethernet": {
