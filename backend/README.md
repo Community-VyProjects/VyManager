@@ -479,7 +479,7 @@ Without version files, register the class in place of the factory.
 app.include_router(dummy.router)
 ```
 
-A builder needs no registration to be used: import it from the package that owns it. To list its operations under `GET /vyos/operations/{feature}`, add it to the tables in `routers/operations/operations.py`.
+A builder needs no registration to be used: import it from the package that owns it. Its operations are listed under `GET /vyos/operations/{feature}`: add it to `_BUILDER_REGISTRY` in `routers/operations/operations.py`, and to `_BINDINGS` there when its batch handler takes an argument from the request body or splits a value on something other than `,`. `tests/test_operations_router.py` fails for a feature that is missing or described wrongly.
 
 A feature with a permission of its own also needs its `FeatureGroup` in `rbac_permissions.py`: the enum, the feature list (`_INSTANCE_ADMIN_FEATURES`) and its parent's children.
 

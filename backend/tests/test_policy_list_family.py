@@ -80,7 +80,7 @@ def test_operations_vocab_uses_family_op_names_not_generic_list():
 
     for kind, (cls, set_op, delete_op) in BUILDERS.items():
         assert KIND_BUILDER[kind] is cls
-        ops = {item["op"] for item in describe_batch_builder(cls, max_args=5)}
+        ops = {item["op"] for item in describe_batch_builder(cls)}
         assert set_op in ops
         assert delete_op in ops
         assert "set_list" not in ops

@@ -10,7 +10,6 @@ import inspect
 import pytest
 from fastapi import HTTPException
 
-from routers.operations.operations import _BUILDER_REGISTRY
 from tests.local_route_client import MODULE, local_route_client
 from vyos_builders.local_route.local_route_batch_builder import LocalRouteBatchBuilder
 from vyos_mappers.ip_protocols import IP_PROTOCOLS
@@ -402,8 +401,3 @@ def test_reorder_rejected_commit_reports_failure(reorder_client, commit, status,
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": error}
     assert len(executed) == 1
-
-
-def test_operations_vocabulary_leaves_local_route_out():
-    """The batch takes rule_type and rule_number beside the ops, which the vocabulary cannot say."""
-    assert "local-route" not in _BUILDER_REGISTRY
