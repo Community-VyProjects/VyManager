@@ -8,7 +8,8 @@ other names of ``BAD_NAMES``. An argument is an interface name when
 * its parameter is named as one (``names_an_interface``), or
 * the value it holds lands in the returned path where a VyOS interface name
   goes (``INTERFACE_TAILS``: the leaves whose lab template completes with the
-  router's interfaces, and the tag of an ``interfaces <type>``).
+  router's interfaces, and the tag of an ``interfaces <type>``), or where an
+  address or an interface name goes (``ADDRESS_OR_INTERFACE_TAILS``).
 
 The second rule needs a call that returns a path. ``sample_call`` finds one from
 the samples below and the value lists the mapper itself serves;
@@ -16,7 +17,7 @@ the samples below and the value lists the mapper itself serves;
 new method cannot be skipped in silence.
 
 Limits: a method that takes the node name as an argument (``leaf``, ``node``) is
-read for the one node its sample names; an argument that lands inside a longer
+read for the nodes its samples name; an argument that lands inside a longer
 word of the path (``eth0.10`` built from two) is not an interface name here; a
 path a builder writes without a mapper is not read.
 """
@@ -25,18 +26,21 @@ import functools
 import inspect
 import itertools
 import re
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+from types import MappingProxyType
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 import pytest
 
 from tests.interface_name_ops import BAD_NAMES, GOOD_NAMES, INTERFACE_PARAMETERS, VERSIONS, names_an_interface
 from vyos_builders.value_checks import interface_name, interface_names
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.firewall.family import INTERFACE_NAME_NODES
 
 GOOD_NAME = "eth0"
 # A name no sample holds, to see where an argument lands.
 MARKER = "eth97"
 REFUSAL = "must be an interface name"
+ADDRESS_REFUSAL = "must be an IP address or an interface name"
 
 # ---------------------------------------------------------------------------
 # Where an interface name goes in a path
@@ -59,6 +63,16 @@ INTERFACE_TAILS: Set[Tuple[str, ...]] = {
 }
 # Leaves whose word means something else elsewhere: the first words of the path, and the last one.
 INTERFACE_LEAVES_UNDER: Set[Tuple[str, str]] = {("interfaces", "redirect"), ("vpn", "bind")}
+# Leaves that take one of the router's addresses or an interface (the shared ``address_or_interface``).
+ADDRESS_OR_INTERFACE_TAILS: Set[Tuple[str, ...]] = {("system", "name-server"), ("update-source",)}
+
+
+def _ends_with(words: List[str], tails: Set[Tuple[str, ...]]) -> bool:
+    return any(tuple(words[-len(tail) :]) == tail for tail in tails)
+
+
+def takes_an_address_or_interface(before: Sequence[str]) -> bool:
+    return _ends_with(list(before), ADDRESS_OR_INTERFACE_TAILS)
 
 
 def takes_an_interface(before: Sequence[str]) -> bool:
@@ -71,7 +85,7 @@ def takes_an_interface(before: Sequence[str]) -> bool:
     return (
         INTERFACE_LEAF.match(words[-1]) is not None
         or (words[0], words[-1]) in INTERFACE_LEAVES_UNDER
-        or any(tuple(words[-len(tail) :]) == tail for tail in INTERFACE_TAILS)
+        or _ends_with(words, INTERFACE_TAILS)
     )
 
 
@@ -95,10 +109,21 @@ EXEMPTIONS: List[Tuple[str, str, str, str]] = [
     ),
 ]
 
+# (mapper class, method, why it takes an interface name and returns no path)
+NO_PATH: List[Tuple[str, str, str]] = [
+    (
+        "OpenvpnInterfaceMapper",
+        "parse_client_export_source",
+        "looks the name up in the config it is given; nothing is sent to the router",
+    ),
+    ("QoSMapper", "get_shaper_stats_op", "the name is a JSON argument of an op-mode call, no word of a command"),
+    ("QoSMapper", "get_cake_stats_op", "the name is a JSON argument of an op-mode call, no word of a command"),
+]
+
 # Leaves the router turns into an interface match: they also take several names joined by commas
-# (the shared ``interface_names``). Lab, 1.4 and 1.5: ``eth7,eth8`` commits and becomes the nftables
-# set { "eth7", "eth8" } in NAT and NAT66 on both, and in a firewall rule, an interface group, a zone
-# and a policy route on 1.4; an lldp interface becomes a pattern list.
+# (the shared ``interface_names``, whose docstring has what each version does with the list). One
+# grammar for all of them: what a leaf's own template refuses beyond it (``eth*`` for lldp, a list in
+# a group on some versions) is left to the device.
 MATCH_METHODS: Set[Tuple[str, str]] = {
     ("firewall_bridge", "get_rule_inbound_interface_name"),
     ("firewall_bridge", "get_rule_outbound_interface_name"),
@@ -114,8 +139,10 @@ MATCH_METHODS: Set[Tuple[str, str]] = {
 }
 # Every interface leaf of these features is such a match.
 MATCH_FEATURES = {"lldp"}
-MATCHES = ("eth0,eth1", "eth0, eth1", "eth*", "!eth0")
-NO_MATCHES = ("!", ",", "eth0,", ",eth0", "eth0,,eth1", "eth0,!eth1", "eth0 ,eth1")
+MATCHES = (
+    "eth0,eth1", "eth0, eth1", "eth0 ,eth1", "eth0,", "eth0, ", "eth0,,eth1", "eth*", "!eth0", "!eth0,eth1", "eth0,!eth1",
+)  # fmt: skip
+NO_MATCHES = ("!", ",", ",eth0", "eth0,!", "eth0,eth 1", "eth0 ", " eth0,eth1", "eth0,eth'1", "eth0\t,eth1")
 
 # (mapper class, parameter, name the rule takes, why the parameter is not an interface-name leaf)
 FEATURE_RULE_PARAMETERS: List[Tuple[str, str, str, str]] = [
@@ -134,23 +161,15 @@ FEATURE_RULE_PARAMETERS: List[Tuple[str, str, str, str]] = [
 
 # Argument by parameter name, tried first.
 SAMPLES: Dict[str, Any] = {
-    "acl": "10",
     "afi": "ipv4-unicast",
-    "destination": "198.51.100.0/24",
     "full_config": {},
-    "is_custom": False,
     "policy_type": "route",
     "prefix": "198.51.100.0/24",
     "system_config": {},
-    "table": "100",
-    "tree": {},
-    "value": "10",
-    "vrf_names": set(),
-    "zone": {},
 }
 # Arguments of one method (mapper class or a base of it, method), where no combination of the pool fits
-# or where the method takes the node name.
-METHOD_SAMPLES: Dict[Tuple[str, str], Dict[str, Any]] = {
+# or where the method takes the node name. Several rows: the method is read once with each.
+METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any], ...]]] = {
     ("AccessListMapper", "get_rule_endpoint_leaf_path"): {"list_type": "ipv4", "endpoint": "source", "leaf": "any"},
     ("AccessListMapper", "get_rule_endpoint_path"): {"list_type": "ipv4", "endpoint": "source"},
     ("BgpMapper", "get_af_local_install_delete"): {"afi": "ipv4-flowspec"},
@@ -167,9 +186,13 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Dict[str, Any]] = {
     ("DNSForwardingMapper", "get_auth_record_ttl"): {"kind": "a"},
     ("DNSForwardingMapper", "get_auth_record_ttl_delete"): {"kind": "a"},
     ("FirewallFamilyMapper", "chain_path"): {"chain": "forward", "node": "description"},
-    ("FirewallFamilyMapper", "rule_path"): {"chain": "forward", "node": "inbound-interface name"},
+    ("FirewallFamilyMapper", "rule_path"): (
+        {"chain": "forward", "node": "inbound-interface name"},
+        {"chain": "forward", "node": "outbound-interface name"},
+    ),
     ("FirewallGlobalOptionsMapperV1_5", "get_timeout"): {"leaf": ["icmp"]},
     ("FirewallGlobalOptionsMapperV1_5", "get_timeout_leaf_path"): {"leaf": ["icmp"]},
+    ("FirewallZonesMapper", "zone_members"): {"zone": {}, "vrf_names": set()},
     ("IsisMapper", "get_frr_lfa_tiebreaker_index_path"): {"level": "level-1"},
     ("IsisMapper", "get_redistribute_metric_path"): {"af": "ipv4", "protocol": "static", "level": "level-1"},
     ("IsisMapper", "get_redistribute_route_map_path"): {"af": "ipv4", "protocol": "static", "level": "level-1"},
@@ -226,17 +249,19 @@ def served_values(mapper: Any) -> List[str]:
     return values
 
 
-def _method_samples(mapper: Any, name: str) -> Mapping[str, Any]:
+def _method_samples(mapper: Any, name: str) -> Tuple[Mapping[str, Any], ...]:
     for base in type(mapper).__mro__:
         if (base.__name__, name) in METHOD_SAMPLES:
-            return METHOD_SAMPLES[(base.__name__, name)]
-    return {}
+            samples = METHOD_SAMPLES[(base.__name__, name)]
+            return samples if isinstance(samples, tuple) else (samples,)
+    return ({},)
 
 
-def sample_call(mapper: Any, name: str, pool: Sequence[Any]) -> Optional[Tuple[Tuple[Any, ...], Any]]:
-    """Arguments the method takes, with what it returns; None when no combination is taken."""
+def sample_call(
+    mapper: Any, name: str, pool: Sequence[Any], fixed: Mapping[str, Any] = MappingProxyType({})
+) -> Optional[Tuple[Any, ...]]:
+    """Arguments the method takes, the fixed ones among them; None when no combination is taken."""
     method = getattr(mapper, name)
-    fixed = _method_samples(mapper, name)
     choices = [
         [fixed[parameter]]
         if parameter in fixed
@@ -249,9 +274,10 @@ def sample_call(mapper: Any, name: str, pool: Sequence[Any]) -> Optional[Tuple[T
     )
     for arguments in itertools.islice(itertools.chain(one_changed, itertools.product(*choices)), MAX_CALLS):
         try:
-            return arguments, method(*arguments)
+            method(*arguments)
         except (ValueError, TypeError, KeyError, AttributeError, NotImplementedError):
             continue
+        return arguments
     return None
 
 
@@ -266,13 +292,15 @@ def _with(arguments: Tuple[Any, ...], index: int, value: str) -> Tuple[Any, ...]
     return (*arguments[:index], value, *arguments[index + 1 :])
 
 
-def lands_as_interface(method: Callable[..., Any], arguments: Tuple[Any, ...], index: int) -> bool:
-    """Whether the argument is the word of the path an interface name goes in."""
+def lands_where(
+    method: Callable[..., Any], arguments: Tuple[Any, ...], index: int, takes: Callable[[Sequence[str]], bool]
+) -> bool:
+    """Whether the argument is a word of the path that ``takes`` accepts, given the words before it."""
     try:
         path = _path(method(*_with(arguments, index, MARKER)))
     except (ValueError, TypeError, KeyError, AttributeError, NotImplementedError):
         return False
-    return path is not None and any(word == MARKER and takes_an_interface(path[:at]) for at, word in enumerate(path))
+    return path is not None and any(word == MARKER and takes(path[:at]) for at, word in enumerate(path))
 
 
 def interface_arguments(
@@ -282,7 +310,7 @@ def interface_arguments(
     return [
         index
         for index, parameter in enumerate(parameters)
-        if names_an_interface(name, parameter) or lands_as_interface(method, arguments, index)
+        if names_an_interface(name, parameter) or lands_where(method, arguments, index, takes_an_interface)
     ]
 
 
@@ -291,12 +319,12 @@ def is_exempt(mapper: Any, name: str, parameter: str) -> bool:
     return any(cls in bases and (method, taken) == (name, parameter) for cls, method, taken, _reason in EXEMPTIONS)
 
 
-def refuses(method: Callable[..., Any], arguments: Tuple[Any, ...], index: int, value: str) -> bool:
-    """Whether the call is refused with the shared interface text."""
+def refuses(method: Callable[..., Any], arguments: Tuple[Any, ...], index: int, value: str, refusal: str) -> bool:
+    """Whether the call is refused with the shared text."""
     try:
         method(*_with(arguments, index, value))
     except ValueError as error:
-        return str(error).endswith(REFUSAL)
+        return str(error).endswith(refusal)
     return False
 
 
@@ -304,10 +332,12 @@ def is_match(feature: str, name: str) -> bool:
     return feature in MATCH_FEATURES or (feature, name) in MATCH_METHODS
 
 
-def problems(method: Callable[..., Any], arguments: Tuple[Any, ...], index: int, match: bool) -> List[str]:
+def problems(
+    method: Callable[..., Any], arguments: Tuple[Any, ...], index: int, match: bool, refusal: str = REFUSAL
+) -> List[str]:
     """What is wrong with the check of one interface argument."""
     bad = [name for name in BAD_NAMES if not (match and name in MATCHES)] + list(NO_MATCHES if match else ())
-    found = [f"takes {name!r}" for name in bad if not refuses(method, arguments, index, name)]
+    found = [f"takes {name!r}" for name in bad if not refuses(method, arguments, index, name, refusal)]
     for name in (GOOD_NAME, *GOOD_NAMES, *(MATCHES if match else ())):
         try:
             path = _path(method(*_with(arguments, index, name)))
@@ -320,16 +350,24 @@ def problems(method: Callable[..., Any], arguments: Tuple[Any, ...], index: int,
 
 
 @functools.cache
-def calls(version: str) -> Dict[str, Dict[str, Optional[Tuple[Any, ...]]]]:
-    """feature -> method -> arguments it takes (None when none were found), of every registered mapper."""
-    found: Dict[str, Dict[str, Optional[Tuple[Any, ...]]]] = {}
+def calls(version: str) -> Dict[str, Dict[str, List[Tuple[Any, ...]]]]:
+    """feature -> method -> the calls it is read with (none when no arguments fit), of every registered mapper."""
+    found: Dict[str, Dict[str, List[Tuple[Any, ...]]]] = {}
     for feature, mapper in sorted(CommandMapperRegistry.get_all_mappers(version).items()):
         pool = list(dict.fromkeys([*POOL, *served_values(mapper)]))
         found[feature] = {}
         for name, _method, _parameters in public_methods(mapper):
-            call = sample_call(mapper, name, pool)
-            found[feature][name] = call[0] if call else None
+            samples = [sample_call(mapper, name, pool, fixed) for fixed in _method_samples(mapper, name)]
+            found[feature][name] = [arguments for arguments in samples if arguments is not None]
     return found
+
+
+def path_calls(version: str, feature: str) -> Iterator[Tuple[str, Callable[..., Any], List[str], Tuple[Any, ...]]]:
+    """(name, method, parameters, arguments) of every call of a feature's mapper that returns a path."""
+    for name, method, parameters in public_methods(CommandMapperRegistry.get_mapper(feature, version)):
+        for arguments in calls(version)[feature][name]:
+            if _path(method(*arguments)) is not None:
+                yield name, method, parameters, arguments
 
 
 FEATURES = [
@@ -339,26 +377,51 @@ FEATURES = [
 
 @pytest.mark.parametrize("feature, version", FEATURES)
 def test_every_method_can_be_called(feature, version):
-    uncalled = {name for name, arguments in calls(version)[feature].items() if arguments is None}
+    mapper = CommandMapperRegistry.get_mapper(feature, version)
+    uncalled = {
+        name for name, found in calls(version)[feature].items() if len(found) < len(_method_samples(mapper, name))
+    }
     if version == VERSIONS[0]:
         # A leaf only 1.5 has: the 1.4 mapper refuses it whatever the arguments.
-        uncalled -= {name for name, arguments in calls(VERSIONS[1])[feature].items() if arguments is not None}
+        uncalled -= {name for name, found in calls(VERSIONS[1])[feature].items() if found}
     assert uncalled == set(), "no sample call: add the arguments these methods take to METHOD_SAMPLES"
+
+
+@pytest.mark.parametrize("feature, version", FEATURES)
+def test_a_method_that_takes_an_interface_returns_a_path(feature, version):
+    """A call the check test cannot read is named in NO_PATH, and no sample spoils a path."""
+    mapper = CommandMapperRegistry.get_mapper(feature, version)
+    bases = {base.__name__ for base in type(mapper).__mro__}
+    unread = set()
+    for name, method, parameters in public_methods(mapper):
+        for arguments in calls(version)[feature][name]:
+            result = method(*arguments)
+            if _path(result) is not None:
+                continue
+            spoiled = isinstance(result, list) and any(isinstance(word, str) for word in result)
+            # ``ifname`` is qos's name for an interface; its paths are found by where the value lands.
+            if spoiled or any(
+                parameter == "ifname" or names_an_interface(name, parameter) for parameter in parameters
+            ):
+                unread.add(name)
+    assert unread == {name for cls, name, _reason in NO_PATH if cls in bases and hasattr(mapper, name)}
 
 
 @pytest.mark.parametrize("feature, version", FEATURES)
 def test_every_interface_name_is_checked(feature, version):
     mapper = CommandMapperRegistry.get_mapper(feature, version)
     found = []
-    for name, method, parameters in public_methods(mapper):
-        arguments = calls(version)[feature][name]
-        if arguments is None or _path(method(*arguments)) is None:
-            continue
-        for index in interface_arguments(name, method, parameters, arguments):
-            if not is_exempt(mapper, name, parameters[index]):
-                wrong = problems(method, arguments, index, is_match(feature, name))
-                found += [f"{name}({parameters[index]}) {problem}" for problem in wrong]
-    assert found == [], "check the name with interface_name (or interface_names, a match) of value_checks.py"
+    for name, method, parameters, arguments in path_calls(version, feature):
+        wrong = {
+            index: problems(method, arguments, index, is_match(feature, name))
+            for index in interface_arguments(name, method, parameters, arguments)
+            if not is_exempt(mapper, name, parameters[index])
+        }
+        for index in range(len(parameters)):
+            if lands_where(method, arguments, index, takes_an_address_or_interface):
+                wrong[index] = problems(method, arguments, index, match=False, refusal=ADDRESS_REFUSAL)
+        found += [f"{name}({parameters[index]}) {problem}" for index, those in wrong.items() for problem in those]
+    assert found == [], "check the name with the interface checks of value_checks.py"
 
 
 # ---------------------------------------------------------------------------
@@ -370,9 +433,8 @@ def found_arguments(version: str) -> Set[Tuple[str, str, str]]:
     """(feature, method, parameter) of every interface argument, the exempt ones too."""
     return {
         (feature, name, parameters[index])
-        for feature, mapper in CommandMapperRegistry.get_all_mappers(version).items()
-        for name, method, parameters in public_methods(mapper)
-        if (arguments := calls(version)[feature][name]) is not None and _path(method(*arguments)) is not None
+        for feature in CommandMapperRegistry.get_all_mappers(version)
+        for name, method, parameters, arguments in path_calls(version, feature)
         for index in interface_arguments(name, method, parameters, arguments)
     }
 
@@ -384,7 +446,9 @@ KNOWN = {
     ("dhcp_relay", "get_listen_interface", "interface"),
     ("firewall_ipv6", "rule_path", "value"),
     ("interface_bonding", "get_vif_c_dhcpv6_options_pd_interface_sla_id", "pd_interface"),
+    ("interface_bonding", "get_primary", "primary"),
     ("interface_ethernet", "get_vif_s_mirror_ingress", "target"),
+    ("interface_ethernet", "get_vif_s_mirror_egress", "target"),
     ("interface_virtual_ethernet", "get_peer_name", "peer"),
     ("ipsec", "get_profile_bind_tunnel_path", "tunnel"),
     ("lldp", "get_interface_location_elin", "name"),
@@ -406,6 +470,32 @@ KNOWN_1_5 = {
 def test_the_enumeration_finds_the_known_arguments(version):
     known = KNOWN | (KNOWN_1_5 if version == VERSIONS[1] else set())
     assert known - found_arguments(version) == set()
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_enumeration_finds_both_interface_nodes_of_a_firewall_rule(version):
+    nodes = {node for name, _method, _parameters, (_chain, _rule, _custom, node, *_rest) in _rule_paths(version)}
+    assert nodes == INTERFACE_NAME_NODES
+
+
+def _rule_paths(version):
+    return [call for call in path_calls(version, "firewall_ipv4") if call[0] == "rule_path"]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_enumeration_finds_the_address_or_interface_leaves(version):
+    found = {
+        (feature, name)
+        for feature in CommandMapperRegistry.get_all_mappers(version)
+        for name, method, parameters, arguments in path_calls(version, feature)
+        for index in range(len(parameters))
+        if lands_where(method, arguments, index, takes_an_address_or_interface)
+    }
+    assert found == {
+        ("bgp", "get_neighbor_update_source"),
+        ("bgp", "get_peer_group_update_source"),
+        ("system", "get_name_server_path"),
+    }
 
 
 def test_a_value_of_an_interface_leaf_method_is_an_interface_name():
@@ -431,6 +521,8 @@ def test_every_table_row_is_live():
         assert reason and any((feature, name, parameter) in found for feature in features), (cls, name, parameter)
     known = {(base.__name__, name) for _feature, mapper in mappers for base in type(mapper).__mro__ for name in dir(base)}
     assert set(METHOD_SAMPLES) - known == set()
+    assert {(cls, name) for cls, name, _reason in NO_PATH} - known == set()
+    assert all(reason for _cls, _name, reason in NO_PATH)
 
 
 @pytest.mark.parametrize("cls, parameter, taken, reason", FEATURE_RULE_PARAMETERS)
@@ -481,10 +573,10 @@ def test_an_interface_argument_without_the_check_is_reported():
     stub = StubMapper()
     found = {}
     for name, method, parameters in public_methods(stub):
-        call = sample_call(stub, name, POOL)
-        assert call is not None
-        for index in interface_arguments(name, method, parameters, call[0]):
-            found[name, parameters[index]] = problems(method, call[0], index, match=False)
+        arguments = sample_call(stub, name, POOL)
+        assert arguments is not None
+        for index in interface_arguments(name, method, parameters, arguments):
+            found[name, parameters[index]] = problems(method, arguments, index, match=False)
     unchecked = [f"takes {bad!r}" for bad in BAD_NAMES]
     assert found == {
         ("get_source_interface", "value"): [],

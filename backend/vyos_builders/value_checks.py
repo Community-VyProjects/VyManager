@@ -49,17 +49,19 @@ def interface_name(label: str, value: str) -> str:
     return value
 
 
-# A leaf the router turns into an interface match takes several names joined by
-# commas: NAT, NAT66, the firewall rules, groups and zones and a policy route
-# become an nftables set of them, an lldp interface a pattern list. A leading
-# `!` inverts the match.
-_MATCHED_NAME = r"(?:(?![!,'\"])[\x21-\x7e])+"
-_INTERFACE_NAMES = re.compile(rf"!?{_MATCHED_NAME}(?:, *{_MATCHED_NAME})*")
-
-
 def interface_names(label: str, value: str) -> str:
-    """An interface match: a name or a pattern such as ``eth*``, or several joined by commas."""
-    if not _INTERFACE_NAMES.fullmatch(value):
+    """An interface match: a name or a pattern such as ``eth*``, or several joined by commas.
+
+    The value goes to the router as it is. NAT, NAT66 and a policy route become an
+    nftables set of the names, on 1.4 also a firewall rule, group and zone, and an
+    lldp interface a pattern list. 1.5 takes a list in a firewall leaf as one literal
+    name; it is not refused there, so a stored one can still be deleted or moved.
+    A ``!`` inverts a rule match and leaves one name out of an lldp list. The labs
+    commit a NAT rule with spaces beside a comma and with an empty item after the first.
+    """
+    first, *others = value.split(",")
+    names = [first.rstrip(" ") if others else first, *(name.strip(" ") for name in others if name.strip(" "))]
+    if any(name == "!" or not _INTERFACE_NAME.fullmatch(name) for name in names):
         raise ValueError(f"{label} must be an interface name")
     return value
 

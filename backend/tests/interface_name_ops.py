@@ -1,4 +1,4 @@
-"""Interface-name checks for the golden rows of a routing builder test, and the
+"""Interface-name checks for the golden rows of a builder test, and the
 rule that says which parameter of a builder op or mapper path method holds an
 interface name (the project lock in ``test_interface_names_checked.py`` reads it too)."""
 
@@ -7,7 +7,7 @@ import re
 
 from tests.value_check_rows import argument_rows, check_refused_argument
 
-# Parameter names the routing builders and mappers give an interface name.
+# Parameter names that always hold an interface name, in any builder or mapper.
 INTERFACE_PARAMETERS = ("iface", "interface", "dhcp_interface", "interface_name", "excl_iface")
 # A method of an interface leaf takes the name as its value: ``set_..._interface(..., value)``,
 # and the mapper's ``get_..._interface_delete(..., value)`` / ``..._interface_path(..., value)``.

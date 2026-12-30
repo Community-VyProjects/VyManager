@@ -495,11 +495,23 @@ def test_a_missing_or_stray_value_is_refused(client, op, value, detail):
     assert service.executed == []
 
 
+@pytest.mark.parametrize("op, detail", [
+    ("set_s2s_peer_dhcp_interface", "dhcp-interface must be an interface name"),
+    ("set_s2s_peer_vti_bind", "vti bind must be an interface name"),
+    ("set_profile_bind_tunnel", "bind tunnel must be an interface name"),
+])
+def test_a_refused_interface_name_is_a_400(client, op, detail):
+    test_client, service = client
+    response = _batch(test_client, op, "eth 0")
+    assert (response.status_code, response.json()["detail"]) == (400, detail)
+    assert service.executed == []
+
+
 def test_an_op_the_version_lacks_is_a_400(client):
     test_client, service = client
     service.version = "1.4.3"
     response = _batch(test_client, "set_auth_ppk_id", "p")
     assert (response.status_code, response.json()["detail"]) == (
-        400, "Operation set_auth_ppk_id is not supported on this device",
+        400, "ipsec ppk is not supported on this device",
     )
     assert service.executed == []

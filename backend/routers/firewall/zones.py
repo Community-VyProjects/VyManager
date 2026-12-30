@@ -416,13 +416,13 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
                 z_batch.set_zone_default_firewall_ipv6_name(
                     name, request.default_firewall_ipv6_name
                 )
+            for iface in request.interfaces:
+                z_batch.set_zone_interface(name, iface)
         except ValueError as exc:
             # The mapper rejects a value the lab would, or default-firewall on 1.4.
             raise HTTPException(status_code=400, detail=str(exc))
         if request.default_log:
             z_batch.set_zone_default_log(name)
-        for iface in request.interfaces:
-            z_batch.set_zone_interface(name, iface)
         for vrf in request.vrfs:
             z_batch.set_zone_vrf(name, vrf)
         if create_local:
