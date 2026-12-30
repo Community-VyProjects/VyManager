@@ -432,7 +432,8 @@ def test_a_rejected_request_is_not_waited_for(clock):
     svc = router([BEFORE], answers=[reply("HTTP Error 400: no\n\nCommit failed\n")])
 
     assert svc.commit_operations(ops(KEY)).status == 400
-    assert svc.reads == [BEFORE] and clock["slept"] == []
+    # The second read is for the secrets the error may quote.
+    assert svc.reads == [BEFORE, BEFORE] and clock["slept"] == []
 
 
 # ---------------------------------------------------------------------------

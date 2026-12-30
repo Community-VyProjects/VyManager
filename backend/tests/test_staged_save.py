@@ -137,7 +137,7 @@ def test_a_save_the_router_does_not_take_comes_back_with_the_routers_reason(stor
 
     assert (response.status, response.error) == (400, reason)
     assert candidate_state.pending("inst-stage") == ()
-    assert svc.reads == []
+    assert len(svc.reads) == 1  # for the secrets the reason may quote: nothing had read this router yet
 
 
 def test_an_error_that_only_mentions_the_sentinel_later_is_not_a_pass(stored, staging):
