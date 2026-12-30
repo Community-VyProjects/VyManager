@@ -3,8 +3,8 @@ import type {
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { leaf, multi, text, texts } from "../save-ops";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { leaf, multi, text, texts, wholeLeaf } from "../save-ops";
 
 /** The settings modal's raw field values. `hash` and `sourceInterface` "" = unset. */
 export interface SaltMinionDraft {
@@ -32,7 +32,7 @@ export function normalizeDraft(draft: SaltMinionDraft): SaltMinionDraft {
   return {
     masters: texts(draft.masters),
     id: text(draft.id),
-    interval: text(draft.interval),
+    interval: wholeText(draft.interval),
     hash: text(draft.hash),
     masterKey: text(draft.masterKey),
     sourceInterface: text(draft.sourceInterface),
@@ -81,7 +81,7 @@ export function saltMinionOps(original: SaltMinionConfig, draft: SaltMinionDraft
     original.masters, updated.masters, { clearOp: "delete_all_masters" });
 
   leaf(ops, "set_id", "delete_id", original.id, updated.id);
-  leaf(
+  wholeLeaf(
     ops,
     "set_interval",
     "delete_interval",

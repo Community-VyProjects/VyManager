@@ -615,31 +615,11 @@ REMOVED_COPY_NAMES = frozenset({
 # (path relative to backend/, function or constant name, why the module keeps it)
 COPY_EXEMPTIONS: List[Tuple[str, str, str]] = [
     (
-        "vyos_builders/system/system_batch_builder.py",
-        "_in_range",
-        "the lab numeric validator takes any count of leading zeros and beta accepts them, with bounds up to "
-        "twenty digits; stored_number stops at ten digits: #2312",
-    ),
-    (
         "vyos_builders/route/route_batch_builder.py",
         "DESCRIPTION_MAX_LENGTH",
         "a real copy of the constant: the policy route builder serves it to the screen as the capability "
         "description_max_length (#2312); nothing in the builder or the mapper checks a description against "
         "it, the two description ops send the text as given (#2163)",
-    ),
-    (
-        "vyos_mappers/qos/qos.py",
-        "_class_table",
-        "a real hand-written decimal range check: int() of the class id against the policy type's bounds "
-        "after an ASCII digit test, so leading zeros and any count of digits pass; the shared number takes "
-        "no leading zero and stored_number ten digits at most, so moving it changes what the op accepts: #2312",
-    ),
-    (
-        "vyos_mappers/qos/qos.py",
-        "get_precedence",
-        "a real hand-written decimal range check: int() of the precedence id against the mapper's range "
-        "after an ASCII digit test, so leading zeros and any count of digits pass; the shared number takes "
-        "no leading zero and stored_number ten digits at most, so moving it changes what the op accepts: #2312",
     ),
     (
         "vyos_builders/vrf/vrf_protocol.py",
@@ -813,7 +793,7 @@ def test_private_copies_reports_a_copy_and_passes_a_thin_binder():
     assert private_copies(misnamed) == [(5, "number")]
     assert private_copies(misnamed.replace("def number(", "def _number(")) == [(5, "_number")]
     assert private_copies(misnamed.replace("def number(", "def ranged_number(")) == []
-    assert private_copies(misnamed.replace("def number(", "def _padded_number(")) == []
+    assert private_copies(misnamed.replace("def number(", "def _stored_number(")) == []
     assert private_copies("def _other(value, allowed):\n    return value in allowed\n") == []
 
 
@@ -1250,7 +1230,7 @@ class Builder:
             return proto
         return self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
 """
-SYSTEM_IN_RANGE = """
+BETA_SYSTEM_IN_RANGE = """
 class Builder:
     def _in_range(self, value, key, label):
         bounds = self.mapper.ranges()[key]
@@ -1520,7 +1500,7 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["_DESCRIPTION"],
     ),
     ("system protocol on beta", hand_written_decimal_checks, BETA_SYSTEM_PROTOCOL, ["_protocol"]),
-    ("system range check", hand_written_decimal_checks, SYSTEM_IN_RANGE, ["_in_range"]),
+    ("system range check on beta", hand_written_decimal_checks, BETA_SYSTEM_IN_RANGE, ["_in_range"]),
     ("openfabric number on beta, in two statements", hand_written_decimal_checks, BETA_OPENFABRIC_NUMBER, ["ranged"]),
     (
         "isdecimal, the bound first",
@@ -1572,7 +1552,7 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         ["check"],
     ),
     (
-        "qos class id, an argument named cls",
+        "qos class id on beta, an argument named cls",
         hand_written_decimal_checks,
         "class M:\n    def _class_table(self, ptype, cls):\n        lo, hi = self.class_id_ranges()[ptype]\n"
         "        if not lo <= int(cls) <= hi:\n            raise ValueError\n",

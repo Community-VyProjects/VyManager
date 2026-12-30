@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.nhrp import NhrpBatchBuilder
 from vyos_mappers.nhrp.nhrp import (
     DYNAMIC_MAP_NODE,
@@ -301,7 +301,7 @@ def test_network_id_range(value, message):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("value", ["1", "007", "4294967295"])
+@pytest.mark.parametrize("value", ["1", "7", "4294967295"])
 def test_network_id_accepted(value):
     assert _run("1.5", "set_network_id", ("tun0", value)) == [("set", TUN + ["network-id", value])]
 
@@ -465,9 +465,10 @@ def test_1_5_nhs_nbma_refuses_what_the_lab_ip_address_validator_refuses(value):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_holding_time", ("tun0", "0600")),
-    ("set_mtu", ("tun0", "01400")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_holding_time", ("tun0", "0600"), "600", number_refusal("Holding time", 1, 65000)),
+    ("set_mtu", ("tun0", "01400"), "1400", number_refusal("MTU", 68, 16000)),
+    ("set_network_id", ("tun0", "007"), "7", number_refusal("Network ID", 1, 4294967295)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(NhrpBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: NhrpBatchBuilder(version="1.5"), method, args, plain, refusal)

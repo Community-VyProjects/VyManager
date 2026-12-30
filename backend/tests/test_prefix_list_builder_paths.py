@@ -8,7 +8,7 @@ import inspect
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows, named
 from vyos_builders.prefix_list.prefix_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     PrefixListBatchBuilder,
@@ -186,12 +186,35 @@ def test_ranges_match_the_lab():
     }
 
 
-@pytest.mark.parametrize("method, args", [
-    ("create_rule", ("ipv4", "PL", "010")),
-    ("set_rule_ge", ("ipv4", "PL", "010", "024")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_rule_ge", ("ipv4", "PL", "10", "024"), "24", number_refusal("ge", 0, 32)),
+    ("set_rule_le", ("ipv4", "PL", "10", "024"), "24", number_refusal("le", 0, 32)),
+    ("set_rule_ge", ("ipv6", "PL6", "10", "064"), "64", number_refusal("ge", 0, 128)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(PrefixListBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: PrefixListBatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# A rule is a tag node: every op names it as the device stores it.
+STORED_ROWS = padded_argument_rows(PrefixListBatchBuilder, CASES + IPV6_CASES, named("rule"), VERSIONS) + [
+    (version, "restore_rule", ("ipv4", "PL", "020", {"action": "permit"}), "020") for version in VERSIONS
+]
+
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(PrefixListBatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_a_rule_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(PrefixListBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and "rule" in inspect.signature(method).parameters
+    }
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

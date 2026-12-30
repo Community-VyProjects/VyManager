@@ -199,13 +199,12 @@ def test_a_stored_vni_keeps_its_spelling_in_every_other_op(version):
         ("set", vni + ["route-target", "export", "65010:3"]),
         ("delete", vni + ["route-target"]),
     ]
-    # Still a VNI: one to ten ASCII digits whose value is in the range.
-    for value in ("0", "000", "16777216", "016777216", "00016777215", "1x", "", " 100", "１００", "-1", "1.0"):
+    # Still a VNI: ASCII digits whose value is in the range, however many zeros lead it.
+    for value in ("0", "000", "16777216", "016777216", "00016777216", "1x", "", " 100", "１００", "-1", "1.0"):
         with pytest.raises(ValueError, match="^vni must be a number from 1 to 16777215$"):
             BgpBatchBuilder(version).delete_af_l2vpn_evpn_vni(value)
-    assert BgpBatchBuilder(version).delete_af_l2vpn_evpn_vni("0016777215").get_operations()[0]["path"] == EVPN + [
-        "vni", "0016777215",
-    ]
+    for stored in ("0016777215", "00016777215"):
+        assert BgpBatchBuilder(version).delete_af_l2vpn_evpn_vni(stored).get_operations()[0]["path"] == EVPN + ["vni", stored]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

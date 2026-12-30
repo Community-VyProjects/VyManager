@@ -547,15 +547,22 @@ RANGED_OPS = [
 ]
 
 
+# The range keys of a number that names a stored node; the access-list and area keys have their own tests.
+STORED_KEYS = {"md5_key_id"}
+
+
 @pytest.mark.parametrize(
     "key, low, high, op, lead",
     [(key, low, high, op, lead) for key, low, high, ops, lead in RANGED_OPS for op in ops],
 )
 def test_numeric_ops_take_the_lab_range_only(key, low, high, op, lead):
     assert OspfBatchBuilder(version="1.5").get_capabilities()["ranges"][key] == {"min": low, "max": high}
-    for value in (str(low), str(high), f"0{high}"[-10:]):
+    # An MD5 key id is a tag node and keeps its stored spelling; every other row is a leaf the op writes.
+    padded = f"0{high}"
+    for value in (str(low), str(high), *([padded] if key in STORED_KEYS else [])):
         assert _run("1.5", op, (*lead, value))[0][1][-1] == value
-    for bad in ("", "abc", "50abc", "1e2", "20.9", "-1", str(high + 1), *([str(low - 1)] if low else [])):
+    refused = [] if key in STORED_KEYS else [padded, f"00{low}"]
+    for bad in ("", "abc", "50abc", "1e2", "20.9", "-1", str(high + 1), *([str(low - 1)] if low else []), *refused):
         builder = OspfBatchBuilder(version="1.5")
         with pytest.raises(ValueError, match=f"^{key} must be a number from {low} to {high}$"):
             getattr(builder, op)(*lead, bad)

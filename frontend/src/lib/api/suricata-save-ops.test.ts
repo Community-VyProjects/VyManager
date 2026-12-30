@@ -10,6 +10,7 @@ import {
   configsEqual,
   emptyConfig,
   findCycle,
+  isNewPortValue,
   isSuricataInterfaceName,
   mergeMissingStandardGroups,
   reviewConfig,
@@ -349,5 +350,48 @@ describe("service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("port numbers", () => {
+  const withPort = (base: SuricataConfig, value: string, exclude = false): SuricataConfig => {
+    const next = structuredClone(base);
+    next.port_groups[0].members.push({ value, exclude });
+    return next;
+  };
+  const badPorts = (config: SuricataConfig, stored?: SuricataConfig) =>
+    blockers(config, EVE, stored).filter((issue) => issue.key === "badPort").map((issue) => issue.values?.value);
+
+  it("a new port or range end with a leading zero is refused, as the router refuses it on a set", () => {
+    for (const bad of ["080", "00080", "080-90", "80-090", "0"]) {
+      assert.equal(isNewPortValue(bad), false, bad);
+      assert.deepEqual(badPorts(withPort(setup(), bad)), [bad], bad);
+      assert.deepEqual(badPorts(withPort(setup(), bad), setup()), [bad], bad);
+    }
+    for (const ok of ["80", "80-90", "65535", "http", "3com-tsmux"]) {
+      assert.equal(isNewPortValue(ok), true, ok);
+      assert.deepEqual(badPorts(withPort(setup(), ok), setup()), [], ok);
+    }
+    for (const bad of ["90-80", "65536", "80-", "HTTP", ""]) assert.equal(isNewPortValue(bad), false, bad);
+  });
+
+  it("a stored padded port does not block the save, and its delete names it as stored", () => {
+    const stored = withPort(withPort(setup(), "080"), "0100-0200", true);
+    assert.deepEqual(badPorts(stored, stored), []);
+    const edited = withPort(stored, "443");
+    assert.deepEqual(badPorts(edited, stored), []);
+    const group = stored.port_groups[0].name;
+    assert.deepEqual(buildOps(stored, edited), [{ op: "set_port", value: `${group},443` }]);
+    const removed = structuredClone(stored);
+    removed.port_groups[0].members = removed.port_groups[0].members.filter((item) => !item.value.startsWith("0"));
+    assert.deepEqual(buildOps(stored, removed), [
+      { op: "delete_port", value: `${group},080` },
+      { op: "delete_port", value: `${group},!0100-0200` },
+    ]);
+    // The same padded text under the other sign, or in another group, is a new value.
+    assert.deepEqual(badPorts(withPort(stored, "080", true), stored), ["080"]);
+    const elsewhere = structuredClone(stored);
+    elsewhere.port_groups[1].members.push({ value: "080", exclude: false });
+    assert.deepEqual(badPorts(elsewhere, stored), ["080"]);
   });
 });

@@ -19,6 +19,7 @@ import inspect
 import pytest
 
 from batch_dispatch import internal_builder_methods
+from tests.value_check_rows import check_stored_number_reaches_the_path
 from vyos_builders.system.system_batch_builder import SystemBatchBuilder
 
 ROLLING = "2026.09.23-0027-rolling"
@@ -913,7 +914,7 @@ def test_capabilities_ranges_are_the_lab_bounds(version):
     assert ranges == {key: {"min": low, "max": high} for key, (low, high) in expected.items()}
 
 
-RANGE_HELPERS = ("self._in_range(", "self._auto_or_range(", "self._cpu_set(", "self._engine_id(")
+RANGE_HELPERS = ("self._ranged_number(", "self._auto_or_range(", "self._cpu_set(", "self._engine_id(")
 
 
 def test_range_helper_ops_match_the_range_rows():
@@ -953,21 +954,35 @@ def test_conntrack_rule_rows_cover_every_rule_op():
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("method, args", _conntrack_rule_rows())
 def test_every_conntrack_rule_op_checks_the_rule_number(version, method, args):
-    for rule in ("0", "1000000", "1a", "\u0661"):
-        with pytest.raises(ValueError, match="expected 1-999999"):
-            getattr(SystemBatchBuilder(version), method)(args[0], rule, *args[2:])
+    for rule in ("0", "000", "1000000", "0001000000", "1a", "\u0661", ""):
+        builder = SystemBatchBuilder(version)
+        with pytest.raises(ValueError, match="^conntrack rule number must be a number from 1 to 999999$"):
+            getattr(builder, method)(args[0], rule, *args[2:])
+        assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("method, args", _conntrack_rule_rows())
+def test_every_conntrack_rule_op_names_the_rule_as_the_device_stores_it(version, method, args):
+    """A rule is a tag: both labs keep ``010`` beside ``10``, so every op takes the padded spelling unchanged."""
+    for stored in ("010", "0000000999999"):
+        check_stored_number_reaches_the_path(SystemBatchBuilder(version), method, (args[0], stored, *args[2:]), stored)
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_conntrack_ignore_protocol_takes_a_lab_name_or_a_number(version):
-    for value in ("tcp", "0", "6", "006", "255"):
+    for value in ("tcp", "0", "6", "255"):
         assert _run(version, "set_conntrack_ignore_rule_protocol", ("ipv4", "10", value))[0][1][-1] == value
     # ``!tcp`` passes the validator but fails the commit on both labs.
     for value in ("-1", "!tcp", "\u0666", "nope", ""):
         with pytest.raises(ValueError, match="^conntrack ignore protocol must be one of: "):
             SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", value)
-    with pytest.raises(ValueError, match="^conntrack ignore protocol must be a number from 0 to 255$"):
-        SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", "256")
+    # The protocol number is written: out of range or with a leading zero, it is refused.
+    for value in ("256", "006", "00"):
+        builder = SystemBatchBuilder(version)
+        with pytest.raises(ValueError, match="^conntrack ignore protocol must be a number from 0 to 255$"):
+            builder.set_conntrack_ignore_rule_protocol("ipv4", "10", value)
+        assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
@@ -981,21 +996,24 @@ def test_a_set_checks_its_range(version, method, args, key, only):
     low, high = LAB_RANGES[lab][key]
     for value in (low, high):
         assert _run(version, method, tuple(a.format(value) for a in args))
-    for value in (str(low - 1) if low else "-1", str(high + 1), "ten"):
-        with pytest.raises(ValueError, match=f"expected {low}-{high}"):
-            getattr(SystemBatchBuilder(version), method)(*[a.format(value) for a in args])
+    # A leaf is written, so the upper bound with a leading zero is refused like a value outside the range.
+    for value in (str(low - 1) if low else "-1", str(high + 1), "ten", f"0{high}", f"0{low}"):
+        builder = SystemBatchBuilder(version)
+        with pytest.raises(ValueError, match=f"^[^:()]+ must be a number from {low} to {high}$"):
+            getattr(builder, method)(*[a.format(value) for a in args])
+        assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_netflow_engine_id_takes_a_pair_of_0_to_255(version):
     assert _run(version, "set_flow_accounting_netflow_engine_id", ("_", "255:0"))
     assert _run(version, "set_flow_accounting_netflow_engine_id", ("_", "0:0"))
-    for value in ("256:1", "1:256", "1:", ":1", "a:b"):
-        with pytest.raises(ValueError, match="expected 0-255"):
+    # The lab regex refuses a leading zero in either part too.
+    for value in ("256:1", "1:256", "1:", ":1", "a:b", "01:2", "1:02", "00:1"):
+        with pytest.raises(ValueError, match="^NetFlow engine-id must be a number from 0 to 255$"):
             SystemBatchBuilder(version).set_flow_accounting_netflow_engine_id("_", value)
-    # The lab regex refuses a leading zero in either form.
-    for value in ("007", "01:2", "1:02"):
-        with pytest.raises(ValueError, match="no leading zero"):
+    for value in ("007", "00", "4294967296", ""):
+        with pytest.raises(ValueError, match="^NetFlow engine-id must be a number from 0 to 4294967295$"):
             SystemBatchBuilder(version).set_flow_accounting_netflow_engine_id("_", value)
 
 
@@ -1004,9 +1022,12 @@ def test_resource_limits_take_auto_and_cpu_lists_take_ranges():
     assert _run("1.5", "set_option_resource_limits_shmmax", ("_", "auto"))
     assert _run("1.5", "set_option_kernel_cpu_isolate", ("_", "1,2-5,511"))
     assert _run("1.5", "set_option_kernel_cpu_isolate", ("_", "0,4-4"))
-    for value in ("1,512", "1-512", "1,", "1, 2", "\u0661"):
-        with pytest.raises(ValueError, match="expected 0-511"):
-            SystemBatchBuilder("1.5").set_option_kernel_cpu_isolate("_", value)
+    # A CPU number is written: outside the range or with a leading zero, alone or in a range, it is refused.
+    for value in ("1,512", "1-512", "1,", "1, 2", "\u0661", "01", "1,02", "01-3", "1-03", "00"):
+        builder = SystemBatchBuilder("1.5")
+        with pytest.raises(ValueError, match="^kernel CPU must be a number from 0 to 511$"):
+            builder.set_option_kernel_cpu_isolate("_", value)
+        assert builder.get_operations() == []
     # The lab ``cpu`` validator wants the named CPUs to rise strictly.
     for value in ("7-4", "1,1", "1-3,2", "5,4"):
         with pytest.raises(ValueError, match="CPUs must rise"):

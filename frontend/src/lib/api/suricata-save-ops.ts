@@ -9,7 +9,7 @@
  */
 
 import { isIPAddressOrPrefix } from "../validators/ip-address";
-import { isPortRangeValue } from "../validators/port-multi";
+import { isPortOrRange, isPortRangeValue } from "../validators/port-multi";
 import { leaf, multi, textOrNull } from "../save-ops";
 
 export interface SuricataMember {
@@ -189,6 +189,14 @@ export function isGroupName(name: string): boolean {
   return GROUP_NAME.test(name);
 }
 
+/**
+ * A port-group member a save adds: a service name, or a port or `a-b` range whose numbers have no
+ * leading zero. The device takes `080`; the router writes no padded number.
+ */
+export function isNewPortValue(value: string): boolean {
+  return isPortOrRange(value) || (/[a-z]/.test(value) && isPortRangeValue(value));
+}
+
 export function memberToken(item: SuricataMember): string {
   return item.exclude ? `!${item.value}` : item.value;
 }
@@ -255,7 +263,11 @@ function missingRefs(groups: SuricataGroup[]): string[] {
   return [...missing];
 }
 
-export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIssue[] {
+/**
+ * The issues of a draft. `stored` is the loaded config: a port member it already holds in the same
+ * group is on the device, so its padded number (`080`) is not refused; every other one is new.
+ */
+export function reviewConfig(config: SuricataConfig, eve: EveValues, stored?: SuricataConfig | null): SuricataIssue[] {
   const issues: SuricataIssue[] = [];
   const block = (key: SuricataIssueKey, values?: Record<string, string>) =>
     issues.push({ level: "block", key, values });
@@ -272,6 +284,7 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIs
   for (const kind of ["address", "port"] as const) {
     const groups = kind === "address" ? config.address_groups : config.port_groups;
     const seen = new Set<string>();
+    const storedPorts = byName(stored?.port_groups ?? []);
     for (const group of groups) {
       if (!isGroupName(group.name)) {
         block(kind === "address" ? "addressGroupNameInvalid" : "portGroupNameInvalid", { name: group.name });
@@ -280,9 +293,11 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIs
         block(kind === "address" ? "addressGroupListedTwice" : "portGroupListedTwice", { name: group.name });
       }
       seen.add(group.name);
-      const check = kind === "address" ? isIPAddressOrPrefix : isPortRangeValue;
+      const onDevice = new Set(tokens(storedPorts.get(group.name)?.members ?? []));
+      const isPort = (item: SuricataMember) =>
+        onDevice.has(memberToken(item)) ? isPortRangeValue(item.value) : isNewPortValue(item.value);
       for (const item of group.members) {
-        if (!check(item.value)) {
+        if (!(kind === "address" ? isIPAddressOrPrefix(item.value) : isPort(item))) {
           block(kind === "address" ? "badAddress" : "badPort", { group: group.name, value: item.value });
         }
       }
@@ -324,8 +339,8 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIs
   return issues;
 }
 
-export function blockers(config: SuricataConfig, eve: EveValues): SuricataIssue[] {
-  return reviewConfig(config, eve).filter((issue) => issue.level === "block");
+export function blockers(config: SuricataConfig, eve: EveValues, stored?: SuricataConfig | null): SuricataIssue[] {
+  return reviewConfig(config, eve, stored).filter((issue) => issue.level === "block");
 }
 
 /** The file name the check and the emit read: trimmed; blank is the device default (eve.json). */

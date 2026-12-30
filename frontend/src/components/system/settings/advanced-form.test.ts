@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   lcdProblem,
   optionalAutoOrRange,
+  cpuSetAllowed,
   optionalCpuSet,
   proxyProblem,
   systemOptionProblem,
@@ -68,5 +69,24 @@ describe("advanced settings save checks", () => {
     assert.equal(lcdProblem({ model: "sdec", device: "" }), null);
     assert.equal(lcdProblem({ model: "cfa-533", device: "ttyS1" }), null);
     assert.equal(lcdProblem({ model: "", device: "" }), null);
+  });
+});
+
+describe("a CPU list is written without leading zeros", () => {
+  it("refuses a padded CPU number, alone or in a range, as the router does on a set", () => {
+    for (const bad of ["01", "00", "1,02", "01-3", "1-03", "1,2-05,7"]) assert.equal(optionalCpuSet(bad, KERNEL_CPU), false, bad);
+    for (const good of ["0", "0-3", "10", "100-200"]) assert.equal(optionalCpuSet(good, KERNEL_CPU), true, good);
+  });
+
+  it("lets the stored list stand, which the save does not send, and checks any other", () => {
+    assert.equal(cpuSetAllowed("01-03", "01-03", KERNEL_CPU), true);
+    assert.equal(cpuSetAllowed(" 01-03 ", "01-03", KERNEL_CPU), true);
+    assert.equal(cpuSetAllowed("01-04", "01-03", KERNEL_CPU), false);
+    assert.equal(cpuSetAllowed("1-4", "01-03", KERNEL_CPU), true);
+    assert.equal(cpuSetAllowed("", "01-03", KERNEL_CPU), true);
+  });
+
+  it("takes a padded resource limit: the save sends it without the zeros", () => {
+    assert.equal(optionalAutoOrRange("08589934592", SHMMAX), true);
   });
 });

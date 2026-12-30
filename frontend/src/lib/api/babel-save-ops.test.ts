@@ -311,6 +311,42 @@ describe("distribute lists", () => {
     assert.equal(babelDistributeListGlobalsProblem(none, { ipv4: FULL_FILTER, ipv6: FULL_FILTER6 }, CAPS), null);
   });
 
+  it("sends a picked IPv4 access-list in its stored spelling, and reads another spelling as another list", () => {
+    const none = { ipv4: {}, ipv6: {} };
+    // `policy access-list 010` is its own tag beside `10`: the pick is sent as stored.
+    assert.equal(babelDistributeListGlobalsProblem(none, { ipv4: { access_list_in: "010" }, ipv6: {} }, CAPS), null);
+    assert.deepEqual(babelDistributeListGlobalsOps(none, { ipv4: { access_list_in: "010" }, ipv6: {} }), [
+      { op: "set_distribute_list_ipv4_access_list_in", value: "010" },
+    ]);
+    assert.deepEqual(babelDistributeListGlobalsOps(
+      { ipv4: { access_list_in: "010" }, ipv6: {} }, { ipv4: { access_list_in: "010" }, ipv6: {} }), []);
+    assert.deepEqual(babelDistributeListGlobalsOps(
+      { ipv4: { access_list_in: "010" }, ipv6: {} }, { ipv4: { access_list_in: "10" }, ipv6: {} }),
+      [{ op: "set_distribute_list_ipv4_access_list_in", value: "10" }]);
+    const stored = { interface: "eth0", access_list_out: "007" };
+    assert.deepEqual(babelDistributeListInterfaceOps("ipv4", stored, { interface: "eth0", access_list_out: "007" }), []);
+    assert.deepEqual(babelDistributeListInterfaceOps("ipv4", stored, { interface: "eth0", access_list_out: "7" }), [
+      { op: "set_distribute_list_ipv4_iface_access_list_out", value: "eth0,7" },
+    ]);
+    assert.deepEqual(babelDistributeListInterfaceOps("ipv4", null, { interface: "eth1", access_list_in: "020" }), [
+      { op: "set_distribute_list_ipv4_iface_access_list_in", value: "eth1,020" },
+    ]);
+    // The other spelling is a changed value, so it is range-checked.
+    assert.equal(babelDistributeListInterfaceProblem("ipv4", stored, { interface: "eth0", access_list_out: "7" }, CAPS), null);
+  });
+
+  it("sends a typed padded number plain, and nothing for a plain one against a stored padded one", () => {
+    assert.deepEqual(babelInterfaceOps(FULL_IFACE, ifaceForm({ rxcost: "0300", channel: "011" })), [
+      { op: "set_interface_channel", value: "eth0,11" },
+      { op: "set_interface_rxcost", value: "eth0,300" },
+    ]);
+    // The channel is the one number the config serves as text.
+    assert.deepEqual(babelInterfaceOps({ ...FULL_IFACE, channel: "007" }, ifaceForm({ channel: "7" })), []);
+    assert.deepEqual(babelParametersOps({ diversity: false }, { diversity: false, resend_delay: "020" }), [
+      { op: "set_parameters_resend_delay", value: "20" },
+    ]);
+  });
+
   it("diffs each per-interface direction without re-creating the interface tag", () => {
     assert.deepEqual(babelDistributeListInterfaceOps("ipv4", null, { interface: "eth0", ...FULL_FILTER }), [
       { op: "set_distribute_list_ipv4_iface_access_list_in", value: "eth0,10" },

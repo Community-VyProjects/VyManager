@@ -9,7 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal, check_trimmed_value_reaches_the_path
 from vyos_builders.pim.pim_batch_builder import PimBatchBuilder
 from vyos_mappers.pim.pim import RANGES
 
@@ -274,12 +274,12 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
     assert list(inspect.signature(builder.set_rp_address_group).parameters) == ["address", "group"]
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_packets", ("010",)),
-    ("set_interface_hello", ("eth0", "030")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_packets", ("010",), "10", number_refusal("packets", 1, 255)),
+    ("set_interface_hello", ("eth0", "030"), "30", number_refusal("hello", 1, 180)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(PimBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: PimBatchBuilder("1.5"), method, args, plain, refusal)
 
 
 # One row per builder helper that trims: number, IPv4 address, rp group, igmp join group, prefix-list, bfd profile.
