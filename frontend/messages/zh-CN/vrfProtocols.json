@@ -31,6 +31,7 @@
   },
   "dhcp": {
     "settingsTitle": "DHCP 服务器设置 — {vrf}",
+    "ddnsTitle": "DHCP 动态 DNS — {vrf}",
     "rawTitle": "DHCP 服务器原始配置 — {vrf}",
     "configure": "配置 DHCP",
     "server": "DHCP 服务器",
@@ -84,39 +85,6 @@
       },
       "duid": {
         "label": "DUID"
-      },
-      "dynamicDnsUpdateConflictResolution": {
-        "label": "conflict-resolution"
-      },
-      "dynamicDnsUpdateGeneratedPrefix": {
-        "label": "generated-prefix"
-      },
-      "dynamicDnsUpdateHostnameCharReplacement": {
-        "label": "hostname-char-replacement"
-      },
-      "dynamicDnsUpdateHostnameCharSet": {
-        "label": "hostname-char-set"
-      },
-      "dynamicDnsUpdateOverrideClientUpdate": {
-        "label": "override-client-update"
-      },
-      "dynamicDnsUpdateOverrideNoUpdate": {
-        "label": "override-no-update"
-      },
-      "dynamicDnsUpdateQualifyingSuffix": {
-        "label": "qualifying-suffix"
-      },
-      "dynamicDnsUpdateReplaceClientName": {
-        "label": "replace-client-name"
-      },
-      "dynamicDnsUpdateSendUpdates": {
-        "label": "send-updates"
-      },
-      "dynamicDnsUpdateTtlPercent": {
-        "label": "ttl-percent"
-      },
-      "dynamicDnsUpdateUpdateOnRenew": {
-        "label": "update-on-renew"
       },
       "excludedPrefix": {
         "label": "排除的前缀"
@@ -301,7 +269,6 @@
     },
     "sections": {
       "clientClass": "客户端类",
-      "dynamicDnsUpdate": "动态 DNS 更新",
       "highAvailability": "高可用",
       "lease": "租期",
       "leaseTime": "租期",

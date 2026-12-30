@@ -16,17 +16,12 @@ import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
 import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Plus, X } from "lucide-react";
 import {
   dhcpServerService,
-  type DHCPCapabilitiesResponse,
+  type DdnsCapabilities,
+  type DdnsWriteService,
   type DHCPDdnsConfig,
   type DHCPDdnsDomain,
   type DdnsForm,
@@ -46,7 +41,10 @@ interface DHCPDdnsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   ddns: DHCPDdnsConfig;
-  capabilities: DHCPCapabilitiesResponse;
+  capabilities: DdnsCapabilities;
+  /** The global DHCP server unless a VRF passes its own, with its title. */
+  service?: DdnsWriteService;
+  title?: string;
 }
 
 /** The form for the stored config; secrets load blank, which keeps the configured one. */
@@ -78,15 +76,19 @@ export function DHCPDdnsModal({
   open,
   onOpenChange,
   onSuccess,
-  ddns,
+  ddns: current,
   capabilities,
+  service = dhcpServerService,
+  title,
 }: DHCPDdnsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   const optionText = useCatalogProblemText();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The page remounts this dialog on every open, so the form starts from the stored config.
+  // The page remounts this dialog on every open, so the form starts from the stored config. The save
+  // is a diff against that: a reload that lands meanwhile does not turn its changes into this form's.
+  const [ddns] = useState(current);
   const [form, setForm] = useState<DdnsForm>(() => ddnsForm(ddns));
   const leaf = capabilities.fields.dynamic_dns_update_leaf?.supported ?? false;
   const keaCaps = capabilities.fields.dynamic_dns_update_kea;
@@ -181,7 +183,7 @@ export function DHCPDdnsModal({
     setLoading(true);
     setError(null);
     try {
-      await dhcpServerService.saveDdns(ddns, form, leaf, kea, capabilities.ranges, problemText);
+      await service.saveDdns(ddns, form, leaf, kea, capabilities.ranges, problemText);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
@@ -226,25 +228,16 @@ export function DHCPDdnsModal({
               <X className="h-4 w-4" />
             </Button>
           </div>
-          <Select
-            value={domain.key_name || "__none__"}
-            onValueChange={(v) =>
-              updateDomain(kind, index, { key_name: v === "__none__" ? "" : v })
-            }
-            disabled={loading}
-          >
-            <SelectTrigger aria-label={t("ddns.tsigKeyName")}>
-              <SelectValue placeholder={t("ddns.tsigKeyName")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">{tc("none")}</SelectItem>
-              {keyNames.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="space-y-1">
+            <Label htmlFor={`ddns-${kind}-${index}-key`}>{t("ddns.tsigKeyName")}</Label>
+            <NamedListSelect
+              id={`ddns-${kind}-${index}-key`}
+              value={domain.key_name ?? ""}
+              names={keyNames}
+              onValueChange={(key_name) => updateDomain(kind, index, { key_name })}
+              disabled={loading}
+            />
+          </div>
           {domain.dns_servers.map((server, sidx) => (
             <div key={sidx} className="flex gap-2">
               <Input
@@ -317,7 +310,7 @@ export function DHCPDdnsModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[560px] max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("ddns.title")}</DialogTitle>
+          <DialogTitle>{title ?? t("ddns.title")}</DialogTitle>
           <DialogDescription>{t("ddns.description")}</DialogDescription>
         </DialogHeader>
         <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
@@ -347,65 +340,27 @@ export function DHCPDdnsModal({
               </div>
               {form.present && (
                 <>
-                  <div className="space-y-1">
-                    <Label htmlFor="ddns-send-updates">{t("catalog.labels.send-updates")}</Label>
-                    <Select
-                      value={form.send_updates || "__none__"}
-                      onValueChange={(v) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          send_updates: v === "__none__" ? "" : v,
-                        }))
-                      }
-                      disabled={loading}
-                    >
-                      <SelectTrigger id="ddns-send-updates">
-                        <SelectValue placeholder={t("unset")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">{t("unset")}</SelectItem>
-                        {toggleValues.map((v) => (
-                          <SelectItem key={v} value={v}>
-                            {v}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
+                        ["send_updates", t("catalog.labels.send-updates"), toggleValues],
                         ["conflict_resolution", t("catalog.labels.conflict-resolution"), toggleValues],
                         ["override_client_update", t("catalog.labels.override-client-update"), toggleValues],
                         ["override_no_update", t("catalog.labels.override-no-update"), toggleValues],
                         ["update_on_renew", t("catalog.labels.update-on-renew"), toggleValues],
                         ["replace_client_name", t("catalog.labels.replace-client-name"), replaceClientNameValues],
-                      ] as Array<["conflict_resolution" | "override_client_update" | "override_no_update" | "update_on_renew" | "replace_client_name", string, string[]]>
+                      ] as Array<["send_updates" | "conflict_resolution" | "override_client_update" | "override_no_update" | "update_on_renew" | "replace_client_name", string, string[]]>
                     ).map(([field, label, options]) => (
                       <div className="space-y-1" key={field}>
                         <Label htmlFor={`ddns-${field}`}>{label}</Label>
-                        <Select
-                          value={form[field] || "__none__"}
-                          onValueChange={(v) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              [field]: v === "__none__" ? "" : v,
-                            }))
-                          }
+                        <NamedListSelect
+                          id={`ddns-${field}`}
+                          value={form[field] ?? ""}
+                          names={options}
+                          noneLabel={t("unset")}
+                          onValueChange={(v) => setForm((prev) => ({ ...prev, [field]: v }))}
                           disabled={loading}
-                        >
-                          <SelectTrigger id={`ddns-${field}`}>
-                            <SelectValue placeholder={t("unset")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__">{t("unset")}</SelectItem>
-                            {options.map((o) => (
-                              <SelectItem key={o} value={o}>
-                                {o}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        />
                       </div>
                     ))}
                     <NumberField
@@ -473,22 +428,17 @@ export function DHCPDdnsModal({
                             <X className="h-4 w-4" />
                           </Button>
                         </div>
-                        <Select
-                          value={key.algorithm ?? ""}
-                          onValueChange={(v) => updateKey(index, { algorithm: v })}
-                          disabled={loading}
-                        >
-                          <SelectTrigger aria-label={t("ddns.tsigAlgorithm")}>
-                            <SelectValue placeholder={t("unset")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {algorithms.map((a) => (
-                              <SelectItem key={a} value={a}>
-                                {a}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <div className="space-y-1">
+                          <Label htmlFor={`ddns-key-${index}-algorithm`}>{t("ddns.tsigAlgorithm")}</Label>
+                          <NamedListSelect
+                            id={`ddns-key-${index}-algorithm`}
+                            value={key.algorithm ?? ""}
+                            names={algorithms}
+                            noneLabel={t("unset")}
+                            onValueChange={(algorithm) => updateKey(index, { algorithm })}
+                            disabled={loading}
+                          />
+                        </div>
                         <SecretInput
                           className="font-mono"
                           placeholder={t("ddns.base64Secret")}

@@ -325,6 +325,7 @@ def parse_dhcp_config(
             }
             for network in parsed["shared_networks"]
         ],
+        "ddns": parsed["ddns"],
         "raw_config": masked_raw("dhcp-server", service_config["dhcp-server"] or {}),
     }
 

@@ -161,9 +161,16 @@ def test_service_ranges_match_the_lab_validators(version):
         "values": {
             "ha_mode": ["active-active", "active-passive"],
             "ha_status": ["primary", "secondary"],
-            "ddns_toggle": ["enable", "disable"],
-            "ddns_replace_client_name": ["never", "always", "when-present", "when-not-present"],
             "time_zone": list(TIME_ZONES),
+        },
+        "fields": {
+            "dynamic_dns_update_kea": {
+                "supported": True,
+                "description": "Kea dynamic DNS update settings",
+                "toggle_values": ["enable", "disable"],
+                "replace_client_name_values": ["never", "always", "when-present", "when-not-present"],
+                "tsig_algorithms": ["md5", "sha1", "sha224", "sha256", "sha384", "sha512"],
+            },
         },
     }
     assert capabilities["dhcpv6"] == {

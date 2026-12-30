@@ -26,6 +26,7 @@ from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
 from routers.bgp.bgp import BgpConfig
+from routers.dhcp_server.dhcp_server import DHCPDdnsConfig
 from routers.failover.failover import FailoverConfig
 from routers.isis.isis import IsisConfig
 from routers.ospf.ospf import OspfConfig
@@ -140,6 +141,8 @@ class VrfDhcpConfig(BaseModel):
     configured: bool = False
     disabled: bool = False
     shared_networks: List[VrfDhcpNetworkSummary] = []
+    # The global read model of `dynamic-dns-update`.
+    ddns: DHCPDdnsConfig = DHCPDdnsConfig()
     raw_config: Optional[Dict[str, Any]] = None
 
 
