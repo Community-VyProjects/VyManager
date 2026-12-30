@@ -39,6 +39,7 @@ import { isSecretMaskProblem } from "@/lib/save-ops";
 import { firstFreeId } from "@/lib/validators/number-range";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { ddnsValueProblem, type DdnsValueProblem } from "./dhcp-ddns";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 
 interface DHCPDdnsModalProps {
   open: boolean;
@@ -82,6 +83,7 @@ export function DHCPDdnsModal({
 }: DHCPDdnsModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const optionText = useCatalogProblemText();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
@@ -167,8 +169,7 @@ export function DHCPDdnsModal({
 
   const valueText = (found: DdnsValueProblem) => {
     if (found.key === "ddns.errors.secretInvalid") return t(found.key, { name: found.name });
-    const label = "label" in found ? found.label : (`catalog.labels.${found.token}` as const);
-    return t(found.key, { field: t(label), value: found.value });
+    return "label" in found ? t(found.key, { field: t(found.label), value: found.value }) : optionText(found);
   };
 
   const handleSubmit = async () => {

@@ -278,7 +278,7 @@ export type DdnsForm = Omit<DHCPDdnsConfig, "tsig_keys"> & { tsig_keys: DdnsTsig
  */
 export type DdnsRangeProblem = "ttlPercentRange" | "dnsServerIdRange" | "dnsServerPortRange";
 
-export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | SecretMaskProblem;
+export type DdnsProblem = DdnsRangeProblem | "tsigKeyIncomplete" | "dnsServerAddress" | "unknownKey" | "duplicateName" | "missingName" | "nothingSet" | SecretMaskProblem;
 
 /** Why the lab commit would reject a Kea dynamic-dns-update edit, or null. A mask problem names its TSIG key, a range problem its bounds. */
 export function ddnsProblem(original: DHCPDdnsConfig, updated: DdnsForm, ranges: DHCPServerRanges): SaveIssue<DdnsProblem> | null {
@@ -1273,6 +1273,10 @@ export class DHCPServerService {
         diffDomains("forward-domain", original.forward_domains, updated.forward_domains);
         diffDomains("reverse-domain", original.reverse_domains, updated.reverse_domains);
       }
+    }
+    // The builder has no op for the bare node, so a save with nothing filled in would turn nothing on.
+    if (operations.length === 0 && kea && updated.present && !original.present) {
+      throw new Error(problemText(saveIssue("nothingSet")));
     }
     if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });

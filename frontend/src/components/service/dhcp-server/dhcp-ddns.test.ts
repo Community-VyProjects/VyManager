@@ -240,6 +240,21 @@ describe("saveDdns", () => {
     assert.deepEqual(sent.map((request) => request.operations), [[{ op: "set_dynamic_dns_update" }]]);
   });
 
+  it("asks for a value when dynamic DNS is turned on with none, on 1.5", async () => {
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    let sent = 0;
+    service.batchConfigure = async () => ({ success: Boolean(++sent) });
+    const off = { ...base(), present: false, tsig_keys: [] };
+    const blank: DdnsForm = { ...off, present: true, tsig_keys: [] };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) => service.saveDdns(original, next, false, true, RANGES, ({ problem }) => problem);
+    await assert.rejects(save(off, blank), { message: "nothingSet" });
+    await save({ ...off, present: true }, blank);
+    await save(off, { ...blank, present: false });
+    assert.equal(sent, 0);
+    await save(off, { ...blank, send_updates: "enable" });
+    assert.equal(sent, 1);
+  });
+
   it("emits the trimmed names it validated", async () => {
     let sent: DHCPBatchRequest | undefined;
     const service = Object.create(dhcpServerService) as typeof dhcpServerService;
@@ -336,6 +351,8 @@ describe("ddnsValueProblem", () => {
       assert.deepEqual(ddnsValueProblem(key("K2", secret)), { key: "ddns.errors.secretInvalid", name: "K2" });
     }
     assert.equal(ddnsValueProblem(key("K2", "***")), null);
+    assert.equal(ddnsValueProblem(key(" ", "not base64!")), null);
+    assert.equal(problemKey(base(), key(" ", "not base64!")), "missingName");
     assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("bad name") }), refused("ddns.forwardDomains", "bad name"));
     assert.deepEqual(ddnsValueProblem({ ...form(), reverse_domains: domain("bad name") }), refused("ddns.reverseDomains", "bad name"));
     assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("a.b", "ns1.lan") }), refused("ddns.dnsServerAddress", "ns1.lan"));

@@ -29,7 +29,9 @@ export function ddnsValueProblem(form: DdnsForm): DdnsValueProblem | null {
   if (option) return option;
   for (const key of form.tsig_keys) {
     const name = key.name.trim();
-    if (name && !isPlainName(name)) return { key: "catalog.valueInvalid", label: "ddns.tsigKeyName", value: name };
+    // `ddnsProblem` words a row without a name.
+    if (!name) continue;
+    if (!isPlainName(name)) return { key: "catalog.valueInvalid", label: "ddns.tsigKeyName", value: name };
     const secret = text(key.secret);
     // `ddnsProblem` words a typed mask.
     if (secret && !secretMaskProblem(null, secret) && !isBase64(secret)) return { key: "ddns.errors.secretInvalid", name };
