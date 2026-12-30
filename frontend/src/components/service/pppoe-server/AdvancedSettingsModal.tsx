@@ -133,7 +133,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               value={draft.log_level}
               names={capabilities.values.log_levels}
               labels={logLabels}
-              noneLabel={t("advanced.defaultUnset")}
+              noneLabel={tc("noted", { text: tc("default"), note: tc("notSet") })}
               onValueChange={(log_level) => update({ log_level })}
               disabled={loading}
             />

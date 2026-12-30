@@ -182,7 +182,7 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
                       </span>
                     ) : (
                       <div key={key} className="contents">
-                        <span className="text-xs text-muted-foreground whitespace-nowrap">{MATCH_LABELS[key] ?? key}:</span>
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">{tc("inlineLabel", { label: MATCH_LABELS[key] ?? key })}</span>
                         <span className="text-xs font-mono truncate">{formatMatchValue(key, value)}</span>
                       </div>
                     )
@@ -219,7 +219,7 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
                   {activeSetActions.map(([key, value]) => (
                     <div key={key} className="contents">
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">{SET_LABELS[key] ?? key}:</span>
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">{tc("inlineLabel", { label: SET_LABELS[key] ?? key })}</span>
                       <span className="text-xs font-mono truncate">{String(value)}</span>
                     </div>
                   ))}

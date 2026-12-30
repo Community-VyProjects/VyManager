@@ -243,6 +243,7 @@ describe("the administration panels' catches", () => {
     for (const path of ["src/components/user-management/UserModal.tsx", "src/components/organizations/OrgModal.tsx"]) {
       assert.match(read(path), /<OptionalText label=\{tc\("\w+"\)\} \/>/, path);
     }
+    assert.match(read("src/components/ui/optional-text.tsx"), /return tc\.rich\("optionalField", \{ label, muted \}\);/);
     for (const locale of ["en", "zh-CN"]) {
       const text: string = JSON.parse(read(`messages/${locale}/common.json`)).optionalField;
       assert.match(text, /^\{label\} ?<muted>[(（][^()（）]+[)）]<\/muted>$/, locale);

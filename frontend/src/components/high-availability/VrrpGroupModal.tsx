@@ -44,7 +44,7 @@ import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSecti
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
-import { plainText } from "@/components/ui/optional-text";
+import { useOptionalText } from "@/components/ui/optional-text";
 
 interface VrrpGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -66,6 +66,7 @@ export function VrrpGroupModal({
 }: VrrpGroupModalProps) {
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
+  const optionalText = useOptionalText();
   const isEdit = !!existingGroup;
   const timeoutSupported = capabilities.features.health_check_timeout.supported;
   const authTypes = capabilities.auth_types;
@@ -158,7 +159,7 @@ export function VrrpGroupModal({
             <InterfaceSelect
               value={addr.interface}
               onValueChange={(v) => setAddress(list, idx, "interface", v)}
-              noneOption={{ label: tc.markup("optionalField", { label: t("interface"), muted: plainText }), value: "" }}
+              noneOption={{ label: optionalText(t("interface")), value: "" }}
               disabled={loading}
             />
           </div>

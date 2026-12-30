@@ -49,7 +49,6 @@
     "description": "Configure logging, PADO delays, limits, shaper, SNMP, and scripts.",
     "updateFailed": "Failed to update advanced settings",
     "logLevel": "Log Level",
-    "defaultUnset": "Default (unset)",
     "logLevel0": "0 — Off",
     "logLevel1": "1 — Errors",
     "logLevel2": "2 — Warnings",

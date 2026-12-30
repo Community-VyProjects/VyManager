@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { parse, isArgumentElement, isNumberElement, isPluralElement, isPoundElement, isSelectElement, isTagElement } from "@formatjs/icu-messageformat-parser";
 import { locales } from "./config";
 
@@ -39,11 +40,10 @@ const OWN_WORDS: Record<string, string> = {
 
 // A catalog holds the bare name of a field. What is put around it comes from one place: the colon from
 // common.inlineLabel, "(optional)" from common.optionalField, and the red star is markup.
-const DECORATED_LABEL = /[(（](?:optional|opt\.|可选)[)）]|\s\*$|[:：]\s*$/i;
+const DECORATED_LABEL = /[(（][^()（）]*(?:\boptional\b|\bopt\.|可选)[^()（）]*[)）]|\s\*$|\S[:：]\s*$|^\s*[—–]|[—–]\s*$/i;
 const OWN_DECORATIONS: Record<string, string> = {
   "common.inlineLabel": "the shared colon",
   "common.optionalField": "the shared note",
-  "nat.form.descriptionPlaceholder": "a sentence in English",
   "backupBugReport.bugReport.step1": "a step that leads to the code under it",
   "backupBugReport.bugReport.step2": "a step that leads to the button under it",
   "configChanges.pending.leftOnRouter": "a sentence that leads to a list",
@@ -56,7 +56,7 @@ const OWN_DECORATIONS: Record<string, string> = {
   "routerSetup.reasons.uiElsewhere": "a sentence that leads to a port",
   "routerSetup.reasons.unzoned": "a sentence that leads to an interface",
   "sites.routerAccess.reasons.wanCutOff": "a sentence that leads to an address",
-  "snmp.view.errors.maskInvalid": "names the colon as a separator",
+  "monitoring.page.filterHint": "a hint that also names the syntax",
 };
 
 // "Default: {value}" is the one wording for a default, in a placeholder, an
@@ -64,8 +64,6 @@ const OWN_DECORATIONS: Record<string, string> = {
 const DEFAULT_VALUE = /^\(?default(?::| \()|\(default\)$/i;
 const OWN_DEFAULTS: Record<string, string> = {
   "dhcpServer.subnetForm.leaseTimeHelp": "help text that also gives the value in hours",
-  "firewallGlobalOptions.options.notSetDefault": "names no value",
-  "pppoeServerSettings.advanced.defaultUnset": "names no value",
 };
 
 // A number outside its range has one wording: common.rangeError with the label of
@@ -100,6 +98,45 @@ const OWN_RANGES: Record<string, string> = {
   "dhcpServer.validation.startIpOctets": "the parts of an address, not a field",
   "dhcpServer.validation.stopIpOctets": "the parts of an address, not a field",
 };
+
+const TRANSLATED = /\bt[a-zA-Z]*(?:\.\w+)?\(/;
+
+/** Places in a screen that type a colon, brackets or a star beside a text, which keeps the English glyphs in every language. */
+function typedDecorations(source: string): string[] {
+  const file = ts.createSourceFile("screen.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const add = (node: ts.Node | undefined, glyph: string) => found.push((node?.getText(file) ?? "").replace(/\s+/g, " ").slice(0, 80) + glyph);
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      const drawn = node.children.filter((child) => !ts.isJsxText(child) || child.text.trim());
+      const red = ts.isJsxElement(node) && /text-destructive/.test(node.openingElement.getText(file));
+      drawn.forEach((child, index) => {
+        if (!ts.isJsxText(child)) return;
+        if (index > 0 ? /^\s*[:：]/.test(child.text) : /^\s*[:：]\s/.test(child.text)) add(drawn[index - 1], ":");
+        if (/[(（]\s*$/.test(child.text) && drawn[index + 1] && TRANSLATED.test(drawn[index + 1].getText(file))) add(drawn[index + 1], "()");
+        if (!red && /^\s*\*\s*$/.test(child.text)) add(drawn[index - 1], "*");
+      });
+    }
+    if (ts.isTemplateExpression(node)) {
+      let before = node.head.text;
+      for (const span of node.templateSpans) {
+        if (TRANSLATED.test(span.expression.getText(file))) {
+          if (/^\s*[:：]/.test(span.literal.text)) add(span.expression, ":");
+          if (/[(（]$/.test(before)) add(span.expression, "()");
+        }
+        before = span.literal.text;
+      }
+    }
+    if (ts.isStringLiteral(node)) {
+      const joined = ts.isJsxExpression(node.parent) || (ts.isBinaryExpression(node.parent) && node.parent.right === node);
+      if (joined && /^\s*[:：]\s+$/.test(node.text)) add(node.parent, ":");
+      if (joined && /^\s+\*$/.test(node.text)) add(node.parent, "*");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
 
 function flatten(value: unknown, prefix = ""): Record<string, string> {
   const out: Record<string, string> = {};
@@ -145,18 +182,28 @@ function sameText(value: string): string {
 }
 
 /** A text without the brackets, dashes, star or colon around it. */
-function undecorated(value: string): string {
-  const text = value.replace(/^[\s(（\[—–•·-]+|[\s)）\]—–•·*:：-]+$/g, "");
-  return text === value ? value : text.slice(0, 1).toUpperCase() + text.slice(1);
-}
+const undecorated = (value: string) => value.replace(/^[\s(（\[—–•·-]+|[\s)）\]—–•·*:：-]+$/g, "");
 
 /** The common.json key a feature string copies. `{a}: {b}` (`rowError`) is a format many rows share, not a copy. */
 function commonCopy(common: Record<string, string>, value: string): string | undefined {
+  const bare = undecorated(value).toLowerCase();
   return Object.keys(common).filter((key) => key !== "rowError").find((key) =>
     // A grouped word (`shown.up` is "UP") is spelled for its place.
-    key.includes(".") ? common[key] === value : [value, undecorated(value)].some((text) => sameText(common[key]) === sameText(text)),
+    (key.includes(".") ? common[key] === value : sameText(common[key]) === sameText(value)) ||
+    (bare !== value.toLowerCase() && bare === common[key].toLowerCase()),
   );
 }
+
+/** The common.json key a string holds in brackets after its own text: `common.noted` puts the two together. */
+function commonNote(common: Record<string, string>, value: string): string | undefined {
+  const note = value.match(/\S\s*[(（]([^()（）{}]+)[)）]$/)?.[1];
+  return note && commonCopy(common, `(${note})`);
+}
+const OWN_NOTES: Record<string, string> = {
+  "dashboard.interfaceStatistics.types.vpnTunnel": "an entry of the interface type table",
+  "macsec.modal.security.replayWindowPlaceholder": "says what the number does",
+  "searchIndex.system.registryDisabled": "the search index is built from searchIndex.json alone",
+};
 
 // One plural shape: `{name, plural, one {# noun} other {# nouns}}`.
 // A counted noun outside a plural block still fails when another plural sits
@@ -467,7 +514,7 @@ describe("message catalogs", () => {
     const common = { port: "Port", loading: "Loading...", addInterface: "Add Interface", removeValue: "Remove {value}", rangePlaceholder: "{min}–{max}", rowError: "{name}: {error}", "shown.up": "UP" };
     for (const [copy, key] of [
       ["Port", "port"], ["Loading…", "loading"], ["Add interface.", "addInterface"], ["Remove {country}", "removeValue"], ["{from}–{to}", "rangePlaceholder"], ["UP", "shown.up"],
-      ["Port:", "port"], ["Port *", "port"], ["— Port —", "port"], [" (port)", "port"], ["Port: ", "port"],
+      ["Port:", "port"], ["Port *", "port"], ["— Port —", "port"], [" (port)", "port"], ["Port: ", "port"], ["(up)", "shown.up"], ["Up:", "shown.up"],
     ]) {
       assert.equal(commonCopy(common, copy), key, copy);
     }
@@ -481,37 +528,63 @@ describe("message catalogs", () => {
   });
 
   it("puts the colon, the star and the optional note on a label from one place", () => {
-    const decorated = new Set<string>();
-    for (const catalog of catalogs.values()) {
+    for (const [locale, catalog] of catalogs) {
+      const decorated: string[] = [];
       for (const [file, keys] of catalog) {
         for (const [path, value] of Object.entries(keys)) {
-          if (DECORATED_LABEL.test(value)) decorated.add(file.replace(/json$/, "") + path);
+          if (DECORATED_LABEL.test(value)) decorated.push(file.replace(/json$/, "") + path);
         }
       }
+      assert.deepEqual(decorated.sort(), Object.keys(OWN_DECORATIONS).sort(), locale);
     }
-    assert.deepEqual([...decorated].sort(), Object.keys(OWN_DECORATIONS).sort());
-    for (const copy of ["Server:", "VRF: ", "Name *", "MTU (optional)", "Interface (opt.)", "(Optional)", "端口：", "VLAN（可选）"]) {
+    for (const copy of [
+      "Server:", "VRF: ", "Name *", "MTU (optional)", "Interface (opt.)", "(Optional)", "(optional, {min}–{max})", "— Select —",
+      "端口：", "VLAN（可选）", "（可选，{min}–{max}）", "— 请选择 —",
+    ]) {
       assert.match(copy, DECORATED_LABEL, copy);
     }
-    for (const fine of ["Server", "Optional description", "{name}: {error}", "Rule number (auto-assigned)"]) {
+    for (const fine of ["Server", "Optional description", "{name}: {error}", "Rule number (auto-assigned)", "{min}–{max}", "separated by . or :"]) {
       assert.doesNotMatch(fine, DECORATED_LABEL, fine);
     }
+  });
 
+  it("puts a common word in brackets after a text with common.noted", () => {
+    const common = catalogs.get("en")?.get("common.json") ?? {};
+    const noted: string[] = [];
+    for (const [file, keys] of catalogs.get("en") ?? []) {
+      for (const [path, value] of Object.entries(keys)) {
+        if (file !== "common.json" && commonNote(common, value)) noted.push(file.replace(/json$/, "") + path);
+      }
+    }
+    assert.deepEqual(noted.sort(), Object.keys(OWN_NOTES).sort());
+    for (const copy of ["{name} (disabled)", "Not Set (Default)"]) assert.ok(commonNote(common, copy), copy);
+    for (const fine of ["Life ({min}–{max})", "Rule number (auto-assigned)", "Disabled"]) assert.equal(commonNote(common, fine), undefined, fine);
+  });
+
+  it("types no colon, bracket or star beside a translated text", () => {
     const srcRoot = join(messagesRoot, "../src");
-    // A translated text with a colon or brackets typed beside it keeps the English glyphs in every language.
-    const typed = /\bt[a-zA-Z]*\("[^"\n]+"(?:, \{[^{}\n]*\})?\)\}(?:<\/\w+>)?:(?!:)|[( ]\((?:\$?\{)t[a-zA-Z]*\("/;
-    const inCode: string[] = [];
+    const typed: string[] = [];
     for (const file of walkFiles(srcRoot, ".tsx")) {
-      readFileSync(file, "utf8").split("\n").forEach((line, index) => {
-        if (typed.test(line)) inCode.push(`${file.slice(srcRoot.length + 1)}:${index + 1}`);
-      });
+      const name = file.slice(srcRoot.length + 1);
+      for (const text of typedDecorations(readFileSync(file, "utf8"))) typed.push(`${name} ${text}`);
     }
-    assert.deepEqual(inCode, []);
-    for (const copy of ['{t("labels.interface")}: <span>', '`${t("exporter.peers")}: ${count}`', '<span>{t("a")}</span>:', '{address && ` (${tc("shown.proxy")})`}']) {
-      assert.match(copy, typed, copy);
+    // Names and values of the router's own config, not translated.
+    assert.deepEqual(typed.sort(), [
+      "components/config/config-diff-commands.tsx {key}:",
+      "components/load-balancing/HAProxyFields.tsx {name}:",
+    ]);
+    for (const copy of [
+      '<p>{t("a")}: <b>x</b></p>', "<p>{label}: {name}</p>", "<p>{LABELS[key] ?? key}:</p>", "<p>{t(`types.${x}`)}：</p>", '<p>{t.rich("a", { b })}:</p>',
+      '<p><span>{t("a")}</span>:</p>', '<p>{t("a")}{": "}{x}</p>', '<p>{t("a") + ": "}</p>', "<p>{label}<i>: {x}</i></p>", '<p title={`${t("a")}: ${x}`} />',
+      '<p>({t("a")})</p>', '<p>{x} ({t("a")})</p>', '<p>{x && ` (${t("a")})`}</p>', '<p>{t("a")}{x && " *"}</p>', "<p>{label} *</p>",
+    ]) {
+      assert.equal(typedDecorations(copy).length, 1, copy);
     }
-    for (const fine of ['{tc("inlineLabel", { label: t("a") })} <b>', 't("a", { b: "c" })', 'x ? `${t("a")}` : y']) {
-      assert.doesNotMatch(fine, typed, fine);
+    for (const fine of [
+      '<p>{tc("inlineLabel", { label })} {x}</p>', '<p>{t("a")} <span className="text-destructive">*</span></p>', "<p>({x})</p>", "<p>{address}<span>:{port}</span></p>", "<p>{`${host}:${port}`}</p>",
+      '<p>{x ?? "*"}</p>', '<p>{required && <span className="text-destructive"> *</span>}</p>',
+    ]) {
+      assert.deepEqual(typedDecorations(fine), [], fine);
     }
   });
 

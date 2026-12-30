@@ -56,7 +56,7 @@ import { DESCRIPTION_MAX_BYTES } from "@/lib/validators/description";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useContainerProblemText } from "./useContainerProblemText";
-import { plainText } from "@/components/ui/optional-text";
+import { useOptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   open: boolean;
@@ -108,7 +108,8 @@ export function ContainerModal({
   const t = useTranslations("containers");
   const tr = useTranslations("containerResources");
   const tc = useTranslations("common");
-  const valueLabel = tc.markup("optionalField", { label: t("modal.value"), muted: plainText });
+  const optionalText = useOptionalText();
+  const valueLabel = optionalText(t("modal.value"));
   const problemText = useContainerProblemText();
   const isEditMode = !!container;
   const { features, values, ranges } = capabilities;

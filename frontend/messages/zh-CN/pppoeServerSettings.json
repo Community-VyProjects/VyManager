@@ -49,7 +49,6 @@
     "description": "配置日志、PADO 延迟、限制、限速、SNMP 和脚本。",
     "updateFailed": "更新高级设置失败",
     "logLevel": "日志级别",
-    "defaultUnset": "默认（未设置）",
     "logLevel0": "0 — 关闭",
     "logLevel1": "1 — 错误",
     "logLevel2": "2 — 警告",

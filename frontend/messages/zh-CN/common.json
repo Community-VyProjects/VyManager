@@ -7,7 +7,7 @@
   "capabilitiesMissing": "无法加载设备能力；请先重新加载页面再保存。",
   "close": "关闭",
   "columnToggle": {
-    "columns": "列",
+    "columns": "显示列",
     "hint": "勾选并拖动以调整顺序",
     "reset": "恢复默认"
   },

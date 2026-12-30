@@ -34,7 +34,7 @@ import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { text } from "@/lib/save-ops";
 import { usePimProblemText } from "./usePimProblemText";
-import { plainText } from "@/components/ui/optional-text";
+import { useOptionalText } from "@/components/ui/optional-text";
 
 interface PimInterfaceModalProps {
   open: boolean;
@@ -77,6 +77,7 @@ export function PimInterfaceModal({
 }: PimInterfaceModalProps) {
   const t = useTranslations("pim");
   const tc = useTranslations("common");
+  const optionalText = useOptionalText();
   const problemText = usePimProblemText();
   const isEditMode = !!existingInterface;
   const existing = existingInterface ?? null;
@@ -277,7 +278,7 @@ export function PimInterfaceModal({
                   value={sourceAddress}
                   disabled={loading}
                   onChange={(e) => setSourceAddress(e.target.value)}
-                  placeholder={tc.markup("optionalField", { label: t("interfaceModal.sourceAddressPlaceholder"), muted: plainText })}
+                  placeholder={optionalText(t("interfaceModal.sourceAddressPlaceholder"))}
                   className="font-mono"
                 />
               </div>
