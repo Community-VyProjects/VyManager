@@ -243,7 +243,6 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     !ifaceSearch || i.name.toLowerCase().includes(ifaceSearch.toLowerCase())
   ) ?? [];
 
-
   // ==========================================================================
   // Area handlers
   // ==========================================================================

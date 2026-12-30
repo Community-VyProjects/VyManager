@@ -678,7 +678,7 @@ export type MrouteProblem =
   | { key: "nextHopDuplicate"; name: string }
   | { key: "interfaceRequired" }
   | { key: "interfaceDuplicate"; name: string }
-  | { key: "range"; field: "distance"; min: number; max: number; name?: string };
+  | { key: "range"; field: "distance"; min: number; max: number; name: string };
 
 export function mrouteProblem(
   original: MrouteFields | null,

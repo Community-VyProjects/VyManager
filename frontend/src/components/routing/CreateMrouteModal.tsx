@@ -89,7 +89,7 @@ export function CreateMrouteModal({
     switch (problem.key) {
       case "range": {
         const error = tc("rangeError", { field: t("shared.distance"), min: problem.min, max: problem.max });
-        return problem.name ? tc("rowError", { name: problem.name, error }) : error;
+        return tc("rowError", { name: problem.name, error });
       }
       case "nextHopDuplicate":
       case "interfaceDuplicate":
