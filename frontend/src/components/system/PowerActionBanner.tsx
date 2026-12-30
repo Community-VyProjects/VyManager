@@ -72,11 +72,14 @@ export function PowerActionBanner({ powerStatus: status }: PowerActionBannerProp
         return;
       }
 
-      const hours = Math.floor(diff / (1000 * 60 * 60));
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
       const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
       const seconds = Math.floor((diff % (1000 * 60)) / 1000);
 
-      if (hours > 0) {
+      if (days > 0) {
+        setText(t("countdownDays", { days, hours, minutes, seconds }));
+      } else if (hours > 0) {
         setText(t("countdownHours", { hours, minutes, seconds }));
       } else if (minutes > 0) {
         setText(t("countdownMinutes", { minutes, seconds }));

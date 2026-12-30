@@ -8,7 +8,7 @@ paths and the stored schedule are checked.
 
 import threading
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -51,6 +51,7 @@ def device():
     """Reply each stub device call returns, plus the calls and threads it saw."""
     return {
         "version": "1.4.3",
+        "timezone": "UTC",
         "result": "",
         "status": 200,
         "error": False,
@@ -93,7 +94,7 @@ def client(monkeypatch, device, db):
             return device["version"]
 
         def get_full_config(self, refresh=False):
-            return {"system": {"time-zone": "UTC"}}
+            return {"system": {"time-zone": device["timezone"]}}
 
     @asynccontextmanager
     async def scoped_conn(_request):
@@ -214,6 +215,95 @@ def test_at_stores_the_time_the_device_reports(client, device, db, route):
     inserts = [args for query, args in db["executed"] if query.startswith("INSERT")]
     assert inserts[0][3] == datetime(2030, 1, 1, 19, 30)
     assert resp.json()["scheduled_time"].startswith("2030-01-01T19:30:00")
+
+
+# 2030-01-15 12:00 UTC: Chicago is on standard time (UTC-6), Tokyo is UTC+9.
+NOW = datetime(2030, 1, 15, 12, 0)
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    monkeypatch.setattr(f"{ROUTER}._utcnow", lambda: NOW)
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    "timezone_name,day,time,sent,fires_at",
+    [
+        ("UTC", "2030-01-16", "3:5", ["03:05", "16/01/2030"], datetime(2030, 1, 16, 3, 5)),
+        (None, "2030-01-15", "12:01", ["12:01", "15/01/2030"], datetime(2030, 1, 15, 12, 1)),
+        ("No/Such_Zone", "2030-01-16", "03:00", ["03:00", "16/01/2030"], datetime(2030, 1, 16, 3)),
+        # already the 15th at noon in UTC, but 06:00 in Chicago
+        ("America/Chicago", "2030-01-15", "06:01", ["06:01", "15/01/2030"], datetime(2030, 1, 15, 12, 1)),
+        # daylight-saving time (UTC-5) by then: the device counts with today's UTC-6
+        ("America/Chicago", "2030-07-15", "03:00", ["02:00", "15/07/2030"], datetime(2030, 7, 15, 8)),
+        ("America/Chicago", "2030-07-15", "00:30", ["23:30", "14/07/2030"], datetime(2030, 7, 15, 5, 30)),
+    ],
+)
+def test_at_on_a_date_fires_at_that_time_on_the_routers_clock(
+    client, clock, device, db, version, route, timezone_name, day, time, sent, fires_at
+):
+    shown = datetime.strptime(" ".join(sent), "%H:%M %d/%m/%Y")
+    device.update(version=version, timezone=timezone_name, result=f"Reboot is scheduled {shown}\n")
+    resp = client.http.post(route, json={"action": "at", "value": time, "date": day})
+    assert resp.status_code == 200, resp.text
+    assert device["calls"] == [(route.rsplit("/", 1)[1], ["at", sent[0], "date", sent[1]])]
+    inserts = [args for query, args in db["executed"] if query.startswith("INSERT")]
+    assert inserts[0][3] == fires_at
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    "timezone_name,day,time",
+    [
+        ("UTC", "2030-01-15", "12:00"),
+        ("UTC", "2030-01-14", "23:59"),
+        ("UTC", "0999-01-01", "12:00"),
+        ("America/Chicago", "2030-01-15", "06:00"),
+        ("Asia/Tokyo", "2030-01-15", "20:59"),
+    ],
+)
+def test_a_passed_date_is_400_before_the_device(client, clock, device, db, route, timezone_name, day, time):
+    device.update(timezone=timezone_name)
+    resp = client.http.post(route, json={"action": "at", "value": time, "date": day})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "That date and time has already passed on the router"
+    assert device["calls"] == []
+    assert db["executed"] == []
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize(
+    "timezone_name,day",
+    [
+        ("UTC", ""),
+        ("UTC", "15/07/2030"),
+        ("UTC", "2030-02-31"),
+        ("UTC", "2030-07-15 date"),
+        ("UTC", "12030-07-15"),
+        ("Asia/Tokyo", "0001-01-01"),
+        ("America/Chicago", "9999-12-31"),
+    ],
+)
+def test_a_malformed_date_is_400_before_the_device(client, device, db, route, timezone_name, day):
+    device.update(timezone=timezone_name)
+    time = "05:00" if day.startswith("0001") else "23:00"
+    resp = client.http.post(route, json={"action": "at", "value": time, "date": day})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Date must be a calendar date (YYYY-MM-DD)"
+    assert device["calls"] == []
+    assert db["executed"] == []
+
+
+@pytest.mark.parametrize("route", ROUTES)
+@pytest.mark.parametrize("action,value", [("now", None), ("in", "5"), ("cancel", None)])
+def test_a_date_without_at_is_400_before_the_device(client, device, db, route, action, value):
+    resp = client.http.post(route, json={"action": action, "value": value, "date": "2030-07-15"})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "A date can only be given for the 'at' action"
+    assert device["calls"] == []
+    assert db["executed"] == []
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -391,8 +481,8 @@ class _MarkedPowerMapper(PowerMapper):
     def get_cancel_path(self):
         return ["cancel", "mapper"]
 
-    def get_at_path(self, time):
-        return ["at", time, "mapper"]
+    def get_at_path(self, time, on=None):
+        return ["at", time, on, "mapper"]
 
     def get_in_path(self, minutes):
         return ["in", minutes, "mapper"]
@@ -406,7 +496,7 @@ class _MarkedPowerMapper(PowerMapper):
     [
         ("now", None, ["now", "mapper"]),
         ("cancel", None, ["cancel", "mapper"]),
-        ("at", "19:30", ["at", "19:30", "mapper"]),
+        ("at", "19:30", ["at", "19:30", None, "mapper"]),
         ("in", "05", ["in", "5", "mapper"]),
     ],
 )
@@ -423,3 +513,10 @@ def test_status_path_comes_from_the_power_mapper(client, device, db, monkeypatch
     device.update(result="Reboot is scheduled 2030-01-01 10:00:00\n")
     assert client.http.get("/vyos/power/status").json()["scheduled"] is True
     assert device["calls"] == [("show", ["reboot", "mapper"])]
+
+
+def test_dated_path_comes_from_the_power_mapper(client, clock, device, monkeypatch):
+    monkeypatch.setitem(CommandMapperRegistry._features, "power", _MarkedPowerMapper)
+    resp = client.http.post(ROUTES[0], json={"action": "at", "value": "19:30", "date": "2030-07-15"})
+    assert resp.status_code == 200, resp.text
+    assert device["calls"] == [("reboot", ["at", "19:30", date(2030, 7, 15), "mapper"])]

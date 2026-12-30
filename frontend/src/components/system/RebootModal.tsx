@@ -27,6 +27,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<"now" | "at" | "in">("now");
   const [timeValue, setTimeValue] = useState("");
+  const [dateValue, setDateValue] = useState("");
   const [minutesValue, setMinutesValue] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,7 +36,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
     setLoading(true);
 
     try {
-      const check = scheduleRequest(action, timeValue, minutesValue);
+      const check = scheduleRequest(action, timeValue, dateValue, minutesValue);
       if (check.problem) {
         setError(t(`modal.${check.problem}`, SCHEDULE_MINUTES_RANGE));
         setLoading(false);
@@ -56,6 +57,7 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
   const handleClose = () => {
     setAction("now");
     setTimeValue("");
+    setDateValue("");
     setMinutesValue("");
     setError(null);
     onOpenChange(false);
@@ -94,21 +96,34 @@ export function RebootModal({ open, onOpenChange, onSuccess }: RebootModalProps)
               </div>
 
               {action === "at" && (
-                <div className="ml-6 mt-2">
-                  <Label htmlFor="time" className="text-sm text-muted-foreground">
-                    {t("modal.timeLabel")}
-                  </Label>
-                  <Input
-                    id="time"
-                    disabled={loading}
-                    value={timeValue}
-                    onChange={(e) => setTimeValue(e.target.value)}
-                    placeholder="19:30"
-                    className="mt-1"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("modal.timeHint")}
-                  </p>
+                <div className="ml-6 mt-2 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="time" className="text-sm text-muted-foreground">
+                      {t("modal.timeLabel")}
+                    </Label>
+                    <Input
+                      id="time"
+                      disabled={loading}
+                      value={timeValue}
+                      onChange={(e) => setTimeValue(e.target.value)}
+                      placeholder="19:30"
+                      className="mt-1"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="date" className="text-sm text-muted-foreground">
+                      {t("modal.dateLabel")}
+                    </Label>
+                    <Input
+                      id="date"
+                      type="date"
+                      max="9999-12-31"
+                      disabled={loading}
+                      value={dateValue}
+                      onChange={(e) => setDateValue(e.target.value)}
+                      className="mt-1"
+                    />
+                  </div>
                 </div>
               )}
 
