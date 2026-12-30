@@ -33,6 +33,7 @@ import {
   type Pim6Interface,
   type Pim6RpAddress,
 } from "./pim6";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 const CAPS: Pick<Pim6Capabilities, "ranges"> = {
   ranges: {
@@ -592,11 +593,8 @@ describe("screens", () => {
   });
 
   it("labels carry no hardcoded ranges and both locales hold the same keys", () => {
-    const flat = (node: Record<string, unknown>, prefix = ""): string[] => Object.entries(node).flatMap(([k, v]) =>
-      v && typeof v === "object" ? flat(v as Record<string, unknown>, `${prefix}${k}.`) : [`${prefix}${k}`]);
-    const locales = ["en", "zh-CN"].map((locale) =>
-      JSON.parse(readFileSync(join(FRONTEND, "messages", locale, "pim6.json"), "utf8")));
-    assert.deepEqual(flat(locales[0]), flat(locales[1]));
+    const locales = ["en", "zh-CN"].map((locale) => messageCatalog(locale, "pim6"));
+    assert.deepEqual(messageKeys(locales[0]), messageKeys(locales[1]));
     for (const messages of locales) {
       for (const key of ["joinPruneInterval", "keepAliveTimer", "registerSuppressTime", "packets", "rpKeepAliveTimer"]) {
         assert.doesNotMatch(messages.content[key], /\d+-\d+/, key);

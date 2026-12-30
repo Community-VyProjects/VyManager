@@ -49,6 +49,7 @@ import {
   type OspfSegmentRouting,
 } from "./ospf";
 import { MASKED_SECRET } from "../save-ops";
+import { messageCatalog } from "@/lib/test-messages";
 
 const RW = { retransmitWindow: true };
 const NO_RW = { retransmitWindow: false };
@@ -1084,7 +1085,7 @@ describe("numeric fields of the screens", () => {
   it("name the low and high field in a label block error, in both locales", () => {
     assert.match(read("src/components/ospf/useOspfProblemText.ts"), /t\(MESSAGE\[key\], \{ \.\.\.bounds, low, high \}\)/);
     for (const locale of ["en", "zh-CN"]) {
-      const { advanced } = JSON.parse(read(`messages/${locale}/ospf.json`)) as Record<string, Record<string, string>>;
+      const { advanced } = messageCatalog(locale, "ospf") as Record<string, Record<string, string>>;
       for (const text of [advanced.srBlockPair, advanced.srBlockOrder]) assert.match(text, /\{low\}.*\{high\}/, locale);
     }
   });

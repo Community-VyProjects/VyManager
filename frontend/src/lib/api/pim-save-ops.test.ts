@@ -29,6 +29,7 @@ import {
 } from "./pim-save-ops";
 import { apiClient } from "./client";
 import { pimService, type PimBatchOperation, type PimCapabilities, type PimConfig, type PimInterface } from "./pim";
+import { messageCatalog } from "@/lib/test-messages";
 
 const CAPS: Pick<PimCapabilities, "ranges"> = {
   ranges: {
@@ -639,7 +640,7 @@ describe("screens", () => {
 
   it("labels carry no hardcoded ranges; the served ranges are the placeholders", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const messages = JSON.parse(readFileSync(join(FRONTEND, "messages", locale, "pim.json"), "utf8"));
+      const messages = messageCatalog(locale, "pim");
       for (const key of ["joinPruneInterval", "keepAliveTimer", "registerSuppressTime", "packets", "watermarkWarning", "rpKeepAliveTimer"]) {
         assert.doesNotMatch(messages.content[key], /\d+-\d+/, `${locale} ${key}`);
       }

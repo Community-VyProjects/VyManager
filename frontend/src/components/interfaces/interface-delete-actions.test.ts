@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The interfaces page's delete confirms read every interface kind's catalog through one hook. These
 // checks catch a key that is missing from a catalog or from one locale.
@@ -12,7 +13,7 @@ const lookup = (locale: string, namespace: string, path: string): unknown =>
     .split(".")
     .reduce<unknown>(
       (node, key) => (node as Record<string, unknown> | undefined)?.[key],
-      JSON.parse(readFileSync(`messages/${locale}/${namespace}.json`, "utf8")),
+      messageCatalog(locale, namespace),
     );
 
 describe("the interface delete confirms' strings", () => {

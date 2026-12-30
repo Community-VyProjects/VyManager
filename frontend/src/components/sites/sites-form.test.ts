@@ -43,6 +43,7 @@ import {
   validateSiteDraft,
 } from "./sites-form";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog } from "@/lib/test-messages";
 
 class RecordingSessionService extends SessionService {
   createdSites: SiteCreateRequest[] = [];
@@ -230,7 +231,7 @@ describe("moving an instance to another site", () => {
     await submitInstanceUpdate(storedInstance, draft, service);
     assert.deepEqual(service.updatedInstances[0].data, { name: "edge-renamed" });
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).instanceModal;
+      const words = messageCatalog(language, "sites").instanceModal;
       for (const gone of ["site", "currentSiteOption"]) assert.equal(gone in words, false, `${language} ${gone}`);
     }
   });
@@ -468,9 +469,7 @@ describe("commit-confirm on 1.4", () => {
     assert.deepEqual([...rangeLabelKeys(hook)].sort(), Object.keys(ranged).sort());
     assert.match(hook, /tc\("rangeError", \{ field: rangeLabels\[problem\], \.\.\.params \}\)\n\s*: t\(`validation\.\$\{problem\}`, params\);/);
     for (const locale of ["en", "zh-CN"]) {
-      const validation: Record<string, string> = JSON.parse(
-        readFileSync(`messages/${locale}/sites.json`, "utf8"),
-      ).validation;
+      const validation: Record<string, string> = messageCatalog(locale, "sites").validation;
       for (const [key, text] of Object.entries(validation)) {
         assert.ok(!(key in ranged), `${locale} ${key}`);
         assert.doesNotMatch(text, /\d/, `${locale} ${key}`);
@@ -723,7 +722,7 @@ describe("the question a site delete asks", () => {
 
   it("has its words in every language, each one question naming the subject", () => {
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8"));
+      const words = messageCatalog(language, "sites");
       assert.match(words.deleteConfirm, /<strong>\{name\}<\/strong>/, language);
       assert.doesNotMatch(words.deleteConfirm, /\{count/, language);
       assert.match(words.confirm.deleteSiteWithInstances, /<strong>\{name\}<\/strong>/, language);
@@ -800,7 +799,7 @@ describe("why an SSH key cannot be generated", () => {
 
   it("has a line in every language for each reason", () => {
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).instanceModal;
+      const words = messageCatalog(language, "sites").instanceModal;
       for (const key of ["sshKeyConnectFirst", "sshKeySaveUsernameFirst"]) {
         assert.equal(typeof words[key], "string", `${language} ${key}`);
         assert.ok(words[key].length > 0, `${language} ${key}`);
@@ -904,7 +903,7 @@ describe("a host and its port as shown", () => {
     assert.match(readFileSync("src/components/sites/InstanceCard.tsx", "utf8"), /\{hostPortText\(instance\.host, instance\.port\)\}/);
     assert.match(readFileSync("src/app/administration/page.tsx", "utf8"), /address: hostPortText\(instance\.host, instance\.port\),/);
     for (const language of ["en", "zh-CN"]) {
-      const summary = JSON.parse(readFileSync(`messages/${language}/admin.json`, "utf8")).page.instanceSummary;
+      const summary = messageCatalog(language, "admin").page.instanceSummary;
       assert.match(summary, /^\{address\} · /, language);
       assert.doesNotMatch(summary, /\{host\}|\{port\}/, language);
     }
@@ -1024,7 +1023,7 @@ describe("the plain-HTTP warning", () => {
 
   it("has its lines in every language", () => {
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8"));
+      const words = messageCatalog(language, "sites");
       for (const text of [words.httpWarning.text, words.httpWarning.confirm, words.validation.httpConfirmRequired]) {
         assert.equal(typeof text, "string", language);
         assert.ok(text.length > 0, language);
@@ -1106,7 +1105,7 @@ describe("Prepare the router", () => {
     // The one-command hint the block replaces is gone, with its line.
     assert.doesNotMatch(onboarding, /apiKeyHint/);
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/onboarding.json`, "utf8")).instance;
+      const words = messageCatalog(language, "onboarding").instance;
       assert.equal("apiKeyHint" in words, false, language);
     }
   });
@@ -1145,7 +1144,7 @@ describe("Prepare the router", () => {
     assert.match(block, /\{commands !== null && \(\n\s*<div className="relative">\n\s*<pre /);
     assert.match(block, /if \(commands === null \|\| !\(await copyText\(commands\)\)\) return;/);
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).prepareRouter;
+      const words = messageCatalog(language, "sites").prepareRouter;
       assert.deepEqual(Object.keys(words), ["copy", "generate", "title"], language);
     }
   });

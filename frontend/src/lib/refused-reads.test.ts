@@ -8,6 +8,7 @@ import { answeredMessage } from "./api-error";
 import { INTERFACE_TYPE_FEATURES, canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "./interface-types";
 import { Loads } from "./overlapping-reads";
 import { RefusedReads, isRefused } from "./refused-reads";
+import { messageCatalog } from "@/lib/test-messages";
 
 const refusal = { message: "Permission denied", status: 403 };
 
@@ -476,7 +477,7 @@ describe("the interfaces page's list of types", () => {
       ["loading", "( <PageLoading /> )", '( <div className="flex items-center justify-center h-full"> <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p> </div> )'],
     ]);
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = JSON.parse(readFileSync(`messages/${locale}/interfaces.json`, "utf8"));
+      const catalog = messageCatalog(locale, "interfaces");
       assert.ok(typeof catalog.page.noTypes === "string" && catalog.page.noTypes.trim() !== "", `${locale} page.noTypes`);
     }
   });

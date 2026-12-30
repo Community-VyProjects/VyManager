@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   NO_DRAFTS,
@@ -23,6 +22,7 @@ import {
 } from "./dummy";
 import { apiClient } from "./client";
 import { firstFreeName } from "../free-name";
+import { messageCatalog } from "@/lib/test-messages";
 
 /** As the backend serves them. */
 const RANGES: DummyRanges = {
@@ -437,14 +437,12 @@ describe("dummyProblem", () => {
       seen.add(expected);
     }
     for (const locale of ["en", "zh-CN"]) {
-      const read = (name: string) =>
-        JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
-      const catalog = read("dummy.json");
+      const catalog = messageCatalog(locale, "dummy");
       for (const k of seen) {
         // An empty name renders the shared common message.
-        if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
-        else if (k === "capabilitiesMissing") assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof read("common.json")[k], "string", `${locale} ${k}`);
+        if (k === "nameRequired") assert.equal(typeof messageCatalog(locale, "common").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
         else if (k === "mtuRange") assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }

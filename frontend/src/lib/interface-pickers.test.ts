@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { messageCatalog, messageTexts } from "@/lib/test-messages";
 
 // Interface-valued fields use InterfaceSelect / InterfaceMultiSelect, not free
 // text. These checks catch the shapes the old text inputs had.
@@ -50,18 +51,6 @@ function textInputTags(source: string): string[] {
 function isFreeTextInterfaceField(tag: string): boolean {
   if (INTERFACE_EXAMPLE.test(tag)) return true;
   return /value=\{[^}]*\b(mirror_?(ingress|egress)|redirect)\b[^}]*\}/i.test(tag);
-}
-
-function flatten(node: unknown, prefix: string, out: Map<string, string>) {
-  if (typeof node === "string") {
-    out.set(prefix, node);
-    return;
-  }
-  if (node && typeof node === "object") {
-    for (const [key, value] of Object.entries(node)) {
-      flatten(value, prefix ? `${prefix}.${key}` : key, out);
-    }
-  }
 }
 
 describe("isFreeTextInterfaceField", () => {
@@ -113,9 +102,7 @@ describe("interface-valued fields", () => {
   it("have no interface example strings left in the English catalog", () => {
     const offenders: string[] = [];
     for (const name of readdirSync(MESSAGES_EN).filter((n) => n.endsWith(".json"))) {
-      const strings = new Map<string, string>();
-      flatten(JSON.parse(readFileSync(join(MESSAGES_EN, name), "utf8")), "", strings);
-      for (const [path, value] of strings) {
+      for (const [path, value] of messageTexts(messageCatalog("en", name.replace(/\.json$/, "")))) {
         const id = `${name}:${path}`;
         if (INTERFACE_EXAMPLE.test(value) && !ALLOWED_MESSAGES.has(id)) offenders.push(`${id} = ${value}`);
       }
@@ -166,8 +153,7 @@ describe("interface-valued fields", () => {
   it("allowlists only entries that still exist", () => {
     for (const id of ALLOWED_MESSAGES) {
       const [name, path] = id.split(":");
-      const strings = new Map<string, string>();
-      flatten(JSON.parse(readFileSync(join(MESSAGES_EN, name), "utf8")), "", strings);
+      const strings = new Map(messageTexts(messageCatalog("en", name.replace(/\.json$/, ""))));
       assert.ok(INTERFACE_EXAMPLE.test(strings.get(path) ?? ""), id);
     }
   });

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
+import { messageCatalog } from "@/lib/test-messages";
 
 // Every page that shows a router feature renders through ReadGate and decides nothing about access
 // itself: no page keeps its own wait for the permissions, failed-read line or refusal.
@@ -1146,7 +1147,7 @@ describe("a page behind one read permission", () => {
     assert.ok(wait && ts.isIfStatement(wait) && textOf(wait.expression) === "waiting" && ts.isBlock(wait.thenStatement));
     assert.equal(textOf(returnedBy(wait.thenStatement.statements) as ts.Expression), "<AppLayout> <PageLoading /> </AppLayout>");
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = JSON.parse(readFileSync(`messages/${locale}/routingPages.json`, "utf8"));
+      const catalog = messageCatalog(locale, "routingPages");
       assert.ok(typeof catalog.infrastructure.unsupported === "string" && catalog.infrastructure.unsupported.trim() !== "", `${locale} infrastructure.unsupported`);
       assert.ok(!("empty" in catalog.infrastructure), `${locale} keeps no unread infrastructure.empty`);
     }
@@ -1571,11 +1572,11 @@ describe("the read gate", () => {
       .find((declaration) => declaration.name.getText() === "CENTERED");
     assert.equal(centered?.initializer && textOf(centered.initializer), '"flex items-center justify-center h-[calc(100vh-200px)]"');
     for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
+      const common = messageCatalog(locale, "common");
       for (const key of ["accessDenied", "noReadPermission", "loading", "retry"]) assert.ok(typeof common[key] === "string" && common[key].trim() !== "", `${locale} ${key}`);
       // The one refusal sentence names the page it is shown for.
       assert.ok(common.noReadPermission.includes("{page}"), `${locale} noReadPermission`);
-      const shared = JSON.parse(readFileSync(`messages/${locale}/sharedMisc.json`, "utf8"));
+      const shared = messageCatalog(locale, "sharedMisc");
       // Exactly the three the view reads: a fourth would be a string nothing shows.
       assert.deepEqual(Object.keys(shared.noInstance ?? {}), ["title", "message", "unreachable"], `${locale} noInstance`);
       for (const text of Object.values(shared.noInstance)) assert.ok(typeof text === "string" && text.trim() !== "", `${locale} noInstance`);

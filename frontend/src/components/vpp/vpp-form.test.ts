@@ -5,6 +5,7 @@ import { NO_VPP_ROWS, VPP_NAME_EXAMPLES, VPP_NAME_PATTERNS, ALL_VPP_SUB_TYPES, t
 import type { VppLoopbackConfig } from "@/lib/api/vpp";
 import { VPP_PROBLEM_TAB, nextVppName, vppTabs } from "./vpp-form";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { messageCatalog } from "@/lib/test-messages";
 
 describe("vppTabs", () => {
   it("gives bonding addresses, members and VIFs", () => {
@@ -32,16 +33,12 @@ describe("nextVppName", () => {
 });
 
 describe("VPP problem keys", () => {
-  const catalog = (locale: string) =>
-    JSON.parse(readFileSync(new URL(`../../../messages/${locale}/vpp.json`, import.meta.url), "utf8")) as {
-      validation: Record<string, string>;
-    };
   // Shown through common.json keys instead of vpp.validation.
   const SHARED = new Set(["nameRequired", "nameExists", "mtuRange", "keyRange", "vniRange", "vifIdRange", "vifMtuRange"]);
 
   it("every problem key has a message in both locales and a tab", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { validation } = catalog(locale);
+      const { validation } = messageCatalog(locale, "vpp");
       for (const key of Object.keys(VPP_PROBLEM_TAB)) {
         if (SHARED.has(key) || isDescriptionProblem(key)) assert.equal(validation[key], undefined, `${locale} ${key}`);
         else assert.equal(typeof validation[key], "string", `${locale} ${key}`);
@@ -134,7 +131,7 @@ describe("VPP dialogs", () => {
     );
     assert.ok(s.includes('tc("rowError", { name: t("vif.row", { vlan }), error: line })'));
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = JSON.parse(source(`../../../messages/${locale}/vpp.json`)) as { vif: { row: string } };
+      const catalog = messageCatalog(locale, "vpp");
       assert.equal(catalog.vif.row, "VIF {vlan}", locale);
     }
   });

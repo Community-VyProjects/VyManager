@@ -6,6 +6,7 @@ import ts from "typescript";
 import { rejectedCommit } from "@/lib/api-error";
 import { noteStaged } from "@/lib/pending-signal";
 import { installGenerated, installKey } from "./ssh-key-install";
+import { messageCatalog, textValues } from "@/lib/test-messages";
 
 const marks = () => {
   const made: string[] = [];
@@ -92,10 +93,9 @@ describe("what generating a key comes to", () => {
 
 describe("the awaiting-setup step", () => {
   it("has its words in every language, naming the button by its own label", () => {
-    const placeholders = (message: string) => [...message.matchAll(/\{(\w+)\}/g)].map((found) => found[1]);
     for (const language of ["en", "zh-CN"]) {
-      const words = JSON.parse(readFileSync(`messages/${language}/monitoring.json`, "utf8")).sshKey;
-      assert.deepEqual(placeholders(words.pendingCommit), ["button"], language);
+      const words = messageCatalog(language, "monitoring").sshKey;
+      assert.deepEqual(textValues(words.pendingCommit), ["button"], language);
       assert.equal(words.pendingCommit.includes(words.markConfigured), false, language);
     }
   });

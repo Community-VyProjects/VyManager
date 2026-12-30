@@ -5,6 +5,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { apiClient } from "./api/client";
 import { emptyPickLists, errorLines, pkiNames, readPickLists, type PickListKind } from "./pick-lists";
+import { messageCatalog } from "@/lib/test-messages";
 
 const text = (kind: PickListKind) => `failed ${kind}`;
 const get = apiClient.get;
@@ -157,10 +158,10 @@ describe("a list a picker takes from another feature", () => {
   });
 
   it("has one text for its failed read, in both locales", () => {
-    const kinds = Object.keys(JSON.parse(read("messages/en/common.json")).pickLists).sort();
+    const kinds = Object.keys(messageCatalog("en", "common").pickLists).sort();
     const readersBlock = read("src/lib/pick-lists.ts").split("const READERS")[1].split("\n};")[0];
     assert.deepEqual([...readersBlock.matchAll(/^ {2}(\w+): /gm)].map(([, kind]) => kind).sort(), kinds);
-    assert.deepEqual(Object.keys(JSON.parse(read("messages/zh-CN/common.json")).pickLists).sort(), kinds);
+    assert.deepEqual(Object.keys(messageCatalog("zh-CN", "common").pickLists).sort(), kinds);
   });
 
   it("is asked for with a constant, so a render does not read it again", () => {

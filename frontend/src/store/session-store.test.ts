@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { sessionService, type ActiveSession } from "@/lib/api/session";
 import { useSessionStore } from "./session-store";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The store keeps what the backend said about a failed call, or the key of a translated text:
 // never the API client's own English.
@@ -234,7 +235,7 @@ describe("a failed session call", () => {
 
   it("has a text for every key in both languages", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const { session } = JSON.parse(readFileSync(`messages/${locale}/miscLib.json`, "utf8"));
+      const { session } = messageCatalog(locale, "miscLib");
       for (const key of ["connectRouterFailed", "loadFailed", "connectInstanceFailed", "disconnectFailed"]) {
         assert.ok(session[key], `${locale} ${key}`);
       }

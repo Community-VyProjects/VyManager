@@ -27,6 +27,7 @@ import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -1018,21 +1019,19 @@ describe("tunnelProblem", () => {
       "mirrorSelf", "mirrorWithRedirect",
     ]);
     const modal = readFileSync(new URL("../../components/interfaces/TunnelModal.tsx", import.meta.url), "utf8");
-    const read = (locale: string, name: string) =>
-      JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
     const ranged = rangeLabelKeys(modal);
     for (const k of keyed) {
       // Every key has its tab.
       assert.match(modal, new RegExp(`\\n  ${k}: "`), k);
     }
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = read(locale, "tunnel.json");
+      const catalog = messageCatalog(locale, "tunnel");
       for (const k of keyed) {
         // An empty name renders the shared common message.
-        if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
-        else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
-        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
+        if (k === "nameRequired") assert.equal(typeof messageCatalog(locale, "common").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof messageCatalog(locale, "ethernet").errors[k], "string", `${locale} ${k}`);
         else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
@@ -1048,17 +1047,11 @@ describe("tunnelProblem", () => {
   });
 
   it("keeps both catalogs on the same keys in the same order", () => {
-    const keys = (value: unknown, prefix = ""): string[] =>
-      typeof value === "object" && value !== null
-        ? Object.entries(value).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))
-        : [prefix];
-    const read = (locale: string) =>
-      JSON.parse(readFileSync(new URL(`../../../messages/${locale}/tunnel.json`, import.meta.url), "utf8"));
-    assert.deepEqual(keys(read("zh-CN")), keys(read("en")));
+    assert.deepEqual(messageKeys(messageCatalog("zh-CN", "tunnel")), messageKeys(messageCatalog("en", "tunnel")));
   });
 
   it("reads only catalog keys that exist", () => {
-    const en = JSON.parse(readFileSync(new URL("../../../messages/en/tunnel.json", import.meta.url), "utf8"));
+    const en = messageCatalog("en", "tunnel");
     const has = (path: string) => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], en) !== undefined;
     for (const file of ["TunnelModal.tsx"]) {
       const source = readFileSync(new URL(`../../components/interfaces/${file}`, import.meta.url), "utf8");

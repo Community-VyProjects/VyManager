@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
 import { controlOf, RULE_TABS, shownNodes, splitDuration, tabNodes, tabOfNode, withDrafts } from "./firewall-rule-form";
+import { messageCatalog, messageKeys, messageTexts, textValues } from "@/lib/test-messages";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const POLICIES = "src/app/firewall/policies/page.tsx";
@@ -16,13 +17,7 @@ const FILES = [
     "zones/ZoneRulePanel.tsx"].map((name) => `${FIREWALL}/${name}`),
 ];
 
-type Catalog = { [key: string]: string | Catalog };
-const flatten = (value: Catalog, prefix = ""): [string, string][] =>
-  Object.entries(value).flatMap(([key, child]) =>
-    typeof child === "string" ? [[prefix + key, child] as [string, string]] : flatten(child, `${prefix}${key}.`),
-  );
-const catalog = (locale: string, name: string) =>
-  new Map(flatten(JSON.parse(read(`messages/${locale}/${name}.json`)) as Catalog));
+const catalog = (locale: string, name: string) => new Map(messageTexts(messageCatalog(locale, name)));
 
 describe("the rule form", () => {
   // test_firewall_rule_modal_unified.py compares these with the mapper's node tables.
@@ -215,7 +210,7 @@ describe("their catalogs", () => {
         if (!key.startsWith("problems.")) continue;
         const name = key.slice("problems.".length);
         assert.ok(source.includes(`"${name}"`), key);
-        const used = [...new Set([...text.matchAll(/\{(\w+)[,}]/g)].map((match) => match[1]))].sort();
+        const used = textValues(text);
         const allowed = PARAMS[name] ?? (name.endsWith("Format") ? ["field", "value"] : used.length > 0 ? ["field"] : []);
         assert.deepEqual(used, allowed, `${locale} ${key}`);
       }
@@ -227,15 +222,14 @@ describe("their catalogs", () => {
     for (const locale of ["en", "zh-CN"]) {
       const texts = catalog(locale, "common");
       for (const [key, names] of Object.entries(params)) {
-        const used = [...texts.get(key)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
-        assert.deepEqual(used, names, `${locale} ${key}`);
+        assert.deepEqual(textValues(texts.get(key)), names, `${locale} ${key}`);
       }
     }
   });
 
   it("hold the same keys in both languages", () => {
     for (const name of ["firewallPolicies", "firewallRuleModal", "firewallCommon", "firewallZones"]) {
-      assert.deepEqual([...catalog("zh-CN", name).keys()], [...catalog("en", name).keys()], name);
+      assert.deepEqual(messageKeys(messageCatalog("zh-CN", name)), messageKeys(messageCatalog("en", name)), name);
     }
   });
 

@@ -29,6 +29,7 @@ import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { MASKED_SECRET } from "../save-ops";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog } from "@/lib/test-messages";
 
 const K128 = "0123456789abcdef0123456789abcdef";
 const K128B = "fedcba9876543210fedcba9876543210";
@@ -966,13 +967,12 @@ describe("save checks", () => {
       assert.equal(issue?.key, key, `${key}: ${JSON.stringify(issue)}`);
       seen.add(key);
     }
-    const read = (name: string) => JSON.parse(readFileSync(new URL(`../../../messages/en/${name}`, import.meta.url), "utf8"));
-    const catalog = read("macsec.json");
+    const catalog = messageCatalog("en", "macsec");
     for (const key of seen) {
       // An empty name and a typed mask render the shared common messages.
-      if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
-      else if (key === "secretIsMask" || isDescriptionProblem(key)) assert.equal(typeof read("common.json")[key], "string");
-      else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
+      if (key === "nameRequired") assert.equal(typeof messageCatalog("en", "common").interfaceNameRequired, "string");
+      else if (key === "secretIsMask" || isDescriptionProblem(key)) assert.equal(typeof messageCatalog("en", "common")[key], "string");
+      else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof messageCatalog("en", "ethernet").errors[key], "string", key);
       else if (ranged.has(key)) assert.equal(catalog.modal.errors[key], undefined, key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);
     }
@@ -1158,8 +1158,8 @@ describe("MTU below the IPv6 minimum", () => {
   });
 
   it("names every leaf the rule reads in both locales", () => {
-    const en = JSON.parse(readFileSync(new URL("../../../messages/en/macsec.json", import.meta.url), "utf8"));
-    const zh = JSON.parse(readFileSync(new URL("../../../messages/zh-CN/macsec.json", import.meta.url), "utf8"));
+    const en = messageCatalog("en", "macsec");
+    const zh = messageCatalog("zh-CN", "macsec");
     for (const word of ["No Default Link-Local", "IPv6 addresses", "DHCPv6", "EUI-64", "SLAAC", "interface identifier"]) {
       assert.equal(en.modal.errors.mtuNeedsIpv6Off.includes(word), true, word);
     }

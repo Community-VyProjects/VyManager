@@ -24,6 +24,7 @@ import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog, messageKeys } from "@/lib/test-messages";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -536,16 +537,14 @@ describe("vtiProblem", () => {
       seen.add(expected);
     }
     assert.equal(seen.size, cases.length);
-    const read = (locale: string, name: string) =>
-      JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = read(locale, "vti.json");
+      const catalog = messageCatalog(locale, "vti");
       for (const k of seen) {
         // An empty name renders the shared common message.
-        if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
-        else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
-        else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
+        if (k === "nameRequired") assert.equal(typeof messageCatalog(locale, "common").interfaceNameRequired, "string");
+        else if (k === "capabilitiesMissing") assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k)) assert.equal(typeof messageCatalog(locale, "common")[k], "string", `${locale} ${k}`);
+        else if (SHARED_KEYS.includes(k)) assert.equal(typeof messageCatalog(locale, "ethernet").errors[k], "string", `${locale} ${k}`);
         else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
       }
@@ -553,13 +552,7 @@ describe("vtiProblem", () => {
   });
 
   it("keeps both catalogs on the same keys in the same order", () => {
-    const keys = (value: unknown, prefix = ""): string[] =>
-      typeof value === "object" && value !== null
-        ? Object.entries(value).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))
-        : [prefix];
-    const read = (locale: string) =>
-      JSON.parse(readFileSync(new URL(`../../../messages/${locale}/vti.json`, import.meta.url), "utf8"));
-    assert.deepEqual(keys(read("zh-CN")), keys(read("en")));
+    assert.deepEqual(messageKeys(messageCatalog("zh-CN", "vti")), messageKeys(messageCatalog("en", "vti")));
   });
 
   it("refuses every save while the capabilities are missing", () => {

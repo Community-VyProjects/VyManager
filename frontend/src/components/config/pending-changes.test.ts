@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { CommitPendingResponse, PendingAuthor, PendingChange, PendingDiff, PendingDiffLine } from "@/lib/api/pending";
 import {
@@ -29,6 +28,7 @@ import {
   showsCommands,
   wordParts,
 } from "./pending-changes";
+import { messageCatalog, textValues } from "@/lib/test-messages";
 
 const author = (over: Partial<PendingAuthor> = {}): PendingAuthor => ({
   name: "Alice", mine: false, other_organization: false, ...over,
@@ -384,13 +384,11 @@ describe("the review of what the pending changes do", () => {
       diffAdded: [], diffRemoved: [], diffChanged: [], diffWas: ["value"],
       diffSecretChanged: [], diffLeftOut: ["count"],
     };
-    const placeholders = (message: string) =>
-      [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();
     for (const language of ["en", "zh-CN"]) {
-      const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).pending;
+      const messages = messageCatalog(language, "configChanges").pending;
       for (const [key, values] of Object.entries(WORDS)) {
         assert.equal(typeof messages[key], "string", `${language} ${key}`);
-        assert.deepEqual(placeholders(messages[key]), [...values].sort(), `${language} ${key}`);
+        assert.deepEqual(textValues(messages[key]), [...values].sort(), `${language} ${key}`);
       }
       // The old value goes inside its own tag, so it is set apart from the sentence around it.
       assert.match(messages.diffWas, /<old>\{value\}<\/old>/, language);
