@@ -38,7 +38,7 @@ const NOTHING = { configDiff: null, commitConfirm: null, powerStatus: null };
 
 describe("the banner event stream", () => {
   let show: (session: string | null) => Promise<void>;
-  let act: (step: () => void) => Promise<void>;
+  let act: (step: () => void | Promise<void>) => Promise<void>;
   let unmount: () => Promise<void>;
   let seen: BannerSSEState;
 
@@ -119,6 +119,22 @@ describe("the banner event stream", () => {
     assert.deepEqual(seen.data, NOTHING);
     await act(() => left.send("banner_state", diff));
     assert.deepEqual(seen.data, NOTHING);
+  });
+
+  it("drops the answer to a read begun for the router that was left", async () => {
+    let answer: (response: Response) => void = () => {};
+    const asked = mock.method(globalThis, "fetch", () => new Promise<Response>((resolve) => { answer = resolve; }));
+    try {
+      await show("router-a 10:00");
+      await act(() => FakeEventSource.made[0].send("config_diff", null));
+      assert.equal(asked.mock.callCount(), 1);
+      await show("router-b 10:05");
+      await act(() => answer(Response.json({ has_changes: true })));
+      await act(() => new Promise<void>((resolve) => setImmediate(resolve)));
+      assert.deepEqual(seen.data, NOTHING);
+    } finally {
+      asked.mock.restore();
+    }
   });
 
   it("takes the outcome of a confirm only for the session it was sent in", async () => {

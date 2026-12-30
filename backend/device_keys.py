@@ -129,10 +129,13 @@ def verified(instance_id: str) -> bool:
         return True
 
 
-def rejected(instance_id: str) -> None:
-    """The router refused the row's credentials (401/403): it stops sharing the router's state."""
+def rejected(instance_id: str) -> bool:
+    """The router refused the row's credentials (401/403): it stops sharing the router's state.
+
+    Gives whether the row shared it until now.
+    """
     with _lock:
-        _key_by_instance.pop(instance_id, None)
+        return _key_by_instance.pop(instance_id, None) is not None
 
 
 def register_key(instance_id: str, key: str) -> None:

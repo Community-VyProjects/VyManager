@@ -456,13 +456,15 @@ class VyOSService:
                 self._cached_config = None
             if self._retired:
                 return
+            joined_or_left = False
             if status in (401, 403):
-                device_keys.rejected(self.config.instance_id)
+                joined_or_left = device_keys.rejected(self.config.instance_id)
             elif vyos_replied:
                 self._vyos_answers += 1
-                if device_keys.verified(self.config.instance_id):
-                    # Until now the row was shown no pending changes: its pages ask again.
-                    event_manager.emit_to_instance(self.config.instance_id, EVENT_PENDING_CHANGES, None)
+                joined_or_left = device_keys.verified(self.config.instance_id)
+            if joined_or_left:
+                # Only a row that shares the router's state is shown its pending changes: its pages ask again.
+                event_manager.emit_to_instance(self.config.instance_id, EVENT_PENDING_CHANGES, None)
 
     def _refuse_during_commit_confirm(self) -> None:
         """409 when a commit-confirm is pending on this router.

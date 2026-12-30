@@ -199,14 +199,17 @@ def test_a_revocation_that_leaves_the_user_the_same_events_leaves_the_stream_ope
     assert _frames([asyncio.run(scenario())]) == [{"type": "pending_changes", "data": None}]
 
 
-@pytest.mark.parametrize("notice, frames", [("user:user", 0), ("user:someone-else", 1)])
-def test_access_lost_while_the_first_frame_is_read_is_not_answered_with_it(user, monkeypatch, notice, frames):
+@pytest.mark.parametrize("notices, frames", [
+    (["user:user"], 0), (["user:someone-else"], 1), (["user:someone-else", "user:user"], 0),
+], ids=["own", "another-users", "own-after-another-users"])
+def test_access_lost_while_the_first_frame_is_read_is_not_answered_with_it(user, monkeypatch, notices, frames):
     """The router can take seconds to give its config: what it gave is not for a user who lost access meanwhile."""
     user.permissions = {FeatureGroup.CONFIGURATION: READ}
 
     async def slow(request):
         user.permissions = {}
-        revocation_bus._on_notify(None, 0, revocation_bus.CHANNEL, notice)
+        for notice in notices:
+            revocation_bus._on_notify(None, 0, revocation_bus.CHANNEL, notice)
         return {"added": "secret"}
 
     monkeypatch.setattr(events, "_get_config_diff_state", slow)
@@ -219,6 +222,25 @@ def test_access_lost_while_the_first_frame_is_read_is_not_answered_with_it(user,
 
     assert len(asyncio.run(scenario())) == frames
     assert user.manager.get_subscribed_instance_ids() == []
+
+
+def test_an_event_from_while_the_first_frame_is_read_follows_it(user, monkeypatch):
+    user.permissions = {FeatureGroup.CONFIGURATION: READ}
+
+    async def slow(request):
+        user.manager.emit_to_instance("inst", hub.EVENT_PENDING_CHANGES, None)
+        return {}
+
+    monkeypatch.setattr(events, "_get_config_diff_state", slow)
+
+    async def scenario():
+        stream = await _stream()
+        async with asyncio.timeout(5):
+            frames = [await anext(stream), await anext(stream)]
+        await stream.aclose()
+        return frames
+
+    assert [frame["type"] for frame in _frames(asyncio.run(scenario()))] == ["banner_state", "pending_changes"]
 
 
 def test_the_permissions_are_asked_once_the_stream_hears_of_revocations(user, monkeypatch):
@@ -242,19 +264,22 @@ def test_the_permissions_are_asked_once_the_stream_hears_of_revocations(user, mo
     assert listening == [before + 1] and afterwards == before
 
 
-def test_a_stream_whose_permissions_cannot_be_read_ends_and_leaves_nothing(user, monkeypatch, caplog):
+@pytest.mark.parametrize("client", [{}, {"auth_method": "api_token"}], ids=["browser", "token"])
+def test_a_stream_whose_permissions_cannot_be_read_ends_and_leaves_nothing(user, monkeypatch, caplog, client):
     async def unreachable(request, conn, instance):
         raise RuntimeError("database unavailable")
 
     monkeypatch.setattr(events, "instance_permissions", unreachable)
+    monkeypatch.setattr(events, "_token_streams", events.Counter())
     before = len(revocation_bus._subscribers)
 
     async def scenario():
-        return [chunk async for chunk in await _stream()]
+        return [chunk async for chunk in await _stream(**client)]
 
     assert asyncio.run(scenario()) == []
     assert "Permissions of a banner stream could not be read" in caplog.text
     assert user.manager.get_subscribed_instance_ids() == [] and len(revocation_bus._subscribers) == before
+    assert events._token_streams == {}
 
 
 def test_a_stream_with_nothing_but_the_signal_still_ends_with_the_connection(user):
@@ -378,24 +403,24 @@ def test_a_state_is_told_again_after_a_signal(signal):
 def test_a_state_and_a_signal_are_queued_in_the_order_they_are_noted(monkeypatch):
     """Else a page takes the older state last, and the poller takes it for told: both are done under one lock."""
     manager = hub.EventManager()
-    held = []
-    dumps = hub.json.dumps
-
-    def payload(value, **kwargs):
-        if isinstance(value, dict) and "type" in value:  # an event on its way to the queues
-            held.append(manager._lock.locked())
-        return dumps(value, **kwargs)
-
-    monkeypatch.setattr(hub, "json", SimpleNamespace(dumps=payload))
 
     async def scenario():
         queue = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
+        loop = asyncio.get_running_loop()
+        hand_over, held = loop.call_soon_threadsafe, []
+
+        def recorded(callback, *args, **kwargs):
+            if callback == queue.put_nowait:
+                held.append(manager._lock.locked())
+            return hand_over(callback, *args, **kwargs)
+
+        monkeypatch.setattr(loop, "call_soon_threadsafe", recorded)
         manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
         manager.emit_to_instance("a", hub.EVENT_CONFIG_DIFF, None)
         await asyncio.sleep(0)
-        return queue.qsize()
+        return queue.qsize(), held
 
-    assert (asyncio.run(scenario()), held) == (2, [True, True])
+    assert asyncio.run(scenario()) == (2, [True, True])
 
 
 def test_a_state_is_told_again_once_someone_else_listens():
@@ -419,7 +444,7 @@ def test_a_state_is_told_again_once_someone_else_listens():
 # ---------------------------------------------------------------------------
 
 
-def test_the_pages_ask_for_the_pending_changes_again_once_the_row_shares_its_router(monkeypatch):
+def test_the_pages_ask_for_the_pending_changes_again_when_the_row_joins_or_leaves_its_router(monkeypatch):
     """After a backend restart the list is empty until the router has answered; a user who may not read the
     configuration has no first frame that waits for that answer."""
     told = []
@@ -436,7 +461,9 @@ def test_the_pages_ask_for_the_pending_changes_again_once_the_row_shares_its_rou
         service._router_answered(200, True)
         assert told == [signal]
         service._router_answered(401, True)
+        service._router_answered(403, True)
+        assert told == [signal] * 2  # refused, the list is empty; said once
         service._router_answered(200, True)
-        assert told == [signal, signal]
+        assert told == [signal] * 3
     finally:
         device_keys.forget("row-joins")

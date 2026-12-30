@@ -123,7 +123,7 @@ class EventManager:
 
     def emit(self, instance_id: str, event_type: str, data: Any) -> None:
         """
-        Push an event to all subscribers of an instance.
+        Push an event to the subscribers of an instance that are sent its type.
 
         Called from mutation endpoints for instant updates (on the loop or
         from a threadpool worker).
