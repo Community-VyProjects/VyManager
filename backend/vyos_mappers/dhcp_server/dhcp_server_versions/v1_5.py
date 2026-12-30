@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Tuple
 
 from vyos_builders.value_checks import choice, interface_name, route_map_name
 
-from ..dhcp_server import DDNS_DOMAIN_KINDS, DHCPServerMapper
+from ..dhcp_server import DDNS_DOMAIN_KINDS, DDNS_SCALAR_FIELDS, DHCPServerMapper
 from ..dhcp_server_catalog import LEAF_RANGES
 
 # Lab validators of the 1.5-only leaves.
@@ -119,10 +119,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
         return ["service", "dhcp-server", "dynamic-dns-update"]
 
     def get_ddns_scalar(self, field: str, value: str) -> List[str]:
-        return self._ddns() + [field, value]
+        return self.get_ddns_scalar_path(field) + [value]
 
     def get_ddns_scalar_path(self, field: str) -> List[str]:
-        return self._ddns() + [field]
+        return self._ddns() + [choice("dynamic-dns-update field", field, DDNS_SCALAR_FIELDS)]
 
     def get_ddns_send_updates(self, value: str) -> List[str]:
         return self._ddns() + ["send-updates", value]

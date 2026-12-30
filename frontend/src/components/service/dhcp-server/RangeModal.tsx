@@ -96,11 +96,11 @@ export function RangeModal({
   };
 
   const handleSubmit = async () => {
-    const validationError = isEdit
-      ? validateRangeShared(draft)
-      : validateRangeCreate(draft);
+    const validationError = existing
+      ? validateRangeShared(draft, network, existing.range.range_id)
+      : validateRangeCreate(draft, network);
     if (validationError) {
-      setError(t(validationError));
+      setError(typeof validationError === "string" ? t(validationError) : t(validationError.key, validationError.values));
       return;
     }
     const badOption = catalogRangeProblem(rangeLeaves, catalogDraft);

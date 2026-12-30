@@ -15,7 +15,13 @@
     "ipRequired": "IP 地址为必填项",
     "macOrDuidRequired": "MAC 地址或 DUID 为必填项",
     "macRequired": "MAC 地址为必填项",
-    "macAndDuid": "静态映射只能设置 MAC 地址或 DUID 其中之一，不能同时设置"
+    "macAndDuid": "静态映射只能设置 MAC 地址或 DUID 其中之一，不能同时设置",
+    "duidInvalid": "DUID 格式无效（应为：XX:XX:XX）",
+    "ipOutside": "IP 地址不在该子网内",
+    "mappingNameTaken": "该子网中已有同名的静态映射",
+    "ipTaken": "该子网中的另一个静态映射已使用此 IP 地址",
+    "macTaken": "该子网中的另一个静态映射已使用此 MAC 地址",
+    "duidTaken": "该子网中的另一个静态映射已使用此 DUID"
   },
   "networkLabel": "网络：",
   "subnet": "子网",
@@ -145,6 +151,7 @@
       "leaseRequired": "租期为必填项",
       "rangeRequired": "至少需要一个包含起始和结束地址的 DHCP 地址范围",
       "rangeInvalid": "DHCP 地址范围无效：{start} - {stop}。两个 IP 都必须有效且位于子网内，并且起始地址必须小于等于结束地址",
+      "rangeOverlap": "DHCP 范围 {start} - {stop} 与该子网中的另一个范围重叠",
       "excludeInvalid": "排除 IP 地址无效：{value}",
       "excludeOutside": "排除地址 {value} 必须位于子网内",
       "timeServerInvalid": "时间服务器 IP 地址无效：{value}",

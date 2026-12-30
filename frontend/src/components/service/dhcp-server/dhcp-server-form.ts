@@ -171,6 +171,17 @@ export function isIPInSubnet(ip: string, subnet: string): boolean {
   return (ipv4ToNumber(ip) & mask) === (ipv4ToNumber(subnetIP) & mask);
 }
 
+/** Why the commit would refuse a range of `subnet` beside its `others`, or null. Any overlap is refused. */
+export function rangeError(range: DHCPRange, others: DHCPRange[], subnet: string): ServerPoolError | null {
+  const start = text(range.start);
+  const stop = text(range.stop);
+  if (!isValidIPRange(start, stop, subnet)) return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
+  const overlaps = filledRanges(others).some(
+    (other) => ipv4ToNumber(start) <= ipv4ToNumber(other.stop) && ipv4ToNumber(other.start) <= ipv4ToNumber(stop),
+  );
+  return overlaps ? { key: "subnetForm.errors.rangeOverlap", values: { start, stop } } : null;
+}
+
 function isValidIPRange(start: string, stop: string, subnet: string): boolean {
   if (!isIPv4Address(start) || !isIPv4Address(stop)) return false;
   if (!isIPInSubnet(start, subnet) || !isIPInSubnet(stop, subnet)) return false;
@@ -179,6 +190,12 @@ function isValidIPRange(start: string, stop: string, subnet: string): boolean {
 
 /** A numeric field outside its range; the modal names it by its label. */
 type ServerRangeError = { key: "rangeError"; field: "lease" | "clientPrefixLength"; values: Record<string, string | number> };
+
+/** An address range outside the subnet, reversed, or over another range. */
+export type ServerPoolError = {
+  key: "subnetForm.errors.rangeInvalid" | "subnetForm.errors.rangeOverlap";
+  values: { start: string; stop: string };
+};
 
 /** A description the lab refuses; the modal words it from `common`. */
 type ServerDescriptionError = { key: DescriptionProblemKey; values: Record<string, string | number> };
@@ -201,7 +218,7 @@ export type ServerFormError =
   | { key: "subnetForm.errors.domainSearchInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.leaseRequired" }
   | { key: "subnetForm.errors.rangeRequired" }
-  | { key: "subnetForm.errors.rangeInvalid"; values: { start: string; stop: string } }
+  | ServerPoolError
   | { key: "subnetForm.errors.excludeInvalid"; values: { value: string } }
   | { key: "subnetForm.errors.excludeOutside"; values: { value: string } }
   | { key: "subnetForm.errors.timeServerInvalid"; values: { value: string } }
@@ -261,16 +278,13 @@ export function validateServerShared(
   );
   if (badNumber) return { key: badNumber.problem, field: badNumber.field, values: badNumber.params };
 
-  const pools = draft.ranges.filter((range) => text(range.start) && text(range.stop));
+  const pools = filledRanges(draft.ranges);
   if (pools.length === 0) {
     return serverError("subnetForm.errors.rangeRequired");
   }
-  for (const range of pools) {
-    const start = text(range.start);
-    const stop = text(range.stop);
-    if (!isValidIPRange(start, stop, subnetCidr)) {
-      return { key: "subnetForm.errors.rangeInvalid", values: { start, stop } };
-    }
+  for (const [index, range] of pools.entries()) {
+    const badRange = rangeError(range, pools.slice(0, index), subnetCidr);
+    if (badRange) return badRange;
   }
 
   for (const exclude of texts(draft.excludes)) {
@@ -320,7 +334,7 @@ export function validateServerCreate(draft: ServerDraft, ranges: DHCPServerRange
   return validateServerShared(draft, draft.subnet.trim(), ranges);
 }
 
-function filledRanges(ranges: DHCPRange[]): DHCPRange[] {
+function filledRanges(ranges: DHCPRange[]): Required<Pick<DHCPRange, "range_id" | "start" | "stop">>[] {
   return ranges
     .filter((range) => text(range.start) && text(range.stop))
     .map((range) => ({

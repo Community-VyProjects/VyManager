@@ -188,6 +188,13 @@ describe("dhcp server form", () => {
       validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.020" }] }), RANGES),
       { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.100", stop: "192.168.1.020" } },
     );
+    const two = (start: string, stop: string) =>
+      filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.200" }, { range_id: "1", start, stop }] });
+    assert.deepEqual(validateServerCreate(two("192.168.1.50", "192.168.1.250"), RANGES), {
+      key: "subnetForm.errors.rangeOverlap",
+      values: { start: "192.168.1.50", stop: "192.168.1.250" },
+    });
+    assert.equal(validateServerCreate(two("192.168.1.201", "192.168.1.250"), RANGES), null);
     assert.equal(validateServerCreate(filledCreate(), RANGES), null);
     assert.equal(validateServerCreate(filledCreate(), RANGES_1_4), null);
   });
