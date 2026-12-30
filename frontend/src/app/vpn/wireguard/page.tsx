@@ -59,6 +59,7 @@ import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/
 import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
@@ -140,7 +141,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
   // Copy state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [configLoads] = useState(() => new Loads());
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
+    const overtaken = configLoads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -148,6 +151,7 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
         wireguardService.getConfig(refresh),
         wireguardService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capsData);
 
@@ -156,11 +160,11 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
         setSelectedInterface((prev) => prev ?? configData.interfaces[0].name);
       }
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, configLoads]);
 
   useEffect(() => {
     fetchConfig();
@@ -204,9 +208,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 
   // Fetch interface status (handshake times, transfer). A reply for an
   // interface that is no longer selected, or for an older request, is dropped.
-  const statusRequest = useRef(0);
+  const [statusLoads] = useState(() => new Loads());
   const fetchStatus = useCallback(async () => {
-    const request = ++statusRequest.current;
+    const overtaken = statusLoads.begin();
     if (!selectedInterface) {
       setInterfaceStatus(null);
       setStatusError(null);
@@ -218,16 +222,16 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
     setStatusError(null);
     try {
       const result = await wireguardService.getInterfaceStatus(selectedInterface);
-      if (request !== statusRequest.current) return;
+      if (overtaken()) return;
       setInterfaceStatus(result);
     } catch (err) {
-      if (request !== statusRequest.current) return;
+      if (overtaken()) return;
       setInterfaceStatus(null);
       setStatusError(caughtMessage(err, t("page.statusLoadFailed")));
     } finally {
-      if (request === statusRequest.current) setLoadingStatus(false);
+      if (!overtaken()) setLoadingStatus(false);
     }
-  }, [selectedInterface, t]);
+  }, [selectedInterface, t, statusLoads]);
 
   useEffect(() => {
     fetchStatus();

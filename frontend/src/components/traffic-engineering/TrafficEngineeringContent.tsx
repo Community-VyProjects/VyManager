@@ -46,6 +46,7 @@ import { AdminGroupModal } from "./AdminGroupModal";
 import { TeInterfaceModal } from "./TeInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 
 export function TrafficEngineeringContent() {
   const t = useTranslations("trafficEngineering");
@@ -76,41 +77,40 @@ export function TrafficEngineeringContent() {
   // Data Loading
   // ============================================================================
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData] = await Promise.all([
-      trafficEngineeringService.getConfig(refresh),
-      trafficEngineeringService.getCapabilities(),
-    ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setError(null);
-  }, []);
-
-  /** Full-page load: the spinner shows until the first read settles. */
-  const load = useCallback((refresh: boolean) => {
-    return fetchData(refresh)
-      .catch((err) => setError(caughtMessage(err, t("errors.loadConfig"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    const overtaken = loads.begin();
+    try {
+      const [configData, capData] = await Promise.all([
+        trafficEngineeringService.getConfig(refresh),
+        trafficEngineeringService.getCapabilities(),
+      ]);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(caughtMessage(err, t("errors.loadConfig")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [t, loads]);
 
   useEffect(() => {
-    void load(false);
-  }, [load]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    void load(true);
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError(caughtMessage(err, t("errors.loadConfig")));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   // ============================================================================

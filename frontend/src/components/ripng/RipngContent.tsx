@@ -66,6 +66,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** The label of each overview field a range error names. */
 const OVERVIEW_LABELS = {
@@ -165,41 +166,43 @@ export function RipngContent() {
   // Load
   // ============================================================
 
+  const [loads] = useState(() => new Loads());
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData, picks] = await Promise.all([
-      ripNgService.getConfig(refresh),
-      ripNgService.getCapabilities(),
-      readPickLists(PICKS, pickListText),
-    ]);
-    setConfig(configData);
-    setCapabilities(capData);
-    setLists(picks.lists);
-    setListErrors(picks.errors);
-    setError(null);
-  }, [pickListText]);
+    const overtaken = loads.begin();
+    try {
+      const [configData, capData, picks] = await Promise.all([
+        ripNgService.getConfig(refresh),
+        ripNgService.getCapabilities(),
+        readPickLists(PICKS, pickListText),
+      ]);
+      if (overtaken()) return;
+      setConfig(configData);
+      setCapabilities(capData);
+      setLists(picks.lists);
+      setListErrors(picks.errors);
+      setError(null);
+    } catch (err) {
+      if (!overtaken()) setError(answeredMessage(err, t("errors.loadFailed")));
+    } finally {
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [pickListText, t, loads]);
 
   useEffect(() => {
-    fetchData(false)
-      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
-      .finally(() => setLoading(false));
-  }, [fetchData, t]);
+    void fetchData(false);
+  }, [fetchData]);
 
   const retry = () => {
     setLoading(true);
-    fetchData(true)
-      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
-      .finally(() => setLoading(false));
+    void fetchData(true);
   };
 
-  const reload = async () => {
+  const reload = () => {
     setRefreshing(true);
-    try {
-      await fetchData(true);
-    } catch (err) {
-      setError(answeredMessage(err, t("errors.loadFailed")));
-    } finally {
-      setRefreshing(false);
-    }
+    return fetchData(true);
   };
 
   // ============================================================

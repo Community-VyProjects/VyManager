@@ -92,7 +92,7 @@ describe("system settings confirms", () => {
 
 describe("system settings page load", () => {
   it("shows the backend's reason for a failed load in the shared error line", () => {
-    assert.match(page, /\(err: unknown\) => \{\n\s*if \(seq === loadSeq\.current\) setError\(caughtMessage\(err, t\("page\.loadFailed"\)\)\);/);
+    assert.match(page, /\(err: unknown\) => \{\n\s*if \(!overtaken\(\)\) setError\(caughtMessage\(err, t\("page\.loadFailed"\)\)\);/);
     assert.match(page, /<FormErrorLine message=\{error\} \/>/);
   });
 
@@ -103,8 +103,8 @@ describe("system settings page load", () => {
     assert.doesNotMatch(load, /setLoading\(true\)/);
     // The panels' saves wait for this reload, and only the newest reload's answer is shown.
     assert.match(load, /const load = useCallback\(async \(\) => \{/);
-    assert.match(load, /if \(seq !== loadSeq\.current\) return;\n\s*setConfig\(cfg\);/);
-    assert.match(load, /if \(seq === loadSeq\.current\) setError\(caughtMessage\(err, t\("page\.loadFailed"\)\)\);/);
+    assert.match(load, /if \(overtaken\(\)\) return;\n\s*setConfig\(cfg\);/);
+    assert.match(load, /if \(!overtaken\(\)\) setError\(caughtMessage\(err, t\("page\.loadFailed"\)\)\);/);
     assert.match(load, /while \(newestLoad\.current !== awaited\) \{\n\s*awaited = newestLoad\.current;\n\s*await awaited;\n\s*\}/);
     assert.equal(page.match(/onRefresh=\{load\}/g)?.length, 10);
   });

@@ -69,6 +69,7 @@ import { DHCPv6ServerStaticMappingModal } from "./DHCPv6ServerStaticMappingModal
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 import { caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
 /** A page-level change that waits for Cancel/Apply. */
 type Pending =
@@ -180,24 +181,29 @@ export function DHCPv6ServerContent() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           dhcpv6ServerService.getConfig(refreshData),
           dhcpv6ServerService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

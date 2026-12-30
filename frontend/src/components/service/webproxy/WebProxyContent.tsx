@@ -52,6 +52,7 @@ import { WebProxyTimePeriodModal } from "./WebProxyTimePeriodModal";
 import { timePeriodDayKey } from "./time-period-days";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "general" | "authentication" | "cache-peers" | "listen" | "url-filtering";
@@ -98,24 +99,29 @@ export function WebProxyContent() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           webProxyService.getConfig(refresh),
           webProxyService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCaps(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

@@ -163,6 +163,26 @@ describe("SessionWatch", () => {
     assert.deepEqual(went, [SIGNED_OUT_LOGIN]);
   });
 
+  it("lets go of the router session when the login page opens or another user is signed in, and only then", async () => {
+    const { useSessionStore } = await import("@/store/session-store");
+    const { authClient } = await import("@/lib/auth-client");
+    const shown = () => useSessionStore.getState().activeSession?.instance_id ?? null;
+    const connected = () => React.act(async () => useSessionStore.setState({ activeSession: { instance_id: "one" } as never }));
+    await open("/network/nat", signedIn);
+    await connected();
+    authClient.$store.notify("$sessionSignal");
+    await settle();
+    assert.equal(shown(), "one"); // the same user, read again
+    byHook = () => json({ session: { id: "t", expiresAt: "2030-01-01T00:00:00Z" }, user: { id: "2", email: "b@b.c" } });
+    authClient.$store.notify("$sessionSignal");
+    await settle();
+    byHook = null;
+    assert.notEqual(shown(), "one");
+    await connected();
+    await open("/login", signedOut);
+    assert.equal(shown(), null);
+  });
+
   it("asks at once when a request questions the login", async () => {
     await open("/console", signedIn);
     answer = signedOut;

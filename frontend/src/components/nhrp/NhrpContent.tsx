@@ -46,6 +46,7 @@ import { NhrpShortcutTargetModal } from "./NhrpShortcutTargetModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { caughtMessage } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 
 type RowKind = "map" | "nhs" | "dynamicMap" | "shortcutTarget";
 
@@ -153,24 +154,29 @@ export function NhrpContent() {
   // Load data
   // -------------------------------------------------------------------------
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [configData, capsData] = await Promise.all([
           nhrpService.getConfig(refreshData),
           nhrpService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(configData);
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

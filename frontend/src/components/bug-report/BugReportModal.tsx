@@ -37,6 +37,7 @@ import {
   formatErrorsForReport,
   hasRecentErrors,
 } from "@/lib/error-capture";
+import { Loads } from "@/lib/overlapping-reads";
 
 interface BugReportModalProps {
   open: boolean;
@@ -79,13 +80,16 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
 
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [polls] = useState(() => new Loads());
+
   const stopPolling = useCallback(() => {
+    polls.begin(); // a poll still on its way is for a code no longer waited for
     if (pollTimer.current) {
       clearTimeout(pollTimer.current);
       pollTimer.current = null;
     }
     setPolling(false);
-  }, []);
+  }, [polls]);
 
   /** A device code works once: without it the connect step offers a new one. */
   const dropCode = useCallback(() => {
@@ -167,8 +171,10 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
 
   const poll = useCallback(
     async (intervalMs: number) => {
+      const overtaken = polls.begin();
       try {
         const res = await bugReportService.devicePoll();
+        if (overtaken()) return;
         if (res.status === "connected") {
           stopPolling();
           setStep("form");
@@ -186,10 +192,11 @@ export function BugReportModal({ open, onOpenChange }: BugReportModalProps) {
         }
         pollTimer.current = setTimeout(() => poll(intervalMs), intervalMs);
       } catch {
+        if (overtaken()) return;
         pollTimer.current = setTimeout(() => poll(intervalMs), intervalMs);
       }
     },
-    [stopPolling, dropCode, t]
+    [stopPolling, dropCode, t, polls]
   );
 
   const handleConnect = async () => {

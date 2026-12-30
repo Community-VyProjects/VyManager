@@ -29,6 +29,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ConntrackSyncModal } from "./ConntrackSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 export function ConntrackSyncContent() {
@@ -46,7 +47,9 @@ export function ConntrackSyncContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -54,14 +57,15 @@ export function ConntrackSyncContent() {
         conntrackSyncService.getConfig(refresh),
         conntrackSyncService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(data);
       setCapabilities(caps);
     } catch (err) {
-      setError(caughtMessage(err, t("content.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();

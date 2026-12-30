@@ -72,6 +72,7 @@ import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } f
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/overlapping-reads";
 import {
   DndContext,
   closestCenter,
@@ -407,7 +408,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
 
   // Coloured separators (UI-only metadata, shared per instance). On this page a
   // separator's chain is the custom chain backing a zone-pair.
-  const { separators, setSeparators, load: loadSeparators, move: moveSeparator, renumber, deleteAction } =
+  const { separators, save: saveSeparator, load: loadSeparators, move: moveSeparator, renumber, deleteAction } =
     useFirewallSeparators(setError);
   const [deletingSeparator, setDeletingSeparator] = useState<FirewallSeparator | null>(null);
   const [deleteSeparatorOpen, setDeleteSeparatorOpen] = useState(false);
@@ -424,16 +425,22 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
 
   // ── Data loading ──────────────────────────────────────────────────────────
 
+  const [counterLoads] = useState(() => new Loads());
   const loadCounters = useCallback(async () => {
+    const overtaken = counterLoads.begin();
     try {
-      setRuleCounters((await showService.getFirewallStatistics()).rules);
+      const { rules } = await showService.getFirewallStatistics();
+      if (!overtaken()) setRuleCounters(rules);
     } catch (err) {
+      if (overtaken()) return;
       setRuleCounters([]);
       if (!isRefused(err)) setError(caughtMessage(err, tp("page.countersFailed")));
     }
-  }, [tp]);
+  }, [tp, counterLoads]);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     setLoading(true);
     setError(null);
     try {
@@ -451,6 +458,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
         loadCounters(),
         loadSeparators(),
       ]);
+      if (overtaken()) return;
       setCapabilities(caps);
       setZones(zonesData.zones);
       setIpv4Config(v4);
@@ -458,11 +466,11 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
       setFirewallCaps({ ipv4: caps4, ipv6: caps6 });
       setGroups(groupsData ? allFirewallGroups(groupsData) : []);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t, loadSeparators, loadCounters]);
+  }, [t, loadSeparators, loadCounters, loads]);
 
   useEffect(() => {
     loadData();
@@ -1471,7 +1479,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
             chainLabel={focusedChain}
             editing={editingSeparator}
             defaultPosition={separatorAnchor}
-            onSaved={setSeparators}
+            onSave={saveSeparator}
           />
         )}
 

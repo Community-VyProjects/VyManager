@@ -20,6 +20,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { AdvancedDetails, DetailRow, SslIcon } from "./HAProxyFields";
 import { HAProxyBackendModal } from "./HAProxyBackendModal";
 import { HAProxyRulesPanel } from "./HAProxyRulesPanel";
@@ -51,30 +52,35 @@ export function HAProxyBackendDetail({ backendName }: Props) {
   const link = searchParams.toString();
   const tab = shownSection(DETAIL_TABS, searchParams.get("tab"), link, pickedTab) ?? "config";
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       const [cap, cfg] = await Promise.all([
         lbService.getCapabilities(),
         lbService.getConfig(refresh),
       ]);
+      if (overtaken()) return;
       setCapabilities(cap);
       setConfig(cfg);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("failedToLoad")));
+      if (!overtaken()) setError(caughtMessage(err, t("failedToLoad")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handleRefresh = async () => {
+  const handleRefresh = () => {
     setRefreshing(true);
-    await loadData(true);
-    setRefreshing(false);
+    return loadData(true);
   };
 
   if (loading) {

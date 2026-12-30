@@ -16,6 +16,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { TelegrafTab } from "./TelegrafTab";
 import { ZabbixTab } from "./ZabbixTab";
 import { PrometheusTab } from "./PrometheusTab";
@@ -38,7 +39,9 @@ export function ServiceMonitoringContent() {
   // Held here so the reload after a save, which swaps the page for the spinner, keeps the tab.
   const [activeTab, setActiveTab] = useState("telegraf");
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -46,14 +49,15 @@ export function ServiceMonitoringContent() {
         serviceMonitoringService.getConfig(refresh),
         serviceMonitoringService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(cfg);
       setCaps(c);
     } catch (err) {
-      setError(caughtMessage(err, t("content.loadFailed")));
+      if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   /** Opens the page Cancel / Apply confirm; the tabs' remove buttons open it the same way. */
   const openConfirm = (action: PageConfirmAction) => {

@@ -25,6 +25,7 @@ import type { FirewallGroup, GroupsConfigResponse, FirewallGroupsCapabilities, G
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/overlapping-reads";
 import { GroupModal } from "@/components/firewall/GroupModal";
 
 // Full class strings so Tailwind can emit them. Dynamic `bg-${color}-500/10`
@@ -113,38 +114,48 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmSubject, setConfirmSubject] = useState<FirewallGroup | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const applyConfig = useCallback(async (refresh: boolean) => {
+  const [loads] = useState(() => new Loads());
+  const applyConfig = useCallback(async (refresh: boolean, overtaken: () => boolean) => {
     const [config, caps] = await Promise.all([
       firewallGroupsService.getConfig(refresh),
       firewallGroupsService.getCapabilities(),
     ]);
+    if (overtaken()) return;
     setGroups(config);
     setCapabilities(caps);
   }, []);
 
   const loadData = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
-      await applyConfig(false);
-      setLoadError(null);
+      await applyConfig(false, overtaken);
+      if (!overtaken()) setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, tc("pickLists.firewallGroups")));
+      if (!overtaken()) setLoadError(caughtMessage(err, tc("pickLists.firewallGroups")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, tc]);
+  }, [applyConfig, tc, loads]);
 
   /** Re-read from the device without swapping the page for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
+    const overtaken = loads.begin();
     try {
-      await applyConfig(true);
-      setReloadError(null);
+      await applyConfig(true, overtaken);
+      if (!overtaken()) setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, tc("pickLists.firewallGroups")));
+      if (!overtaken()) setReloadError(caughtMessage(err, tc("pickLists.firewallGroups")));
     } finally {
-      setRefreshing(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, tc]);
+  }, [applyConfig, tc, loads]);
 
   useEffect(() => {
     void loadData();

@@ -15,35 +15,39 @@ import { Loader2, Shield } from "lucide-react";
 import { sessionService, type TwoFactorPolicy } from "@/lib/api/session";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { useOrgStore } from "@/store/org-store";
+import { Loads } from "@/lib/overlapping-reads";
 
 export function TwoFactorPolicyCard() {
   const t = useTranslations("twoFactor");
-  const [policy, setPolicy] = useState<TwoFactorPolicy | null>(null);
+  // The last read, and the organization it is about.
+  const [read, setRead] = useState<{ orgId: string | null; policy: TwoFactorPolicy | null; error: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loads] = useState(() => new Loads());
 
   const loadOrganizations = useOrgStore((s) => s.loadOrganizations);
   const activeOrgId = useOrgStore((s) => s.activeOrgId);
 
   const load = useCallback(async () => {
+    const overtaken = loads.begin();
     setError("");
+    await loadOrganizations();
+    // The request names the active organization, which this read may just have picked.
+    const orgId = useOrgStore.getState().activeOrgId;
     try {
-      await loadOrganizations();
-      setPolicy(await sessionService.getTwoFactorPolicy());
+      const policy = await sessionService.getTwoFactorPolicy();
+      if (!overtaken()) setRead({ orgId, policy, error: "" });
     } catch (err) {
-      setPolicy(null);
-      setError(answeredMessage(err, t("policy.loadFailed")));
-    } finally {
-      setLoading(false);
+      if (!overtaken()) setRead({ orgId, policy: null, error: answeredMessage(err, t("policy.loadFailed")) });
     }
-  }, [loadOrganizations, t]);
+  }, [loadOrganizations, t, loads]);
 
   useEffect(() => {
     void load();
   }, [load, activeOrgId]);
 
-  if (loading) {
+  // Another organization's policy is not this one's.
+  if (read === null || read.orgId !== activeOrgId) {
     return (
       <p className="text-sm text-muted-foreground flex items-center gap-2">
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -52,8 +56,9 @@ export function TwoFactorPolicyCard() {
     );
   }
 
-  if (error && !policy) {
-    return <FormErrorLine message={error} />;
+  const { policy } = read;
+  if (!policy && read.error) {
+    return <FormErrorLine message={read.error} />;
   }
 
   if (!policy?.can_edit) return null;
@@ -61,12 +66,17 @@ export function TwoFactorPolicyCard() {
   const required = policy.org_require_two_factor;
 
   const toggle = async () => {
+    // The answer is about the organization it was sent for; one switched to meanwhile has its own read.
+    const stillActive = () => useOrgStore.getState().activeOrgId === activeOrgId;
     setBusy(true);
     setError("");
     try {
-      setPolicy(await sessionService.setTwoFactorPolicy(!required));
+      const saved = await sessionService.setTwoFactorPolicy(!required);
+      if (!stillActive()) return;
+      loads.begin(); // a read still on its way may have been answered before the change
+      setRead({ orgId: activeOrgId, policy: saved, error: "" });
     } catch (err) {
-      setError(caughtMessage(err, t("policy.updateFailed")));
+      if (stillActive()) setError(caughtMessage(err, t("policy.updateFailed")));
     } finally {
       setBusy(false);
     }

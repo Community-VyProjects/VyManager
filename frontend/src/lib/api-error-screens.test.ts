@@ -312,7 +312,7 @@ describe("what a failure does on a screen", () => {
 
   it("keeps an unread dashboard layout from being edited, and a failed save unsaved", () => {
     const page = read("src/app/page.tsx");
-    assert.match(page, /if \(mine !== layoutRead\.current\) return;\n\s*setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*\}\n\s*\}, \[\]\);/);
+    assert.match(page, /if \(overtaken\(\)\) return;\n\s*setLayoutError\(\{ failed: "load", text: answeredMessage\(err, ""\) \}\);\n\s*\}\n\s*\}, \[layoutLoads\]\);/);
     assert.match(page, /setLayoutError\(\{ failed: "save", text: answeredMessage\(err, ""\) \}\);/);
     // Unsaved is any list of cards other than the one last read or saved: a failed save or read leaves it so,
     // and so does a card changed while the save ran, since only what was sent counts as saved.
@@ -356,8 +356,8 @@ describe("what a failure does on a screen", () => {
       /useEffect\(\(\) => \{\n\s*if \(!layoutLoaded\) void loadDashboard\(\);\n\s*\}, \[layoutLoaded, sessionSince, loadDashboard\]\);/,
     );
     assert.equal(dashboard.match(/loadDashboard\(\)/g)?.length, 2);
-    assert.match(dashboard, /layoutRead\.current \+= 1;\n\s*const mine = layoutRead\.current;/);
-    assert.equal(dashboard.match(/if \(mine !== layoutRead\.current\) return;/g)?.length, 2);
+    assert.match(dashboard, /const overtaken = layoutLoads\.begin\(\);/);
+    assert.equal(dashboard.match(/if \(overtaken\(\)\) return;/g)?.length, 2);
     assert.match(dashboard, /setLayoutLoaded\(true\);\n\s*setLayoutError\(null\);/);
     assert.equal(dashboard.match(/setLayoutLoaded\(/g)?.length, 1);
     // The stream waits for the first read of the layout, failure included: it opens once, with the channels of the cards read.
@@ -386,7 +386,7 @@ describe("what a failure does on a screen", () => {
   });
 
   it("falls back to a translated text where the backend gave none", () => {
-    assert.match(read("src/hooks/useSiteUpdates.ts"), /setError\(answeredMessage\(e, ""\) \|\| \{ key: "checkFailed" \}\);/);
+    assert.match(read("src/hooks/useSiteUpdates.ts"), /const error = answeredMessage\(e, ""\) \|\| \{ key: "checkFailed" as const \};/);
     assert.match(read("src/components/openvpn/ClientExportModal.tsx"), /if \(!res\.config\) throw rejectedCommit\(res\);/);
   });
 

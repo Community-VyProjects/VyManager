@@ -23,6 +23,7 @@ import { NTPServerModal } from "./NTPServerModal";
 import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 function ServerFlagBadges({ server }: { server: NTPServer }) {
@@ -93,24 +94,29 @@ export function NTPContent() {
   // The `configured` state the remove dialog was opened for; a refresh that changes it resets this to null.
   const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refreshData: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [cfg, caps] = await Promise.all([
           ntpService.getConfig(refreshData),
           ntpService.getCapabilities(),
         ]);
+        if (overtaken()) return;
         setConfig(cfg);
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {

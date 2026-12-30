@@ -9,34 +9,37 @@ import {
   type FirewallSeparator,
   type RuleRenumber,
   type SeparatorFamily,
+  type SeparatorUpsert,
 } from "@/lib/api/firewall-separators";
+import { SeparatorList } from "@/lib/firewall-separator-list";
 import { isRefused } from "@/lib/refused-reads";
 
 /** Separators of the instance, with the writes the policies and zones pages share. */
 export function useFirewallSeparators(onError: (message: string) => void) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
-  const [separators, setSeparators] = useState<FirewallSeparator[]>([]);
+  const [separators, setShown] = useState<FirewallSeparator[]>([]);
+  const [list] = useState(() => new SeparatorList(setShown));
+
+  const save = (separator: SeparatorUpsert) => list.write(() => firewallSeparatorsService.save(separator));
 
   const load = useCallback(async () => {
     try {
-      setSeparators(await firewallSeparatorsService.list());
+      await list.read(() => firewallSeparatorsService.list());
     } catch (err) {
       if (!isRefused(err)) onError(caughtMessage(err, t("separators.loadFailed")));
     }
-  }, [onError, t]);
+  }, [onError, t, list]);
 
-  /** Shows the new place at once; a refused move puts the bar back. */
+  /** Shows the new place at once; a refused move goes back to what is stored. */
   const move = async (id: string, position: number) => {
     const separator = separators.find((entry) => entry.id === id);
     if (!separator || separator.position === position) return;
-    const place = (at: number) =>
-      setSeparators((current) => current.map((entry) => (entry.id === id ? { ...entry, position: at } : entry)));
-    place(position);
+    setShown((current) => current.map((entry) => (entry.id === id ? { ...entry, position } : entry)));
     try {
-      setSeparators(await firewallSeparatorsService.save({ ...separator, position }));
+      await save({ ...separator, position });
     } catch (err) {
-      place(separator.position);
+      list.restore();
       onError(caughtMessage(err, t("separators.moveFailed")));
     }
   };
@@ -44,7 +47,7 @@ export function useFirewallSeparators(onError: (message: string) => void) {
   /** Keeps each bar above its rule after a renumber; a failure is returned, since the rules are already saved. */
   const renumber = async (family: SeparatorFamily, chain: string, moves: RuleRenumber[]): Promise<string | null> => {
     try {
-      setSeparators(await firewallSeparatorsService.applyRenumber(family, chain, moves));
+      await list.write(() => firewallSeparatorsService.applyRenumber(family, chain, moves));
       return null;
     } catch (err) {
       return t("separators.renumberFailed", { error: caughtMessage(err, tc("operationFailed")) });
@@ -58,10 +61,10 @@ export function useFirewallSeparators(onError: (message: string) => void) {
     failedMessage: t("separators.deleteFailed"),
     destructive: true,
     run: answeredRun(
-      async () => setSeparators(await firewallSeparatorsService.delete(separator.id)),
+      () => list.write(() => firewallSeparatorsService.delete(separator.id)),
       t("separators.deleteFailed"),
     ),
   });
 
-  return { separators, setSeparators, load, move, renumber, deleteAction };
+  return { separators, save, load, move, renumber, deleteAction };
 }

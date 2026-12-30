@@ -26,6 +26,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { useScreenBusy } from "@/components/ui/section-editor";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { Loads } from "@/lib/overlapping-reads";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
@@ -46,7 +47,9 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmBind, setConfirmBind] = useState<boolean | null>(null);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(async (refresh = false) => {
+    const overtaken = loads.begin();
     try {
       setLoading(true);
       setError(null);
@@ -54,6 +57,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
         vrfService.getConfig(refresh),
         vrfService.getCapabilities(),
       ]);
+      if (overtaken()) return;
       setConfig(configData);
       setCapabilities(capData);
       // Keep the selection as it is when the read lands; the first VRF when it names none.
@@ -61,11 +65,11 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
         configData.instances.some((v) => v.name === current) ? current : (configData.instances[0]?.name ?? null),
       );
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) setLoading(false);
     }
-  }, [t]);
+  }, [t, loads]);
 
   useEffect(() => {
     loadData();

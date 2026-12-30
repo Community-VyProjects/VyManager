@@ -44,7 +44,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   const router = useRouter();
   const t = useTranslations("sharedUi");
   const pathname = usePathname();
-  const { activeSession, loadSession, appliance } = useSessionStore();
+  const { activeSession, isLoading, loadSession, appliance } = useSessionStore();
   const readPermissions = usePermissionsStore((state) => state.read);
   const resetPermissions = usePermissionsStore((state) => state.reset);
   const instanceKey = activeSession?.instance_id ?? "";
@@ -81,16 +81,17 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   // The frame goes with the login (and on the site manager): the next one starts without an answer.
   useEffect(() => resetPermissions, [resetPermissions]);
 
-  // Redirect to sites if no active instance (VPS). Appliance stays put.
+  // Redirect to sites if no active instance (VPS), once a running read has said so. Appliance stays put.
   useEffect(() => {
     if (
       !isChecking &&
+      !isLoading &&
       !allowWithoutInstance &&
       shouldRedirectToSites(appliance, !!activeSession)
     ) {
       router.push("/sites");
     }
-  }, [isChecking, activeSession, allowWithoutInstance, appliance, router]);
+  }, [isChecking, isLoading, activeSession, allowWithoutInstance, appliance, router]);
 
   // Show loading while checking session
   if (isChecking) {
@@ -99,7 +100,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
 
   // Show nothing while redirecting (when no active session on VPS)
   if (!activeSession && !allowWithoutInstance && shouldRedirectToSites(appliance, false)) {
-    return <ScreenLoading message={t("appLayout.redirecting")} />;
+    return <ScreenLoading message={isLoading ? undefined : t("appLayout.redirecting")} />;
   }
 
   // Render the layout only if user has an active session
@@ -110,7 +111,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
         {/* Main Content */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
           <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
-          <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} />
+          <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} onConfirmed={bannerEvents.setCommitConfirm} />
           <PendingChangesBanner commitConfirm={bannerEvents.data.commitConfirm} />
           <CommitNotices />
           <div className="flex-1 min-h-0 overflow-y-auto">
@@ -123,6 +124,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
       {/* Unified View Dialog */}
       {unifiedViewData && (
         <UnifiedView
+          key={unifiedViewData.opening}
           isOpen={!!unifiedViewData}
           onClose={closeUnifiedView}
           type={unifiedViewData.type}

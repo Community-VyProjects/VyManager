@@ -37,6 +37,7 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
+import { Loads } from "@/lib/overlapping-reads";
 import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
@@ -102,8 +103,10 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  const applyConfig = useCallback(async (refresh: boolean) => {
+  const [loads] = useState(() => new Loads());
+  const applyConfig = useCallback(async (refresh: boolean, overtaken: () => boolean) => {
     const [config, caps] = await Promise.all([localRouteService.getConfig(refresh), localRouteService.getCapabilities()]);
+    if (overtaken()) return;
     setRules({ ipv4: config.ipv4_rules, ipv6: config.ipv6_rules });
     setCapabilities(caps);
     setReorder(null);
@@ -111,28 +114,36 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   }, []);
 
   const loadData = useCallback(async () => {
+    const overtaken = loads.begin();
     try {
-      await applyConfig(false);
-      setLoadError(null);
+      await applyConfig(false, overtaken);
+      if (!overtaken()) setLoadError(null);
     } catch (err) {
-      setLoadError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setLoadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, t, loads]);
 
   /** Re-read from the device without swapping the page (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
+    const overtaken = loads.begin();
     try {
-      await applyConfig(true);
-      setReloadError(null);
+      await applyConfig(true, overtaken);
+      if (!overtaken()) setReloadError(null);
     } catch (err) {
-      setReloadError(caughtMessage(err, t("page.loadFailed")));
+      if (!overtaken()) setReloadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
-      setRefreshing(false);
+      if (!overtaken()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [applyConfig, t]);
+  }, [applyConfig, t, loads]);
 
   useEffect(() => {
     void loadData();

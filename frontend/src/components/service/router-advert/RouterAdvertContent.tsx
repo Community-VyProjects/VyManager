@@ -34,6 +34,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { Loads } from "@/lib/overlapping-reads";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 
 /** What a page confirm was opened for. */
@@ -60,24 +61,29 @@ export function RouterAdvertContent() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const [loads] = useState(() => new Loads());
   const loadData = useCallback(
     async (refresh: boolean) => {
+      const overtaken = loads.begin();
       try {
         const [caps, cfg] = await Promise.all([
           routerAdvertService.getCapabilities(),
           routerAdvertService.getConfig(refresh),
         ]);
+        if (overtaken()) return;
         setCapabilities(caps);
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(caughtMessage(err, t("content.loadFailed")));
+        if (!overtaken()) setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [t],
+    [t, loads],
   );
 
   useEffect(() => {
