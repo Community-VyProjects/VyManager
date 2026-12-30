@@ -96,13 +96,14 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // The user's pick, kept with the `?type=` it overrode: a new deep link wins again.
+  // The user's pick, kept with the link it overrode: a new deep link wins again.
+  const link = searchParams.toString();
   const requestedType = searchParams.get("type");
-  const [typePick, setTypePick] = useState<{ type: ReorderNATType; query: string | null } | null>(null);
+  const [typePick, setTypePick] = useState<{ type: ReorderNATType; link: string } | null>(null);
   const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
   const cgnatBounds = cgnatRanges(capabilities);
   const wantedType: ReorderNATType =
-    typePick && typePick.query === requestedType
+    typePick && typePick.link === link
       ? typePick.type
       : RULE_TYPES.includes(requestedType as ReorderNATType)
         ? (requestedType as ReorderNATType)
@@ -190,7 +191,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     void fetchConfig(false);
   }, [fetchConfig]);
 
-  const pickType = (type: ReorderNATType) => setTypePick({ type, query: requestedType });
+  const pickType = (type: ReorderNATType) => setTypePick({ type, link });
 
   const sourceRules = config ? config.source_rules : [];
   const destinationRules = config ? config.destination_rules : [];

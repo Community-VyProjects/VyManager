@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading, PaneLoadFailed, PaneLoading } from "@/components/layout/PageStates";
@@ -52,6 +52,8 @@ import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
 import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
 import { Loads } from "@/lib/overlapping-reads";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { NAT66_TYPES } from "@/lib/query-tabs";
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
@@ -62,7 +64,7 @@ interface ConfirmSubject {
 function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
   const t = useTranslations("nat66");
   const tc = useTranslations("common");
-  const [selectedType, setSelectedType] = useState<NAT66RuleType>("source");
+  const [selectedType, setSelectedType] = useLinkedSection(NAT66_TYPES, { param: "type" });
   const [config, setConfig] = useState<NAT66ConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NAT66Capabilities | null>(null);
   const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
@@ -640,11 +642,19 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   );
 }
 
-export default function NAT66Page() {
+function NAT66PageInner() {
   const navTitle = useNavTitle();
   return (
     <ReadGate feature={FeatureGroup.NAT66} page={navTitle("NAT66")}>
       {({ hasWrite, canRead }) => <NAT66Screen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
     </ReadGate>
+  );
+}
+
+export default function NAT66Page() {
+  return (
+    <Suspense>
+      <NAT66PageInner />
+    </Suspense>
   );
 }

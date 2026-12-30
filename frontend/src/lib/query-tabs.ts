@@ -105,6 +105,26 @@ export function dhcpServerTabFromSearch(
     : null;
 }
 
+export const SYSTEM_SETTINGS_TABS = [
+  "general", "users", "syslog", "conntrack", "hostmap", "ipsettings", "scheduler", "flowaccounting", "advanced", "history",
+] as const;
+export const L2TP_TABS = ["overview", "users", "radius", "pools", "ipv6pools", "auth"] as const;
+export const NAT66_TYPES = ["source", "destination"] as const;
+export const CGNAT_TABS = ["pools", "rules"] as const;
+export const VLAN_LEVELS = ["vif", "vif-s", "vif-c"] as const;
+export const VLAN_PARENTS = ["ethernet", "bonding"] as const;
+export const OSPF_TABS = ["overview", "areas", "interfaces", "redistribute", "advanced"] as const;
+export const OSPFV3_TABS = ["overview", "areas", "interfaces", "redistribute", "advanced"] as const;
+export const ISIS_TABS = ["overview", "interfaces", "redistribute", "advanced"] as const;
+export const RIP_TABS = ["overview", "networks", "interfaces", "redistribute", "filters"] as const;
+export const RIPNG_TABS = ["overview", "networks", "interfaces", "redistribute", "filters"] as const;
+export const BABEL_TABS = ["interfaces", "parameters", "redistribute", "distribute-list"] as const;
+export const OPENFABRIC_TABS = ["overview", "domains", "interfaces"] as const;
+export const BFD_TABS = ["peers", "live", "profiles"] as const;
+export const MPLS_TABS = ["overview", "ldp-interfaces", "neighbors", "ldp-general", "filters", "targeted"] as const;
+export const RPKI_TABS = ["cache-servers", "settings"] as const;
+export const TRAFFIC_ENGINEERING_TABS = ["admin-groups", "interfaces"] as const;
+
 const CONNTRACK_SECTIONS = ["table-sizes", "tcp-settings"] as const;
 
 type ConntrackSection = (typeof CONNTRACK_SECTIONS)[number];
@@ -197,4 +217,20 @@ export interface SectionPick<T extends string> {
 export function shownSection<T extends string>(shown: readonly T[], asked: string | null, link: string, pick: SectionPick<T> | null): T | null {
   const wanted = pick && pick.link === link ? pick.id : asked;
   return shown.find((id) => id === wanted) ?? shown[0] ?? null;
+}
+
+/** Which query parameter of a link names the section of a screen, and for which links it does. */
+export interface LinkedSection {
+  /** `tab` when left out. */
+  param?: string;
+  /**
+   * The other parameters the link must carry for `param` to mean this screen: a page of several
+   * protocols has one `tab`, which belongs to the protocol the link names.
+   */
+  of?: Readonly<Record<string, string>>;
+}
+
+/** The section the link asks this screen for, or null when it names none or speaks of another screen. */
+export function askedSection(get: (key: string) => string | null, { param = "tab", of = {} }: LinkedSection = {}): string | null {
+  return Object.entries(of).every(([key, value]) => get(key) === value) ? get(param) : null;
 }

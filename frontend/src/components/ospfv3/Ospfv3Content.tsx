@@ -76,6 +76,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Loads } from "@/lib/overlapping-reads";
 import { useTranslations } from "next-intl";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { OSPFV3_TABS } from "@/lib/query-tabs";
 
 /** The label of each distance field a range error names. */
 const DISTANCE_LABELS = {
@@ -125,7 +127,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const [lists, setLists] = useState(() => emptyPickLists(PICKS));
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
   const [listErrors, setListErrors] = useState<string[]>([]);
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useLinkedSection(OSPFV3_TABS, { of: { protocol: "ospfv3" } });
 
   // Search filters
   const [areaSearch, setAreaSearch] = useState("");

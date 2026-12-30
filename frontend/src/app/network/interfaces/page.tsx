@@ -86,6 +86,8 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
 import type { SectionPick } from "@/lib/query-tabs";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 
 type VlanSubTab = "vif" | "vif-s" | "vif-c";
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
@@ -145,17 +147,8 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const [searchQuery, setSearchQuery] = useState("");
   // A click on a type holds until the link changes.
   const [typePick, setTypePick] = useState<SectionPick<InterfaceType> | null>(null);
-  const [vlanSubTab, setVlanSubTab] = useState<VlanSubTab>("vif");
-  const [vlanParent, setVlanParent] = useState<"ethernet" | "bonding">("ethernet");
-
-  useEffect(() => {
-    const requestedType = searchParams.get("type");
-    const requestedVlanSubTab = searchParams.get("vlanSubTab") as VlanSubTab | null;
-
-    if (requestedType === "vlan" && requestedVlanSubTab && ["vif", "vif-s", "vif-c"].includes(requestedVlanSubTab)) {
-      setVlanSubTab(requestedVlanSubTab);
-    }
-  }, [searchParams]);
+  const [vlanSubTab, setVlanSubTab] = useLinkedSection(VLAN_LEVELS, { param: "vlanSubTab", of: { type: "vlan" } });
+  const [vlanParent, setVlanParent] = useLinkedSection(VLAN_PARENTS, { param: "vlanParent", of: { type: "vlan" } });
 
   // Ethernet Modal states
   // The subject stays set after close so the dialog does not flip mode while it animates out;
@@ -2383,7 +2376,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             {/* VLAN parent-type tabs + sub-tabs */}
             {selectedType === "vlan" && (
               <div className="mb-4 space-y-3">
-                <Tabs value={vlanParent} onValueChange={(v) => setVlanParent(v as "ethernet" | "bonding")}>
+                <Tabs value={vlanParent} onValueChange={setVlanParent}>
                   <TabsList>
                     <TabsTrigger value="ethernet" className="gap-1.5">
                       {t("types.ethernet")}
@@ -2395,7 +2388,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
-                <Tabs value={vlanSubTab} onValueChange={(v) => setVlanSubTab(v as VlanSubTab)}>
+                <Tabs value={vlanSubTab} onValueChange={setVlanSubTab}>
                   <TabsList>
                     <TabsTrigger value="vif" className="gap-1.5">
                       802.1Q VLAN

@@ -36,6 +36,8 @@ import {
 import { CGNATExternalPoolDialog } from "./CGNATExternalPoolDialog";
 import { CGNATInternalPoolDialog } from "./CGNATInternalPoolDialog";
 import { CGNATRuleDialog } from "./CGNATRuleDialog";
+import { useLinkedSection } from "@/hooks/useLinkedSection";
+import { CGNAT_TABS } from "@/lib/query-tabs";
 
 // ==================== Props ====================
 
@@ -48,8 +50,6 @@ interface CGNATViewProps {
   canWrite: boolean;
   loading: boolean;
 }
-
-type TabValue = "pools" | "rules";
 
 /** Which dialog is open and for which stored object (null creates one). */
 type DialogState =
@@ -64,7 +64,7 @@ const NO_CGNAT: CGNATConfig = { log_allocation: false, external_pools: [], inter
 export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNATViewProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
-  const [activeTab, setActiveTab] = useState<TabValue>("pools");
+  const [activeTab, setActiveTab] = useLinkedSection(CGNAT_TABS, { of: { type: "cgnat" } });
 
   // The subject stays set after close, so a dialog does not change while it animates out.
   const [dialog, setDialog] = useState<DialogState | null>(null);

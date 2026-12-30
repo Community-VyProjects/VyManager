@@ -37,6 +37,23 @@ import { tunnelService } from "@/lib/api/tunnel";
 import { vxlanService } from "@/lib/api/vxlan";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import type { SearchEntityKind } from "./types";
+import {
+  babelTab,
+  bfdTab,
+  highAvailabilityTab,
+  isisTab,
+  l2tpTab,
+  mplsTab,
+  nat66Type,
+  openfabricTab,
+  ospfTab,
+  ospfv3Tab,
+  ripngTab,
+  ripTab,
+  rpkiTab,
+  systemSettingsLink,
+  trafficEngineeringTab,
+} from "./config-tabs";
 
 export interface ConfigSourceDefinition {
   id: string;
@@ -45,18 +62,6 @@ export interface ConfigSourceDefinition {
   fetch: () => Promise<unknown>;
   hrefParams?: (path: string[]) => Record<string, string>;
   kind?: SearchEntityKind;
-}
-
-function params(tab: string, extra?: Record<string, string>): Record<string, string> {
-  return extra ? { tab, ...extra } : { tab };
-}
-
-function tabFromPath(path: string[], map: Record<string, string>, fallback: string): Record<string, string> {
-  const joined = path.join(".").toLowerCase();
-  for (const [needle, tab] of Object.entries(map)) {
-    if (joined.includes(needle)) return params(tab);
-  }
-  return params(fallback);
 }
 
 /**
@@ -97,29 +102,14 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "System",
     hrefBase: "/system/settings",
     fetch: () => systemSettingsService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("host")) return params("hostmap");
-      if (j.includes("user") || j.includes("login")) return params("users");
-      if (j.includes("syslog")) return params("syslog");
-      if (j.includes("conntrack")) {
-        if (j.includes("tcp")) return params("conntrack", { section: "tcp-settings" });
-        if (j.includes("table") || j.includes("hash") || j.includes("size")) {
-          return params("conntrack", { section: "table-sizes" });
-        }
-        return params("conntrack");
-      }
-      if (j.includes("advanced")) return params("advanced");
-      return params("general");
-    },
+    hrefParams: systemSettingsLink,
   },
   {
     id: "ha",
     feature: "High Availability",
     hrefBase: "/network/high-availability",
     fetch: () => haService.getConfig(),
-    hrefParams: (path) =>
-      tabFromPath(path, { sync_groups: "sync", virtual_servers: "vs", vrrp: "vrrp" }, "vrrp"),
+    hrefParams: (path) => ({ tab: highAvailabilityTab(path) }),
   },
   {
     id: "firewall-global-options",
@@ -223,14 +213,14 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "VPN",
     hrefBase: "/vpn/ipsec",
     fetch: () => ipsecService.getConfig(),
-    hrefParams: (path) => params(ipsecTab(path)),
+    hrefParams: (path) => ({ tab: ipsecTab(path) }),
   },
   {
     id: "l2tp",
     feature: "VPN",
     hrefBase: "/vpn/l2tp",
     fetch: () => l2tpService.getConfig(),
-    hrefParams: (path) => tabFromPath(path, { user: "users", pool: "pools", radius: "radius", auth: "auth" }, "overview"),
+    hrefParams: (path) => ({ tab: l2tpTab(path) }),
   },
   {
     id: "openvpn",
@@ -265,69 +255,70 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Network",
     hrefBase: "/network/nat66",
     fetch: () => nat66Service.getConfig(),
+    hrefParams: (path) => ({ type: nat66Type(path) }),
   },
   {
     id: "ospf",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ospfService.getConfig(),
-    hrefParams: () => ({ protocol: "ospf" }),
+    hrefParams: (path) => ({ protocol: "ospf", tab: ospfTab(path) }),
   },
   {
     id: "ospfv3",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ospfv3Service.getConfig(),
-    hrefParams: () => ({ protocol: "ospfv3" }),
+    hrefParams: (path) => ({ protocol: "ospfv3", tab: ospfv3Tab(path) }),
   },
   {
     id: "isis",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => isisService.getConfig(),
-    hrefParams: () => ({ protocol: "isis" }),
+    hrefParams: (path) => ({ protocol: "isis", tab: isisTab(path) }),
   },
   {
     id: "rip",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ripService.getConfig(),
-    hrefParams: () => ({ protocol: "rip" }),
+    hrefParams: (path) => ({ protocol: "rip", tab: ripTab(path) }),
   },
   {
     id: "ripng",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => ripNgService.getConfig(),
-    hrefParams: () => ({ protocol: "ripng" }),
+    hrefParams: (path) => ({ protocol: "ripng", tab: ripngTab(path) }),
   },
   {
     id: "babel",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => withoutConfigured(babelService.getConfig()),
-    hrefParams: () => ({ protocol: "babel" }),
+    hrefParams: (path) => ({ protocol: "babel", tab: babelTab(path) }),
   },
   {
     id: "openfabric",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
     fetch: () => openfabricService.getConfig(),
-    hrefParams: () => ({ protocol: "openfabric" }),
+    hrefParams: (path) => ({ protocol: "openfabric", tab: openfabricTab(path) }),
   },
   {
     id: "bfd",
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
     fetch: () => bfdService.getConfig(),
-    hrefParams: () => ({ section: "bfd" }),
+    hrefParams: (path) => ({ section: "bfd", tab: bfdTab(path) }),
   },
   {
     id: "mpls",
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
     fetch: () => mplsService.getConfig(),
-    hrefParams: () => ({ section: "mpls" }),
+    hrefParams: (path) => ({ section: "mpls", tab: mplsTab(path) }),
   },
   {
     id: "nhrp",
@@ -341,14 +332,14 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
     fetch: () => rpkiService.getConfig(),
-    hrefParams: () => ({ section: "rpki" }),
+    hrefParams: (path) => ({ section: "rpki", tab: rpkiTab(path) }),
   },
   {
     id: "traffic-engineering",
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
     fetch: () => trafficEngineeringService.getConfig(),
-    hrefParams: () => ({ section: "traffic-engineering" }),
+    hrefParams: (path) => ({ section: "traffic-engineering", tab: trafficEngineeringTab(path) }),
   },
   {
     id: "failover",
@@ -361,6 +352,7 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "Routing",
     hrefBase: "/routing/multicast",
     fetch: () => igmpProxyService.getConfig(),
+    hrefParams: () => ({ section: "igmp-proxy" }),
   },
   {
     id: "broadcast-relay",

@@ -1,5 +1,6 @@
 import { Settings } from "lucide-react";
 import { navTitleKey } from "@/i18n/nav-title";
+import type { SYSTEM_SETTINGS_TABS } from "@/lib/query-tabs";
 import { buildHref, createSearchResult } from "./utils";
 import type { SearchResult } from "./types";
 import { englishSearchI18n, type SearchI18n, type SearchIndexKey } from "./i18n";
@@ -18,14 +19,16 @@ const CONTROL_TYPE_LABEL: Record<UiFieldControlType, SearchIndexKey> = {
   input: "uiFields.types.input",
 };
 
+/** `tab` is the tab of the System page whose card (`sectionTitle`) holds the field. */
 const systemField = (
+  tab: (typeof SYSTEM_SETTINGS_TABS)[number],
   field: Omit<UiFieldDefinition, "feature" | "pageTitle" | "href">
 ): UiFieldDefinition => ({
   ...field,
   feature: "System",
   pageTitle: "System Settings",
   href: "/system/settings",
-  searchParams: { tab: field.sectionId },
+  searchParams: { tab },
 });
 
 export interface UiFieldDefinition {
@@ -380,7 +383,7 @@ export const uiFieldDefinitions: UiFieldDefinition[] = [
     sectionTitle: "Connection Timeouts",
   }),
   // System settings — commonly searched fields
-  systemField({
+  systemField("advanced", {
     id: "ui-system-watchdog-timeout",
     label: "Watchdog Timeout",
     controlType: "input",
@@ -388,7 +391,7 @@ export const uiFieldDefinitions: UiFieldDefinition[] = [
     sectionTitle: "Watchdog",
     aliases: ["watchdog"],
   }),
-  systemField({
+  systemField("advanced", {
     id: "ui-system-frr-profile",
     label: "FRR Profile",
     controlType: "select",
@@ -396,7 +399,7 @@ export const uiFieldDefinitions: UiFieldDefinition[] = [
     sectionTitle: "FRR Profile",
     aliases: ["frr", "frrprofile"],
   }),
-  systemField({
+  systemField("advanced", {
     id: "ui-system-config-commit-revisions",
     label: "Commit Revisions",
     controlType: "input",
@@ -404,7 +407,7 @@ export const uiFieldDefinitions: UiFieldDefinition[] = [
     sectionTitle: "Config Management",
     aliases: ["commit revisions", "commit_revisions"],
   }),
-  systemField({
+  systemField("users", {
     id: "ui-system-pre-login-banner",
     label: "Pre-Login Banner",
     controlType: "input",
@@ -412,7 +415,7 @@ export const uiFieldDefinitions: UiFieldDefinition[] = [
     sectionTitle: "Login Settings",
     aliases: ["pre-login banner", "pre login banner"],
   }),
-  systemField({
+  systemField("users", {
     id: "ui-system-post-login-banner",
     label: "Post-Login Banner",
     controlType: "input",

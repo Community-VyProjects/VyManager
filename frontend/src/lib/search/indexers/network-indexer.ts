@@ -5,6 +5,8 @@ import { showService, type InterfaceName } from "@/lib/api/show";
 import { dhcpServerService } from "@/lib/api/dhcp-server";
 import { natService } from "@/lib/api/nat";
 import { vrfService } from "@/lib/api/vrf";
+import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { VLAN_LEVELS, VLAN_PARENTS } from "@/lib/query-tabs";
 import { Network, Layers } from "lucide-react";
 import { buildHref, buildLocalized, createSearchResult, safeIndex } from "../utils";
 import type { SearchIndexer, SearchResult } from "../types";
@@ -27,6 +29,21 @@ const VRF_TABS = [
   { id: "dhcpv6", label: "DHCPv6 Server" },
 ] as const;
 
+/**
+ * The screen that lists an interface. The all-interfaces answer types a VLAN by its level (`vif`):
+ * the ones on ethernet and bonding are under VLAN, by parent and level; one on another type is in
+ * that type's own list. OpenVPN has its own page, and an interface the router made itself (a
+ * container's) is in no list.
+ */
+function interfaceHref(name: string, type: string, typeOf: ReadonlyMap<string, string>): string {
+  const level = VLAN_LEVELS.find((known) => known === type);
+  const listed = level ? typeOf.get(name.split(".")[0]) : type;
+  if (listed === "openvpn") return "/vpn/openvpn";
+  const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
+  if (vlanParent) return buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level });
+  return buildHref("/network/interfaces", listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed) ? { type: listed } : {});
+}
+
 function indexInterfaces(
   ethConfig: Awaited<ReturnType<typeof ethernetService.getConfig>>,
   allIfaces: Awaited<ReturnType<typeof showService.getAllInterfaces>>,
@@ -35,6 +52,8 @@ function indexInterfaces(
   const results: SearchResult[] = [];
   const seen = new Set<string>();
   const iface = i18n.label("Interface");
+  const typeOf = new Map(allIfaces.interfaces.map((entry) => [entry.name, entry.type]));
+  ethConfig.interfaces.forEach((eth) => typeOf.set(eth.name, eth.type));
 
   const addIface = (name: string, type: string, description?: string, addresses?: string[]) => {
     if (seen.has(name)) return;
@@ -54,7 +73,7 @@ function indexInterfaces(
         kind: "interface",
         feature: FEATURE_NETWORK,
         subcategory: i18n.nav("Interfaces"),
-        href: buildHref("/network/interfaces", { type: type.toLowerCase() }),
+        href: interfaceHref(name, type, typeOf),
         icon: Network,
         keywords: [name, type, description ?? "", i18n.label("interface"), "ethernet", "vlan"],
         data: { name, type, description },
@@ -148,7 +167,7 @@ function indexDhcp(config: Awaited<ReturnType<typeof dhcpServerService.getConfig
         kind: "dhcp-subnet",
         feature: FEATURE_SERVICE,
         subcategory: `DHCP · ${l("Servers")}`,
-        href: buildHref("/service/dhcp-server", { section: "servers" }),
+        href: buildHref("/service/dhcp-server", { section: "subnets" }),
         icon: Network,
         keywords: ["dhcp", l("server"), l("shared network"), network.name],
         data: network,
@@ -194,12 +213,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
   });
 
   config.destination_rules?.forEach((rule) => {
-    const iface =
-      typeof rule.inbound_interface === "string"
-        ? rule.inbound_interface
-        : rule.inbound_interface
-          ? Object.values(rule.inbound_interface).join(", ")
-          : "";
+    const iface = rule.inbound_interface ? Object.values(rule.inbound_interface).join(", ") : "";
     addNatRule(rule, "nat-destination", "Destination NAT", "destination", iface);
   });
 
@@ -222,7 +236,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "pools" }),
           icon: Network,
           keywords: ["cgnat", "carrier", pool.name],
           data: pool,
@@ -239,7 +253,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "pools" }),
           icon: Network,
           keywords: ["cgnat", "internal", pool.name],
           data: pool,
@@ -257,7 +271,7 @@ function indexNat(config: Awaited<ReturnType<typeof natService.getConfig>>, i18n
           kind: "nat-cgnat",
           feature: FEATURE_NETWORK,
           subcategory: "NAT · CGNAT",
-          href: buildHref("/network/nat", { type: "cgnat" }),
+          href: buildHref("/network/nat", { type: "cgnat", tab: "rules" }),
           icon: Network,
           keywords: ["cgnat", number, rule.source_pool ?? "", rule.translation_pool ?? ""],
           data: rule,
