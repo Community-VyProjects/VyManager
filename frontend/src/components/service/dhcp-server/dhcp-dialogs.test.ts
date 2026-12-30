@@ -49,7 +49,7 @@ describe("DHCP server dialogs", () => {
   });
 
   it("sidebar network list can shrink and scroll", () => {
-    assert.match(read("DHCPServerContent.tsx"), /\{\/\* Network List \*\/\}\n\s*<ScrollArea className="flex-1 min-h-0">/);
+    assert.match(read("DHCPServerContent.tsx"), /<ScrollArea className="flex-1 min-h-0">\s*<div className="p-2">\s*\{config\?\.shared_networks\.length === 0 \?/);
   });
 
   it("a failed lease load shows the error instead of an empty list", () => {

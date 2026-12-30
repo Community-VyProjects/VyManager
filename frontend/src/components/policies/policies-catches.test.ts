@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { messageCatalog } from "@/lib/test-messages";
+import { withoutComments } from "@/lib/test-source";
 
 // The prefix-list, access-list, route-map, policy route and local route screens: the same habits the
 // policy list screens are held to in policy-list-catches.test.ts, over every component and the five pages.
@@ -9,7 +10,7 @@ const DIR = "src/components/policies";
 const PAGES = ["prefix-list", "access-list", "route-map", "route", "local-route"].map((page) => `src/app/policies/${page}/page.tsx`);
 const components = readdirSync(DIR).filter((name) => name.endsWith(".tsx") && !name.startsWith("PolicyList") && !name.endsWith("PolicyListModal.tsx"));
 const sources = [...components.map((name) => `${DIR}/${name}`), ...PAGES];
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => withoutComments(readFileSync(path, "utf8"), path);
 
 const lines = (pattern: RegExp, paths: string[] = sources) => {
   const found: string[] = [];
@@ -65,7 +66,7 @@ describe("the policies screens' catches", () => {
   it("show every caught failure through caughtMessage", () => {
     // The route-map page's picker loads and the rule modal's group load name their own failure.
     const catches = lines(/\bcatch \((?:err|error)\) \{/g);
-    const shown = lines(/\bcatch \((?:err|error)\) \{\n(?:\s*\/\/[^\n]*\n)*\s*(?:if \(!overtaken\(\)\) )?(?:const reason = |(?:set\w+|fail)\((?:\(\w+\) => [^\n]*)?)caughtMessage\((?:err|error), /g);
+    const shown = lines(/\bcatch \((?:err|error)\) \{\s*(?:if \(!overtaken\(\)\) )?(?:const reason = |(?:set\w+|fail)\((?:\(\w+\) => [^\n]*)?)caughtMessage\((?:err|error), /g);
     assert.deepEqual(catches.filter((line) => !shown.includes(line)), []);
     assert.ok(catches.length >= 16, String(catches.length));
   });
@@ -98,7 +99,7 @@ describe("the policies screens' catches", () => {
       const source = read(path);
       assert.match(
         source,
-        /\} catch \(err\) \{\n(?:\s*\/\/[^\n]*\n)?\s*(?:setError\(caughtMessage\(err, [^\n]+\)\);|const reason = caughtMessage\(err, [^\n]+\);\n\s*\/\/[^\n]*\n\s*setError\(\w+Created \? `\$\{t\("create\.ruleFailed", \{ name \}\)\}\\n\$\{reason\}` : reason\);)\n(?:\s*if \(\w+\) set\w+\("rule"\);\n)?\s*return;\n\s*\} finally \{\n\s*setSaving\(false\);\n\s*\}\n\s*onOpenChange\(false\);\n\s*onSuccess\(/,
+        /\} catch \(err\) \{\s*(?:setError\(caughtMessage\(err, [^\n]+\)\);|const reason = caughtMessage\(err, [^\n]+\);\s*setError\(\w+Created \? `\$\{t\("create\.ruleFailed", \{ name \}\)\}\\n\$\{reason\}` : reason\);)\n(?:\s*if \(\w+\) set\w+\("rule"\);\n)?\s*return;\n\s*\} finally \{\n\s*setSaving\(false\);\n\s*\}\n\s*onOpenChange\(false\);\n\s*onSuccess\(/,
         path,
       );
     }

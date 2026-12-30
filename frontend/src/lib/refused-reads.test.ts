@@ -9,6 +9,7 @@ import { INTERFACE_TYPE_FEATURES, canWriteInterfaceType, offeredInterfaceTypes, 
 import { Loads } from "./overlapping-reads";
 import { RefusedReads, isRefused } from "./refused-reads";
 import { messageCatalog } from "@/lib/test-messages";
+import { sourceCode } from "./test-source";
 
 const refusal = { message: "Permission denied", status: 403 };
 
@@ -90,14 +91,11 @@ describe("a load of the interfaces page that fails for another reason", () => {
   });
 
   it("is what the page's load shows, in the one place its catch sets the error", () => {
-    const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
+    const page = sourceCode("app/network/interfaces/page.tsx");
     assert.match(page, /^import \{ answeredMessage \} from "@\/lib\/api-error";$/m);
     assert.doesNotMatch(page, /(const|let|var|function)\s+answeredMessage\b/);
     const load = page.slice(page.indexOf("const loadData = async"));
-    const caught = load
-      .slice(load.indexOf("} catch (err) {"), load.indexOf("} finally {"))
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/\/\/.*$/gm, "");
+    const caught = load.slice(load.indexOf("} catch (err) {"), load.indexOf("} finally {"));
     assert.deepEqual(caught.match(/\bsetError\(.*$/gm), ['setError(answeredMessage(err, t("page.loadFailed")));']);
     assert.doesNotMatch(caught, /\breturn\b|instanceof Error/);
   });
@@ -105,9 +103,7 @@ describe("a load of the interfaces page that fails for another reason", () => {
 
 // The interfaces page's screen (the component the read gate mounts), without its comments.
 function interfacesScreen(): string {
-  const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+  const page = sourceCode("app/network/interfaces/page.tsx");
   return page.slice(page.indexOf("function InterfacesScreen"), page.indexOf("function InterfacesPageInner"));
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
+import { withoutComments } from "@/lib/test-source";
 
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure; the sites screens use answeredMessage instead. Their
@@ -49,10 +50,10 @@ describe("the sites screens' catches", () => {
   it("keep a dialog open while its save runs, and lock its fields", () => {
     for (const name of ["InstanceModal", "MoveInstanceModal", "SiteModal"]) {
       const path = `${DIR}/${name}.tsx`;
-      const source = readFileSync(path, "utf8");
+      const source = withoutComments(readFileSync(path, "utf8"));
       assert.match(source, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, path);
       // The instance dialog also re-reads the list on a close after its router setup ran.
-      assert.match(source, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && (loading|busy)\) return;\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(!next && routerChanged\) onSuccess\(\);\n)?\s*onOpenChange\(next\);/, path);
+      assert.match(source, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && (loading|busy)\) return;\s*(?:if \(!next && routerChanged\) onSuccess\(\);\s*)?onOpenChange\(next\);/, path);
       assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}/, path);
       assert.match(source, /<fieldset disabled=\{loading\}/, path);
       // A form in the dialog grid and a fieldset both start at min-content width: unwrapped content (the key
