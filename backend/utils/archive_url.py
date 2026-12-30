@@ -50,8 +50,11 @@ _MAX_HTTP_LISTING_BYTES = 4 * 1024 * 1024
 _MAX_LISTING_ENTRIES = 10_000
 # Lines of one FTP reply (a greeting may be a banner); ftplib limits the length of a line itself.
 _MAX_FTP_REPLY_LINES = 200
-# The largest SFTP packet a server may announce: asyncssh asks for at most 4 MiB of a file per request.
-_MAX_SFTP_PACKET_BYTES = 4 * 1024 * 1024 + 1024
+# The part of a file asked for in one SFTP request: the size every SFTP server answers in full.
+_SFTP_READ_BLOCK_BYTES = 32 * 1024
+# The largest SFTP packet a server may announce. A file is read in blocks far below it; a
+# directory comes in packets of the server's choosing, OpenSSH's a hundred names at a time.
+_MAX_SFTP_PACKET_BYTES = 4 * 1024 * 1024
 
 # 0.0.0.0/8 is "this host on this network"; Linux connects 0.0.0.0 to itself.
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
@@ -391,6 +394,16 @@ async def _over_sftp(
         conn.abort()
 
 
+def _unix_time(seconds: Optional[int]) -> Optional[str]:
+    """A file time of an SFTP listing as ISO 8601; None for one that is no date (the server sends any number)."""
+    if seconds is None:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds, tz=timezone.utc).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 # What an SFTP session fails with: the server's refusal, a lost connection, a reply that does not parse.
 _SFTP_FAILURES = (asyncssh.Error, OSError, PacketDecodeError)
 
@@ -416,10 +429,7 @@ async def _list_sftp(
                 if not validate_filename(name):
                     continue
                 attrs = entry.attrs
-                modified = None
-                if attrs.mtime is not None:
-                    modified = datetime.fromtimestamp(attrs.mtime, tz=timezone.utc).isoformat()
-                files.append({"filename": name, "modified": modified, "size": attrs.size})
+                files.append({"filename": name, "modified": _unix_time(attrs.mtime), "size": attrs.size})
         return files
 
     try:
@@ -474,31 +484,33 @@ class _ArchiveFTP(ftplib.FTP):
     Every connection it opens, the data connections too, is registered with
     the call's ``_FtpSessions``. A reply is limited in its lines. Replies and
     listings are read as Latin-1, which decodes any bytes: a name that is not
-    ASCII is then simply not a backup's name.
+    ASCII is then simply not a backup's name. Commands are still sent as
+    UTF-8, as ftplib sends them by default and the router does.
     """
 
     def __init__(self, sessions: _FtpSessions) -> None:
         super().__init__(encoding="latin-1")
         self._sessions = sessions
 
-    def connect(self, host="", port=0, timeout=-999, source_address=None):
-        self._sessions.check()
-        # The TCP connect and each line of the greeting get an address's share of time, later reads the usual one.
-        greeting = super().connect(host, port, _ADDRESS_TIMEOUT, source_address)
-        if self.sock is not None:
-            self.sock.settimeout(_CONNECTION_TIMEOUT)
-        self.timeout = _CONNECTION_TIMEOUT
-        return greeting
-
     def ntransfercmd(self, cmd, rest=None):
         conn, size = super().ntransfercmd(cmd, rest)
         self._sessions.add(conn)
         return conn, size
 
+    def putline(self, line):
+        # ftplib has one encoding for both directions.
+        self.encoding = "utf-8"
+        try:
+            super().putline(line)
+        finally:
+            self.encoding = "latin-1"
+
     def getline(self):
-        # Before every read of the control connection, the greeting's included.
+        # Before every read of the control connection, the greeting's included: the socket
+        # can be cut from here on, and a read gets the usual time, not the TCP connect's.
         if self.sock is not None:
             self._sessions.add(self.sock)
+            self.sock.settimeout(_CONNECTION_TIMEOUT)
         return super().getline()
 
     def getmultiline(self):
@@ -531,18 +543,22 @@ async def _in_ftp_thread(work: Callable[[_FtpSessions], _T]) -> _T:
         raise
 
 
-# What an FTP session fails with. ValueError: ftplib parses replies with int() (the port of a 229).
-_FTP_FAILURES = (*ftplib.all_errors, ValueError)
+# What an FTP session fails with. ftplib takes numbers out of replies unchecked: ValueError from
+# int() (the port of a 229), OverflowError from a port no socket takes (a 227).
+_FTP_FAILURES = (*ftplib.all_errors, ValueError, OverflowError)
 
 
 def _ftp_login(location: _Location, addresses: List[str], sessions: _FtpSessions) -> ftplib.FTP:
     """Log in to the first of the checked addresses that answers (blocking)."""
     failure: Optional[BaseException] = None
     for address in addresses:
+        sessions.check()
         ftp = _ArchiveFTP(sessions)
         try:
             # connect() also reads the greeting: a refusal (421), an early close, a banner without end.
-            ftp.connect(address, location.port or 21)
+            # Its timeout is the TCP connect's; _ArchiveFTP gives every read the usual one.
+            ftp.connect(address, location.port or 21, timeout=_ADDRESS_TIMEOUT)
+            ftp.timeout = _CONNECTION_TIMEOUT
         except ftplib.all_errors as exc:
             ftp.close()
             failure = exc
@@ -814,7 +830,9 @@ async def _fetch_sftp_content(
     open_conn=None, instance_id: Optional[str] = None,
 ) -> bytes:
     async def read(sftp: asyncssh.SFTPClient) -> bytes:
-        remote = await sftp.open((location.path + filename).encode("utf-8"), "rb")
+        remote = await sftp.open(
+            (location.path + filename).encode("utf-8"), "rb", block_size=_SFTP_READ_BLOCK_BYTES,
+        )
         # One byte past the limit tells a file at the limit from a larger one.
         return await remote.read(max_bytes + 1)
 

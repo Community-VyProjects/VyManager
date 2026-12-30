@@ -771,7 +771,7 @@ class _FTP:
         if step in self.fail:
             raise self.fail[step]
 
-    def connect(self, host, port):
+    def connect(self, host, port, timeout=None):
         self.calls.append(("connect", host, port))
         if host in self.refuse:
             raise self.refuse[host]
@@ -881,6 +881,8 @@ def test_ftp_fetch_at_the_limit_is_returned(monkeypatch, ftp):
     {"fail": {"login": ftplib.error_perm("530 Login incorrect for backup")}},
     # ftplib parses the port of a 229 reply with int(): its error quotes the reply.
     {"fail": {"RETR": ValueError("invalid literal for int() with base 10: 'abc'")}},
+    # A 227 reply naming a port no socket takes (Python 3.11).
+    {"fail": {"RETR": OverflowError("Python int too large to convert to C long")}},
 ])
 def test_a_failed_ftp_read_is_a_fixed_text(monkeypatch, ftp, failure):
     _resolves_to(monkeypatch, "10.0.0.9")
@@ -921,9 +923,12 @@ def test_ftp_listing_falls_back_to_nlst(monkeypatch, ftp, caplog):
     assert all(s.closed for s in ftp.sessions)
 
 
-def test_a_listing_reply_ftplib_cannot_parse_lists_nothing(monkeypatch, ftp, caplog):
+@pytest.mark.parametrize("broken", [
+    ValueError("invalid literal for int() with base 10: 'abc'"),
+    OverflowError("Python int too large to convert to C long"),
+])
+def test_a_listing_reply_ftplib_cannot_parse_lists_nothing(monkeypatch, ftp, caplog, broken):
     _resolves_to(monkeypatch, "10.0.0.9")
-    broken = ValueError("invalid literal for int() with base 10: 'abc'")
     ftp.fail = {"MLSD": broken, "NLST": broken}
     caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
 
@@ -970,13 +975,15 @@ class _FtpServer:
     """A small FTP server on the loopback, for the real ``_ArchiveFTP``.
 
     ``drip``: a data connection sends a byte at a time, without end. ``banner``: the greeting never ends.
-    ``left`` is set when the client hangs up on either.
+    ``greets_after``: seconds before the greeting. ``left`` is set when the client hangs up on a drip or a banner.
+    ``received`` holds every command line as the bytes that arrived.
     """
 
-    def __init__(self, files=None, listing=b"", drip=False, banner=False, mlsd=True):
+    def __init__(self, files=None, listing=b"", drip=False, banner=False, mlsd=True, greets_after=0.0):
         self.files, self.listing, self.drip, self.banner, self.mlsd = files or {}, listing, drip, banner, mlsd
+        self.greets_after = greets_after
         self.commands: List[str] = []
-        self.banner_lines = 0
+        self.received: List[bytes] = []
         self.left = asyncio.Event()
 
     async def __aenter__(self):
@@ -997,16 +1004,18 @@ class _FtpServer:
         async def accept(_reader, data_writer):
             await data.put(data_writer)
 
+        listener = None
         try:
+            await asyncio.sleep(self.greets_after)
             while self.banner:
                 await say("220-welcome to the archive")
-                self.banner_lines += 1
             await say("220 ready")
             while True:
                 raw = await reader.readline()
                 if not raw:
                     return
-                command, _, argument = raw.decode("latin-1").strip().partition(" ")
+                self.received.append(raw.rstrip(b"\r\n"))
+                command, _, argument = raw.decode("utf-8", errors="replace").strip().partition(" ")
                 self.commands.append(command)
                 if command == "USER":
                     await say("331 password")
@@ -1024,6 +1033,8 @@ class _FtpServer:
                         continue
                     await say("150 here it comes")
                     transfer = await data.get()
+                    if listener is not None:
+                        listener.close()
                     try:
                         while self.drip:
                             transfer.write(b"x")
@@ -1042,6 +1053,8 @@ class _FtpServer:
         except ConnectionError:
             self.left.set()
         finally:
+            if listener is not None:
+                listener.close()
             writer.close()
 
 
@@ -1095,6 +1108,51 @@ def test_an_ftp_server_that_drips_is_left_at_the_deadline_and_its_thread_is_free
     assert listed == []
     assert error == "Archive file read timed out"
     assert ("MLSD" if mlsd else "NLST") in server.commands and "RETR" in server.commands
+
+
+def test_ftp_commands_are_sent_as_utf8_whatever_replies_are_read_as(monkeypatch):
+    """Replies and listings are read as Latin-1; a user name, password or path that is not ASCII is still UTF-8."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    path = "/z\u00fcrich/\u5907\u4efd/"
+
+    async def scenario():
+        async with _FtpServer(files={f"{path}config.boot": BACKUP.encode()}) as server:
+            location = f"ftp://j\u00fcrg:p\u00e4ss@ftp.example:{server.port}{path}"
+            text = await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT)
+            await archive_url.list_archive_files(location)
+            return server, text
+
+    server, text = _run(scenario())
+    assert text == BACKUP
+    assert server.received[:2] == ["USER j\u00fcrg".encode("utf-8"), "PASS p\u00e4ss".encode("utf-8")]
+    assert f"RETR {path}config.boot".encode("utf-8") in server.received
+    assert f"CWD {path}".encode("utf-8") in server.received
+
+
+def test_only_the_ftp_tcp_connect_has_an_address_s_share_of_time(monkeypatch):
+    """A server that greets later than a TCP connect may take is still read; the data connection has the usual time."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_ADDRESS_TIMEOUT", 0.2)
+    timeouts: List[Optional[float]] = []
+    real = socket.create_connection
+
+    def create_connection(address, timeout=None, *args, **kwargs):
+        timeouts.append(timeout)
+        return real(address, timeout, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+
+    async def scenario():
+        async with _FtpServer(files={"/cfg/config.boot": BACKUP.encode()}, greets_after=0.6) as server:
+            return await archive_url.fetch_archive_file_content(
+                f"ftp://ftp.example:{server.port}/cfg/", "config.boot", max_bytes=LIMIT,
+            )
+
+    assert _run(scenario()) == BACKUP
+    # The control connection, then the data connection.
+    assert timeouts == [0.2, archive_url._CONNECTION_TIMEOUT]
 
 
 def test_an_ftp_greeting_without_end_is_left_after_a_limited_number_of_lines(monkeypatch):
@@ -1275,6 +1333,44 @@ def test_a_name_that_is_not_text_does_not_empty_the_sftp_listing(monkeypatch, tm
             await server.wait_closed()
 
     assert [f["filename"] for f in _run(scenario())] == ["config.boot"]
+
+
+@pytest.mark.parametrize("seconds, shown", [
+    (None, None),
+    (0, "1970-01-01T00:00:00+00:00"),
+    (1795766400, "2026-11-27T08:00:00+00:00"),
+    # SFTP 4 and later send 64 bits; asyncssh takes whichever version the server answers with.
+    (10 ** 12, None),
+    (2 ** 63, None),
+    (2 ** 64 - 1, None),
+])
+def test_a_file_time_that_is_no_date_is_left_out_of_the_sftp_listing(seconds, shown):
+    assert archive_url._unix_time(seconds) == shown
+
+
+def test_a_backup_is_read_in_blocks_every_sftp_server_answers(monkeypatch, tmp_path):
+    """Not in blocks of the size the server offers: a reply to one would pass the packet bound."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    # The server offers reads of 8 MiB (limits@openssh.com), twice the largest packet taken from it.
+    monkeypatch.setattr(asyncssh.sftp, "MAX_SFTP_READ_LEN", 8 * 1024 * 1024)
+    monkeypatch.setattr(asyncssh.sftp, "MAX_SFTP_PACKET_LEN", 8 * 1024 * 1024 + 1024)
+    size = 6 * 1024 * 1024
+    (tmp_path / "config.boot").write_bytes(b"x" * size)
+    monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_SFTPServer)
+        try:
+            return await archive_url.fetch_archive_file_content(
+                f"sftp://vyos:pw@backup.example:{port}/", "config.boot", max_bytes=size,
+                open_conn=_opener(_Conn(row=None)), instance_id="inst",
+            )
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    assert len(_run(scenario())) == size
 
 
 def _sftp_packet(kind: int, payload: bytes) -> bytes:
