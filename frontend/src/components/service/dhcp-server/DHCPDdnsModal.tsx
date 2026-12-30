@@ -102,7 +102,7 @@ export function DHCPDdnsModal({
     };
     switch (problem) {
       case "ttlPercentRange":
-        return rangeError(t("ddns.ttlPercent"));
+        return rangeError(t("catalog.labels.ttl-percent"));
       case "dnsServerIdRange":
         return serverError(t("ddns.dnsServerId"));
       case "dnsServerPortRange":
@@ -335,7 +335,7 @@ export function DHCPDdnsModal({
               {form.present && (
                 <>
                   <div className="space-y-1">
-                    <Label htmlFor="ddns-send-updates">{t("ddns.sendUpdates")}</Label>
+                    <Label htmlFor="ddns-send-updates">{t("catalog.labels.send-updates")}</Label>
                     <Select
                       value={form.send_updates || "__none__"}
                       onValueChange={(v) =>
@@ -362,11 +362,11 @@ export function DHCPDdnsModal({
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
-                        ["conflict_resolution", t("ddns.conflictResolution"), toggleValues],
-                        ["override_client_update", t("ddns.overrideClientUpdate"), toggleValues],
-                        ["override_no_update", t("ddns.overrideNoUpdate"), toggleValues],
-                        ["update_on_renew", t("ddns.updateOnRenew"), toggleValues],
-                        ["replace_client_name", t("ddns.replaceClientName"), replaceClientNameValues],
+                        ["conflict_resolution", t("catalog.labels.conflict-resolution"), toggleValues],
+                        ["override_client_update", t("catalog.labels.override-client-update"), toggleValues],
+                        ["override_no_update", t("catalog.labels.override-no-update"), toggleValues],
+                        ["update_on_renew", t("catalog.labels.update-on-renew"), toggleValues],
+                        ["replace_client_name", t("catalog.labels.replace-client-name"), replaceClientNameValues],
                       ] as Array<["conflict_resolution" | "override_client_update" | "override_no_update" | "update_on_renew" | "replace_client_name", string, string[]]>
                     ).map(([field, label, options]) => (
                       <div className="space-y-1" key={field}>
@@ -398,7 +398,7 @@ export function DHCPDdnsModal({
                     <NumberField
                       className="space-y-1"
                       id="ddns-ttl-percent"
-                      label={t("ddns.ttlPercent")}
+                      label={t("catalog.labels.ttl-percent")}
                       value={form.ttl_percent ?? ""}
                       onChange={(ttl_percent) => setForm((prev) => ({ ...prev, ttl_percent }))}
                       range={capabilities.ranges.ddns_ttl_percent}
@@ -407,10 +407,10 @@ export function DHCPDdnsModal({
                   <div className="grid grid-cols-2 gap-3">
                     {(
                       [
-                        ["generated_prefix", t("ddns.generatedPrefix"), "myhost"],
-                        ["qualifying_suffix", t("ddns.qualifyingSuffix"), "example.com"],
-                        ["hostname_char_set", t("ddns.hostnameCharSet"), "[^A-Za-z0-9.-]"],
-                        ["hostname_char_replacement", t("ddns.hostnameCharReplacement"), "-"],
+                        ["generated_prefix", t("catalog.labels.generated-prefix"), "myhost"],
+                        ["qualifying_suffix", t("catalog.labels.qualifying-suffix"), "example.com"],
+                        ["hostname_char_set", t("catalog.labels.hostname-char-set"), "[^A-Za-z0-9.-]"],
+                        ["hostname_char_replacement", t("catalog.labels.hostname-char-replacement"), "-"],
                       ] as Array<["generated_prefix" | "qualifying_suffix" | "hostname_char_set" | "hostname_char_replacement", string, string]>
                     ).map(([field, label, ph]) => (
                       <div className="space-y-1" key={field}>

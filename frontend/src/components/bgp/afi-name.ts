@@ -25,6 +25,11 @@ export function afiNameKey(afi: string): AfiNameKey | null {
   return (AFI_NAME_KEYS as readonly string[]).includes(afi) ? (afi as AfiNameKey) : null;
 }
 
+/** The live status names a family by FRR's summary key in snake case (`ipv4_unicast`, `l2_vpn_evpn`). */
+export function statusAfiNameKey(afi: string): AfiNameKey | null {
+  return afiNameKey(afi.replace("l2_vpn", "l2vpn").replaceAll("_", "-"));
+}
+
 /** Heading used before these names moved into the catalog. Unknown tokens still use it. */
 export function formatUnknownAfi(afi: string): string {
   return afi.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

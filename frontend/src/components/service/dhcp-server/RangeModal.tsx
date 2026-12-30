@@ -54,6 +54,8 @@ interface RangeModalProps {
   network: DHCPSharedNetwork;
   capabilities?: DHCPCapabilitiesResponse | null;
   existing?: { subnet: string; range: DHCPRange } | null;
+  /** Names of the configured client classes, for the range's client-class pick. */
+  clientClasses: string[];
 }
 
 export function RangeModal({
@@ -63,6 +65,7 @@ export function RangeModal({
   network,
   capabilities,
   existing,
+  clientClasses,
 }: RangeModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -102,7 +105,7 @@ export function RangeModal({
     }
     const badOption = catalogRangeProblem(rangeLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", badOption));
+      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
       return;
     }
 
@@ -235,6 +238,7 @@ export function RangeModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="range-dhcp"
+            picks={{ "client-class": clientClasses }}
             disabled={loading}
           />
 

@@ -57,6 +57,8 @@ interface DHCPServerModalProps {
   capabilities: DHCPCapabilitiesResponse;
   existingNetwork?: string;
   existing?: { network: string; subnet: DHCPSubnet } | null;
+  /** Names of the configured client classes, for the subnet's client-class pick. */
+  clientClasses: string[];
 }
 
 export function DHCPServerModal({
@@ -66,6 +68,7 @@ export function DHCPServerModal({
   capabilities,
   existingNetwork,
   existing,
+  clientClasses,
 }: DHCPServerModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
@@ -178,7 +181,7 @@ export function DHCPServerModal({
       : validateServerCreate(draft, capabilities.ranges);
     if (validationError) {
       if (validationError.key === "rangeError") {
-        const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("subnetForm.clientPrefixLength") };
+        const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("catalog.labels.client-prefix-length") };
         setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
         return;
       }
@@ -189,7 +192,7 @@ export function DHCPServerModal({
     }
     const badOption = catalogRangeProblem(subnetLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", badOption));
+      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
       return;
     }
 
@@ -460,7 +463,7 @@ export function DHCPServerModal({
 
                 <div>
                   <Label htmlFor="domainName" className="required">
-                    {t("subnetForm.domainName")}
+                    {t("catalog.labels.domain-name")}
                   </Label>
                   <Input
                     id="domainName"
@@ -648,7 +651,7 @@ export function DHCPServerModal({
               <div className="grid gap-4">
                 {capabilities.fields.bootfile_name.supported && (
                   <div>
-                    <Label htmlFor="bootfileName">{t("subnetForm.bootfileName")}</Label>
+                    <Label htmlFor="bootfileName">{t("catalog.labels.bootfile-name")}</Label>
                     <Input
                       id="bootfileName"
                       value={bootfileName}
@@ -660,7 +663,7 @@ export function DHCPServerModal({
 
                 {capabilities.fields.bootfile_server.supported && (
                   <div>
-                    <Label htmlFor="bootfileServer">{t("subnetForm.bootfileServer")}</Label>
+                    <Label htmlFor="bootfileServer">{t("catalog.labels.bootfile-server")}</Label>
                     <Input
                       id="bootfileServer"
                       value={bootfileServer}
@@ -672,7 +675,7 @@ export function DHCPServerModal({
 
                 {capabilities.fields.tftp_server_name.supported && (
                   <div>
-                    <Label htmlFor="tftpServerName">{t("subnetForm.tftpServerName")}</Label>
+                    <Label htmlFor="tftpServerName">{t("catalog.labels.tftp-server-name")}</Label>
                     <Input
                       id="tftpServerName"
                       value={tftpServerName}
@@ -795,7 +798,7 @@ export function DHCPServerModal({
 
                 {capabilities.fields.time_offset.supported && (
                   <div>
-                    <Label htmlFor="timeOffset">{t("subnetForm.timeOffset")}</Label>
+                    <Label htmlFor="timeOffset">{t("catalog.labels.time-offset")}</Label>
                     <Input
                       id="timeOffset"
                       value={timeOffset}
@@ -809,7 +812,7 @@ export function DHCPServerModal({
                   <NumberField
                     className=""
                     id="clientPrefixLength"
-                    label={t("subnetForm.clientPrefixLength")}
+                    label={t("catalog.labels.client-prefix-length")}
                     value={clientPrefixLength}
                     onChange={setClientPrefixLength}
                     range={capabilities.ranges.client_prefix_length}
@@ -819,7 +822,7 @@ export function DHCPServerModal({
 
                 {capabilities.fields.wpad_url.supported && (
                   <div>
-                    <Label htmlFor="wpadUrl">{t("subnetForm.wpadUrl")}</Label>
+                    <Label htmlFor="wpadUrl">{t("catalog.labels.wpad-url")}</Label>
                     <Input
                       id="wpadUrl"
                       value={wpadUrl}
@@ -876,6 +879,7 @@ export function DHCPServerModal({
                     setCatalogDraft((current) => ({ ...current, [token]: value }))
                   }
                   idPrefix="server-dhcp"
+                  picks={{ "client-class": clientClasses }}
                   disabled={loading}
                 />
               </div>

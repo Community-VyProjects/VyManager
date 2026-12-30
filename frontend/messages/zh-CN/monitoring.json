@@ -20,6 +20,16 @@
     "filterHint": "（BPF 语法，可选）",
     "emptyState": "选择一个命令并点击“开始”以开始监控"
   },
+  "commands": {
+    "monitor_traffic": "监控接口流量（tcpdump）",
+    "monitor_log": "实时监控系统日志",
+    "monitor_protocol_bgp": "BGP 协议日志",
+    "monitor_protocol_ospf": "OSPF 协议日志",
+    "show_log_tail": "显示最近的日志条目",
+    "show_log_vpn_ipsec": "IPsec VPN 连接日志",
+    "show_log_openvpn": "OpenVPN 连接日志",
+    "show_log_l2tp": "L2TP VPN 连接日志"
+  },
   "table": {
     "timestamp": "时间戳",
     "rawLine": "原始行",

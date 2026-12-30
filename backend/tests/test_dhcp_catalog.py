@@ -1,10 +1,15 @@
 """DHCP catalog paths and version gates."""
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_mappers.dhcp_server.dhcp_server_versions import get_dhcp_server_mapper
-from vyos_mappers.dhcp_server.dhcp_server_catalog import parse_scope
+from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAVES, parse_scope
+from vyos_mappers.system.time_zones import TIME_ZONES
 
 
 def test_ignore_client_id_is_15_only_and_not_under_option():
@@ -370,3 +375,57 @@ def test_capabilities_serve_the_mapper_ranges(monkeypatch):
     for version in ("1.4", "1.5"):
         monkeypatch.setattr(type(get_dhcp_server_mapper(version)), "ranges", lambda self: {"lease": {"min": 7, "max": 9}})
         assert DHCPServerBatchBuilder(version).get_capabilities()["ranges"] == {"lease": {"min": 7, "max": 9}}
+
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_catalog_serves_no_display_text(version):
+    """Labels are the screen's, by token and group key, so every locale has them (#1194)."""
+    served = get_dhcp_server_mapper(version).catalog()
+    leaves = [leaf for scope in served.values() for leaf in scope]
+    assert leaves
+    for leaf in leaves:
+        assert set(leaf) == {"token", "kind", "choices", "group", "range"}
+
+
+@pytest.mark.parametrize("locale", ["en", "zh-CN"])
+def test_every_catalog_token_has_a_label(locale):
+    labels = json.loads((FRONTEND / "messages" / locale / "dhcpServer.json").read_text(encoding="utf-8"))["catalog"]["labels"]
+    assert list(labels) == [leaf.token for leaf in LEAVES]
+    assert all(text.strip() for text in labels.values())
+
+
+def test_the_screen_names_leaves_and_groups_itself_and_shows_no_help_line():
+    fields = (FRONTEND / "src/components/service/dhcp-server/DhcpCatalogFields.tsx").read_text()
+    assert "t(`catalog.labels.${leaf.token}`)" in fields
+    assert "{groupLabels[leaf.group]}" in fields
+    table = re.search(r"const groupLabels: Record<DhcpCatalogGroup, string> = \{(.*?)\n  \};", fields, re.S)
+    assert table is not None
+    assert set(re.findall(r'^\s+"?([a-z-]+)"?: tc?\("', table.group(1), re.M)) == {leaf.group for leaf in LEAVES}
+    for served_text in ("leaf.label", "leaf.help"):
+        assert served_text not in fields
+    # No help line under a field, from the catalog or anywhere else.
+    assert "catalog.help" not in fields
+    assert not re.search(r"<p\b[^>]*text-muted-foreground", fields)
+
+
+def test_time_zone_offers_the_router_list():
+    """1.5 ``allowed:`` is ``timedatectl list-timezones``, the list ``system time-zone`` takes."""
+    served = get_dhcp_server_mapper("1.5").catalog()
+    for scope in ("shared_network", "subnet", "range", "static_mapping"):
+        (leaf,) = [leaf for leaf in served[scope] if leaf["token"] == "time-zone"]
+        assert leaf["kind"] == "text" and leaf["choices"] == list(TIME_ZONES)
+    mapper = get_dhcp_server_mapper("1.5")
+    assert mapper.catalog_set("subnet", "time-zone", ("LAN", "192.0.2.0/24"), ("Europe/Paris",))[-2:] == ["time-zone", "Europe/Paris"]
+    with pytest.raises(ValueError, match="time-zone"):
+        mapper.catalog_set("subnet", "time-zone", ("LAN", "192.0.2.0/24"), ("Mars/Olympus",))
+
+
+def test_a_heading_is_true_in_every_scope_its_leaf_is_offered_in():
+    """A leaf under the ``subnet`` heading is offered for a subnet only."""
+    for version in ("1.4", "1.5"):
+        for scope, leaves in get_dhcp_server_mapper(version).catalog().items():
+            if scope != "subnet":
+                assert [leaf["token"] for leaf in leaves if leaf["group"] == "subnet"] == [], (version, scope)

@@ -20,6 +20,16 @@
     "filterHint": "(BPF syntax, optional)",
     "emptyState": "Select a command and click Start to begin monitoring"
   },
+  "commands": {
+    "monitor_traffic": "Monitor traffic on an interface (tcpdump)",
+    "monitor_log": "Monitor system log in real-time",
+    "monitor_protocol_bgp": "BGP protocol logs",
+    "monitor_protocol_ospf": "OSPF protocol logs",
+    "show_log_tail": "Show recent log entries",
+    "show_log_vpn_ipsec": "IPsec VPN connection logs",
+    "show_log_openvpn": "OpenVPN connection logs",
+    "show_log_l2tp": "L2TP VPN connection logs"
+  },
   "table": {
     "timestamp": "Timestamp",
     "rawLine": "Raw Line",

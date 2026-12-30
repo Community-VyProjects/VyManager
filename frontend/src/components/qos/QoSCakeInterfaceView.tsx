@@ -77,8 +77,10 @@ export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live:
             </thead>
             <tbody>
               {cake.tins.map((tin) => (
-                <tr key={tin.name} className="border-b last:border-0">
-                  <td className="py-1 pr-2 font-medium">{tin.name}</td>
+                <tr key={tin.index} className="border-b last:border-0">
+                  <td className="py-1 pr-2 font-medium">
+                    {tin.key ? t(`cake.tins.${tin.key}`) : t("cake.tinNumber", { number: tin.index })}
+                  </td>
                   <td className="py-1 px-2 text-right tabular-nums text-muted-foreground">
                     {tin.threshold_rate != null ? formatBitrate(tin.threshold_rate) : "—"}
                   </td>

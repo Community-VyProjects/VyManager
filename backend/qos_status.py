@@ -63,7 +63,8 @@ class QoSInterfaceStats(BaseModel):
 
 class QoSCakeTin(BaseModel):
     """One CAKE diffserv tin's counters."""
-    name: str                            # "Bulk", "Best Effort", "Voice", "Tin 0", ...
+    index: int                           # position in the qdisc's tins[]
+    key: Optional[str] = None            # "bulk", "best-effort", "video", "voice"; None when the mode is unknown
     threshold_rate: Optional[int] = None # tin shaper threshold, bits/s
     sent_bytes: int = 0
     sent_packets: int = 0
@@ -98,11 +99,12 @@ class QoSStatsResponse(BaseModel):
     cake: List[QoSCakeStats] = []              # cake policies
 
 
-# Friendly CAKE tin names per diffserv mode (the raw JSON tins[] are unnamed).
+# CAKE tin keys per diffserv mode (the raw JSON tins[] are unnamed). The screen
+# names a tin by its key, from ``cake.tins`` in the ``qos`` message catalog.
 _CAKE_DIFFSERV_TINS = {
-    "besteffort": ["Best Effort"],
-    "diffserv3": ["Bulk", "Best Effort", "Voice"],
-    "diffserv4": ["Bulk", "Best Effort", "Video", "Voice"],
+    "besteffort": ["best-effort"],
+    "diffserv3": ["bulk", "best-effort", "voice"],
+    "diffserv4": ["bulk", "best-effort", "video", "voice"],
 }
 
 
@@ -176,7 +178,7 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     packets, drops, overlimits, requeues, backlog, memory_used, memory_limit,
     capacity_estimate, tins:[{threshold_rate, sent_bytes, sent_packets, drops,
     ecn_mark, backlog_bytes, ...}]}}}``, where ``ifname`` is the result key of
-    the interface it was asked for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
+    the interface it was asked for. CAKE rates are tc bytes/s, converted to bits/s here. Tin keys are
     derived from the diffserv mode (the JSON tins are unnamed). Returns None if
     not a cake qdisc.
     """
@@ -189,16 +191,17 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     diffserv = options.get("diffserv")
     raw_tins = result.get("tins") or []
 
-    names = _CAKE_DIFFSERV_TINS.get(diffserv or "")
-    if not names or len(names) != len(raw_tins):
-        names = [f"Tin {i}" for i in range(len(raw_tins))]
+    keys: List[Optional[str]] = list(_CAKE_DIFFSERV_TINS.get(diffserv or "", ()))
+    if len(keys) != len(raw_tins):
+        keys = [None] * len(raw_tins)
 
     tins: List[QoSCakeTin] = []
     for i, t in enumerate(raw_tins):
         if not isinstance(t, dict):
             continue
         tins.append(QoSCakeTin(
-            name=names[i],
+            index=i,
+            key=keys[i],
             threshold_rate=_bytes_per_s_to_bits(t.get("threshold_rate")),
             sent_bytes=_to_int(t.get("sent_bytes")),
             sent_packets=_to_int(t.get("sent_packets")),
