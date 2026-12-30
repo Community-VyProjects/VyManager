@@ -22,6 +22,8 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List, Sequence, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..dhcpv6_server import (
     ALL_OPTIONS,
     BASE,
@@ -79,7 +81,7 @@ class DHCPv6ServerMapperV1_5(DHCPv6ServerMapper):
     # ========================================================================
 
     def get_listen_interface(self, iface: str) -> List[str]:
-        return BASE + ["listen-interface", iface]
+        return BASE + ["listen-interface", interface_name("listen-interface", iface)]
 
     def get_log_level(self, level: str) -> List[str]:
         return self.get_log_level_delete() + [level]
@@ -95,13 +97,13 @@ class DHCPv6ServerMapperV1_5(DHCPv6ServerMapper):
     # ========================================================================
 
     def get_shared_network_interface(self, name: str, iface: str) -> List[str]:
-        return self.get_shared_network_interface_delete(name) + [iface]
+        return self.get_shared_network_interface_delete(name) + [interface_name("shared-network interface", iface)]
 
     def get_shared_network_interface_delete(self, name: str) -> List[str]:
         return SNN + [name, "interface"]
 
     def get_subnet_interface(self, name: str, subnet: str, iface: str) -> List[str]:
-        return self.get_subnet_interface_delete(name, subnet) + [iface]
+        return self.get_subnet_interface_delete(name, subnet) + [interface_name("subnet interface", iface)]
 
     def get_subnet_interface_delete(self, name: str, subnet: str) -> List[str]:
         return self.get_subnet(name, subnet) + ["interface"]

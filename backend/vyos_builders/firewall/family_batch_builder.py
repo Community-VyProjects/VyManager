@@ -153,10 +153,6 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         port_list(label, value.removeprefix("!"))
         return value
 
-    def _negatable_word(self, label: str, value: str) -> str:
-        word(label, value.removeprefix("!"))
-        return value
-
     def _group_name(self, label: str, value: str) -> str:
         word(label, value)
         if value.startswith("!"):
@@ -891,10 +887,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         self, chain: str, rule_number: int, value: str, is_custom: bool = False
     ) -> Self:
         """Set the inbound interface."""
-        return self._set_rule(
-            chain, rule_number, is_custom, "inbound-interface name",
-            self._negatable_word("inbound-interface name", value),
-        )
+        return self._set_rule(chain, rule_number, is_custom, "inbound-interface name", value)
 
     def delete_rule_inbound_interface_name(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the inbound interface."""
@@ -920,10 +913,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         self, chain: str, rule_number: int, value: str, is_custom: bool = False
     ) -> Self:
         """Set the outbound interface."""
-        return self._set_rule(
-            chain, rule_number, is_custom, "outbound-interface name",
-            self._negatable_word("outbound-interface name", value),
-        )
+        return self._set_rule(chain, rule_number, is_custom, "outbound-interface name", value)
 
     def delete_rule_outbound_interface_name(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
         """Delete the outbound interface."""

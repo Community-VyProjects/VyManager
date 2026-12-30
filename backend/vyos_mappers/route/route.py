@@ -12,7 +12,7 @@ exist only on 1.5; those paths live on
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice, interface_names
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
@@ -216,7 +216,7 @@ class RouteMapper(BaseFeatureMapper):
 
     def get_interface_policy(self, policy_type: str, name: str, interface: str) -> List[str]:
         """One value of the ``multi:`` interface leaf (set or delete)."""
-        return self.get_policy_path(policy_type, name) + ["interface", interface]
+        return self.get_policy_path(policy_type, name) + ["interface", interface_names("interface", interface)]
 
     # ========================================================================
     # Rule

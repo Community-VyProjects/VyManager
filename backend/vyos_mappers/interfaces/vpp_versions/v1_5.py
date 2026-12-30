@@ -22,6 +22,8 @@ Leaves under ``interfaces vpp`` (lab ``node.def``):
 
 from typing import Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..vpp import VppInterfaceMapper
 
 BASE = ["interfaces", "vpp"]
@@ -67,25 +69,25 @@ class VppMapper_v1_5(VppInterfaceMapper):
     # =========================================================================
 
     def _bonding_base(self, name: str) -> List[str]:
-        return BASE + ["bonding", name]
+        return BASE + ["bonding", interface_name("interface", name)]
 
     def _bridge_base(self, name: str) -> List[str]:
-        return BASE + ["bridge", name]
+        return BASE + ["bridge", interface_name("interface", name)]
 
     def _gre_base(self, name: str) -> List[str]:
-        return BASE + ["gre", name]
+        return BASE + ["gre", interface_name("interface", name)]
 
     def _ipip_base(self, name: str) -> List[str]:
-        return BASE + ["ipip", name]
+        return BASE + ["ipip", interface_name("interface", name)]
 
     def _loopback_base(self, name: str) -> List[str]:
-        return BASE + ["loopback", name]
+        return BASE + ["loopback", interface_name("interface", name)]
 
     def _vxlan_base(self, name: str) -> List[str]:
-        return BASE + ["vxlan", name]
+        return BASE + ["vxlan", interface_name("interface", name)]
 
     def _xconnect_base(self, name: str) -> List[str]:
-        return BASE + ["xconnect", name]
+        return BASE + ["xconnect", interface_name("interface", name)]
 
     # =========================================================================
     # Bonding paths
@@ -134,7 +136,7 @@ class VppMapper_v1_5(VppInterfaceMapper):
         return self._bonding_base(name) + ["address"]
 
     def get_bonding_member(self, name: str, member: str) -> List[str]:
-        return self._bonding_base(name) + ["member", "interface", member]
+        return self._bonding_base(name) + ["member", "interface", interface_name("member interface", member)]
 
     def get_bonding_member_path(self, name: str) -> List[str]:
         return self._bonding_base(name) + ["member", "interface"]
@@ -177,13 +179,13 @@ class VppMapper_v1_5(VppInterfaceMapper):
         return self._bridge_base(name) + ["description"]
 
     def get_bridge_member(self, name: str, member: str) -> List[str]:
-        return self._bridge_base(name) + ["member", "interface", member]
+        return self._bridge_base(name) + ["member", "interface", interface_name("member interface", member)]
 
     def get_bridge_member_path(self, name: str) -> List[str]:
         return self._bridge_base(name) + ["member", "interface"]
 
     def get_bridge_member_bvi(self, name: str, member: str) -> List[str]:
-        return self._bridge_base(name) + ["member", "interface", member, "bvi"]
+        return self.get_bridge_member(name, member) + ["bvi"]
 
     # =========================================================================
     # GRE paths
@@ -398,7 +400,7 @@ class VppMapper_v1_5(VppInterfaceMapper):
         return self._xconnect_base(name) + ["disable"]
 
     def get_xconnect_member(self, name: str, member: str) -> List[str]:
-        return self._xconnect_base(name) + ["member", "interface", member]
+        return self._xconnect_base(name) + ["member", "interface", interface_name("member interface", member)]
 
     def get_xconnect_member_path(self, name: str) -> List[str]:
         return self._xconnect_base(name) + ["member", "interface"]

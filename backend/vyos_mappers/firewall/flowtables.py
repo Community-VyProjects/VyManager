@@ -8,7 +8,7 @@ Flowtables syntax is the same in VyOS 1.4 and 1.5.
 import re
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice, interface_name
 
 from ..base import BaseFeatureMapper
 
@@ -53,7 +53,7 @@ class FlowtablesMapper(BaseFeatureMapper):
 
     def get_flowtable_interface(self, name: str, interface: str) -> List[str]:
         """Get path for flowtable interface."""
-        return _flowtable(name) + ["interface", interface]
+        return _flowtable(name) + ["interface", interface_name("interface", interface)]
 
     def get_flowtable_offload(self, name: str, offload_type: str) -> List[str]:
         """Get path for flowtable offload type (hardware or software)."""

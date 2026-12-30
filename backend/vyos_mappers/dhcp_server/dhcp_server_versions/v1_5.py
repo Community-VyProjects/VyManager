@@ -9,7 +9,7 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 """
 from typing import Any, Dict, List, Tuple
 
-from vyos_builders.value_checks import route_map_name
+from vyos_builders.value_checks import interface_name, route_map_name
 
 from ..dhcp_server import DHCPServerMapper
 from ..dhcp_server_catalog import LEAF_RANGES
@@ -59,10 +59,10 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
     # ==================== Global ====================
 
     def get_listen_interface(self, interface: str) -> List[str]:
-        return ["service", "dhcp-server", "listen-interface", interface]
+        return ["service", "dhcp-server", "listen-interface", interface_name("listen-interface", interface)]
 
     def get_listen_interface_path(self, interface: str) -> List[str]:
-        return ["service", "dhcp-server", "listen-interface", interface]
+        return ["service", "dhcp-server", "listen-interface", interface_name("listen-interface", interface)]
 
     # ==================== Subnet ====================
 

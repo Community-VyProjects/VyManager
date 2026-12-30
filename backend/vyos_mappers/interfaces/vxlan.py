@@ -30,6 +30,9 @@ Config tree:
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -131,7 +134,7 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
         return parse_vxlan_config(self, full_config)
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", "vxlan", interface]
+        return ["interfaces", "vxlan", interface_name("interface", interface)]
 
     # ========================================================================
     # Interface-level Paths
@@ -183,7 +186,7 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["port"]
 
     def get_redirect(self, interface: str, value: str) -> List[str]:
-        return self._base(interface) + ["redirect", value]
+        return self._base(interface) + ["redirect", interface_name("redirect", value)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
@@ -201,7 +204,7 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["source-address"]
 
     def get_source_interface(self, interface: str, value: str) -> List[str]:
-        return self._base(interface) + ["source-interface", value]
+        return self._base(interface) + ["source-interface", interface_name("source-interface", value)]
 
     def get_source_interface_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["source-interface"]
@@ -321,13 +324,13 @@ class VxlanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_egress(self, interface: str, value: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", value]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", value)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
 
     def get_mirror_ingress(self, interface: str, value: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", value]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", value)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]

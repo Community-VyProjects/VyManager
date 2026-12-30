@@ -24,7 +24,7 @@ answer and the other version's subclass overrides it.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import address_or_interface, choice, interface_name
 
 from .archive_location import archive_locations as _archive_locations
 
@@ -454,7 +454,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "domain-name"]
 
     def get_name_server_path(self, ip: str) -> List[str]:
-        return ["system", "name-server", ip]
+        return ["system", "name-server", address_or_interface("name-server", ip)]
 
     def get_delete_name_servers_path(self) -> List[str]:
         return ["system", "name-server"]
@@ -774,7 +774,7 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_conntrack_ignore_rule_path(af, rule) + ["protocol"]
 
     def get_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
-        return self.get_delete_conntrack_ignore_rule_inbound_interface_path(af, rule) + [iface]
+        return self.get_delete_conntrack_ignore_rule_inbound_interface_path(af, rule) + [interface_name("inbound-interface", iface)]
 
     def get_delete_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str) -> List[str]:
         return self.get_conntrack_ignore_rule_path(af, rule) + ["inbound-interface"]
@@ -814,7 +814,7 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["destination", "port"]
 
     def get_conntrack_timeout_custom_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
-        return self.get_delete_conntrack_timeout_custom_rule_inbound_interface_path(af, rule) + [iface]
+        return self.get_delete_conntrack_timeout_custom_rule_inbound_interface_path(af, rule) + [interface_name("inbound-interface", iface)]
 
     def get_delete_conntrack_timeout_custom_rule_inbound_interface_path(self, af: str, rule: str) -> List[str]:
         return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["inbound-interface"]
@@ -923,7 +923,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "option", "http-client", "source-address"]
 
     def get_option_http_client_source_interface_path(self, iface: str) -> List[str]:
-        return ["system", "option", "http-client", "source-interface", iface]
+        return ["system", "option", "http-client", "source-interface", interface_name("source-interface", iface)]
 
     def get_delete_option_http_client_source_interface_path(self) -> List[str]:
         return ["system", "option", "http-client", "source-interface"]
@@ -935,7 +935,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "option", "ssh-client", "source-address"]
 
     def get_option_ssh_client_source_interface_path(self, iface: str) -> List[str]:
-        return ["system", "option", "ssh-client", "source-interface", iface]
+        return ["system", "option", "ssh-client", "source-interface", interface_name("source-interface", iface)]
 
     def get_delete_option_ssh_client_source_interface_path(self) -> List[str]:
         return ["system", "option", "ssh-client", "source-interface"]
@@ -1019,7 +1019,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "flow-accounting", "enable-egress"]
 
     def get_flow_accounting_interface_path(self, iface: str) -> List[str]:
-        return FLOW_ACCOUNTING + [*self.FLOW_INTERFACE_PARENT, "interface", iface]
+        return FLOW_ACCOUNTING + [*self.FLOW_INTERFACE_PARENT, "interface", interface_name("interface", iface)]
 
     def get_flow_accounting_netflow_engine_id_path(self, engine_id: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "engine-id", engine_id]
@@ -1077,7 +1077,7 @@ class SystemMapper(BaseFeatureMapper):
         return SFLOW + ["agent-address"]
 
     def get_sflow_agent_interface_path(self, iface: str) -> List[str]:
-        return ["system", "sflow", "agent-interface", iface]
+        return ["system", "sflow", "agent-interface", interface_name("agent-interface", iface)]
 
     def get_delete_sflow_agent_interface_path(self) -> List[str]:
         return ["system", "sflow", "agent-interface"]
@@ -1089,7 +1089,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "sflow", "drop-monitor-limit"]
 
     def get_sflow_interface_path(self, iface: str) -> List[str]:
-        return ["system", "sflow", "interface", iface]
+        return ["system", "sflow", "interface", interface_name("interface", iface)]
 
     def get_sflow_polling_path(self, interval: str) -> List[str]:
         return ["system", "sflow", "polling", interval]

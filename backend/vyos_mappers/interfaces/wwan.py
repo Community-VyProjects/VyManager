@@ -13,6 +13,8 @@ builder read ``versioned_nodes()`` instead of the version string.
 
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -108,7 +110,7 @@ class WwanInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     def get_interface(self, interface: str) -> List[str]:
         return self._base(interface)
@@ -145,7 +147,7 @@ class WwanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["disable-link-detect"]
 
     def get_redirect(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["redirect", target]
+        return self._base(interface) + ["redirect", interface_name("redirect", target)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
@@ -154,13 +156,13 @@ class WwanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", target]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", target)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, target: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", target]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", target)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
@@ -238,19 +240,21 @@ class WwanInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length"]
 
     def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+        return self._base(interface) + [
+            "dhcpv6-options", "pd", pd_id, "interface", interface_name("dhcpv6-options pd interface", pd_interface),
+        ]
 
     def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["address", address]
 
     def get_dhcpv6_options_pd_interface_address_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["address"]
 
     def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["sla-id", sla_id]
 
     def get_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+        return self.get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface) + ["sla-id"]
 
     def get_ip_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ip"]

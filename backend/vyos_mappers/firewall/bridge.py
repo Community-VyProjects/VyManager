@@ -10,7 +10,7 @@ names every path method under each one, and the builder checks
 
 from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 
-from vyos_builders.value_checks import supported
+from vyos_builders.value_checks import interface_names, supported
 
 from ..base import BaseFeatureMapper
 from .family import RULE_NUMBER, RULE_RANGES
@@ -485,7 +485,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
     def get_rule_inbound_interface_name(self, chain: str, rule_number: int, interface: str) -> List[str]:
         """Get command path for setting inbound interface."""
-        return self._rule(chain, rule_number, "inbound-interface", "name", interface)
+        return self._rule(chain, rule_number, "inbound-interface", "name", interface_names("inbound-interface name", interface))
 
     def get_rule_inbound_interface_name_path(self, chain: str, rule_number: int) -> List[str]:
         """Get command path for inbound interface name (for deletion)."""
@@ -505,7 +505,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
     def get_rule_outbound_interface_name(self, chain: str, rule_number: int, interface: str) -> List[str]:
         """Get command path for setting outbound interface."""
-        return self._rule(chain, rule_number, "outbound-interface", "name", interface)
+        return self._rule(chain, rule_number, "outbound-interface", "name", interface_names("outbound-interface name", interface))
 
     def get_rule_outbound_interface_name_path(self, chain: str, rule_number: int) -> List[str]:
         """Get command path for outbound interface name (for deletion)."""

@@ -163,11 +163,9 @@ async def ipsec_batch_configure(http_request: Request, request: IPSecBatchReques
                         operation.value,
                         blank_is_missing=False,
                     )
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Operation {operation.op} is not supported on this device",
-                )
+            except ValueError as exc:
+                # The mapper rejects a leaf this device version does not have, and a value that is not an interface name.
+                raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():
             return VyOSResponse(

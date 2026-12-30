@@ -7,6 +7,8 @@ and the server flags ``interleave`` and ``ptp`` on 1.5.
 
 from typing import Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..ntp import BASE, NTPMapper
 
 # Lab `allowed:` line of receive-filter on 1.5.
@@ -67,7 +69,7 @@ class NTPMapperV1_5(NTPMapper):
 
     # Source interface (single value)
     def get_source_interface(self, name: str) -> List[str]:
-        return BASE + ["source-interface", name]
+        return BASE + ["source-interface", interface_name("source-interface", name)]
 
     def get_source_interface_delete(self) -> List[str]:
         return BASE + ["source-interface"]
@@ -76,14 +78,17 @@ class NTPMapperV1_5(NTPMapper):
     def get_timestamp_delete(self) -> List[str]:
         return BASE + ["timestamp"]
 
+    def _timestamp_interface(self, iface: str) -> List[str]:
+        return BASE + ["timestamp", "interface", interface_name("timestamp interface", iface)]
+
     def get_timestamp_interface(self, iface: str) -> List[str]:
-        return BASE + ["timestamp", "interface", iface]
+        return self._timestamp_interface(iface)
 
     def get_timestamp_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["timestamp", "interface", iface]
+        return self._timestamp_interface(iface)
 
     def get_timestamp_interface_receive_filter(self, iface: str, value: str) -> List[str]:
-        return BASE + ["timestamp", "interface", iface, "receive-filter", value]
+        return self._timestamp_interface(iface) + ["receive-filter", value]
 
     def get_timestamp_interface_receive_filter_delete(self, iface: str) -> List[str]:
-        return BASE + ["timestamp", "interface", iface, "receive-filter"]
+        return self._timestamp_interface(iface) + ["receive-filter"]

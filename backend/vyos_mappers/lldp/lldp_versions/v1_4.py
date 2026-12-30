@@ -7,11 +7,11 @@ Path methods do not re-check the node: the builder already called
 
 from typing import List
 
-from ..lldp import BASE, LLDPMapper
+from ..lldp import LLDPMapper
 
 
 class LLDPMapperV1_4(LLDPMapper):
     """VyOS 1.4 LLDP mapper with the 1.4-only ``disable`` flag."""
 
     def get_interface_disable(self, name: str) -> List[str]:
-        return BASE + ["interface", name, "disable"]
+        return self._interface(name) + ["disable"]

@@ -157,6 +157,15 @@ def test_batch_deletes_the_service_root(client, feature):
     assert client.executed == [[{"op": "delete", "path": feature.root}]]
 
 
+@pytest.mark.parametrize("side", ["listen", "upstream"])
+def test_a_refused_interface_name_is_400(client, feature, side):
+    ops = [{"op": "set_disable"}, {"op": f"set_{side}_interface", "value": "eth 0"}]
+    resp = _post(client, feature, ops)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"{side}-interface must be an interface name"
+    assert client.executed == []
+
+
 def _missing_value_ops(feature):
     if feature is V4:
         return [

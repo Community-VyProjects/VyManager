@@ -167,34 +167,39 @@ async def ndp_proxy_batch_configure(http_request: Request, body: NdpProxyBatchRe
         service = get_session_vyos_service(http_request)
         builder = NdpProxyBatchBuilder(version=service.get_version())
 
-        for group in body.groups:
-            interface = _trimmed(group.interface)
-            prefix = _trimmed(group.prefix)
-            for operation in group.operations:
-                value = _trimmed(operation.value)
-                method = resolve_batch_method(builder, operation.op)
-                params = list(inspect.signature(method).parameters)
-                if params[:1] == ["interface"]:
-                    if interface is None:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} requires interface",
+        try:
+            for group in body.groups:
+                interface = _trimmed(group.interface)
+                prefix = _trimmed(group.prefix)
+                for operation in group.operations:
+                    value = _trimmed(operation.value)
+                    method = resolve_batch_method(builder, operation.op)
+                    params = list(inspect.signature(method).parameters)
+                    if params[:1] == ["interface"]:
+                        if interface is None:
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Operation {operation.op} requires interface",
+                            )
+                        call_item_batch_op(
+                            builder,
+                            operation.op,
+                            interface,
+                            value,
+                            bound={"prefix": prefix},
                         )
-                    call_item_batch_op(
-                        builder,
-                        operation.op,
-                        interface,
-                        value,
-                        bound={"prefix": prefix},
-                    )
-                else:
-                    if interface is not None or prefix is not None:
-                        extra = "interface" if interface is not None else "prefix"
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} takes no {extra}",
-                        )
-                    call_comma_batch_op(builder, operation.op, value)
+                    else:
+                        if interface is not None or prefix is not None:
+                            extra = "interface" if interface is not None else "prefix"
+                            raise HTTPException(
+                                status_code=400,
+                                detail=f"Operation {operation.op} takes no {extra}",
+                            )
+                        call_comma_batch_op(builder, operation.op, value)
+        except ValueError as exc:
+            # The mapper refuses a value that is not an interface name. execute_batch raises
+            # ValueError for an empty batch, so it stays outside this block.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})

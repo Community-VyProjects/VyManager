@@ -94,7 +94,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_options_interface_path(interface))
 
     def delete_options_interface(self) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_options_interface_path(""))
+        return self.add_delete(self.mappers[self.mapper_key].get_options_interface_node_path())
 
     # Options - Retransmission (1.5 only)
     def set_options_retransmission_attempts(self, attempts: str) -> "IPSecBatchBuilder":
@@ -394,7 +394,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_path(peer, interface))
 
     def delete_s2s_peer_dhcp_interface(self, peer: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_path(peer, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_s2s_peer_dhcp_interface_node_path(peer))
 
     def set_s2s_peer_connection_type(self, peer: str, conn_type: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_connection_type_path(peer, conn_type))
@@ -572,7 +572,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_path(peer, interface))
 
     def delete_s2s_peer_vti_bind(self, peer: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_path(peer, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_s2s_peer_vti_bind_node_path(peer))
 
     def set_s2s_peer_vti_esp_group(self, peer: str, esp_group: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_s2s_peer_vti_esp_group_path(peer, esp_group))
@@ -642,7 +642,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_path(conn, interface))
 
     def delete_ra_connection_dhcp_interface(self, conn: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_path(conn, ""))
+        return self.add_delete(self.mappers[self.mapper_key].get_ra_connection_dhcp_interface_node_path(conn))
 
     def set_ra_connection_replay_window(self, conn: str, value: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_ra_connection_replay_window_path(conn, value))
@@ -750,7 +750,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path("ra_bind", "get_ra_connection_bind_path", conn, interface))
 
     def delete_ra_connection_bind(self, conn: str) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self._versioned_path("ra_bind", "get_ra_connection_bind_path", conn, ""))
+        return self.add_delete(self._versioned_path("ra_bind", "get_ra_connection_bind_node_path", conn))
 
     def set_ra_connection_childless(self, conn: str, value: str) -> "IPSecBatchBuilder":
         return self.add_set(self._versioned_path("ra_childless", "get_ra_connection_childless_path", conn, value))
@@ -819,7 +819,7 @@ class IPSecBatchBuilder(BatchBuilder):
         return self.add_set(self.mappers[self.mapper_key].get_ra_dhcp_interface_path(interface))
 
     def delete_ra_dhcp_interface(self) -> "IPSecBatchBuilder":
-        return self._delete_value_node(self.mappers[self.mapper_key].get_ra_dhcp_interface_path(""))
+        return self.add_delete(self.mappers[self.mapper_key].get_ra_dhcp_interface_node_path())
 
     def set_ra_dhcp_server(self, server: str) -> "IPSecBatchBuilder":
         return self.add_set(self.mappers[self.mapper_key].get_ra_dhcp_server_path(server))

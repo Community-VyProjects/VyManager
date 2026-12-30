@@ -17,7 +17,6 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     DESCRIPTION_MAX_LENGTH,
     choice,
-    interface_name,
     ip_address,
     ipv4_address,
     ipv6_address,
@@ -577,7 +576,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_match_interface(self, name: str, rule: str, interface: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_match_interface(name, rule, interface_name("match interface", interface)))
+        return self.add_set(self._rule(name, rule).get_match_interface(name, rule, interface))
 
     def delete_match_interface(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_interface_path(name, rule))

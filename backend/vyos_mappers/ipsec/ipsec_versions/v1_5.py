@@ -7,6 +7,8 @@ allowlist before calling them.
 
 from typing import Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..ipsec import IPSecMapper
 
 # Lab validators of the 1.5-only leaves.
@@ -97,8 +99,11 @@ class IPSecMapperV1_5(IPSecMapper):
     def get_ra_connection_auth_ppk_required_path(self, conn: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "authentication", "ppk", "required"]
 
+    def get_ra_connection_bind_node_path(self, conn: str) -> List[str]:
+        return ["vpn", "ipsec", "remote-access", "connection", conn, "bind"]
+
     def get_ra_connection_bind_path(self, conn: str, value: str) -> List[str]:
-        return ["vpn", "ipsec", "remote-access", "connection", conn, "bind", value]
+        return self.get_ra_connection_bind_node_path(conn) + [interface_name("bind", value)]
 
     def get_ra_connection_childless_path(self, conn: str, value: str) -> List[str]:
         return ["vpn", "ipsec", "remote-access", "connection", conn, "childless", value]

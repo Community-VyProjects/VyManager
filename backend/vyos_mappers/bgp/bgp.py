@@ -12,6 +12,7 @@ import ipaddress
 from typing import Any, Dict, FrozenSet, List, Tuple
 
 from vyos_builders.value_checks import (
+    address_or_interface,
     bfd_profile_name,
     description,
     interface_name,
@@ -244,13 +245,6 @@ class BgpMapper(BaseFeatureMapper):
     def _any_prefix(self, label: str, value: str) -> str:
         """A prefix tag that is IPv4 or IPv6 (``listen range``)."""
         return self._prefix(label, "ipv6" if ":" in value else "ipv4", value)
-
-    def _address_or_interface(self, label: str, value: str) -> str:
-        """``update-source``: one of the router's addresses, or an interface."""
-        try:
-            return interface_name(label, value)
-        except ValueError:
-            raise ValueError(f"{label} must be an IP address or an interface name") from None
 
     def _words(self, label: str, value: str) -> str:
         """One value leaf that holds a space-separated list (``route-target vpn``)."""
@@ -673,7 +667,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["peer-group"]
 
     def get_neighbor_update_source(self, neighbor: str, value: str) -> List[str]:
-        return self._neighbor(neighbor) + ["update-source", self._address_or_interface("update-source", value)]
+        return self._neighbor(neighbor) + ["update-source", address_or_interface("update-source", value)]
 
     def get_neighbor_update_source_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["update-source"]
@@ -1172,7 +1166,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["description"]
 
     def get_peer_group_update_source(self, name: str, value: str) -> List[str]:
-        return self._peer_group(name) + ["update-source", self._address_or_interface("update-source", value)]
+        return self._peer_group(name) + ["update-source", address_or_interface("update-source", value)]
 
     def get_peer_group_update_source_delete(self, name: str) -> List[str]:
         return self._peer_group(name) + ["update-source"]

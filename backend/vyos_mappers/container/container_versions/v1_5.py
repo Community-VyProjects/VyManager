@@ -10,6 +10,8 @@ the node: the builder already called ``require_node``.
 
 from typing import Dict, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..container import ContainerMapper
 
 # Lab validators of the 1.5-only leaves.
@@ -176,7 +178,7 @@ class ContainerMapperV1_5(ContainerMapper):
         return self._network(network) + ["type", "macvlan", "mode"]
 
     def get_network_type_macvlan_parent(self, network: str, parent: str) -> List[str]:
-        return self._network(network) + ["type", "macvlan", "parent", parent]
+        return self._network(network) + ["type", "macvlan", "parent", interface_name("macvlan parent", parent)]
 
     def get_network_type_macvlan_parent_delete(self, network: str) -> List[str]:
         return self._network(network) + ["type", "macvlan", "parent"]

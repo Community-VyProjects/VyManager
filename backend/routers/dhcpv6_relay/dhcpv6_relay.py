@@ -133,14 +133,19 @@ async def dhcpv6_relay_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = DHCPv6RelayBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            # Each comma part is trimmed, so a blank part counts as missing (400).
-            value = (
-                ",".join(part.strip() for part in operation.value.split(","))
-                if operation.value
-                else operation.value
-            )
-            call_comma_batch_op(builder, operation.op, value)
+        try:
+            for operation in body.operations:
+                # Each comma part is trimmed, so a blank part counts as missing (400).
+                value = (
+                    ",".join(part.strip() for part in operation.value.split(","))
+                    if operation.value
+                    else operation.value
+                )
+                call_comma_batch_op(builder, operation.op, value)
+        except ValueError as exc:
+            # The mapper refuses a value that is not an interface name. execute_batch raises
+            # ValueError for an empty batch, so it stays outside this block.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

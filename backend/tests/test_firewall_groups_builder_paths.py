@@ -274,7 +274,7 @@ def test_a_refusal_names_the_forms_the_leaf_takes(op, value, text):
 
 
 def test_a_delete_takes_a_stored_value_as_it_is():
-    """1.4 stores interface patterns and other text its leaf does not check."""
+    """A stored value the set refuses can still be deleted. 1.4 commits no name with a space."""
     builder = FirewallGroupsBatchBuilder(version="1.4")
-    builder.delete_interface_group_interface("G1", "a b")
-    assert builder.get_operations()[0]["path"][-1] == "a b"
+    builder.delete_interface_group_interface("G1", "!eth0")
+    assert builder.get_operations()[0]["path"][-1] == "!eth0"

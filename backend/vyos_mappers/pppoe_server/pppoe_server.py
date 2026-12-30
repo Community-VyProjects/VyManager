@@ -7,6 +7,8 @@ ipv6-peer-interface-id-secret`` leaves live on the 1.5 subclass in
 """
 from typing import Any, Dict, FrozenSet, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "pppoe-server"]
@@ -651,23 +653,26 @@ class PPPoEServerMapper(BaseFeatureMapper):
     # Interfaces
     # ========================================================================
 
+    def _interface(self, iface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", iface)]
+
     def get_interface(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface]
+        return self._interface(iface)
 
     def get_interface_vlan(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_delete(self, iface: str, vlan: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan", vlan]
+        return self._interface(iface) + ["vlan", vlan]
 
     def get_interface_vlan_all_delete(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan"]
+        return self._interface(iface) + ["vlan"]
 
     def get_interface_combined(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "combined"]
+        return self._interface(iface) + ["combined"]
 
     # ========================================================================
     # Full delete

@@ -670,8 +670,8 @@ async def container_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ContainerBatchBuilder(version=service.get_version())
 
-        # The mapper raises ValueError for a 1.5-only leaf on 1.4. Catch it
-        # only around this loop: execute_batch raises ValueError for an empty
+        # The mapper raises ValueError for a 1.5-only leaf on 1.4 and for a
+        # macvlan parent that is not an interface name. Catch it only around this loop: execute_batch raises ValueError for an empty
         # batch, and that stays a 500.
         try:
             for operation in body.operations:

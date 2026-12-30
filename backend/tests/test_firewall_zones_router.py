@@ -472,6 +472,15 @@ def test_provision_wires_chains_to_the_device_local_zone(zoned):
     assert not [path for _op, path in ops if "LOCAL" in path or "local-zone" in path]
 
 
+def test_provision_refuses_an_interface_name(zoned):
+    test_client = zoned[0]
+    executed = zoned[1]
+    resp = _provision(test_client, interfaces=["eth1", "eth 0"])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"].endswith("interface must be an interface name")
+    assert executed == []
+
+
 def test_provision_first_zone_creates_the_local_zone(monkeypatch, commit):
     test_client, executed = zones_client(monkeypatch, "1.5", commit=commit)
     resp = _provision(test_client, existing_zones=[], is_first_zone=True)

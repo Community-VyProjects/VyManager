@@ -18,7 +18,6 @@ from vyos_builders.value_checks import (
     port_or_range,
     prefix,
     seconds_or_units,
-    word,
 )
 from vyos_builders.value_checks import description as _description
 
@@ -80,9 +79,8 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
             raise ValueError(f"{group_type} {group_name} cannot include itself")
         return self._name(group_type, include_group)
 
-    def _interface(self, value: str) -> str:
+    def _group_member(self, value: str) -> str:
         """An interface name or, on 1.4, a pattern (``eth*``). A leading ``!`` fails the commit."""
-        word("interface", value)
         if value.startswith("!") or ("*" in value and not self._m().interface_patterns()):
             raise ValueError(f"interface {value} is not an interface name this version takes")
         return value
@@ -448,7 +446,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Add interface to interface group."""
         path = self._m().get_interface_group_interface(
-            self._name("interface-group", group_name), self._interface(interface)
+            self._name("interface-group", group_name), self._group_member(interface)
         )
         return self.add_set(path)
 

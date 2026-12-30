@@ -3,6 +3,9 @@
 service broadcast-relay is the same on VyOS 1.4 and 1.5. One class holds the commands.
 """
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "broadcast-relay"]
@@ -61,10 +64,10 @@ class BroadcastRelayMapper(BaseFeatureMapper):
         return self._id(relay_id) + ["disable"]
 
     def get_instance_interface(self, relay_id: str, interface: str) -> List[str]:
-        return self._id(relay_id) + ["interface", interface]
+        return self._id(relay_id) + ["interface", interface_name("interface", interface)]
 
     def get_instance_interface_delete(self, relay_id: str, interface: str) -> List[str]:
-        return self._id(relay_id) + ["interface", interface]
+        return self._id(relay_id) + ["interface", interface_name("interface", interface)]
 
     def get_instance_interfaces_delete(self, relay_id: str) -> List[str]:
         return self._id(relay_id) + ["interface"]

@@ -7,6 +7,9 @@ Command paths live here; the config walk is ``input_config_parse``.
 """
 
 from typing import List, Dict, Any
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 # The lab tag regex for `interfaces input <name>` (same on 1.4 and 1.5).
@@ -25,7 +28,7 @@ class InputInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", self.interface_type, interface]
+        return ["interfaces", self.interface_type, interface_name("interface", interface)]
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -44,7 +47,7 @@ class InputInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["disable"]
 
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]

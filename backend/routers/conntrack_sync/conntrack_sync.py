@@ -149,7 +149,8 @@ async def conntrack_sync_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ConntrackSyncBatchBuilder(version=service.get_version())
 
-        # The mapper raises ValueError for a leaf this version does not have.
+        # The mapper raises ValueError for a leaf this version does not have
+        # and for a value that is not an interface name.
         # Catch it only around this loop: execute_batch raises ValueError for
         # an empty batch, and that stays a 500.
         try:

@@ -6,6 +6,8 @@ IPv6 peer, listen and multicast addresses exist only on 1.5; those live on
 """
 from typing import Any, Dict, FrozenSet, List, Tuple
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "conntrack-sync"]
@@ -166,28 +168,31 @@ class ConntrackSyncMapper(BaseFeatureMapper):
     # interface/<name>
     # ========================================================================
 
+    def _interface(self, interface: str) -> List[str]:
+        return BASE + ["interface", interface_name("interface", interface)]
+
     def get_interface(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
+        return self._interface(interface)
 
     def get_interface_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
+        return self._interface(interface)
 
     def get_interfaces_delete(self) -> List[str]:
         return BASE + ["interface"]
 
     # interface/<name>/peer
     def get_interface_peer(self, interface: str, peer: str) -> List[str]:
-        return BASE + ["interface", interface, "peer", peer]
+        return self._interface(interface) + ["peer", peer]
 
     def get_interface_peer_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "peer"]
+        return self._interface(interface) + ["peer"]
 
     # interface/<name>/port
     def get_interface_port(self, interface: str, port: str) -> List[str]:
-        return BASE + ["interface", interface, "port", port]
+        return self._interface(interface) + ["port", port]
 
     def get_interface_port_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface, "port"]
+        return self._interface(interface) + ["port"]
 
     # ========================================================================
     # listen-address (multi-value)

@@ -8,6 +8,9 @@ walk is ``tunnel_config_parse``. Both labs have the same leaves; only the
 """
 
 from typing import Any, Dict, List
+
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 from .ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
@@ -40,7 +43,7 @@ class TunnelInterfaceMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", "tunnel", interface]
+        return ["interfaces", "tunnel", interface_name("interface", interface)]
 
     # ========================================================================
     # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
@@ -150,7 +153,7 @@ class TunnelInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["source-address"]
 
     def get_source_interface(self, interface: str, source: str) -> List[str]:
-        return self._base(interface) + ["source-interface", source]
+        return self._base(interface) + ["source-interface", interface_name("source-interface", source)]
 
     def get_source_interface_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["source-interface"]
@@ -169,7 +172,7 @@ class TunnelInterfaceMapper(BaseFeatureMapper):
 
     # --- Redirect ---
     def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
+        return self._base(interface) + ["redirect", interface_name("redirect", destination)]
 
     def get_redirect_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["redirect"]
@@ -179,13 +182,13 @@ class TunnelInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
+        return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 
     def get_mirror_ingress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress"]
 
     def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
+        return self._base(interface) + ["mirror", "egress", interface_name("mirror egress", destination)]
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]

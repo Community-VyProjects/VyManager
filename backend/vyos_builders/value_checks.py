@@ -49,6 +49,31 @@ def interface_name(label: str, value: str) -> str:
     return value
 
 
+def interface_names(label: str, value: str) -> str:
+    """An interface match: a name or a pattern such as ``eth*``, or several joined by commas.
+
+    The value goes to the router as it is. NAT, NAT66 and a policy route become an
+    nftables set of the names, on 1.4 also a firewall rule, group and zone, and an
+    lldp interface a pattern list. 1.5 takes a list in a firewall leaf as one literal
+    name; it is not refused there, so a stored one can still be deleted or moved.
+    A ``!`` inverts a rule match and leaves one name out of an lldp list. The labs
+    commit a NAT rule with spaces beside a comma and with an empty item after the first.
+    """
+    first, *others = value.split(",")
+    names = [first.rstrip(" ") if others else first, *(name.strip(" ") for name in others if name.strip(" "))]
+    if any(name == "!" or not _INTERFACE_NAME.fullmatch(name) for name in names):
+        raise ValueError(f"{label} must be an interface name")
+    return value
+
+
+def address_or_interface(label: str, value: str) -> str:
+    """A leaf that takes one of the router's addresses or an interface."""
+    try:
+        return interface_name(label, value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IP address or an interface name") from None
+
+
 # Lab tag regexes of the objects other features name (the same on 1.4 and 1.5).
 # The prefix-list one is also the tag regex of an extcommunity-list and a
 # large-community-list name; capabilities serve its text to the screen.

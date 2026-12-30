@@ -34,6 +34,8 @@ exist only on 1.5; their paths live on the 1.5 subclass.
 """
 from typing import Any, Dict, FrozenSet, List
 
+from vyos_builders.value_checks import interface_names
+
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
@@ -128,7 +130,7 @@ class NAT66Mapper(BaseFeatureMapper):
         return ["nat66", "source", "rule", str(rule_number), "protocol"]
 
     def get_source_rule_outbound_interface_name(self, rule_number: int, name: str) -> List[str]:
-        return ["nat66", "source", "rule", str(rule_number), "outbound-interface", "name", name]
+        return ["nat66", "source", "rule", str(rule_number), "outbound-interface", "name", interface_names("outbound-interface name", name)]
 
     def get_source_rule_outbound_interface_path(self, rule_number: int) -> List[str]:
         # `name` is the only child; deleting it alone leaves an empty node 1.4 cannot render
@@ -212,7 +214,7 @@ class NAT66Mapper(BaseFeatureMapper):
         return ["nat66", "destination", "rule", str(rule_number), "protocol"]
 
     def get_destination_rule_inbound_interface_name(self, rule_number: int, name: str) -> List[str]:
-        return ["nat66", "destination", "rule", str(rule_number), "inbound-interface", "name", name]
+        return ["nat66", "destination", "rule", str(rule_number), "inbound-interface", "name", interface_names("inbound-interface name", name)]
 
     def get_destination_rule_inbound_interface_path(self, rule_number: int) -> List[str]:
         # `name` is the only child; deleting it alone leaves an empty node 1.4 cannot render

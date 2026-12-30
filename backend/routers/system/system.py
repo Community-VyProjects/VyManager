@@ -1003,8 +1003,8 @@ async def system_batch_configure(
                 call_item_batch_op(builder, op, body.item_name, value, separator=",")
         except ValueError as e:
             # The builder or the version mapper rejects the op (a node this
-            # device lacks, a value outside the lab list). An empty batch
-            # stays a 500 below.
+            # device lacks, a value outside the lab list, a value that is not an
+            # address or interface name). An empty batch stays a 500 below.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

@@ -6,7 +6,7 @@ VRRP ``health-check timeout`` leaves and ``vrrp snmp trap``.
 
 from typing import Any, Dict, FrozenSet, List
 
-from vyos_builders.value_checks import choice
+from vyos_builders.value_checks import choice, interface_name
 
 from ..base import BaseFeatureMapper
 
@@ -168,19 +168,19 @@ class HighAvailabilityMapper(BaseFeatureMapper):
         return BASE + ["vrrp", "group", name, "vrid", vrid]
 
     def get_vrrp_group_interface_path(self, name: str, interface: str) -> List[str]:
-        return BASE + ["vrrp", "group", name, "interface", interface]
+        return BASE + ["vrrp", "group", name, "interface", interface_name("interface", interface)]
 
     def get_vrrp_group_address_path(self, name: str, address: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "address", address]
 
     def get_vrrp_group_address_interface_path(self, name: str, address: str, interface: str) -> List[str]:
-        return BASE + ["vrrp", "group", name, "address", address, "interface", interface]
+        return BASE + ["vrrp", "group", name, "address", address, "interface", interface_name("address interface", interface)]
 
     def get_vrrp_group_excluded_address_path(self, name: str, address: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "excluded-address", address]
 
     def get_vrrp_group_excluded_address_interface_path(self, name: str, address: str, interface: str) -> List[str]:
-        return BASE + ["vrrp", "group", name, "excluded-address", address, "interface", interface]
+        return BASE + ["vrrp", "group", name, "excluded-address", address, "interface", interface_name("excluded-address interface", interface)]
 
     def get_vrrp_group_priority_path(self, name: str, priority: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "priority", priority]
@@ -252,7 +252,7 @@ class HighAvailabilityMapper(BaseFeatureMapper):
         return BASE + ["vrrp", "group", name, "health-check"]
 
     def get_vrrp_group_track_interface_path(self, name: str, iface: str) -> List[str]:
-        return BASE + ["vrrp", "group", name, "track", "interface", iface]
+        return BASE + ["vrrp", "group", name, "track", "interface", interface_name("track interface", iface)]
 
     def get_vrrp_group_track_exclude_vrrp_interface_path(self, name: str) -> List[str]:
         return BASE + ["vrrp", "group", name, "track", "exclude-vrrp-interface"]

@@ -14,7 +14,7 @@ from typing import Dict, List
 
 from vyos_builders.value_checks import number
 
-from ..wireguard import BASE, WireGuardMapper
+from ..wireguard import WireGuardMapper
 
 # Lab `numeric --range` validators of the 1.5-only leaves.
 RANGES_V1_5: Dict[str, Dict[str, int]] = {
@@ -40,14 +40,13 @@ class WireGuardMapperV1_5(WireGuardMapper):
         }
 
     def get_interface_max_dns_retry(self, interface: str, retries: str) -> List[str]:
-        return BASE + [
-            interface,
+        return self.get_interface_path(interface) + [
             "max-dns-retry",
             number("Max DNS retry", retries, RANGES_V1_5["max_dns_retry"]),
         ]
 
     def get_interface_max_dns_retry_delete(self, interface: str) -> List[str]:
-        return BASE + [interface, "max-dns-retry"]
+        return self.get_interface_path(interface) + ["max-dns-retry"]
 
     def get_peer_host_name(self, interface: str, peer: str, hostname: str) -> List[str]:
         return self.get_peer_path(interface, peer) + ["host-name", hostname]

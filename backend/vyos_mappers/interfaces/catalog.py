@@ -5,6 +5,8 @@ version has lives on that version's subclass in ``catalog_versions``.
 """
 from typing import Dict, FrozenSet, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..base import BaseFeatureMapper
 
 
@@ -49,7 +51,7 @@ class InterfaceCatalogMapper(BaseFeatureMapper):
 
     def get_ethernet_offload_show_path(self, interface: str) -> List[str]:
         """Op path of ``show interfaces ethernet <interface> physical offload``: the settings its driver can change."""
-        return ["interfaces", "ethernet", interface, "physical", "offload"]
+        return ["interfaces", "ethernet", interface_name("interface", interface), "physical", "offload"]
 
     def get_counters_show_path(self) -> List[str]:
         """Op path of ``show interfaces counters``."""
@@ -61,4 +63,4 @@ class InterfaceCatalogMapper(BaseFeatureMapper):
 
     def get_ethernet_transceiver_show_path(self, interface: str) -> List[str]:
         """Op path of ``show interfaces ethernet <interface> transceiver``."""
-        return ["interfaces", "ethernet", interface, "transceiver"]
+        return ["interfaces", "ethernet", interface_name("interface", interface), "transceiver"]
