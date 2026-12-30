@@ -54,12 +54,38 @@ def _empty_graphql() -> Dict[str, Any]:
     }
 
 
+def _parse_rest_auth(raw: Any) -> Dict[str, Any]:
+    """Parse ``api rest authentication``; an absent or empty node has no leaf set."""
+    auth = raw if isinstance(raw, dict) else {}
+    oidc_node = auth.get("oidc")
+    oidc = oidc_node if isinstance(oidc_node, dict) else {}
+    return {
+        "expiration": _parse_int(auth.get("expiration")),
+        "secret_length": _parse_int(auth.get("secret-length")),
+        "oidc": {
+            "issuer": _parse_scalar(oidc.get("issuer")),
+            "audience": _parse_scalar(oidc.get("audience")),
+            "jwks_url": _parse_scalar(oidc.get("jwks-url")),
+        },
+    }
+
+
 def _empty_rest() -> Dict[str, Any]:
-    return {"enabled": False, "debug": False, "strict": False}
+    return {
+        "enabled": False,
+        "debug": False,
+        "strict": False,
+        "authentication": _parse_rest_auth({}),
+    }
 
 
 def _empty_certificates() -> Dict[str, Any]:
-    return {"certificate": None, "ca_certificate": None, "dh_params": None}
+    return {
+        "certificate": None,
+        "ca_certificate": None,
+        "dh_params": None,
+        "verify_client": None,
+    }
 
 
 def _empty_api() -> Dict[str, Any]:
@@ -101,6 +127,7 @@ def _parse_certificates(raw: Any) -> Dict[str, Any]:
         "certificate": _parse_scalar(raw.get("certificate")),
         "ca_certificate": _parse_scalar(raw.get("ca-certificate")),
         "dh_params": _parse_scalar(raw.get("dh-params")),
+        "verify_client": _parse_scalar(raw.get("verify-client")),
     }
 
 
@@ -174,17 +201,14 @@ def _parse_api(raw: dict, mapper) -> Dict[str, Any]:
             "enabled": "rest" in raw,
             "debug": "debug" in rest_raw,
             "strict": "strict" in rest_raw,
+            "authentication": _parse_rest_auth(rest_raw.get("authentication")),
         }
     else:
         # 1.4 has no api/rest node. Do not infer one from keys, debug, or
         # strict. Those flags are siblings of the key list.
         debug = "debug" in raw
         strict = "strict" in raw
-        rest = {
-            "enabled": False,
-            "debug": debug,
-            "strict": strict,
-        }
+        rest = {**_empty_rest(), "debug": debug, "strict": strict}
 
     return {"keys": keys, "graphql": graphql, "rest": rest}
 

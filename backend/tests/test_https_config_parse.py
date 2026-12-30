@@ -18,6 +18,7 @@ def _tree():
                 "certificates": {
                     "certificate": "srv",
                     "ca-certificate": ["ca1", "ca2"],
+                    "verify-client": "optional",
                 },
                 "api": {
                     "keys": {
@@ -42,11 +43,38 @@ def _tree():
                             }
                         },
                     },
-                    "rest": {"strict": {}},
+                    "rest": {
+                        "strict": {},
+                        "authentication": {
+                            "expiration": "600",
+                            "secret-length": "64",
+                            "oidc": {
+                                "issuer": "https://idp.example/realms/vyos",
+                                "audience": "vyos-api",
+                                "jwks-url": "https://idp.example/certs",
+                            },
+                        },
+                    },
                 },
             }
         }
     }
+
+
+NO_REST_AUTH = {
+    "expiration": None,
+    "secret_length": None,
+    "oidc": {"issuer": None, "audience": None, "jwks_url": None},
+}
+REST_AUTH = {
+    "expiration": 600,
+    "secret_length": 64,
+    "oidc": {
+        "issuer": "https://idp.example/realms/vyos",
+        "audience": "vyos-api",
+        "jwks_url": "https://idp.example/certs",
+    },
+}
 
 
 def _empty():
@@ -62,6 +90,7 @@ def _empty():
             "certificate": None,
             "ca_certificate": None,
             "dh_params": None,
+            "verify_client": None,
         },
         "api": {
             "keys": [],
@@ -75,7 +104,12 @@ def _empty():
                 },
                 "cors_allow_origins": [],
             },
-            "rest": {"enabled": False, "debug": False, "strict": False},
+            "rest": {
+                "enabled": False,
+                "debug": False,
+                "strict": False,
+                "authentication": NO_REST_AUTH,
+            },
         },
     }
 
@@ -117,6 +151,7 @@ def test_version_keys_come_from_mapper():
         "enabled": False,
         "debug": True,
         "strict": False,
+        "authentication": NO_REST_AUTH,
     }
     assert parsed_15["api"]["graphql"]["cors_allow_origins"] == [
         "https://a.example",
@@ -126,8 +161,34 @@ def test_version_keys_come_from_mapper():
         "enabled": True,
         "debug": False,
         "strict": True,
+        "authentication": REST_AUTH,
     }
     assert parsed_15["listen_addresses"] == parsed_14["listen_addresses"]
+    assert parsed_15["certificates"]["verify_client"] == "optional"
+
+
+def test_1_5_config_returns_the_client_certificate_check_and_rest_auth(monkeypatch):
+    response = https_client(monkeypatch, HttpsService(version="1.5", config=_tree())).get(
+        "/vyos/https/config"
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["certificates"]["verify_client"] == "optional"
+    assert body["api"]["rest"] == {
+        "enabled": True,
+        "debug": False,
+        "strict": True,
+        "authentication": REST_AUTH,
+    }
+
+
+def test_emptied_rest_auth_nodes_have_no_leaf_set():
+    # Deleting every leaf leaves the bare parents on the device.
+    for authentication in ({}, {"oidc": {}}, None):
+        tree = {"service": {"https": {"api": {"rest": {"authentication": authentication}}}}}
+        rest = get_https_mapper("1.5").parse_config(tree)["api"]["rest"]
+        assert rest["enabled"] is True
+        assert rest["authentication"] == NO_REST_AUTH
 
 
 def test_1_5_missing_rest_node_is_disabled():
@@ -138,6 +199,7 @@ def test_1_5_missing_rest_node_is_disabled():
         "enabled": False,
         "debug": False,
         "strict": False,
+        "authentication": NO_REST_AUTH,
     }
     assert parsed_15["api"]["graphql"]["introspection"] is True
     assert parsed_14["api"]["rest"]["enabled"] is False
@@ -151,6 +213,7 @@ def test_1_5_empty_rest_node_is_enabled():
         "enabled": True,
         "debug": False,
         "strict": False,
+        "authentication": NO_REST_AUTH,
     }
 
 
@@ -201,6 +264,7 @@ def test_1_4_keys_do_not_enable_rest():
         "enabled": False,
         "debug": False,
         "strict": False,
+        "authentication": NO_REST_AUTH,
     }
 
 
@@ -211,6 +275,7 @@ def test_1_4_strict_without_keys_does_not_enable_rest():
         "enabled": False,
         "debug": False,
         "strict": True,
+        "authentication": NO_REST_AUTH,
     }
     assert parsed["api"]["keys"] == []
 

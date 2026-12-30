@@ -6,6 +6,7 @@ import {
   buildHttpsSaveOps,
   httpsConfigured,
   httpsCorsIndependent,
+  httpsCutsOffVyManager,
   httpsDefault,
   httpsForm,
   httpsFormConfig,
@@ -14,9 +15,11 @@ import {
   httpsNewKeyProblem,
   httpsProblem,
   httpsRanges,
+  httpsRestAuth,
   httpsRestContainer,
   httpsTlsDefaults,
   httpsTlsVersions,
+  httpsVerifyClientModes,
   withDrafts,
   type HttpsForm,
   type HttpsRanges,
@@ -28,10 +31,14 @@ import { MASKED_SECRET } from "../save-ops";
 const V15 = { capsReady: true, corsIndependent: false, restContainer: true };
 const V14 = { capsReady: true, corsIndependent: true, restContainer: false };
 
+function rest(partial: Partial<HTTPSConfig["api"]["rest"]> = {}): HTTPSConfig["api"]["rest"] {
+  return { enabled: false, debug: false, strict: false, authentication: { oidc: {} }, ...partial };
+}
+
 function api(partial: Partial<HTTPSConfig["api"]> = {}): HTTPSConfig["api"] {
   return {
     keys: [],
-    rest: { enabled: false, debug: false, strict: false },
+    rest: rest({ enabled: false, debug: false, strict: false }),
     graphql: {
       enabled: false,
       introspection: false,
@@ -68,6 +75,8 @@ function graphql(partial: Partial<HTTPSConfig["api"]["graphql"]>): HTTPSConfig["
 const RANGES: HttpsRanges = {
   port: { min: 1, max: 65535 },
   bodySize: { min: 1, max: 256 },
+  restExpiration: { min: 60, max: 31536000 },
+  restSecretLength: { min: 16, max: 65535 },
   expiration: { min: 60, max: 31536000 },
   secretLength: { min: 16, max: 65535 },
 };
@@ -82,7 +91,7 @@ const LOADED = config({
       { id: "vym", key: MASKED_SECRET },
       { id: "ops", key: MASKED_SECRET },
     ],
-    rest: { enabled: true, debug: false, strict: false },
+    rest: rest({ enabled: true, debug: false, strict: false }),
     graphql: graphql({ introspection: true, cors_allow_origins: ["https://a.example"] }),
   }),
 });
@@ -257,8 +266,8 @@ describe("buildHttpsSaveOps", () => {
 
   it("toggles 1.4 debug and strict directly", () => {
     const ops = buildHttpsSaveOps(
-      config({ api: api({ rest: { enabled: false, debug: true, strict: false } }) }),
-      config({ api: api({ rest: { enabled: false, debug: false, strict: true } }) }),
+      config({ api: api({ rest: rest({ enabled: false, debug: true, strict: false }) }) }),
+      config({ api: api({ rest: rest({ enabled: false, debug: false, strict: true }) }) }),
       V14,
     );
     assert.deepEqual(ops, [{ op: "delete_api_debug" }, { op: "set_api_strict" }]);
@@ -266,7 +275,7 @@ describe("buildHttpsSaveOps", () => {
 
   it("adds and removes the 1.5 REST container", () => {
     const off = buildHttpsSaveOps(LOADED, edit((d) => {
-      d.api.rest = { enabled: false, debug: false, strict: false };
+      d.api.rest = rest();
     }), V15);
     assert.deepEqual(off, [{ op: "delete_api_rest" }]);
 
@@ -275,7 +284,7 @@ describe("buildHttpsSaveOps", () => {
       config({
         api: api({
           keys: [{ id: "vym", key: MASKED_SECRET }],
-          rest: { enabled: true, debug: false, strict: true },
+          rest: rest({ enabled: true, debug: false, strict: true }),
         }),
       }),
       V15,
@@ -348,6 +357,8 @@ describe("https capability readers", () => {
       features: {
         api_cors: { cors_scope: "api" },
         api_rest: { supported: false },
+        api_rest_auth: { supported: true },
+        verify_client: { supported: true, modes: ["optional", "required"] },
         tls_version: { options: ["1.2", "1.3"], defaults: ["1.2", "1.3"] },
         api_graphql_auth: { auth_types: ["key", "token"] },
       },
@@ -367,6 +378,14 @@ describe("https capability readers", () => {
     assert.deepEqual(httpsRanges(caps), RANGES);
     assert.equal(httpsDefault(caps, "port"), 443);
     assert.equal(httpsDefault(caps, "bodySize"), 1);
+    assert.equal(httpsRestAuth(caps), true);
+    assert.equal(httpsRestAuth({ features: { api_rest_auth: { supported: false } } }), false);
+    assert.equal(httpsRestAuth(null), false);
+    assert.deepEqual(httpsVerifyClientModes(caps), ["optional", "required"]);
+    assert.deepEqual(httpsVerifyClientModes({ features: { verify_client: { supported: false, modes: [] } } }), []);
+    assert.deepEqual(httpsVerifyClientModes(null), []);
+    assert.equal(httpsDefault(caps, "restExpiration"), 3600);
+    assert.equal(httpsDefault(caps, "restSecretLength"), 32);
     assert.equal(httpsDefault(caps, "expiration"), 3600);
     assert.equal(httpsDefault(caps, "secretLength"), 32);
     assert.equal(httpsDefault(null, "port"), null);
@@ -400,38 +419,38 @@ describe("the dialog form", () => {
 
   it("refuses text that is not a whole number inside the served range", () => {
     for (const bad of ["12abc", "1e3", "2.5", "-1", "+443", "0", "65536", "4 43"]) {
-      assert.deepEqual(httpsProblem(form({ port: bad }), NO_DRAFTS, RANGES), {
+      assert.deepEqual(httpsProblem(form({ port: bad }), NO_DRAFTS, RANGES, LOADED), {
         problem: "rangeError",
         params: { min: 1, max: 65535 },
         field: "port",
       }, bad);
     }
     // The field and its served range, for the shared "whole number from {min} to {max}" message.
-    assert.deepEqual(httpsProblem(form({ bodySize: "257" }), NO_DRAFTS, RANGES), {
+    assert.deepEqual(httpsProblem(form({ bodySize: "257" }), NO_DRAFTS, RANGES, LOADED), {
       problem: "rangeError",
       params: { min: 1, max: 256 },
       field: "bodySize",
     });
-    assert.deepEqual(httpsProblem(form({ expiration: "59" }), NO_DRAFTS, RANGES), {
+    assert.deepEqual(httpsProblem(form({ expiration: "59" }), NO_DRAFTS, RANGES, LOADED), {
       problem: "rangeError",
       params: { min: 60, max: 31536000 },
       field: "expiration",
     });
-    assert.deepEqual(httpsProblem(form({ secretLength: "15x" }), NO_DRAFTS, RANGES), {
+    assert.deepEqual(httpsProblem(form({ secretLength: "15x" }), NO_DRAFTS, RANGES, LOADED), {
       problem: "rangeError",
       params: { min: 16, max: 65535 },
       field: "secretLength",
     });
-    assert.equal(httpsProblem(form({ port: "443", bodySize: "256", expiration: "60", secretLength: "16" }), NO_DRAFTS, RANGES), null);
+    assert.equal(httpsProblem(form({ port: "443", bodySize: "256", expiration: "60", secretLength: "16" }), NO_DRAFTS, RANGES, LOADED), null);
   });
 
   it("reads a blank number as unset and sends the number the check read", () => {
     const blank = form({ port: "  ", bodySize: "" });
-    assert.equal(httpsProblem(blank, NO_DRAFTS, RANGES), null);
+    assert.equal(httpsProblem(blank, NO_DRAFTS, RANGES, LOADED), null);
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(blank), V15), [{ op: "delete_port" }]);
 
     const typed = form({ port: " 0443 ", bodySize: "16", expiration: "600", secretLength: "64" });
-    assert.equal(httpsProblem(typed, NO_DRAFTS, RANGES), null);
+    assert.equal(httpsProblem(typed, NO_DRAFTS, RANGES, LOADED), null);
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(typed), V15), [
       { op: "set_port", value: "443" },
       { op: "set_request_body_size_limit", value: "16" },
@@ -442,11 +461,11 @@ describe("the dialog form", () => {
 
   it("neither checks nor sends the token leaves while GraphQL is off", () => {
     const off = form({ graphqlEnabled: false, graphqlAuthType: "token", expiration: "abc", secretLength: "1", corsOrigins: [] });
-    assert.equal(httpsProblem(off, NO_DRAFTS, RANGES), null);
+    assert.equal(httpsProblem(off, NO_DRAFTS, RANGES, LOADED), null);
     const saved = httpsFormConfig(off);
     assert.deepEqual(saved.api.graphql.authentication, { auth_type: null, expiration: null, secret_length: null });
     assert.deepEqual(buildHttpsSaveOps(LOADED, saved, V15), [{ op: "delete_api_graphql" }]);
-    assert.deepEqual(httpsProblem(form({ expiration: "abc" }), NO_DRAFTS, RANGES), {
+    assert.deepEqual(httpsProblem(form({ expiration: "abc" }), NO_DRAFTS, RANGES, LOADED), {
       problem: "rangeError",
       params: RANGES.expiration,
       field: "expiration",
@@ -456,13 +475,13 @@ describe("the dialog form", () => {
   it("refuses a listen address the lab validator would refuse, added or still typed", () => {
     const invalid = (address: string) => ({ problem: "listenAddressInvalid", params: { address } });
     for (const ok of ["192.0.2.1", "2001:db8::1", "fe80::1", "fe80::1%eth0", " 192.0.2.1 "]) {
-      assert.equal(httpsProblem(form({ listenAddresses: [ok] }), NO_DRAFTS, RANGES), null, ok);
+      assert.equal(httpsProblem(form({ listenAddresses: [ok] }), NO_DRAFTS, RANGES, LOADED), null, ok);
     }
     for (const bad of ["abc", "192.0.2.1/24", "192.0.2.256", "010.0.0.1", "example.com"]) {
-      assert.deepEqual(httpsProblem(form({ listenAddresses: ["192.0.2.1", bad] }), NO_DRAFTS, RANGES), invalid(bad), bad);
+      assert.deepEqual(httpsProblem(form({ listenAddresses: ["192.0.2.1", bad] }), NO_DRAFTS, RANGES, LOADED), invalid(bad), bad);
     }
     assert.deepEqual(
-      httpsProblem(form({ listenAddresses: [] }), { ...NO_DRAFTS, listenAddresses: " nope " }, RANGES),
+      httpsProblem(form({ listenAddresses: [] }), { ...NO_DRAFTS, listenAddresses: " nope " }, RANGES, LOADED),
       invalid("nope"),
     );
   });
@@ -471,13 +490,13 @@ describe("the dialog form", () => {
     const invalid = (address: string) => ({ problem: "allowClientInvalid", params: { address } });
     // The lab `ip-cidr` validator takes host bits (10.0.0.1/8 on 1.4 and 1.5).
     for (const ok of ["10.0.0.1", "10.0.0.0/8", "10.0.0.1/8", "2001:db8::1/32", "::/0", "0.0.0.0/0"]) {
-      assert.equal(httpsProblem(form({ allowClientAddresses: [ok] }), NO_DRAFTS, RANGES), null, ok);
+      assert.equal(httpsProblem(form({ allowClientAddresses: [ok] }), NO_DRAFTS, RANGES, LOADED), null, ok);
     }
     for (const bad of ["abc", "10.0.0.0/33", "010.0.0.0/8", "10.0.0.0/08", "fe80::1%eth0", "10.0.0.0/8/1"]) {
-      assert.deepEqual(httpsProblem(form({ allowClientAddresses: [bad] }), NO_DRAFTS, RANGES), invalid(bad), bad);
+      assert.deepEqual(httpsProblem(form({ allowClientAddresses: [bad] }), NO_DRAFTS, RANGES, LOADED), invalid(bad), bad);
     }
     assert.deepEqual(
-      httpsProblem(form({ allowClientAddresses: [] }), { ...NO_DRAFTS, allowClientAddresses: "10.0.0.0/40" }, RANGES),
+      httpsProblem(form({ allowClientAddresses: [] }), { ...NO_DRAFTS, allowClientAddresses: "10.0.0.0/40" }, RANGES, LOADED),
       invalid("10.0.0.0/40"),
     );
   });
@@ -543,22 +562,138 @@ describe("the dialog form", () => {
 
   it("refuses the save while the key boxes hold a key it cannot add", () => {
     const drafts = (keyId: string, keySecret: string) => ({ ...NO_DRAFTS, keyId, keySecret });
-    assert.deepEqual(httpsProblem(form(), drafts("new", ""), RANGES), { problem: "keyIncomplete", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("", "secret"), RANGES), { problem: "keyIncomplete", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("ops", "secret"), RANGES), { problem: "keyIdUnique", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("a,b", "secret"), RANGES), { problem: "keyIdComma", params: {} });
-    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES), { problem: "secretIsMask", params: {} });
-    assert.equal(httpsProblem(form(), drafts("new", "fresh"), RANGES), null);
+    assert.deepEqual(httpsProblem(form(), drafts("new", ""), RANGES, LOADED), { problem: "keyIncomplete", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("", "secret"), RANGES, LOADED), { problem: "keyIncomplete", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("ops", "secret"), RANGES, LOADED), { problem: "keyIdUnique", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("a,b", "secret"), RANGES, LOADED), { problem: "keyIdComma", params: {} });
+    assert.deepEqual(httpsProblem(form(), drafts("new", MASKED_SECRET), RANGES, LOADED), { problem: "secretIsMask", params: {} });
+    assert.equal(httpsProblem(form(), drafts("new", "fresh"), RANGES, LOADED), null);
   });
 
   it("refuses two rows with one id after trim", () => {
     const twice = form({ keys: [{ id: "vym", key: MASKED_SECRET }, { id: " vym ", key: "other" }] });
-    assert.deepEqual(httpsProblem(twice, NO_DRAFTS, RANGES), { problem: "keyIdUnique", params: {} });
+    assert.deepEqual(httpsProblem(twice, NO_DRAFTS, RANGES, LOADED), { problem: "keyIdUnique", params: {} });
   });
 
   it("replaces a stored key removed and typed again under its id", () => {
     const keys = [{ id: "vym", key: MASKED_SECRET }];
     const saved = withDrafts(form({ keys }), { ...NO_DRAFTS, keyId: "ops", keySecret: "rotated" });
     assert.deepEqual(buildHttpsSaveOps(LOADED, httpsFormConfig(saved), V15), [{ op: "set_api_key", value: "ops,rotated" }]);
+  });
+});
+
+describe("client certificate check and REST authentication", () => {
+  const SECURED = edit((d) => {
+    d.certificates = { ca_certificate: "ca", verify_client: "optional" };
+    d.api.rest.authentication = {
+      expiration: 600,
+      secret_length: 64,
+      oidc: { issuer: "https://idp.example/realms/vyos", audience: "vyos-api", jwks_url: "https://idp.example/certs" },
+    };
+  });
+  const secured = (patch: Partial<HttpsForm> = {}): HttpsForm => ({ ...httpsForm(SECURED), ...patch });
+  const ops = (original: HTTPSConfig, form: HttpsForm) => buildHttpsSaveOps(original, httpsFormConfig(form), V15);
+
+  it("loads every leaf and saves it back unchanged", () => {
+    const form = secured();
+    assert.deepEqual(
+      [form.verifyClient, form.restExpiration, form.restSecretLength, form.oidcIssuer, form.oidcAudience, form.oidcJwksUrl],
+      ["optional", "600", "64", "https://idp.example/realms/vyos", "vyos-api", "https://idp.example/certs"],
+    );
+    assert.equal(httpsProblem(form, NO_DRAFTS, RANGES, SECURED), null);
+    assert.deepEqual(ops(SECURED, form), []);
+  });
+
+  it("sets every leaf, trimmed", () => {
+    const form: HttpsForm = {
+      ...httpsForm(LOADED),
+      caCertificate: "ca",
+      verifyClient: "optional",
+      restExpiration: " 0600 ",
+      restSecretLength: "64",
+      oidcIssuer: " https://idp.example/realms/vyos ",
+      oidcAudience: " vyos-api ",
+      oidcJwksUrl: " https://idp.example/certs ",
+    };
+    assert.equal(httpsProblem(form, NO_DRAFTS, RANGES, LOADED), null);
+    assert.deepEqual(ops(LOADED, form), [
+      { op: "set_certificates_ca_certificate", value: "ca" },
+      { op: "set_certificates_verify_client", value: "optional" },
+      { op: "set_api_rest_auth_expiration", value: "600" },
+      { op: "set_api_rest_auth_secret_length", value: "64" },
+      { op: "set_api_rest_auth_oidc_issuer", value: "https://idp.example/realms/vyos" },
+      { op: "set_api_rest_auth_oidc_audience", value: "vyos-api" },
+      { op: "set_api_rest_auth_oidc_jwks_url", value: "https://idp.example/certs" },
+    ]);
+  });
+
+  it("deletes every cleared leaf", () => {
+    const cleared = secured({
+      caCertificate: "", verifyClient: "", restExpiration: " ", restSecretLength: "",
+      oidcIssuer: " ", oidcAudience: "", oidcJwksUrl: "",
+    });
+    assert.equal(httpsProblem(cleared, NO_DRAFTS, RANGES, SECURED), null);
+    assert.deepEqual(ops(SECURED, cleared), [
+      { op: "delete_certificates_ca_certificate" },
+      { op: "delete_certificates_verify_client" },
+      { op: "delete_api_rest_auth_expiration" },
+      { op: "delete_api_rest_auth_secret_length" },
+      { op: "delete_api_rest_auth_oidc_issuer" },
+      { op: "delete_api_rest_auth_oidc_audience" },
+      { op: "delete_api_rest_auth_oidc_jwks_url" },
+    ]);
+  });
+
+  it("neither checks nor sends the authentication leaves while REST is off", () => {
+    const off = secured({ restEnabled: false, restExpiration: "abc", restSecretLength: "1", oidcIssuer: "", oidcJwksUrl: "nope" });
+    assert.equal(httpsProblem(off, NO_DRAFTS, RANGES, SECURED), null);
+    assert.deepEqual(ops(SECURED, off), [{ op: "delete_api_rest" }]);
+  });
+
+  it("names the REST number outside its bounds", () => {
+    assert.deepEqual(httpsProblem(secured({ restExpiration: "59" }), NO_DRAFTS, RANGES, SECURED), {
+      problem: "rangeError", params: { min: 60, max: 31536000 }, field: "restExpiration",
+    });
+    assert.deepEqual(httpsProblem(secured({ restSecretLength: "65536" }), NO_DRAFTS, RANGES, SECURED), {
+      problem: "rangeError", params: { min: 16, max: 65535 }, field: "restSecretLength",
+    });
+  });
+
+  it("refuses what the commit refuses: a check with no CA, a JWKS URL with no issuer", () => {
+    assert.deepEqual(httpsProblem(secured({ caCertificate: "" }), NO_DRAFTS, RANGES, SECURED), {
+      problem: "verifyClientNeedsCa", params: {},
+    });
+    assert.deepEqual(httpsProblem(secured({ oidcIssuer: "  " }), NO_DRAFTS, RANGES, SECURED), {
+      problem: "jwksNeedsIssuer", params: {},
+    });
+    assert.equal(httpsProblem(secured({ oidcJwksUrl: "" }), NO_DRAFTS, RANGES, SECURED), null);
+  });
+
+  it("refuses a typed URL that is none, and leaves a stored one alone", () => {
+    for (const bad of ["idp.example", "ftp://idp.example", "https://idp.example/a b", "https://idp.example/'x'"]) {
+      assert.deepEqual(httpsProblem(secured({ oidcIssuer: bad }), NO_DRAFTS, RANGES, SECURED), {
+        problem: "oidcIssuerInvalid", params: { value: bad },
+      });
+      assert.deepEqual(httpsProblem(secured({ oidcJwksUrl: bad }), NO_DRAFTS, RANGES, SECURED), {
+        problem: "oidcJwksUrlInvalid", params: { value: bad },
+      });
+    }
+    const odd = structuredClone(SECURED);
+    odd.api.rest.authentication.oidc = { issuer: "idp", jwks_url: "keys" };
+    assert.equal(httpsProblem({ ...httpsForm(odd), port: "443" }, NO_DRAFTS, RANGES, odd), null);
+  });
+
+  it("knows the edit that makes the router refuse VyManager", () => {
+    const required = httpsFormConfig(secured({ verifyClient: "required" }));
+    assert.equal(httpsCutsOffVyManager(SECURED, required), true);
+    assert.equal(httpsCutsOffVyManager(LOADED, required), true);
+    // Already required, optional and cleared are no new cut-off.
+    assert.equal(httpsCutsOffVyManager(required, required), false);
+    assert.equal(httpsCutsOffVyManager(LOADED, SECURED), false);
+    assert.equal(httpsCutsOffVyManager(required, LOADED), false);
+  });
+
+  it("counts a client certificate check as configured", () => {
+    assert.equal(httpsConfigured(config({ certificates: { verify_client: "optional" } })), true);
   });
 });

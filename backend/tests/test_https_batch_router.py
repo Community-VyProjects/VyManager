@@ -101,12 +101,18 @@ def test_batch_unknown_op_is_400(client, op, detail):
     assert service.executed == []
 
 
-@pytest.mark.parametrize("op", ["set_api_rest", "delete_api_rest"])
-def test_batch_rest_on_1_4_is_400(monkeypatch, op):
+@pytest.mark.parametrize("operation, node", [
+    ({"op": "set_api_rest"}, "api rest"),
+    ({"op": "delete_api_rest"}, "api rest"),
+    ({"op": "set_api_rest_auth_oidc_issuer", "value": "https://idp.example"}, "api rest authentication"),
+    ({"op": "delete_api_rest_auth_expiration"}, "api rest authentication"),
+    ({"op": "set_certificates_verify_client", "value": "optional"}, "certificates verify-client"),
+])
+def test_batch_1_5_op_on_1_4_is_400(monkeypatch, operation, node):
     service = HttpsService(version="1.4")
-    resp = _post(https_client(monkeypatch, service), [{"op": op}])
+    resp = _post(https_client(monkeypatch, service), [{"op": "set_port", "value": "8443"}, operation])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "api rest is not supported on this device"
+    assert resp.json()["detail"] == f"{node} is not supported on this device"
     assert service.executed == []
 
 

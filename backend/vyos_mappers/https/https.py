@@ -1,7 +1,8 @@
 """HTTPS Service Command Mapper.
 
 The shared class holds the 1.4 command tree. The 1.5 subclass moves debug and
-strict under ``api rest`` and CORS under ``api graphql cors``.
+strict under ``api rest`` and CORS under ``api graphql cors``, and adds client
+certificates and REST authentication.
 """
 from typing import Any, Dict, List, Tuple
 from ..base import VersionedNodeMapper
@@ -13,7 +14,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     # Megabytes.
     "request_body_size_limit": {"min": 1, "max": 256},
-    # Seconds.
+    # The two token leaves: api graphql authentication, and api rest
+    # authentication on 1.5. Seconds, then bytes.
     "token_expiration": {"min": 60, "max": 31536000},
     "secret_length": {"min": 16, "max": 65535},
 }
@@ -33,7 +35,23 @@ class HTTPSMapper(VersionedNodeMapper):
 
     # Version-only node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "certificates verify-client": (
+            "get_certificates_verify_client",
+            "get_certificates_verify_client_delete",
+        ),
         "api rest": ("get_api_rest",),
+        "api rest authentication": (
+            "get_api_rest_auth_expiration",
+            "get_api_rest_auth_expiration_delete",
+            "get_api_rest_auth_secret_length",
+            "get_api_rest_auth_secret_length_delete",
+            "get_api_rest_auth_oidc_issuer",
+            "get_api_rest_auth_oidc_issuer_delete",
+            "get_api_rest_auth_oidc_audience",
+            "get_api_rest_auth_oidc_audience_delete",
+            "get_api_rest_auth_oidc_jwks_url",
+            "get_api_rest_auth_oidc_jwks_url_delete",
+        ),
     }
 
     # ========================================================================
@@ -61,6 +79,10 @@ class HTTPSMapper(VersionedNodeMapper):
 
     def graphql_auth_types(self) -> List[str]:
         return list(self._GRAPHQL_AUTH_TYPES)
+
+    def verify_client_modes(self) -> List[str]:
+        """Values of ``certificates verify-client``: none on 1.4, which lacks the leaf."""
+        return []
 
     def cors_scope(self) -> str:
         """Parent of the CORS node: ``api`` on 1.4."""

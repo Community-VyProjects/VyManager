@@ -15,7 +15,7 @@ import {
   Globe,
 } from "lucide-react";
 import { httpsService, HTTPSCapabilities, HTTPSConfig } from "@/lib/api/https";
-import { httpsConfigured, httpsDefault, httpsRestContainer, httpsTlsDefaults } from "@/lib/api/https-save-ops";
+import { httpsConfigured, httpsDefault, httpsRestContainer, httpsTlsDefaults, httpsVerifyClientModes } from "@/lib/api/https-save-ops";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { HTTPSModal } from "./HTTPSModal";
@@ -83,6 +83,7 @@ export function HTTPSContent() {
   const configured = config ? httpsConfigured(config) : false;
   const capsReady = capabilities !== null;
   const restContainer = httpsRestContainer(capabilities);
+  const hasVerifyClient = httpsVerifyClientModes(capabilities).length > 0;
   const tlsDefaults = httpsTlsDefaults(capabilities);
   const portDefault = httpsDefault(capabilities, "port");
 
@@ -256,6 +257,16 @@ export function HTTPSContent() {
                         <span className="text-muted-foreground text-xs">—</span>
                       )}
                     </div>
+                    {hasVerifyClient && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-muted-foreground w-32 shrink-0">{t("content.verifyClient")}</span>
+                        {config!.certificates.verify_client ? (
+                          <Badge variant="outline" className="font-mono text-xs">{config!.certificates.verify_client}</Badge>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -295,6 +306,12 @@ export function HTTPSContent() {
                         </div>
                       )}
                     </div>
+                    {config!.api.rest.authentication.oidc.issuer && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-muted-foreground w-32 shrink-0">{t("content.oidcIssuer")}</span>
+                        <span className="font-mono text-xs break-all">{config!.api.rest.authentication.oidc.issuer}</span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <span className="text-muted-foreground w-32 shrink-0">GraphQL</span>
                       {config!.api.graphql.enabled ? (

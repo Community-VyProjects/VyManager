@@ -17,10 +17,12 @@
     "certificate": "证书",
     "caCertificate": "CA 证书",
     "dhParameters": "DH 参数",
+    "verifyClient": "客户端证书验证",
     "apiKeys": "API 密钥",
     "keysConfigured": "已配置 {count} 个",
     "debug": "调试",
     "strict": "严格",
+    "oidcIssuer": "OIDC 颁发者",
     "introspection": "内省"
   },
   "modal": {
@@ -30,9 +32,17 @@
       "keyIncomplete": "请同时输入密钥 ID 和密钥，或将两者都清空。",
       "listenAddressInvalid": "监听地址 {address} 不是有效的 IPv4 或 IPv6 地址。",
       "allowClientInvalid": "允许的客户端 {address} 不是有效的 IPv4/IPv6 地址或前缀。",
+      "verifyClientNeedsCa": "请选择 CA 证书，或将客户端证书验证设为“无”。",
+      "jwksNeedsIssuer": "OIDC JWKS URL 需要设置 OIDC 颁发者。",
+      "oidcIssuerInvalid": "OIDC 颁发者 {value} 不是有效的 http 或 https URL。",
+      "oidcJwksUrlInvalid": "OIDC JWKS URL {value} 不是有效的 http 或 https URL。",
       "configurationFailed": "配置失败"
     },
     "description": "配置 HTTPS 管理接口、证书和 API 访问。",
+    "cutOff": {
+      "title": "要求客户端证书？",
+      "description": "VyManager 不发送客户端证书。提交后，路由器会拒绝来自 VyManager 的所有请求，只有在路由器本机上修改才能恢复。"
+    },
     "tabs": {
       "general": "常规"
     },
@@ -47,11 +57,18 @@
     "enableRest": "启用 REST API",
     "debugLogging": "调试日志",
     "strictPath": "严格路径检查",
+    "restTokenExpiration": "REST 令牌有效期（秒）",
+    "restSecretLength": "REST 密钥长度（字节）",
+    "oidcIssuerPlaceholder": "例如 https://idp.example.com/realms/vyos",
+    "oidcAudience": "OIDC 受众",
+    "oidcAudiencePlaceholder": "例如 vyos-api",
+    "oidcJwksUrl": "OIDC JWKS URL",
+    "oidcJwksUrlPlaceholder": "例如 https://idp.example.com/realms/vyos/certs",
     "enableGraphql": "启用 GraphQL",
     "schemaIntrospection": "Schema 内省",
     "authType": "认证类型",
-    "tokenExpiration": "令牌有效期（秒）",
-    "secretLength": "密钥长度（字节）",
+    "tokenExpiration": "GraphQL 令牌有效期（秒）",
+    "secretLength": "GraphQL 密钥长度（字节）",
     "corsOrigins": "CORS 允许来源",
     "corsOriginPlaceholder": "例如 https://app.example.com"
   }
