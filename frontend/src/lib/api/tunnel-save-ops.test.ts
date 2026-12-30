@@ -18,6 +18,7 @@ import {
   type TunnelSaveContext,
 } from "./tunnel-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "../validators/flowlabel";
 import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface, type TunnelRanges } from "./tunnel";
@@ -1031,7 +1032,7 @@ describe("tunnelProblem", () => {
         // An empty name renders the shared common message.
         if (k === "nameRequired") assert.equal(typeof read(locale, "common.json").interfaceNameRequired, "string");
         else if (k === "capabilitiesMissing") assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
-        else if (isDescriptionProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
+        else if (isDescriptionProblem(k) || isMirrorProblem(k)) assert.equal(typeof read(locale, "common.json")[k], "string", `${locale} ${k}`);
         else if (SHARED_KEYS.includes(k)) assert.equal(typeof read(locale, "ethernet.json").errors[k], "string", `${locale} ${k}`);
         else if (ranged.has(k)) assert.equal(catalog.modal.errors[k], undefined, `${locale} ${k}`);
         else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);

@@ -525,7 +525,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
     assert.deepEqual(check((f) => {
       f.mirrorEgress = "eth1";
       f.redirect = "eth2";
-    }), { key: "mirrorWithRedirect" });
+    }), { key: "mirrorWithRedirect", values: {} });
     assert.deepEqual(check((f) => (f.mirrorIngress = " wg0 ")), { key: "mirrorSelf", values: { name: "wg0" } });
     const created = editInterface(null, (f) => {
       f.name = "wg5";

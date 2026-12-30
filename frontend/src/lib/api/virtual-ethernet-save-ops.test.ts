@@ -607,6 +607,8 @@ describe("the VLANs of a virtual-ethernet interface", () => {
     assert.ok(!names(vlanSaveOps("vif", null, barePd)).includes("set_vif_dhcpv6_options_pd"));
     const mirrored = editVlan(base, (f) => { f.mirror_ingress = "eth3"; f.redirect = "eth4"; });
     assert.equal(vlanProblem("vif", null, mirrored, ethernet, parents)?.key, "mirrorWithRedirect");
+    const self = editVlan(base, (f) => { f.mirror_ingress = "veth0.11"; });
+    assert.deepEqual(vlanProblem("vif", null, self, ethernet, parents)?.values, { name: "veth0.11" });
     assert.deepEqual(ETHERNET_SUB_RULES, { temporaryExcludesParametersOnly: true, pdNeedsInterface: true, mirrorVerified: true });
   });
 

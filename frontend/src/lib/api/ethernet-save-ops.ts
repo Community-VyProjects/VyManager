@@ -51,6 +51,7 @@ import { isMacAddress } from "../validators/mac-address";
 import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { mirrorIssue, removesMirrorNode, type MirrorProblemKey } from "../mirror-redirect";
 import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 
@@ -699,11 +700,7 @@ export function subOps(
   e.flag("disable", b.disable, a.disable);
   e.flag("disable_link_detect", b.disable_link_detect, a.disable_link_detect);
 
-  // Deleting both mirror leaves leaves a bare `mirror {}` that still blocks
-  // redirect, so a mirror that ends empty is removed as one node.
-  const leavesBefore = Boolean(b.mirror_ingress || b.mirror_egress);
-  const leavesAfter = Boolean(a.mirror_ingress || a.mirror_egress);
-  if ((mirrorNode || leavesBefore) && !leavesAfter && (leavesBefore || a.redirect)) {
+  if (removesMirrorNode(b, a, mirrorNode)) {
     e.del("mirror");
   } else {
     e.leaf("mirror_ingress", b.mirror_ingress, a.mirror_ingress);
@@ -920,7 +917,7 @@ export type EthernetProblemKey =
   | "mtuBelowVlan"
   | "mtuNeedsIpv6Off"
   | "speedDuplexMismatch"
-  | "mirrorWithRedirect"
+  | MirrorProblemKey
   | "clientIdInvalid"
   | "hostNameInvalid"
   | "userClassInvalid"
@@ -1000,12 +997,13 @@ function repeatedSlaId(interfaces: readonly { name: string; sla_id: string }[]):
 /**
  * Checks of the leaves every level shares. `stored` is the loaded form
  * (normalized) or null on create: an address or EUI-64 prefix already on the
- * device is not re-checked by the stricter client rules. `rules`: the level's
- * verify rules.
+ * device is not re-checked by the stricter client rules. `ownName`: the full
+ * name of the interface or VLAN. `rules`: the level's verify rules.
  */
 export function subProblem(
   stored: SubForm | null,
   n: SubForm,
+  ownName: string,
   caps: SubLeafCapabilities,
   rules: SubRules = ETHERNET_SUB_RULES,
 ): EthernetProblem | null {
@@ -1097,10 +1095,8 @@ export function subProblem(
   }
 
   // Mirror / redirect
-  if (rules.mirrorVerified && (n.mirror_ingress || n.mirror_egress) && n.redirect) {
-    return problem("mirrorWithRedirect", "advanced");
-  }
-  return null;
+  const mirror = rules.mirrorVerified ? mirrorIssue(n, ownName) : null;
+  return mirror ? problem(mirror.problem, "advanced", mirror.params) : null;
 }
 
 /**
@@ -1148,7 +1144,7 @@ export function ethernetProblem(
   const n = normalizeEthernet(form);
   const stored = original ? normalizeEthernet(ethernetForm(original)) : null;
   if (!original && !n.name) return problem("nameRequired", "basic");
-  const shared = subProblem(stored, n, sub);
+  const shared = subProblem(stored, n, original?.name ?? n.name, sub);
   if (shared) return shared;
   if (n.hw_id && !isMacAddress(n.hw_id)) return problem("hwIdInvalid", "basic");
   // Unset speed and duplex are `auto`; the lab wants both auto or both fixed.
@@ -1214,7 +1210,7 @@ export function vlanProblem(
     }
   }
   const stored = original ? normalizeVlan(vlanForm(original, { parent: n.parent, sVlanId: n.s_vlan_id })) : null;
-  const shared = subProblem(stored, n, caps, caps.rules);
+  const shared = subProblem(stored, n, vlanFullName(level, n), caps, caps.rules);
   if (shared) return shared;
   // Every parent's VLAN levels refuse it (a virtual-ethernet one at apply, not verify).
   const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);

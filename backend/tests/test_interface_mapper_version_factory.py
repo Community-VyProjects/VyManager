@@ -27,6 +27,8 @@ from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 from vyos_mappers.interfaces.l2tpv3_versions import get_l2tpv3_mapper
 from vyos_mappers.interfaces.l2tpv3_versions.v1_5 import L2TPv3Mapper_v1_5
 from vyos_mappers.interfaces.loopback import LoopbackInterfaceMapper
+from vyos_mappers.interfaces.loopback_versions import get_loopback_mapper
+from vyos_mappers.interfaces.loopback_versions.v1_5 import LoopbackMapper_v1_5
 from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
 from vyos_mappers.interfaces.macsec_versions import get_macsec_mapper
 from vyos_mappers.interfaces.macsec_versions.v1_5 import MacsecMapper_v1_5
@@ -162,7 +164,6 @@ def test_no_v14_version_file(package, key, factory, shared, v15, method, args, p
 # (package, registry key, shared class)
 SHARED = [
     ("input", "interface_input", InputInterfaceMapper),
-    ("loopback", "interface_loopback", LoopbackInterfaceMapper),
     ("sstpc", "interface_sstpc", SstpcInterfaceMapper),
 ]
 SHARED_IDS = [row[0] for row in SHARED]
@@ -250,3 +251,26 @@ def test_tunnel_backend_lives_in_the_interface_packages():
         assert not (backend / package / "tunnel" / "__init__.py").exists(), package
     assert (backend / "routers" / "interfaces" / "tunnel.py").is_file()
     assert (backend / "vyos_builders" / "interfaces" / "tunnel.py").is_file()
+
+
+@pytest.mark.parametrize("version", V14_STRINGS + V15_STRINGS)
+def test_loopback_factory_sends_only_1_4_to_the_shared_class(version):
+    """Loopback has the same leaves on both labs; only the `address` validator
+    differs (1.4 `ip-host`, 1.5 `interface-address`), so the subclass adds no path."""
+    mapper = get_loopback_mapper(version)
+    registered = CommandMapperRegistry.get_mapper("interface_loopback", version)
+    if "1.4" in version:
+        assert type(mapper) is LoopbackInterfaceMapper and type(registered) is LoopbackInterfaceMapper
+        assert mapper.address_allows_ipv6_network() is False
+    else:
+        assert type(mapper) is LoopbackMapper_v1_5 and type(registered) is LoopbackMapper_v1_5
+        assert mapper.address_allows_ipv6_network() is True
+    assert mapper.version == version
+
+
+def test_loopback_versions_package_has_no_v14_file():
+    versions = MAPPERS_DIR / "loopback_versions"
+    assert (versions / "__init__.py").is_file()
+    assert (versions / "v1_5.py").is_file()
+    assert not (versions / "v1_4.py").exists()
+    assert "__init__" not in vars(LoopbackMapper_v1_5)

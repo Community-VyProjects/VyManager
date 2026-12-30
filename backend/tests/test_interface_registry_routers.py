@@ -1540,6 +1540,7 @@ def test_loopback_config_returns_every_leaf(monkeypatch, commit, version):
             "addresses": ["192.0.2.1/32", "2001:db8::1/128"],
             "description": "router-id",
             "ip_source_validation": "strict",
+            "mirror_configured": True,
             "mirror_ingress": "eth1",
             "mirror_egress": "eth2",
             "redirect": "ifb0",
@@ -1555,6 +1556,15 @@ def test_loopback_parse_config_reads_one_address_and_no_leaves():
     bare = mapper.parse_config({"interfaces": {"loopback": {"lo": None}}})
     assert bare["total"] == 1
     assert bare["interfaces"][0]["addresses"] == [] and bare["interfaces"][0]["mirror_ingress"] is None
+    assert bare["interfaces"][0]["mirror_configured"] is False
+
+
+def test_loopback_bare_mirror_node_is_reported(monkeypatch, commit):
+    """Deleting both leaves leaves ``mirror {}``, which still blocks a redirect."""
+    app, _state = _client(monkeypatch, commit, ROUTERS[IDS.index("loopback")], iface={"mirror": {}})
+    with TestClient(app) as http:
+        row = http.get("/vyos/loopback/config").json()["interfaces"][0]
+    assert (row["mirror_configured"], row["mirror_ingress"], row["mirror_egress"]) == (True, None, None)
 
 
 @pytest.mark.parametrize("full_config", [

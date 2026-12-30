@@ -25,6 +25,7 @@ import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validato
 import { withDraftValue } from "../multi-value-drafts";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
 import { addedValues, flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -338,20 +339,6 @@ function addressLeaf(ops: TunnelBatchOperation[], setOp: string, deleteOp: strin
   leaf(ops, setOp, deleteOp, before, after);
 }
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: TunnelBatchOperation[], before: TunnelForm, after: TunnelForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node (before a redirect set).
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 /**
  * The tunnel's own leaves. `encapsulation` is required: it is changed with a
  * set and never deleted (its delete cannot commit).
@@ -559,8 +546,7 @@ export type TunnelProblemKey =
   | "ipv6AdjustMssInvalid"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
-  | "mirrorSelf"
-  | "mirrorWithRedirect";
+  | MirrorProblemKey;
 
 export interface TunnelProblem {
   key: TunnelProblemKey;
@@ -775,11 +761,6 @@ export function tunnelProblem(
   if (ip) return ip;
 
   // Advanced: mirror / redirect
-  if (touched("mirror_ingress", "mirror_egress") && (n.mirror_ingress === ownName || n.mirror_egress === ownName)) {
-    return problem("mirrorSelf");
-  }
-  if (touched("mirror_ingress", "mirror_egress", "redirect") && (n.mirror_ingress || n.mirror_egress) && n.redirect) {
-    return problem("mirrorWithRedirect");
-  }
-  return null;
+  const mirror = touched("mirror_ingress", "mirror_egress", "redirect") ? mirrorIssue(n, ownName) : null;
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

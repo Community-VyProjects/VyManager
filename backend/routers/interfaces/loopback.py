@@ -41,6 +41,7 @@ class LoopbackInterfaceConfig(BaseModel):
     addresses: List[str] = Field(default_factory=list)
     description: Optional[str] = None
     ip_source_validation: Optional[str] = None
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
     redirect: Optional[str] = None
@@ -101,6 +102,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_interface_address` | Yes | Remove IP address |
     | `set_ip_source_validation` | Yes | Source validation (strict/loose/disable) |
     | `delete_ip_source_validation` | No | Remove source validation |
+    | `delete_mirror` | No | Remove the whole mirror node |
     | `set_mirror_ingress` | Yes | Mirror ingress to interface |
     | `delete_mirror_ingress` | No | Remove ingress mirror |
     | `set_mirror_egress` | Yes | Mirror egress to interface |

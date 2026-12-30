@@ -102,6 +102,8 @@
   "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
   "descriptionTooLong": "The description is longer than {max} bytes.",
   "descriptionMultiline": "The description must be a single line.",
+  "mirrorSelf": "Interface {name} cannot mirror its own traffic.",
+  "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time.",
   "timeoutSeconds": "Timeout (s)",
   "username": "Username",
   "password": "Password",

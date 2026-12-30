@@ -61,6 +61,7 @@ import {
   type MacsecProblemKey,
 } from "@/lib/api/macsec-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
@@ -125,7 +126,8 @@ const PROBLEM_TAB: Record<Exclude<MacsecProblemKey, "capabilitiesMissing">, Macs
   pdInterfaceDuplicate: "addresses",
   pdAddressRange: "addresses",
   pdSlaIdRange: "addresses",
-  mirrorRedirect: "advanced",
+  mirrorSelf: "advanced",
+  mirrorWithRedirect: "advanced",
 };
 
 interface MacsecModalProps {
@@ -214,7 +216,7 @@ export function MacsecModal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: MacsecProblem) => {
-    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (isSecretMaskProblem(p.key)) {
       const line = tc(p.key, { field: t(`modal.security.${p.field ?? "cak"}`) });

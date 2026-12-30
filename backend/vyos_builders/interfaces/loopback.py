@@ -42,17 +42,22 @@ class LoopbackInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
+        mapper = self._mapper()
         return {
             "version": self.version,
             "features": {
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "ip_source_validation": {"supported": True, "description": "Source validation (strict/loose/disable)"},
                 "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
                 "redirect": {"supported": True, "description": "Redirect incoming packets to destination interface"},
             },
             "values": {
-                "source_validation": self._mapper().source_validation_values(),
+                "source_validation": mapper.source_validation_values(),
             },
         }
 
@@ -99,6 +104,10 @@ class LoopbackInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
     # Mirror Operations
     # ========================================================================
+
+    def delete_mirror(self, interface: str) -> "LoopbackInterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; a bare ``mirror {}`` still blocks redirect."""
+        return self.add_delete(self._mapper().get_mirror_path(interface))
 
     def set_mirror_ingress(self, interface: str, destination: str) -> "LoopbackInterfaceBuilderMixin":
         path = self._mapper().get_mirror_ingress(interface, destination)

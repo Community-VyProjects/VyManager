@@ -425,6 +425,8 @@ const KEYED_MERGES: KeyedMerge[] = [
     "src/components/vpp/VppModal.tsx", "draft.addresses", "canonicalPrefix"],
   ["src/lib/api/vpp-save-ops.ts", 'withDraftValue(v.addresses, drafts.vifAddresses[i] ?? "", canonicalPrefix)',
     "src/components/vpp/VppModal.tsx", "v.addresses", "canonicalPrefix"],
+  ["src/lib/api/loopback-save-ops.ts", "withDraftValue(form.addresses, drafts.addresses, canonicalPrefix)",
+    "src/components/interfaces/LoopbackModal.tsx", "form.addresses", "canonicalPrefix"],
   ["src/lib/api/vti-save-ops.ts", "withDraftValue(form.addresses, drafts.addresses, valueKey)",
     "src/components/interfaces/VtiModal.tsx", "form.addresses", "valueKey"],
   ["src/lib/api/vti-save-ops.ts", "withDraftValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64, valueKey)",

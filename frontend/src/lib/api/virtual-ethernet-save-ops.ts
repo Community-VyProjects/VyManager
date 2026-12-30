@@ -285,7 +285,7 @@ export function virtualEthernetProblem(
     if (others.some((o) => o.name === n.peer_name)) return own("alreadyConfigured", { name: n.peer_name });
   }
 
-  const shared = subProblem(stored, n, sub, NO_VERIFY_SUB_RULES);
+  const shared = subProblem(stored, n, original?.name ?? n.name, sub, NO_VERIFY_SUB_RULES);
   if (shared) return shared;
 
   if (n.mtu !== (stored?.mtu ?? "")) {

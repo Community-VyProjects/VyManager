@@ -18,6 +18,7 @@ import {
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import { firstFreeName } from "../free-name";
 import {
   macsecService,
@@ -532,8 +533,11 @@ describe("edit", () => {
     assert.deepEqual(macsecSaveOps(r, edit(r, (x) => { x.redirect = ""; }), CAPS15), [{ op: "delete_redirect" }]);
   });
 
-  it("deletes a bare mirror node, and never a missing one", () => {
+  it("deletes a bare mirror node only when a redirect needs it gone, and never a missing one", () => {
     const bare = iface({ mirror_configured: true });
+    assert.deepEqual(macsecSaveOps(bare, edit(bare, (x) => { x.description = "x"; }), CAPS15), [
+      { op: "set_interface_description", value: "x" },
+    ]);
     const d = edit(bare, (x) => { x.redirect = "eth5"; });
     assert.equal(macsecSaveProblem(bare, d, CAPS15), null);
     assert.deepEqual(macsecSaveOps(bare, d, CAPS15), [{ op: "delete_mirror" }, { op: "set_redirect", value: "eth5" }]);
@@ -938,7 +942,8 @@ describe("save checks", () => {
     ["pdInterfaceDuplicate", withDhcpv6([pd({ interfaces: [{ name: "eth2", address: "", sla_id: "" }, { name: "eth2", address: "", sla_id: "" }] })])],
     ["pdAddressRange", withDhcpv6([pd({ interfaces: [{ name: "eth2", address: "-1", sla_id: "" }] })])],
     ["pdSlaIdRange", withDhcpv6([pd({ interfaces: [{ name: "eth2", address: "", sla_id: "65536" }] })])],
-    ["mirrorRedirect", { mirror_egress: "eth3", redirect: "eth4" }],
+    ["mirrorSelf", { mirror_ingress: "macsec0" }],
+    ["mirrorWithRedirect", { mirror_egress: "eth3", redirect: "eth4" }],
   ];
 
   it("passes a valid create in both modes", () => {
@@ -971,7 +976,7 @@ describe("save checks", () => {
     for (const key of seen) {
       // An empty name and a typed mask render the shared common messages.
       if (key === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
-      else if (key === "secretIsMask" || isDescriptionProblem(key)) assert.equal(typeof read("common.json")[key], "string");
+      else if (key === "secretIsMask" || isDescriptionProblem(key) || isMirrorProblem(key)) assert.equal(typeof read("common.json")[key], "string");
       else if (key.endsWith("AdjustMssInvalid")) assert.equal(typeof read("ethernet.json").errors[key], "string", key);
       else if (ranged.has(key)) assert.equal(catalog.modal.errors[key], undefined, key);
       else assert.equal(typeof catalog.modal.errors[key], "string", key);

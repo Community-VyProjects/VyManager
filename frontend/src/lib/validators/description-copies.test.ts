@@ -99,7 +99,6 @@ const CHECKED_ELSEWHERE: Record<string, string[]> = {
   "components/service/dhcp-server/dhcp-network-settings.ts": ["components/service/dhcp-server/DHCPNetworkOptionsModal.tsx"],
   "lib/api/dhcp-server.ts": ["components/service/dhcp-server/dhcp-server-form.ts", "components/service/dhcp-server/dhcp-form.ts"],
   "lib/api/input.ts": ["components/input/InputModal.tsx"],
-  "lib/api/loopback.ts": ["components/interfaces/LoopbackModal.tsx"],
   "lib/api/sstpc.ts": ["components/interfaces/SstpcModal.tsx"],
   "lib/api/system-save-ops.ts": ["components/system/settings/ConntrackPanel.tsx"],
 };

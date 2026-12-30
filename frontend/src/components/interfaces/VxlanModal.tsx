@@ -45,6 +45,7 @@ import {
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -82,6 +83,7 @@ const PROBLEM_TAB: Record<VxlanProblemKey, VxlanTab> = {
   groupNeedsSourceInterface: "basic",
   groupWithRemote: "basic",
   addressFamilyMixed: "basic",
+  mirrorSelf: "advanced",
   mirrorWithRedirect: "advanced",
   vlanToVniNeedsBridge: "vlan-vni",
   neighborSuppressNeedsBridge: "advanced",
@@ -188,6 +190,7 @@ export function VxlanModal({
       const vlan = p.values?.vlan;
       return vlan === undefined ? line : tc("rowError", { name: t("modal.vlanVni.mapping", { id: vlan }), error: line });
     }
+    if (isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {

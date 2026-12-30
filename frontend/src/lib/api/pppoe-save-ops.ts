@@ -21,6 +21,7 @@ import { adjustMssProblem } from "../validators/adjust-mss";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isDuid } from "../validators/dhcp-option";
 import { isPlainName } from "../validators/tag-name";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "../mirror-redirect";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -390,20 +391,6 @@ function dhcpv6Ops(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void
   pdOps(ops, b.pd, a.pd);
 }
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: PppoeBatchOperation[], before: PppoeForm, after: PppoeForm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function diffOps(b: PppoeForm, a: PppoeForm, mirrorNode: boolean): PppoeBatchOperation[] {
   const ops: PppoeBatchOperation[] = [];
   requiredLeaf(ops, "set_source_interface", b.source_interface, a.source_interface);
@@ -487,8 +474,7 @@ export type PppoeProblemKey =
   | "pdInterfaceDuplicate"
   | "pdAddressRange"
   | "pdSlaIdRange"
-  | "mirrorSelf"
-  | "mirrorWithRedirect";
+  | MirrorProblemKey;
 
 export interface PppoeProblem {
   key: PppoeProblemKey;
@@ -639,7 +625,6 @@ export function pppoeProblem(
   if (pd) return pd;
 
   // Mirror / redirect
-  if (n.mirror_ingress === ownName || n.mirror_egress === ownName) return problem("mirrorSelf");
-  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
-  return null;
+  const mirror = mirrorIssue(n, ownName);
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

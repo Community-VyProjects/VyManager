@@ -33,6 +33,9 @@ def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "addresses": _as_list(config.get("address")),
         "description": config.get("description"),
         "ip_source_validation": ip.get("source-validation"),
+        # Deleting both mirror leaves leaves a bare `mirror {}` that still
+        # blocks redirect.
+        "mirror_configured": "mirror" in config,
         "mirror_ingress": mirror.get("ingress"),
         "mirror_egress": mirror.get("egress"),
         "redirect": config.get("redirect"),

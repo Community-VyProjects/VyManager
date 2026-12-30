@@ -4,6 +4,8 @@ Loopback Interface Command Mapper
 Handles loopback interface commands.
 Loopback interfaces are limited to a single instance (lo) and support
 address, description, ip source-validation, mirror, and redirect.
+The class holds every command path of 1.4 and 1.5; the 1.5 subclass
+(``loopback_versions/v1_5.py``) accepts an IPv6 network address.
 Command paths live here; the config walk is ``loopback_config_parse``.
 """
 
@@ -27,6 +29,11 @@ class LoopbackInterfaceMapper(BaseFeatureMapper):
     def source_validation_values(self) -> List[str]:
         """Lab ``allowed:`` values of ``ip source-validation`` (same on 1.4 and 1.5)."""
         return ["strict", "loose", "disable"]
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
 
     # ========================================================================
     # Internal helpers
@@ -62,6 +69,9 @@ class LoopbackInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ip", "source-validation"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress", interface_name("mirror ingress", destination)]
 

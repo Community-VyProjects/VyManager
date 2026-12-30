@@ -26,8 +26,8 @@ def test_unified_modal_has_existing_and_both_ops():
     assert "const isEdit = !!existing" in text
     assert "createInterface" in text
     assert "updateInterface" in text
-    assert 'name: "lo"' in text
-    assert "isEdit ? existing.name : \"lo\"" in text
+    # VyOS has one loopback interface, so neither mode offers a name field.
+    assert "{LOOPBACK_NAME}" in text
 
 
 def test_interfaces_page_uses_unified_modal():
