@@ -19,7 +19,8 @@ import device_keys
 import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
-from config_candidate import kinds, masking
+from config_candidate import kinds, masking, restore
+from config_candidate.tree import same
 from config_state import node_at, reconcile_baseline, with_node_as_in
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
@@ -58,15 +59,6 @@ class SaveConfigResponse(BaseModel):
 # Helper Functions
 # ========================================================================
 
-def _normalize(value: Any) -> Any:
-    """Unwrap a single-element list so ["us"] == "us": a parsed config.boot
-    (an archive) gives one value of a multi leaf as a list, the live JSON as
-    a string, or the other way round."""
-    if isinstance(value, list) and len(value) == 1:
-        return value[0]
-    return value
-
-
 ConfigPath = Tuple[str, ...]
 
 
@@ -90,7 +82,7 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
             added.update(sub_added)
             removed.update(sub_removed)
             modified.update(sub_modified)
-        elif _normalize(current[key]) != _normalize(saved[key]):
+        elif not same(current[key], saved[key]):
             modified[here] = {"old": saved[key], "new": current[key]}
 
     for key in saved:
@@ -98,53 +90,6 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
             removed[path + (key,)] = saved[key]
 
     return added, removed, modified
-
-
-def _expand_set_ops(path_parts: list, value) -> list:
-    """Recursively expand a diff value into VyOS set operations."""
-    if isinstance(value, dict):
-        ops = []
-        for k, v in value.items():
-            ops.extend(_expand_set_ops(path_parts + [k], v))
-        return ops
-    elif isinstance(value, list):
-        return [{"op": "set", "path": path_parts + [str(item)]} for item in value]
-    else:
-        return [{"op": "set", "path": path_parts + [str(value)]}]
-
-
-def _expand_delete_ops(path_parts: list, value) -> list:
-    """Recursively expand a diff value into VyOS delete operations."""
-    if isinstance(value, dict):
-        # Entire subtree is new — delete at the root (VyOS removes the whole tree)
-        return [{"op": "delete", "path": path_parts}]
-    elif isinstance(value, list):
-        return [{"op": "delete", "path": path_parts + [str(item)]} for item in value]
-    else:
-        return [{"op": "delete", "path": path_parts}]
-
-
-def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
-    """Build the reverse operations needed to undo a config diff from ``_diff_by_path``."""
-    operations = []
-    for path, value in added.items():
-        operations.extend(_expand_delete_ops(list(path), value))
-    for path, value in removed.items():
-        operations.extend(_expand_set_ops(list(path), value))
-    for path, change in modified.items():
-        path_parts = list(path)
-        old, new = change["old"], change["new"]
-        if isinstance(old, list) or isinstance(new, list):
-            # Multi-value node: use set-difference to only touch changed items
-            old_set = {str(x) for x in (old if isinstance(old, list) else [old])}
-            new_set = {str(x) for x in (new if isinstance(new, list) else [new])}
-            for item in new_set - old_set:  # in new but not old → delete
-                operations.append({"op": "delete", "path": path_parts + [item]})
-            for item in old_set - new_set:  # in old but not new → restore
-                operations.append({"op": "set", "path": path_parts + [item]})
-        else:
-            operations.extend(_expand_set_ops(path_parts, old))
-    return operations
 
 
 # VyManager reaches the router through this node (the API, its keys, the
@@ -204,7 +149,7 @@ def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) 
     For the unsaved changes and for the diff against an archived backup.
     Each change is keyed by its path joined with dots. The key cannot be
     split back into the path (a name may hold dots), so the backend builds
-    no command from it; Discard uses the paths themselves. The diff dialogs
+    no command from it; Discard compares the two trees itself. The diff dialogs
     still split it for the commands they print (#1754).
     """
     train = kinds.train_for(version)
@@ -261,27 +206,26 @@ def _discard_unsaved(service, instance_id: str):
     Returns the commit response, or None when there is nothing to discard.
     """
     with device_keys.writing(instance_id), candidate_state.live_reads():
+        version = service.get_version()
         mark = device_keys.read_mark(instance_id)
         current_config = service.get_full_config(refresh=True)
 
         # Reconcile first. Without this, discard diffs against a baseline that
         # has not absorbed external changes yet, so it also reverts edits made
         # by SSH or the CLI since the last poll (#855).
-        baseline = reconcile_baseline(instance_id, current_config, read=mark)
+        baseline = reconcile_baseline(instance_id, current_config, read=mark, version=version)
         if baseline is None:
             # Nothing has looked at this router since the backend started:
             # what is unsaved is told from its saved config.
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
-        target, kept = _keeping(baseline, current_config, service.get_version())
-        added, removed, modified = _diff_by_path(current_config, target)
-        if not added and not removed and not modified:
+        target, kept = _keeping(baseline, current_config, version)
+        operations = restore.operations_between(current_config, target)
+        if not operations:
             return None
 
         # A commit like any other in the router's history: it takes changes off the router.
-        response = service.commit_operations(
-            _discard_operations(added, removed, modified), history=config_commits.DISCARD,
-        )
+        response = service.commit_operations(operations, history=config_commits.DISCARD)
         if response.status == 200:
             # The discard restored the reconciled baseline, but for the kept nodes.
             saved_config.reseed_baseline(service, instance_id, target, kept)
@@ -360,9 +304,9 @@ async def discard_config(request: Request):
     Discard the unsaved configuration changes for the active instance, but
     for those in ``_kept_nodes``.
 
-    Computes the reverse of the current diff (delete added, restore removed,
-    revert modified) and executes those operations directly — no config file
-    path required. Works on any VyOS setup regardless of config file location.
+    Commits the operations between the running config and the saved one — no
+    config file path required. Works on any VyOS setup regardless of config
+    file location.
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:

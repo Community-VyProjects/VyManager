@@ -35,6 +35,8 @@ import threading
 from copy import deepcopy
 from typing import Any, Dict, FrozenSet, Iterable, List, Sequence, Tuple
 
+from config_candidate.kinds import KINDS_KEY, Kinds, kinds_for
+from config_candidate.tree import same
 from device_keys import ReadMark, candidate_key, key_for, undisturbed
 
 # Guards both snapshot dicts. The banner poller and request handlers reconcile
@@ -97,7 +99,7 @@ def with_node_as_in(
     itself is returned, not a copy, when the node is the same in both.
     """
     now = _node_at(current, list(kept))
-    if _node_at(baseline, list(kept)) == now:
+    if same(_node_at(baseline, list(kept)), now):
         return baseline, False
     target = deepcopy(baseline)
     _replace_node(target, list(kept), now)
@@ -145,18 +147,12 @@ def set_saved_config_except(instance_id: str, config: Dict[str, Any], kept: Sequ
             _boot_only_paths.pop(key, None)
 
 
-def _leaf_values(leaf: Any) -> List[Any]:
-    return leaf if isinstance(leaf, list) else [leaf]
-
-
 def _masked_where_it_differs(value: Any, current: Any) -> Any:
     """``value`` with each leaf that is not what ``current`` has replaced by the mask."""
     if isinstance(value, dict):
         children = current if isinstance(current, dict) else {}
         return {name: _masked_where_it_differs(child, children.get(name, _MISSING)) for name, child in value.items()}
-    if not isinstance(current, dict) and current is not _MISSING and _leaf_values(value) == _leaf_values(current):
-        # One value of a multi leaf is a string in one tree and a list of one
-        # in the other; the diff takes them as equal, and so does this.
+    if same(value, current):
         return deepcopy(value)
     if isinstance(value, list):
         return [BOOT_ONLY_MASK for _item in value]
@@ -215,12 +211,12 @@ def _shown(key: str, baseline: Dict[str, Any], current: Dict[str, Any]) -> Dict[
 
 
 def shown_baseline(
-    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None,
+    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None, version: str | None = None,
 ) -> Dict[str, Any] | None:
     """Reconcile, and return the baseline as a client may see it; None with no baseline yet.
 
     Raises :class:`ReadMetWrite` when ``current`` was read while VyManager was
-    writing to the router (``read``, see :func:`reconcile_baseline`).
+    writing to the router (``read`` and ``version``: see :func:`reconcile_baseline`).
 
     The diff sent to clients is taken against this. A value only the boot
     file gave (a secret that was changed and not saved, anything under a node
@@ -239,7 +235,7 @@ def shown_baseline(
         if not _settled(read):
             raise ReadMetWrite(instance_id)
         key = key_for(instance_id)
-        baseline = _reconcile(key, current)
+        baseline = _reconcile(key, current, version)
         if baseline is None:
             return None
         return _shown(key, baseline, current)
@@ -319,7 +315,7 @@ def record_failed_commit(
             return False
         landed = [
             path for path in node_paths
-            if path and _node_at(current, path) != _node_at(reference, path)
+            if path and not same(_node_at(current, path), _node_at(reference, path))
         ]
         if landed and managed is not None:
             updated = deepcopy(managed)
@@ -360,47 +356,56 @@ def get_managed_config(instance_id: str) -> Dict[str, Any] | None:
         return _managed_config_snapshots.get(key)
 
 
-def _merge_external_changes(saved: Any, managed: Any, current: Any) -> Any:
+def _merge_external_changes(saved: Any, managed: Any, current: Any, known: Kinds, at_tag_node: bool = False) -> Any:
     """Accept external changes while preserving VyManager-owned changes.
 
     The three states are compared in this order:
-    - ``current == managed``: no external change; keep the old baseline.
-    - ``managed == saved``: VyManager did not change this value; accept live state.
+    - ``current`` is ``managed``: no external change; keep the old baseline.
+    - ``managed`` is ``saved``: VyManager did not change this value; accept live state.
     - otherwise: both sides changed or the values conflict; keep the old baseline.
+
+    ``known`` is the reference tree at this node (``config_candidate.kinds``),
+    empty where it is not known; at a tag node it is that of each value. The
+    router has no tag node without a value (``interfaces dummy`` alone), so
+    one that is absent is the same as one with no values: what is added by
+    hand beside VyManager's own values is accepted, and one left with no
+    values is not in the result.
 
     ``_MISSING`` is used only as an internal return value and is never copied
     into a configuration snapshot.
     """
-    if current == managed:
+    if same(current, managed):
         return _MISSING if saved is _MISSING else deepcopy(saved)
-    if managed == saved:
+    if same(managed, saved):
         return _MISSING if current is _MISSING else deepcopy(current)
 
     if isinstance(saved, dict) and isinstance(managed, dict) and isinstance(current, dict):
         merged: Dict[str, Any] = {}
-        keys = set(saved) | set(managed) | set(current)
-        for key in keys:
+        for name in set(saved) | set(managed) | set(current):
+            below = known if at_tag_node else known.get(name)
+            below = below if isinstance(below, dict) else {}
+            is_tag_node = not at_tag_node and below.get(KINDS_KEY, "").startswith("T")
+            absent = {} if is_tag_node else _MISSING
             value = _merge_external_changes(
-                saved.get(key, _MISSING),
-                managed.get(key, _MISSING),
-                current.get(key, _MISSING),
+                saved.get(name, absent), managed.get(name, absent), current.get(name, absent), below, is_tag_node,
             )
-            if value is not _MISSING:
-                merged[key] = value
+            if value is not _MISSING and not (is_tag_node and value == {}):
+                merged[name] = value
         return merged
 
     return _MISSING if saved is _MISSING else deepcopy(saved)
 
 
 def reconcile_baseline(
-    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None,
+    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None, version: str | None = None,
 ) -> Dict[str, Any] | None:
     """Absorb external changes and return the baseline to diff ``current`` against.
 
     ``read`` is the mark taken before ``current`` was read
     (``device_keys.read_mark``). Raises :class:`ReadMetWrite` when a VyManager
     write to the router ran at any time since: nothing is reconciled then.
-    Every caller outside the tests passes it.
+    ``version`` is the router's: it tells a tag node from a plain one (see
+    :func:`_merge_external_changes`). Every caller outside the tests passes both.
 
     This is the only safe entry point for the banner and discard paths. It
     holds the lock across the whole read-modify-write, so a concurrent poller
@@ -414,10 +419,10 @@ def reconcile_baseline(
     with _lock:
         if not _settled(read):
             raise ReadMetWrite(instance_id)
-        return _reconcile(key_for(instance_id), current)
+        return _reconcile(key_for(instance_id), current, version)
 
 
-def _reconcile(key: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
+def _reconcile(key: str, current: Dict[str, Any], version: str | None) -> Dict[str, Any] | None:
     with _lock:
         saved = _saved_config_snapshots.get(key)
         if saved is None:
@@ -431,7 +436,7 @@ def _reconcile(key: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
             # owns the difference.
             return saved
 
-        merged = _merge_external_changes(saved, managed, current)
+        merged = _merge_external_changes(saved, managed, current, {} if version is None else kinds_for(version))
         _saved_config_snapshots[key] = merged
         _managed_config_snapshots[key] = deepcopy(current)
         return merged

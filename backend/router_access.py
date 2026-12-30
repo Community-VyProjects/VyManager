@@ -731,11 +731,11 @@ def save_own(service: VyOSService, removal: bool = False) -> Union[bool, Failure
             saved_rest, saved_own = _split(saved.tree, paths)
             running_rest, running_own = _split(running, paths)
             if all(
-                saved_config.same(before, now) for path, before, now in zip(paths, saved_own, running_own)
+                tree.same(before, now) for path, before, now in zip(paths, saved_own, running_own)
                 if not removal or path[:len(_USER_PATH)] == _USER_PATH
             ):
                 return False
-            if not saved_config.same(saved_rest, running_rest):
+            if not tree.same(saved_rest, running_rest):
                 return Failure(UNSAVED_CHANGES)
             return save_config(service) or True
     except HTTPException as refusal:
