@@ -224,6 +224,27 @@ def test_the_size_check_stops_reading_where_the_limit_is_passed(client, fetched,
     assert sum(read) < 12_000
 
 
+def test_the_size_check_keeps_no_value_waiting():
+    """Only blocks and lists wait to be counted: a leaf with a million values is refused without a million entries."""
+    from routers.system import system as router
+
+    class Counted(list):
+        taken = 0
+
+        def __iter__(self):
+            for item in list.__iter__(self):
+                type(self).taken += 1
+                yield item
+
+    values = Counted(["v"] * 1_000_000)
+    deepest, parts, _chars = router._tree_size({"a": {"b": values}})
+
+    assert parts > router.MAX_ARCHIVE_DIFF_PATH_PARTS
+    # Three parts for the two names, three for each value: read until the limit is passed and no further.
+    assert Counted.taken == (router.MAX_ARCHIVE_DIFF_PATH_PARTS - 3) // 3 + 1
+    assert deepest == 2
+
+
 def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
     """The strict parse and the diff recurse per block; a hostile backup nests thousands deep."""
     depth = 3000

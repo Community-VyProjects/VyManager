@@ -20,8 +20,9 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, Dict, List, Any, Literal, Tuple, cast
+import re
 import unicodedata
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import logging
 
 from routers.config.config import shown_changes
@@ -97,51 +98,67 @@ def _tree_size(tree: Any) -> Tuple[int, int, int]:
     under it, a value of a multi leaf like any other. The characters are
     counted as the masking reads them. The counting stops where the parts or
     the characters pass their limit: what it returns is then over that limit,
-    not the size. Iterative, so any depth is safe.
+    not the size. Iterative, so any depth is safe; only blocks and lists wait
+    on the stack, values are counted where they are met.
     """
     deepest = parts = chars = 0
-    # A node with the number of parts and of characters of the path to it.
+    # A block or a list with the number of parts and of characters of the path to it.
     stack = [(tree, 0, 0)]
-    while stack and parts <= MAX_ARCHIVE_DIFF_PATH_PARTS and chars <= MAX_ARCHIVE_DIFF_PATH_CHARS:
+
+    def within() -> bool:
+        return parts <= MAX_ARCHIVE_DIFF_PATH_PARTS and chars <= MAX_ARCHIVE_DIFF_PATH_CHARS
+
+    while stack and within():
         node, depth, length = stack.pop()
         if isinstance(node, dict):
             deepest = max(deepest, depth + 1)
-            for name, child in node.items():
-                here = length + _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
-                parts += depth + 1
-                chars += here
-                if chars > MAX_ARCHIVE_DIFF_PATH_CHARS:
-                    break
-                stack.append((child, depth + 1, here))
-        elif isinstance(node, list):
-            stack.extend((item, depth, length) for item in node)
+            children = ((child, depth + 1, length, name) for name, child in node.items())
         else:
-            parts += depth + 1
-            chars += length + _read_length(str(node), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+            children = ((item, depth, length, None) for item in node)
+        for child, below, here, name in children:
+            if name is not None:
+                here += _read_length(str(name), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+                parts += below
+                chars += here
+            if isinstance(child, (dict, list)):
+                stack.append((child, below, here))
+            else:
+                parts += below + 1
+                chars += here + _read_length(str(child), MAX_ARCHIVE_DIFF_PATH_CHARS - chars)
+            if not within():
+                break
     return deepest, parts, chars
 
 
-def _load_error(error: str, load_url: str) -> str:
-    """A router's error of a failed load as clients are shown it.
+def _load_error(error: str, location: str) -> str:
+    """A router's error of a failed load from ``location`` as clients are shown it.
 
     VyOS 1.4 quotes the URL it could not load, and an HTTP error quotes the
     URL that was asked for in the end: after a redirect, with the path
-    normalized and the login percent-encoded, and cut where the reply was.
-    No rewriting finds every form, so an error naming any URL, or holding the
-    login's secret in any spelling, is withheld; any other is shown. The
-    secret is the password, or the user name when the login is a token alone
-    (``mask_archive_location``). A secret holding ``/`` ends up in the path
-    the router asks for, so the path up to its last ``@`` is one as well.
+    normalized and percent-encoded its own way, and cut where the reply was.
+    No rewriting finds every form. So for a location with a login, an error
+    naming any URL, or holding the login's secret in any spelling, is
+    withheld. The secret is the password, or the user name when the login is
+    a token alone (``mask_archive_location``).
+
+    A login ends at the last ``@`` for the masking and inside the host part
+    for the router. Where the two differ (a secret holding ``/``, ``?`` or
+    ``#``, or a path holding ``@``), parts of the secret are the host, the
+    port and the path the router asks for, and every error is withheld.
     """
+    rest = location.partition("://")[2]
+    if "@" not in rest:
+        return error
+    host_part = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    if "@" in rest[len(host_part):]:
+        return RESTORE_ERROR_WITHHELD
     try:
-        login = urlsplit(load_url)
-        secrets = {login.username if login.password is None else login.password}
+        login = urlsplit(location)
+        secret = login.username if login.password is None else login.password
     except ValueError:
         return RESTORE_ERROR_WITHHELD
-    if "@" in login.path:
-        secrets.add(login.path.rpartition("@")[0])
-    spellings = {form for secret in secrets if secret for form in (secret, quote(secret), quote(secret, safe=""))}
-    if "://" in error or any(spelling in error for spelling in spellings):
+    spellings = {secret, unquote(secret), quote(secret), quote(secret, safe="")} if secret else set()
+    if "://" in error or any(spelling in text for spelling in spellings for text in (error, unquote(error))):
         return RESTORE_ERROR_WITHHELD
     return error
 
@@ -841,7 +858,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
         return VyOSResponse(
             success=response.status == 200,
             data=response.result if isinstance(response.result, dict) else None,
-            error=_load_error(response.error, load_url) if response.error else None,
+            error=_load_error(response.error, validated_location) if response.error else None,
         )
     except HTTPException:
         raise

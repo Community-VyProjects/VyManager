@@ -15,6 +15,7 @@ import os
 import socket
 import ssl
 import threading
+from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, cast
 
@@ -1743,7 +1744,8 @@ def test_a_failed_restore_does_not_show_the_url_the_router_quotes(client, servic
     }
 
 
-LOAD_URL = 'http://arch:Su%per^1@archive.example/cfg/../cfg/config.boot'
+LOCATION = "http://arch:Su%per^1@archive.example/cfg/../cfg/"
+LOAD_URL = f"{LOCATION}config.boot"
 SHOWN = [
     "[Errno 111] Connection refused",
     "HTTPConnectionPool(host='archive.example', port=80): Max retries exceeded with url: /cfg/config.boot",
@@ -1761,41 +1763,70 @@ HIDDEN = [
     # The password in any spelling, with no URL around it.
     "login failed for arch with Su%per^1",
     "login failed for arch with Su%25per%5E1",
+    "login failed for arch with Su%25per^1",
+    "login failed for arch with Su%25per%5e1",
+]
+TOKEN_LOCATION = "http://tok123@archive.example/cfg/"
+NO_LOGIN = ["tftp://archive.example/cfg/", "https://archive.example/cfg", "sftp://[2001:db8::7]:2222/cfg/"]
+# The masking takes the login up to the last "@", the router takes it from the host part: here they differ.
+CUT_LOGINS = [
+    "http://tok/en99@files.example/cfg/",
+    "http://arch:12/S!p3^r@files.example/cfg/",
+    "http://arch:12/en%2D99@files.example/cfg/",
+    "http://arch:12/a/../S3cret@files.example/cfg/",
+    "http://tok/S3c?ret@files.example/cfg/",
+    "http://tok#S3cret@files.example/cfg/",
+    "http://arch:p@ss/word@files.example/cfg/",
+    "http://arch:pw77@archive.example/a@b/",
 ]
 
 
-TOKEN_URL = "http://tok123@archive.example/cfg/config.boot"
-AT_IN_PATH_URL = "http://arch:pw77@archive.example/a@b/config.boot"
-
-
 @pytest.mark.parametrize("error", SHOWN)
-@pytest.mark.parametrize("load_url", [LOAD_URL, TOKEN_URL, AT_IN_PATH_URL, "tftp://archive.example/cfg/config.boot"])
-def test_a_load_error_that_names_no_url_is_shown(error, load_url):
-    assert system_router._load_error(error, load_url) == error
+@pytest.mark.parametrize("location", [LOCATION, TOKEN_LOCATION, *NO_LOGIN])
+def test_a_load_error_that_names_no_url_is_shown(error, location):
+    assert system_router._load_error(error, location) == error
 
 
 @pytest.mark.parametrize("error", HIDDEN)
 def test_a_load_error_that_names_a_url_or_holds_the_password_is_withheld(error):
-    assert system_router._load_error(error, LOAD_URL) == system_router.RESTORE_ERROR_WITHHELD
+    assert system_router._load_error(error, LOCATION) == system_router.RESTORE_ERROR_WITHHELD
 
 
-@pytest.mark.parametrize("load_url, error", [
-    # A token as the user name alone is the secret, as the masked location shows it.
-    (TOKEN_URL, "530 User tok123 cannot log in"),
-    # The login ends inside the host part, whatever the path holds.
-    (AT_IN_PATH_URL, "login failed for arch with pw77"),
-    # A secret holding "/" is cut there: the rest of it is in the path the router asks for.
-    (
-        "http://tok/en99@files.example/cfg/config.boot",
-        "HTTPConnectionPool(host='tok', port=80): Max retries exceeded with url: /en99@files.example/cfg/config.boot",
-    ),
-    (
-        "http://arch:12/Sup3r@files.example/cfg/config.boot",
-        "HTTPConnectionPool(host='arch', port=12): Max retries exceeded with url: /Sup3r@files.example/cfg/config.boot",
-    ),
-    ("http://arch:12/Sup3r@files.example/cfg/config.boot", "404 Client Error: Not Found for url: /Sup3r%40files"),
+def test_a_token_as_the_user_name_alone_is_the_secret_and_a_user_name_beside_a_password_is_not():
+    refused = "530 User tok123 cannot log in"
+    assert system_router._load_error(refused, TOKEN_LOCATION) == system_router.RESTORE_ERROR_WITHHELD
+    assert system_router._load_error("530 User arch cannot log in", LOCATION) == "530 User arch cannot log in"
+
+
+@pytest.mark.parametrize("location", NO_LOGIN)
+def test_a_location_without_a_login_has_nothing_to_withhold(location):
+    error = f'Unable to download "{location}config.boot": [Errno 111] Connection refused'
+    assert system_router._load_error(error, location) == error
+
+
+@pytest.mark.parametrize("location", CUT_LOGINS)
+@pytest.mark.parametrize("error", [
+    *SHOWN,
+    # What requests on the router reports for such locations: part of the secret as the path, the host or the port.
+    "HTTPConnectionPool(host='tok', port=80): Max retries exceeded with url: /en99@files.example/cfg/config.boot",
+    "HTTPConnectionPool(host='arch', port=12): Max retries exceeded with url: /S!p3%5Er@files.example/cfg/config.boot",
+    "Max retries exceeded with url: /en-99@files.example/cfg/config.boot",
+    "Max retries exceeded with url: /S3cret@files.example/cfg/config.boot",
+    "Max retries exceeded with url: /S3c/config.boot",
+    "Unable to connect to port 12 on arch",
 ])
-def test_the_secret_of_a_load_url_is_the_one_the_router_logs_in_with(load_url, error):
-    assert system_router._load_error(error, load_url) == system_router.RESTORE_ERROR_WITHHELD
-    # With a password, the user name is no secret.
-    assert system_router._load_error("530 User arch cannot log in", AT_IN_PATH_URL) == "530 User arch cannot log in"
+def test_every_error_is_withheld_where_the_login_does_not_end_in_the_host_part(location, error):
+    assert system_router._load_error(error, location) == system_router.RESTORE_ERROR_WITHHELD
+
+
+def test_the_restore_decides_by_the_location_not_by_the_url_the_router_loads(client, service, monkeypatch):
+    """The load URL of a location cut at "?" has no "@" left."""
+    location = "http://tok/S3c?ret@files.example/cfg/"
+    refusal = SimpleNamespace(status=400, result=None, error="Max retries exceeded with url: /S3c/config.boot")
+    monkeypatch.setattr(service, "config", {"system": {"config-management": {"commit-archive": {"location": [location]}}}})
+    monkeypatch.setattr(service, "load_config_file", lambda url: refusal)
+
+    response = client.post("/vyos/system/config/restore", json={"archive_location": location, "filename": "config.boot"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["error"] == system_router.RESTORE_ERROR_WITHHELD
