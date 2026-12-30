@@ -311,6 +311,7 @@ def _poll(monkeypatch, user, rows, subscribed, key_for=lambda iid: "router"):
     async def scenario():
         queues = [(row, user.manager.subscribe(row, hears)) for row, hears in subscribed]
         await events._poll_banner_state_for_device(rows, SimpleNamespace(db_pool=SimpleNamespace(acquire=None)))
+        await asyncio.sleep(0)  # the events are handed to the loop
         return [(row, [json.loads(queue.get_nowait())["type"] for _ in range(queue.qsize())]) for row, queue in queues]
 
     return read, asyncio.run(scenario())
@@ -349,6 +350,7 @@ def _told(scenario):
     async def run():
         queue = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
         scenario(manager)
+        await asyncio.sleep(0)
         return [json.loads(queue.get_nowait())["data"] for _ in range(queue.qsize())]
 
     return asyncio.run(run())
@@ -390,6 +392,7 @@ def test_a_state_and_a_signal_are_queued_in_the_order_they_are_noted(monkeypatch
         queue = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
         manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
         manager.emit_to_instance("a", hub.EVENT_CONFIG_DIFF, None)
+        await asyncio.sleep(0)
         return queue.qsize()
 
     assert (asyncio.run(scenario()), held) == (2, [True, True])
@@ -405,6 +408,7 @@ def test_a_state_is_told_again_once_someone_else_listens():
         second = manager.subscribe("a", {hub.EVENT_CONFIG_DIFF})
         manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
         manager.emit_change("a", hub.EVENT_CONFIG_DIFF, "one", None)
+        await asyncio.sleep(0)
         return first.qsize(), second.qsize()
 
     assert asyncio.run(scenario()) == (2, 1)

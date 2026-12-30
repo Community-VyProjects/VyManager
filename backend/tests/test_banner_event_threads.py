@@ -7,6 +7,7 @@ waited for the next unrelated wake-up (the 30 s keepalive).
 """
 
 import asyncio
+import json
 import threading
 from types import SimpleNamespace
 from typing import cast
@@ -87,15 +88,18 @@ def test_subscribers_change_while_a_worker_emits():
     assert asyncio.run(main()) == 200
 
 
-def test_emit_on_the_loop_delivers_immediately():
+def test_emit_on_the_loop_does_not_overtake_one_from_a_worker():
     manager = EventManager()
 
     async def main():
         queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
-        manager.emit("inst", EVENT_CONFIG_DIFF, None)
-        return queue.get_nowait()
+        worker = threading.Thread(target=manager.emit, args=("inst", EVENT_CONFIG_DIFF, "worker"))
+        worker.start()
+        worker.join()  # its put is handed to the loop, which has not run since
+        manager.emit("inst", EVENT_CONFIG_DIFF, "loop")
+        return [json.loads(await asyncio.wait_for(queue.get(), timeout=2))["data"] for _ in range(2)]
 
-    assert '"config_diff"' in asyncio.run(main())
+    assert asyncio.run(main()) == ["worker", "loop"]
 
 
 def test_emit_only_reaches_that_instance():

@@ -15,9 +15,10 @@ Subscriber queues are asyncio queues owned by the event loop that created
 them. emit() is also called from threadpool workers (VyOSService.execute_batch
 runs under run_in_threadpool), and asyncio queues are not thread-safe: a put
 from a worker thread does not wake the SSE generator waiting in queue.get().
-So each put is handed to the queue's own loop with call_soon_threadsafe when
-emit() runs anywhere else, and a lock guards the channel table, which the
-loop and the workers both read.
+So each put is handed to the queue's own loop with call_soon_threadsafe, also
+from that loop itself (a direct put would overtake one a worker handed over
+before), and a lock guards the channel table, which the loop and the workers
+both read.
 """
 
 import asyncio
@@ -172,15 +173,7 @@ class EventManager:
             return
 
         payload = json.dumps({"type": event_type, "data": data})
-        try:
-            running = asyncio.get_running_loop()
-        except RuntimeError:
-            running = None
-
         for queue, loop in targets:
-            if loop is running:
-                queue.put_nowait(payload)
-                continue
             try:
                 loop.call_soon_threadsafe(queue.put_nowait, payload)
             except RuntimeError:
