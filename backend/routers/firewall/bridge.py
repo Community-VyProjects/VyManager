@@ -15,6 +15,7 @@ from vyos_builders.firewall import BridgeFirewallBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from fastapi_permissions import require_read_permission, require_write_permission, FeatureGroup
+from middleware.session import add_instance_identity
 import logging
 logger = logging.getLogger(__name__)
 
@@ -202,9 +203,7 @@ async def get_bridge_capabilities(request: Request):
         capabilities = builder.get_capabilities()
 
         # Add instance info
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
 
         return capabilities
     except HTTPException:

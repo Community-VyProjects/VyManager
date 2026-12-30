@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_comma_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.static_routes import StaticRoutesBatchBuilder
@@ -187,9 +188,7 @@ async def get_static_routes_capabilities(request: Request):
     try:
         service = get_session_vyos_service(request)
         capabilities = StaticRoutesBatchBuilder(version=service.get_version()).get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            capabilities["instance_name"] = request.state.instance.get("name")
-            capabilities["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(capabilities, request)
         return capabilities
     except HTTPException:
         raise

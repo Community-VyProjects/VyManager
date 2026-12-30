@@ -49,9 +49,17 @@ def reject_read_only_token(
         raise HTTPException(status_code=403, detail=detail)
 
 
-def no_instance(request: Request) -> HTTPException:
-    """The 404 of a check on a request without an instance, saying what that client has to do."""
-    return HTTPException(status_code=404, detail=f"No active VyOS instance. {no_instance_hint(request)}")
+def require_instance(request: Request) -> Dict[str, Any]:
+    """The instance the request acts on (``active_instance``), or the 404 that says what that client has to do.
+
+    For a handler that needs the instance after its permission check, which lets a site
+    administrator through without one. A handler that uses the router's API gets its service
+    from ``session_vyos_service``, which refuses first.
+    """
+    instance = active_instance(request)
+    if not instance:
+        raise HTTPException(status_code=404, detail=f"No active VyOS instance. {no_instance_hint(request)}")
+    return instance
 
 
 def reject_api_token(request: Request) -> None:
@@ -99,12 +107,6 @@ async def require_permission(
     if level == PermissionLevel.WRITE:
         reject_read_only_token(request)
 
-    # The active instance is resolved by SessionMiddleware for both auth paths:
-    # the browser cookie session, or (for token clients) the X-VyOS-Instance-Id
-    # header validated against the user's grants. Checked before touching the
-    # database so a missing instance stays a 404 and never costs a connection.
-    instance = active_instance(request)
-
     # One unit of work: the whole permission check runs on one org-scoped
     # connection (the handler's org_conn transaction when one is open,
     # otherwise a short-lived one of its own — /vyos handlers hold no
@@ -115,9 +117,7 @@ async def require_permission(
             _note_passed(feature, level)
             return
 
-        if not instance:
-            raise no_instance(request)
-
+        instance = require_instance(request)
         has_permission = await check_permission(
             db_pool=conn,
             user_id=user["id"],
@@ -170,11 +170,9 @@ async def require_every_permission(
     if level == PermissionLevel.WRITE:
         reject_read_only_token(request)
 
-    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if not await is_super_admin(conn, user["id"]):
-            if not instance:
-                raise no_instance(request)
+            instance = require_instance(request)
             permissions = await instance_permissions(request, conn, instance)
             enough = {level, PermissionLevel.WRITE}
             missing = [feature for feature in features if permissions.get(feature) not in enough]
@@ -202,12 +200,10 @@ async def require_any_read_permission(request: Request) -> None:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if await is_super_admin(conn, user["id"]):
             return
-        if not instance:
-            raise no_instance(request)
+        instance = require_instance(request)
         permissions = await instance_permissions(request, conn, instance)
 
     if not any(
@@ -227,12 +223,10 @@ async def require_any_write_permission(request: Request) -> None:
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    instance = active_instance(request)
     async with request_scoped_conn(request) as conn:
         if await is_super_admin(conn, user["id"]):
             return
-        if not instance:
-            raise no_instance(request)
+        instance = require_instance(request)
         permissions = await instance_permissions(request, conn, instance)
 
     if PermissionLevel.WRITE not in permissions.values():

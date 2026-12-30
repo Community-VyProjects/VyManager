@@ -16,6 +16,7 @@ Design notes:
 """
 
 import json
+from middleware.session import active_instance, uses_api_token
 from org_scope import request_scoped_conn
 import logging
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -68,7 +69,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         feature = self._feature_from_path(path)
-        instance = getattr(request.state, "instance", None) or {}
+        instance = active_instance(request) or {}
         site = getattr(request.state, "site", None) or {}
         org = getattr(request.state, "org", None) or {}
         # Admin-surface endpoints have no active instance, so state.org is
@@ -81,7 +82,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
             "path": path,
             "status_code": response.status_code,
             "success": success,
-            "auth_method": getattr(request.state, "auth_method", "session"),
+            "auth_method": "api_token" if uses_api_token(request) else "session",
             "api_token_id": getattr(request.state, "api_token_id", None),
             "instance_id": instance.get("id"),
             "instance_name": instance.get("name"),

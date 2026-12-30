@@ -488,7 +488,7 @@ def test_archive_endpoints_reject_a_missing_instance(monkeypatch):
         _run(system_router.list_archive_files_endpoint(
             request, "sftp://backup.example/cfg/",
         ))
-    assert raised.value.status_code == 400
+    assert raised.value.status_code == 404
 
 
 def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):

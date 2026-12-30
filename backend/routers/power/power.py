@@ -23,7 +23,7 @@ from vyos_builders.value_checks import iso_date
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.power import PowerMapper
 from vyos_service import VyOSService
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup
 from events.event_manager import event_manager, EVENT_POWER_STATUS
@@ -412,7 +412,7 @@ async def _run_power_action(
     """
     service = get_live_vyos_service(request)
     user = request.state.user
-    instance_id = request.state.instance["id"]
+    instance_id = require_instance(request)["id"]
 
     # 'at' takes and replies with the device-local time, so the timezone converts it.
     # Without it a date could fire at another hour, so that is refused; a time
@@ -536,7 +536,7 @@ async def get_power_status(request: Request):
     await require_read_permission(request, FeatureGroup.POWER)
 
     service = get_live_vyos_service(request)
-    instance_id = request.state.instance["id"]
+    instance_id = require_instance(request)["id"]
     return await get_scheduled_power_status(
         lambda: request_scoped_conn(request),
         instance_id,

@@ -28,7 +28,7 @@ import logging
 
 from routers.config.config import shown_changes
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.archive_location import mask_archive_location, resolve_archive_location
@@ -750,13 +750,10 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
         # The device's own value (not user input) breaks the taint chain.
         validated_location = _resolve_location(service, full_config, archive_location)
-        instance = getattr(request.state, "instance", None)
-        if not instance or not instance.get("id"):
-            raise HTTPException(status_code=400, detail="No active instance")
         files = await _list_archive_files(
             validated_location,
             open_conn=lambda: independent_org_conn(request),
-            instance_id=instance["id"],
+            instance_id=require_instance(request)["id"],
         )
         return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
@@ -797,15 +794,12 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
         validated_location = _resolve_location(service, full_config, archive_location)
 
         try:
-            instance = getattr(request.state, "instance", None)
-            if not instance or not instance.get("id"):
-                raise HTTPException(status_code=400, detail="No active instance")
             content = await fetch_archive_file_content(
                 validated_location,
                 filename,
                 max_bytes=MAX_ARCHIVE_DIFF_BYTES,
                 open_conn=lambda: independent_org_conn(request),
-                instance_id=instance["id"],
+                instance_id=require_instance(request)["id"],
             )
         except ArchiveFileTooLarge:
             raise HTTPException(status_code=413, detail="Backup file is too large to compare")
@@ -1076,7 +1070,7 @@ async def get_system_info(request: Request) -> SystemInfo:
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
         service = get_live_vyos_service(request)
-        instance = request.state.instance
+        instance = require_instance(request)
         version = service.get_version()
         hostname = service.config.hostname
 

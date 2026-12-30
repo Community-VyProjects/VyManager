@@ -18,6 +18,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.snmp import SNMPMapper
 from vyos_builders.snmp import SNMPBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
+from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
 import re
@@ -199,9 +200,7 @@ async def get_snmp_capabilities(request: Request):
         service = get_session_vyos_service(request)
         builder = SNMPBatchBuilder(version=service.get_version())
         caps = builder.get_capabilities()
-        if hasattr(request.state, "instance") and request.state.instance:
-            caps["instance_name"] = request.state.instance.get("name")
-            caps["instance_id"] = request.state.instance.get("id")
+        add_instance_identity(caps, request)
         return caps
     except HTTPException:
         raise

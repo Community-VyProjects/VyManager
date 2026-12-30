@@ -26,8 +26,7 @@ import asyncssh
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from fastapi_permissions import require_read_permission
-from middleware.session import active_instance
+from fastapi_permissions import require_instance, require_read_permission
 from org_scope import request_scoped_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from ssh_key_manager import open_private_key
@@ -84,9 +83,7 @@ async def get_console_status(request: Request):
     """Check if the active instance has SSH configured for console access."""
     await require_read_permission(request, FeatureGroup.SSH_CONSOLE)
 
-    active = active_instance(request)
-    if not active:
-        raise HTTPException(status_code=404, detail="No active instance")
+    active = require_instance(request)
 
     async with request_scoped_conn(request) as conn:
         instance = await conn.fetchrow(
