@@ -787,6 +787,9 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     def delete_subnet_cisco_tftp_server(self, name: str, subnet: str, server: str) -> "DHCPv6ServerBatchBuilder":
         return self._option("delete", SUBNET, (name, subnet), "vendor-option cisco tftp-server", server)
 
+    def delete_subnet_vendor_option(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
+        return self.add_delete(self.m.get_subnet_vendor_option_delete(self._net(name), self._subnet(subnet)))
+
     # -------------------------------------------------------------------------
     # Range options
     # -------------------------------------------------------------------------

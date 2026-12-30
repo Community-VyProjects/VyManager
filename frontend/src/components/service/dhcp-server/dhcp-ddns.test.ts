@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig, type DHCPServerRanges, type DdnsForm } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
+import { ddnsValueProblem } from "./dhcp-ddns";
 
 /** As the backend serves them on 1.4. */
 const RANGES_1_4: DHCPServerRanges = {
@@ -239,6 +240,21 @@ describe("saveDdns", () => {
     assert.deepEqual(sent.map((request) => request.operations), [[{ op: "set_dynamic_dns_update" }]]);
   });
 
+  it("asks for a value when dynamic DNS is turned on with none, on 1.5", async () => {
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    let sent = 0;
+    service.batchConfigure = async () => ({ success: Boolean(++sent) });
+    const off = { ...base(), present: false, tsig_keys: [] };
+    const blank: DdnsForm = { ...off, present: true, tsig_keys: [] };
+    const save = (original: DHCPDdnsConfig, next: DdnsForm) => service.saveDdns(original, next, false, true, RANGES, ({ problem }) => problem);
+    await assert.rejects(save(off, blank), { message: "nothingSet" });
+    await save({ ...off, present: true }, blank);
+    await save(off, { ...blank, present: false });
+    assert.equal(sent, 0);
+    await save(off, { ...blank, send_updates: "enable" });
+    assert.equal(sent, 1);
+  });
+
   it("emits the trimmed names it validated", async () => {
     let sent: DHCPBatchRequest | undefined;
     const service = Object.create(dhcpServerService) as typeof dhcpServerService;
@@ -313,5 +329,40 @@ describe("saveDdns", () => {
       (err: unknown) => caughtMessage(err, "fallback") === "shown tsigKeyIncomplete",
     );
     assert.equal(sent, false);
+  });
+});
+
+describe("ddnsValueProblem", () => {
+  const key = (name: string, secret: string) => ({ ...form(), tsig_keys: [{ name, algorithm: "sha256", secret, loaded_name: null }] });
+  const domain = (name: string, address = "192.0.2.1") => [{ name, key_name: "", dns_servers: [{ id: "1", address, port: "" }] }];
+
+  it("takes what the lab leaves take", () => {
+    assert.equal(ddnsValueProblem(form()), null);
+    assert.equal(ddnsValueProblem(key("my_key-1", " c2VjcmV0MQ== ")), null);
+    assert.equal(ddnsValueProblem({ ...form(), forward_domains: domain("lan.example"), reverse_domains: domain("2.0.192.in-addr.arpa", "2001:db8::1") }), null);
+    assert.equal(ddnsValueProblem({ ...form(), generated_prefix: "host", hostname_char_set: "[^A-Za-z0-9.-]" }), null);
+    assert.equal(ddnsValueProblem({ ...key("my key", "x"), present: false }), null);
+  });
+
+  it("names the field of a refused value, and never shows a secret", () => {
+    const refused = (label: string, value: string) => ({ key: "catalog.valueInvalid", label, value });
+    assert.deepEqual(ddnsValueProblem(key("my key", "")), refused("ddns.tsigKeyName", "my key"));
+    for (const secret of ["not base64!", "c2Vj=", "abcde"]) {
+      assert.deepEqual(ddnsValueProblem(key("K2", secret)), { key: "ddns.errors.secretInvalid", name: "K2" });
+    }
+    assert.equal(ddnsValueProblem(key("K2", "***")), null);
+    assert.equal(ddnsValueProblem(key(" ", "not base64!")), null);
+    assert.equal(problemKey(base(), key(" ", "not base64!")), "missingName");
+    assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("bad name") }), refused("ddns.forwardDomains", "bad name"));
+    assert.deepEqual(ddnsValueProblem({ ...form(), reverse_domains: domain("bad name") }), refused("ddns.reverseDomains", "bad name"));
+    assert.deepEqual(ddnsValueProblem({ ...form(), forward_domains: domain("a.b", "ns1.lan") }), refused("ddns.dnsServerAddress", "ns1.lan"));
+    assert.deepEqual(ddnsValueProblem({ ...form(), qualifying_suffix: "a b" }), { key: "catalog.valueInvalid", token: "qualifying-suffix", value: "a b" });
+    assert.deepEqual(ddnsValueProblem({ ...form(), hostname_char_set: "'" }), { key: "catalog.valueInvalid", token: "hostname-char-set", value: "'" });
+  });
+
+  it("runs before the save", () => {
+    const modal = readFileSync("src/components/service/dhcp-server/DHCPDdnsModal.tsx", "utf8");
+    const check = modal.indexOf("ddnsValueProblem(form)");
+    assert.ok(check > 0 && check < modal.indexOf(".saveDdns("));
   });
 });

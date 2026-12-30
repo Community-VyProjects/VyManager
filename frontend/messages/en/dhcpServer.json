@@ -11,10 +11,17 @@
     "ipInvalid": "Invalid IP address format",
     "macInvalid": "Invalid MAC address format (expected: XX:XX:XX:XX:XX:XX)",
     "mappingNameRequired": "Mapping name is required",
-    "mappingNameInvalid": "Mapping name can only contain letters, numbers, hyphens, and underscores",
+    "mappingNameInvalid": "Invalid mapping name",
     "ipRequired": "IP address is required",
     "macOrDuidRequired": "MAC address or DUID is required",
-    "macRequired": "MAC address is required"
+    "macRequired": "MAC address is required",
+    "macAndDuid": "A static mapping takes a MAC address or a DUID, not both",
+    "duidInvalid": "Invalid DUID format (expected: XX:XX:XX)",
+    "ipOutside": "The IP address is not in the subnet",
+    "mappingNameTaken": "The subnet already has a static mapping with that name",
+    "ipTaken": "Another static mapping in the subnet uses that IP address",
+    "macTaken": "Another static mapping in the subnet uses that MAC address",
+    "duidTaken": "Another static mapping in the subnet uses that DUID"
   },
   "networkLabel": "Network:",
   "subnet": "Subnet",
@@ -50,12 +57,11 @@
     "name": "Mapping Name",
     "namePlaceholder": "e.g., server-1 or printer-hp",
     "nameLocked": "The mapping name cannot be changed",
-    "nameHelp": "A unique identifier for this mapping (letters, numbers, hyphens, underscores)",
+    "nameHelp": "A unique identifier for this mapping",
     "ipAddress": "IP Address",
     "ipHelp": "The IP address to assign to this device",
     "macAddress": "MAC Address",
     "macHelp": "The hardware MAC address of the device",
-    "duidHelp": "Client DUID. Use this instead of or with a MAC address.",
     "disable": "Disable Mapping",
     "disableHelp": "When disabled, this mapping will not assign the IP to the device",
     "create": "Create Mapping"
@@ -91,7 +97,8 @@
     "mode": "Mode",
     "remote": "Remote",
     "certificate": "Certificate",
-    "caCertificate": "CA certificate"
+    "caCertificate": "CA certificate",
+    "certificatePair": "High availability needs both a certificate and a CA certificate, or neither"
   },
   "settings": {
     "saveFailed": "Failed to save server settings",
@@ -99,6 +106,7 @@
     "description": "Bind the DHCP listener and toggle host-file options",
     "listenAddresses": "Listen addresses",
     "listenInterfaces": "Listen interfaces",
+    "listenBoth": "Set listen addresses or listen interfaces, not both",
     "hostfileUpdate": "Update hosts file from leases",
     "hostDeclName": "Use host declaration name"
   },
@@ -121,34 +129,34 @@
     "tsigSecret": "TSIG secret",
     "errors": {
       "tsigKeyIncomplete": "Each TSIG key needs an algorithm, and a new key needs a secret",
+      "secretInvalid": "The secret of TSIG key {name} is not base64",
       "dnsServerAddress": "Each DNS server needs an address",
       "unknownKey": "A domain uses a TSIG key that is not configured",
       "duplicateName": "Each TSIG key, domain, and DNS server needs a unique name",
-      "missingName": "Each TSIG key, domain, and DNS server needs a name"
+      "missingName": "Each TSIG key, domain, and DNS server needs a name",
+      "nothingSet": "Set at least one dynamic DNS value"
     }
   },
   "subnetForm": {
     "errors": {
       "networkNameRequired": "Network name is required",
+      "networkNameTaken": "A shared network named {network} already exists",
+      "networkNameInvalid": "Network name may only contain letters, numbers, and . _ - +",
       "selectExistingNetwork": "Please select an existing network",
       "subnetRequired": "Subnet is required",
       "subnetInvalid": "Invalid subnet CIDR format. Use format like 192.168.1.0/24",
+      "subnetOverlap": "The subnet overlaps {subnet} in shared network {network}",
       "defaultRouterRequired": "Default router (gateway) is required",
       "defaultRouterInvalid": "Invalid default router IP address",
       "defaultRouterOutside": "Default router must be within the subnet",
       "nameServerRequired": "At least one name server is required",
-      "nameServerInvalid": "Invalid name server IP address: {value}",
       "domainNameRequired": "Domain name is required",
-      "domainNameInvalid": "Invalid domain name format",
-      "domainSearchInvalid": "Invalid domain search format: {value}",
       "leaseRequired": "Lease time is required",
       "rangeRequired": "At least one DHCP range with start and stop addresses is required",
       "rangeInvalid": "Invalid DHCP range: {start} - {stop}. Both IPs must be valid, within subnet, and start must be <= stop",
+      "rangeOverlap": "DHCP range {start} - {stop} overlaps another range in the subnet",
       "excludeInvalid": "Invalid exclude IP address: {value}",
-      "excludeOutside": "Exclude address {value} must be within the subnet",
-      "timeServerInvalid": "Invalid time server IP address: {value}",
-      "ntpServerInvalid": "Invalid NTP server IP address: {value}. NTP servers must be IP addresses, not hostnames",
-      "winsServerInvalid": "Invalid WINS server IP address: {value}"
+      "excludeOutside": "Exclude address {value} must be within the subnet"
     },
     "tabs": {
       "basic": "Basic",
@@ -360,6 +368,9 @@
     "addRoute": "Add route",
     "routePrefix": "Route prefix",
     "routeNextHop": "Next hop",
+    "routeIncomplete": "A static route needs both a prefix and a next hop",
+    "routeTwice": "The route {value} is listed twice",
+    "valueInvalid": "{field}: {value} is not a valid value",
     "parameters": "Parameters",
     "labels": {
       "ignore-client-id": "Ignore client ID",

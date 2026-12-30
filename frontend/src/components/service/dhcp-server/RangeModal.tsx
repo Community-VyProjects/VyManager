@@ -31,9 +31,10 @@ import {
   catalogCreateOps,
   catalogDraftFrom,
   catalogOps,
-  catalogRangeProblem,
+  catalogProblem,
   type CatalogDraft,
 } from "./dhcp-catalog";
+import { useCatalogProblemText } from "./useCatalogProblemText";
 import {
   emptyRangeDraft,
   nextRangeId,
@@ -52,7 +53,7 @@ interface RangeModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   network: DHCPSharedNetwork;
-  capabilities?: DHCPCapabilitiesResponse | null;
+  capabilities: DHCPCapabilitiesResponse;
   existing?: { subnet: string; range: DHCPRange } | null;
   /** Names of the configured client classes, for the range's client-class pick. */
   clientClasses: string[];
@@ -69,8 +70,9 @@ export function RangeModal({
 }: RangeModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const problemText = useCatalogProblemText();
   const isEdit = modalIsEdit(existing);
-  const rangeLeaves = capabilities?.catalog?.range ?? NO_LEAVES;
+  const rangeLeaves = capabilities.catalog?.range ?? NO_LEAVES;
   // The page remounts this dialog on every open, so the drafts start from the stored range.
   const [draft, setDraft] = useState<RangeDraft>(() => {
     if (existing) return rangeDraftFrom(existing.subnet, existing.range);
@@ -96,16 +98,16 @@ export function RangeModal({
   };
 
   const handleSubmit = async () => {
-    const validationError = isEdit
-      ? validateRangeShared(draft)
-      : validateRangeCreate(draft);
+    const validationError = existing
+      ? validateRangeShared(draft, network, existing.range.range_id)
+      : validateRangeCreate(draft, network);
     if (validationError) {
-      setError(t(validationError));
+      setError(typeof validationError === "string" ? t(validationError) : t(validationError.key, validationError.values));
       return;
     }
-    const badOption = catalogRangeProblem(rangeLeaves, catalogDraft);
+    const badOption = catalogProblem(rangeLeaves, catalogDraft);
     if (badOption) {
-      setError(tc("rangeError", { field: t(`catalog.labels.${badOption.token}`), min: badOption.min, max: badOption.max }));
+      setError(problemText(badOption));
       return;
     }
 

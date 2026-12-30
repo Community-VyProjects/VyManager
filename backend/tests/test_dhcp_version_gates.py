@@ -149,10 +149,42 @@ def test_ddns_scalar_rejects_unknown_field():
         builder.delete_ddns_scalar("bogus-leaf")
 
 
+@pytest.mark.parametrize("node", ["tsig-key", "forward-domain", "reverse-domain", "send-updates"])
+def test_ddns_scalar_refuses_the_other_nodes_beside_the_scalars(node):
+    """Deleting ``tsig-key`` as a scalar would take every key."""
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="dynamic-dns-update field"):
+        builder.set_ddns_scalar(node, "x")
+    with pytest.raises(ValueError, match="dynamic-dns-update field"):
+        builder.delete_ddns_scalar(node)
+    assert builder.get_operations() == []
+
+
 def test_ddns_domain_rejects_unknown_kind():
     builder = DHCPServerBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
         builder.set_ddns_domain("sideways-domain", "example.com")
+
+
+@pytest.mark.parametrize(
+    "op, args",
+    [
+        ("set_ddns_domain", ()),
+        ("delete_ddns_domain", ()),
+        ("set_ddns_domain_key_name", ("k1",)),
+        ("delete_ddns_domain_key_name", ()),
+        ("set_ddns_domain_dns_server_address", ("1", "192.0.2.1")),
+        ("set_ddns_domain_dns_server_port", ("1", "53")),
+        ("delete_ddns_domain_dns_server", ("1",)),
+        ("delete_ddns_domain_dns_server_port", ("1",)),
+    ],
+)
+def test_ddns_domain_ops_refuse_a_tsig_key(op, args):
+    """``tsig-key`` sits beside the domain lists and has none of their children."""
+    builder = DHCPServerBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="dynamic-dns-update domain list"):
+        getattr(builder, op)("tsig-key", "example.com", *args)
+    assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("field", DDNS_SCALAR_FIELDS)

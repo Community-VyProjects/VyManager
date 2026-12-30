@@ -169,7 +169,7 @@ def test_delete_getter_names_are_not_ops(name):
     ("delete_vrf_dhcp_ha_mode", "takes no value"),
     ("delete_vrf_dhcpv6_preference", "takes no value"),
     ("delete_vrf_rpki_expire_interval", "takes no value"),
-    ("delete_vrf_dhcp_dynamic_dns_update_dns_server", "takes no value"),
+    ("delete_vrf_dhcpv6_global_parameters", "takes no value"),
 ])
 def test_value_on_a_valueless_op_is_not_dropped(name, message):
     """Dropping it would delete or set the whole node instead of the leaf asked for."""

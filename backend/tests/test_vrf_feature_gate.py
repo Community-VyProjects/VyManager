@@ -19,6 +19,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcp_server.dhcp_server_catalog import LEAF_RANGES
 from vyos_mappers.dhcp_server.dhcp_server_versions.v1_5 import DHCPServerMapperV1_5
 from vyos_mappers.dhcpv6_server.dhcpv6_server_versions.v1_5 import DHCPv6ServerMapperV1_5
+from vyos_mappers.system.time_zones import TIME_ZONES
 from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_mappers.vrf.vrf_versions import VrfMapperV1_5, get_vrf_mapper
 
@@ -162,6 +163,7 @@ def test_service_ranges_match_the_lab_validators(version):
             "ha_status": ["primary", "secondary"],
             "ddns_toggle": ["enable", "disable"],
             "ddns_replace_client_name": ["never", "always", "when-present", "when-not-present"],
+            "time_zone": list(TIME_ZONES),
         },
     }
     assert capabilities["dhcpv6"] == {

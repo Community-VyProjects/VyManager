@@ -14,14 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   dhcpServerService,
+  failoverProblem,
+  failoverValueProblem,
   type DHCPCapabilitiesResponse,
   type DHCPFailoverConfig,
 } from "@/lib/api/dhcp-server";
@@ -59,6 +54,7 @@ export function DHCPFailoverModal({
 }: DHCPFailoverModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
+  const tp = useTranslations("dhcpv6Server.problems");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The page remounts this dialog on every open, so the form starts from the stored config.
@@ -71,10 +67,26 @@ export function DHCPFailoverModal({
   const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open && canCert);
 
   const set = (field: keyof DHCPFailoverConfig, value: string) => {
-    setForm((prev) => ({ ...prev, [field]: value === "__none__" ? "" : value }));
+    setForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const handleSubmit = async () => {
+    const labels = {
+      name: tc("name"),
+      remote: t("failover.remote"),
+      source_address: tc("sourceAddress"),
+      status: tc("status"),
+    };
+    const problem = failoverProblem(form);
+    if (problem) {
+      setError(problem.field ? tp("required", { label: labels[problem.field] }) : t("failover.certificatePair"));
+      return;
+    }
+    const badValue = failoverValueProblem(form, failoverCaps?.address_families ?? []);
+    if (badValue) {
+      setError(t("catalog.valueInvalid", { field: labels[badValue.field], value: badValue.value }));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -103,19 +115,14 @@ export function DHCPFailoverModal({
         <fieldset disabled={loading} className="space-y-3 py-2 min-w-0">
           <div className="space-y-1">
             <Label htmlFor="failover-mode">{t("failover.mode")}</Label>
-            <Select value={form.mode || "__none__"} onValueChange={(v) => set("mode", v)} disabled={loading}>
-              <SelectTrigger id="failover-mode">
-                <SelectValue placeholder={t("unset")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">{t("unset")}</SelectItem>
-                {modes.map((mode) => (
-                  <SelectItem key={mode} value={mode}>
-                    {mode}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <NamedListSelect
+              id="failover-mode"
+              value={form.mode ?? ""}
+              names={modes}
+              noneLabel={tc("notSet")}
+              onValueChange={(v) => set("mode", v)}
+              disabled={loading}
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor="failover-name">{tc("name")}</Label>
@@ -141,19 +148,14 @@ export function DHCPFailoverModal({
           </div>
           <div className="space-y-1">
             <Label htmlFor="failover-status">{tc("status")}</Label>
-            <Select value={form.status || "__none__"} onValueChange={(v) => set("status", v)} disabled={loading}>
-              <SelectTrigger id="failover-status">
-                <SelectValue placeholder={t("unset")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">{t("unset")}</SelectItem>
-                {statuses.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {status}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <NamedListSelect
+              id="failover-status"
+              value={form.status ?? ""}
+              names={statuses}
+              noneLabel={tc("notSet")}
+              onValueChange={(v) => set("status", v)}
+              disabled={loading}
+            />
           </div>
           {canCert && (
             <>

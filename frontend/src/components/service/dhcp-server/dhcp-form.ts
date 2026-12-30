@@ -12,17 +12,20 @@ import {
   DHCPServerService,
   rangeAddressOps,
   type DHCPBatchOperation,
+  type DHCPCapabilitiesResponse,
   type DHCPRange,
   type DHCPSharedNetwork,
   type DHCPStaticMapping,
+  type DHCPSubnet,
 } from "@/lib/api/dhcp-server";
 import type { SaveIssue } from "@/lib/save-issue";
 import type { VyOSResponse } from "@/lib/types/api";
 import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/description";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isDuid } from "@/lib/validators/dhcp-option";
 import { isMacAddress } from "@/lib/validators/mac-address";
-import { isPlainName } from "@/lib/validators/tag-name";
 import { ANY_WHOLE, firstFreeId } from "@/lib/validators/number-range";
+import { isIPInSubnet, rangeError, type ServerPoolError } from "./dhcp-server-form";
 
 const DOTTED_QUAD = /^(\d{1,3}\.){3}\d{1,3}$/;
 
@@ -47,7 +50,14 @@ export type DhcpFormError =
   | "validation.mappingNameInvalid"
   | "validation.ipRequired"
   | "validation.macOrDuidRequired"
-  | "validation.macRequired";
+  | "validation.macRequired"
+  | "validation.macAndDuid"
+  | "validation.duidInvalid"
+  | "validation.ipOutside"
+  | "validation.mappingNameTaken"
+  | "validation.ipTaken"
+  | "validation.macTaken"
+  | "validation.duidTaken";
 
 export interface RangeDraft {
   subnet: string;
@@ -69,12 +79,21 @@ export function rangeDraftFrom(subnet: string, range: DHCPRange): RangeDraft {
   };
 }
 
+function subnetOf(network: DHCPSharedNetwork, subnetCidr: string): DHCPSubnet | undefined {
+  return network.subnets.find((entry) => entry.subnet === subnetCidr);
+}
+
 export function nextRangeId(network: DHCPSharedNetwork, subnetCidr: string): string {
-  const subnet = network.subnets.find((entry) => entry.subnet === subnetCidr);
+  const subnet = subnetOf(network, subnetCidr);
   return firstFreeId((subnet?.ranges ?? []).map((range) => range.range_id), 0, ANY_WHOLE);
 }
 
-export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {
+/** The checks of create and edit; `rangeId` is the stored range an edit writes to. */
+export function validateRangeShared(
+  draft: RangeDraft,
+  network: DHCPSharedNetwork,
+  rangeId?: string,
+): DhcpFormError | ServerPoolError | null {
   const start = draft.startIp.trim();
   if (!start) {
     return "validation.startIpRequired";
@@ -91,14 +110,18 @@ export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {
     return octetAbove255(stop) ? "validation.stopIpOctets" : "validation.stopIpInvalid";
   }
 
-  return null;
+  const others = subnetOf(network, draft.subnet)?.ranges.filter((range) => range.range_id !== rangeId) ?? [];
+  return rangeError({ range_id: rangeId ?? "", start, stop }, others, draft.subnet);
 }
 
-export function validateRangeCreate(draft: RangeDraft): DhcpFormError | null {
+export function validateRangeCreate(
+  draft: RangeDraft,
+  network: DHCPSharedNetwork,
+): DhcpFormError | ServerPoolError | null {
   if (!draft.subnet) {
     return "validation.selectSubnet";
   }
-  return validateRangeShared(draft);
+  return validateRangeShared(draft, network);
 }
 
 export async function submitRangeCreate(
@@ -181,15 +204,54 @@ export function mappingDraftFrom(
 /** A mapping description the lab refuses; the modals word it from `common`. */
 export type MappingDescriptionIssue = SaveIssue<DescriptionProblemKey>;
 
-export function validateMappingShared(draft: MappingDraft): DhcpFormError | MappingDescriptionIssue | null {
+/** What a version takes on a static mapping. */
+export interface MappingRules {
+  duid: boolean;
+  /** The lab's full-match syntax of the name. */
+  namePattern: string;
+}
+
+export function mappingRules(capabilities: DHCPCapabilitiesResponse): MappingRules {
+  return {
+    duid: capabilities.fields.static_mapping_duid.supported,
+    namePattern: capabilities.patterns.static_mapping_name,
+  };
+}
+
+/** The checks of create and edit; `mappingName` is the stored mapping an edit writes to. */
+export function validateMappingShared(
+  draft: MappingDraft,
+  network: DHCPSharedNetwork,
+  rules: MappingRules,
+  mappingName?: string,
+): DhcpFormError | MappingDescriptionIssue | null {
   const ip = draft.ipAddress.trim();
   if (ip && !isIPv4Address(ip)) {
     return octetAbove255(ip) ? "validation.ipOctets" : "validation.ipInvalid";
   }
+  if (ip && !isIPInSubnet(ip, draft.subnet)) return "validation.ipOutside";
 
   const mac = draft.macAddress.trim();
   if (mac && !isMacAddress(mac)) {
     return "validation.macInvalid";
+  }
+
+  // The commit refuses an address with no identifier, and Kea takes one identifier at most.
+  const duid = draft.duid.trim();
+  if (duid && !isDuid(duid)) return "validation.duidInvalid";
+  if (mac && duid) return "validation.macAndDuid";
+  if (ip && !mac && !duid) return rules.duid ? "validation.macOrDuidRequired" : "validation.macRequired";
+
+  // Only enabled mappings of one subnet may not share a value; Kea reads an identifier in any case.
+  if (!draft.disabled) {
+    const others = (subnetOf(network, draft.subnet)?.static_mappings ?? []).filter(
+      (mapping) => mapping.name !== mappingName && !mapping.disable,
+    );
+    const taken = (value: string, stored: (mapping: DHCPStaticMapping) => string | undefined) =>
+      value !== "" && others.some((mapping) => stored(mapping)?.toLowerCase() === value.toLowerCase());
+    if (taken(ip, (mapping) => mapping.ip_address)) return "validation.ipTaken";
+    if (taken(mac, (mapping) => mapping.mac_address)) return "validation.macTaken";
+    if (taken(duid, (mapping) => mapping.duid)) return "validation.duidTaken";
   }
 
   return descriptionIssue(draft.description.trim());
@@ -197,7 +259,8 @@ export function validateMappingShared(draft: MappingDraft): DhcpFormError | Mapp
 
 export function validateMappingCreate(
   draft: MappingDraft,
-  canDuid: boolean,
+  network: DHCPSharedNetwork,
+  rules: MappingRules,
 ): DhcpFormError | MappingDescriptionIssue | null {
   if (!draft.subnet) {
     return "validation.selectSubnet";
@@ -205,21 +268,17 @@ export function validateMappingCreate(
   if (!draft.name.trim()) {
     return "validation.mappingNameRequired";
   }
-  if (!isPlainName(draft.name.trim())) {
+  if (!new RegExp(`^(?:${rules.namePattern})$`).test(draft.name.trim())) {
     return "validation.mappingNameInvalid";
+  }
+  if (subnetOf(network, draft.subnet)?.static_mappings.some((mapping) => mapping.name === draft.name.trim())) {
+    return "validation.mappingNameTaken";
   }
   if (!draft.ipAddress.trim()) {
     return "validation.ipRequired";
   }
 
-  const shared = validateMappingShared(draft);
-  if (shared) return shared;
-
-  if (!draft.macAddress.trim() && !(canDuid && draft.duid.trim())) {
-    return canDuid ? "validation.macOrDuidRequired" : "validation.macRequired";
-  }
-
-  return null;
+  return validateMappingShared(draft, network, rules);
 }
 
 export interface MappingUpdateConfig {

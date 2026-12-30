@@ -258,6 +258,13 @@ class DHCPv6ServerMapper(VersionedNodeMapper):
         """
         return self.get_subnet(name, subnet) + ["prefix-delegation"]
 
+    def get_subnet_vendor_option_delete(self, name: str, subnet: str) -> List[str]:
+        """The subnet's ``vendor-option`` container. Deleting its last Cisco TFTP
+        server alone leaves an empty container both labs fail to commit, so that
+        delete is this one.
+        """
+        return self.option_path(SUBNET, (name, subnet), "vendor-option cisco tftp-server")[:-2]
+
     # ========================================================================
     # Static mappings
     # ========================================================================

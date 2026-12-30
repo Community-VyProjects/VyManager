@@ -11,10 +11,17 @@
     "ipInvalid": "IP 地址格式无效",
     "macInvalid": "MAC 地址格式无效（应为 XX:XX:XX:XX:XX:XX）",
     "mappingNameRequired": "映射名称为必填项",
-    "mappingNameInvalid": "映射名称只能包含字母、数字、连字符和下划线",
+    "mappingNameInvalid": "映射名称无效",
     "ipRequired": "IP 地址为必填项",
     "macOrDuidRequired": "MAC 地址或 DUID 为必填项",
-    "macRequired": "MAC 地址为必填项"
+    "macRequired": "MAC 地址为必填项",
+    "macAndDuid": "静态映射只能设置 MAC 地址或 DUID 其中之一，不能同时设置",
+    "duidInvalid": "DUID 格式无效（应为：XX:XX:XX）",
+    "ipOutside": "IP 地址不在该子网内",
+    "mappingNameTaken": "该子网中已有同名的静态映射",
+    "ipTaken": "该子网中的另一个静态映射已使用此 IP 地址",
+    "macTaken": "该子网中的另一个静态映射已使用此 MAC 地址",
+    "duidTaken": "该子网中的另一个静态映射已使用此 DUID"
   },
   "networkLabel": "网络：",
   "subnet": "子网",
@@ -50,12 +57,11 @@
     "name": "映射名称",
     "namePlaceholder": "例如 server-1 或 printer-hp",
     "nameLocked": "映射名称不可更改",
-    "nameHelp": "此映射的唯一标识（字母、数字、连字符、下划线）",
+    "nameHelp": "此映射的唯一标识",
     "ipAddress": "IP 地址",
     "ipHelp": "分配给此设备的 IP 地址",
     "macAddress": "MAC 地址",
     "macHelp": "设备的硬件 MAC 地址",
-    "duidHelp": "客户端 DUID。可代替 MAC 地址或与其一起使用。",
     "disable": "禁用映射",
     "disableHelp": "禁用后，此映射不会为设备分配该 IP",
     "create": "创建映射"
@@ -91,7 +97,8 @@
     "mode": "模式",
     "remote": "远端地址",
     "certificate": "证书",
-    "caCertificate": "CA 证书"
+    "caCertificate": "CA 证书",
+    "certificatePair": "高可用需要同时设置证书和 CA 证书，或两者都不设置"
   },
   "settings": {
     "saveFailed": "保存服务器设置失败",
@@ -99,6 +106,7 @@
     "description": "绑定 DHCP 监听并切换 hosts 文件选项",
     "listenAddresses": "监听地址",
     "listenInterfaces": "监听接口",
+    "listenBoth": "监听地址和监听接口只能设置其中一种",
     "hostfileUpdate": "根据租约更新 hosts 文件",
     "hostDeclName": "使用主机声明名称"
   },
@@ -121,34 +129,34 @@
     "tsigSecret": "TSIG 密钥值",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",
+      "secretInvalid": "TSIG 密钥 {name} 的密钥值不是 base64",
       "dnsServerAddress": "每个 DNS 服务器都需要地址",
       "unknownKey": "某个域使用了未配置的 TSIG 密钥",
       "duplicateName": "每个 TSIG 密钥、域和 DNS 服务器的名称都必须唯一",
-      "missingName": "每个 TSIG 密钥、域和 DNS 服务器都需要名称"
+      "missingName": "每个 TSIG 密钥、域和 DNS 服务器都需要名称",
+      "nothingSet": "请至少设置一项动态 DNS"
     }
   },
   "subnetForm": {
     "errors": {
       "networkNameRequired": "网络名称为必填项",
+      "networkNameTaken": "名为 {network} 的共享网络已存在",
+      "networkNameInvalid": "网络名称只能包含字母、数字以及 . _ - +",
       "selectExistingNetwork": "请选择现有网络",
       "subnetRequired": "子网为必填项",
       "subnetInvalid": "子网 CIDR 格式无效。请使用类似 192.168.1.0/24 的格式",
+      "subnetOverlap": "该子网与共享网络 {network} 中的 {subnet} 重叠",
       "defaultRouterRequired": "默认网关为必填项",
       "defaultRouterInvalid": "默认网关 IP 地址无效",
       "defaultRouterOutside": "默认网关必须位于子网内",
       "nameServerRequired": "至少需要一个域名服务器",
-      "nameServerInvalid": "域名服务器 IP 地址无效：{value}",
       "domainNameRequired": "域名为必填项",
-      "domainNameInvalid": "域名格式无效",
-      "domainSearchInvalid": "搜索域格式无效：{value}",
       "leaseRequired": "租期为必填项",
       "rangeRequired": "至少需要一个包含起始和结束地址的 DHCP 地址范围",
       "rangeInvalid": "DHCP 地址范围无效：{start} - {stop}。两个 IP 都必须有效且位于子网内，并且起始地址必须小于等于结束地址",
+      "rangeOverlap": "DHCP 范围 {start} - {stop} 与该子网中的另一个范围重叠",
       "excludeInvalid": "排除 IP 地址无效：{value}",
-      "excludeOutside": "排除地址 {value} 必须位于子网内",
-      "timeServerInvalid": "时间服务器 IP 地址无效：{value}",
-      "ntpServerInvalid": "NTP 服务器 IP 地址无效：{value}。NTP 服务器必须是 IP 地址，而不是主机名",
-      "winsServerInvalid": "WINS 服务器 IP 地址无效：{value}"
+      "excludeOutside": "排除地址 {value} 必须位于子网内"
     },
     "tabs": {
       "basic": "基本",
@@ -360,6 +368,9 @@
     "addRoute": "添加路由",
     "routePrefix": "路由前缀",
     "routeNextHop": "下一跳",
+    "routeIncomplete": "静态路由需要同时设置前缀和下一跳",
+    "routeTwice": "路由 {value} 重复列出",
+    "valueInvalid": "{field}：{value} 不是有效的值",
     "parameters": "参数",
     "labels": {
       "ignore-client-id": "忽略客户端 ID",

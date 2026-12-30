@@ -2,12 +2,12 @@
 // Each `op` must have matching backend `set_<op>` / `delete_<op>` batch methods.
 
 import type { VrfDhcpRangeKey, VrfDhcpv6RangeKey } from "@/lib/api/vrf";
-import type { SchemaFieldKind } from "@/lib/api/vrf-schema-save-ops";
-import { FieldSpec, SectionSpec } from "./types";
+import { highAvailabilityCheck } from "@/lib/api/vrf-dhcp-checks";
+import { FieldKind, SectionSpec } from "./types";
 
 const DDNS_TOGGLES = ["send-updates", "conflict-resolution", "update-on-renew", "override-client-update", "override-no-update"];
 
-function ddnsKind(leaf: string): SchemaFieldKind<VrfDhcpRangeKey> & Pick<FieldSpec<VrfDhcpRangeKey>, "valuesKey"> {
+function ddnsKind(leaf: string): FieldKind<VrfDhcpRangeKey> {
   if (leaf === "ttl-percent") return { type: "number", rangeKey: "ddns_ttl_percent" };
   if (leaf === "replace-client-name") return { type: "select", valuesKey: "ddns_replace_client_name" };
   return DDNS_TOGGLES.includes(leaf) ? { type: "select", valuesKey: "ddns_toggle" } : { type: "text" };
@@ -23,6 +23,7 @@ export const DHCP_SCHEMA: SectionSpec<VrfDhcpRangeKey>[] = [
   },
   {
     title: "High availability",
+    check: highAvailabilityCheck,
     fields: [
       { op: "vrf_dhcp_ha_mode", label: "Mode", type: "select", valuesKey: "ha_mode", path: ["high-availability", "mode"] },
       { op: "vrf_dhcp_ha_status", label: "Status", type: "select", valuesKey: "ha_status", path: ["high-availability", "status"] },
