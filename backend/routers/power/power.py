@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from typing import Any, Callable, Literal, Optional, cast
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 import re
 import uuid
 from contextlib import AbstractAsyncContextManager
@@ -32,17 +32,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/power", tags=["power"])
 
 
+# The timezone of a device that has none set.
+_DEFAULT_ZONE = ZoneInfo("UTC")
+
+
 def _utcnow() -> datetime:
     """Naive UTC now, the form scheduledTime is stored in."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def _device_zone(vyos_timezone: Optional[str]) -> ZoneInfo:
-    """The device's timezone; UTC, the VyOS default, when none is set or the name is unknown."""
-    try:
-        return ZoneInfo(vyos_timezone or "UTC")
-    except (ValueError, OSError, ZoneInfoNotFoundError):
-        return ZoneInfo("UTC")
 
 
 def _current_offset(zone: ZoneInfo) -> timedelta:
@@ -78,8 +74,9 @@ _DATE_ACTION_DETAIL = "A date can only be given for the 'at' action"
 _PASSED_DETAIL = "That date and time has already passed on the router"
 _NO_TIMEZONE_DETAIL = "Could not read the router's timezone"
 _IN_DETAIL = "Minutes (a whole number from 1 to 9999999) required for 'in' action"
-# powerctrl.py answers a rejected request with HTTP 200 and one of these lines.
+# A crash of powerctrl.py also comes back with HTTP 200.
 _TRACEBACK_MARKER = "Traceback (most recent call last)"
+# powerctrl.py answers a rejected request with HTTP 200 and one of these lines.
 _REJECTED_MARKERS = ("Invalid", "Error", "Failed", "Could not", "Incorrect")
 
 
@@ -143,7 +140,7 @@ def _power_mapper(service: VyOSService) -> PowerMapper:
 # ========================================================================
 
 
-def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Optional[datetime]:
+def parse_scheduled_time(output: str, zone: ZoneInfo = _DEFAULT_ZONE) -> Optional[datetime]:
     """
     Parse scheduled time from VyOS 'show reboot' output and convert to UTC.
 
@@ -151,9 +148,7 @@ def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Op
 
     Args:
         output: VyOS command output
-        vyos_timezone: VyOS timezone (e.g., "America/Chicago"). If provided,
-                      the parsed time is treated as being in this timezone
-                      and converted to UTC. UTC when it is not known.
+        zone: The device's timezone, which the parsed time is read in.
 
     Returns:
         datetime in UTC, or None if parsing fails
@@ -171,7 +166,7 @@ def parse_scheduled_time(output: str, vyos_timezone: Optional[str] = None) -> Op
         return None
     try:
         reported = datetime.strptime(match.group(2), "%Y-%m-%d %H:%M:%S")
-        return reported - _current_offset(_device_zone(vyos_timezone))
+        return reported - _current_offset(zone)
     except (ValueError, OverflowError):
         return None
 
@@ -275,16 +270,17 @@ async def get_scheduled_power_status(
     return status(scheduled=True)
 
 
-async def get_vyos_timezone(service) -> Optional[str]:
+async def get_vyos_timezone(service) -> ZoneInfo:
     """
     Get the timezone configured on the VyOS device.
 
     Returns:
-        Timezone string (e.g., "America/Chicago") or None when none is set.
-        Raises when the config cannot be read.
+        The timezone, UTC when none is set. Raises when the config cannot be
+        read or the name is unknown here.
     """
     full_config = await run_in_threadpool(service.get_full_config)
-    return full_config.get("system", {}).get("time-zone")
+    name = full_config.get("system", {}).get("time-zone")
+    return ZoneInfo(name) if name else _DEFAULT_ZONE
 
 
 def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
@@ -421,17 +417,15 @@ async def _run_power_action(
     # 'at' takes and replies with the device-local time, so the timezone converts it.
     # Without it a date could fire at another hour, so that is refused; a time
     # alone is read by the device itself and only its stored copy may be off.
-    vyos_timezone = None
+    zone = _DEFAULT_ZONE
     if body.action == "at":
         try:
-            vyos_timezone = await get_vyos_timezone(service)
+            zone = await get_vyos_timezone(service)
         except Exception as exc:
             logger.warning("Could not read the timezone for a scheduled %s: %r", kind, exc)
             if body.date is not None:
                 raise HTTPException(status_code=502, detail=_NO_TIMEZONE_DETAIL)
-    path, scheduled_time = _action_path(
-        _power_mapper(service), body, _device_zone(vyos_timezone)
-    )
+    path, scheduled_time = _action_path(_power_mapper(service), body, zone)
 
     try:
         if kind == "reboot":
@@ -442,7 +436,7 @@ async def _run_power_action(
 
         if body.action == "at":
             output = response.result if isinstance(response.result, str) else ""
-            scheduled_time = parse_scheduled_time(output, vyos_timezone)
+            scheduled_time = parse_scheduled_time(output, zone)
             if not scheduled_time:
                 logger.warning("Could not read the scheduled %s time from %r", kind, response.result)
     except HTTPException:

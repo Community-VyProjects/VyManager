@@ -235,7 +235,6 @@ def clock(monkeypatch):
     [
         ("UTC", "2030-01-16", "3:5", ["03:05", "16/01/2030"], datetime(2030, 1, 16, 3, 5)),
         (None, "2030-01-15", "12:01", ["12:01", "15/01/2030"], datetime(2030, 1, 15, 12, 1)),
-        ("No/Such_Zone", "2030-01-16", "03:00", ["03:00", "16/01/2030"], datetime(2030, 1, 16, 3)),
         # already the 15th at noon in UTC, but 06:00 in Chicago
         ("America/Chicago", "2030-01-15", "06:01", ["06:01", "15/01/2030"], datetime(2030, 1, 15, 12, 1)),
         # daylight-saving time (UTC-5) by then: the device counts with today's UTC-6
@@ -325,9 +324,15 @@ def test_a_time_the_clock_reads_twice_means_the_next_one(client, device, monkeyp
     assert device["calls"][0][1] == ["at", (fires_at + offset).strftime("%H:%M"), "date", "03/11/2030"]
 
 
+UNREADABLE_ZONES = pytest.mark.parametrize(
+    "zone", [RuntimeError("no answer"), "No/Such_Zone"], ids=["no answer", "unknown name"]
+)
+
+
 @pytest.mark.parametrize("route", ROUTES)
-def test_a_date_needs_the_routers_timezone(client, device, db, route):
-    device.update(timezone=RuntimeError("no answer"))
+@UNREADABLE_ZONES
+def test_a_date_needs_the_routers_timezone(client, device, db, route, zone):
+    device.update(timezone=zone)
     resp = client.http.post(route, json={"action": "at", "value": "03:00", "date": "2030-07-15"})
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Could not read the router's timezone"
@@ -336,8 +341,9 @@ def test_a_date_needs_the_routers_timezone(client, device, db, route):
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_a_time_alone_is_sent_without_the_routers_timezone(client, device, route):
-    device.update(timezone=RuntimeError("no answer"))
+@UNREADABLE_ZONES
+def test_a_time_alone_is_sent_without_the_routers_timezone(client, device, route, zone):
+    device.update(timezone=zone)
     resp = client.http.post(route, json={"action": "at", "value": "03:00"})
     assert resp.status_code == 200, resp.text
     assert device["calls"] == [(route.rsplit("/", 1)[1], ["at", "03:00"])]
