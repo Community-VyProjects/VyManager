@@ -530,7 +530,7 @@ def test_a_channel_that_does_not_open_is_told_as_one(opened, monkeypatch, router
 
 def test_only_a_stop_frame_or_a_closed_socket_ends_the_capture(opened):
     async def run(last):
-        frames = iter([{"command": "anything"}, ValueError("not JSON"), KeyError("text"), ["stop"], {"type": "other"}, last])
+        frames = iter([{"command": "anything"}, ValueError("not JSON"), KeyError("text"), RecursionError("nested"), ["stop"], {"type": "other"}, last])
 
         class Socket(_Socket):
             async def receive_json(self):
@@ -647,7 +647,7 @@ def test_two_captures_opened_together_leave_the_first(opened, bus):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("frame", [KeyError("text"), ValueError("not JSON")])
+@pytest.mark.parametrize("frame", [KeyError("text"), ValueError("not JSON"), RecursionError("nested")])
 def test_the_console_drops_a_malformed_frame_and_ends_when_the_socket_is_closed(opened, frame):
     frames = iter([frame, RuntimeError("WebSocket is not connected")])
 
@@ -689,6 +689,7 @@ def test_the_console_drops_a_size_that_is_no_number(opened):
 @pytest.mark.parametrize("frame, refusal", [
     (ValueError, "Invalid command message"),  # text that is not JSON
     (KeyError, "Invalid command message"),    # a binary frame
+    (RecursionError, "Invalid command message"),  # nested too deep
     (["monitor_log"], "Invalid command message"),
     ({}, "Invalid command message"),
     ({"command": "anything", "params": None}, "Invalid command message"),
@@ -704,8 +705,8 @@ def test_a_first_frame_that_is_no_command_is_told_and_closed(opened, monkeypatch
         async def receive_json(self):
             if frame is ValueError:
                 return json.loads("{")
-            if frame is KeyError:
-                raise KeyError("text")
+            if frame in (KeyError, RecursionError):
+                raise frame("receive_json")
             return frame if frame is not None else await asyncio.Event().wait()
 
     monkeypatch.setattr(monitoring, "build_command", build)

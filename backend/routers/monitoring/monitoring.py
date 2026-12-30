@@ -28,6 +28,7 @@ from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh, forget_instance_pins
 from utils.stream_tasks import (
+    NOT_JSON,
     SshIdle,
     SshLost,
     close_socket,
@@ -389,10 +390,10 @@ async def websocket_monitor(websocket: WebSocket):
             while True:
                 try:
                     msg = await websocket.receive_json()
+                except NOT_JSON:
+                    continue  # Drop the frame, keep the capture running.
                 except (WebSocketDisconnect, RuntimeError):
                     return  # Closed: receive_json raises RuntimeError at once from then on.
-                except (KeyError, ValueError):
-                    continue  # Not a JSON text frame: drop it, keep the capture running.
                 if isinstance(msg, dict) and msg.get("type") == "stop":
                     return
 
@@ -462,6 +463,6 @@ async def _receive_command(websocket: WebSocket) -> str:
             start = MonitorCommand.model_validate(await websocket.receive_json())
     except TimeoutError as exc:
         raise ValueError("No command received") from exc
-    except (KeyError, ValueError) as exc:
+    except NOT_JSON as exc:
         raise ValueError("Invalid command message") from exc
     return build_command(start.command, start.params)

@@ -35,6 +35,7 @@ from stream_auth import SignInRefused, sign_in_websocket, watch_stream_access
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 from utils.stream_tasks import (
+    NOT_JSON,
     SshIdle,
     SshLost,
     close_socket,
@@ -360,11 +361,11 @@ async def websocket_console(websocket: WebSocket):
                 try:
                     msg = await websocket.receive_json()
 
+                except NOT_JSON:
+                    continue  # Drop the frame, keep the session alive.
+
                 except (WebSocketDisconnect, RuntimeError):
                     return  # Closed: receive_json raises RuntimeError at once from then on.
-
-                except (KeyError, ValueError):
-                    continue  # Not a JSON text frame: drop it, keep the session alive.
 
                 if not isinstance(msg, dict):
                     continue

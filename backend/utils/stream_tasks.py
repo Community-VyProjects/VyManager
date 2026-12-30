@@ -9,6 +9,10 @@ from fastapi import WebSocket
 
 logger = logging.getLogger(__name__)
 
+# What ``receive_json`` raises for a frame that is not JSON text: binary, malformed, nested too deep.
+# Caught before RuntimeError, which it raises for a closed socket and RecursionError is one of.
+NOT_JSON = (KeyError, ValueError, RecursionError)
+
 FAREWELL_SECONDS = 2  # a client that has stopped reading must not hold up the end of its stream
 
 
