@@ -1,9 +1,12 @@
-import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig, HTTPSRangeKey } from "./https";
+import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig, HTTPSRangeKey, HTTPSRestOidc } from "./https";
 import { withDraftValue } from "../multi-value-drafts";
 import { firstRangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isIPAddressOrCidr, isIPAddressOrLinkLocal } from "../validators/ip-address";
+import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { parseWhole, type NumberRange } from "../validators/number-range";
+import { isWebUrl } from "../validators/web-url";
 import {
+  changedValue,
   firstDuplicate,
   flag,
   leaf,
@@ -36,6 +39,15 @@ export function httpsRestContainer(capabilities: Capabilities): boolean {
   return feature(capabilities, "api_rest")?.supported === true;
 }
 
+export function httpsRestAuth(capabilities: Capabilities): boolean {
+  return feature(capabilities, "api_rest_auth")?.supported === true;
+}
+
+/** The values of `certificates verify-client`; empty on a version without the leaf. */
+export function httpsVerifyClientModes(capabilities: Capabilities): string[] {
+  return stringList(feature(capabilities, "verify_client")?.modes);
+}
+
 export function httpsTlsVersions(capabilities: Capabilities): string[] {
   return stringList(feature(capabilities, "tls_version")?.options);
 }
@@ -49,12 +61,15 @@ export function httpsTlsDefaults(capabilities: Capabilities): string[] {
 }
 
 /** The numeric leaves of the form. */
-export type HttpsNumberField = "port" | "bodySize" | "expiration" | "secretLength";
+export type HttpsNumberField =
+  | "port" | "bodySize" | "restExpiration" | "restSecretLength" | "expiration" | "secretLength";
 
-/** The served key of each numeric leaf. */
+/** The served key of each numeric leaf; the REST and GraphQL token leaves have the same bounds. */
 const NUMBER_LEAVES = {
   port: "port",
   bodySize: "request_body_size_limit",
+  restExpiration: "token_expiration",
+  restSecretLength: "secret_length",
   expiration: "token_expiration",
   secretLength: "secret_length",
 } as const satisfies Record<HttpsNumberField, HTTPSRangeKey>;
@@ -68,6 +83,8 @@ export function httpsRanges(capabilities: Pick<HTTPSCapabilities, "ranges"> | nu
   return {
     port: ranges[NUMBER_LEAVES.port],
     bodySize: ranges[NUMBER_LEAVES.bodySize],
+    restExpiration: ranges[NUMBER_LEAVES.restExpiration],
+    restSecretLength: ranges[NUMBER_LEAVES.restSecretLength],
     expiration: ranges[NUMBER_LEAVES.expiration],
     secretLength: ranges[NUMBER_LEAVES.secretLength],
   };
@@ -96,7 +113,7 @@ export const EMPTY_HTTPS_CONFIG: HTTPSConfig = {
   api: {
     keys: [],
     graphql: { enabled: false, introspection: false, authentication: {}, cors_allow_origins: [] },
-    rest: { enabled: false, debug: false, strict: false },
+    rest: { enabled: false, debug: false, strict: false, authentication: { oidc: {} } },
   },
 };
 
@@ -112,10 +129,16 @@ export interface HttpsForm {
   certificate: string;
   caCertificate: string;
   dhParams: string;
+  verifyClient: string;
   keys: HTTPSApiKey[];
   restEnabled: boolean;
   restDebug: boolean;
   restStrict: boolean;
+  restExpiration: string;
+  restSecretLength: string;
+  oidcIssuer: string;
+  oidcAudience: string;
+  oidcJwksUrl: string;
   graphqlEnabled: boolean;
   graphqlIntrospection: boolean;
   graphqlAuthType: string;
@@ -137,10 +160,16 @@ export function httpsForm(config: HTTPSConfig): HttpsForm {
     certificate: config.certificates.certificate ?? "",
     caCertificate: config.certificates.ca_certificate ?? "",
     dhParams: config.certificates.dh_params ?? "",
+    verifyClient: config.certificates.verify_client ?? "",
     keys: config.api.keys.map((key) => ({ ...key })),
     restEnabled: rest.enabled,
     restDebug: rest.debug,
     restStrict: rest.strict,
+    restExpiration: text(rest.authentication.expiration),
+    restSecretLength: text(rest.authentication.secret_length),
+    oidcIssuer: rest.authentication.oidc.issuer ?? "",
+    oidcAudience: rest.authentication.oidc.audience ?? "",
+    oidcJwksUrl: rest.authentication.oidc.jwks_url ?? "",
     graphqlEnabled: graphql.enabled,
     graphqlIntrospection: graphql.introspection,
     graphqlAuthType: graphql.authentication.auth_type ?? "",
@@ -167,7 +196,7 @@ export const NO_DRAFTS: HttpsDrafts = {
   keySecret: "",
 };
 
-export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | SecretMaskProblem;
+export type HttpsKeyProblem = "keyIncomplete" | "keyIdUnique" | "keyIdComma" | "keyQuote" | SecretMaskProblem;
 
 /**
  * Why the key in the add boxes cannot join the list; two blank boxes are no key. The batch joins
@@ -180,6 +209,7 @@ export function httpsNewKeyProblem(keys: HTTPSApiKey[], id: string, secret: stri
   if (!newId || !newSecret) return "keyIncomplete";
   if (keys.some((key) => key.id.trim() === newId)) return "keyIdUnique";
   if (newId.includes(",")) return "keyIdComma";
+  if (quoteIn(newId) || quoteIn(newSecret)) return "keyQuote";
   return secretMaskProblem(null, newSecret);
 }
 
@@ -200,17 +230,54 @@ export function withDrafts(form: HttpsForm, drafts: HttpsDrafts): HttpsForm {
   };
 }
 
-/** The numeric leaves as the save reads them: the token leaves are unset while GraphQL is off. */
+/** The numeric leaves as the save reads them: the token leaves are unset while their API is off. */
 function httpsNumbers(form: HttpsForm): Record<HttpsNumberField, string> {
   return {
     port: form.port,
     bodySize: form.bodySize,
+    restExpiration: form.restEnabled ? form.restExpiration : "",
+    restSecretLength: form.restEnabled ? form.restSecretLength : "",
     expiration: form.graphqlEnabled ? form.expiration : "",
     secretLength: form.graphqlEnabled ? form.secretLength : "",
   };
 }
 
 export type HttpsAddressProblem = "listenAddressInvalid" | "allowClientInvalid";
+
+export type HttpsAuthProblem =
+  | "verifyClientNeedsCa" | "jwksNeedsIssuer" | "oidcIssuerInvalid" | "oidcAudienceQuote" | "oidcJwksUrlInvalid"
+  | "corsOriginQuote";
+
+/** The OpenID Connect leaves as the save reads them: unset while the REST API is off. */
+function httpsOidc(form: HttpsForm): HTTPSRestOidc {
+  if (!form.restEnabled) return { issuer: null, audience: null, jwks_url: null };
+  return {
+    issuer: textOrNull(form.oidcIssuer),
+    audience: textOrNull(form.oidcAudience),
+    jwks_url: textOrNull(form.oidcJwksUrl),
+  };
+}
+
+/** The URL an edit gives an OIDC leaf when it is not a web URL, which the router itself does not check; else null. */
+function badOidcUrl(before: string | null | undefined, after: string | null | undefined): string | null {
+  const url = changedValue(before, after);
+  return url && (!isWebUrl(url) || quoteIn(url) || hasWhitespaceOrControl(url)) ? url : null;
+}
+
+/** What the API access leaves cannot hold: the two rules the 1.5 commit checks, a changed URL that is none, a quote. */
+function httpsAuthProblem(form: HttpsForm, original: HTTPSConfig): SaveIssue<HttpsAuthProblem> | null {
+  if (form.verifyClient && !form.caCertificate) return saveIssue("verifyClientNeedsCa");
+  const stored = original.api.rest.authentication.oidc;
+  const typed = httpsOidc(form);
+  if (typed.jwks_url && !typed.issuer) return saveIssue("jwksNeedsIssuer");
+  const issuer = badOidcUrl(stored.issuer, typed.issuer);
+  if (issuer) return saveIssue("oidcIssuerInvalid", { value: issuer });
+  if (typed.audience && quoteIn(typed.audience)) return saveIssue("oidcAudienceQuote");
+  const jwksUrl = badOidcUrl(stored.jwks_url, typed.jwks_url);
+  if (jwksUrl) return saveIssue("oidcJwksUrlInvalid", { value: jwksUrl });
+  const origin = firstRefused(form.corsOrigins, (value) => quoteIn(value) === null);
+  return origin === undefined ? null : saveIssue("corsOriginQuote", { value: origin });
+}
 
 /** The first filled value of a list the lab validator of its leaf refuses. */
 function firstRefused(values: string[], valid: (value: string) => boolean): string | undefined {
@@ -226,7 +293,8 @@ export function httpsProblem(
   form: HttpsForm,
   drafts: HttpsDrafts,
   ranges: HttpsRanges,
-): FieldRangeIssue<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem> | null {
+  original: HTTPSConfig,
+): FieldRangeIssue<HttpsNumberField> | SaveIssue<HttpsKeyProblem | HttpsAddressProblem | HttpsAuthProblem> | null {
   const bad = firstRangeIssue(httpsNumbers(form), ranges);
   if (bad) return bad;
   const typed = withDrafts(form, drafts);
@@ -234,6 +302,8 @@ export function httpsProblem(
   if (listen !== undefined) return saveIssue("listenAddressInvalid", { address: listen });
   const client = firstRefused(typed.allowClientAddresses, isIPAddressOrCidr);
   if (client !== undefined) return saveIssue("allowClientInvalid", { address: client });
+  const auth = httpsAuthProblem(typed, original);
+  if (auth) return auth;
   // The save diffs the keys through a map by id.
   const ids = form.keys.map((key) => key.id);
   if (firstDuplicate(ids) !== null) return saveIssue("keyIdUnique");
@@ -256,10 +326,20 @@ export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
       certificate: form.certificate || null,
       ca_certificate: form.caCertificate || null,
       dh_params: form.dhParams || null,
+      verify_client: form.verifyClient || null,
     },
     api: {
       keys: form.keys,
-      rest: { enabled: form.restEnabled, debug: form.restDebug, strict: form.restStrict },
+      rest: {
+        enabled: form.restEnabled,
+        debug: form.restDebug,
+        strict: form.restStrict,
+        authentication: {
+          expiration: parseWhole(numbers.restExpiration),
+          secret_length: parseWhole(numbers.restSecretLength),
+          oidc: httpsOidc(form),
+        },
+      },
       graphql: {
         enabled: form.graphqlEnabled,
         introspection: form.graphqlIntrospection,
@@ -274,9 +354,25 @@ export function httpsFormConfig(form: HttpsForm): HTTPSConfig {
   };
 }
 
+export type HttpsCutOff = "clientCertificate" | "restOff" | "noApiKey";
+
+/**
+ * Why no request of VyManager gets through once the edit is committed; null when nothing in it says so.
+ * VyManager sends no client certificate (a router that requires one answers 400), talks to the REST
+ * API, which 1.5 only runs with an `api rest` node, and signs in with an API key.
+ */
+export function httpsCutOff(original: HTTPSConfig, updated: HTTPSConfig, restContainer: boolean): HttpsCutOff | null {
+  if (changedValue(original.certificates.verify_client, updated.certificates.verify_client) === "required") {
+    return "clientCertificate";
+  }
+  if (restContainer && original.api.rest.enabled && !updated.api.rest.enabled) return "restOff";
+  return original.api.keys.length > 0 && updated.api.keys.length === 0 ? "noApiKey" : null;
+}
+
 /** Trim every field the save diffs, so the loaded and edited configs compare. */
 function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
-  const graphql = config.api.graphql;
+  const { rest, graphql } = config.api;
+  const { oidc } = rest.authentication;
   return {
     listen_addresses: textList(config.listen_addresses),
     allow_client_addresses: textList(config.allow_client_addresses),
@@ -289,10 +385,24 @@ function normalizeHttpsConfig(config: HTTPSConfig): HTTPSConfig {
       certificate: textOrNull(config.certificates.certificate),
       ca_certificate: textOrNull(config.certificates.ca_certificate),
       dh_params: textOrNull(config.certificates.dh_params),
+      verify_client: textOrNull(config.certificates.verify_client),
     },
     api: {
       keys: config.api.keys.map((key) => ({ id: key.id.trim(), key: secretText(key.key) })),
-      rest: { ...config.api.rest },
+      rest: {
+        enabled: rest.enabled,
+        debug: rest.debug,
+        strict: rest.strict,
+        authentication: {
+          expiration: rest.authentication.expiration ?? null,
+          secret_length: rest.authentication.secret_length ?? null,
+          oidc: {
+            issuer: textOrNull(oidc.issuer),
+            audience: textOrNull(oidc.audience),
+            jwks_url: textOrNull(oidc.jwks_url),
+          },
+        },
+      },
       graphql: {
         enabled: graphql.enabled,
         introspection: graphql.introspection,
@@ -330,6 +440,7 @@ export function httpsConfigured(config: HTTPSConfig): boolean {
     !!config.certificates.certificate ||
     !!config.certificates.ca_certificate ||
     !!config.certificates.dh_params ||
+    !!config.certificates.verify_client ||
     apiConfigured(config)
   );
 }
@@ -365,6 +476,16 @@ function diffRest(
   }
   flag(ops, "set_api_debug", "delete_api_debug", was.debug, now.debug);
   flag(ops, "set_api_strict", "delete_api_strict", was.strict, now.strict);
+  const wasAuth = was.authentication;
+  const nowAuth = now.authentication;
+  leaf(ops, "set_api_rest_auth_expiration", "delete_api_rest_auth_expiration", wasAuth.expiration, nowAuth.expiration);
+  leaf(ops, "set_api_rest_auth_secret_length", "delete_api_rest_auth_secret_length",
+    wasAuth.secret_length, nowAuth.secret_length);
+  leaf(ops, "set_api_rest_auth_oidc_issuer", "delete_api_rest_auth_oidc_issuer", wasAuth.oidc.issuer, nowAuth.oidc.issuer);
+  leaf(ops, "set_api_rest_auth_oidc_audience", "delete_api_rest_auth_oidc_audience",
+    wasAuth.oidc.audience, nowAuth.oidc.audience);
+  leaf(ops, "set_api_rest_auth_oidc_jwks_url", "delete_api_rest_auth_oidc_jwks_url",
+    wasAuth.oidc.jwks_url, nowAuth.oidc.jwks_url);
 }
 
 function diffGraphql(
@@ -442,6 +563,8 @@ export function buildHttpsSaveOps(
     before.certificates.ca_certificate, after.certificates.ca_certificate);
   leaf(ops, "set_certificates_dh_params", "delete_certificates_dh_params",
     before.certificates.dh_params, after.certificates.dh_params);
+  leaf(ops, "set_certificates_verify_client", "delete_certificates_verify_client",
+    before.certificates.verify_client, after.certificates.verify_client);
 
   if (!apiConfigured(after)) {
     if (apiConfigured(before)) ops.push({ op: "delete_api" });

@@ -38,37 +38,45 @@ describe("HTTPS screens", () => {
   it("checks the form in the save-ops file and only translates the answer", () => {
     assert.match(
       modal,
-      /const issue = httpsProblem\(form, drafts, ranges\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.params \}\)\n\s*: isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: t\("modal\.secretKey"\) \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
+      /const issue = httpsProblem\(form, drafts, ranges, original\);\n\s*if \(issue\) \{\n\s*setError\(\n\s*"field" in issue\n\s*\? tc\("rangeError", \{ field: numberLabels\[issue\.field\], \.\.\.issue\.params \}\)\n\s*: isSecretMaskProblem\(issue\.problem\)\n\s*\? tc\(issue\.problem, \{ field: t\("modal\.secretKey"\) \}\)\n\s*: t\(`modal\.errors\.\$\{issue\.problem\}`, issue\.params\),\n\s*\);\n\s*return;/,
     );
     // The check hands back the shared range issue itself: no message key per field.
     assert.match(saveOps, /const bad = firstRangeIssue\(httpsNumbers\(form\), ranges\);\n\s*if \(bad\) return bad;/);
     assert.doesNotMatch(saveOps, /Range`/);
     // The config sent is built from the same form and add-box text the check read.
-    assert.match(modal, /saveConfig\(original, httpsFormConfig\(withDrafts\(form, drafts\)\), \{\n\s*capsReady: capabilities !== null,/);
+    assert.match(modal, /const updated = httpsFormConfig\(withDrafts\(form, drafts\)\);/);
+    assert.match(modal, /saveConfig\(original, updated, \{ capsReady: capabilities !== null, corsIndependent, restContainer \}\);/);
     assert.doesNotMatch(modal, /capsReady: true/);
     assert.match(modal, /<Button onClick=\{handleSubmit\} disabled=\{loading \|\| !ranges\}>/);
   });
 
   it("edits every number as text through the shared field", () => {
-    assert.equal(modal.match(/\{numberField\("/g)?.length, 4);
-    for (const field of ["port", "bodySize", "expiration", "secretLength"]) {
+    assert.equal(modal.match(/\{numberField\("/g)?.length, 6);
+    for (const field of ["port", "bodySize", "restExpiration", "restSecretLength", "expiration", "secretLength"]) {
       assert.ok(modal.includes(`{numberField("${field}", `), field);
     }
     // One label table names the field and the value the save refuses; each label carries its unit.
     assert.match(
       modal,
-      /const numberLabels: Record<HttpsNumberField, string> = \{\n\s*port: tc\("port"\),\n\s*bodySize: t\("modal\.bodySizeLimitMb"\),\n\s*expiration: t\("modal\.tokenExpiration"\),\n\s*secretLength: t\("modal\.secretLength"\),\n\s*\};/,
+      /const numberLabels: Record<HttpsNumberField, string> = \{\n\s*port: tc\("port"\),\n\s*bodySize: t\("modal\.bodySizeLimitMb"\),\n\s*restExpiration: t\("modal\.restTokenExpiration"\),\n\s*restSecretLength: t\("modal\.restSecretLength"\),\n\s*expiration: t\("modal\.tokenExpiration"\),\n\s*secretLength: t\("modal\.secretLength"\),\n\s*\};/,
     );
     assert.match(modal, /<NumberField\n(?:(?!\/>)[\s\S])*label=\{numberLabels\[field\]\}/);
     assert.match(modal, /placeholder=\{preset === null \? undefined : tc\("defaultPlaceholder", \{ value: String\(preset\) \}\)\}/);
     for (const locale of ["en", "zh-CN"]) {
       const labels = messages(locale).modal as Catalog;
       assert.match(String(labels.bodySizeLimitMb), /MB/, locale);
-      assert.match(String(labels.tokenExpiration), /seconds|秒/, locale);
-      assert.match(String(labels.secretLength), /bytes|字节/, locale);
+      // The REST and GraphQL token leaves sit on two tabs: the label says which one a refusal means.
+      for (const [api, expiration, secretLength] of [
+        [/^REST /, "restTokenExpiration", "restSecretLength"], [/^GraphQL /, "tokenExpiration", "secretLength"],
+      ] as const) {
+        assert.match(String(labels[expiration]), api, locale);
+        assert.match(String(labels[expiration]), /seconds|秒/, locale);
+        assert.match(String(labels[secretLength]), api, locale);
+        assert.match(String(labels[secretLength]), /bytes|字节/, locale);
+      }
     }
     assert.match(modal, /<NumberField\n(?:(?!\/>)[\s\S])*range=\{ranges\?\.\[field\]\}/);
-    assert.equal(modal.match(/<Input\n/g)?.length, 1);
+    assert.equal(modal.match(/<Input\n/g)?.length, 2);
   });
 
   it("edits every list with the shared chip editor and saves its add-box text", () => {
@@ -87,6 +95,7 @@ describe("HTTPS screens", () => {
     assert.match(modal, /if \(!corsIndependent\) updateDrafts\(\{ corsOrigins: "" \}\);/);
     // Every add box shows a translated example.
     assert.equal(modal.match(/placeholder=\{t\("modal\.\w+Placeholder"\)\}/g)?.length, 3);
+    assert.equal(modal.match(/\{oidcField\("\w+", "[\w-]+", t\("[\w.]+"\), t\("modal\.\w+Placeholder"\)\)\}/g)?.length, 3);
     assert.doesNotMatch(modal, /CORS_ORIGIN_EXAMPLE|placeholder="/);
   });
 
@@ -122,8 +131,8 @@ describe("HTTPS screens", () => {
     assert.doesNotMatch(content, /setModalOpen\(true\)\}/);
   });
 
-  it("picks PKI objects and the auth type from the shared select and shows a failed PKI read", () => {
-    assert.equal(modal.match(/<NamedListSelect\n/g)?.length, 4);
+  it("picks PKI objects, the auth type and the client certificate check from the shared select and shows a failed PKI read", () => {
+    assert.equal(modal.match(/<NamedListSelect\n/g)?.length, 5);
     assert.doesNotMatch(modal, /<Select\b|SelectItem|\.catch\(/);
     // The PKI read is the shared hook, not a copy of it.
     assert.ok(modal.includes('import { usePickLists } from "@/hooks/usePickLists";'));
@@ -148,6 +157,25 @@ describe("HTTPS screens", () => {
     );
   });
 
+  it("offers the 1.5 leaves only where the device has them", () => {
+    assert.match(modal, /\{verifyClientModes\.length > 0 && \(/);
+    assert.match(modal, /names=\{verifyClientModes\}/);
+    assert.match(modal, /\{restAuth && form\.restEnabled && \(/);
+    assert.match(content, /\{hasVerifyClient && \(/);
+    assert.match(modal, /graphqlEnabled: false,\n\s*graphqlIntrospection: false,\n\s*graphqlAuthType: "",/);
+    // Turning REST off drops what the hidden fields hold.
+    assert.match(modal, /restExpiration: "",\n\s*restSecretLength: "",\n\s*oidcIssuer: "",\n\s*oidcAudience: "",\n\s*oidcJwksUrl: "",/);
+  });
+
+  it("asks before a save that cuts VyManager off, and sends nothing until then", () => {
+    assert.match(
+      modal,
+      /const reason = httpsCutOff\(original, updated, restContainer\);\n\s*if \(reason\) \{\n\s*setCutOff\(reason\);\n\s*setCutOffOpen\(true\);\n\s*return;\n\s*\}\n\s*setLoading\(true\);\n\s*try \{\n\s*await save\(\);/,
+    );
+    assert.match(modal, /description: t\(`modal\.cutOff\.\$\{cutOff\}`\),/);
+    assert.match(modal, /<PageConfirmDialog\n\s*open=\{cutOffOpen\}\n(?:(?!\/>)[\s\S])*destructive: true,\n\s*run: save,\n\s*onSuccess,/);
+  });
+
   it("hides the typed secret from autofill and names the icon buttons", () => {
     assert.equal(modal.match(/<SecretInput\n/g)?.length, 1);
     // An autofilled user name in the Key ID box would block every save as an incomplete key.
@@ -161,20 +189,24 @@ describe("HTTPS screens", () => {
 
   it("has every error key in both locales and none the screens stopped reading", () => {
     const keys = [
-      "keyIdUnique", "keyIdComma", "keyIncomplete",
-      "listenAddressInvalid", "allowClientInvalid", "configurationFailed",
+      "keyIdUnique", "keyIdComma", "keyQuote", "keyIncomplete",
+      "listenAddressInvalid", "allowClientInvalid",
+      "verifyClientNeedsCa", "jwksNeedsIssuer", "oidcIssuerInvalid", "oidcAudienceQuote", "oidcJwksUrlInvalid", "corsOriginQuote",
+      "configurationFailed",
     ];
     const en = leafKeys(messages("en"));
     assert.deepEqual(leafKeys(messages("zh-CN")), en);
     assert.deepEqual(en.filter((key) => key.startsWith("modal.errors.")), keys.map((key) => `modal.errors.${key}`));
 
-    // A key or address problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
-    const problems = ["HttpsKeyProblem", "HttpsAddressProblem"].flatMap(
-      (type) => new RegExp(`export type ${type} = ([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
+    // A key, address or authentication problem is read through `modal.errors.${issue.problem}`; every other key is read by name.
+    const problems = ["HttpsKeyProblem", "HttpsAddressProblem", "HttpsAuthProblem"].flatMap(
+      (type) => new RegExp(`export type ${type} =\\s+([^;]+);`).exec(saveOps)?.[1].match(/\w+/g) ?? [],
     ).filter((name) => name !== "SecretMaskProblem");
     assert.deepEqual([...problems].sort(), keys.filter((key) => key !== "configurationFailed").sort());
     const read = new Set([...(modal + content).matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]));
     for (const problem of problems) read.add(`modal.errors.${problem}`);
+    const cutOffs = /export type HttpsCutOff = ([^;]+);/.exec(saveOps)?.[1].match(/\w+/g) ?? [];
+    for (const reason of cutOffs) read.add(`modal.cutOff.${reason}`);
     assert.deepEqual([...read].sort(), [...en].sort());
 
     // Shared strings come from common.json, not a copy here.

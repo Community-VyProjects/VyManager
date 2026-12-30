@@ -35,6 +35,7 @@ class HTTPSCertificates(BaseModel):
     certificate: Optional[str] = None
     ca_certificate: Optional[str] = None
     dh_params: Optional[str] = None
+    verify_client: Optional[str] = None
 
 
 class HTTPSApiKey(BaseModel):
@@ -55,10 +56,23 @@ class HTTPSGraphQL(BaseModel):
     cors_allow_origins: List[str] = []
 
 
+class HTTPSRestOidc(BaseModel):
+    issuer: Optional[str] = None
+    audience: Optional[str] = None
+    jwks_url: Optional[str] = None
+
+
+class HTTPSRestAuth(BaseModel):
+    expiration: Optional[int] = None
+    secret_length: Optional[int] = None
+    oidc: HTTPSRestOidc = Field(default_factory=HTTPSRestOidc)
+
+
 class HTTPSRestAPI(BaseModel):
     enabled: bool = False
     debug: bool = False
     strict: bool = False
+    authentication: HTTPSRestAuth = Field(default_factory=HTTPSRestAuth)
 
 
 class HTTPSApi(BaseModel):
