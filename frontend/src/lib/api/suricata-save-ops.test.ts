@@ -10,6 +10,7 @@ import {
   configsEqual,
   emptyConfig,
   findCycle,
+  isNewPortValue,
   isSuricataInterfaceName,
   mergeMissingStandardGroups,
   reviewConfig,
@@ -51,7 +52,7 @@ describe("suricata setup", () => {
       assert.ok(config.port_groups.some((group) => group.name === name), name);
     }
     assert.equal(variableName("home-net"), "HOME_NET");
-    assert.deepEqual(blockers(config, EVE), []);
+    assert.deepEqual(blockers(config, EVE, null), []);
   });
 
   it("still creates the capture port groups when the extra variables are off", () => {
@@ -74,14 +75,14 @@ describe("suricata setup", () => {
 
 describe("suricata review", () => {
   it("blocks a save the device would reject with a message key", () => {
-    const reasons = blockers(setup({ interfaces: [], logAlerts: false }), EVE);
+    const reasons = blockers(setup({ interfaces: [], logAlerts: false }), EVE, null);
     assert.deepEqual(reasons.map((issue) => issue.key), ["noInterface"]);
   });
 
   it("warns when the capture variables are missing but does not block a custom group", () => {
     const config = setup({ logAlerts: false });
     config.port_groups = [{ name: "http-ports", members: [{ value: "80", exclude: false }], groups: [] }];
-    const issues = reviewConfig(config, EVE);
+    const issues = reviewConfig(config, EVE, null);
     assert.equal(issues.some((issue) => issue.level === "block"), false);
     const ports = issues.find((issue) => issue.key === "missingCapturePorts");
     assert.equal(ports?.values?.variables, "$GENEVE_PORTS, $VXLAN_PORTS, $TEREDO_PORTS");
@@ -90,10 +91,10 @@ describe("suricata review", () => {
   it("checks the log destination and types against the capability lists", () => {
     const config = setup();
     config.log = { ...config.log, filetype: "redis", types: ["alert", "geoip"], types_set: true };
-    const keys = blockers(config, EVE).map((issue) => [issue.key, issue.values?.type]);
+    const keys = blockers(config, EVE, null).map((issue) => [issue.key, issue.values?.type]);
     assert.deepEqual(keys, [["badFiletype", undefined], ["badLogType", "geoip"]]);
     assert.deepEqual(
-      blockers(setup(), { filetypes: [], types: [] }).map((issue) => issue.key),
+      blockers(setup(), { filetypes: [], types: [] }, null).map((issue) => issue.key),
       ["badLogType"],
     );
   });
@@ -103,7 +104,7 @@ describe("suricata review", () => {
       const config = setup();
       const [first, ...rest] = config[kind];
       const group = { ...first, members: [{ value, exclude: false }] };
-      return blockers({ ...config, [kind]: [group, ...rest] }, EVE).map((issue) => [issue.key, issue.values?.value]);
+      return blockers({ ...config, [kind]: [group, ...rest] }, EVE, null).map((issue) => [issue.key, issue.values?.value]);
     };
     for (const ok of ["10.0.0.0/8", "192.0.2.1", "2001:db8::1", "2001:db8::/32"]) assert.deepEqual(refused("address_groups", ok), [], ok);
     for (const bad of ["192.168.1.1/24", "010.0.0.0/8", "10.0.0.0/08", "192.0.2.01", "2001:db8::1/32", "fe80::1%eth0", "10.0.0.1,10.0.0.2", ""]) {
@@ -122,7 +123,7 @@ describe("suricata review", () => {
     }
     const config = setup({ interfaces: ["eth0,eth1"] });
     assert.deepEqual(
-      blockers(config, EVE).map((issue) => [issue.key, issue.values?.name]),
+      blockers(config, EVE, null).map((issue) => [issue.key, issue.values?.name]),
       [["badInterface", "eth0,eth1"]],
     );
   });
@@ -131,11 +132,11 @@ describe("suricata review", () => {
     for (const filename of ["a,b.json", "eve\n.json", "eve\u007f.json", "eve\u0085.json", "eve\u2028.json", "eve\u2029.json"]) {
       const config = setup();
       config.log = { ...config.log, filename };
-      assert.deepEqual(blockers(config, EVE).map((issue) => issue.key), ["badFilename"], JSON.stringify(filename));
+      assert.deepEqual(blockers(config, EVE, null).map((issue) => issue.key), ["badFilename"], JSON.stringify(filename));
     }
     const config = setup();
     config.log = { ...config.log, filename: "/var/log/alerts.json" };
-    assert.deepEqual(blockers(config, EVE), []);
+    assert.deepEqual(blockers(config, EVE, null), []);
   });
 
   it("names a group cycle", () => {
@@ -349,5 +350,75 @@ describe("service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("port numbers", () => {
+  const withPort = (base: SuricataConfig, value: string, exclude = false): SuricataConfig => {
+    const next = structuredClone(base);
+    next.port_groups[0].members.push({ value, exclude });
+    return next;
+  };
+  const badPorts = (config: SuricataConfig, stored: SuricataConfig | null = null) =>
+    blockers(config, EVE, stored).filter((issue) => issue.key === "badPort").map((issue) => issue.values?.value);
+
+  it("a new port or range end with a leading zero is refused: a save writes no padded number", () => {
+    for (const bad of ["080", "00080", "080-90", "80-090", "0"]) {
+      assert.equal(isNewPortValue(bad), false, bad);
+      assert.deepEqual(badPorts(withPort(setup(), bad)), [bad], bad);
+      assert.deepEqual(badPorts(withPort(setup(), bad), setup()), [bad], bad);
+    }
+    for (const ok of ["80", "80-90", "65535", "http", "3com-tsmux"]) {
+      assert.equal(isNewPortValue(ok), true, ok);
+      assert.deepEqual(badPorts(withPort(setup(), ok), setup()), [], ok);
+    }
+    for (const bad of ["90-80", "65536", "80-", "HTTP", ""]) assert.equal(isNewPortValue(bad), false, bad);
+  });
+
+  it("a stored padded port does not block the save, and its delete names it as stored", () => {
+    const stored = withPort(withPort(setup(), "080"), "0100-0200", true);
+    assert.deepEqual(badPorts(stored, stored), []);
+    const edited = withPort(stored, "443");
+    assert.deepEqual(badPorts(edited, stored), []);
+    const group = stored.port_groups[0].name;
+    assert.deepEqual(buildOps(stored, edited), [{ op: "set_port", value: `${group},443` }]);
+    const removed = structuredClone(stored);
+    removed.port_groups[0].members = removed.port_groups[0].members.filter((item) => !item.value.startsWith("0"));
+    assert.deepEqual(buildOps(stored, removed), [
+      { op: "delete_port", value: `${group},080` },
+      { op: "delete_port", value: `${group},!0100-0200` },
+    ]);
+    // The same padded text under the other sign, or in another group, is a new value.
+    assert.deepEqual(badPorts(withPort(stored, "080", true), stored), ["080"]);
+    const elsewhere = structuredClone(stored);
+    elsewhere.port_groups[1].members.push({ value: "080", exclude: false });
+    assert.deepEqual(badPorts(elsewhere, stored), ["080"]);
+  });
+});
+
+describe("screen wiring", () => {
+  const read = (file: string) =>
+    readFileSync(fileURLToPath(new URL(`../../components/service/suricata/${file}`, import.meta.url)), "utf8");
+
+  it("the page checks a save against the loaded config, and hands it to the editor", () => {
+    const content = read("SuricataContent.tsx");
+    // Every check of the page names a loaded config: the one a save is made against, and the one on screen.
+    assert.deepEqual([...content.matchAll(/\bblockers\(([^)]*)\)/g)].map((m) => m[1]), ["next, eve, base", "draft, eve, original"]);
+    assert.match(content, /onClick=\{\(\) => draft && original && save\(draft, original\)\}/);
+    assert.match(content, /<SuricataEditor\s+draft=\{draft\}\s+stored=\{original\}/);
+  });
+
+  it("the editor reviews the draft against the stored config it is given", () => {
+    const editor = read("SuricataEditor.tsx");
+    assert.match(editor, /^  stored: SuricataConfig \| null;$/m);
+    assert.deepEqual([...editor.matchAll(/\breviewConfig\(([^)]*)\)/g)].map((m) => m[1]), ["draft, eve, stored"]);
+  });
+
+  it("the setup has no stored config, and says so", () => {
+    assert.deepEqual([...read("SuricataSetup.tsx").matchAll(/\bblockers\(([^)]*)\)/g)].map((m) => m[1]), ["config, eve, null"]);
+  });
+
+  it("the group dialog checks a port it adds as a new value", () => {
+    assert.match(read("GroupDialog.tsx"), /const check = kind === "address" \? isIPAddressOrPrefix : isNewPortValue;/);
   });
 });

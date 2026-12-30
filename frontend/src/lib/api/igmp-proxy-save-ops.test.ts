@@ -205,14 +205,15 @@ describe("igmpThreshold range edges", () => {
   });
 
   it("returns null outside the range or for text that is not a plain whole number", () => {
-    for (const bad of ["0", "256", "64e", "2.5", "-1", "50abc", "+5", "-5", "1e3", "1e2", "1.5", "5 5", "abc", "12345678901", "00000000005"]) {
+    for (const bad of ["0", "256", "64e", "2.5", "-1", "50abc", "+5", "-5", "1e3", "1e2", "1.5", "5 5", "abc", "12345678901", "00000000256"]) {
       assert.equal(igmpThreshold(bad, THRESHOLD), null, bad);
     }
   });
 
-  it("reads a leading-zero value of up to 10 digits by its number (the shared digit cap)", () => {
+  it("reads a leading-zero value by its number, however padded", () => {
     assert.equal(igmpThreshold("0255", THRESHOLD), 255);
     assert.equal(igmpThreshold("0000000001", THRESHOLD), 1);
+    assert.equal(igmpThreshold("00000000005", THRESHOLD), 5);
     assert.equal(igmpThreshold("0256", THRESHOLD), null);
   });
 });

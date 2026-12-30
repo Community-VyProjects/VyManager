@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.openfabric import OpenfabricBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.openfabric import OpenfabricMapper, openfabric_versions
@@ -319,9 +319,9 @@ def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(OpenfabricBatchBuilder)
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_domain_interface_metric", ("fab1", "eth1", "05")),
-    ("set_domain_fabric_tier", ("fab1", "03")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_domain_interface_metric", ("fab1", "eth1", "05"), "5", number_refusal("metric", 0, 16777215)),
+    ("set_domain_fabric_tier", ("fab1", "03"), "3", number_refusal("fabric-tier", 0, 14)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(OpenfabricBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: OpenfabricBatchBuilder(version="1.5"), method, args, plain, refusal)

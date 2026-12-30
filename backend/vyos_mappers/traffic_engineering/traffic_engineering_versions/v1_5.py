@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Dict, List
 
-from vyos_builders.value_checks import interface_name, padded_number
+from vyos_builders.value_checks import interface_name, number
 
 from ..traffic_engineering import TrafficEngineeringMapper
 
@@ -68,7 +68,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_admin_group_bit_position(self, name: str, bit: str) -> List[str]:
         return self.get_admin_group(name) + [
             "bit-position",
-            padded_number("Bit position", bit, RANGES_V1_5["bit_position"]),
+            number("Bit position", bit, RANGES_V1_5["bit_position"]),
         ]
 
     def get_admin_group_bit_position_delete(self, name: str) -> List[str]:
@@ -93,7 +93,7 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-bandwidth",
-            padded_number("Max bandwidth", value, RANGES_V1_5["max_bandwidth"]),
+            number("Max bandwidth", value, RANGES_V1_5["max_bandwidth"]),
         ]
 
     def get_interface_max_bandwidth_delete(self, iface: str) -> List[str]:
@@ -102,14 +102,14 @@ class TrafficEngineeringMapperV1_5(TrafficEngineeringMapper):
     def get_interface_max_reservable_bandwidth(self, iface: str, value: str) -> List[str]:
         return self.get_interface(iface) + [
             "max-reservable-bandwidth",
-            padded_number("Max reservable bandwidth", value, RANGES_V1_5["max_reservable_bandwidth"]),
+            number("Max reservable bandwidth", value, RANGES_V1_5["max_reservable_bandwidth"]),
         ]
 
     def get_interface_max_reservable_bandwidth_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["max-reservable-bandwidth"]
 
     def get_interface_metric(self, iface: str, value: str) -> List[str]:
-        return self.get_interface(iface) + ["metric", padded_number("Metric", value, RANGES_V1_5["metric"])]
+        return self.get_interface(iface) + ["metric", number("Metric", value, RANGES_V1_5["metric"])]
 
     def get_interface_metric_delete(self, iface: str) -> List[str]:
         return self.get_interface(iface) + ["metric"]

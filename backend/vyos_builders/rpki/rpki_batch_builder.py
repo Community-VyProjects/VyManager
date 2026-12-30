@@ -12,7 +12,7 @@ from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.rpki.rpki import RANGES, RpkiMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import fqdn, ipv4_address, ipv6_address, padded_number
+from vyos_builders.value_checks import fqdn, ipv4_address, ipv6_address, number
 
 
 # Lab defaults from the node.def help text (applied when the leaf is unset).
@@ -37,7 +37,7 @@ _LEAF_NAMES: Dict[str, str] = {
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(f"rpki {_LEAF_NAMES[key]}", str(value), RANGES[key])
+    return number(f"rpki {_LEAF_NAMES[key]}", str(value), RANGES[key])
 
 
 def _cache_address(address: str) -> str:

@@ -19,11 +19,11 @@ from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim.pim import RANGES, PimMapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import bfd_profile_name, ipv4_address, padded_number, prefix, prefix_list_name
+from vyos_builders.value_checks import bfd_profile_name, ipv4_address, number, prefix, prefix_list_name
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv4(label: str, value: str) -> str:

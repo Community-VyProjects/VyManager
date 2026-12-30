@@ -239,12 +239,12 @@ describe("save check", () => {
     assert.equal(problem(STORED, { maxHopCount: "255" }), null);
   });
 
-  it("takes the hop count at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+  it("takes the hop count at both bounds and refuses a sign, exponent or fraction", () => {
     const range = { key: "hopCountRange", values: { min: 1, max: 255 } };
-    for (const typed of ["", "1", "255", " 10 ", "010"]) {
+    for (const typed of ["", "1", "255", " 10 ", "010", "00000000010"]) {
       assert.equal(problem(STORED, { maxHopCount: typed }), null, typed);
     }
-    for (const typed of ["0", "256", "-10", "+10", "1e1", "64e", "10.5", "00000000010"]) {
+    for (const typed of ["0", "256", "-10", "+10", "1e1", "64e", "10.5", "00000000256"]) {
       assert.deepEqual(problem(STORED, { maxHopCount: typed }), range, typed);
     }
   });

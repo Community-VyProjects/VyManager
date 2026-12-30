@@ -17,7 +17,7 @@ Config tree:
 import re
 from typing import Any, Dict, List
 
-from vyos_builders.value_checks import choice, fqdn, interface_name, padded_number
+from vyos_builders.value_checks import choice, fqdn, interface_name, number
 
 from ..base import BaseFeatureMapper
 
@@ -116,7 +116,7 @@ class MdnsMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_cache_entries(self, value: str) -> List[str]:
-        return REPEATER + ["cache-entries", padded_number("cache-entries", value, CACHE_ENTRIES)]
+        return REPEATER + ["cache-entries", number("cache-entries", value, CACHE_ENTRIES)]
 
     def get_cache_entries_delete(self) -> List[str]:
         return REPEATER + ["cache-entries"]

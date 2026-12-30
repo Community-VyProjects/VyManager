@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, number_refusal
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.traffic_engineering import TrafficEngineeringMapper, traffic_engineering_versions
@@ -124,11 +124,8 @@ def test_rejects_values_the_device_rejects(method, args, detail):
 @pytest.mark.parametrize(
     "method, args",
     [
-        # The lab numeric validator takes leading zeros. The interface tag
-        # takes any existing interface (regex OR interface-exists): QinQ and
-        # host interfaces outside the regex included.
-        ("set_admin_group_bit_position", ("gold", "07")),
-        ("set_interface_metric", ("eth0", "0001")),
+        # The interface tag takes any existing interface (regex OR
+        # interface-exists): QinQ and host interfaces outside the regex included.
         ("set_interface", ("pim6reg",)),
         ("set_interface", ("pod-web_1",)),
         ("set_interface", ("eth0.10.20",)),
@@ -244,9 +241,11 @@ def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(TrafficEngineeringBatchBuilder)
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_interface_max_bandwidth", ("eth0", "0100")),
-    ("set_interface_max_reservable_bandwidth", ("eth0", "0100")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_interface_max_bandwidth", ("eth0", "0100"), "100", number_refusal("Max bandwidth", 1, 4294967295)),
+    ("set_interface_max_reservable_bandwidth", ("eth0", "0100"), "100", number_refusal("Max reservable bandwidth", 1, 4294967295)),
+    ("set_admin_group_bit_position", ("gold", "07"), "7", number_refusal("Bit position", 0, 31)),
+    ("set_interface_metric", ("eth0", "0001"), "1", number_refusal("Metric", 1, 4294967295)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(TrafficEngineeringBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: TrafficEngineeringBatchBuilder(version="1.5"), method, args, plain, refusal)

@@ -7,8 +7,8 @@ mapper and holds every path both versions have. The 1.5-only leaves
 ``require_node`` before it reads one of their paths, so 1.4 gets a
 ``ValueError``.
 
-Value checks follow the lab validators: numeric leaves take ASCII digits in
-the lab range, keys are Base64 of 32 bytes, a description is one line of at
+Value checks follow the lab validators: a numeric leaf is a plain decimal in
+the lab range (the shared ``number``), keys are Base64 of 32 bytes, a description is one line of at
 most 255 bytes without a quote (the shared check), a peer name keeps the lab
 length regex, enumerated leaves take their lab values (`allowed:` or
 the ``accept-dad`` val_help). Addresses, host names, interface and VRF names
@@ -22,7 +22,7 @@ import binascii
 import re
 from typing import Any, Dict, FrozenSet, List, Tuple
 
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, padded_number
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, number
 from vyos_builders.value_checks import description as description_value
 
 from ..base import BaseFeatureMapper
@@ -79,7 +79,7 @@ _LABELS: Dict[str, str] = {
 
 
 def _n(value: str, key: str) -> str:
-    return padded_number(_LABELS[key], value, RANGES[key])
+    return number(_LABELS[key], value, RANGES[key])
 
 
 def _key(value: str, label: str) -> str:

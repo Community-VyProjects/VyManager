@@ -194,14 +194,43 @@ def test_suricata_rejects_values_the_device_rejects(method, args, detail):
 
 @pytest.mark.parametrize(
     "value",
-    # The lab port-range validator accepts leading zeros and /etc/services names.
-    ["080", "00080", "0000000080", "1-080", "!080", "065535", "http", "!http", "http-alt"],
+    # Ports, a range, a negation and /etc/services names.
+    ["80", "65535", "1-80", "!80", "http", "!http", "http-alt"],
 )
 def test_suricata_port_accepts_what_the_device_accepts(value):
     builder = SuricataBatchBuilder(version="1.5")
     builder.set_port("http-ports", value)
     builder.delete_port("http-ports", value)
     assert [item["path"][-1] for item in builder.get_operations()] == [value, value]
+
+
+# The lab port-range validator takes a leading zero and stores the value as typed.
+PADDED_PORTS = ["080", "00080", "0000000080", "00000000080", "1-080", "01-80", "!080", "065535"]
+
+
+@pytest.mark.parametrize("value", PADDED_PORTS)
+def test_suricata_set_port_refuses_a_padded_number(value):
+    """A port the op writes is a plain decimal, alone or as an end of a range."""
+    builder = SuricataBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^port must be a number from 1 to 65535$"):
+        builder.set_port("http-ports", value)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("value", PADDED_PORTS)
+def test_suricata_delete_port_names_the_stored_spelling(value):
+    """``port`` is a ``multi:`` list: a delete names the value the device holds, padded or not."""
+    builder = SuricataBatchBuilder(version="1.5")
+    builder.delete_port("http-ports", value)
+    assert builder.get_operations() == [{"op": "delete", "path": BASE + ["port-group", "http-ports", "port", value]}]
+
+
+@pytest.mark.parametrize("value", ["0", "000", "65536", "0065536", "1-65536", "5-01", "\u0661\u0660", "+80", "80,443"])
+def test_suricata_delete_port_still_checks_the_port(value):
+    builder = SuricataBatchBuilder(version="1.5")
+    with pytest.raises(ValueError):
+        builder.delete_port("http-ports", value)
+    assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize(

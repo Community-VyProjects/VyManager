@@ -86,6 +86,16 @@ def test_a_conntrack_rule_op_takes_the_family_as_item(client, service):
     ]  # fmt: skip
 
 
+def test_a_conntrack_rule_number_is_sent_as_the_device_stores_it(client, service):
+    """The rule number is a tag: ``007`` is its own node beside ``7``, so the op names it unchanged."""
+    response = _batch(
+        client, "ipv4", ("set_conntrack_ignore_rule_description", "007,stored"), ("delete_conntrack_ignore_rule", "007")
+    )
+    assert response.status_code == 200, response.text
+    rule = ["system", "conntrack", "ignore", "ipv4", "rule", "007"]
+    assert service.batches == [[{"op": "set", "path": rule + ["description", "stored"]}, {"op": "delete", "path": rule}]]
+
+
 @pytest.mark.parametrize("value", [None, "", "   "])
 def test_a_missing_or_empty_value_is_400(client, service, value):
     response = _batch(client, "_", ("set_hostname", value))
@@ -140,16 +150,14 @@ def test_a_blank_item_name_is_422(client, service, item_name):
         ("1.5", "_", "set_option_keyboard_layout", "be", "keyboard layout must be one of: "),
         ("1.4", "_", "set_lcd_model", "mtc-s16209x", "LCD model must be one of: "),
         ("1.5", "ip", "set_conntrack_ignore_rule", "10", "conntrack rule family must be one of: ipv4, ipv6"),
-        # A set outside the lab range (ValueError from ``_in_range``) is a 400 too.
-        (
-            "1.5",
-            "_",
-            "set_option_reboot_on_upgrade_failure",
-            "4",
-            "Invalid reboot-on-upgrade-failure minutes: 4 (expected 5-30)",
-        ),
-        ("1.4", "_", "set_proxy_port", "70000", "Invalid proxy port: 70000 (expected 1-65535)"),
-        ("1.4", "_", "set_conntrack_timeout_icmp", "0", "Invalid conntrack icmp timeout: 0 (expected 1-21474836)"),
+        # A set outside the lab range (the shared number check) is a 400 too, and so is a leading zero.
+        ("1.5", "_", "set_option_reboot_on_upgrade_failure", "4", "reboot-on-upgrade-failure minutes must be a number from 5 to 30"),
+        ("1.4", "_", "set_proxy_port", "70000", "proxy port must be a number from 1 to 65535"),
+        ("1.4", "_", "set_proxy_port", "08080", "proxy port must be a number from 1 to 65535"),
+        ("1.4", "_", "set_conntrack_timeout_icmp", "0", "conntrack icmp timeout must be a number from 1 to 21474836"),
+        ("1.5", "_", "set_flow_accounting_netflow_engine_id", "01:2", "NetFlow engine-id must be a number from 0 to 255"),
+        ("1.5", "_", "set_option_kernel_cpu_isolate", "01-3", "kernel CPU must be a number from 0 to 511"),
+        ("1.5", "ipv4", "set_conntrack_ignore_rule", "0", "conntrack rule number must be a number from 1 to 999999"),
     ],
 )
 def test_a_mapper_value_error_is_400_and_nothing_is_sent(monkeypatch, version, item, op, value, detail):

@@ -94,6 +94,7 @@ function eveSections(types: string[]): { title: "eveAlerts" | "eveConnections" |
 
 export function SuricataEditor({
   draft,
+  stored,
   onChange,
   interfaces,
   eve,
@@ -101,6 +102,8 @@ export function SuricataEditor({
   saving,
 }: {
   draft: SuricataConfig;
+  /** The loaded config the draft is saved against. */
+  stored: SuricataConfig | null;
   onChange: (config: SuricataConfig) => void;
   interfaces: InterfaceName[];
   eve: EveValues;
@@ -117,7 +120,7 @@ export function SuricataEditor({
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [showVariables, setShowVariables] = useState(false);
 
-  const issues = useMemo(() => reviewConfig(draft, eve), [draft, eve]);
+  const issues = useMemo(() => reviewConfig(draft, eve, stored), [draft, eve, stored]);
   const blocks = issues.filter((issue) => issue.level === "block").map(issueText);
   const warnings = issues.filter((issue) => issue.level === "warn");
   const canAddStandard = warnings.some((issue) => STANDARD_GROUP_ISSUES.includes(issue.key));

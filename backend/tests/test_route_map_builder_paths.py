@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_leaf_is_refused, check_stored_number_reaches_the_path, number_refusal, padded_argument_rows
 from vyos_builders.route_map.route_map_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     RouteMapBatchBuilder,
@@ -796,20 +796,58 @@ def test_mapper_does_not_read_the_version():
         assert not re.search(r"self\.version\b", inspect.getsource(cls))
 
 
-@pytest.mark.parametrize("method, args", [
-    ("delete_rule", ("RM", "010")),
-    ("set_metric", ("RM", "010", "+010")),
-    ("set_community_add", ("RM", "10", "0100:010")),
-    ("set_large_community_add", ("RM", "10", "0100:010:01")),
-    ("set_as_path_prepend", ("RM", "10", "065001 065002")),
-    ("set_extcommunity_rt", ("RM", "10", "0100:010")),
-    ("set_extcommunity_bandwidth", ("RM", "10", "0100")),
-    ("set_table", ("RM", "10", "010")),
-    ("set_match_evpn_vni", ("RM", "10", "0100")),
-    ("set_tag", ("RM", "10", "010")),
+# A written number has no leading zero, also as a part of a composite value: the feature's own text names the form.
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_metric", ("RM", "10", "010"), "10", "^set metric must be "),
+    ("set_metric", ("RM", "10", "+010"), "+10", "^set metric must be "),
+    ("set_community_add", ("RM", "10", "0100:10"), "100:10", "^set community add must be AA:NN "),
+    ("set_community_add", ("RM", "10", "100:010"), "100:10", "^set community add must be AA:NN "),
+    ("set_large_community_add", ("RM", "10", "0100:10:1"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_large_community_add", ("RM", "10", "100:010:1"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_large_community_add", ("RM", "10", "100:10:01"), "100:10:1", "^set large-community add must be GA:LD1:LD2 "),
+    ("set_as_path_prepend", ("RM", "10", "065001 65002"), "65001 65002", "^set as-path prepend must be AS numbers "),
+    ("set_as_path_prepend", ("RM", "10", "65001 065002"), "65001 65002", "^set as-path prepend must be AS numbers "),
+    ("set_extcommunity_rt", ("RM", "10", "0100:10"), "100:10", "^set extcommunity rt must be ASN:NN "),
+    ("set_extcommunity_rt", ("RM", "10", "100:010"), "100:10", "^set extcommunity rt must be ASN:NN "),
+    ("set_extcommunity_bandwidth", ("RM", "10", "0100"), "100", "^set extcommunity bandwidth must be 1-25600 or one of: "),
+    ("set_table", ("RM", "10", "010"), "10", number_refusal("set table", 1, 4294967295)),
+    ("set_match_evpn_vni", ("RM", "10", "0100"), "100", number_refusal("match evpn vni", 1, 16777214)),
+    ("set_tag", ("RM", "10", "010"), "10", number_refusal("set tag", 1, 65535)),
+    # A rule that continue or goto names is written as a leaf value.
+    ("set_rule_continue", ("RM", "10", "020"), "20", number_refusal("continue", 1, 65535)),
+    ("set_rule_on_match_goto", ("RM", "10", "030"), "30", number_refusal("on-match goto", 1, 65535)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(RouteMapBatchBuilder("1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: RouteMapBatchBuilder("1.5"), method, args, plain, refusal)
+
+
+# A rule is a tag node, and ``match ip ... access-list`` picks a ``policy access-list`` by its number, a tag
+# too: every op names them as the device stores them.
+ACCESS_LIST_PICKS = (
+    "set_match_ip_address_access_list", "set_match_ip_nexthop_access_list", "set_match_ip_route_source_access_list",
+)  # fmt: skip
+STORED_ROWS = padded_argument_rows(
+    RouteMapBatchBuilder,
+    [(method, (N, *args)) for method, args, *_ in CASES + V15_CASES],
+    lambda method, parameter: parameter == "rule" or (parameter == "access_list" and method in ACCESS_LIST_PICKS),
+    ("1.5",),
+) + [("1.5", "restore_rule", (N, "020", {"action": "permit"}), "020")]
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(RouteMapBatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_a_rule_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(RouteMapBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and "rule" in inspect.signature(method).parameters
+    }
+    assert {row[1] for row in STORED_ROWS if row[1] != "restore_rule" and row[3] != "010"} == set(ACCESS_LIST_PICKS)
 
 
 @pytest.mark.parametrize("value", ["eth0,eth1", "eth'0", 'eth"0', "eth 0", " eth0", "eth\n0", "eth0\x07", "eth\u00e9", ""])

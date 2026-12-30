@@ -49,6 +49,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "sr_prefix_index": {"min": 0, "max": 65535},
     # The number of an access list: area export-list and import-list, and the access-list tag.
     "access_list": {"min": 0, "max": 4294967295},
+    # The `redistribute table` tag: a policy route table number.
+    "redistribute_table": {"min": 1, "max": 200},
 }
 
 

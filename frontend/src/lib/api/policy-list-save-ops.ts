@@ -8,6 +8,7 @@ import type {
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { wholeText } from "../validators/number-range";
 import { leaf, requiredLeaf, text } from "../save-ops";
 
 type Caps = PolicyListCapabilities;
@@ -51,9 +52,10 @@ export function listFormFrom(list: PolicyList): PolicyListForm {
 // Normalizers (read by both the save check and the emit)
 // ============================================================================
 
+/** Trims every field; the rule number is a whole number (`010` is `10`). */
 export function normalizeRuleForm(form: PolicyListRuleForm): PolicyListRuleForm {
   return {
-    rule_number: form.rule_number.trim(),
+    rule_number: wholeText(form.rule_number),
     action: form.action.trim(),
     description: form.description.trim(),
     regex: form.regex.trim(),

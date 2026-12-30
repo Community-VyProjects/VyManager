@@ -18,14 +18,14 @@ from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.pim6.pim6 import RANGES, Pim6Mapper
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import ipv6_address, padded_number, prefix, prefix_list_name
+from vyos_builders.value_checks import ipv6_address, number, prefix, prefix_list_name
 
 
 _MULTICAST = ipaddress.IPv6Network("ff00::/8")
 
 
 def _ranged_number(key: str, value: str) -> str:
-    return padded_number(key, str(value).strip(), RANGES[key])
+    return number(key, str(value).strip(), RANGES[key])
 
 
 def _ipv6(label: str, value: str) -> str:

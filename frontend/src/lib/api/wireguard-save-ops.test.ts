@@ -7,6 +7,7 @@ import {
   NO_INTERFACE_DRAFTS,
   clientConfigProblem,
   clientConfigText,
+  clientEndpointPort,
   clientPeerForm,
   createProblem,
   importForms,
@@ -30,6 +31,7 @@ import {
   peerWithDraft,
   quickSetupClientProblem,
   quickSetupForms,
+  quickSetupResult,
   quickSetupServerProblem,
   type InterfaceForm,
   type PeerForm,
@@ -1741,5 +1743,159 @@ describe("dialogs", () => {
     assert.doesNotMatch(saveOps, /mssMode|mssValue|MSS_NONE|MSS_CUSTOM|"adjust_mss"/);
     assert.match(saveOps, /adjustMssProblem\(n\.mss, "ipAdjustMssInvalid", caps\.ranges\.adjust_mss,/);
     assert.match(saveOps, /adjustMssProblem\(v6\.mss, "ipv6AdjustMssInvalid", caps\.ranges\.adjust_mss,/);
+  });
+});
+
+describe("numeric leaves are sent as plain decimals", () => {
+  const padded = (f: InterfaceForm) => {
+    f.port = "051821";
+    f.mtu = "01420";
+    f.fwmark = "007";
+    f.mss = "01380";
+    f.maxDnsRetry = "05";
+    f.ip.arpCacheTimeout = "030";
+    f.ipv6.mss = "01360";
+    f.ipv6.baseReachableTime = "030";
+    f.ipv6.dadTransmits = "02";
+  };
+  const plain = [
+    { op: "set_interface_port", value: "51821" },
+    { op: "set_interface_mtu", value: "1420" },
+    { op: "set_interface_fwmark", value: "7" },
+    { op: "set_interface_mss_clamping", value: "1380" },
+    { op: "set_interface_max_dns_retry", value: "5" },
+    { op: "set_interface_ip_arp_cache_timeout", value: "30" },
+    { op: "set_interface_ipv6_adjust_mss", value: "1360" },
+    { op: "set_interface_ipv6_base_reachable_time", value: "30" },
+    { op: "set_interface_ipv6_dup_addr_detect_transmits", value: "2" },
+  ];
+
+  it("a typed interface number loses its leading zeros, on edit and on create", () => {
+    const form = editInterface(iface(), padded);
+    assert.equal(interfaceProblem(iface(), form, CAPS15, [iface()]), null);
+    assert.deepEqual(interfaceUpdateBatch(iface(), form, CAPS15).operations, plain);
+    const created = interfaceCreateBatch(editInterface(null, (f) => { padded(f); f.privateKey = K1; }), CAPS15).operations;
+    for (const op of plain) assert.ok(created.some((o) => o.op === op.op && o.value === op.value), op.op);
+  });
+
+  it("a stored padded number against the same number typed plain is no change, either way round", () => {
+    const stored = iface({
+      port: "051821", mtu: "01420", fwmark: "007", mss_clamping: "01380", max_dns_retry: "05",
+      ip: { ...iface().ip, arp_cache_timeout: "030" },
+      ipv6: { ...iface().ipv6, adjust_mss: "01360", base_reachable_time: "030", dup_addr_detect_transmits: "02" },
+    });
+    const typedPlain = editInterface(stored, (f) => {
+      f.port = "51821";
+      f.mtu = "1420";
+      f.fwmark = "7";
+      f.mss = "1380";
+      f.maxDnsRetry = "5";
+      f.ip.arpCacheTimeout = "30";
+      f.ipv6.mss = "1360";
+      f.ipv6.baseReachableTime = "30";
+      f.ipv6.dadTransmits = "2";
+    });
+    assert.deepEqual(interfaceUpdateBatch(stored, typedPlain, CAPS15).operations, []);
+    assert.deepEqual(interfaceUpdateBatch(stored, interfaceForm(stored), CAPS15).operations, []);
+    const plainStored = iface({ port: "51821", mtu: "1420" });
+    assert.deepEqual(interfaceUpdateBatch(plainStored, editInterface(plainStored, (f) => { f.port = "051821"; f.mtu = "01420"; }), CAPS15).operations, []);
+  });
+
+  it("the adjust-mss keyword and a text leaf of digits stay as typed", () => {
+    const form = editInterface(iface(), (f) => { f.mss = "clamp-mss-to-pmtu"; f.description = "007"; });
+    assert.deepEqual(interfaceUpdateBatch(iface(), form, CAPS15).operations, [
+      { op: "set_interface_description", value: "007" },
+      { op: "set_interface_mss_clamping", value: "clamp-mss-to-pmtu" },
+    ]);
+  });
+
+  it("a peer port and keepalive lose their leading zeros; stored padded ones are the same numbers", () => {
+    const form = editPeer(peer(), (f) => { f.address = "192.0.2.1"; f.port = "051820"; f.persistentKeepalive = "025"; });
+    assert.equal(peerProblem(peer(), form, CAPS15, [peer()]), null);
+    assert.deepEqual(peerUpdateBatch("wg0", peer(), form, CAPS15).peers[0].operations, [
+      { op: "set_peer_address", value: "192.0.2.1" },
+      { op: "set_peer_port", value: "51820" },
+      { op: "set_peer_persistent_keepalive", value: "25" },
+    ]);
+    const stored = peer({ address: "192.0.2.1", port: "051820", persistent_keepalive: "025" });
+    const typedPlain = editPeer(stored, (f) => { f.port = "51820"; f.persistentKeepalive = "25"; });
+    assert.deepEqual(peerUpdateBatch("wg0", stored, typedPlain, CAPS15).peers[0].operations, []);
+  });
+
+  it("a listen port another interface holds padded is in use", () => {
+    const form = editInterface(null, (f) => { f.name = "wg1"; f.privateKey = K1; f.port = "51820"; });
+    assert.equal(key(interfaceProblem(null, form, CAPS15, [iface({ port: "051820" })])), "portInUse");
+    const typedPadded = editInterface(null, (f) => { f.name = "wg1"; f.privateKey = K1; f.port = "051820"; });
+    assert.equal(key(interfaceProblem(null, typedPadded, CAPS15, [iface()])), "portInUse");
+  });
+
+  it("numbers read from a pasted .conf are sent plain", () => {
+    const parsed = parseWireGuardConfig(`[Interface]
+PrivateKey = ${K1}
+Address = 10.0.0.2/32
+ListenPort = 051821
+FwMark = 007
+MTU = 01420
+
+[Peer]
+PublicKey = ${K2}
+AllowedIPs = 0.0.0.0/0
+Endpoint = 192.0.2.1:051820
+PersistentKeepalive = 025`);
+    const { iface: form, peers } = importForms(parsed, "wg2", ["vpn"]);
+    assert.equal(importProblem(parsed, "wg2", ["vpn"], CAPS15, [iface()]), null);
+    const batch = interfaceCreateBatch(form, CAPS15, peers);
+    const value = (ops: { op: string; value?: string | null }[], op: string) => ops.find((o) => o.op === op)?.value;
+    assert.equal(value(batch.operations, "set_interface_port"), "51821");
+    assert.equal(value(batch.operations, "set_interface_fwmark"), "7");
+    assert.equal(value(batch.operations, "set_interface_mtu"), "1420");
+    assert.equal(value(batch.peers[0].operations, "set_peer_port"), "51820");
+    assert.equal(value(batch.peers[0].operations, "set_peer_persistent_keepalive"), "25");
+    // The pasted port is checked as the number it is: the one wg0 already listens on.
+    const taken = parseWireGuardConfig(`[Interface]\nPrivateKey = ${K1}\nListenPort = 051820\n\n[Peer]\nPublicKey = ${K2}\nAllowedIPs = 0.0.0.0/0`);
+    assert.equal(key(importProblem(taken, "wg2", ["vpn"], CAPS15, [iface()])), "portInUse");
+  });
+
+  it("the quick setup listen port is sent plain and checked as its number", () => {
+    const input: QuickSetupInput = {
+      interfaceName: "wg1", serverAddress: "10.10.0.1/24", listenPort: "051821", publicEndpoint: "", createClient: false,
+      clientName: "", clientAddress: "",
+    };
+    assert.equal(quickSetupServerProblem(input, CAPS15, [iface()]), null);
+    assert.equal(key(quickSetupServerProblem({ ...input, listenPort: "051820" }, CAPS15, [iface()])), "portInUse");
+    const { iface: form, peers } = quickSetupForms(input, K1, null);
+    const batch = interfaceCreateBatch(form, CAPS15, peers);
+    assert.deepEqual(batch.operations.find((o) => o.op === "set_interface_port"), { op: "set_interface_port", value: "51821" });
+  });
+
+  it("the quick setup summary and its client config name the listen port the save sent", () => {
+    const input: QuickSetupInput = {
+      interfaceName: " wg1 ", serverAddress: " 10.10.0.1/24 ", listenPort: " 051821 ", publicEndpoint: "vpn.example.com",
+      createClient: true, clientName: " phone ", clientAddress: "10.10.0.2/32",
+    };
+    const result = quickSetupResult(input, K3, K1);
+    assert.equal(result.port, "51821");
+    assert.equal(result.clientConfig, clientConfigText({
+      privateKey: K1, address: "10.10.0.2/32", serverPublicKey: K3, endpoint: "vpn.example.com", port: "51821",
+    }));
+    assert.match(result.clientConfig ?? "", /^Endpoint = vpn\.example\.com:51821$/m);
+    assert.deepEqual(
+      [result.interfaceName, result.interfaceAddress, result.serverPublicKey, result.clientName],
+      ["wg1", "10.10.0.1/24", K3, "phone"],
+    );
+    // No client: the summary has no config and no client name.
+    assert.deepEqual(quickSetupResult({ ...input, createClient: false }, K3, null), {
+      interfaceName: "wg1", interfaceAddress: "10.10.0.1/24", port: "51821", serverPublicKey: K3,
+    });
+    const wizard = readFileSync(fileURLToPath(new URL("../../components/vpn/QuickSetupWizard.tsx", import.meta.url)), "utf8");
+    assert.match(wizard, /setResult\(quickSetupResult\(input, /);
+    assert.doesNotMatch(wizard, /clientConfigText|input\.listenPort\.trim\(\)/);
+  });
+
+  it("the client config names the listen port as a plain number", () => {
+    const input = { name: "phone2", privateKey: K1, publicKey: K4, address: "10.0.0.9/32", endpoint: "vpn.example.com", endpointPort: "0443" };
+    assert.equal(clientEndpointPort(iface({ port: "051820" }), input), "51820");
+    assert.equal(clientEndpointPort(iface({ port: null }), input), "443");
+    assert.equal(clientConfigProblem(iface({ port: null }), input, CAPS15, K3), null);
   });
 });

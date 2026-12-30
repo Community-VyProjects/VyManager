@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from routers.dhcpv6_server.dhcpv6_server import DHCPv6ServerConfig
-from tests.value_check_rows import ROUTE_MAP_REFUSAL, check_padded_number_reaches_the_path
+from tests.value_check_rows import ROUTE_MAP_REFUSAL, check_padded_leaf_is_refused, number_refusal
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.dhcpv6_server import dhcpv6_server_versions
@@ -558,9 +558,9 @@ def test_parse_reaches_the_router_model():
     assert parsed.preference == 10
 
 
-@pytest.mark.parametrize("method, args", [
-    ("set_preference", ("010",)),
-    ("set_subnet_lease_default", ("LAN", "2001:db8::/64", "03600")),
+@pytest.mark.parametrize("method, args, plain, refusal", [
+    ("set_preference", ("010",), "10", number_refusal("Preference", 0, 255)),
+    ("set_subnet_lease_default", ("LAN", "2001:db8::/64", "03600"), "3600", number_refusal("Lease time", 1, 4294967295)),
 ])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(DHCPv6ServerBatchBuilder(version="1.5"), method, args)
+def test_a_padded_leaf_is_refused(method, args, plain, refusal):
+    check_padded_leaf_is_refused(lambda: DHCPv6ServerBatchBuilder(version="1.5"), method, args, plain, refusal)

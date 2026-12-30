@@ -175,30 +175,49 @@ def supported(label: str, value: str, allowed: Container[str]) -> str:
     return value
 
 
-# ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
-_DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
-# ASCII digits, leading zeros included; ten at most, as the client range check allows.
-_PADDED_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
+# ASCII digits with no leading zero.
+_PLAIN_DECIMAL = re.compile(r"0|[1-9]\d*", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
 
-def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
-    """A plain decimal (no leading zero) inside the inclusive ``min``/``max`` bounds."""
-    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+def _in_bounds(label: str, digits: str, bounds: Mapping[str, int]) -> None:
+    """Refuse ``digits`` (ASCII digits with no leading zero) outside the inclusive bounds."""
+    # The length is read first: a number longer than the upper bound is outside it, however long.
+    if len(digits) > len(str(bounds["max"])) or not bounds["min"] <= int(digits) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+
+
+def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A number the op writes, inside the inclusive ``min``/``max`` bounds: a plain decimal.
+
+    The rule of every numeric leaf value and of a new numeric tag. Both labs
+    take ``010`` at set and store it as typed, and what reads the stored text
+    does not agree on it: ``ip`` reads a leading zero as octal (a VRF table
+    ``0201`` commits and creates table 129). So nothing is written padded; the
+    screens send a typed number without its leading zeros.
+    """
+    if not _PLAIN_DECIMAL.fullmatch(value):
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    _in_bounds(label, value, bounds)
     return value
 
 
-def padded_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
-    """A decimal that may carry leading zeros, inside the inclusive bounds.
+def stored_number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A number that names what may already be on the router: leading zeros are taken.
 
-    Both labs take ``010`` on a numeric leaf, and a numeric tag is stored in
-    the spelling it was created with, so an op that names an existing tag has
-    to accept that spelling. At most ten digits, whatever the bounds.
+    The rule of a numeric tag in a path (a rule, an access-list, a key id), of
+    a leaf that picks such a tag by its spelling (an access-list number), and
+    of the value a delete names. The CLI stores ``010`` as its own tag beside
+    ``10``, so the op has to take the spelling the device holds; ``number`` is
+    the rule of everything written new. A route-map ``continue`` or ``on-match
+    goto`` is not a pick: it holds a rule's number as a number (FRR reads it as
+    one), so it is a written value and takes ``number``.
     """
-    if not _PADDED_DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+    # ASCII digits only: ``isdigit`` alone takes every digit of Unicode.
+    if not (value.isascii() and value.isdigit()):
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    _in_bounds(label, value.lstrip("0") or "0", bounds)
     return value
 
 
@@ -209,7 +228,7 @@ def ospf_area_id(value: str, bounds: Mapping[str, int]) -> str:
         # Only an address has a dot.
         if "." in text:
             return ipv4_address("area_id", text)
-        return padded_number("area_id", text, bounds)
+        return stored_number("area_id", text, bounds)
     except ValueError:
         raise ValueError(f"area_id must be {bounds['min']}-{bounds['max']} or an IPv4 address") from None
 
@@ -294,7 +313,7 @@ def port_or_range(label: str, value: str) -> str:
     if _SERVICE_NAME.fullmatch(value):
         return value
     ends = value.split("-")
-    if len(ends) == 2 and all(_DECIMAL.fullmatch(end) for end in ends):
+    if len(ends) == 2 and all(_PLAIN_DECIMAL.fullmatch(end) for end in ends):
         # Two numbers: the span check names what is wrong with them.
         return number_or_span(label, value, PORT)
     try:
@@ -345,7 +364,8 @@ def http_url(label: str, value: str) -> str:
 
 
 _TIME_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-_TIME_PART = re.compile(r"(\d+)([smhdw])", re.ASCII)
+# The count is a written number: a plain decimal, as in ``number``.
+_TIME_PART = re.compile(f"({_PLAIN_DECIMAL.pattern})([smhdw])", re.ASCII)
 
 
 def seconds_or_units(label: str, value: str, bounds: Mapping[str, int]) -> str:

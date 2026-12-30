@@ -144,12 +144,13 @@ def test_browse_domain_takes_a_domain(value):
     _taken("set_browse_domain", value)
 
 
-@pytest.mark.parametrize("value", ["", "-1", "65536", "1.5", "1e3", " 1", "\u0663"])
+# ``010``: the lab takes it, but a written number has no leading zero.
+@pytest.mark.parametrize("value", ["", "-1", "65536", "1.5", "1e3", " 1", "\u0663", "010", "00"])
 def test_cache_entries_refuses_a_value_outside_the_lab_range(value):
     _refused("set_cache_entries", value, "^cache-entries must be a number from 0 to 65535$")
 
 
-@pytest.mark.parametrize("value", ["0", "1", "4096", "65535", "010"])
+@pytest.mark.parametrize("value", ["0", "1", "4096", "65535"])
 def test_cache_entries_takes_the_lab_range(value):
     _taken("set_cache_entries", value)
 

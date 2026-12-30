@@ -18,9 +18,9 @@ from vyos_builders.value_checks import (
     ip_address,
     ipv4_address,
     number,
-    padded_number,
     prefix as prefix_value,
     secret,
+    stored_number,
     supported,
     word,
 )
@@ -218,12 +218,12 @@ class BgpMapper(BaseFeatureMapper):
         return number(label, value, self.ranges()[key])
 
     def _stored_number(self, key: str, label: str, value: str) -> str:
-        """A numeric tag that already exists, in its stored spelling.
+        """A numeric tag that may already exist, a leaf that picks one, or a stored value a delete names.
 
         The CLI stores ``0100`` as its own tag, so a path that names an
         existing tag takes leading zeros.
         """
-        return padded_number(label, value, self.ranges()[key])
+        return stored_number(label, value, self.ranges()[key])
 
     def export_keywords(self) -> List[str]:
         """Keywords ``label vpn export`` and the ``sid ... export`` leaves take
@@ -768,7 +768,8 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["local-as", self._number("asn", "local-as", asn)]
 
     def get_neighbor_local_as_no_prepend(self, neighbor: str, asn: str) -> List[str]:
-        return self.get_neighbor_local_as(neighbor, asn) + ["no-prepend"]
+        """Below the ``local-as`` tag, which may be on the router already: its stored spelling."""
+        return self._neighbor(neighbor) + ["local-as", self._stored_number("asn", "local-as", asn), "no-prepend"]
 
     def get_neighbor_local_as_no_prepend_replace_as(self, neighbor: str, asn: str) -> List[str]:
         return self.get_neighbor_local_as_no_prepend(neighbor, asn) + ["replace-as"]
@@ -862,8 +863,10 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["path-attribute", "treat-as-withdraw", self._number("path_attribute", "path-attribute treat-as-withdraw", value)]
 
     def get_neighbor_path_attribute_discard_delete(self, neighbor: str, value: str) -> List[str]:
-        """One value of the ``multi:`` discard list; the others stay."""
-        return self.get_neighbor_path_attribute_discard(neighbor, value)
+        """One value of the ``multi:`` discard list, in its stored spelling; the others stay."""
+        return self._neighbor(neighbor) + [
+            "path-attribute", "discard", self._stored_number("path_attribute", "path-attribute discard", value),
+        ]
 
     def get_neighbor_path_attribute_treat_as_withdraw_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["path-attribute", "treat-as-withdraw"]
@@ -940,11 +943,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_neighbor_af_distribute_list_export(self, neighbor: str, afi: str, value: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
-        return self._neighbor_af(neighbor, afi) + ["distribute-list", "export", self._number("distribute_list", "distribute-list export", value)]
+        return self._neighbor_af(neighbor, afi) + ["distribute-list", "export", self._stored_number("distribute_list", "distribute-list export", value)]
 
     def get_neighbor_af_distribute_list_import(self, neighbor: str, afi: str, value: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
-        return self._neighbor_af(neighbor, afi) + ["distribute-list", "import", self._number("distribute_list", "distribute-list import", value)]
+        return self._neighbor_af(neighbor, afi) + ["distribute-list", "import", self._stored_number("distribute_list", "distribute-list import", value)]
 
     def get_neighbor_af_distribute_list_delete(self, neighbor: str, afi: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "distribute-list")
@@ -1245,7 +1248,8 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["local-as", self._number("asn", "local-as", asn)]
 
     def get_peer_group_local_as_no_prepend(self, name: str, asn: str) -> List[str]:
-        return self.get_peer_group_local_as(name, asn) + ["no-prepend"]
+        """Below the ``local-as`` tag, which may be on the router already: its stored spelling."""
+        return self._peer_group(name) + ["local-as", self._stored_number("asn", "local-as", asn), "no-prepend"]
 
     def get_peer_group_local_as_no_prepend_replace_as(self, name: str, asn: str) -> List[str]:
         return self.get_peer_group_local_as_no_prepend(name, asn) + ["replace-as"]
@@ -1276,8 +1280,10 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["path-attribute", "treat-as-withdraw", self._number("path_attribute", "path-attribute treat-as-withdraw", value)]
 
     def get_peer_group_path_attribute_discard_delete(self, name: str, value: str) -> List[str]:
-        """One value of the ``multi:`` discard list; the others stay."""
-        return self.get_peer_group_path_attribute_discard(name, value)
+        """One value of the ``multi:`` discard list, in its stored spelling; the others stay."""
+        return self._peer_group(name) + [
+            "path-attribute", "discard", self._stored_number("path_attribute", "path-attribute discard", value),
+        ]
 
     def get_peer_group_path_attribute_treat_as_withdraw_delete(self, name: str) -> List[str]:
         return self._peer_group(name) + ["path-attribute", "treat-as-withdraw"]
@@ -1471,11 +1477,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_peer_group_af_distribute_list_export(self, name: str, afi: str, value: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")
-        return self._peer_group_af(name, afi) + ["distribute-list", "export", self._number("distribute_list", "distribute-list export", value)]
+        return self._peer_group_af(name, afi) + ["distribute-list", "export", self._stored_number("distribute_list", "distribute-list export", value)]
 
     def get_peer_group_af_distribute_list_import(self, name: str, afi: str, value: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")
-        return self._peer_group_af(name, afi) + ["distribute-list", "import", self._number("distribute_list", "distribute-list import", value)]
+        return self._peer_group_af(name, afi) + ["distribute-list", "import", self._stored_number("distribute_list", "distribute-list import", value)]
 
     def get_peer_group_af_distribute_list_delete(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "distribute-list")

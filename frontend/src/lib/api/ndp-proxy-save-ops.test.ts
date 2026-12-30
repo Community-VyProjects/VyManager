@@ -64,10 +64,10 @@ describe("numbers", () => {
   });
 
   it("takes route-refresh at both bounds and refuses everything that is not a plain number inside them", () => {
-    for (const typed of ["", "  ", "10000", "120000", " 20000 ", "020000"]) {
+    for (const typed of ["", "  ", "10000", "120000", " 20000 ", "020000", "00000020000"]) {
       assert.equal(routeRefreshProblem(typed, ROUTE_REFRESH), null, typed);
     }
-    for (const typed of ["9999", "120001", "-20000", "+20000", "2e4", "20000.5", "00000020000", "2 0000"]) {
+    for (const typed of ["9999", "120001", "-20000", "+20000", "2e4", "20000.5", "00000120001", "2 0000"]) {
       assert.deepEqual(routeRefreshProblem(typed, ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH }, typed);
     }
   });
@@ -117,21 +117,21 @@ describe("interface checks", () => {
     assert.equal(interfaceProblem(draft({ timeout: " 500 ", ttl: "120000" }), null, RANGES), null);
   });
 
-  it("takes timeout and ttl at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
-    for (const typed of ["", "500", "120000", " 800 "]) {
+  it("takes timeout and ttl at both bounds and refuses a sign, exponent or fraction", () => {
+    for (const typed of ["", "500", "120000", " 800 ", "00000000800"]) {
       assert.equal(interfaceProblem(draft({ timeout: typed }), null, RANGES), null, typed);
     }
-    for (const typed of ["499", "120001", "-800", "+800", "1e3", "800.5", "00000000800"]) {
+    for (const typed of ["499", "120001", "-800", "+800", "1e3", "800.5", "00000120001"]) {
       assert.deepEqual(
         interfaceProblem(draft({ timeout: typed }), null, RANGES),
         { key: "timeoutRange", values: RANGES.timeout },
         typed,
       );
     }
-    for (const typed of ["", "10000", "120000", " 20000 "]) {
+    for (const typed of ["", "10000", "120000", " 20000 ", "00000020000"]) {
       assert.equal(interfaceProblem(draft({ ttl: typed }), null, RANGES), null, typed);
     }
-    for (const typed of ["9999", "120001", "-20000", "2e4", "20000.5", "00000020000"]) {
+    for (const typed of ["9999", "120001", "-20000", "2e4", "20000.5", "00000120001"]) {
       assert.deepEqual(interfaceProblem(draft({ ttl: typed }), null, RANGES), { key: "ttlRange", values: RANGES.ttl }, typed);
     }
   });

@@ -8,7 +8,7 @@ import inspect
 
 import pytest
 
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_stored_number_reaches_the_path, named, padded_argument_rows
 from vyos_builders.access_list.access_list_batch_builder import (
     DESCRIPTION_MAX_LENGTH,
     AccessListBatchBuilder,
@@ -261,11 +261,29 @@ def test_ranges_match_the_lab():
     }
 
 
-@pytest.mark.parametrize("method, args", [
-    ("create_rule", ("ipv4", "010", "0000000010")),
-])
-def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
-    check_padded_number_reaches_the_path(AccessListBatchBuilder("1.5"), method, args)
+# The number of an IPv4 access-list and a rule are tag nodes: every op names them as the device stores them.
+STORED_ROWS = (
+    padded_argument_rows(AccessListBatchBuilder, CASES, named("name", "rule"), VERSIONS)
+    + padded_argument_rows(AccessListBatchBuilder, IPV6_CASES, named("rule"), VERSIONS)
+    + [(version, "create_rule", ("ipv4", "010", "0000000010"), "0000000010") for version in VERSIONS]
+    + [(version, "restore_rule", ("ipv4", "0100", "20", {"action": "permit"}), "0100") for version in VERSIONS]
+    + [(version, "restore_rule", ("ipv6", "ACL6", "020", {"action": "permit"}), "020") for version in VERSIONS]
+)
+
+
+@pytest.mark.parametrize(
+    "version, method, args, stored", STORED_ROWS, ids=[f"{row[0]}-{row[1]}-{row[3]}" for row in STORED_ROWS]
+)
+def test_a_stored_number_reaches_the_path_unchanged(version, method, args, stored):
+    check_stored_number_reaches_the_path(AccessListBatchBuilder(version), method, args, stored)
+
+
+def test_every_op_that_names_a_list_or_a_rule_is_in_the_stored_rows():
+    assert {row[1] for row in STORED_ROWS} == {
+        name
+        for name, method in inspect.getmembers(AccessListBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and {"name", "rule"} & set(inspect.signature(method).parameters)
+    }
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
