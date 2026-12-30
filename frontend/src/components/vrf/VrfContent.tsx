@@ -428,10 +428,10 @@ export function VrfContent({
                   <VrfDhcpTab
                     key={vrf.name}
                     vrf={vrf}
-                    ranges={capabilities.dhcp.ranges}
-                    values={capabilities.dhcp.values}
+                    capabilities={capabilities.dhcp}
                     canWrite={canWrite}
                     locked={screen.busy}
+                    run={screen.run}
                     onRefresh={onRefresh}
                   />
                 </TabsContent>

@@ -13,6 +13,7 @@ import {
   hasLoadedKey,
   leaf,
   multi,
+  op,
   requiredLeaf,
   requiredSecretLeaf,
   secretMaskProblem,
@@ -467,6 +468,103 @@ export interface UpdateSubnetConfig {
   delete_ping_check?: boolean;
   delete_enable_failover?: boolean;
   catalog_operations?: DHCPBatchOperation[];
+}
+
+/**
+ * The batch of a dynamic DNS save, none for an unchanged form; a save check problem throws its text.
+ * `separator` is the one the batch route splits a value on.
+ */
+export function ddnsSaveOps(
+  original: DHCPDdnsConfig,
+  updated: DdnsForm,
+  hasUpdateLeaf: boolean,
+  kea: boolean,
+  ranges: DHCPServerRanges,
+  problemText: (issue: SaveIssue<DdnsProblem>) => string,
+  separator: string,
+): DHCPBatchOperation[] {
+  const operations: DHCPBatchOperation[] = [];
+  if (hasUpdateLeaf) flag(operations, "set_dynamic_dns_update", "delete_dynamic_dns_update", original.present, updated.present);
+  if (kea) {
+    if (!updated.present && original.present) {
+      operations.push({ op: "delete_dynamic_dns_update" });
+    } else if (updated.present) {
+      const problem = ddnsProblem(original, updated, ranges);
+      if (problem) throw new Error(problemText(problem));
+      leaf(operations, "set_ddns_send_updates", "delete_ddns_send_updates", original.send_updates, updated.send_updates);
+      // Container-level behavior leaves. Key is the TS field, value is the
+      // VyOS leaf name: a set packs both, a delete sends the name alone.
+      const scalarFields: Array<[keyof DHCPDdnsConfig, string]> = [
+        ["conflict_resolution", "conflict-resolution"],
+        ["override_client_update", "override-client-update"],
+        ["override_no_update", "override-no-update"],
+        ["update_on_renew", "update-on-renew"],
+        ["replace_client_name", "replace-client-name"],
+        ["ttl_percent", "ttl-percent"],
+        ["generated_prefix", "generated-prefix"],
+        ["qualifying_suffix", "qualifying-suffix"],
+        ["hostname_char_replacement", "hostname-char-replacement"],
+        ["hostname_char_set", "hostname-char-set"],
+      ];
+      for (const [tsField, node] of scalarFields) {
+        const scalar = tsField === "ttl_percent" ? wholeLeaf : leaf;
+        scalar(operations, "set_ddns_scalar", "delete_ddns_scalar",
+          original[tsField] as string | undefined, updated[tsField] as string | undefined, node, separator);
+      }
+      const origKeys = new Map(original.tsig_keys.map((k) => [k.name, k]));
+      const nextKeys = new Map(
+        updated.tsig_keys.filter((k) => k.name.trim()).map((k) => [k.name.trim(), k])
+      );
+      for (const name of origKeys.keys()) {
+        if (!nextKeys.has(name)) operations.push({ op: "delete_ddns_tsig_key", value: name });
+      }
+      for (const [name, key] of nextKeys) {
+        const prev = origKeys.get(name);
+        if (!prev) operations.push({ op: "set_ddns_tsig_key", value: name });
+        requiredLeaf(operations, "set_ddns_tsig_key_algorithm", prev?.algorithm, key.algorithm, name, separator);
+        // Base64, so a pasted outer space is never part of it.
+        requiredSecretLeaf(operations, "set_ddns_tsig_key_secret", text(key.secret), name, separator);
+      }
+      const diffDomains = (kind: "forward-domain" | "reverse-domain", origList: DHCPDdnsDomain[], nextList: DHCPDdnsDomain[]) => {
+        const origMap = new Map(origList.map((d) => [d.name, d]));
+        const nextMap = new Map(nextList.filter((d) => d.name.trim()).map((d) => [d.name.trim(), d]));
+        for (const name of origMap.keys()) {
+          if (!nextMap.has(name)) operations.push(op("delete_ddns_domain", [kind, name], separator));
+        }
+        for (const [name, domain] of nextMap) {
+          const prev = origMap.get(name);
+          if (!prev) operations.push(op("set_ddns_domain", [kind, name], separator));
+          leaf(operations, "set_ddns_domain_key_name", "delete_ddns_domain_key_name",
+            prev?.key_name, domain.key_name, [kind, name], separator);
+          // An id is a number (`01` is server `1`); a stored one is named as the router holds it.
+          const origServers = new Map((prev?.dns_servers ?? []).map((s) => [wholeText(s.id), s]));
+          const nextServers = new Map(
+            domain.dns_servers.filter((s) => s.id.trim()).map((s) => [wholeText(s.id), s])
+          );
+          for (const [id, stored] of origServers) {
+            if (!nextServers.has(id)) {
+              operations.push(op("delete_ddns_domain_dns_server", [kind, name, stored.id], separator));
+            }
+          }
+          for (const [id, server] of nextServers) {
+            const prevS = origServers.get(id);
+            const target = [kind, name, prevS?.id ?? id];
+            requiredLeaf(operations, "set_ddns_domain_dns_server_address",
+              prevS?.address, server.address, target, separator);
+            wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
+              prevS?.port, server.port, target, separator);
+          }
+        }
+      };
+      diffDomains("forward-domain", original.forward_domains, updated.forward_domains);
+      diffDomains("reverse-domain", original.reverse_domains, updated.reverse_domains);
+    }
+  }
+  // The builder has no op for the bare node, so a save with nothing filled in would turn nothing on.
+  if (operations.length === 0 && kea && updated.present && !original.present) {
+    throw new Error(problemText(saveIssue("nothingSet")));
+  }
+  return operations;
 }
 
 // ============================================================================
@@ -1196,88 +1294,7 @@ export class DHCPServerService {
     /** The translated text for a save check problem, thrown so the modal shows it. */
     problemText: (issue: SaveIssue<DdnsProblem>) => string,
   ): Promise<VyOSResponse> {
-    const operations: DHCPBatchOperation[] = [];
-    if (hasUpdateLeaf) flag(operations, "set_dynamic_dns_update", "delete_dynamic_dns_update", original.present, updated.present);
-    if (kea) {
-      if (!updated.present && original.present) {
-        operations.push({ op: "delete_dynamic_dns_update" });
-      } else if (updated.present) {
-        const problem = ddnsProblem(original, updated, ranges);
-        if (problem) throw new Error(problemText(problem));
-        leaf(operations, "set_ddns_send_updates", "delete_ddns_send_updates", original.send_updates, updated.send_updates);
-        // Container-level behavior leaves. Key is the TS field, value is the
-        // VyOS leaf name; set wire format is "<leaf>|<value>", delete sends
-        // just "<leaf>".
-        const scalarFields: Array<[keyof DHCPDdnsConfig, string]> = [
-          ["conflict_resolution", "conflict-resolution"],
-          ["override_client_update", "override-client-update"],
-          ["override_no_update", "override-no-update"],
-          ["update_on_renew", "update-on-renew"],
-          ["replace_client_name", "replace-client-name"],
-          ["ttl_percent", "ttl-percent"],
-          ["generated_prefix", "generated-prefix"],
-          ["qualifying_suffix", "qualifying-suffix"],
-          ["hostname_char_replacement", "hostname-char-replacement"],
-          ["hostname_char_set", "hostname-char-set"],
-        ];
-        for (const [tsField, node] of scalarFields) {
-          const scalar = tsField === "ttl_percent" ? wholeLeaf : leaf;
-          scalar(operations, "set_ddns_scalar", "delete_ddns_scalar",
-            original[tsField] as string | undefined, updated[tsField] as string | undefined, node, "|");
-        }
-        const origKeys = new Map(original.tsig_keys.map((k) => [k.name, k]));
-        const nextKeys = new Map(
-          updated.tsig_keys.filter((k) => k.name.trim()).map((k) => [k.name.trim(), k])
-        );
-        for (const name of origKeys.keys()) {
-          if (!nextKeys.has(name)) operations.push({ op: "delete_ddns_tsig_key", value: name });
-        }
-        for (const [name, key] of nextKeys) {
-          const prev = origKeys.get(name);
-          if (!prev) operations.push({ op: "set_ddns_tsig_key", value: name });
-          requiredLeaf(operations, "set_ddns_tsig_key_algorithm", prev?.algorithm, key.algorithm, name, "|");
-          // Base64, so a pasted outer space is never part of it.
-          requiredSecretLeaf(operations, "set_ddns_tsig_key_secret", text(key.secret), name, "|");
-        }
-        const diffDomains = (kind: "forward-domain" | "reverse-domain", origList: DHCPDdnsDomain[], nextList: DHCPDdnsDomain[]) => {
-          const origMap = new Map(origList.map((d) => [d.name, d]));
-          const nextMap = new Map(nextList.filter((d) => d.name.trim()).map((d) => [d.name.trim(), d]));
-          for (const name of origMap.keys()) {
-            if (!nextMap.has(name)) operations.push({ op: "delete_ddns_domain", value: `${kind}|${name}` });
-          }
-          for (const [name, domain] of nextMap) {
-            const prev = origMap.get(name);
-            if (!prev) operations.push({ op: "set_ddns_domain", value: `${kind}|${name}` });
-            leaf(operations, "set_ddns_domain_key_name", "delete_ddns_domain_key_name",
-              prev?.key_name, domain.key_name, [kind, name], "|");
-            // An id is a number (`01` is server `1`); a stored one is named as the router holds it.
-            const origServers = new Map((prev?.dns_servers ?? []).map((s) => [wholeText(s.id), s]));
-            const nextServers = new Map(
-              domain.dns_servers.filter((s) => s.id.trim()).map((s) => [wholeText(s.id), s])
-            );
-            for (const [id, stored] of origServers) {
-              if (!nextServers.has(id)) {
-                operations.push({ op: "delete_ddns_domain_dns_server", value: `${kind}|${name}|${stored.id}` });
-              }
-            }
-            for (const [id, server] of nextServers) {
-              const prevS = origServers.get(id);
-              const target = [kind, name, prevS?.id ?? id];
-              requiredLeaf(operations, "set_ddns_domain_dns_server_address",
-                prevS?.address, server.address, target, "|");
-              wholeLeaf(operations, "set_ddns_domain_dns_server_port", "delete_ddns_domain_dns_server_port",
-                prevS?.port, server.port, target, "|");
-            }
-          }
-        };
-        diffDomains("forward-domain", original.forward_domains, updated.forward_domains);
-        diffDomains("reverse-domain", original.reverse_domains, updated.reverse_domains);
-      }
-    }
-    // The builder has no op for the bare node, so a save with nothing filled in would turn nothing on.
-    if (operations.length === 0 && kea && updated.present && !original.present) {
-      throw new Error(problemText(saveIssue("nothingSet")));
-    }
+    const operations = ddnsSaveOps(original, updated, hasUpdateLeaf, kea, ranges, problemText, "|");
     if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ network_name: "_global", operations });
   }
@@ -1296,6 +1313,17 @@ export class DHCPServerService {
       operations: [{ op: "delete_shared_network_disable" }],
     });
   }
+}
+
+/** The dynamic DNS save alone: the dialog also edits a VRF's DHCP server, whose service has only this. */
+export interface DdnsWriteService {
+  saveDdns(...args: Parameters<DHCPServerService["saveDdns"]>): Promise<unknown>;
+}
+
+/** The capabilities the dynamic DNS dialog reads. 1.4 has the bare leaf, 1.5 the settings. */
+export interface DdnsCapabilities {
+  fields: Partial<Pick<DHCPCapabilitiesResponse["fields"], "dynamic_dns_update_leaf" | "dynamic_dns_update_kea">>;
+  ranges: DHCPServerRanges;
 }
 
 export const dhcpServerService = new DHCPServerService();

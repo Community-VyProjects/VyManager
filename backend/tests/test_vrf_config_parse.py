@@ -334,6 +334,7 @@ def test_raw_configs_mask_every_secret_leaf():
         ddns = inst["dhcp"]["raw_config"]["dynamic-dns-update"]
         assert ddns["tsig-key"] == {"K1": {"algorithm": "hmac-sha256", "secret": "***"}}
         assert ddns["send-updates"] == "enable"
+        assert inst["dhcp"]["ddns"]["tsig_keys"] == [{"name": "K1", "algorithm": "hmac-sha256", "secret": "***"}]
     # Masking copies; the cached device tree keeps its values.
     assert json.dumps(tree, sort_keys=True) == before
 
@@ -359,6 +360,8 @@ def test_dhcp_summary_comes_from_global_read_model():
     ]
     glob = get_dhcp_server_mapper("1.5").parse_config({"service": service})
     assert [n["name"] for n in glob["shared_networks"]] == ["LAN"]
+    assert dhcp["ddns"] == glob["ddns"]
+    assert dhcp["ddns"]["present"] is True and dhcp["ddns"]["send_updates"] == "enable"
 
 
 def test_bare_protocol_and_service_roots_are_present():
@@ -406,7 +409,9 @@ def test_bare_protocol_and_service_roots_are_present():
 def test_bare_vrf_dhcp_server_is_configured():
     tree = {"vrf": {"name": {"BLUE": {"service": {"dhcp-server": {"disable": {}}}}}}}
     dhcp = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["dhcp"]
-    assert dhcp == {"configured": True, "disabled": True, "shared_networks": [], "raw_config": {"disable": {}}}
+    assert dhcp == {
+        "configured": True, "disabled": True, "shared_networks": [], "ddns": {"present": False}, "raw_config": {"disable": {}},
+    }
     tree = {"vrf": {"name": {"BLUE": {"service": {"dhcp-server": None}}}}}
     dhcp = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["dhcp"]
     assert dhcp["configured"] is True and dhcp["raw_config"] == {}

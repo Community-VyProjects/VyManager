@@ -286,7 +286,7 @@ def test_1_5_dhcp_paths_match_the_global_tree():
 
 
 def _schema_fields(text: str):
-    """Yield {op, args, path} from schema literals and the option/DDNS maps."""
+    """Yield {op, args, path} from schema literals and the option map."""
     import re
 
     for block in re.finditer(r"\{[^{}]*op:\s*\"([^\"]+)\"[^{}]*\}", text):
@@ -304,34 +304,6 @@ def _schema_fields(text: str):
             # A toggle has no value.
             "cleared_whole": not re.search(r'type:\s*"toggle"', body),
         }
-    for match in re.finditer(
-        r"\[\s*(\"[^\"]+\"(?:\s*,\s*\"[^\"]+\")*)\s*,?\s*\]\.map\(\((\w+)\) => \(\{([^}]*)\}\)\)",
-        text,
-        re.S,
-    ):
-        values = re.findall(r"\"([^\"]+)\"", match.group(1))
-        var = match.group(2)
-        body = match.group(3)
-        op = re.search(r"op:\s*\"([^\"]+)\"", body)
-        if not op:
-            continue
-        for value in values:
-            def tokens(source: str):
-                out = []
-                for part in source.split(","):
-                    part = part.strip()
-                    if part == var:
-                        out.append(value)
-                    elif part.startswith('"') and part.endswith('"'):
-                        out.append(part[1:-1])
-                return out
-            args = re.search(r"args:\s*\[([^\]]*)\]", body)
-            path = re.search(r"path:\s*\[([^\]]*)\]", body)
-            yield {
-                "op": op.group(1),
-                "args": tokens(args.group(1)) if args else [],
-                "path": tokens(path.group(1)) if path else [],
-            }
     options = re.search(r"function optionFields[\s\S]*?path:\s*\[([^\]]*)\]", text)
     names = re.search(r"const VALUE_OPTIONS = \[([\s\S]*?)\];", text)
     if options and names:
@@ -356,7 +328,6 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
     wanted = {
         "vrf_dhcp_subnet_lease_default": ("LAN,10.0.0.0/24", "3600"),
         "vrf_dhcp_subnet_option": ("LAN,10.0.0.0/24", "192.0.2.1"),
-        "vrf_dhcp_ddns_field": ("", "50"),
     }
     seen = set()
     builder = VrfBatchBuilder("1.5")
@@ -365,10 +336,8 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
             continue
         if field["op"] == "vrf_dhcp_subnet_option" and field["args"] != ["default-router"]:
             continue
-        if field["op"] == "vrf_dhcp_ddns_field" and field["args"] != ["ttl-percent"]:
-            continue
         context, sample = wanted[field["op"]]
-        packed = ",".join(part for part in (context, *field["args"], sample) if part != "")
+        packed = ",".join((context, *field["args"], sample))
         getattr(builder, "set_" + field["op"])("blue", packed)
         emitted = builder.get_operations()[-1]["path"]
         assert emitted[-len(field["path"]) - 1 : -1] == field["path"], field
@@ -434,6 +403,47 @@ def test_the_last_entry_of_a_subnet_container_goes_with_it(op, container):
     ]
 
 
+DDNS = ["vrf", "name", "blue", "service", "dhcp-server", "dynamic-dns-update"]
+SERVER = ["forward-domain", "example.com", "dns-server", "1"]
+
+
+@pytest.mark.parametrize(
+    "op, value, path",
+    [
+        ("delete_vrf_dhcp_dynamic_dns_update", "", []),
+        ("set_vrf_dhcp_ddns_send_updates", ",enable", ["send-updates", "enable"]),
+        ("delete_vrf_dhcp_ddns_send_updates", "", ["send-updates"]),
+        ("set_vrf_dhcp_ddns_scalar", ",ttl-percent,50", ["ttl-percent", "50"]),
+        # The last argument keeps its commas.
+        ("set_vrf_dhcp_ddns_scalar", ",hostname-char-set,[,|]", ["hostname-char-set", "[,|]"]),
+        ("delete_vrf_dhcp_ddns_scalar", ",ttl-percent", ["ttl-percent"]),
+        ("set_vrf_dhcp_ddns_tsig_key", ",K1", ["tsig-key", "K1"]),
+        ("delete_vrf_dhcp_ddns_tsig_key", ",K1", ["tsig-key", "K1"]),
+        ("set_vrf_dhcp_ddns_tsig_key_algorithm", ",K1,sha256", ["tsig-key", "K1", "algorithm", "sha256"]),
+        ("set_vrf_dhcp_ddns_tsig_key_secret", ",K1,c2VjcmV0", ["tsig-key", "K1", "secret", "c2VjcmV0"]),
+        ("set_vrf_dhcp_ddns_domain", ",forward-domain,example.com", SERVER[:2]),
+        ("delete_vrf_dhcp_ddns_domain", ",reverse-domain,2.0.192.in-addr.arpa", ["reverse-domain", "2.0.192.in-addr.arpa"]),
+        ("set_vrf_dhcp_ddns_domain_key_name", ",forward-domain,example.com,K1", [*SERVER[:2], "key-name", "K1"]),
+        ("delete_vrf_dhcp_ddns_domain_key_name", ",forward-domain,example.com", [*SERVER[:2], "key-name"]),
+        ("set_vrf_dhcp_ddns_domain_dns_server_address", ",forward-domain,example.com,1,192.0.2.53", [*SERVER, "address", "192.0.2.53"]),
+        ("set_vrf_dhcp_ddns_domain_dns_server_port", ",forward-domain,example.com,1,53", [*SERVER, "port", "53"]),
+        ("delete_vrf_dhcp_ddns_domain_dns_server_port", ",forward-domain,example.com,1", [*SERVER, "port"]),
+        ("delete_vrf_dhcp_ddns_domain_dns_server", ",forward-domain,example.com,1", SERVER),
+    ],
+)
+def test_every_op_of_the_ddns_dialog_builds_below_the_vrf(op, value, path):
+    builder = VrfBatchBuilder("1.5")
+    call_comma_batch_op(builder, op, f"blue{value}")
+    assert builder.get_operations() == [{"op": op.split("_")[0], "path": [*DDNS, *path]}]
+
+
+def test_the_ddns_leaves_of_a_vrf_have_one_op_name():
+    builder = VrfBatchBuilder("1.5")
+    for op in ("set_vrf_dhcp_ddns_field", "delete_vrf_dhcp_ddns_field"):
+        with pytest.raises(AttributeError):
+            getattr(builder, op)
+
+
 def test_ddns_server_address_delete_takes_a_domain_list_only():
     builder = VrfBatchBuilder("1.5")
     op = "delete_vrf_dhcp_ddns_domain_dns_server_address"
@@ -459,7 +469,7 @@ def test_short_value_is_rejected_on_every_path():
     with pytest.raises(ValueError, match="expects"):
         builder.set_vrf_static_route_next_hop_segments("blue", "10.0.0.0/24")
     with pytest.raises(ValueError, match="expects"):
-        builder.set_vrf_dhcp_ddns_field("blue", "ttl-percent")
+        builder.set_vrf_dhcp_ddns_scalar("blue", "ttl-percent")
     assert builder.get_operations() == []
 
 

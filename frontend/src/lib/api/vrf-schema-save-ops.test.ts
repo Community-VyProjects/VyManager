@@ -82,7 +82,7 @@ describe("VRF schema number fields", () => {
   ];
   // The `numeric --range` leaves of the 1.5 lab tree the schemas edit.
   const LAB_NUMBERS: Record<string, string[]> = {
-    dhcp: ["bootfile-size", "client-prefix-length", "interface-mtu", "ipv6-only-preferred", "lease", "subnet-id", "ttl-percent"],
+    dhcp: ["bootfile-size", "client-prefix-length", "interface-mtu", "ipv6-only-preferred", "lease", "subnet-id"],
     dhcpv6: [
       "default", "delegated-length", "excluded-prefix-length", "info-refresh-time", "maximum", "minimum",
       "preference", "prefix-length", "subnet-id",
@@ -117,12 +117,6 @@ describe("VRF schema number fields", () => {
       "time-zone select time_zone",
       "high-availability mode select ha_mode",
       "high-availability status select ha_status",
-      "send-updates select ddns_toggle",
-      "conflict-resolution select ddns_toggle",
-      "update-on-renew select ddns_toggle",
-      "replace-client-name select ddns_replace_client_name",
-      "override-client-update select ddns_toggle",
-      "override-no-update select ddns_toggle",
     ]);
     // A select has no list of its own: each one names the served list it offers.
     assert.deepEqual(fields.filter((f) => (f.type === "select") !== Boolean(f.valuesKey)).map((f) => f.op), []);
@@ -181,8 +175,10 @@ describe("VRF schema editors", () => {
     const content = read("VrfContent.tsx");
     for (const service of ["dhcp", "dhcpv6"]) {
       assert.ok(content.includes(`{optionalTabs.${service} && capabilities.${service} && (`), service);
-      assert.ok(content.includes(`ranges={capabilities.${service}.ranges}`), service);
     }
+    assert.ok(content.includes("capabilities={capabilities.dhcp}"));
+    assert.ok(read("VrfDhcpTab.tsx").includes("const { ranges, values } = capabilities;"));
+    assert.ok(content.includes("ranges={capabilities.dhcpv6.ranges}"));
     for (const tab of ["VrfDhcpTab.tsx", "VrfDhcpv6Tab.tsx"]) {
       assert.equal(read(tab).match(/ranges=\{ranges\}/g)?.length, 2, tab);
     }

@@ -316,9 +316,13 @@ class VrfBatchBuilder(BatchBuilder):
                     "values": {
                         "ha_mode": dhcp_mapper.failover_modes(),
                         "ha_status": dhcp_mapper.failover_statuses(),
-                        "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
-                        "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
                         "time_zone": list(TIME_ZONES),
+                    },
+                    # The flag and value lists of the global dynamic DNS dialog, which edits a VRF's too.
+                    "fields": {
+                        "dynamic_dns_update_kea": vrf_protocol_capabilities("dhcp", self.version)["fields"][
+                            "dynamic_dns_update_kea"
+                        ],
                     },
                 }
                 if vrf_mapper.supports_feature("dhcp")
