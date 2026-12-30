@@ -127,7 +127,9 @@ class SiteResponse(BaseModel):
     id: str
     name: str
     description: Optional[str] = None
-    role: str  # ADMIN for an administrator of the deployment or of the site's organization, else the highest role of the user's grants in the site
+    # ADMIN for an administrator of the deployment and, while organization enforcement is on, of
+    # the site's organization; else the highest role of the user's grants in the site.
+    role: str
     org_id: Optional[str] = None
     org_name: Optional[str] = None
     created_at: datetime
