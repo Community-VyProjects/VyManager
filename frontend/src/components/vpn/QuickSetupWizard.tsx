@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -64,7 +65,6 @@ export function QuickSetupWizard({
 }: QuickSetupWizardProps) {
   const t = useTranslations("wireguard");
   const problemText = useWireGuardProblemText();
-  const tc = useTranslations("common");
   const peerRequired = peerRequiredOnCreate(capabilities);
 
   const [step, setStep] = useState<WizardStep>("welcome");
@@ -262,16 +262,13 @@ export function QuickSetupWizard({
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="wizard-port">{t("shared.listenPort")}</Label>
-                <Input
-                  id="wizard-port"
-                  inputMode="numeric"
-                  value={input.listenPort}
-                  onChange={(e) => update({ listenPort: e.target.value })}
-                  placeholder={portRange ? tc("rangePlaceholder", { ...portRange }) : undefined}
-                />
-              </div>
+              <NumberField
+                id="wizard-port"
+                label={t("shared.listenPort")}
+                value={input.listenPort}
+                onChange={(listenPort) => update({ listenPort })}
+                range={portRange}
+              />
 
               <div className="flex items-center space-x-2 rounded-lg border p-3">
                 <Checkbox

@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { Separator } from "@/components/ui/separator";
@@ -152,22 +153,16 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                 className="font-mono"
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor={`openvpn-push-route-metric-${index}`} className="text-xs">
-                {t("server.metric")}
-              </Label>
-              <Input
-                id={`openvpn-push-route-metric-${index}`}
-                value={row.metric}
-                onChange={(e) => updateRoute(index, { metric: e.target.value })}
-                placeholder={
-                  defaultText("server_push_route_metric") ??
-                  (metricRange ? tc("rangePlaceholder", { min: metricRange.min, max: metricRange.max }) : undefined)
-                }
-                inputMode="numeric"
-                disabled={disabled}
-              />
-            </div>
+            <NumberField
+              id={`openvpn-push-route-metric-${index}`}
+              label={t("server.metric")}
+              value={row.metric}
+              onChange={(metric) => updateRoute(index, { metric })}
+              range={metricRange}
+              disabled={disabled}
+              labelClassName="text-xs"
+              placeholder={defaultText("server_push_route_metric")}
+            />
             <Button
               type="button"
               variant="ghost"

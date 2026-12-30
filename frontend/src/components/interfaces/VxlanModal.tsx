@@ -14,6 +14,7 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -227,17 +228,16 @@ export function VxlanModal({
     range: NumberRange | undefined,
     placeholder?: string,
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id} className="text-xs">{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ?? rangeText(range)}
-        className="h-8 text-sm"
-        inputMode="numeric"
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={placeholder}
+      labelClassName="text-xs"
+      inputClassName="h-8 text-sm"
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -289,16 +289,13 @@ export function VxlanModal({
                   className={lockedName.disabled ? "bg-muted" : undefined}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="vxlan-vni">VNI</Label>
-                <Input
-                  id="vxlan-vni"
-                  value={form.vni}
-                  onChange={(e) => update({ vni: e.target.value })}
-                  placeholder={rangeText(ranges?.vni)}
-                  inputMode="numeric"
-                />
-              </div>
+              <NumberField
+                id="vxlan-vni"
+                label="VNI"
+                value={form.vni}
+                onChange={(vni) => update({ vni })}
+                range={ranges?.vni}
+              />
             </div>
 
             <div className="space-y-2">

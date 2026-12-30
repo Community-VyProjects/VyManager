@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { systemSettingsService, type RadiusServer, type SystemRanges, type TacacsServer } from "@/lib/api/system-settings";
@@ -137,38 +138,29 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
           </div>
 
           <div className="grid grid-cols-3 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="auth-server-port">{tc("port")}</Label>
-              <Input
-                id="auth-server-port"
-                inputMode="numeric"
-                value={values.port}
-                onChange={(e) => update({ port: e.target.value })}
-                placeholder={tc("rangePlaceholder", { ...portRange })}
-              />
-            </div>
+            <NumberField
+              id="auth-server-port"
+              label={tc("port")}
+              value={values.port}
+              onChange={(port) => update({ port })}
+              range={portRange}
+            />
             {isRadius && (
               <>
-                <div className="space-y-2">
-                  <Label htmlFor="auth-server-priority">{t("auth.priority")}</Label>
-                  <Input
-                    id="auth-server-priority"
-                    inputMode="numeric"
-                    value={values.priority}
-                    onChange={(e) => update({ priority: e.target.value })}
-                    placeholder={tc("rangePlaceholder", { ...ranges.radius_server_priority })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="auth-server-timeout">{tc("timeoutSeconds")}</Label>
-                  <Input
-                    id="auth-server-timeout"
-                    inputMode="numeric"
-                    value={values.timeout}
-                    onChange={(e) => update({ timeout: e.target.value })}
-                    placeholder={tc("rangePlaceholder", { ...ranges.radius_server_timeout })}
-                  />
-                </div>
+                <NumberField
+                  id="auth-server-priority"
+                  label={t("auth.priority")}
+                  value={values.priority}
+                  onChange={(priority) => update({ priority })}
+                  range={ranges.radius_server_priority}
+                />
+                <NumberField
+                  id="auth-server-timeout"
+                  label={tc("timeoutSeconds")}
+                  value={values.timeout}
+                  onChange={(timeout) => update({ timeout })}
+                  range={ranges.radius_server_timeout}
+                />
               </>
             )}
           </div>

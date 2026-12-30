@@ -816,15 +816,16 @@ export function DHCPServerModal({
                 )}
 
                 {capabilities.fields.time_offset.supported && (
-                  <div>
-                    <Label htmlFor="timeOffset">{t("catalog.labels.time-offset")}</Label>
-                    <Input
-                      id="timeOffset"
-                      value={timeOffset}
-                      onChange={(e) => setTimeOffset(e.target.value)}
-                      placeholder={t("subnetForm.timeOffsetPlaceholder")}
-                    />
-                  </div>
+                  <NumberField
+                    className=""
+                    id="timeOffset"
+                    label={t("catalog.labels.time-offset")}
+                    value={timeOffset}
+                    onChange={setTimeOffset}
+                    range={null}
+                    placeholder={t("subnetForm.timeOffsetPlaceholder")}
+                    signed
+                  />
                 )}
 
                 {capabilities.fields.client_prefix_length.supported && (

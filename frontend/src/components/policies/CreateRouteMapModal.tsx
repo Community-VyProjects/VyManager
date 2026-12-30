@@ -150,7 +150,7 @@ export function CreateRouteMapModal({
             <TabsContent value="map" className="mt-4">
               <fieldset disabled={saving || created !== null} className="space-y-4 min-w-0">
                 <div className="space-y-2">
-                  <Label htmlFor="route-map-create-name">{tc("name")} *</Label>
+                  <Label htmlFor="route-map-create-name">{tc("name")} <span className="text-destructive">*</span></Label>
                   <Input
                     id="route-map-create-name"
                     value={mapForm.name}

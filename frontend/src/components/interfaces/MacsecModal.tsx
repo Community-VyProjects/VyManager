@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/components/ui/secret-input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -255,11 +256,10 @@ export function MacsecModal({
   const hasNoRequestDns = macsecSupports(capabilities, "dhcpv6_options_no_request_dns");
   const hasNoRequestDomainName = macsecSupports(capabilities, "dhcpv6_options_no_request_domain_name");
   const none = { label: tc("none"), value: "" };
-  const rangeText = (range: NumberRange | undefined) => range && tc("rangePlaceholder", { min: range.min, max: range.max });
-  /** The device default when it is known, else the range. */
+  /** The device default when it is known; without one the field shows its range. */
   const defaultText = (leaf: "mtu" | "mka_priority") => {
     const value = macsecDefault(capabilities, leaf);
-    return value ? tc("defaultPlaceholder", { value }) : rangeText(ranges?.[leaf]);
+    return value ? tc("defaultPlaceholder", { value }) : undefined;
   };
 
   const numberField = (
@@ -270,17 +270,16 @@ export function MacsecModal({
     range: NumberRange | undefined,
     placeholder?: string,
   ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id} className="text-xs">{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ?? rangeText(range)}
-        className="h-8 text-sm"
-        inputMode="numeric"
-      />
-    </div>
+    <NumberField
+      id={id}
+      label={label}
+      value={value}
+      onChange={onChange}
+      range={range}
+      placeholder={placeholder}
+      labelClassName="text-xs"
+      inputClassName="h-8 text-sm"
+    />
   );
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (

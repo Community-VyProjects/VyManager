@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -193,21 +194,15 @@ export function ComprehensiveVLANModal({
                   )}
                 </div>
               )}
-              {isEdit ? (
-                <div className="space-y-2">
-                  <Label htmlFor="vlan-id">{level === "vif-c" ? t("vifC.customerVlanId") : te("fields.vlanId")}</Label>
-                  <Input id="vlan-id" value={form.vlan_id} disabled className="bg-muted font-mono" />
-                </div>
-              ) : (
-                <TextField
-                  id="vlan-id"
-                  label={level === "vif-c" ? t("vifC.customerVlanId") : te("fields.vlanId")}
-                  value={form.vlan_id}
-                  onChange={(vlan_id) => update({ vlan_id })}
-                  range={ranges?.vlan_id}
-                  disabled={loading}
-                />
-              )}
+              <NumberField
+                id="vlan-id"
+                label={level === "vif-c" ? t("vifC.customerVlanId") : te("fields.vlanId")}
+                value={form.vlan_id}
+                onChange={(vlan_id) => update({ vlan_id })}
+                range={ranges?.vlan_id}
+                disabled={loading || isEdit}
+                inputClassName={isEdit ? "bg-muted font-mono" : undefined}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="vlan-description">{tc("description")}</Label>

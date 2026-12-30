@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import type { BabelInterface, BabelCapabilities } from "@/lib/api/babel";
@@ -130,21 +131,17 @@ export function BabelInterfaceModal({
   };
 
   const numberField = ({ field, range: rangeKey }: (typeof BABEL_INTERFACE_NUMBERS)[number]) => {
-    const range = babelRange(capabilities, rangeKey);
     const { id, label } = NUMBER_INPUTS[field];
     return (
-      <div key={field} className="space-y-2">
-        <Label htmlFor={id}>{t(label)}</Label>
-        <Input
-          id={id}
-          type="text"
-          inputMode="numeric"
-          value={numbers[field]}
-          onChange={(e) => setNumbers((prev) => ({ ...prev, [field]: e.target.value }))}
-          placeholder={range ? tc("rangePlaceholder", range) : ""}
-          disabled={loading}
-        />
-      </div>
+      <NumberField
+        key={field}
+        id={id}
+        label={t(label)}
+        value={numbers[field]}
+        onChange={(value) => setNumbers((prev) => ({ ...prev, [field]: value }))}
+        range={babelRange(capabilities, rangeKey)}
+        disabled={loading}
+      />
     );
   };
 

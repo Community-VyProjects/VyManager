@@ -202,16 +202,15 @@ export function LLDPInterfaceModal({
 
           <Separator />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="lldp-elin">{t("modal.elin")}</Label>
-            <Input
-              id="lldp-elin"
-              inputMode="numeric"
-              placeholder={t("modal.emergencyNumberPlaceholder")}
-              value={draft.elin}
-              onChange={(e) => update({ elin: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="lldp-elin"
+            label={t("modal.elin")}
+            value={draft.elin}
+            onChange={(elin) => update({ elin })}
+            range={null}
+            className="space-y-1.5"
+            placeholder={t("modal.emergencyNumberPlaceholder")}
+          />
         </fieldset>
 
         <FormErrorLine message={error} />

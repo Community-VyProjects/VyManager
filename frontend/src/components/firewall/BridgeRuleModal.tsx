@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -334,19 +335,21 @@ export function BridgeRuleModal({
     return range && tc("rangePlaceholder", range);
   };
 
-  const rangedField = (field: RangedField & BridgeValueField, label: string) => (
-    <div className="space-y-2" key={field}>
-      <Label htmlFor={`bridge-${field}`}>{label}</Label>
-      <Input
+  // A leaf that also takes a range or a `!` is text with the bounds as its placeholder.
+  const rangedField = (field: RangedField & BridgeValueField, label: string) =>
+    numericField(field) ? (
+      <NumberField
+        key={field}
         id={`bridge-${field}`}
+        label={label}
         value={draft[field]}
-        onChange={(e) => set(field, e.target.value)}
-        inputMode={numericField(field) ? "numeric" : undefined}
-        placeholder={rangePlaceholder(field)}
-        className="font-mono"
+        onChange={(value) => set(field, value)}
+        range={capabilities.ranges[field]}
+        mono
       />
-    </div>
-  );
+    ) : (
+      textField(field, label, rangePlaceholder(field))
+    );
 
   const pickField = (field: BridgeValueField, label: string, names: string[]) => (
     <div className="space-y-2" key={field}>
