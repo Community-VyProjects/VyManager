@@ -60,8 +60,11 @@ export interface SearchResult {
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
   starred?: boolean;
-  /** The features whose read permission opens the place it links to, any one of them (see openable) */
-  openedBy?: readonly FeatureGroup[];
+  /**
+   * What opens the place it links to: read on one feature of each list (see openable). Not given for a hit
+   * of a config read with the permission of its own page.
+   */
+  openedBy?: readonly (readonly FeatureGroup[])[];
 }
 
 export interface SearchFilters {
@@ -78,10 +81,6 @@ export interface SearchQueryOptions {
 
 export interface ScoredSearchResult extends SearchResult {
   score: number;
-}
-
-export interface SearchIndexerContext {
-  activeSession: boolean;
 }
 
 /** Whether the user may read a feature on the active router. */

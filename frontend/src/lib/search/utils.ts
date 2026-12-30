@@ -29,7 +29,7 @@ export interface CreateSearchResultInput {
   keywords?: string[];
   data?: unknown;
   icon?: ComponentType<{ className?: string }>;
-  openedBy?: readonly FeatureGroup[];
+  openedBy?: SearchResult["openedBy"];
 }
 
 /** Build a normalized search result with merged keywords for matching */

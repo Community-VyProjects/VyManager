@@ -5,7 +5,11 @@ import { apiClient } from "@/lib/api/client";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
 import { navigation } from "@/lib/navigation";
-import { PAGE_FEATURES } from "@/lib/page-features";
+import {
+  INFRASTRUCTURE_FEATURES, MULTICAST_FEATURES, PAGE_FEATURES, STATIC_FAILOVER_FEATURES, UNICAST_PROTOCOL_FEATURES,
+} from "@/lib/page-features";
+import { historyShown } from "@/components/config/commit-history";
+import { englishSearchI18n } from "./i18n";
 import { buildDynamicSearchIndex } from "./indexers";
 import { buildNavigationIndex, openable } from "./navigation-index";
 
@@ -20,7 +24,7 @@ async function askedWith(feature: FeatureGroup): Promise<string[]> {
   }) as typeof apiClient.get;
   console.warn = () => {};
   try {
-    await buildDynamicSearchIndex(undefined, (other) => other === feature);
+    await buildDynamicSearchIndex(englishSearchI18n, (other) => other === feature);
   } finally {
     apiClient.get = get;
     console.warn = warn;
@@ -83,33 +87,37 @@ describe("what the search index asks and offers by permission", () => {
     }
   });
 
-  it("offers a tab of a page of several features only to a user the page shows it to", () => {
-    /** The feature of each entry of a page's `{ id: "...", ... permission: FeatureGroup.X }` list. */
-    const listed = (path: string) =>
-      Object.fromEntries(
-        [...readFileSync(path, "utf8").matchAll(/\{ id: "([^"]+)"[^\n]*permission: FeatureGroup\.(\w+)/g)].map(([, id, feature]) => [
-          id,
-          [FeatureGroup[feature as keyof typeof FeatureGroup]],
-        ]),
-      );
-    // The tab a section names, and the page's own table of who sees which.
+  it("offers a setting only to a user who may open the page that has it", () => {
+    const fields = (...granted: FeatureGroup[]) =>
+      openable(buildNavigationIndex(), (feature) => granted.includes(feature)).filter(({ kind }) => kind === "ui-field").map((field) => field.href!.split("?")[0]);
+    const all = buildNavigationIndex().filter(({ kind }) => kind === "ui-field");
+    const system = fields(FeatureGroup.SYSTEM);
+    const firewall = fields(FeatureGroup.FIREWALL_GLOBAL_OPTIONS);
+    assert.deepEqual([...new Set(system)], ["/system/settings"]);
+    assert.deepEqual([...new Set(firewall)], ["/firewall/global-options"]);
+    assert.equal(system.length + firewall.length, all.length);
+  });
+
+  it("offers a tab only to a user the page shows it to", () => {
+    // The parameter that names a tab, and the table the page's own list goes by.
     const TABLES: Record<string, [string, Record<string, readonly FeatureGroup[]>]> = {
       "/network/interfaces": ["type", INTERFACE_TYPE_FEATURES],
-      "/routing/unicast-protocols": ["protocol", listed("src/app/routing/unicast-protocols/page.tsx")],
-      "/routing/infrastructure": ["section", listed("src/app/routing/infrastructure/page.tsx")],
+      "/routing/unicast-protocols": ["protocol", UNICAST_PROTOCOL_FEATURES],
+      "/routing/infrastructure": ["section", INFRASTRUCTURE_FEATURES],
     };
     let checked = 0;
     for (const { title, requiredPermission, sections = [] } of pages) {
       for (const section of sections) {
+        const name = `${title}: ${section.id}`;
+        if (section.href === "/system/settings" && section.searchParams?.tab === "history") continue; // below
         if (!requiredPermission || !(requiredPermission in PAGE_FEATURES)) {
-          assert.equal(section.features, undefined, `${title}: ${section.id} goes by its page`);
+          assert.equal(section.features, undefined, `${name} goes by its page`);
           continue;
         }
         const [parameter, table] = TABLES[section.href] ?? [];
-        // The static routes are a page of their own, under one feature.
-        const expected = table ? table[section.searchParams?.[parameter!] ?? ""] : [FeatureGroup.STATIC_ROUTES];
-        assert.ok(expected, `${title}: ${section.id}`);
-        assert.deepEqual(section.features, expected, `${title}: ${section.id}`);
+        const expected = table ? table[section.searchParams?.[parameter!] ?? ""] : STATIC_FAILOVER_FEATURES.static;
+        assert.ok(expected, name);
+        assert.deepEqual(section.features, expected, name);
         checked += 1;
       }
     }
@@ -118,5 +126,23 @@ describe("what the search index asks and offers by permission", () => {
     const tabs = (...granted: FeatureGroup[]) => openable(buildNavigationIndex(), (feature) => granted.includes(feature)).map((page) => page.href);
     assert.deepEqual(tabs(FeatureGroup.OSPF).sort(), ["/", "/routing/unicast-protocols", "/routing/unicast-protocols?protocol=ospf"]);
     assert.deepEqual(tabs(FeatureGroup.FAILOVER).sort(), ["/", "/routing/static-failover"]);
+
+    // The commit history needs more than its page, and the page's own rule says what.
+    const history = "/system/settings?tab=history";
+    for (const granted of [[FeatureGroup.SYSTEM], [FeatureGroup.CONFIGURATION], [FeatureGroup.SYSTEM, FeatureGroup.CONFIGURATION]]) {
+      const shown = granted.includes(FeatureGroup.SYSTEM) && historyShown((feature) => granted.includes(feature));
+      assert.equal(tabs(...granted).includes(history), shown, granted.join());
+    }
+  });
+
+  it("opens a page of several features by the features of its tabs", () => {
+    for (const [entry, table] of [
+      [FeatureGroup.UNICAST_PROTOCOLS, UNICAST_PROTOCOL_FEATURES],
+      [FeatureGroup.STATIC_ROUTES, STATIC_FAILOVER_FEATURES],
+      [FeatureGroup.ROUTING_INFRASTRUCTURE, INFRASTRUCTURE_FEATURES],
+      [FeatureGroup.MULTICAST, MULTICAST_FEATURES],
+    ] as const) {
+      assert.deepEqual([...PAGE_FEATURES[entry]].sort(), Object.values(table).flat().sort(), entry);
+    }
   });
 });

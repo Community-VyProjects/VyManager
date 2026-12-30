@@ -224,6 +224,8 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     await finish();
     assert.deepEqual(networks(), []);
     assert.equal(search.isIndexing, false);
+    // Grants are per router: without one, every page is offered.
+    assert.ok(search.runSearch("firewall").length > 0);
   });
 
   it("keeps a star set, and a star taken away, once the index is ready", async () => {
@@ -297,6 +299,11 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     await openPage();
     await finish();
     assert.deepEqual(interfaces(), ["lan-of-eth", "lan-of-wg"]);
+    // Without the ethernet config, the list of names still has it.
+    grant({ WIREGUARD: "READ" });
+    await openPage();
+    assert.deepEqual(await askedPaths(), ["show/all-interfaces", "vpn/wireguard/config"]);
+    assert.deepEqual(interfaces(), ["lan-of-wg"]);
   });
 
   it("offers the pages of the grants while the router is read", async () => {
@@ -323,6 +330,10 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     let late!: (answer: Response) => void;
     granted = () => new Promise((resolve) => (late = resolve));
     await connect("A");
+    // Nothing is known of the grants: the search goes on waiting, and says so.
+    assert.equal(search.indexReady, false);
+    assert.equal(search.isIndexing, true);
+    assert.equal(reads.length, 0);
     grant({ NAT: "READ" });
     await connect("B");
     await react.act(async () => {

@@ -12,21 +12,22 @@ import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PAGE_FEATURES, STATIC_FAILOVER_FEATURES, readableTabs } from "@/lib/page-features";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
-type RouteType = "static" | "failover";
+type RouteType = keyof typeof STATIC_FAILOVER_FEATURES;
 
-const allRoutes = [
-  { id: "static" as RouteType, icon: Route, href: "/routing/static-failover/static-routes", permission: FeatureGroup.STATIC_ROUTES },
-  { id: "failover" as RouteType, icon: Activity, href: "/routing/static-failover/failover", permission: FeatureGroup.FAILOVER },
-];
+const TABS: Record<RouteType, { icon: React.ComponentType<{ className?: string }>; href: string }> = {
+  static: { icon: Route, href: "/routing/static-failover/static-routes" },
+  failover: { icon: Activity, href: "/routing/static-failover/failover" },
+};
 
 function StaticFailoverTabs({ canRead, children }: Pick<Granted, "canRead"> & { children: React.ReactNode }) {
   const t = useTranslations("staticRoutes");
   const router = useRouter();
   const pathname = usePathname();
   // The gate opened the layout for at least one of these; a tab the user may not read stays hidden.
-  const routes = allRoutes.filter((route) => canRead(route.permission));
+  const routes = readableTabs(STATIC_FAILOVER_FEATURES, canRead).map((id) => ({ id, ...TABS[id] }));
   const onReadableTab = routes.some((route) => pathname === route.href);
   const firstTab = routes[0]?.href;
 
@@ -124,7 +125,7 @@ export default function StaticFailoverLayout({
 }) {
   const navTitle = useNavTitle();
   return (
-    <ReadGate feature={allRoutes.map((route) => route.permission)} page={navTitle("Static & Failover")}>
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.STATIC_ROUTES]} page={navTitle("Static & Failover")}>
       {({ canRead }) => <StaticFailoverTabs canRead={canRead}>{children}</StaticFailoverTabs>}
     </ReadGate>
   );

@@ -32,6 +32,9 @@ const VRF_TABS = [
   { id: "dhcpv6", label: "DHCPv6 Server" },
 ] as const;
 
+/** The features that open a screen which lists interfaces (interfaceScreen). */
+const INTERFACE_SCREENS = [...pageFeatures(FeatureGroup.INTERFACES), FeatureGroup.OPENVPN, FeatureGroup.VRF];
+
 /**
  * The screen that lists an interface. The all-interfaces answer types a VLAN by its level (`vif`):
  * the ones on ethernet and bonding are under VLAN, by parent and level; one on another type is in
@@ -42,29 +45,29 @@ function interfaceScreen(
   name: string,
   type: string,
   typeOf: ReadonlyMap<string, string>
-): { href: string; openedBy: readonly FeatureGroup[] } {
+): { href: string; openedBy: SearchResult["openedBy"] } {
   const level = VLAN_LEVELS.find((known) => known === type);
   const parent = name.split(".")[0];
   const listed = level ? typeOf.get(parent) : type;
-  if (listed === "openvpn") return { href: "/vpn/openvpn", openedBy: [FeatureGroup.OPENVPN] };
-  if (listed === "vrf") return { href: buildHref("/network/vrf", { vrf: name }), openedBy: [FeatureGroup.VRF] };
+  if (listed === "openvpn") return { href: "/vpn/openvpn", openedBy: [[FeatureGroup.OPENVPN]] };
+  if (listed === "vrf") return { href: buildHref("/network/vrf", { vrf: name }), openedBy: [[FeatureGroup.VRF]] };
   const vlanParent = level && VLAN_PARENTS.find((known) => known === listed);
   if (vlanParent) {
     return {
       href: buildHref("/network/interfaces", { type: "vlan", vlanParent, vlanSubTab: level }),
-      openedBy: INTERFACE_TYPE_FEATURES[vlanParent],
+      openedBy: [INTERFACE_TYPE_FEATURES[vlanParent]],
     };
   }
   const vppSubTab = listed === "vpp" && ALL_VPP_SUB_TYPES.find((kind) => VPP_NAME_PATTERNS[kind].test(parent));
-  if (vppSubTab) return { href: buildHref("/network/interfaces", { type: "vpp", vppSubTab }), openedBy: INTERFACE_TYPE_FEATURES.vpp };
+  if (vppSubTab) return { href: buildHref("/network/interfaces", { type: "vpp", vppSubTab }), openedBy: [INTERFACE_TYPE_FEATURES.vpp] };
   if (listed && Object.hasOwn(INTERFACE_TYPE_FEATURES, listed)) {
-    return { href: buildHref("/network/interfaces", { type: listed }), openedBy: INTERFACE_TYPE_FEATURES[listed as InterfaceType] };
+    return { href: buildHref("/network/interfaces", { type: listed }), openedBy: [INTERFACE_TYPE_FEATURES[listed as InterfaceType]] };
   }
-  return { href: "/network/interfaces", openedBy: pageFeatures(FeatureGroup.INTERFACES) };
+  return { href: "/network/interfaces", openedBy: [pageFeatures(FeatureGroup.INTERFACES)] };
 }
 
 function indexInterfaces(
-  ethConfig: Awaited<ReturnType<typeof ethernetService.getConfig>>,
+  ethConfig: Pick<Awaited<ReturnType<typeof ethernetService.getConfig>>, "interfaces">,
   allIfaces: Awaited<ReturnType<typeof showService.getAllInterfaces>>,
   i18n: SearchI18n
 ): SearchResult[] {
@@ -353,9 +356,10 @@ export const networkIndexer: SearchIndexer = {
   id: "network",
   index: async (i18n, canRead) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
-      safeIndex("interfaces", canRead(FeatureGroup.ETHERNET), async () => {
+      // The list of names opens with any grant; the ethernet config adds descriptions and addresses.
+      safeIndex("interfaces", INTERFACE_SCREENS.some(canRead), async () => {
         const [ethConfig, allIfaces] = await Promise.all([
-          apiClient.whenFree(() => ethernetService.getConfig()),
+          canRead(FeatureGroup.ETHERNET) ? apiClient.whenFree(() => ethernetService.getConfig()) : { interfaces: [] },
           apiClient.whenFree(() => showService.getAllInterfaces()),
         ]);
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));

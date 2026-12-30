@@ -34,8 +34,8 @@ function sectionDescription(section: NavSection, parentTitle: string, i18n: Sear
   return i18n.text(`sections.${navTitleKey(parentTitle)}.${navTitleKey(section.id)}`, section.description);
 }
 
-/** The features that open a menu entry's page; undefined when it opens for everyone. */
-const openedBy = ({ requiredPermission }: NavItem | NavChild) => requiredPermission && pageFeatures(requiredPermission);
+/** What opens a menu entry's page: nothing asked when it opens for everyone. */
+const pageOpenedBy = ({ requiredPermission }: NavItem | NavChild) => (requiredPermission ? [pageFeatures(requiredPermission)] : []);
 
 const sectionToResult = (
   section: NavSection,
@@ -68,7 +68,7 @@ const sectionToResult = (
     subcategory: fullContext,
     href: buildHref(section.href, section.searchParams),
     icon: parentIcon,
-    openedBy: section.features ?? openedBy(page),
+    openedBy: section.features ? [...pageOpenedBy(page), section.features] : pageOpenedBy(page),
     keywords: [localContext, parent, section.id, "navigation", "page", "tab", "section"],
   });
 };
@@ -90,7 +90,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
         category: feature,
         href: item.href,
         icon: item.icon,
-        openedBy: openedBy(item),
+        openedBy: pageOpenedBy(item),
         keywords: ["navigation", "page"],
       })
     );
@@ -118,7 +118,7 @@ function indexNavItem(item: NavItem, i18n: SearchI18n, parentFeature?: string): 
             category: item.title,
             href: child.href,
             icon: childIcon,
-            openedBy: openedBy(child),
+            openedBy: pageOpenedBy(child),
             keywords: ["navigation", "page", title],
           })
         );
@@ -152,5 +152,5 @@ export function buildNavigationIndex(i18n: SearchI18n = englishSearchI18n): Sear
 
 /** The entries whose place the user may open, by the rule of the menu and the pages' own tab lists. */
 export function openable(index: SearchResult[], canRead: CanRead): SearchResult[] {
-  return index.filter(({ openedBy }) => !openedBy || openedBy.some(canRead));
+  return index.filter(({ openedBy = [] }) => openedBy.every((features) => features.some(canRead)));
 }

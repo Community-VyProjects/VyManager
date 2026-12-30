@@ -1,6 +1,7 @@
 import { Activity, Shield, ShieldAlert, Network, Lock, LayoutDashboard, Server, Settings, HeartPulse, Route as RouteIcon, Scale, ArrowLeftRight, Box, Waypoints, KeyRound, Globe, Globe2, ListTree, Link2, Radio, Phone, Key, Terminal, Gauge, Users } from "lucide-react";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
+import { INFRASTRUCTURE_FEATURES, STATIC_FAILOVER_FEATURES, UNICAST_PROTOCOL_FEATURES } from "@/lib/page-features";
 
 export interface NavSection {
   id: string;
@@ -8,7 +9,7 @@ export interface NavSection {
   href: string;
   description?: string;
   searchParams?: Record<string, string>;
-  /** On a page of several features (see page-features): the ones that show this tab, any one of them. */
+  /** The features that show this tab, any one of them, beside what opens its page; none when every reader of the page sees it. */
   features?: readonly FeatureGroup[];
 }
 
@@ -170,36 +171,36 @@ export const navigation: NavItem[] = [
     icon: RouteIcon,
     children: [
       { title: "Unicast Protocols", href: "/routing/unicast-protocols", requiredPermission: FeatureGroup.UNICAST_PROTOCOLS, sections: [
-          { id: "bgp", title: "BGP", href: "/routing/unicast-protocols", description: "BGP routing protocol, neighbors and sessions", searchParams: { protocol: "bgp" }, features: [FeatureGroup.BGP] },
-          { id: "bgp-overview", title: "BGP Overview", href: "/routing/unicast-protocols", description: "BGP overview and summary", searchParams: { protocol: "bgp", tab: "overview" }, features: [FeatureGroup.BGP] },
-          { id: "bgp-neighbors", title: "BGP Neighbors", href: "/routing/unicast-protocols", description: "BGP neighbor list and details", searchParams: { protocol: "bgp", tab: "neighbors" }, features: [FeatureGroup.BGP] },
-          { id: "bgp-peer-groups", title: "BGP Peer Groups", href: "/routing/unicast-protocols", description: "Manage BGP peer groups", searchParams: { protocol: "bgp", tab: "peer-groups" }, features: [FeatureGroup.BGP] },
-          { id: "ospf", title: "OSPF", href: "/routing/unicast-protocols", description: "OSPF routing protocol and areas", searchParams: { protocol: "ospf" }, features: [FeatureGroup.OSPF] },
-          { id: "ospfv3", title: "OSPFv3", href: "/routing/unicast-protocols", description: "OSPFv3 for IPv6", searchParams: { protocol: "ospfv3" }, features: [FeatureGroup.OSPFV3] },
-          { id: "isis", title: "IS-IS", href: "/routing/unicast-protocols", description: "IS-IS routing protocol", searchParams: { protocol: "isis" }, features: [FeatureGroup.ISIS] },
-          { id: "openfabric", title: "OpenFabric", href: "/routing/unicast-protocols", description: "OpenFabric routing protocol", searchParams: { protocol: "openfabric" }, features: [FeatureGroup.OPENFABRIC] },
-          { id: "rip", title: "RIP", href: "/routing/unicast-protocols", description: "RIP routing protocol", searchParams: { protocol: "rip" }, features: [FeatureGroup.RIP] },
-          { id: "ripng", title: "RIPng", href: "/routing/unicast-protocols", description: "RIPng IPv6 routing", searchParams: { protocol: "ripng" }, features: [FeatureGroup.RIPNG] },
-          { id: "babel", title: "Babel", href: "/routing/unicast-protocols", description: "Babel routing protocol", searchParams: { protocol: "babel" }, features: [FeatureGroup.BABEL] },
+          { id: "bgp", title: "BGP", href: "/routing/unicast-protocols", description: "BGP routing protocol, neighbors and sessions", searchParams: { protocol: "bgp" }, features: UNICAST_PROTOCOL_FEATURES.bgp },
+          { id: "bgp-overview", title: "BGP Overview", href: "/routing/unicast-protocols", description: "BGP overview and summary", searchParams: { protocol: "bgp", tab: "overview" }, features: UNICAST_PROTOCOL_FEATURES.bgp },
+          { id: "bgp-neighbors", title: "BGP Neighbors", href: "/routing/unicast-protocols", description: "BGP neighbor list and details", searchParams: { protocol: "bgp", tab: "neighbors" }, features: UNICAST_PROTOCOL_FEATURES.bgp },
+          { id: "bgp-peer-groups", title: "BGP Peer Groups", href: "/routing/unicast-protocols", description: "Manage BGP peer groups", searchParams: { protocol: "bgp", tab: "peer-groups" }, features: UNICAST_PROTOCOL_FEATURES.bgp },
+          { id: "ospf", title: "OSPF", href: "/routing/unicast-protocols", description: "OSPF routing protocol and areas", searchParams: { protocol: "ospf" }, features: UNICAST_PROTOCOL_FEATURES.ospf },
+          { id: "ospfv3", title: "OSPFv3", href: "/routing/unicast-protocols", description: "OSPFv3 for IPv6", searchParams: { protocol: "ospfv3" }, features: UNICAST_PROTOCOL_FEATURES.ospfv3 },
+          { id: "isis", title: "IS-IS", href: "/routing/unicast-protocols", description: "IS-IS routing protocol", searchParams: { protocol: "isis" }, features: UNICAST_PROTOCOL_FEATURES.isis },
+          { id: "openfabric", title: "OpenFabric", href: "/routing/unicast-protocols", description: "OpenFabric routing protocol", searchParams: { protocol: "openfabric" }, features: UNICAST_PROTOCOL_FEATURES.openfabric },
+          { id: "rip", title: "RIP", href: "/routing/unicast-protocols", description: "RIP routing protocol", searchParams: { protocol: "rip" }, features: UNICAST_PROTOCOL_FEATURES.rip },
+          { id: "ripng", title: "RIPng", href: "/routing/unicast-protocols", description: "RIPng IPv6 routing", searchParams: { protocol: "ripng" }, features: UNICAST_PROTOCOL_FEATURES.ripng },
+          { id: "babel", title: "Babel", href: "/routing/unicast-protocols", description: "Babel routing protocol", searchParams: { protocol: "babel" }, features: UNICAST_PROTOCOL_FEATURES.babel },
         ] },
       { title: "Static & Failover", href: "/routing/static-failover", requiredPermission: FeatureGroup.STATIC_ROUTES, sections: [
-          { id: "static-routes", title: "Static Routes", href: "/routing/static-failover/static-routes", description: "Manage static routes", searchParams: { section: "routes" }, features: [FeatureGroup.STATIC_ROUTES] },
-          { id: "static-arp", title: "Static ARP", href: "/routing/static-failover/static-routes", description: "Manage static ARP entries", searchParams: { section: "arp" }, features: [FeatureGroup.STATIC_ROUTES] },
-          { id: "multicast-routes", title: "Multicast Routes", href: "/routing/static-failover/static-routes", description: "Manage multicast routes", searchParams: { section: "mroute" }, features: [FeatureGroup.STATIC_ROUTES] },
-          { id: "neighbor-proxy", title: "Neighbor Proxy", href: "/routing/static-failover/static-routes", description: "Manage neighbor proxies", searchParams: { section: "neighbor-proxy" }, features: [FeatureGroup.STATIC_ROUTES] },
-          { id: "routing-tables", title: "Routing Tables", href: "/routing/static-failover/static-routes", description: "Manage routing tables", searchParams: { section: "tables" }, features: [FeatureGroup.STATIC_ROUTES] },
+          { id: "static-routes", title: "Static Routes", href: "/routing/static-failover/static-routes", description: "Manage static routes", searchParams: { section: "routes" }, features: STATIC_FAILOVER_FEATURES.static },
+          { id: "static-arp", title: "Static ARP", href: "/routing/static-failover/static-routes", description: "Manage static ARP entries", searchParams: { section: "arp" }, features: STATIC_FAILOVER_FEATURES.static },
+          { id: "multicast-routes", title: "Multicast Routes", href: "/routing/static-failover/static-routes", description: "Manage multicast routes", searchParams: { section: "mroute" }, features: STATIC_FAILOVER_FEATURES.static },
+          { id: "neighbor-proxy", title: "Neighbor Proxy", href: "/routing/static-failover/static-routes", description: "Manage neighbor proxies", searchParams: { section: "neighbor-proxy" }, features: STATIC_FAILOVER_FEATURES.static },
+          { id: "routing-tables", title: "Routing Tables", href: "/routing/static-failover/static-routes", description: "Manage routing tables", searchParams: { section: "tables" }, features: STATIC_FAILOVER_FEATURES.static },
         ] },
       {
         title: "Routing Infrastructure",
         href: "/routing/infrastructure",
         requiredPermission: FeatureGroup.ROUTING_INFRASTRUCTURE,
         sections: [
-          { id: "bfd", title: "BFD", href: "/routing/infrastructure", description: "Bidirectional Forwarding Detection", searchParams: { section: "bfd" }, features: [FeatureGroup.BFD] },
-          { id: "mpls", title: "MPLS", href: "/routing/infrastructure", description: "Multiprotocol Label Switching", searchParams: { section: "mpls" }, features: [FeatureGroup.MPLS] },
-          { id: "segment-routing", title: "Segment Routing", href: "/routing/infrastructure", description: "Source routing with segments", searchParams: { section: "segment-routing" }, features: [FeatureGroup.SEGMENT_ROUTING] },
-          { id: "nhrp", title: "NHRP", href: "/routing/infrastructure", description: "Next Hop Resolution Protocol", searchParams: { section: "nhrp" }, features: [FeatureGroup.NHRP] },
-          { id: "rpki", title: "RPKI", href: "/routing/infrastructure", description: "Resource Public Key Infrastructure", searchParams: { section: "rpki" }, features: [FeatureGroup.RPKI] },
-          { id: "traffic-engineering", title: "Traffic Engineering", href: "/routing/infrastructure", description: "MPLS-TE link parameter configuration", searchParams: { section: "traffic-engineering" }, features: [FeatureGroup.TRAFFIC_ENGINEERING] },
+          { id: "bfd", title: "BFD", href: "/routing/infrastructure", description: "Bidirectional Forwarding Detection", searchParams: { section: "bfd" }, features: INFRASTRUCTURE_FEATURES.bfd },
+          { id: "mpls", title: "MPLS", href: "/routing/infrastructure", description: "Multiprotocol Label Switching", searchParams: { section: "mpls" }, features: INFRASTRUCTURE_FEATURES.mpls },
+          { id: "segment-routing", title: "Segment Routing", href: "/routing/infrastructure", description: "Source routing with segments", searchParams: { section: "segment-routing" }, features: INFRASTRUCTURE_FEATURES["segment-routing"] },
+          { id: "nhrp", title: "NHRP", href: "/routing/infrastructure", description: "Next Hop Resolution Protocol", searchParams: { section: "nhrp" }, features: INFRASTRUCTURE_FEATURES.nhrp },
+          { id: "rpki", title: "RPKI", href: "/routing/infrastructure", description: "Resource Public Key Infrastructure", searchParams: { section: "rpki" }, features: INFRASTRUCTURE_FEATURES.rpki },
+          { id: "traffic-engineering", title: "Traffic Engineering", href: "/routing/infrastructure", description: "MPLS-TE link parameter configuration", searchParams: { section: "traffic-engineering" }, features: INFRASTRUCTURE_FEATURES["traffic-engineering"] },
         ],
       },
       { title: "Multicast", href: "/routing/multicast", requiredPermission: FeatureGroup.MULTICAST },
@@ -312,7 +313,7 @@ export const navigation: NavItem[] = [
       { id: "conntrack-tcp-settings", title: "TCP Settings", href: "/system/settings", description: "Conntrack TCP timeout settings", searchParams: { tab: "conntrack", section: "tcp-settings" } },
       { id: "hostmap", title: "Host Mapping", href: "/system/settings", description: "Host mapping configuration", searchParams: { tab: "hostmap" } },
       { id: "advanced", title: "Advanced", href: "/system/settings", description: "Advanced system settings", searchParams: { tab: "advanced" } },
-      { id: "history", title: "Commit History", href: "/system/settings", description: "Commits sent to the router", searchParams: { tab: "history" } },
+      { id: "history", title: "Commit History", href: "/system/settings", description: "Commits sent to the router", searchParams: { tab: "history" }, features: [FeatureGroup.CONFIGURATION] },
     ],
   },
   { title: "Containers", href: "/system/containers", icon: Box, requiredPermission: FeatureGroup.CONTAINER, sections: [

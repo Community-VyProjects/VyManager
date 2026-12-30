@@ -45,7 +45,6 @@ interface SearchContextType {
   facets: ReturnType<typeof getIndexFacets>;
   favorites: string[];
   runSearch: (query: string, filters?: SearchFilters) => ScoredSearchResult[];
-  refreshIndex: () => Promise<void>;
   toggleFavorite: (id: string) => void;
   getFavoriteResults: () => SearchResult[];
 }
@@ -71,8 +70,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const [favorites, setFavorites] = useState<string[]>(loadFavorites);
   const { activeSession } = useSessionStore();
 
-  // Use a stable primitive so the index only rebuilds when the actual instance
-  // changes, not on every object-reference change from the session store.
+  // A stable primitive, so an object-reference change in the session store alone does not re-index.
   const instanceId = activeSession?.instance_id ?? null;
 
   const { canRead, isLoading: permissionsLoading } = usePermissions();
@@ -86,7 +84,7 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
   const facets = useMemo(() => getIndexFacets(indexedData), [indexedData]);
 
   const rebuildIndex = useCallback(async () => {
-    // The build under way, if any, was for another router or language: it shows nothing more.
+    // The build under way, if any, was for another router, language or set of grants: it shows nothing more.
     const overtaken = builds.begin();
     setFavorites(loadFavorites());
     const grants = new Set(readable.split(","));
@@ -148,7 +146,6 @@ export function SearchProvider({ children }: { children: React.ReactNode }) {
         facets,
         favorites,
         runSearch,
-        refreshIndex: rebuildIndex,
         toggleFavorite,
         getFavoriteResults,
       }}
