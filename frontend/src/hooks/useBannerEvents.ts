@@ -14,7 +14,7 @@ import { apiClient } from "@/lib/api/client";
 
 export interface BannerSSEState {
   data: BannerState;
-  /** The timer's state after the user's own confirm: reads begun before it are older. */
+  /** The timer's state after the user's own confirm: reads begun before it are older. Dropped once the session is another. */
   setCommitConfirm: (status: CommitConfirmStatus) => void;
 }
 
@@ -39,9 +39,11 @@ export function useBannerEvents(session: string | null): BannerSSEState {
     (parts) => setData((prev) => ({ ...prev, ...parts })),
   ));
   const esRef = useRef<EventSource | null>(null);
+  const openFor = useRef<string | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    openFor.current = session;
     if (session === null) return;
     let disposed = false;
     const connect = () => {
@@ -87,6 +89,7 @@ export function useBannerEvents(session: string | null): BannerSSEState {
 
     return () => {
       disposed = true;
+      openFor.current = null;
       if (esRef.current) {
         esRef.current.close();
         esRef.current = null;
@@ -100,7 +103,10 @@ export function useBannerEvents(session: string | null): BannerSSEState {
     };
   }, [feed, session]);
 
-  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
+  const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => {
+    // A confirm can be answered after the session turned to another router: it says nothing about that one.
+    if (session !== null && openFor.current === session) feed.push({ commitConfirm });
+  }, [feed, session]);
 
   return { data, setCommitConfirm };
 }

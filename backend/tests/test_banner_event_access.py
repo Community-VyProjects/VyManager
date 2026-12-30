@@ -58,6 +58,7 @@ def user(monkeypatch):
     monkeypatch.setattr(events, "still_acts_on", acts)
     monkeypatch.setattr(events, "request_scoped_conn", lambda request: contextlib.nullcontext(CONN))
     monkeypatch.setattr(events, "event_manager", held.manager)
+    monkeypatch.setattr(events.device_keys, "key_for", lambda instance_id: "router")
     monkeypatch.setattr(events, "_get_config_diff_state", part("config_diff"))
     monkeypatch.setattr(events, "_get_commit_confirm_state", commit_confirm)
     monkeypatch.setattr(events, "_get_power_status_state", part("power_status"))
@@ -129,6 +130,20 @@ def test_the_first_frame_holds_the_parts_the_user_may_read(user, permissions, pa
         {"type": "banner_state", "data": {part: {"part": part} for part in parts}},
     ]
     assert user.read == parts
+
+
+def test_the_router_is_asked_once_for_a_row_it_has_not_answered_yet(user, monkeypatch):
+    """After a backend restart: without that the page's own pending changes stay hidden from it. The answer is not sent."""
+    monkeypatch.setattr(events.device_keys, "key_for", lambda instance_id: instance_id)
+
+    async def scenario():
+        stream = await _stream()
+        first = await anext(stream)
+        await stream.aclose()
+        return first
+
+    assert _frames([asyncio.run(scenario())]) == [{"type": "banner_state", "data": {}}]
+    assert user.read == ["config_diff"]
 
 
 @pytest.mark.parametrize("before, after, holds", [
@@ -227,7 +242,7 @@ def test_the_permissions_are_asked_once_the_stream_hears_of_revocations(user, mo
     assert listening == [before + 1] and afterwards == before
 
 
-def test_a_stream_whose_permissions_cannot_be_read_sends_nothing_and_leaves_nothing(user, monkeypatch):
+def test_a_stream_whose_permissions_cannot_be_read_ends_and_leaves_nothing(user, monkeypatch, caplog):
     async def unreachable(request, conn, instance):
         raise RuntimeError("database unavailable")
 
@@ -235,10 +250,10 @@ def test_a_stream_whose_permissions_cannot_be_read_sends_nothing_and_leaves_noth
     before = len(revocation_bus._subscribers)
 
     async def scenario():
-        await anext(await _stream())
+        return [chunk async for chunk in await _stream()]
 
-    with pytest.raises(RuntimeError):
-        asyncio.run(scenario())
+    assert asyncio.run(scenario()) == []
+    assert "Permissions of a banner stream could not be read" in caplog.text
     assert user.manager.get_subscribed_instance_ids() == [] and len(revocation_bus._subscribers) == before
 
 
@@ -275,7 +290,7 @@ def test_a_token_that_names_no_instance_is_told_so(user):
 # ---------------------------------------------------------------------------
 
 
-def _poll(monkeypatch, user, rows, subscribed):
+def _poll(monkeypatch, user, rows, subscribed, key_for=lambda iid: "router"):
     """One tick over ``rows`` with these subscriptions: what was read through which row, and what each queue got."""
     read = []
 
@@ -291,7 +306,7 @@ def _poll(monkeypatch, user, rows, subscribed):
     monkeypatch.setattr(events, "get_scheduled_power_status", power)
     monkeypatch.setattr(events, "_session_device_registry", SimpleNamespace(get=lambda iid: SimpleNamespace(_cached_config=None)))
     monkeypatch.setattr(events, "cached_session_service", lambda iid: object())
-    monkeypatch.setattr(events.device_keys, "key_for", lambda iid: "router")
+    monkeypatch.setattr(events.device_keys, "key_for", key_for)
 
     async def scenario():
         queues = [(row, user.manager.subscribe(row, hears)) for row, hears in subscribed]
@@ -304,6 +319,11 @@ def _poll(monkeypatch, user, rows, subscribed):
 def test_the_poller_reads_nothing_for_a_row_whose_users_only_hear_the_signal(monkeypatch, user):
     assert _poll(monkeypatch, user, ["a"], [("a", {hub.EVENT_PENDING_CHANGES})]) == ([], [("a", [])])
     assert user.read == []
+
+
+def test_the_poller_goes_on_asking_for_a_row_its_router_has_not_answered(monkeypatch, user):
+    read, got = _poll(monkeypatch, user, ["a"], [("a", {hub.EVENT_PENDING_CHANGES})], key_for=lambda iid: iid)
+    assert (read, got, user.read) == ([("config_diff", "a")], [("a", [])], [])
 
 
 def test_the_poller_reads_nothing_for_a_row_whose_last_user_just_left(monkeypatch, user):

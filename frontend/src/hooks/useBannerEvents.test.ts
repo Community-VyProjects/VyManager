@@ -121,6 +121,20 @@ describe("the banner event stream", () => {
     assert.deepEqual(seen.data, NOTHING);
   });
 
+  it("takes the outcome of a confirm only for the session it was sent in", async () => {
+    await show("router-a 10:00");
+    const { setCommitConfirm } = seen;
+    await act(() => setCommitConfirm({ active: false }));
+    assert.deepEqual(seen.data.commitConfirm, { active: false });
+
+    await show("router-b 10:05");
+    await act(() => FakeEventSource.made[1].send("banner_state", { commit_confirm: { active: true } }));
+    await act(() => setCommitConfirm({ active: false }));
+    assert.deepEqual(seen.data.commitConfirm, { active: true });
+    await act(() => seen.setCommitConfirm({ active: false }));
+    assert.deepEqual(seen.data.commitConfirm, { active: false });
+  });
+
   it("passes on the id of a commit", async () => {
     const heard: string[] = [];
     const off = onCommitted((id) => heard.push(id));
@@ -130,11 +144,13 @@ describe("the banner event stream", () => {
     assert.deepEqual(heard, ["e1"]);
   });
 
-  it("is told the session by the frame once it is read, and the pending changes are kept per session", () => {
+  it("is told the session by the frame once it is read, and the banners are kept per session", () => {
     const frame = readFileSync("src/components/layout/AppLayout.tsx", "utf8");
     assert.match(frame, /const bannerSession = `\$\{instanceKey\} \$\{sessionSince\}`;/);
     assert.match(frame, /const bannerEvents = useBannerEvents\(isChecking \? null : bannerSession\);/);
-    assert.match(frame, /<PendingChangesBanner key=\{bannerSession\} /);
+    // Their errors, dialogs and lists are about that router as well: each starts anew with the session.
+    const kept = frame.slice(frame.indexOf("<Fragment key={bannerSession}>"), frame.indexOf("</Fragment>"));
+    assert.deepEqual([...kept.matchAll(/<(\w+Banner) /g)].map((match) => match[1]), ["PowerActionBanner", "UnsavedChangesBanner", "PendingChangesBanner"]);
   });
 
   it("has the pending changes fetched again on the signal and on the first frame, also when that frame is empty", async () => {

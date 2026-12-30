@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ScreenLoading } from "./PageStates";
 import { Sidebar } from "./Sidebar";
@@ -53,7 +53,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   const userId = useSession().data?.user?.id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
-  // Names the router session the banners are about.
+  // Names the router session the banners are about: what they show and ask ends with it.
   const bannerSession = `${instanceKey} ${sessionSince}`;
   const bannerEvents = useBannerEvents(isChecking ? null : bannerSession);
 
@@ -112,9 +112,11 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
       <SplitPageContent className="flex flex-col overflow-hidden">
         {/* Main Content */}
         <main className="flex-1 flex flex-col overflow-hidden relative">
-          <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
-          <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} onConfirmed={bannerEvents.setCommitConfirm} />
-          <PendingChangesBanner key={bannerSession} commitConfirm={bannerEvents.data.commitConfirm} />
+          <Fragment key={bannerSession}>
+            <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
+            <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} onConfirmed={bannerEvents.setCommitConfirm} />
+            <PendingChangesBanner commitConfirm={bannerEvents.data.commitConfirm} />
+          </Fragment>
           <CommitNotices />
           <div className="flex-1 min-h-0 overflow-y-auto">
             <ErrorBoundary>{children}</ErrorBoundary>

@@ -184,8 +184,12 @@ async def banner_events(request: Request):
 
         try:
             # Asked after the stream listens for revocations: one from here on is heard.
-            async with request_scoped_conn(request) as conn:
-                hears = await heard_events(conn, request)
+            try:
+                async with request_scoped_conn(request) as conn:
+                    hears = await heard_events(conn, request)
+            except Exception:
+                logger.exception("Permissions of a banner stream could not be read; it ends, and its client asks again")
+                return
             queue = event_manager.subscribe(instance_id, hears)
             # Send initial state immediately on connect
             initial = await _gather_banner_state(request, hears)
@@ -260,13 +264,23 @@ def _format_sse(event_type: str, data: Any) -> str:
 # State Gathering (shared by SSE initial push and background poller)
 # ============================================================================
 
+def _reached_its_router(instance_id: str) -> bool:
+    """Whether the row shares its router's state (device_keys): not before the router answered it, as after a restart."""
+    return device_keys.key_for(instance_id) != instance_id
+
+
 async def _gather_banner_state(request: Request, hears: FrozenSet[str]) -> Dict[str, Any]:
     """Collect current config_diff, commit_confirm, and power_status for an instance: those of the events heard."""
+    instance_id = require_instance(request)["id"]
     state: Dict[str, Any] = {}
     if EVENT_CONFIG_DIFF in hears:
         state["config_diff"] = await _get_config_diff_state(request)
+    elif not _reached_its_router(instance_id):
+        # Read for what it does, not for what it says: the pending changes the page asks for
+        # next are kept from the row until its router has answered it.
+        await _get_config_diff_state(request)
     if EVENT_COMMIT_CONFIRM in hears:
-        state["commit_confirm"] = _get_commit_confirm_state(require_instance(request)["id"])
+        state["commit_confirm"] = _get_commit_confirm_state(instance_id)
     if EVENT_POWER_STATUS in hears:
         state["power_status"] = await _get_power_status_state(request)
     return state
@@ -341,7 +355,9 @@ async def _poll_banner_state_for_device(
     the data. The others get a refetch signal when it changed and read it
     with their own key, so a key revoked since it was verified is refused.
 
-    What no subscriber of a row may be sent is not read for it.
+    What no subscriber of a row may be sent is not read for it, but for one
+    config read that a row not verified yet needs to be shown its router's
+    pending changes.
     """
     group_key = device_keys.key_for(instance_ids[0])
 
@@ -356,7 +372,7 @@ async def _poll_banner_state_for_device(
     fresh = None
     reader = None
     for iid, service in services:
-        if not event_manager.hears(iid, EVENT_CONFIG_DIFF):
+        if not event_manager.hears(iid, EVENT_CONFIG_DIFF) and _reached_its_router(iid):
             continue
         try:
             config_diff_data = await _config_diff_for(iid, service)

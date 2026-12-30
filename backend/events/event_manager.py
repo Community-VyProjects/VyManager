@@ -25,7 +25,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Collection, Dict, FrozenSet, Optional
+from typing import Any, Collection, Dict, FrozenSet, List, Optional, Tuple
 
 import device_keys
 
@@ -54,6 +54,9 @@ class _Subscriber:
     """The event loop that owns a subscriber's queue, and the event types it is sent."""
     loop: asyncio.AbstractEventLoop
     hears: FrozenSet[str]
+
+
+_Target = Tuple[asyncio.Queue, asyncio.AbstractEventLoop]
 
 
 @dataclass
@@ -149,18 +152,26 @@ class EventManager:
         """Push an event to the subscribers of this one instance row."""
         self._deliver({instance_id}, event_type, data)
 
-    def _deliver(self, instance_ids: Any, event_type: str, data: Any, told: Optional[str] = None) -> None:
-        """Queue the event for the subscribers sent it; ``told`` is the state it told of, None when not known here."""
+    def _deliver(self, instance_ids: Any, event_type: str, data: Any) -> None:
         with self._lock:
-            for iid in instance_ids:
-                if iid in self._channels:
-                    self._channels[iid].last_state[event_type] = told
-            targets = [
-                (queue, subscriber.loop)
-                for iid in instance_ids
-                for queue, subscriber in (self._channels[iid].subscribers.items() if iid in self._channels else ())
+            targets = self._told(instance_ids, event_type, None)
+        self._queue(targets, event_type, data)
+
+    def _told(self, instance_ids: Any, event_type: str, state: Optional[str]) -> List[_Target]:
+        """Call with ``_lock`` held: note the state these rows are told of now, and give who is sent it."""
+        targets: List[_Target] = []
+        for iid in instance_ids:
+            channel = self._channels.get(iid)
+            if channel is None:
+                continue
+            channel.last_state[event_type] = state
+            targets += [
+                (queue, subscriber.loop) for queue, subscriber in channel.subscribers.items()
                 if event_type in subscriber.hears
             ]
+        return targets
+
+    def _queue(self, targets: List[_Target], event_type: str, data: Any) -> None:
         if not targets:
             return
 
@@ -186,14 +197,14 @@ class EventManager:
 
     def emit_change(self, instance_id: str, event_type: str, state: Any, data: Any) -> None:
         """Push an event to this one row's subscribers if ``state`` is not what they were last told."""
+        told = json.dumps(state, sort_keys=True, default=str)
         with self._lock:
             channel = self._channels.get(instance_id)
-            if not channel:
+            if channel is None or channel.last_state.get(event_type) == told:
                 return
-            told = json.dumps(state, sort_keys=True, default=str)
-            if channel.last_state.get(event_type) == told:
-                return
-        self._deliver({instance_id}, event_type, data, told)
+            # In one hold: a signal of another thread comes before it or after it, and is not lost in between.
+            targets = self._told({instance_id}, event_type, told)
+        self._queue(targets, event_type, data)
 
     def get_subscribed_instance_ids(self) -> list[str]:
         """Return instance IDs that have at least one subscriber."""
