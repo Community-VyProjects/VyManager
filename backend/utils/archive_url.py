@@ -14,6 +14,7 @@ move the connection.
 """
 
 import asyncio
+import contextlib
 import ftplib
 import ipaddress
 import logging
@@ -22,17 +23,18 @@ import socket
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TypeVar, Union
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Tuple, TypeVar, Union, cast
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncssh
 import httpx
+from asyncssh.packet import PacketDecodeError
 from utils.ssh import connect as connect_ssh
 
 logger = logging.getLogger(__name__)
 
 # Only allow filenames matching VyOS backup pattern
-_FILENAME_RE = re.compile(r"config\.boot[\w.\-]*")
+_FILENAME_RE = re.compile(r"config\.boot[\w.\-]*", re.ASCII)
 
 # One network operation: a lookup, an SSH handshake, an FTP or HTTP read.
 _CONNECTION_TIMEOUT = 10
@@ -46,6 +48,10 @@ _FETCH_DEADLINE = 120
 _MAX_HTTP_LISTING_BYTES = 4 * 1024 * 1024
 # Directory entries read from an SFTP or FTP server before the listing stops.
 _MAX_LISTING_ENTRIES = 10_000
+# Lines of one FTP reply (a greeting may be a banner); ftplib limits the length of a line itself.
+_MAX_FTP_REPLY_LINES = 200
+# The largest SFTP packet a server may announce: asyncssh asks for at most 4 MiB of a file per request.
+_MAX_SFTP_PACKET_BYTES = 4 * 1024 * 1024 + 1024
 
 # 0.0.0.0/8 is "this host on this network"; Linux connects 0.0.0.0 to itself.
 _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
@@ -57,6 +63,8 @@ _METADATA_SERVICES = tuple(ipaddress.ip_network(network) for network in (
     "100.100.100.200/32",  # Alibaba Cloud
     "192.0.0.192/32",      # Oracle Cloud
     "fd00:ec2::254/128",   # AWS over IPv6
+    "fd20:ce::254/128",    # Google Cloud over IPv6
+    "fd00:c1::a9fe:a9fe/128",  # Oracle Cloud over IPv6
 ))
 
 _IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
@@ -200,11 +208,7 @@ async def _archive_addresses(hostname: str, port: int, *, private_allowed: bool)
     )
     addresses: List[str] = []
     for _family, _type, _proto, _canon, sockaddr in infos:
-        try:
-            ip: _IPAddress = ipaddress.ip_address(sockaddr[0])
-        except ValueError:
-            # An address with a zone ("fe80::1%eth0") on an older Python: link-local.
-            raise ArchiveAddressRefused(refused) from None
+        ip: _IPAddress = ipaddress.ip_address(sockaddr[0])
         if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
             ip = ip.ipv4_mapped
         if not _address_allowed(ip, private_allowed=private_allowed):
@@ -324,12 +328,40 @@ async def _connect_sftp(
         raise
 
 
+class _BoundedSFTPReader:
+    """
+    The reader of the SFTP channel, refusing a packet no request of ours is answered with.
+
+    asyncssh reads the length a packet announces and then waits for that many
+    bytes, whatever the length: a server announcing gigabytes would fill the
+    memory long before the deadline.
+    """
+
+    def __init__(self, reader: Any) -> None:
+        self._reader = reader
+
+    async def readexactly(self, n: int) -> bytes:
+        if n > _MAX_SFTP_PACKET_BYTES:
+            raise asyncssh.SFTPBadMessage("SFTP packet too large")
+        return await self._reader.readexactly(n)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._reader, name)
+
+
 async def _over_sftp(
     location: _Location, work: Callable[[asyncssh.SFTPClient], Awaitable[_T]],
     *, open_conn=None, instance_id: Optional[str] = None,
 ) -> _T:
     """
     Run ``work`` on an SFTP session of the archive server.
+
+    asyncssh has no limit of its own on the packet it accepts and no hook to
+    set one, so the connection's ``open_session``, which its
+    ``start_sftp_client`` opens the channel with, hands out the bounded
+    reader; the first packet, the server's version, is then bounded too.
+    Paths and names are bytes (``path_encoding=None``): a name that is not
+    text does not fail a listing.
 
     The connection is dropped afterwards, not closed in turn: a polite close
     waits for the server, and a server that stopped answering would hold the
@@ -340,8 +372,15 @@ async def _over_sftp(
     """
     conn = await _connect_sftp(location, open_conn=open_conn, instance_id=instance_id)
 
+    open_session = conn.open_session
+
+    async def bounded_session(*args: Any, **kwargs: Any) -> Tuple[Any, Any, Any]:
+        writer, reader, stderr = await open_session(*args, **kwargs)
+        return writer, _BoundedSFTPReader(reader), stderr
+
     async def session() -> _T:
-        return await work(await conn.start_sftp_client())
+        setattr(conn, "open_session", bounded_session)
+        return await work(await conn.start_sftp_client(path_encoding=None))
 
     task = asyncio.ensure_future(session())
     # Its failure after the connection was dropped is expected and nobody waits for it.
@@ -352,6 +391,10 @@ async def _over_sftp(
         conn.abort()
 
 
+# What an SFTP session fails with: the server's refusal, a lost connection, a reply that does not parse.
+_SFTP_FAILURES = (asyncssh.Error, OSError, PacketDecodeError)
+
+
 async def _list_sftp(
     location: _Location, *, open_conn=None, instance_id: Optional[str] = None,
 ) -> List[Dict]:
@@ -360,19 +403,23 @@ async def _list_sftp(
     async def read(sftp: asyncssh.SFTPClient) -> List[Dict]:
         files = []
         seen = 0
-        async for entry in sftp.scandir(location.path):
-            seen += 1
-            if seen > _MAX_LISTING_ENTRIES:
-                logger.warning("SFTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
-                break
-            name = entry.filename
-            if not isinstance(name, str) or not validate_filename(name):
-                continue
-            attrs = entry.attrs
-            modified = None
-            if attrs.mtime is not None:
-                modified = datetime.fromtimestamp(attrs.mtime, tz=timezone.utc).isoformat()
-            files.append({"filename": name, "modified": modified, "size": attrs.size})
+        # Closed here, while the connection is up: left open, its clean-up would run after the drop.
+        listing = cast(AsyncGenerator[asyncssh.SFTPName, None], sftp.scandir(location.path.encode("utf-8")))
+        async with contextlib.aclosing(listing) as entries:
+            async for entry in entries:
+                seen += 1
+                if seen > _MAX_LISTING_ENTRIES:
+                    logger.warning("SFTP directory listing stopped at %d entries", _MAX_LISTING_ENTRIES)
+                    break
+                raw = entry.filename
+                name = raw.decode("ascii", errors="replace") if isinstance(raw, bytes) else raw
+                if not validate_filename(name):
+                    continue
+                attrs = entry.attrs
+                modified = None
+                if attrs.mtime is not None:
+                    modified = datetime.fromtimestamp(attrs.mtime, tz=timezone.utc).isoformat()
+                files.append({"filename": name, "modified": modified, "size": attrs.size})
         return files
 
     try:
@@ -381,17 +428,17 @@ async def _list_sftp(
         raise
     except ArchiveError:
         return []  # _connect_sftp logged why
-    except (asyncssh.Error, OSError) as exc:
+    except _SFTP_FAILURES as exc:
         logger.warning("SFTP directory listing failed: %s", type(exc).__name__)
         return []
 
 
 class _FtpSessions:
-    """The FTP connections of one blocking call, so that the waiting side can cut them."""
+    """The sockets of one blocking FTP call, so that the waiting side can cut them."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._open: List[ftplib.FTP] = []
+        self._sockets: List[socket.socket] = []
         self._cut = False
 
     def check(self) -> None:
@@ -399,24 +446,73 @@ class _FtpSessions:
             if self._cut:
                 raise OSError("the archive read was abandoned")
 
-    def add(self, ftp: ftplib.FTP) -> None:
-        self.check()
+    def add(self, sock: socket.socket) -> None:
+        """Register a control or data connection; refused once the call was abandoned."""
         with self._lock:
-            self._open.append(ftp)
+            if self._cut:
+                sock.close()
+                raise OSError("the archive read was abandoned")
+            if sock not in self._sockets:
+                self._sockets.append(sock)
 
     def cut(self) -> None:
         """End every read the thread is blocked in, and refuse it new connections."""
         with self._lock:
             self._cut = True
-            for ftp in self._open:
-                sock = ftp.sock
-                if sock is None:
-                    continue
+            for sock in self._sockets:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     # The thread closed it first.
                     continue
+
+
+class _ArchiveFTP(ftplib.FTP):
+    """
+    ftplib.FTP for a server that may be slow or hostile.
+
+    Every connection it opens, the data connections too, is registered with
+    the call's ``_FtpSessions``. A reply is limited in its lines. Replies and
+    listings are read as Latin-1, which decodes any bytes: a name that is not
+    ASCII is then simply not a backup's name.
+    """
+
+    def __init__(self, sessions: _FtpSessions) -> None:
+        super().__init__(encoding="latin-1")
+        self._sessions = sessions
+
+    def connect(self, host="", port=0, timeout=-999, source_address=None):
+        self._sessions.check()
+        # The TCP connect and each line of the greeting get an address's share of time, later reads the usual one.
+        greeting = super().connect(host, port, _ADDRESS_TIMEOUT, source_address)
+        if self.sock is not None:
+            self.sock.settimeout(_CONNECTION_TIMEOUT)
+        self.timeout = _CONNECTION_TIMEOUT
+        return greeting
+
+    def ntransfercmd(self, cmd, rest=None):
+        conn, size = super().ntransfercmd(cmd, rest)
+        self._sessions.add(conn)
+        return conn, size
+
+    def getline(self):
+        # Before every read of the control connection, the greeting's included.
+        if self.sock is not None:
+            self._sessions.add(self.sock)
+        return super().getline()
+
+    def getmultiline(self):
+        line = self.getline()
+        if line[3:4] == "-":
+            code = line[:3]
+            for _ in range(_MAX_FTP_REPLY_LINES):
+                following = self.getline()
+                line = line + ("\n" + following)
+                if following[:3] == code and following[3:4] != "-":
+                    break
+            else:
+                raise ftplib.error_proto("reply too long")
+        return line
 
 
 async def _in_ftp_thread(work: Callable[[_FtpSessions], _T]) -> _T:
@@ -435,17 +531,19 @@ async def _in_ftp_thread(work: Callable[[_FtpSessions], _T]) -> _T:
         raise
 
 
+# What an FTP session fails with. ValueError: ftplib parses replies with int() (the port of a 229).
+_FTP_FAILURES = (*ftplib.all_errors, ValueError)
+
+
 def _ftp_login(location: _Location, addresses: List[str], sessions: _FtpSessions) -> ftplib.FTP:
     """Log in to the first of the checked addresses that answers (blocking)."""
     failure: Optional[BaseException] = None
     for address in addresses:
-        ftp = ftplib.FTP()
-        sessions.add(ftp)
+        ftp = _ArchiveFTP(sessions)
         try:
-            # connect() also reads the greeting: a refusal (421), an early close, a reply that is not text.
-            ftp.connect(address, location.port or 21, timeout=_CONNECTION_TIMEOUT)
-            sessions.check()
-        except (*ftplib.all_errors, UnicodeError) as exc:
+            # connect() also reads the greeting: a refusal (421), an early close, a banner without end.
+            ftp.connect(address, location.port or 21)
+        except ftplib.all_errors as exc:
             ftp.close()
             failure = exc
             continue
@@ -462,7 +560,7 @@ def _ftp_quit(ftp: ftplib.FTP) -> None:
     """Say goodbye when the work is done; a server that hangs up first has not failed it."""
     try:
         ftp.quit()
-    except (*ftplib.all_errors, UnicodeError):
+    except ftplib.all_errors:
         # The transfer is complete; only the farewell was lost.
         ftp.close()
 
@@ -477,6 +575,13 @@ def _mlsd_time(value: Optional[str]) -> Optional[str]:
         return datetime.strptime((value or "")[:14], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).isoformat()
     except ValueError:
         return None
+
+
+def _mlsd_size(value: Optional[str]) -> Optional[int]:
+    """An MLSD ``size`` fact; None for anything that is not a plain number of bytes."""
+    if value and value.isascii() and value.isdigit() and len(value) <= 18:
+        return int(value)
+    return None
 
 
 async def _list_ftp(location: _Location) -> List[Dict]:
@@ -494,6 +599,7 @@ async def _list_ftp(location: _Location) -> List[Dict]:
         read: List[str] = []
 
         def take(line: str) -> None:
+            sessions.check()
             if len(read) >= _MAX_LISTING_ENTRIES:
                 raise _ListingFull()
             read.append(line)
@@ -518,14 +624,13 @@ async def _list_ftp(location: _Location) -> List[Dict]:
                 name = entry.get("name", "")
                 if not validate_filename(name):
                     continue
-                size = entry.get("size", "")
                 files.append({
                     "filename": name,
                     "modified": _mlsd_time(entry.get("modify")),
-                    "size": int(size) if size.isdigit() else None,
+                    "size": _mlsd_size(entry.get("size")),
                 })
             return files
-        except (*ftplib.all_errors, UnicodeError):
+        except _FTP_FAILURES:
             logger.warning("FTP directory listing failed")
         # Fallback: try NLST if MLSD fails
         try:
@@ -534,7 +639,7 @@ async def _list_ftp(location: _Location) -> List[Dict]:
                 for name in (line.rsplit("/", 1)[-1] for line in lines(sessions, "NLST"))
                 if validate_filename(name)
             ]
-        except (*ftplib.all_errors, UnicodeError):
+        except _FTP_FAILURES:
             logger.warning("FTP NLST fallback listing failed")
             return []
 
@@ -641,13 +746,18 @@ async def _http_get(
     raise failure or httpx.ConnectError("no archive address answered")
 
 
+# What an HTTP request fails with. InvalidURL: a location httpx does not take (a control character in
+# the path). OSError: the configured certificate authorities cannot be read.
+_HTTP_FAILURES = (httpx.HTTPError, httpx.InvalidURL, OSError)
+
+
 async def _list_http(location: _Location) -> List[Dict]:
     """Best-effort HTTP directory listing (many servers won't support this)."""
     try:
         status, body = await _http_get(location, max_bytes=_MAX_HTTP_LISTING_BYTES)
     except ArchiveAddressRefused:
         raise
-    except (ArchiveError, httpx.HTTPError) as exc:
+    except (ArchiveError, *_HTTP_FAILURES) as exc:
         logger.warning("HTTP directory listing failed: %s", type(exc).__name__)
         return []
     if status != 200:
@@ -704,13 +814,13 @@ async def _fetch_sftp_content(
     open_conn=None, instance_id: Optional[str] = None,
 ) -> bytes:
     async def read(sftp: asyncssh.SFTPClient) -> bytes:
-        remote = await sftp.open(location.path + filename, "rb")
+        remote = await sftp.open((location.path + filename).encode("utf-8"), "rb")
         # One byte past the limit tells a file at the limit from a larger one.
         return await remote.read(max_bytes + 1)
 
     try:
         data = await _over_sftp(location, read, open_conn=open_conn, instance_id=instance_id)
-    except (asyncssh.Error, OSError) as exc:
+    except _SFTP_FAILURES as exc:
         logger.warning("SFTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("SFTP file read failed") from None
     if len(data) > max_bytes:
@@ -725,6 +835,7 @@ async def _fetch_ftp_content(location: _Location, filename: str, *, max_bytes: i
         buf = bytearray()
 
         def take(chunk: bytes) -> None:
+            sessions.check()
             buf.extend(chunk)
             if len(buf) > max_bytes:
                 # Leaves retrbinary; the finally below drops the data connection.
@@ -742,8 +853,7 @@ async def _fetch_ftp_content(location: _Location, filename: str, *, max_bytes: i
         return await _in_ftp_thread(_do_ftp)
     except ArchiveError:
         raise
-    except (*ftplib.all_errors, UnicodeError) as exc:
-        # UnicodeError: a reply that is not UTF-8; its text quotes the reply.
+    except _FTP_FAILURES as exc:
         logger.warning("FTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("FTP file read failed") from None
 
@@ -751,7 +861,7 @@ async def _fetch_ftp_content(location: _Location, filename: str, *, max_bytes: i
 async def _fetch_http_content(location: _Location, filename: str, *, max_bytes: int) -> bytes:
     try:
         status, body = await _http_get(location, filename, max_bytes=max_bytes)
-    except httpx.HTTPError as exc:
+    except _HTTP_FAILURES as exc:
         logger.warning("HTTP file read failed: %s", type(exc).__name__)
         raise ArchiveError("HTTP file read failed") from None
     if status != 200:

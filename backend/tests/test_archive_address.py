@@ -11,9 +11,11 @@ import ftplib
 import gzip
 import ipaddress
 import logging
+import os
 import socket
 import ssl
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Optional, cast
 
 import asyncssh
@@ -98,7 +100,7 @@ LOCAL = [
     "2002:7f00:1::",      # 6to4 form of 127.0.0.1
     "2002:a9fe:a9fe::",   # 6to4 form of 169.254.169.254
     # Metadata services that are not link-local.
-    "168.63.129.16", "100.100.100.200", "192.0.0.192", "fd00:ec2::254",
+    "168.63.129.16", "100.100.100.200", "192.0.0.192", "fd00:ec2::254", "fd20:ce::254", "fd00:c1::a9fe:a9fe",
 ]
 PRIVATE = [
     "10.0.0.1", "172.16.0.1", "192.168.1.10",
@@ -601,6 +603,23 @@ def test_a_failed_http_read_does_not_name_the_address(monkeypatch):
     assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
 
 
+@pytest.mark.parametrize("location, environment", [
+    # A control character in the path: httpx refuses the URL before any request.
+    ("http://archive.example/cf\x01g/", {}),
+    # The configured certificate authorities cannot be read.
+    ("https://archive.example/cfg/", {"SSL_CERT_FILE": "/nonexistent/ca.pem"}),
+])
+def test_a_request_that_cannot_be_made_lists_nothing_and_fetches_a_fixed_error(monkeypatch, location, environment):
+    _resolves_to(monkeypatch, "93.184.216.34")
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    assert _run(archive_url.list_archive_files(location)) == []
+    with pytest.raises(archive_url.ArchiveError) as raised:
+        _run(archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT))
+    assert str(raised.value) == "HTTP file read failed"
+
+
 # -----------------------------------------------------------------------------
 # HTTP: the size cap stops the transfer
 # -----------------------------------------------------------------------------
@@ -742,18 +761,17 @@ class _FTP:
     refuse: dict = {}
     fail: dict = {}
 
-    def __init__(self):
+    def __init__(self, sessions=None):
         self.calls: List[tuple] = []
         self.delivered = 0
         self.closed = False
-        self.sock = None
         type(self).sessions.append(self)
 
     def _maybe_fail(self, step):
         if step in self.fail:
             raise self.fail[step]
 
-    def connect(self, host, port, timeout=None):
+    def connect(self, host, port):
         self.calls.append(("connect", host, port))
         if host in self.refuse:
             raise self.refuse[host]
@@ -774,6 +792,7 @@ class _FTP:
 
     def retrbinary(self, command, callback):
         self.calls.append(("retr", command))
+        self._maybe_fail("RETR")
         for chunk in self.chunks:
             self.delivered += 1
             callback(chunk)
@@ -795,7 +814,7 @@ def ftp(monkeypatch):
         "type=file;size=3; notes.txt",
     ]
     _FTP.names = ["/cfg/config.boot", "config.boot.old", "notes.txt"]
-    monkeypatch.setattr(archive_url.ftplib, "FTP", _FTP)
+    monkeypatch.setattr(archive_url, "_ArchiveFTP", _FTP)
     return _FTP
 
 
@@ -824,8 +843,8 @@ def test_ftp_connects_to_the_checked_address(monkeypatch, ftp):
 @pytest.mark.parametrize("refusal", [
     ConnectionRefusedError("refused"),
     ftplib.error_temp("421 too many connections"),
+    ftplib.error_proto("reply too long"),
     EOFError(),
-    UnicodeDecodeError("utf-8", b"\xfc", 0, 1, "invalid start byte"),
 ])
 def test_ftp_tries_the_next_checked_address(monkeypatch, ftp, refusal):
     """connect() also reads the greeting: every way it fails closes the session and moves on."""
@@ -860,8 +879,8 @@ def test_ftp_fetch_at_the_limit_is_returned(monkeypatch, ftp):
 @pytest.mark.parametrize("failure", [
     {"refuse": {"10.0.0.9": ConnectionRefusedError("refused 10.0.0.9")}},
     {"fail": {"login": ftplib.error_perm("530 Login incorrect for backup")}},
-    # A greeting or reply that is not UTF-8: the codec error quotes the bytes.
-    {"fail": {"login": UnicodeDecodeError("utf-8", b"Willkommen \xfc", 11, 12, "invalid start byte")}},
+    # ftplib parses the port of a 229 reply with int(): its error quotes the reply.
+    {"fail": {"RETR": ValueError("invalid literal for int() with base 10: 'abc'")}},
 ])
 def test_a_failed_ftp_read_is_a_fixed_text(monkeypatch, ftp, failure):
     _resolves_to(monkeypatch, "10.0.0.9")
@@ -902,6 +921,33 @@ def test_ftp_listing_falls_back_to_nlst(monkeypatch, ftp, caplog):
     assert all(s.closed for s in ftp.sessions)
 
 
+def test_a_listing_reply_ftplib_cannot_parse_lists_nothing(monkeypatch, ftp, caplog):
+    _resolves_to(monkeypatch, "10.0.0.9")
+    broken = ValueError("invalid literal for int() with base 10: 'abc'")
+    ftp.fail = {"MLSD": broken, "NLST": broken}
+    caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
+
+    assert _run(archive_url.list_archive_files("ftp://ftp.example/cfg/")) == []
+    messages = [r.getMessage() for r in caplog.records]
+    assert "FTP directory listing failed" in messages and "FTP NLST fallback listing failed" in messages
+
+
+@pytest.mark.parametrize("size, shown", [
+    ("10", 10), ("0", 0), ("", None), ("x", None), ("-1", None), ("1.5", None),
+    ("\u00b2", None),          # a digit to str.isdigit, not to int()
+    ("\u0663", None),          # a digit of another script
+    ("9" * 5000, None),        # more digits than int() converts
+])
+def test_an_mlsd_size_that_is_not_a_plain_number_is_left_out(monkeypatch, ftp, size, shown):
+    _resolves_to(monkeypatch, "10.0.0.9")
+    ftp.listing = [f"type=file;size={size}; config.boot"]
+
+    assert _run(archive_url.list_archive_files("ftp://ftp.example/cfg/")) == [
+        {"filename": "config.boot", "modified": None, "size": shown},
+    ]
+    assert [call for call in ftp.sessions[0].calls if call[0] == "lines"] == [("lines", "MLSD")]
+
+
 @pytest.mark.parametrize("command", ["MLSD", "NLST"])
 def test_ftp_listing_stops_at_the_entry_limit(monkeypatch, ftp, command):
     _resolves_to(monkeypatch, "10.0.0.9")
@@ -920,40 +966,172 @@ def test_ftp_listing_stops_at_the_entry_limit(monkeypatch, ftp, command):
     assert session.closed is True
 
 
-def test_an_abandoned_ftp_read_cuts_its_connection(monkeypatch, ftp):
-    """ftplib only times out per read; at the deadline the thread's socket is shut down, which ends its read."""
-    _resolves_to(monkeypatch, "10.0.0.9")
-    monkeypatch.setattr(archive_url, "_FETCH_DEADLINE", 0.3)
-    ours, theirs = socket.socketpair()
-    ended = threading.Event()
+class _FtpServer:
+    """A small FTP server on the loopback, for the real ``_ArchiveFTP``.
 
-    def retrbinary(self, command, callback):
-        self.sock = ours
+    ``drip``: a data connection sends a byte at a time, without end. ``banner``: the greeting never ends.
+    ``left`` is set when the client hangs up on either.
+    """
+
+    def __init__(self, files=None, listing=b"", drip=False, banner=False, mlsd=True):
+        self.files, self.listing, self.drip, self.banner, self.mlsd = files or {}, listing, drip, banner, mlsd
+        self.commands: List[str] = []
+        self.banner_lines = 0
+        self.left = asyncio.Event()
+
+    async def __aenter__(self):
+        self.server = await asyncio.start_server(self._control, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *args):
+        self.server.close()
+
+    async def _control(self, reader, writer):
+        data: asyncio.Queue = asyncio.Queue()
+
+        async def say(line):
+            writer.write(line.encode("latin-1") + b"\r\n")
+            await writer.drain()
+
+        async def accept(_reader, data_writer):
+            await data.put(data_writer)
+
         try:
-            # Blocks like a server that sends nothing; returns b"" once the socket is shut down.
-            if ours.recv(1) == b"":
-                raise EOFError()
+            while self.banner:
+                await say("220-welcome to the archive")
+                self.banner_lines += 1
+            await say("220 ready")
+            while True:
+                raw = await reader.readline()
+                if not raw:
+                    return
+                command, _, argument = raw.decode("latin-1").strip().partition(" ")
+                self.commands.append(command)
+                if command == "USER":
+                    await say("331 password")
+                elif command == "PASS":
+                    await say("230 logged in")
+                elif command in ("CWD", "TYPE"):
+                    await say("250 ok")
+                elif command == "PASV":
+                    listener = await asyncio.start_server(accept, "127.0.0.1", 0)
+                    port = listener.sockets[0].getsockname()[1]
+                    await say(f"227 Entering Passive Mode (127,0,0,1,{port >> 8},{port & 255})")
+                elif command in ("RETR", "MLSD", "NLST"):
+                    if command == "MLSD" and not self.mlsd:
+                        await say("500 MLSD not understood")
+                        continue
+                    await say("150 here it comes")
+                    transfer = await data.get()
+                    try:
+                        while self.drip:
+                            transfer.write(b"x")
+                            await transfer.drain()
+                            await asyncio.sleep(0.02)
+                        transfer.write(self.files[argument] if command == "RETR" else self.listing)
+                        await transfer.drain()
+                    finally:
+                        transfer.close()
+                    await say("226 done")
+                elif command == "QUIT":
+                    await say("221 bye")
+                    return
+                else:
+                    await say("502 not here")
+        except ConnectionError:
+            self.left.set()
         finally:
-            ended.set()
-
-    monkeypatch.setattr(_FTP, "retrbinary", retrbinary)
-    try:
-        with pytest.raises(archive_url.ArchiveError) as raised:
-            _run(archive_url.fetch_archive_file_content("ftp://ftp.example/cfg/", "config.boot", max_bytes=LIMIT))
-        assert str(raised.value) == "Archive file read timed out"
-        assert ended.wait(PATIENCE), "the FTP thread is still blocked in its read"
-    finally:
-        ours.close()
-        theirs.close()
+            writer.close()
 
 
-def test_an_abandoned_ftp_call_opens_no_further_connection():
+def test_the_real_ftp_client_reads_a_file_and_a_listing(monkeypatch):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.2", "127.0.0.1")
+    listing = (
+        b"type=file;size=28;modify=20261127080000; config.boot\r\n"
+        b"type=file;size=1; config.boot.\xfc\r\n"       # a name that is not UTF-8, nor a backup's
+        b"type=dir; old\r\n"
+    )
+
+    async def scenario():
+        async with _FtpServer(files={"/cfg/config.boot": BACKUP.encode()}, listing=listing) as server:
+            location = f"ftp://backup:pw@ftp.example:{server.port}/cfg"
+            text = await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT)
+            files = await archive_url.list_archive_files(location)
+            return server, text, files
+
+    server, text, files = _run(scenario())
+    assert text == BACKUP
+    assert files == [{"filename": "config.boot", "modified": "2026-11-27T08:00:00+00:00", "size": 28}]
+    assert server.commands == [
+        "USER", "PASS", "TYPE", "PASV", "RETR", "QUIT",
+        "USER", "PASS", "CWD", "TYPE", "PASV", "MLSD", "QUIT",
+    ]
+
+
+@pytest.mark.parametrize("mlsd", [True, False], ids=["MLSD", "NLST"])
+def test_an_ftp_server_that_drips_is_left_at_the_deadline_and_its_thread_is_freed(monkeypatch, mlsd):
+    """ftplib only times out per read. At the deadline the data connection is shut down, which ends the read."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    monkeypatch.setattr(archive_url, "_FETCH_DEADLINE", 0.5)
+    monkeypatch.setattr(archive_url, "_LISTING_DEADLINE", 0.5)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        # One worker: it is free again only when the FTP call's thread has ended.
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        async with _FtpServer(drip=True, mlsd=mlsd) as server:
+            location = f"ftp://ftp.example:{server.port}/cfg/"
+            listed = await archive_url.list_archive_files(location)
+            await asyncio.wait_for(loop.run_in_executor(None, lambda: None), 5)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=1024 * 1024)
+            await asyncio.wait_for(loop.run_in_executor(None, lambda: None), 5)
+            return server, listed, str(raised.value)
+
+    server, listed, error = _run(scenario())
+    assert listed == []
+    assert error == "Archive file read timed out"
+    assert ("MLSD" if mlsd else "NLST") in server.commands and "RETR" in server.commands
+
+
+def test_an_ftp_greeting_without_end_is_left_after_a_limited_number_of_lines(monkeypatch):
+    """ftplib joins the lines of a reply without a limit of its own."""
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+
+    async def scenario():
+        async with _FtpServer(banner=True) as server:
+            location = f"ftp://ftp.example:{server.port}/cfg/"
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT)
+            await server.left.wait()
+            return str(raised.value), await archive_url.list_archive_files(location)
+
+    assert _run(scenario()) == ("FTP file read failed", [])
+
+
+def test_an_abandoned_ftp_call_shuts_its_sockets_and_takes_no_further_one():
     sessions = archive_url._FtpSessions()
-    sessions.cut()
-    with pytest.raises(OSError):
-        sessions.add(ftplib.FTP())
-    with pytest.raises(OSError):
+    ours, theirs = socket.socketpair()
+    late, late_peer = socket.socketpair()
+    try:
+        sessions.add(ours)
+        sessions.add(ours)
         sessions.check()
+        sessions.cut()
+        # Shut down: the other end reads the end of the stream.
+        assert theirs.recv(1) == b""
+        with pytest.raises(OSError):
+            sessions.check()
+        with pytest.raises(OSError):
+            sessions.add(late)
+        assert late.fileno() == -1
+    finally:
+        for sock in (ours, theirs, late, late_peer):
+            sock.close()
 
 
 # -----------------------------------------------------------------------------
@@ -990,9 +1168,9 @@ class _AnyPassword(asyncssh.SSHServer):
         return True
 
 
-async def _ssh_server(**kwargs):
+async def _ssh_server(server_factory=_AnyPassword, **kwargs):
     server_key = asyncssh.generate_private_key("ssh-ed25519")
-    server = await asyncssh.create_server(_AnyPassword, "127.0.0.1", 0, server_host_keys=[server_key], **kwargs)
+    server = await asyncssh.create_server(server_factory, "127.0.0.1", 0, server_host_keys=[server_key], **kwargs)
     return server, server.sockets[0].getsockname()[1], server_key
 
 
@@ -1055,7 +1233,7 @@ def test_sftp_listing_stops_at_the_entry_limit(monkeypatch, tmp_path, caplog):
         (tmp_path / f"config.boot.{number:02d}").write_text(BACKUP)
     monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
     monkeypatch.setattr(archive_url, "_MAX_LISTING_ENTRIES", 5)
-    caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
+    caplog.set_level(logging.WARNING)
 
     async def scenario():
         server, port, _key = await _ssh_server(sftp_factory=_SFTPServer)
@@ -1071,6 +1249,136 @@ def test_sftp_listing_stops_at_the_entry_limit(monkeypatch, tmp_path, caplog):
     # "." and ".." count as entries read, so at most five names and at least three.
     assert 3 <= len(files) <= 5
     assert "SFTP directory listing stopped at 5 entries" in [r.getMessage() for r in caplog.records]
+    # The directory handle was closed before the connection was dropped: no task failed unseen.
+    assert [r.getMessage() for r in caplog.records if r.name == "asyncio"] == []
+
+
+def test_a_name_that_is_not_text_does_not_empty_the_sftp_listing(monkeypatch, tmp_path):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    (tmp_path / "config.boot").write_text(BACKUP)
+    try:
+        with open(os.path.join(os.fsencode(tmp_path), b"config.boot.\xfc"), "w") as other:
+            other.write(BACKUP)
+    except OSError:
+        pytest.skip("this file system takes no name that is not UTF-8")
+    monkeypatch.setattr(_SFTPServer, "root", str(tmp_path).encode())
+
+    async def scenario():
+        server, port, _key = await _ssh_server(sftp_factory=_SFTPServer)
+        try:
+            return await archive_url.list_archive_files(
+                f"sftp://vyos:pw@backup.example:{port}/", open_conn=_opener(_Conn(row=None)), instance_id="inst",
+            )
+        finally:
+            server.close()
+            await server.wait_closed()
+
+    assert [f["filename"] for f in _run(scenario())] == ["config.boot"]
+
+
+def _sftp_packet(kind: int, payload: bytes) -> bytes:
+    body = bytes([kind]) + payload
+    return len(body).to_bytes(4, "big") + body
+
+
+class _HostileSFTP(asyncssh.SSHServerSession):
+    """The SFTP subsystem of a server that announces a packet of 3.7 GB, or sends a reply that does not parse.
+
+    ``mode``: "version" floods instead of its version, "reply" instead of its first reply; "unparsed" answers the
+    first request with a handle that has bytes after it. ``served`` counts the requests answered that way and
+    ``sent`` the bytes of the flood the client took.
+    """
+
+    def __init__(self, mode, served, sent):
+        self.mode, self.served, self.sent = mode, served, sent
+        self.received = b""
+        self.packets = 0
+        self.writable = asyncio.Event()
+        self.writable.set()
+        self.gone = False
+
+    def connection_made(self, chan):
+        self.chan = chan
+        chan.set_encoding(None)
+
+    def subsystem_requested(self, subsystem):
+        return subsystem == "sftp"
+
+    def session_started(self):
+        if self.mode == "version":
+            self.flood()
+
+    def pause_writing(self):
+        self.writable.clear()
+
+    def resume_writing(self):
+        self.writable.set()
+
+    def connection_lost(self, exc):
+        self.gone = True
+        self.writable.set()
+
+    def flood(self):
+        self.served[0] += 1
+
+        async def pump():
+            # The length a packet announces; asyncssh would wait for that many bytes.
+            self.chan.write((0xDC000000).to_bytes(4, "big"))
+            while not self.gone and self.sent[0] < 256 * 1024 * 1024:
+                await self.writable.wait()
+                if self.gone:
+                    return
+                self.chan.write(b"\0" * 65536)
+                self.sent[0] += 65536
+                await asyncio.sleep(0)
+
+        self.pump = asyncio.ensure_future(pump())
+
+    def data_received(self, data, datatype):
+        self.received += data
+        while len(self.received) >= 4:
+            length = int.from_bytes(self.received[:4], "big")
+            if len(self.received) < 4 + length:
+                return
+            request, self.received = self.received[4:4 + length], self.received[4 + length:]
+            self.packets += 1
+            if self.packets == 1:
+                self.chan.write(_sftp_packet(2, (3).to_bytes(4, "big")))      # the version
+            elif self.packets == 2 and self.mode == "reply":
+                self.flood()
+            elif self.packets == 2:
+                self.served[0] += 1
+                # A handle reply with bytes after the handle.
+                self.chan.write(_sftp_packet(102, request[1:5] + (1).to_bytes(4, "big") + b"h" + b"more"))
+
+
+@pytest.mark.parametrize("mode", ["version", "reply", "unparsed"])
+def test_an_sftp_server_cannot_fill_the_memory_or_fail_the_request_with_a_reply(monkeypatch, mode):
+    _loopback_passes(monkeypatch)
+    _resolves_to(monkeypatch, "127.0.0.1")
+    served, sent = [0], [0]
+
+    async def scenario():
+        class Hostile(_AnyPassword):
+            def session_requested(self):
+                return _HostileSFTP(mode, served, sent)
+
+        server, port, _key = await _ssh_server(Hostile)
+        location = f"sftp://vyos:pw@backup.example:{port}/cfg/"
+        kwargs = {"open_conn": _opener(_Conn(row=None)), "instance_id": "inst"}
+        try:
+            listed = await archive_url.list_archive_files(location, **kwargs)
+            with pytest.raises(archive_url.ArchiveError) as raised:
+                await archive_url.fetch_archive_file_content(location, "config.boot", max_bytes=LIMIT, **kwargs)
+            return listed, str(raised.value)
+        finally:
+            server.close()
+
+    assert _run(scenario()) == ([], "SFTP file read failed")
+    # Both calls got the hostile answer, and neither waited for the packet it announced.
+    assert served[0] == 2
+    assert sent[0] < 8 * 1024 * 1024
 
 
 def test_a_server_without_sftp_lists_nothing_and_fetches_a_fixed_error(monkeypatch):

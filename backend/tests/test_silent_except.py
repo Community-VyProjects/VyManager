@@ -61,7 +61,8 @@ def test_ipsec_parse_error_reaches_the_caller():
 
 def test_ftp_nlst_fallback_failure_is_logged(monkeypatch, caplog):
     class RefusingFTP:
-        sock = None
+        def __init__(self, sessions):
+            self.sessions = sessions
 
         def connect(self, *args, **kwargs):
             raise OSError("refused")
@@ -72,7 +73,7 @@ def test_ftp_nlst_fallback_failure_is_logged(monkeypatch, caplog):
     async def addresses(hostname, port, *, private_allowed):
         return ["192.0.2.10"]
 
-    monkeypatch.setattr(archive_url.ftplib, "FTP", RefusingFTP)
+    monkeypatch.setattr(archive_url, "_ArchiveFTP", RefusingFTP)
     monkeypatch.setattr(archive_url, "_archive_addresses", addresses)
     caplog.set_level(logging.WARNING, logger=archive_url.logger.name)
 
