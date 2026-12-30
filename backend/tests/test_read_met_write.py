@@ -501,6 +501,7 @@ def test_the_poller_pushes_nothing_and_reads_through_no_other_row_while_a_write_
     monkeypatch.setattr(events, "_config_diff_for", diff_for)
     monkeypatch.setattr(events, "_session_device_registry", SimpleNamespace(get=services.__getitem__))
     monkeypatch.setattr(events, "cached_session_service", lambda iid: None)
+    monkeypatch.setattr(events.event_manager, "hears", lambda iid, kind: True)
     monkeypatch.setattr(events.event_manager, "update_last_state", lambda iid, kind, value: True)
     monkeypatch.setattr(events.event_manager, "emit_to_instance", lambda iid, kind, data: emitted.append((iid, kind)))
 

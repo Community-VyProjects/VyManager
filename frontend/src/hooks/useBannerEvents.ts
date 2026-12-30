@@ -27,7 +27,11 @@ export interface BannerSSEState {
 
 const RECONNECT_DELAY_MS = 3000;
 
-export function useBannerEvents(): BannerSSEState {
+/**
+ * `session` names the router session the stream is about: another one connects again, since a
+ * stream stays with the router it was opened for. null: not known yet, nothing is opened.
+ */
+export function useBannerEvents(session: string | null): BannerSSEState {
   const [status, setStatus] = useState<BannerSSEStatus>("disconnected");
   const [data, setData] = useState<BannerState>(NO_BANNERS);
   const [feed] = useState(() => new BannerFeed(
@@ -42,6 +46,7 @@ export function useBannerEvents(): BannerSSEState {
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
+    if (session === null) return;
     let disposed = false;
     const connect = () => {
       if (disposed) return;
@@ -105,7 +110,7 @@ export function useBannerEvents(): BannerSSEState {
       }
       setStatus("disconnected");
     };
-  }, [feed]);
+  }, [feed, session]);
 
   const setCommitConfirm = useCallback((commitConfirm: CommitConfirmStatus) => feed.push({ commitConfirm }), [feed]);
 

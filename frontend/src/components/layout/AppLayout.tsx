@@ -53,7 +53,7 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
   const userId = useSession().data?.user?.id ?? "";
   const [isChecking, setIsChecking] = useState(true);
   const { unifiedViewData, closeUnifiedView } = useUnifiedView();
-  const bannerEvents = useBannerEvents();
+  const bannerEvents = useBannerEvents(isChecking ? null : `${instanceKey} ${sessionSince}`);
 
   // Start capturing uncaught errors/rejections so the bug reporter can attach them.
   useEffect(() => {

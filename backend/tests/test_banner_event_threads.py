@@ -46,7 +46,7 @@ def test_emit_from_a_worker_thread_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, asyncio.to_thread)
 
     assert '"x": 1' in asyncio.run(main())
@@ -58,7 +58,7 @@ def test_emit_through_run_in_threadpool_wakes_a_waiting_subscriber():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         return await _wait_while_worker_runs(manager, queue, run_in_threadpool)
 
     assert '"x": 1' in asyncio.run(main())
@@ -69,7 +69,7 @@ def test_subscribers_change_while_a_worker_emits():
     manager = EventManager()
 
     async def main():
-        queues = [manager.subscribe("inst") for _ in range(50)]
+        queues = [manager.subscribe("inst", {EVENT_CONFIG_DIFF}) for _ in range(50)]
 
         def burst():
             for _ in range(200):
@@ -77,7 +77,7 @@ def test_subscribers_change_while_a_worker_emits():
 
         worker = asyncio.ensure_future(asyncio.to_thread(burst))
         for _ in range(200):
-            q = manager.subscribe("inst")
+            q = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             manager.unsubscribe("inst", q)
             await asyncio.sleep(0)
         await worker
@@ -91,7 +91,7 @@ def test_emit_on_the_loop_delivers_immediately():
     manager = EventManager()
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         manager.emit("inst", EVENT_CONFIG_DIFF, None)
         return queue.get_nowait()
 
@@ -102,8 +102,8 @@ def test_emit_only_reaches_that_instance():
     manager = EventManager()
 
     async def main():
-        mine = manager.subscribe("inst")
-        other = manager.subscribe("other")
+        mine = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
+        other = manager.subscribe("other", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, None)
         await asyncio.wait_for(mine.get(), timeout=2)
         return other.qsize()
@@ -119,7 +119,7 @@ def test_emit_after_the_loop_closed_does_not_raise():
     manager = EventManager()
 
     async def main():
-        manager.subscribe("inst")
+        manager.subscribe("inst", {EVENT_CONFIG_DIFF})
 
     asyncio.run(main())
     errors = []
@@ -151,7 +151,7 @@ def test_each_queue_is_served_on_its_own_loop():
 
     def other_loop():
         async def run():
-            queue = manager.subscribe("inst")
+            queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
             ready.set()
             started = time.monotonic()
             seen["other"] = await asyncio.wait_for(queue.get(), timeout=3)
@@ -163,7 +163,7 @@ def test_each_queue_is_served_on_its_own_loop():
     assert ready.wait(2)
 
     async def main():
-        queue = manager.subscribe("inst")
+        queue = manager.subscribe("inst", {EVENT_CONFIG_DIFF})
         await asyncio.to_thread(manager.emit, "inst", EVENT_CONFIG_DIFF, {"n": 1})
         return await asyncio.wait_for(queue.get(), timeout=2)
 

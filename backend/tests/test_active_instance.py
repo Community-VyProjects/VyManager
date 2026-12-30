@@ -56,7 +56,7 @@ MAY_CALL = {
         "routers/session/session.py:connect_to_instance",
     },
     "still_acts_on": {
-        "routers/events.py:configuration_read_allowed",
+        "routers/events.py:stream_access_holds",
         "routers/show.py:dashboard_session_closed.still_holds",
         "stream_auth.py:stream_close_reason.check",
     },
@@ -670,23 +670,24 @@ def test_an_instance_needs_a_grant_unless_the_user_is_an_administrator(role, joi
 
 @pytest.mark.parametrize("token", [True, False], ids=["token", "browser"])
 @pytest.mark.parametrize("holds", [True, False])
-def test_the_banner_recheck_asks_the_shared_rule_then_the_permission(monkeypatch, token, holds):
+def test_the_banner_recheck_asks_the_shared_rule_then_the_permissions(monkeypatch, token, holds):
     asked, checked = [], []
 
     async def rule(conn, request, user_id, instance_id):
         asked.append((request, user_id, instance_id))
         return holds
 
-    async def permission(conn, user_id, instance_id, feature, level, org_id=None):
-        checked.append((user_id, instance_id, feature, level, org_id))
-        return True
+    async def heard(conn, request):
+        checked.append(request)
+        return frozenset({"pending_changes"})
 
     monkeypatch.setattr(events, "still_acts_on", rule)
-    monkeypatch.setattr(events, "check_permission", permission)
+    monkeypatch.setattr(events, "heard_events", heard)
     request = _request(token=token)
-    assert asyncio.run(events.configuration_read_allowed(_Conn(), request, "user-1", "inst-named")) is holds
+    hears = frozenset({"pending_changes"})
+    assert asyncio.run(events.stream_access_holds(_Conn(), request, "user-1", "inst-named", hears)) is holds
     assert asked == [(request, "user-1", "inst-named")]
-    assert checked == ([("user-1", "inst-named", FeatureGroup.CONFIGURATION, PermissionLevel.READ, "org-b")] if holds else [])
+    assert checked == ([request] if holds else [])
 
 
 @pytest.mark.parametrize("token", [True, False], ids=["token", "browser"])
@@ -730,10 +731,10 @@ def banner(monkeypatch):
     """The banner stream with its access check answering from ``state["revoked"]``; each wait is a deadline."""
     state = {"revoked": True, "subscribed": [], "unsubscribed": [], "listening": []}
 
-    async def allow(request, feature):
-        return None
+    async def hears(conn, request):
+        return frozenset({"pending_changes"})
 
-    async def empty(request):
+    async def empty(request, hears):
         return {}
 
     async def revoked(check):
@@ -742,12 +743,13 @@ def banner(monkeypatch):
     async def tick(waiting, timeout=None, return_when=None):
         return set(), set(waiting)
 
-    def subscribe(instance_id):
+    def subscribe(instance_id, hears):
         queue = asyncio.Queue()
         state["subscribed"].append(queue)
         return queue
 
-    monkeypatch.setattr(events, "require_read_permission", allow)
+    monkeypatch.setattr(events, "heard_events", hears)
+    monkeypatch.setattr(events, "request_scoped_conn", lambda request: _Conn())
     monkeypatch.setattr(events, "_gather_banner_state", empty)
     monkeypatch.setattr(events, "banner_access_revoked", revoked)
     monkeypatch.setattr(events, "RecheckClock", _Due)

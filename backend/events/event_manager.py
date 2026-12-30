@@ -24,7 +24,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict
+from typing import Any, Collection, Dict, FrozenSet
 
 import device_keys
 
@@ -48,14 +48,21 @@ EVENT_CONFIG_COMMITTED = "config_committed"
 # Per-instance subscriber management
 # ============================================================================
 
+@dataclass(frozen=True)
+class _Subscriber:
+    """The event loop that owns a subscriber's queue, and the event types it is sent."""
+    loop: asyncio.AbstractEventLoop
+    hears: FrozenSet[str]
+
+
 @dataclass
 class _InstanceChannel:
-    """Holds the subscribers and last-known state for one VyOS instance.
-
-    Each subscriber queue maps to the event loop that owns it.
-    """
-    subscribers: Dict[asyncio.Queue, asyncio.AbstractEventLoop] = field(default_factory=dict)
+    """Holds the subscribers and last-known state for one VyOS instance."""
+    subscribers: Dict[asyncio.Queue, _Subscriber] = field(default_factory=dict)
     last_state: Dict[str, Any] = field(default_factory=dict)
+
+    def hears(self, event_type: str) -> bool:
+        return any(event_type in subscriber.hears for subscriber in self.subscribers.values())
 
 
 class EventManager:
@@ -78,8 +85,8 @@ class EventManager:
     # Subscribe / unsubscribe
     # ------------------------------------------------------------------
 
-    def subscribe(self, instance_id: str) -> asyncio.Queue:
-        """Add a new subscriber for an instance, returning its queue.
+    def subscribe(self, instance_id: str, hears: Collection[str]) -> asyncio.Queue:
+        """Add a new subscriber for an instance, returning its queue. It is sent the events of the types in ``hears``.
 
         Called from the SSE route on the event loop that will read the queue.
         """
@@ -87,7 +94,7 @@ class EventManager:
         queue: asyncio.Queue = asyncio.Queue()
         with self._lock:
             channel = self._channels.setdefault(instance_id, _InstanceChannel())
-            channel.subscribers[queue] = loop
+            channel.subscribers[queue] = _Subscriber(loop, frozenset(hears))
             total = len(channel.subscribers)
         logger.info("SSE subscriber added for instance %s (total: %d)", instance_id, total)
         return queue
@@ -102,6 +109,10 @@ class EventManager:
             total = len(channel.subscribers)
             if not channel.subscribers:
                 del self._channels[instance_id]
+            else:
+                # Nobody is told of these any more, so the poller stops following them.
+                for event_type in [kind for kind in channel.last_state if not channel.hears(kind)]:
+                    del channel.last_state[event_type]
         logger.info("SSE subscriber removed for instance %s (total: %d)", instance_id, total)
 
     # ------------------------------------------------------------------
@@ -141,9 +152,10 @@ class EventManager:
     def _deliver(self, instance_ids: Any, event_type: str, data: Any) -> None:
         with self._lock:
             targets = [
-                item
+                (queue, subscriber.loop)
                 for iid in instance_ids
-                for item in (self._channels[iid].subscribers.items() if iid in self._channels else ())
+                for queue, subscriber in (self._channels[iid].subscribers.items() if iid in self._channels else ())
+                if event_type in subscriber.hears
             ]
         if not targets:
             return
@@ -171,12 +183,13 @@ class EventManager:
     def update_last_state(self, instance_id: str, key: str, value: Any) -> bool:
         """
         Update cached state for an instance.
-        Returns True if the value changed (i.e. an event should be emitted).
+        Returns True if the value changed and a subscriber is sent this event
+        (i.e. an event should be emitted).
         """
         serialized_new = json.dumps(value, sort_keys=True, default=str)
         with self._lock:
             channel = self._channels.get(instance_id)
-            if not channel:
+            if not channel or not channel.hears(key):
                 return False
 
             old = channel.last_state.get(key)
@@ -191,6 +204,12 @@ class EventManager:
         """Return instance IDs that have at least one subscriber."""
         with self._lock:
             return [iid for iid, ch in self._channels.items() if ch.subscribers]
+
+    def hears(self, instance_id: str, event_type: str) -> bool:
+        """Whether any subscriber of this instance row is sent events of this type."""
+        with self._lock:
+            channel = self._channels.get(instance_id)
+            return channel is not None and channel.hears(event_type)
 
 
 # Singleton

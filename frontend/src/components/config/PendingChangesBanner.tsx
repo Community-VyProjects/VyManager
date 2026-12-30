@@ -154,7 +154,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
 
   useEffect(() => {
     load();
-    // The event stream needs read on the configuration; without it, coming back to the window is a signal too.
+    // The event stream signals every change; coming back to the window asks too, for one missed while it was down.
     window.addEventListener("focus", load);
     const off = onPendingChanged(load);
     return () => {

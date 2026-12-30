@@ -20,7 +20,6 @@ import pytest
 from fastapi import HTTPException, Request
 
 import routers.events as events
-from rbac_permissions import FeatureGroup, PermissionLevel
 
 INSTANCE = "i1"
 
@@ -133,34 +132,18 @@ def sse(monkeypatch, db, service, loop_thread):
             raise lookup["service"]
         return lookup["service"]
 
-    perm = {"allowed": True, "checks": []}
-
-    async def has_permission(_request, feature, level):
-        perm["checks"].append((feature, level))
-        return perm["allowed"]
-
     monkeypatch.setattr(events, "request_scoped_conn", _conn_factory(db))
     monkeypatch.setattr(events, "get_live_vyos_service", get_service)
-    monkeypatch.setattr(events, "has_permission", has_permission)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": INSTANCE})))
 
     def call():
         return _run(events._get_power_status_state(request), loop_thread)
 
-    return SimpleNamespace(call=call, lookup=lookup, perm=perm)
+    return SimpleNamespace(call=call, lookup=lookup)
 
 
 def test_sse_without_a_row_skips_the_device(sse, device):
     assert sse.call()["scheduled"] is False
-    assert device["calls"] == []
-    assert sse.perm["checks"] == [(FeatureGroup.POWER, PermissionLevel.READ)]
-
-
-def test_sse_without_power_read_sends_nothing(sse, device, db):
-    db["row"] = _row()
-    sse.perm["allowed"] = False
-    assert sse.call() == {"scheduled": False}
-    assert db["executed"] == []
     assert device["calls"] == []
 
 
@@ -243,6 +226,7 @@ def poller(monkeypatch, db, service, loop_thread):
         events,
         "event_manager",
         SimpleNamespace(
+            hears=lambda _iid, _kind: True,
             update_last_state=lambda _iid, kind, value: states.update({kind: value}) or True,
             emit_to_instance=lambda instance_id, kind, data: emitted.append((instance_id, kind, data)),
         ),

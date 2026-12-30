@@ -2,7 +2,8 @@
 SSE Events Router
 
 Provides a Server-Sent Events endpoint that streams banner status updates
-(config diff, commit-confirm, power status) to connected clients in real time.
+(config diff, commit-confirm, power status, pending changes) to connected
+clients in real time. Each client is sent the events it may read (EVENT_READS).
 
 Replaces frontend polling of /vyos/config/diff, /vyos/config/commit-confirm/status,
 and /vyos/power/status with a single persistent connection.
@@ -12,23 +13,25 @@ import asyncio
 import json
 import logging
 from collections import Counter
-from typing import Any, Dict, Optional
+from typing import Any, Dict, FrozenSet, Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from session_vyos_service import cached_session_service, get_live_vyos_service, _session_device_registry
-from fastapi_permissions import has_permission, require_instance, require_read_permission
+from fastapi_permissions import instance_permissions, require_instance
 from middleware.session import active_instance, still_acts_on, uses_api_token
-from org_scope import org_id_from_state, request_scoped_conn
-from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
-from stream_auth import RecheckClock, fail_closed
+from org_scope import request_scoped_conn
+from rbac_permissions import FeatureGroup, PermissionLevel
+from stream_auth import RECHECK_EVERY, RecheckClock, fail_closed
 import revocation_bus
 from events.event_manager import (
     event_manager,
+    EVENT_CONFIG_COMMITTED,
     EVENT_CONFIG_DIFF,
     EVENT_COMMIT_CONFIRM,
+    EVENT_PENDING_CHANGES,
     EVENT_POWER_STATUS,
 )
 import commit_confirm_state
@@ -49,18 +52,41 @@ POLL_INTERVAL = 10  # seconds
 # Access rechecks and who is watching
 # ============================================================================
 
-async def configuration_read_allowed(conn, request: Request, user_id: str, instance_id: str) -> bool:
-    """True only while the request still acts on this instance and the user has configuration read."""
+# The feature a user needs read on to be sent each event: the one its REST route asks for.
+# None: anyone on the instance. Pending changes are such a signal: it carries nothing, and the
+# list it makes the page fetch gives a user without read on the configuration their own.
+# An event that is not named here is sent to nobody.
+EVENT_READS: Dict[str, Optional[FeatureGroup]] = {
+    EVENT_CONFIG_DIFF: FeatureGroup.CONFIGURATION,
+    EVENT_COMMIT_CONFIRM: FeatureGroup.CONFIGURATION,
+    EVENT_CONFIG_COMMITTED: FeatureGroup.CONFIGURATION,
+    EVENT_POWER_STATUS: FeatureGroup.POWER,
+    EVENT_PENDING_CHANGES: None,
+}
+
+
+async def heard_events(conn, request: Request) -> FrozenSet[str]:
+    """The banner events this request's user may be sent on its instance."""
+    permissions = await instance_permissions(request, conn, require_instance(request))
+    return frozenset(
+        event for event, feature in EVENT_READS.items()
+        if feature is None or permissions.get(feature) in (PermissionLevel.READ, PermissionLevel.WRITE)
+    )
+
+
+async def stream_access_holds(conn, request: Request, user_id: str, instance_id: str, hears: FrozenSet[str]) -> bool:
+    """True only while the request still acts on this instance and its user may be sent the same events.
+
+    A stream whose user gained or lost one of them ends too: the client
+    connects again and gets the state and the events it may read now.
+    """
     if not await still_acts_on(conn, request, user_id, instance_id):
         return False
-    return await check_permission(
-        conn, user_id, instance_id,
-        FeatureGroup.CONFIGURATION, PermissionLevel.READ,
-        org_id=org_id_from_state(request))
+    return await heard_events(conn, request) == hears
 
 
 async def banner_access_revoked(check) -> bool:
-    """Close the banner stream when read access is gone or cannot be checked."""
+    """Close the banner stream when its access is gone, differs or cannot be checked."""
     result = await fail_closed(check)
     return result.close_reason is not None
 
@@ -96,24 +122,24 @@ async def banner_events(request: Request):
     """
     SSE stream for banner status updates.
 
-    Sends events when config diff, commit-confirm, or power status changes.
-    The client receives instant updates from mutations and periodic checks
-    for external changes (e.g. CLI config edits).
-    """
-    await require_read_permission(request, FeatureGroup.CONFIGURATION)
+    Sends events when config diff, commit-confirm, power status or pending
+    changes change. The client receives instant updates from mutations and
+    periodic checks for external changes (e.g. CLI config edits).
 
+    Open to every user of the instance: which events they are sent goes by
+    what they may read (EVENT_READS).
+    """
     instance = active_instance(request)
     if not instance:
-        # No active instance yet (e.g. on the site-selection screen). Return an
-        # idle keepalive stream instead of erroring, so the client's EventSource
-        # doesn't spin in an error/reconnect loop. A real stream is established
-        # once an instance is selected and this endpoint is reconnected.
+        if uses_api_token(request):
+            require_instance(request)  # the 404 that says to name one in the request
+        # No active instance yet. Return an idle stream instead of erroring, so the
+        # client's EventSource doesn't spin in an error/reconnect loop. It ends after a
+        # while: the client connects again and gets the real one if there is an instance by then.
         async def idle_stream():
             try:
                 yield _format_sse("banner_state", {})
-                while True:
-                    await asyncio.sleep(30)
-                    yield ": keepalive\n\n"
+                await asyncio.sleep(RECHECK_EVERY)
             except asyncio.CancelledError:
                 pass  # Client disconnected; end the idle stream.
 
@@ -130,12 +156,14 @@ async def banner_events(request: Request):
     instance_id = instance["id"]
     user_id = request.state.user["id"]
     by_token = uses_api_token(request)
+    async with request_scoped_conn(request) as conn:
+        hears = await heard_events(conn, request)
 
     async def _access_revoked() -> bool:
-        """Re-check the user still has read access on this instance."""
+        """Re-check the user still acts on this instance and may be sent these events."""
         async def check() -> bool:
             async with request_scoped_conn(request) as conn:
-                return await configuration_read_allowed(conn, request, user_id, instance_id)
+                return await stream_access_holds(conn, request, user_id, instance_id, hears)
 
         return await banner_access_revoked(check)
 
@@ -144,7 +172,7 @@ async def banner_events(request: Request):
         # leaves before the first frame never runs this generator, and would leave the
         # subscription and the count behind for the poller. The first frame is the whole
         # state, so nothing emitted before this point is missed.
-        queue = event_manager.subscribe(instance_id)
+        queue = event_manager.subscribe(instance_id, hears)
         revocations = revocation_bus.subscribe()
         if by_token:
             _token_streams[instance_id] += 1
@@ -152,7 +180,7 @@ async def banner_events(request: Request):
         waiting: set = set()
         try:
             # Send initial state immediately on connect
-            initial = await _gather_banner_state(request)
+            initial = await _gather_banner_state(request, hears)
             yield _format_sse("banner_state", initial)
 
             while True:
@@ -222,19 +250,16 @@ def _format_sse(event_type: str, data: Any) -> str:
 # State Gathering (shared by SSE initial push and background poller)
 # ============================================================================
 
-async def _gather_banner_state(request: Request) -> Dict[str, Any]:
-    """Collect current config_diff, commit_confirm, and power_status for an instance."""
-    instance_id = require_instance(request)["id"]
-
-    config_diff = await _get_config_diff_state(request)
-    cc_status = _get_commit_confirm_state(instance_id)
-    power = await _get_power_status_state(request)
-
-    return {
-        "config_diff": config_diff,
-        "commit_confirm": cc_status,
-        "power_status": power,
-    }
+async def _gather_banner_state(request: Request, hears: FrozenSet[str]) -> Dict[str, Any]:
+    """Collect current config_diff, commit_confirm, and power_status for an instance: those of the events heard."""
+    state: Dict[str, Any] = {}
+    if EVENT_CONFIG_DIFF in hears:
+        state["config_diff"] = await _get_config_diff_state(request)
+    if EVENT_COMMIT_CONFIRM in hears:
+        state["commit_confirm"] = _get_commit_confirm_state(require_instance(request)["id"])
+    if EVENT_POWER_STATUS in hears:
+        state["power_status"] = await _get_power_status_state(request)
+    return state
 
 
 def _no_config_changes() -> Dict[str, Any]:
@@ -274,14 +299,8 @@ def _get_commit_confirm_state(instance_id: str) -> Dict[str, Any]:
 
 
 async def _get_power_status_state(request: Request) -> Dict[str, Any]:
-    """Get power status: the stored row, checked against the device.
-
-    The stream itself needs CONFIGURATION read; power status is sent only to
-    callers with POWER read, the same gate as GET /vyos/power/status.
-    """
+    """Get power status: the stored row, checked against the device."""
     try:
-        if not await has_permission(request, FeatureGroup.POWER, PermissionLevel.READ):
-            return {"scheduled": False}
         status = await get_scheduled_power_status(
             lambda: request_scoped_conn(request),
             require_instance(request)["id"],
@@ -310,6 +329,8 @@ async def _poll_banner_state_for_device(
     router state, so it is read once, through one row; only that row gets
     the data. The others get a refetch signal when it changed and read it
     with their own key, so a key revoked since it was verified is refused.
+
+    What no subscriber of a row may be sent is not read for it.
     """
     group_key = device_keys.key_for(instance_ids[0])
 
@@ -324,6 +345,8 @@ async def _poll_banner_state_for_device(
     fresh = None
     reader = None
     for iid, service in services:
+        if not event_manager.hears(iid, EVENT_CONFIG_DIFF):
+            continue
         try:
             config_diff_data = await _config_diff_for(iid, service)
             fresh = getattr(service, "_cached_config", None)
@@ -372,14 +395,15 @@ async def _poll_banner_state_for_device(
     if not db_pool:
         return
     for instance_id in instance_ids:
+        if not event_manager.hears(instance_id, EVENT_POWER_STATUS):
+            continue
         try:
             status = await get_scheduled_power_status(
                 db_pool.acquire,
                 instance_id,
                 lambda iid=instance_id: _session_device_registry.get(iid),
             )
-            # Subscribers may lack POWER read, so send the refetch signal and
-            # let each client re-read through the POWER-gated GET /status.
+            # Only the refetch signal: each client reads the status through GET /status.
             if event_manager.update_last_state(
                 instance_id, EVENT_POWER_STATUS, status.model_dump(mode="json")
             ):
