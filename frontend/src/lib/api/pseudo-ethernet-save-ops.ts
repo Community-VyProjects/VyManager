@@ -27,6 +27,7 @@ import {
   type SubInterfaceCapabilities,
 } from "./ethernet-save-ops";
 import type { EthernetOp } from "./types/ethernet";
+import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import type {
   PseudoEthernetCapabilities,
   PseudoEthernetFeature,
@@ -159,10 +160,8 @@ export type PseudoEthernetOwnProblemKey =
   | "anycastNeedsMac"
   | "anycastNeedsBridge";
 
-export interface PseudoEthernetOwnProblem {
-  key: PseudoEthernetOwnProblemKey;
+export interface PseudoEthernetOwnProblem extends SaveIssue<PseudoEthernetOwnProblemKey> {
   area: ProblemArea;
-  values?: Record<string, string | number>;
 }
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
@@ -179,11 +178,11 @@ const OWN_KEYS: readonly string[] = [
 
 /** True for a problem whose text is in the `pseudoEthernet` catalog. */
 export function isOwnProblem(p: PseudoEthernetProblem): p is PseudoEthernetOwnProblem {
-  return OWN_KEYS.includes(p.key);
+  return OWN_KEYS.includes(p.problem);
 }
 
 function own(key: PseudoEthernetOwnProblemKey, values?: Record<string, string | number>): PseudoEthernetOwnProblem {
-  return values ? { key, area: "basic", values } : { key, area: "basic" };
+  return { ...saveIssue(key, values), area: "basic" };
 }
 
 /** Another pseudo-ethernet interface, as the passthru check reads it. */

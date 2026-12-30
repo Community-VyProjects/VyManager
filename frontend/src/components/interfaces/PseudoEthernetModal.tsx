@@ -173,7 +173,7 @@ export function PseudoEthernetModal({
   };
 
   const problemText = (p: PseudoEthernetProblem) =>
-    isOwnProblem(p) ? t(`validation.${p.key}`, p.values) : sharedProblemText(p);
+    isOwnProblem(p) ? t(`validation.${p.problem}`, p.params) : sharedProblemText(p);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

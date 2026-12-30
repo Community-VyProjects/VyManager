@@ -21,7 +21,7 @@ import { firstFreeName } from "../free-name";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
 import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
 import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
-import { firstFreeId, inRange, type NumberRange } from "@/lib/validators/number-range";
+import { firstFreeId } from "@/lib/validators/number-range";
 import { adjustMssProblem } from "@/lib/validators/adjust-mss";
 import { IPV6_MIN_MTU, saveNeedsIpv6Off } from "@/lib/validators/ipv6-min-mtu";
 import { withDraftValue } from "../multi-value-drafts";
@@ -30,6 +30,7 @@ import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
 import { mirrorIssue, mirrorOps, type MirrorProblemKey, type MirrorLeaves } from "@/lib/mirror-redirect";
+import { first, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import {
   flag,
   isSecretMask,
@@ -846,26 +847,11 @@ export type MacsecProblemKey =
   | "pdSlaIdRange"
   | MirrorProblemKey;
 
-export interface MacsecProblem {
-  key: MacsecProblemKey;
-  values?: Record<string, string | number>;
+export interface MacsecProblem extends SaveIssue<MacsecProblemKey> {
   /** Lists the message names, joined for the locale where it is shown. */
   lists?: { keywords: readonly string[] };
   /** The key a mask problem names: a label key under `modal.security`. */
   field?: "cak" | "localKey" | "peerKey";
-}
-
-function problem(key: MacsecProblemKey, values?: Record<string, string | number>): MacsecProblem {
-  return values ? { key, values } : { key };
-}
-
-function bounds(range: NumberRange): Record<string, number> {
-  return { min: range.min, max: range.max };
-}
-
-/** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumberRange, key: MacsecProblemKey, extra: Record<string, string> = {}): MacsecProblem | null {
-  return inRange(value, range) ? null : problem(key, { ...extra, ...bounds(range) });
 }
 
 /** A typed key: hex of 32 or 64 digits, matching the cipher while encrypt is on. */
@@ -877,14 +863,10 @@ function keyProblem(
   length: MacsecProblemKey,
   extra: Record<string, string> = {},
 ): MacsecProblem | null {
-  if (!SECRET_RE.test(value)) return problem(invalid, extra);
+  if (!SECRET_RE.test(value)) return saveIssue(invalid, extra);
   const need = macsecKeyHexLength(cipher);
-  if (encrypt && need && value.length !== need) return problem(length, { ...extra, length: need });
+  if (encrypt && need && value.length !== need) return saveIssue(length, { ...extra, length: need });
   return null;
-}
-
-function first(...checks: (MacsecProblem | null)[]): MacsecProblem | null {
-  return checks.find((c) => c !== null) ?? null;
 }
 
 /**
@@ -898,44 +880,44 @@ function rekeyed(before: Norm, after: Norm): boolean {
 
 function mkaProblem(before: Norm, after: Norm, ranges: MacsecRanges): MacsecProblem | null {
   const mask = secretMaskProblem(rekeyed(before, after) ? null : before.cak, after.cak, !!before.cak);
-  if (mask) return { key: mask, field: "cak" };
-  if (after.encrypt && !after.cak) return problem("cakRequired");
-  if (after.encrypt && !after.ckn) return problem("cknRequired");
+  if (mask) return { ...saveIssue(mask), field: "cak" };
+  if (after.encrypt && !after.cak) return saveIssue("cakRequired");
+  if (after.encrypt && !after.ckn) return saveIssue("cknRequired");
   if (after.cak && !isSecretMask(after.cak)) {
     const issue = keyProblem(after.cak, after.encrypt, after.cipher, "cakInvalid", "cakLength");
     if (issue) return issue;
   }
-  if (after.ckn && !CKN_RE.test(after.ckn)) return problem("cknInvalid");
-  return rangeProblem(after.priority, ranges.mka_priority, "mkaPriorityRange");
+  if (after.ckn && !CKN_RE.test(after.ckn)) return saveIssue("cknInvalid");
+  return rangeIssue("mkaPriorityRange", after.priority, ranges.mka_priority);
 }
 
 function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecProblem | null {
   const rekey = rekeyed(before, after);
   const mask = secretMaskProblem(rekey ? null : before.staticKey, after.staticKey, !!before.staticKey);
-  if (mask) return { key: mask, field: "localKey" };
-  if (!after.staticKey) return problem("staticKeyRequired");
+  if (mask) return { ...saveIssue(mask), field: "localKey" };
+  if (!after.staticKey) return saveIssue("staticKeyRequired");
   if (!isSecretMask(after.staticKey)) {
     const issue = keyProblem(after.staticKey, after.encrypt, after.cipher, "staticKeyInvalid", "staticKeyLength");
     if (issue) return issue;
   }
   const rows = peerRows(draft.peers);
-  if (rows.length === 0) return problem("peerRequired");
+  if (rows.length === 0) return saveIssue("peerRequired");
   const seen = new Set<string>();
   for (const row of rows) {
-    if (!row.name) return problem("peerNameRequired", { n: row.index + 1 });
-    if (!PEER_NAME_RE.test(row.name)) return problem("peerNameInvalid", { name: row.name, max: PEER_NAME_MAX });
-    if (seen.has(row.name)) return problem("peerNameDuplicate", { name: row.name });
+    if (!row.name) return saveIssue("peerNameRequired", { n: row.index + 1 });
+    if (!PEER_NAME_RE.test(row.name)) return saveIssue("peerNameInvalid", { name: row.name, max: PEER_NAME_MAX });
+    if (seen.has(row.name)) return saveIssue("peerNameDuplicate", { name: row.name });
     seen.add(row.name);
     // The mask stands for the stored key of this peer only; a renamed or new peer needs a typed key.
     const peerMask = rowMaskProblem(rekey ? null : before.peers.get(row.name)?.key, row.key, row.name, row.loadedName);
-    if (peerMask) return { key: peerMask, field: "peerKey", values: { name: row.name } };
-    if (!row.key && (after.encrypt || !row.disable)) return problem("peerKeyRequired", { name: row.name });
+    if (peerMask) return { ...saveIssue(peerMask, { name: row.name }), field: "peerKey" };
+    if (!row.key && (after.encrypt || !row.disable)) return saveIssue("peerKeyRequired", { name: row.name });
     if (row.key && !isSecretMask(row.key)) {
       const issue = keyProblem(row.key, after.encrypt, after.cipher, "peerKeyInvalid", "peerKeyLength", { name: row.name });
       if (issue) return issue;
     }
-    if (!row.mac && !row.disable) return problem("peerMacRequired", { name: row.name });
-    if (row.mac && !isMacAddress(row.mac)) return problem("peerMacInvalid", { name: row.name });
+    if (!row.mac && !row.disable) return saveIssue("peerMacRequired", { name: row.name });
+    if (row.mac && !isMacAddress(row.mac)) return saveIssue("peerMacInvalid", { name: row.name });
   }
   return null;
 }
@@ -946,47 +928,48 @@ function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecPro
  */
 function ipv6Problem(v6: MacsecIpv6Draft, stored: string[], caps: MacsecCapabilities): MacsecProblem | null {
   for (const prefix of v6.address_eui64) {
-    if (!stored.includes(prefix) && !isEui64Prefix(prefix)) return problem("eui64Invalid", { value: prefix });
+    if (!stored.includes(prefix) && !isEui64Prefix(prefix)) return saveIssue("eui64Invalid", { value: prefix });
   }
   if (v6.address_interface_identifier && !isInterfaceIdentifier(v6.address_interface_identifier)) {
-    return problem("interfaceIdentifierInvalid");
+    return saveIssue("interfaceIdentifierInvalid");
   }
   return first(
     adjustMssProblem(v6.adjust_mss, "ipv6AdjustMssInvalid", caps.ranges.adjust_mss, caps.values.adjust_mss_keywords),
-    rangeProblem(v6.base_reachable_time, caps.ranges.base_reachable_time, "baseReachableTimeRange"),
-    rangeProblem(v6.dup_addr_detect_transmits, caps.ranges.dup_addr_detect_transmits, "dadTransmitsRange"),
+    rangeIssue("baseReachableTimeRange", v6.base_reachable_time, caps.ranges.base_reachable_time),
+    rangeIssue("dadTransmitsRange", v6.dup_addr_detect_transmits, caps.ranges.dup_addr_detect_transmits),
   );
 }
 
 function dhcpProblem(o: MacsecDhcpDraft, ranges: MacsecRanges): MacsecProblem | null {
-  if (o.client_id && !isDhcpOptionText(o.client_id)) return problem("dhcpClientIdInvalid");
-  if (o.host_name && !isHostName(o.host_name)) return problem("dhcpHostNameInvalid");
-  if (o.user_class && !isDhcpOptionText(o.user_class)) return problem("dhcpUserClassInvalid");
-  if (o.vendor_class_id && !isDhcpOptionText(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
+  if (o.client_id && !isDhcpOptionText(o.client_id)) return saveIssue("dhcpClientIdInvalid");
+  if (o.host_name && !isHostName(o.host_name)) return saveIssue("dhcpHostNameInvalid");
+  if (o.user_class && !isDhcpOptionText(o.user_class)) return saveIssue("dhcpUserClassInvalid");
+  if (o.vendor_class_id && !isDhcpOptionText(o.vendor_class_id)) return saveIssue("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
-    if (!isFamilyAddressOrPrefix(value, "ipv4")) return problem("dhcpRejectInvalid", { value });
+    if (!isFamilyAddressOrPrefix(value, "ipv4")) return saveIssue("dhcpRejectInvalid", { value });
   }
-  return rangeProblem(o.default_route_distance, ranges.dhcp_default_route_distance, "defaultRouteDistanceRange");
+  return rangeIssue("defaultRouteDistanceRange", o.default_route_distance, ranges.dhcp_default_route_distance);
 }
 
 function dhcpv6Problem(draft: MacsecDraft, after: Norm, ranges: MacsecRanges): MacsecProblem | null {
-  if (after.dhcpv6Options.duid && !isDuid(after.dhcpv6Options.duid)) return problem("duidInvalid");
+  if (after.dhcpv6Options.duid && !isDuid(after.dhcpv6Options.duid)) return saveIssue("duidInvalid");
   const ids = new Set<string>();
   for (const row of pdRows(draft.dhcpv6_options.pd)) {
-    if (!row.id) return problem("pdIdRequired", { n: row.index + 1 });
-    if (!inRange(row.id, ranges.pd_id)) return problem("pdIdRange", { id: row.id, ...bounds(ranges.pd_id) });
-    if (ids.has(row.id)) return problem("pdIdDuplicate", { id: row.id });
+    if (!row.id) return saveIssue("pdIdRequired", { n: row.index + 1 });
+    const pdId = rangeIssue("pdIdRange", row.id, ranges.pd_id, { id: row.id });
+    if (pdId) return pdId;
+    if (ids.has(row.id)) return saveIssue("pdIdDuplicate", { id: row.id });
     ids.add(row.id);
-    const lengthIssue = rangeProblem(row.length, ranges.pd_length, "pdLengthRange", { id: row.id });
+    const lengthIssue = rangeIssue("pdLengthRange", row.length, ranges.pd_length, { id: row.id });
     if (lengthIssue) return lengthIssue;
     const names = new Set<string>();
     for (const iface of row.interfaces) {
-      if (!iface.name) return problem("pdInterfaceRequired", { id: row.id });
-      if (names.has(iface.name)) return problem("pdInterfaceDuplicate", { id: row.id, name: iface.name });
+      if (!iface.name) return saveIssue("pdInterfaceRequired", { id: row.id });
+      if (names.has(iface.name)) return saveIssue("pdInterfaceDuplicate", { id: row.id, name: iface.name });
       names.add(iface.name);
       const issue = first(
-        rangeProblem(iface.address, ranges.pd_interface_address, "pdAddressRange", { id: row.id, name: iface.name }),
-        rangeProblem(iface.sla_id, ranges.pd_sla_id, "pdSlaIdRange", { id: row.id, name: iface.name }),
+        rangeIssue("pdAddressRange", iface.address, ranges.pd_interface_address, { id: row.id, name: iface.name }),
+        rangeIssue("pdSlaIdRange", iface.sla_id, ranges.pd_sla_id, { id: row.id, name: iface.name }),
       );
       if (issue) return issue;
     }
@@ -1007,7 +990,7 @@ function ipv6NetworkRefused(value: string, caps: MacsecCapabilities): boolean {
  * hold an unrelated edit up.
  */
 function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
-  return saveNeedsIpv6Off(stored, n) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  return saveNeedsIpv6Off(stored, n) ? saveIssue("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /**
@@ -1020,39 +1003,39 @@ export function macsecSaveProblem(
   caps: Caps,
   existingNames: string[] = [],
 ): MacsecProblem | null {
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) return saveIssue("capabilitiesMissing");
   const { ranges } = caps;
   const before = normalizedOriginal(original, caps);
   const after = normalize(draft, caps);
 
   if (!original) {
     const name = text(draft.name);
-    if (!name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(name)) return problem("nameFormat");
-    if (existingNames.includes(name)) return problem("nameExists", { name });
+    if (!name) return saveIssue("nameRequired");
+    if (!INTERFACE_NAME_RE.test(name)) return saveIssue("nameFormat");
+    if (existingNames.includes(name)) return saveIssue("nameExists", { name });
   }
-  if (!after.source) return problem("sourceRequired");
+  if (!after.source) return saveIssue("sourceRequired");
   const described = descriptionIssue(after.description);
-  if (described) return problem(described.problem, described.params);
-  const basic = rangeProblem(after.mtu, ranges.mtu, "mtuRange");
+  if (described) return described;
+  const basic = rangeIssue("mtuRange", after.mtu, ranges.mtu);
   if (basic) return basic;
   // A value already stored was committed on this device; only added addresses are checked.
   for (const address of after.addresses) {
     if (address === "dhcp" || address === "dhcpv6" || before.addresses.includes(address)) continue;
-    if (!isInterfaceAddress(address) || ipv6NetworkRefused(address, caps)) return problem("addressInvalid", { value: address });
+    if (!isInterfaceAddress(address) || ipv6NetworkRefused(address, caps)) return saveIssue("addressInvalid", { value: address });
   }
   const mtuIpv6 = mtuIpv6Problem(original ? before : null, after);
   if (mtuIpv6) return mtuIpv6;
 
-  if (!after.cipher) return problem("cipherRequired");
-  const replay = rangeProblem(after.replay, ranges.replay_window, "replayWindowRange");
+  if (!after.cipher) return saveIssue("cipherRequired");
+  const replay = rangeIssue("replayWindowRange", after.replay, ranges.replay_window);
   if (replay) return replay;
   const security = after.mode === "mka" ? mkaProblem(before, after, ranges) : staticProblem(before, draft, after);
   if (security) return security;
 
   const ip = first(
     adjustMssProblem(after.ip.adjust_mss, "ipAdjustMssInvalid", ranges.adjust_mss, caps.values.adjust_mss_keywords),
-    rangeProblem(after.ip.arp_cache_timeout, ranges.arp_cache_timeout, "arpCacheTimeoutRange"),
+    rangeIssue("arpCacheTimeoutRange", after.ip.arp_cache_timeout, ranges.arp_cache_timeout),
     ipv6Problem(after.ipv6, before.ipv6.address_eui64, caps),
   );
   if (ip) return ip;
@@ -1064,6 +1047,5 @@ export function macsecSaveProblem(
     const dhcpv6 = dhcpv6Problem(draft, after, ranges);
     if (dhcpv6) return dhcpv6;
   }
-  const mirror = mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
-  return mirror ? problem(mirror.problem, mirror.params) : null;
+  return mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
 }

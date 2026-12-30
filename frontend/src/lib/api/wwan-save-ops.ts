@@ -36,6 +36,7 @@ import {
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
 import type { EthernetOp } from "./types/ethernet";
+import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import type { WwanCapabilities, WwanFeature, WwanInterface } from "./wwan";
 
 /** The lab tag regex of `interfaces wwan`. */
@@ -161,13 +162,8 @@ export type WwanOwnProblemKey = "nameRequired" | "namePattern" | "alreadyConfigu
  * connection tab.
  */
 export type WwanOwnProblem =
-  | { area: "connection"; source: "wwan"; key: WwanOwnProblemKey; values?: Record<string, string | number> }
-  | {
-      area: "connection";
-      source: "authentication";
-      key: AuthenticationProblemKey;
-      values?: Record<string, string | number>;
-    };
+  | (SaveIssue<WwanOwnProblemKey> & { area: "connection"; source: "wwan" })
+  | (SaveIssue<AuthenticationProblemKey> & { area: "connection"; source: "authentication" });
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf. */
 export type WwanProblem = EthernetProblem | WwanOwnProblem;
@@ -178,7 +174,7 @@ export function isOwnProblem(p: WwanProblem): p is WwanOwnProblem {
 }
 
 function own(key: WwanOwnProblemKey, values?: Record<string, string | number>): WwanOwnProblem {
-  return values ? { area: "connection", source: "wwan", key, values } : { area: "connection", source: "wwan", key };
+  return { ...saveIssue(key, values), area: "connection", source: "wwan" };
 }
 
 /**

@@ -26,11 +26,7 @@ describe("adjustMssProblem", () => {
   it("names the served range and keywords under the caller's key, or nothing for a value they take", () => {
     for (const v of ["", "650", "other"]) assert.equal(adjustMssProblem(v, "ipAdjustMssInvalid", RANGE, ["other"]), null, v);
     for (const v of ["1400", CLAMP_MSS_TO_PMTU, CUSTOM_UNTYPED]) {
-      assert.deepEqual(adjustMssProblem(v, "ipv6AdjustMssInvalid", RANGE, ["other"]), {
-        key: "ipv6AdjustMssInvalid",
-        values: RANGE,
-        lists: { keywords: ["other"] },
-      }, v);
+      assert.deepEqual(adjustMssProblem(v, "ipv6AdjustMssInvalid", RANGE, ["other"]), { problem: "ipv6AdjustMssInvalid", params: RANGE, lists: { keywords: ["other"] } }, v);
     }
   });
 });

@@ -5,7 +5,8 @@ import type {
   NdpProxyPrefix,
 } from "./ndp-proxy";
 import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, text, textOrNull } from "../save-ops";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
@@ -89,18 +90,19 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): NdpProxyInterfac
 // Save checks
 // ---------------------------------------------------------------------------
 
-export type RouteRefreshProblem = { key: "outOfRange"; values: NumberRange };
+export type RouteRefreshProblem = SaveIssue<"outOfRange">;
 
 /** Why the typed route-refresh cannot be saved, or null (blank means the default). */
 export function routeRefreshProblem(value: string, range: NumberRange): RouteRefreshProblem | null {
-  return !inRange(value, range) ? { key: "outOfRange", values: range } : null;
+  return rangeIssue("outOfRange", value, range);
 }
 
-export type PrefixProblem =
-  | { key: "prefixRequired"; values: Record<string, never> }
-  | { key: "prefixInvalid"; values: Record<string, never> }
-  | { key: "prefixDuplicate"; values: { prefix: string } }
-  | { key: "fwdInterfaceRequired"; values: { prefix: string } };
+export type PrefixProblem = SaveIssue<
+  | "prefixRequired"
+  | "prefixInvalid"
+  | "prefixDuplicate"
+  | "fwdInterfaceRequired"
+>;
 
 /**
  * Why a prefix row cannot join the interface, or null. `otherPrefixes` are the
@@ -108,23 +110,24 @@ export type PrefixProblem =
  */
 export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string[]): PrefixProblem | null {
   const prefix = normalizePrefixDraft(draft);
-  if (!prefix.prefix) return { key: "prefixRequired", values: {} };
+  if (!prefix.prefix) return saveIssue("prefixRequired");
   const valid = isFamilyAddressOrPrefix(prefix.prefix, "ipv6");
-  if (!valid) return { key: "prefixInvalid", values: {} };
+  if (!valid) return saveIssue("prefixInvalid");
   if (otherPrefixes.some((other) => canonicalPrefix(text(other)) === canonicalPrefix(prefix.prefix))) {
-    return { key: "prefixDuplicate", values: { prefix: prefix.prefix } };
+    return saveIssue("prefixDuplicate", { prefix: prefix.prefix });
   }
   if (draft.mode === "interface" && !prefix.interface) {
-    return { key: "fwdInterfaceRequired", values: { prefix: prefix.prefix } };
+    return saveIssue("fwdInterfaceRequired", { prefix: prefix.prefix });
   }
   return null;
 }
 
-export type InterfaceProblem =
-  | { key: "interfaceRequired"; values: Record<string, never> }
-  | { key: "interfaceExists"; values: { name: string } }
-  | { key: "timeoutRange"; values: NumberRange }
-  | { key: "ttlRange"; values: NumberRange };
+export type InterfaceProblem = SaveIssue<
+  | "interfaceRequired"
+  | "interfaceExists"
+  | "timeoutRange"
+  | "ttlRange"
+>;
 
 export interface InterfaceRanges {
   timeout: NumberRange;
@@ -142,12 +145,13 @@ export function interfaceProblem(
   ranges: InterfaceRanges
 ): InterfaceProblem | null {
   const name = text(draft.name);
-  if (!name) return { key: "interfaceRequired", values: {} };
+  if (!name) return saveIssue("interfaceRequired");
   if (existingNames !== null && existingNames.includes(name)) {
-    return { key: "interfaceExists", values: { name } };
+    return saveIssue("interfaceExists", { name });
   }
-  if (!inRange(draft.timeout, ranges.timeout)) return { key: "timeoutRange", values: ranges.timeout };
-  if (!inRange(draft.ttl, ranges.ttl)) return { key: "ttlRange", values: ranges.ttl };
+  const outside = rangeIssue("timeoutRange", draft.timeout, ranges.timeout)
+    ?? rangeIssue("ttlRange", draft.ttl, ranges.ttl);
+  if (outside) return outside;
   return null;
 }
 

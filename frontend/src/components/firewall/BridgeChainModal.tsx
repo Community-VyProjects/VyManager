@@ -64,9 +64,9 @@ export function BridgeChainModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = bridgeChainProblem(chain, current, draft);
-    if (problem) {
-      setError(problemText(problem.key, problem.values));
+    const issue = bridgeChainProblem(chain, current, draft);
+    if (issue) {
+      setError(problemText(issue.problem, issue.params));
       return;
     }
     setSaving(true);

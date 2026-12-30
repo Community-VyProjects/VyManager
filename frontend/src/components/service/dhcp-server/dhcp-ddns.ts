@@ -1,19 +1,14 @@
 import type { DdnsForm } from "@/lib/api/dhcp-server";
+import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { secretMaskProblem, text } from "@/lib/save-ops";
 import { isFqdn, isIPAddress } from "@/lib/validators/ip-address";
 import { isPlainName } from "@/lib/validators/tag-name";
 import { leafValueProblem, type CatalogValueProblem } from "./dhcp-catalog";
 
 export type DdnsValueProblem =
-  | CatalogValueProblem
-  /** `label` is the message key of the field. */
-  | {
-      key: "catalog.valueInvalid";
-      label: "ddns.tsigKeyName" | "ddns.forwardDomains" | "ddns.reverseDomains" | "ddns.dnsServerAddress";
-      value: string;
-    }
-  /** Names the key, never its secret. */
-  | { key: "ddns.errors.secretInvalid"; name: string };
+  | (SaveIssue<"catalog.valueInvalid"> & { label: "ddns.tsigKeyName" | "ddns.forwardDomains" | "ddns.reverseDomains" | "ddns.dnsServerAddress" })
+  | SaveIssue<"ddns.errors.secretInvalid">
+  | CatalogValueProblem;
 
 /** Padded base64: the lab validator takes no other length, and Kea no other character. */
 const isBase64 = (value: string) => value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
@@ -31,10 +26,10 @@ export function ddnsValueProblem(form: DdnsForm): DdnsValueProblem | null {
     const name = key.name.trim();
     // `ddnsProblem` words a row without a name.
     if (!name) continue;
-    if (!isPlainName(name)) return { key: "catalog.valueInvalid", label: "ddns.tsigKeyName", value: name };
+    if (!isPlainName(name)) return { ...saveIssue("catalog.valueInvalid", { value: name }), label: "ddns.tsigKeyName" };
     const secret = text(key.secret);
     // `ddnsProblem` words a typed mask.
-    if (secret && !secretMaskProblem(null, secret) && !isBase64(secret)) return { key: "ddns.errors.secretInvalid", name };
+    if (secret && !secretMaskProblem(null, secret) && !isBase64(secret)) return saveIssue("ddns.errors.secretInvalid", { name });
   }
   for (const [domains, label] of [
     [form.forward_domains, "ddns.forwardDomains"],
@@ -42,9 +37,9 @@ export function ddnsValueProblem(form: DdnsForm): DdnsValueProblem | null {
   ] as const) {
     for (const domain of domains) {
       const name = domain.name.trim();
-      if (name && !isFqdn(name)) return { key: "catalog.valueInvalid", label, value: name };
+      if (name && !isFqdn(name)) return { ...saveIssue("catalog.valueInvalid", { value: name }), label };
       const address = domain.dns_servers.map((server) => text(server.address)).find((typed) => typed && !isIPAddress(typed));
-      if (address) return { key: "catalog.valueInvalid", label: "ddns.dnsServerAddress", value: address };
+      if (address) return { ...saveIssue("catalog.valueInvalid", { value: address }), label: "ddns.dnsServerAddress" };
     }
   }
   return null;

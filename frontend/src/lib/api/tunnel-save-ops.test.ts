@@ -620,15 +620,12 @@ describe("tunnelProblem", () => {
     form: TunnelForm,
     ctx: TunnelSaveContext = {},
     c: TunnelCapabilities | null = CAPS15,
-  ): TunnelProblemKey | null => tunnelProblem(original, form, c, ctx)?.key ?? null;
+  ): TunnelProblemKey | null => tunnelProblem(original, form, c, ctx)?.problem ?? null;
 
   it("checks the name on create only", () => {
     assert.equal(key(null, newForm((f) => (f.name = " "))), "nameRequired");
     for (const bad of ["tun", "tunA", "vti0", "tun0.1", "TUN0"]) assert.equal(key(null, newForm((f) => (f.name = bad))), "namePattern", bad);
-    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.name = " tun0 ")), CAPS15, { others: [bare()] }), {
-      key: "nameExists",
-      values: { name: "tun0" },
-    });
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.name = " tun0 ")), CAPS15, { others: [bare()] }), { problem: "nameExists", params: { name: "tun0" } });
     assert.equal(key(bare(), tunnelForm(bare()), { others: [] }), null);
   });
 
@@ -647,7 +644,7 @@ describe("tunnelProblem", () => {
           f.remote = "";
           f.parameters_ip_key = "1";
         }), CAPS15),
-        { key: "remoteRequired", values: { encapsulation: e } },
+        { problem: "remoteRequired", params: { encapsulation: e } },
         e,
       );
     }
@@ -667,14 +664,8 @@ describe("tunnelProblem", () => {
         change(f);
       });
     assert.equal(key(null, v6(() => {})), null);
-    assert.deepEqual(tunnelProblem(null, v6((f) => (f.source_address = "192.0.2.1")), CAPS15), {
-      key: "sourceAddressInvalid",
-      values: { encapsulation: "ip6gre", family: "IPv6" },
-    });
-    assert.deepEqual(tunnelProblem(null, v6((f) => (f.remote = "203.0.113.1")), CAPS15), {
-      key: "remoteInvalid",
-      values: { encapsulation: "ip6gre", family: "IPv6" },
-    });
+    assert.deepEqual(tunnelProblem(null, v6((f) => (f.source_address = "192.0.2.1")), CAPS15), { problem: "sourceAddressInvalid", params: { encapsulation: "ip6gre", family: "IPv6" } });
+    assert.deepEqual(tunnelProblem(null, v6((f) => (f.remote = "203.0.113.1")), CAPS15), { problem: "remoteInvalid", params: { encapsulation: "ip6gre", family: "IPv6" } });
     assert.equal(key(null, newForm((f) => (f.source_address = "2001:db8::1"))), "sourceAddressInvalid");
     for (const bad of ["192.0.2.1/32", "010.0.0.1", "x", "fe80::1%eth0"]) {
       assert.equal(key(null, newForm((f) => (f.remote = bad))), "remoteInvalid", bad);
@@ -692,19 +683,13 @@ describe("tunnelProblem", () => {
   });
 
   it("counts the description in UTF-8 bytes", () => {
-    const tooLong = { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
+    const tooLong = { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } };
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(255)} `))), null);
     assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "x".repeat(256))), CAPS15), tooLong);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "中".repeat(86))), CAPS15), tooLong);
-    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "it's")), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "it's")), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.description = "a\nb")), CAPS15), { problem: "descriptionMultiline", params: {} });
   });
 
   it("checks every range with {min}/{max} and digits only", () => {
@@ -737,7 +722,7 @@ describe("tunnelProblem", () => {
         Object.assign(f, { [field]: value });
       });
       for (const value of bad) {
-        assert.deepEqual(tunnelProblem(null, form(value), CAPS15), { key: k, values: { min: range.min, max: range.max } }, `${field}=${value}`);
+        assert.deepEqual(tunnelProblem(null, form(value), CAPS15), { problem: k, params: { min: range.min, max: range.max } }, `${field}=${value}`);
       }
       for (const value of good) assert.equal(key(null, form(` ${value} `)), null, `${field}=${value}`);
     }
@@ -748,7 +733,7 @@ describe("tunnelProblem", () => {
       for (const bad of ["535", "65535", "clamp", "1.5", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           tunnelProblem(null, newForm((f) => (f[field] = bad)), CAPS15),
-          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: k, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${bad}`,
         );
       }
@@ -770,7 +755,7 @@ describe("tunnelProblem", () => {
     for (const bad of ["0x100000", "100000", "INHERIT", "g", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_flowlabel = bad)), CAPS15),
-        { key: "flowlabelInvalid", values: { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT } },
+        { problem: "flowlabelInvalid", params: { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT } },
         bad,
       );
     }
@@ -778,7 +763,7 @@ describe("tunnelProblem", () => {
     for (const bad of ["inherit", "0x100", "100", "g"]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_tclass = bad)), CAPS15),
-        { key: "tclassInvalid", values: TCLASS_BOUNDS },
+        { problem: "tclassInvalid", params: TCLASS_BOUNDS },
         bad,
       );
     }
@@ -786,7 +771,7 @@ describe("tunnelProblem", () => {
     for (const bad of ["256", "None", "-1", CUSTOM_UNTYPED]) {
       assert.deepEqual(
         tunnelProblem(null, v6((f) => (f.parameters_ipv6_encaplimit = bad)), CAPS15),
-        { key: "encaplimitInvalid", values: { ...RANGES.parameters_ipv6_encaplimit, keyword: "none" } },
+        { problem: "encaplimitInvalid", params: { ...RANGES.parameters_ipv6_encaplimit, keyword: "none" } },
         bad,
       );
     }
@@ -810,7 +795,7 @@ describe("tunnelProblem", () => {
   it("requires a key on ERSPAN and on gre from 0.0.0.0", () => {
     assert.deepEqual(
       tunnelProblem(null, newForm((f) => (f.encapsulation = "erspan")), CAPS15),
-      { key: "keyRequired", values: { encapsulation: "erspan" } },
+      { problem: "keyRequired", params: { encapsulation: "erspan" } },
     );
     assert.equal(key(null, newForm((f) => (f.source_address = "0.0.0.0"))), "anySourceNeedsKey");
     assert.equal(key(null, newForm((f) => {
@@ -824,7 +809,7 @@ describe("tunnelProblem", () => {
   it("takes no-pmtu-discovery only with TTL 0, and ignore-df only with no-pmtu-discovery", () => {
     assert.deepEqual(
       tunnelProblem(null, newForm((f) => (f.parameters_ip_no_pmtu_discovery = true)), CAPS15),
-      { key: "noPmtuDiscoveryNeedsTtl", values: { ttl: "0" } },
+      { problem: "noPmtuDiscoveryNeedsTtl", params: { ttl: "0" } },
     );
     assert.equal(key(null, newForm((f) => {
       f.parameters_ip_no_pmtu_discovery = true;
@@ -890,10 +875,7 @@ describe("tunnelProblem", () => {
 
   it("keeps an MTU below 1280 only with IPv6 off", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.mtu = low)), CAPS15), {
-      key: "mtuNeedsIpv6Off",
-      values: { min: IPV6_MIN_MTU },
-    });
+    assert.deepEqual(tunnelProblem(null, newForm((f) => (f.mtu = low)), CAPS15), { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU } });
     const off = (change: (f: TunnelForm) => void = () => {}) =>
       newForm((f) => {
         f.mtu = low;
@@ -931,30 +913,30 @@ describe("tunnelProblem", () => {
 
     it("refuses the GRE-family cases the lab refuses, naming the other tunnel", () => {
       // Same source and remote, no key.
-      assert.deepEqual(at(newForm(), other({})), { key: "endpointsInUse", values: { name: "tun9" } });
+      assert.deepEqual(at(newForm(), other({})), { problem: "endpointsInUse", params: { name: "tun9" } });
       // Same source and key, different remote.
       assert.equal(at(newForm((f) => {
         f.parameters_ip_key = "5";
         f.remote = "203.0.113.7";
-      }), other({ parameters_ip_key: "5" }))?.key, "endpointsInUse");
+      }), other({ parameters_ip_key: "5" }))?.problem, "endpointsInUse");
       // gre without a key beside gre with one, same source and remote.
-      assert.equal(at(newForm(), other({ parameters_ip_key: "5" }))?.key, "endpointsInUse");
+      assert.equal(at(newForm(), other({ parameters_ip_key: "5" }))?.problem, "endpointsInUse");
       // Two source-interface-only tunnels with the same key.
       const ifOnly = (f: TunnelForm) => {
         f.source_address = "";
         f.source_interface = "eth0";
         f.parameters_ip_key = "5";
       };
-      assert.equal(at(newForm(ifOnly), other({ source_address: null, source_interface: "eth1", parameters_ip_key: "5" }))?.key, "endpointsInUse");
+      assert.equal(at(newForm(ifOnly), other({ source_address: null, source_interface: "eth1", parameters_ip_key: "5" }))?.problem, "endpointsInUse");
       // gre and gretap on the same endpoints.
-      assert.equal(at(newForm((f) => (f.encapsulation = "gretap")), other({}))?.key, "endpointsInUse");
+      assert.equal(at(newForm((f) => (f.encapsulation = "gretap")), other({}))?.problem, "endpointsInUse");
       // An IPv6 spelling is the same address.
       const v6 = (f: TunnelForm) => {
         f.encapsulation = "ip6gre";
         f.source_address = "2001:DB8::1";
         f.remote = "2001:db8::2";
       };
-      assert.equal(at(newForm(v6), other({ encapsulation: "ip6gre", source_address: "2001:db8::1", remote: "2001:db8:0::2" }))?.key, "endpointsInUse");
+      assert.equal(at(newForm(v6), other({ encapsulation: "ip6gre", source_address: "2001:db8::1", remote: "2001:db8:0::2" }))?.problem, "endpointsInUse");
     });
 
     it("lets the GRE-family cases the lab commits through", () => {
@@ -981,7 +963,7 @@ describe("tunnelProblem", () => {
           ...(theirs.startsWith("ip6") || theirs === "ipip6" ? { source_address: "2001:db8::1", remote: "2001:db8::2" } : {}),
           ...(theirs.includes("erspan") ? { parameters_ip_key: "5" } : {}),
           ...over,
-        }))?.key ?? null;
+        }))?.problem ?? null;
       for (const [ours, theirs] of [["ipip", "ipip"], ["sit", "sit"], ["ip6ip6", "ipip6"], ["ip6gre", "ip6gre"],
         ["ip6gretap", "ip6gretap"], ["erspan", "erspan"], ["ip6erspan", "ip6erspan"]]) {
         assert.equal(kind(ours, theirs), "endpointsInUse", `${ours}/${theirs}`);
@@ -999,7 +981,7 @@ describe("tunnelProblem", () => {
       assert.equal(tunnelProblem(ours, edit(ours, (f) => (f.description = "x")), CAPS15, { others: [theirs] }), null);
       const moved = bare({ remote: "203.0.113.7" });
       assert.equal(
-        tunnelProblem(moved, edit(moved, (f) => (f.remote = "203.0.113.1")), CAPS15, { others: [theirs] })?.key,
+        tunnelProblem(moved, edit(moved, (f) => (f.remote = "203.0.113.1")), CAPS15, { others: [theirs] })?.problem,
         "endpointsInUse",
       );
       // The tunnel itself is never the other one.
@@ -1062,7 +1044,7 @@ describe("tunnelProblem", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(tunnelProblem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(tunnelProblem(null, newForm(), null), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), tunnelForm(bare()), {}, null), "capabilitiesMissing");
   });
 
@@ -1070,13 +1052,13 @@ describe("tunnelProblem", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
     const at = (value: string) => tunnelProblem(null, newForm((f) => (f.mtu = value)), served);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
     const mss = (value: string) => tunnelProblem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
     for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
     for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
       assert.deepEqual(
         mss(value),
-        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
         value,
       );
     }

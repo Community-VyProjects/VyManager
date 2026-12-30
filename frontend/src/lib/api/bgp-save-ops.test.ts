@@ -78,7 +78,7 @@ const TRIO = { distance_external: 20, distance_internal: 200, distance_local: 20
 
 function distance(form: Partial<BgpAfDistanceForm>, loaded: BgpAddressFamily = af()) {
   const full = { ...bgpAfDistanceForm(loaded), ...form };
-  return { problem: bgpAfDistanceProblem(AFI, full, RANGES)?.key ?? null, ops: bgpAfDistanceOps([loaded], AFI, full) };
+  return { problem: bgpAfDistanceProblem(AFI, full, RANGES)?.problem ?? null, ops: bgpAfDistanceOps([loaded], AFI, full) };
 }
 
 describe("bgpAfDistance", () => {
@@ -118,11 +118,9 @@ describe("bgpAfDistance", () => {
     const trio = { external: "20", internal: "200", local: "200" };
     const v6 = (prefix: string) => bgpAfDistanceProblem("ipv6-unicast", { ...trio, prefixes: [{ prefix, distance: "90" }] }, RANGES);
     assert.equal(v6("2001:db8::/32"), null);
-    assert.deepEqual(v6("10.0.0.0/8"), { key: "content.af.distancePrefixInvalid", values: { prefix: "10.0.0.0/8", family: "IPv6" } });
+    assert.deepEqual(v6("10.0.0.0/8"), { problem: "content.af.distancePrefixInvalid", params: { prefix: "10.0.0.0/8", family: "IPv6" } });
     assert.equal(bgpAfDistanceProblem("ipv6-multicast", { ...trio, prefixes: [{ prefix: "2001:db8::/48", distance: "90" }] }, RANGES), null);
-    assert.deepEqual(bgpAfDistanceProblem("ipv4-multicast", { ...trio, prefixes: [{ prefix: "2001:db8::/32", distance: "90" }] }, RANGES), {
-      key: "content.af.distancePrefixInvalid", values: { prefix: "2001:db8::/32", family: "IPv4" },
-    });
+    assert.deepEqual(bgpAfDistanceProblem("ipv4-multicast", { ...trio, prefixes: [{ prefix: "2001:db8::/32", distance: "90" }] }, RANGES), { problem: "content.af.distancePrefixInvalid", params: { prefix: "2001:db8::/32", family: "IPv4" } });
   });
 
   it("matches a prefix by its network, not its text, and names a loaded one as it is stored", () => {
@@ -137,16 +135,14 @@ describe("bgpAfDistance", () => {
       { op: "delete_af_distance_prefix", value: "ipv6-unicast,2001:DB8::/32" },
     ]);
     assert.equal(
-      bgpAfDistanceProblem("ipv6-unicast", { ...form, prefixes: [{ prefix: "2001:db8::/32", distance: "1" }, { prefix: "2001:DB8:0::/32", distance: "2" }] }, RANGES)?.key,
+      bgpAfDistanceProblem("ipv6-unicast", { ...form, prefixes: [{ prefix: "2001:db8::/32", distance: "1" }, { prefix: "2001:DB8:0::/32", distance: "2" }] }, RANGES)?.problem,
       "content.af.distancePrefixDuplicate",
     );
   });
 
   it("checks ranges and prefixes", () => {
     const trio = { external: "20", internal: "200", local: "200" };
-    assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.af.distanceTitle",
-    });
+    assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), { problem: "rangeError", params: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.af.distanceTitle" });
     assert.equal(distance({ ...trio, external: "0" }).problem, "rangeError");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "10.0.0.1/8", distance: "90" }] }).problem, "content.af.distancePrefixInvalid");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "", distance: "90" }] }).problem, "content.af.distancePrefixRequired");
@@ -192,7 +188,7 @@ describe("bgpAfDistance", () => {
 
 function vpn(form: Partial<ReturnType<typeof bgpAfVpnForm>>, loaded: BgpAddressFamilyVpn = VPN_EMPTY) {
   const full = { ...bgpAfVpnForm(loaded), ...form };
-  return { problem: bgpAfVpnProblem(full, SERVED)?.key ?? null, ops: bgpAfVpnOps([af({ vpn: loaded })], AFI, full) };
+  return { problem: bgpAfVpnProblem(full, SERVED)?.problem ?? null, ops: bgpAfVpnOps([af({ vpn: loaded })], AFI, full) };
 }
 
 describe("bgpAfVpn", () => {
@@ -267,9 +263,7 @@ describe("bgpAfVpn", () => {
     assert.deepEqual(vpn({ sid_vpn_export: "7" }, { ...VPN_EMPTY, sid_vpn_export: "auto" }).ops, [
       { op: "set_af_sid_vpn_export", value: `${AFI},7` },
     ]);
-    assert.deepEqual(bgpAfVpnProblem({ ...bgpAfVpnForm(VPN_EMPTY), sid_vpn_export: "0" }, SERVED), {
-      key: "content.af.vpn.sidInvalid", values: { min: 1, max: 1048575 }, lists: { keywords: ["auto"] },
-    });
+    assert.deepEqual(bgpAfVpnProblem({ ...bgpAfVpnForm(VPN_EMPTY), sid_vpn_export: "0" }, SERVED), { problem: "content.af.vpn.sidInvalid", params: { min: 1, max: 1048575 }, lists: { keywords: ["auto"] } });
     assert.equal(vpn({ sid_vpn_export: "1048576" }).problem, "content.af.vpn.sidInvalid");
     assert.equal(vpn({ sid_vpn_export: "1048575" }).problem, null);
     assert.equal(vpn({ sid_vpn_export: "auto" }).problem, null);
@@ -370,9 +364,7 @@ describe("bgpAfVpn", () => {
     assert.equal(vpn({ nexthop_vpn_export: "eth0" }).problem, "content.af.vpn.nexthopInvalid");
     assert.equal(vpn({ nexthop_vpn_export: "2001:db8::1" }).problem, null);
     assert.equal(vpn({ rd_vpn_export: "65001" }).problem, "content.af.vpn.rdInvalid");
-    assert.deepEqual(bgpAfVpnProblem({ ...bgpAfVpnForm(undefined), route_target_vpn_export: ["65001:1", "bad"] }, SERVED), {
-      key: "content.af.vpn.routeTargetInvalid", values: { value: "bad" },
-    });
+    assert.deepEqual(bgpAfVpnProblem({ ...bgpAfVpnForm(undefined), route_target_vpn_export: ["65001:1", "bad"] }, SERVED), { problem: "content.af.vpn.routeTargetInvalid", params: { value: "bad" } });
   });
 
   it("reads route distinguishers and targets as the lab validator", () => {
@@ -420,16 +412,10 @@ describe("overview", () => {
   it("needs the system AS and checks ranges and the router id", () => {
     const form = bgpOverviewForm(loaded);
     assert.equal(bgpOverviewProblem(form, RANGES), null);
-    assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: " " }, RANGES), { key: "content.systemAsRequired" });
-    assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: "4294967295" }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 4294967294 }, fieldKey: "content.overview.systemAs",
-    });
-    assert.deepEqual(bgpOverviewProblem({ ...form, keepalive: "0" }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 65535 }, fieldKey: "content.overview.keepalive",
-    });
-    assert.deepEqual(bgpOverviewProblem({ ...form, routerId: "192.0.2.01" }, RANGES), {
-      key: "form.ipv4Invalid", fieldKey: "content.overview.routerId",
-    });
+    assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: " " }, RANGES), { problem: "content.systemAsRequired", params: {} });
+    assert.deepEqual(bgpOverviewProblem({ ...form, systemAs: "4294967295" }, RANGES), { problem: "rangeError", params: { min: 1, max: 4294967294 }, fieldKey: "content.overview.systemAs" });
+    assert.deepEqual(bgpOverviewProblem({ ...form, keepalive: "0" }, RANGES), { problem: "rangeError", params: { min: 1, max: 65535 }, fieldKey: "content.overview.keepalive" });
+    assert.deepEqual(bgpOverviewProblem({ ...form, routerId: "192.0.2.01" }, RANGES), { problem: "form.ipv4Invalid", params: {}, fieldKey: "content.overview.routerId" });
   });
 });
 
@@ -462,11 +448,9 @@ describe("listen ranges", () => {
   });
 
   it("needs a strict prefix, no repeat and a peer group", () => {
-    const key = (ranges: { prefix: string; peerGroup: string }[], limit = "") => bgpListenProblem({ limit, ranges }, RANGES)?.key ?? null;
+    const key = (ranges: { prefix: string; peerGroup: string }[], limit = "") => bgpListenProblem({ limit, ranges }, RANGES)?.problem ?? null;
     assert.equal(key([{ prefix: "10.9.0.0/24", peerGroup: "PG" }], "5000"), null);
-    assert.deepEqual(bgpListenProblem({ limit: "5001", ranges: [] }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 5000 }, fieldKey: "content.overview.connectionLimit",
-    });
+    assert.deepEqual(bgpListenProblem({ limit: "5001", ranges: [] }, RANGES), { problem: "rangeError", params: { min: 1, max: 5000 }, fieldKey: "content.overview.connectionLimit" });
     assert.equal(key([{ prefix: "", peerGroup: "PG" }]), "content.listen.prefixRequired");
     assert.equal(key([{ prefix: "10.9.0.1/24", peerGroup: "PG" }]), "content.listen.prefixInvalid");
     assert.equal(key([{ prefix: "2001:db8::/64", peerGroup: "PG" }, { prefix: "2001:DB8:0::/64", peerGroup: "PG" }]), "content.listen.prefixDuplicate");
@@ -489,10 +473,8 @@ describe("srv6, sid and interfaces", () => {
     const served = { ranges: RANGES, sidKeywords: ["auto"] };
     assert.equal(bgpSrv6Problem({ locator: "LOC", sidExport: "auto" }, served), null);
     assert.equal(bgpSrv6Problem({ locator: "LOC", sidExport: "1048575" }, served), null);
-    assert.deepEqual(bgpSrv6Problem({ locator: "", sidExport: "0" }, served), {
-      key: "content.af.vpn.sidInvalid", values: { min: 1, max: 1048575 }, lists: { keywords: ["auto"] },
-    });
-    assert.equal(bgpSrv6Problem({ locator: "", sidExport: "any" }, served)?.key, "content.af.vpn.sidInvalid");
+    assert.deepEqual(bgpSrv6Problem({ locator: "", sidExport: "0" }, served), { problem: "content.af.vpn.sidInvalid", params: { min: 1, max: 1048575 }, lists: { keywords: ["auto"] } });
+    assert.equal(bgpSrv6Problem({ locator: "", sidExport: "any" }, served)?.problem, "content.af.vpn.sidInvalid");
     assert.equal(bgpSrv6Problem({ locator: "NOT-CONFIGURED", sidExport: "" }, served), null);
   });
 
@@ -618,9 +600,7 @@ describe("parameters", () => {
     assert.deepEqual(bgpParametersOps(parameters({ confederation }), padded), []);
     assert.equal(bgpParametersProblem(bgpConfig({ parameters: parameters({ confederation }) }), padded, RANGES), null);
     const bad = { ...form, confederation: { ...form.confederation, peersDraft: "0" } };
-    assert.deepEqual(bgpParametersProblem(bgpConfig(), bad, RANGES), {
-      key: "content.params.confederationPeerInvalid", values: { value: "0", min: 1, max: 4294967294 },
-    });
+    assert.deepEqual(bgpParametersProblem(bgpConfig(), bad, RANGES), { problem: "content.params.confederationPeerInvalid", params: { value: "0", min: 1, max: 4294967294 } });
   });
 
   it("changes a distance prefix with a set and removes it with the prefix delete", () => {
@@ -634,7 +614,7 @@ describe("parameters", () => {
   it("checks the lab rules", () => {
     const config = bgpConfig();
     const key = (patch: Parameters<typeof parameters>[0]) =>
-      bgpParametersProblem(config, bgpParametersForm(parameters(patch)), RANGES)?.key ?? null;
+      bgpParametersProblem(config, bgpParametersForm(parameters(patch)), RANGES)?.problem ?? null;
     assert.equal(bgpParametersProblem(config, bgpParametersForm(PARAMETERS_FULL), RANGES), null);
     assert.equal(key({ tcp_keepalive: { idle: 60, interval: null, probes: 3 } }), "content.params.tcpKeepaliveIncomplete");
     assert.equal(key({ dampening: { ...none, half_life: 15 } }), null);
@@ -651,9 +631,7 @@ describe("parameters", () => {
       "content.af.distancePrefixDuplicate",
     );
     assert.equal(key({ cluster_id: "10.0.0.01" }), "form.ipv4Invalid");
-    assert.deepEqual(bgpParametersProblem(config, bgpParametersForm(parameters({ tcp_keepalive: { ...tcp, probes: 31 } })), RANGES), {
-      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes", sectionKey: "content.params.tcpKeepalive.title",
-    });
+    assert.deepEqual(bgpParametersProblem(config, bgpParametersForm(parameters({ tcp_keepalive: { ...tcp, probes: 31 } })), RANGES), { problem: "rangeError", params: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes", sectionKey: "content.params.tcpKeepalive.title" });
     assert.equal(key({ minimum_holdtime: 0 }), "rangeError");
     assert.equal(key({ update_delay_max_delay: 0 }), null);
     assert.equal(key({ update_delay_establish_wait: 10 }), "content.params.updateDelayNeedsMaxDelay");
@@ -673,16 +651,12 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       { op: "set_af_network_path_limit", value: "ipv6-unicast,2001:db8::/32,7" },
     ]);
     assert.equal(bgpNetworkProblem("ipv6-unicast", leaves, [], form, RANGES), null);
-    assert.deepEqual(bgpNetworkProblem("ipv6-unicast", leaves, [], { ...form, path_limit: "256" }, RANGES), {
-      key: "rangeError", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit",
-    });
+    assert.deepEqual(bgpNetworkProblem("ipv6-unicast", leaves, [], { ...form, path_limit: "256" }, RANGES), { problem: "rangeError", params: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit" });
     const labeled = { ...BLANK_NETWORK, prefix: "10.9.0.0/24", label: "1048576" };
-    assert.deepEqual(bgpNetworkProblem("ipv4-vpn", ["network label"], [], labeled, RANGES), {
-      key: "rangeError", values: { min: 0, max: 1048575 }, fieldKey: "content.af.label",
-    });
+    assert.deepEqual(bgpNetworkProblem("ipv4-vpn", ["network label"], [], labeled, RANGES), { problem: "rangeError", params: { min: 0, max: 1048575 }, fieldKey: "content.af.label" });
     const stored = [{ prefix: "2001:DB8::/32", route_map: null, backdoor: false, path_limit: null, label: null, rd: null }];
-    assert.equal(bgpNetworkProblem("ipv6-unicast", leaves, stored, form, RANGES)?.key, "content.networkExists");
-    assert.equal(bgpNetworkProblem("ipv4-unicast", leaves, [], form, RANGES)?.key, "content.prefixInvalid");
+    assert.equal(bgpNetworkProblem("ipv6-unicast", leaves, stored, form, RANGES)?.problem, "content.networkExists");
+    assert.equal(bgpNetworkProblem("ipv4-unicast", leaves, [], form, RANGES)?.problem, "content.prefixInvalid");
   });
 
   it("sets, keeps and clears the path-limit of a network (0 is a value)", () => {
@@ -694,7 +668,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       { op: "delete_af_network_path_limit", value: "ipv6-unicast,2001:db8::/32" },
     ]);
     assert.equal(bgpPathLimitProblem("255", RANGES), null);
-    assert.deepEqual(bgpPathLimitProblem("1.5", RANGES), { key: "rangeError", values: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit" });
+    assert.deepEqual(bgpPathLimitProblem("1.5", RANGES), { problem: "rangeError", params: { min: 0, max: 255 }, fieldKey: "content.af.pathLimit" });
   });
 
   it("redistributes a protocol or a table with its optional leaves", () => {
@@ -732,9 +706,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "metric", "010"), []);
       assert.deepEqual(bgpRedistributeLeafOps(AFI, { ...row, metric: null, route_map: null }, "metric", ""), []);
     }
-    assert.deepEqual(bgpRedistributeMetricProblem("0", RANGES), {
-      key: "rangeError", values: { min: 1, max: 4294967295 }, fieldKey: "content.af.metric",
-    });
+    assert.deepEqual(bgpRedistributeMetricProblem("0", RANGES), { problem: "rangeError", params: { min: 1, max: 4294967295 }, fieldKey: "content.af.metric" });
     assert.equal(bgpRedistributeMetricProblem("", RANGES), null);
   });
 
@@ -756,14 +728,10 @@ describe("networks, redistribution, maximum paths, local-install", () => {
   it("takes a new aggregate that is a network of the family and not configured yet", () => {
     const stored = [{ prefix: "2001:DB8::/32" }];
     assert.equal(bgpAggregateProblem("ipv6-unicast", stored, " 2001:db8:1::/48 "), null);
-    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "10.0.0.0/8"), {
-      key: "content.prefixInvalid", values: { prefix: "10.0.0.0/8", afi: "ipv6-unicast" },
-    });
-    assert.deepEqual(bgpAggregateProblem(AFI, [], "10.0.0.1/8"), { key: "content.prefixInvalid", values: { prefix: "10.0.0.1/8", afi: AFI } });
+    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "10.0.0.0/8"), { problem: "content.prefixInvalid", params: { prefix: "10.0.0.0/8", afi: "ipv6-unicast" } });
+    assert.deepEqual(bgpAggregateProblem(AFI, [], "10.0.0.1/8"), { problem: "content.prefixInvalid", params: { prefix: "10.0.0.1/8", afi: AFI } });
     // Another spelling of a configured prefix is the same aggregate.
-    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "2001:db8:0::/32"), {
-      key: "content.aggregateExists", values: { prefix: "2001:db8:0::/32" },
-    });
+    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "2001:db8:0::/32"), { problem: "content.aggregateExists", params: { prefix: "2001:db8:0::/32" } });
     assert.equal(bgpAggregateProblem(AFI, [{ prefix: "10.0.0.0/8" }], "10.0.0.0/16"), null);
   });
 
@@ -806,7 +774,7 @@ describe("networks, redistribution, maximum paths, local-install", () => {
     assert.deepEqual(bgpMaximumPathsOps([af(paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_af_maximum_paths", value: AFI }]);
     assert.deepEqual(bgpMaximumPathsOps([addressFamily(AFI, paths)], AFI, { ebgp: "", ibgp: "" }), [{ op: "delete_address_family" }]);
     assert.deepEqual(bgpMaximumPathsOps([], AFI, { ebgp: "", ibgp: "" }), []);
-    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { key: "rangeError", values: { min: 1, max: 256 }, fieldKey: "content.af.ebgp", sectionKey: "content.af.maximumPaths" });
+    assert.deepEqual(bgpMaximumPathsProblem({ ebgp: "257", ibgp: "" }, RANGES), { problem: "rangeError", params: { min: 1, max: 256 }, fieldKey: "content.af.ebgp", sectionKey: "content.af.maximumPaths" });
   });
 
   it("removes one local-install interface with its delete; the last one takes the flowspec family (all it holds)", () => {
@@ -949,7 +917,7 @@ describe("l2vpn-evpn", () => {
     assert.deepEqual(save([]), [{ op: "delete_af_l2vpn_evpn_vni", value: "0100" }]);
     // A new VNI beside it is normalized and range-checked; the stored one is neither.
     assert.deepEqual(save([form.vnis[0], { ...form.vnis[0], vni: "0300" }]), [{ op: "set_af_l2vpn_evpn_vni", value: "300" }]);
-    const key = (vni: string) => bgpEvpnProblem(padded, { ...form, vnis: [form.vnis[0], { ...form.vnis[0], vni }] }, RANGES)?.key ?? null;
+    const key = (vni: string) => bgpEvpnProblem(padded, { ...form, vnis: [form.vnis[0], { ...form.vnis[0], vni }] }, RANGES)?.problem ?? null;
     assert.equal(key("0300"), null);
     assert.equal(key("16777216"), "content.af.evpn.vniRange");
     assert.equal(key("0"), "content.af.evpn.vniRange");
@@ -968,23 +936,19 @@ describe("l2vpn-evpn", () => {
     const typed = { ...blank, drafts: { [evpnListId("route_target_export")]: " 65001:9 " } };
     assert.deepEqual(bgpEvpnOps([], typed), [{ op: "set_af_l2vpn_evpn_route_target_export", value: "65001:9" }]);
     const bad = { ...blank, drafts: { [evpnListId("route_target_export")]: "banana" } };
-    assert.deepEqual(bgpEvpnProblem(undefined, bad, RANGES), { key: "content.af.vpn.routeTargetInvalid", values: { value: "banana" } });
+    assert.deepEqual(bgpEvpnProblem(undefined, bad, RANGES), { problem: "content.af.vpn.routeTargetInvalid", params: { value: "banana" } });
   });
 
   it("checks the lab rules", () => {
-    const key = (patch: Partial<typeof full>) => bgpEvpnProblem(loaded, { ...full, ...patch }, RANGES)?.key ?? null;
+    const key = (patch: Partial<typeof full>) => bgpEvpnProblem(loaded, { ...full, ...patch }, RANGES)?.problem ?? null;
     assert.equal(key({}), null);
     assert.equal(key({ advertise_pip: "2001:db8::1" }), "content.af.evpn.advertisePipInvalid");
     assert.equal(key({ advertise_pip: "192.0.2.07" }), "content.af.evpn.advertisePipInvalid");
-    assert.deepEqual(bgpEvpnProblem(loaded, { ...full, ead_es_frag_evi_limit: "1001" }, RANGES), {
-      key: "rangeError", values: { min: 1, max: 1000 }, fieldKey: "content.af.evpn.eviLimit",
-    });
+    assert.deepEqual(bgpEvpnProblem(loaded, { ...full, ead_es_frag_evi_limit: "1001" }, RANGES), { problem: "rangeError", params: { min: 1, max: 1000 }, fieldKey: "content.af.evpn.eviLimit" });
     assert.equal(key({ rd: "banana" }), "content.af.vpn.rdInvalid");
     assert.equal(key({ mac_vrf_soo: "banana" }), "content.af.evpn.sooInvalid");
     assert.equal(key({ vnis: [{ ...full.vnis[0], vni: "" }] }), "content.af.evpn.vniRequired");
-    assert.deepEqual(bgpEvpnProblem(loaded, { ...full, vnis: [{ ...full.vnis[1], vni: "0" }] }, RANGES), {
-      key: "content.af.evpn.vniRange", values: { vni: "0", min: 1, max: 16777215 },
-    });
+    assert.deepEqual(bgpEvpnProblem(loaded, { ...full, vnis: [{ ...full.vnis[1], vni: "0" }] }, RANGES), { problem: "content.af.evpn.vniRange", params: { vni: "0", min: 1, max: 16777215 } });
     assert.equal(key({ vnis: [{ ...full.vnis[1], vni: "16777216" }] }), "content.af.evpn.vniRange");
     assert.equal(key({ vnis: [full.vnis[1], { ...full.vnis[1], vni: "0200" }] }), "content.af.evpn.vniDuplicate");
     assert.equal(key({ vnis: [{ ...full.vnis[0], rd: "banana" }] }), "content.af.evpn.vniRdInvalid");
@@ -1046,11 +1010,9 @@ describe("BMP", () => {
     const context = { ranges: RANGES, configuredNames: ["B1"] };
     const form = bgpBmpTargetForm(BMP_FULL);
     assert.equal(bgpBmpTargetProblem(BMP_FULL, form, context), null);
-    assert.deepEqual(bgpBmpTargetProblem(null, form, context), { key: "content.bmpTargetExists", values: { name: "B1" } });
-    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, address: "" }, context), { key: "form.ipAddressInvalid", fieldKey: "content.address" });
-    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, min_retry: "99" }, context), {
-      key: "rangeError", values: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry",
-    });
+    assert.deepEqual(bgpBmpTargetProblem(null, form, context), { problem: "content.bmpTargetExists", params: { name: "B1" } });
+    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, address: "" }, context), { problem: "form.ipAddressInvalid", params: {}, fieldKey: "content.address" });
+    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, min_retry: "99" }, context), { problem: "rangeError", params: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry" });
   });
 });
 

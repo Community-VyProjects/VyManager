@@ -1,5 +1,5 @@
 import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./ntp";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   canonicalPrefix,
   isIPAddress,
@@ -8,6 +8,7 @@ import {
   isIPAddressOrLinkLocal,
 } from "@/lib/validators/ip-address";
 import { withDraftValue } from "@/lib/multi-value-drafts";
+import { rangeIssue, type SaveIssue, saveIssue } from "@/lib/save-issue";
 import { flag, leaf, multi, text, texts } from "@/lib/save-ops";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
@@ -104,13 +105,15 @@ export function normalizeSettings(draft: NTPSettingsDraft): NTPSettingsDraft {
 }
 
 export type NTPSettingsProblem =
-  | { key: "listenAddressInvalid"; values: { address: string } }
-  | { key: "allowClientInvalid"; values: { address: string } }
-  | { key: "sourceAddressInvalid"; values: { address: string } }
-  | { key: "addressDuplicate"; values: { address: string } }
-  | { key: "listenAddressFamily"; values: { first: string; second: string } }
-  | { key: "range"; field: "localStratum" | "ptpPort"; values: NumberRange }
-  | { key: "ptpInUse"; servers: string[] };
+  | SaveIssue<
+      | "listenAddressInvalid"
+      | "allowClientInvalid"
+      | "sourceAddressInvalid"
+      | "addressDuplicate"
+      | "listenAddressFamily"
+    >
+  | (SaveIssue<"range"> & { field: "localStratum" | "ptpPort" })
+  | (SaveIssue<"ptpInUse"> & { servers: string[] });
 
 function listProblem(
   values: string[],
@@ -119,9 +122,9 @@ function listProblem(
 ): NTPSettingsProblem | null {
   const seen = new Set<string>();
   for (const address of values) {
-    if (!valid(address)) return { key: invalidKey, values: { address } };
+    if (!valid(address)) return saveIssue(invalidKey, { address });
     const key = canonicalPrefix(address);
-    if (seen.has(key)) return { key: "addressDuplicate", values: { address } };
+    if (seen.has(key)) return saveIssue("addressDuplicate", { address });
     seen.add(key);
   }
   return null;
@@ -133,7 +136,7 @@ function listenFamilyProblem(values: string[]): NTPSettingsProblem | null {
   for (const address of values) {
     const v6 = address.includes(":");
     const other = first.get(v6);
-    if (other !== undefined) return { key: "listenAddressFamily", values: { first: other, second: address } };
+    if (other !== undefined) return saveIssue("listenAddressFamily", { first: other, second: address });
     first.set(v6, address);
   }
   return null;
@@ -162,16 +165,14 @@ export function ntpSettingsProblem(
   if (problem) return problem;
 
   const stratum = ntpRange(caps, "local_stratum");
-  if (stratum && !inRange(d.localStratum, stratum)) {
-    return { key: "range", field: "localStratum", values: stratum };
-  }
+  const localStratum = rangeIssue("range", d.localStratum, stratum);
+  if (localStratum) return { ...localStratum, field: "localStratum" };
   if (f.ptp.supported) {
     const port = ntpRange(caps, "ptp_port");
-    if (d.ptp && port && !inRange(d.ptpPort, port)) {
-      return { key: "range", field: "ptpPort", values: port };
-    }
+    const ptpPort = d.ptp ? rangeIssue("range", d.ptpPort, port) : null;
+    if (ptpPort) return { ...ptpPort, field: "ptpPort" };
     const users = original.servers.filter((server) => server.ptp).map((server) => server.name);
-    if (original.ptp && !d.ptp && users.length > 0) return { key: "ptpInUse", servers: users };
+    if (original.ptp && !d.ptp && users.length > 0) return { ...saveIssue("ptpInUse"), servers: users };
   }
   return null;
 }
@@ -290,11 +291,7 @@ const SERVER_FLAGS: {
   { field: "ptp", setOp: "set_server_ptp", deleteOp: "delete_server_ptp", feature: "server_ptp" },
 ];
 
-export type NTPServerProblem =
-  | { key: "nameRequired" }
-  | { key: "nameInvalid"; values: { name: string } }
-  | { key: "nameExists"; values: { name: string } }
-  | { key: "ptpDisabled" };
+export type NTPServerProblem = SaveIssue<"nameRequired" | "nameInvalid" | "nameExists" | "ptpDisabled">;
 
 /**
  * Blocks a server save the lab would reject: a name that is not an IP address
@@ -308,15 +305,15 @@ export function ntpServerProblem(
 ): NTPServerProblem | null {
   const d = normalizeServer(draft);
   if (!original) {
-    if (!d.name) return { key: "nameRequired" };
-    if (!isIPAddressOrFqdn(d.name)) return { key: "nameInvalid", values: { name: d.name } };
+    if (!d.name) return saveIssue("nameRequired");
+    if (!isIPAddressOrFqdn(d.name)) return saveIssue("nameInvalid", { name: d.name });
     const key = canonicalPrefix(d.name);
     if (config.servers.some((server) => canonicalPrefix(server.name) === key)) {
-      return { key: "nameExists", values: { name: d.name } };
+      return saveIssue("nameExists", { name: d.name });
     }
   }
   if (features.server_ptp.supported && d.ptp && !(original?.ptp ?? false) && !config.ptp) {
-    return { key: "ptpDisabled" };
+    return saveIssue("ptpDisabled");
   }
   return null;
 }

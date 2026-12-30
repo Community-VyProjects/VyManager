@@ -32,16 +32,15 @@ const HA_FIELD_SECTIONS: Partial<Record<HAField, "garp" | "healthCheck">> = {
 export function haRangeText(
   t: ReturnType<typeof useTranslations<"highAvailability">>,
   tc: ReturnType<typeof useTranslations<"common">>,
-  problem: HAProblem<string>,
+  issue: HAProblem<string>,
 ): string {
-  const field = problem.field!;
+  const field = issue.field!;
   // `garp-interval` is the one decimal leaf.
   const error = tc(field === "garp_interval" ? "decimalRangeError" : "rangeError", {
     field: field === "port" ? tc("port") : t(HA_FIELD_LABELS[field]),
-    min: problem.min!,
-    max: problem.max!,
+    ...issue.params,
   });
   const section = HA_FIELD_SECTIONS[field];
-  const name = problem.address || (section && t(section));
+  const name = issue.params.address || (section && t(section));
   return name ? tc("rowError", { name, error }) : error;
 }

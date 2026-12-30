@@ -48,7 +48,7 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
     setError(null);
   };
 
-  const problem = snmpScriptExtensionProblem(entry, draft, existingNames);
+  const issue = snmpScriptExtensionProblem(entry, draft, existingNames);
   const hasChanges = snmpScriptExtensionSaveOps(entry, normalizeScriptExtensionDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -57,7 +57,7 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -103,13 +103,13 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? t(`extension.errors.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={issue ? t(`extension.errors.${issue.problem}`, issue.params) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>

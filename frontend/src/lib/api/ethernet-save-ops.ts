@@ -52,6 +52,7 @@ import { isDhcpOptionText, isDuid } from "../validators/dhcp-option";
 import { isHostName } from "../validators/host-name";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { mirrorIssue, removesMirrorNode, type MirrorProblemKey } from "../mirror-redirect";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { firstDuplicate, isSecretMask, multi, rawText, type SaveOp, secretMaskProblem, type SecretMaskProblem, secretText, text, textList } from "../save-ops";
 import { isFamilyAddressOrPrefix } from "../validators/ip-address";
 
@@ -947,10 +948,8 @@ export type EthernetProblemKey =
   | "egressQosInvalid"
   | "ingressQosInvalid";
 
-export interface EthernetProblem {
-  key: EthernetProblemKey;
+export interface EthernetProblem extends SaveIssue<EthernetProblemKey> {
   area: ProblemArea;
-  values?: Record<string, string | number>;
   /** Lists the message names, joined for the locale where it is shown. */
   lists?: { keywords: readonly string[] };
   /** Set for `range`: which field. */
@@ -962,11 +961,13 @@ export function problem(
   area: ProblemArea,
   values?: Record<string, string | number>,
 ): EthernetProblem {
-  return values ? { key, area, values } : { key, area };
+  return { ...saveIssue(key, values), area };
 }
 
-function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange): EthernetProblem {
-  return { key: "range", area, field, values: { min: range.min, max: range.max } };
+/** The range check of one field; empty passes, and so does a leaf this device serves no bounds for. */
+function rangeProblem(field: RangeField, area: ProblemArea, value: string, range: NumberRange | null | undefined): EthernetProblem | null {
+  const issue = rangeIssue("range", value, range);
+  return issue && { ...issue, area, field };
 }
 
 const QOS_RE = /^[:0-7 ]+$/;
@@ -1018,23 +1019,20 @@ export function subProblem(
       return problem("addressInvalid", "basic", { value });
     }
   }
-  if (r.mtu && !inRange(n.mtu, r.mtu)) return rangeProblem("mtu", "basic", r.mtu);
+  const mtu = rangeProblem("mtu", "basic", n.mtu, r.mtu);
+  if (mtu) return mtu;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
   const ipMss = adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipMss) return { ...ipMss, area: "ip" };
-  if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
-    return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
-  }
+  const arpCache = rangeProblem("arpCacheTimeout", "ip", n.ip.arp_cache_timeout, r.arp_cache_timeout);
+  if (arpCache) return arpCache;
   const ipv6Mss = adjustMssProblem(n.ipv6.adjust_mss, "ipv6AdjustMssInvalid", r.adjust_mss, caps.values.adjust_mss_keywords);
   if (ipv6Mss) return { ...ipv6Mss, area: "ip" };
-  if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
-    return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);
-  }
-  if (!inRange(n.ipv6.dup_addr_detect_transmits, r.dup_addr_detect_transmits)) {
-    return rangeProblem("dadTransmits", "ip", r.dup_addr_detect_transmits);
-  }
+  const ndp = rangeProblem("baseReachableTime", "ip", n.ipv6.base_reachable_time, r.base_reachable_time)
+    ?? rangeProblem("dadTransmits", "ip", n.ipv6.dup_addr_detect_transmits, r.dup_addr_detect_transmits);
+  if (ndp) return ndp;
   if (n.ipv6.address_interface_identifier && !isInterfaceIdentifier(n.ipv6.address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid", "ip");
   }
@@ -1050,9 +1048,8 @@ export function subProblem(
   if (d.host_name && !isHostName(d.host_name)) return problem("hostNameInvalid", "dhcp");
   if (d.user_class && !isDhcpOptionText(d.user_class)) return problem("userClassInvalid", "dhcp");
   if (d.vendor_class_id && !isDhcpOptionText(d.vendor_class_id)) return problem("vendorClassIdInvalid", "dhcp");
-  if (!inRange(d.default_route_distance, r.dhcp_default_route_distance)) {
-    return rangeProblem("defaultRouteDistance", "dhcp", r.dhcp_default_route_distance);
-  }
+  const distance = rangeProblem("defaultRouteDistance", "dhcp", d.default_route_distance, r.dhcp_default_route_distance);
+  if (distance) return distance;
   for (const value of d.reject) {
     if (!isFamilyAddressOrPrefix(value, "ipv4")) return problem("rejectInvalid", "dhcp", { value });
   }
@@ -1069,9 +1066,8 @@ export function subProblem(
     }
     if (seenPds.has(p.id)) return problem("pdIdDuplicate", "dhcp", { id: p.id });
     seenPds.add(p.id);
-    if (!inRange(p.length, r.pd_length)) {
-      return problem("pdLengthRange", "dhcp", { id: p.id, min: r.pd_length.min, max: r.pd_length.max });
-    }
+    const length = rangeIssue("pdLengthRange", p.length, r.pd_length, { id: p.id });
+    if (length) return { ...length, area: "dhcp" };
     // A stored PD emptied of interfaces is removed; a new one cannot exist without one.
     if (rules.pdNeedsInterface && p.interfaces.length === 0 && !storedPds.has(p.id)) {
       return problem("pdInterfaceRequired", "dhcp", { id: p.id });
@@ -1082,12 +1078,9 @@ export function subProblem(
       if (names.has(i.name)) return problem("pdInterfaceDuplicate", "dhcp", { id: p.id, name: i.name });
       names.add(i.name);
       const at = { id: p.id, name: i.name };
-      if (!inRange(i.address, r.pd_interface_address)) {
-        return problem("pdAddressRange", "dhcp", { ...at, min: r.pd_interface_address.min, max: r.pd_interface_address.max });
-      }
-      if (!inRange(i.sla_id, r.pd_sla_id)) {
-        return problem("pdSlaIdRange", "dhcp", { ...at, min: r.pd_sla_id.min, max: r.pd_sla_id.max });
-      }
+      const outside = rangeIssue("pdAddressRange", i.address, r.pd_interface_address, at)
+        ?? rangeIssue("pdSlaIdRange", i.sla_id, r.pd_sla_id, at);
+      if (outside) return { ...outside, area: "dhcp" };
     }
     const repeated = rules.pdSlaIdUnique === false ? null : repeatedSlaId(p.interfaces);
     if (repeated?.unset) return problem("pdSlaIdPosition", "dhcp", { id: p.id, sla: repeated.sla, name: repeated.unset });
@@ -1158,11 +1151,12 @@ export function ethernetProblem(
   const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);
   if (ipv6Off) return ipv6Off;
   const rb = caps.ranges.ring_buffer;
-  if (!inRange(n.ring_buffer.rx, rb)) return rangeProblem("ringBufferRx", "advanced", rb);
-  if (!inRange(n.ring_buffer.tx, rb)) return rangeProblem("ringBufferTx", "advanced", rb);
+  const ringBuffer = rangeProblem("ringBufferRx", "advanced", n.ring_buffer.rx, rb)
+    ?? rangeProblem("ringBufferTx", "advanced", n.ring_buffer.tx, rb);
+  if (ringBuffer) return ringBuffer;
   for (const k of COALESCE_VALUES) {
-    const range = caps.ranges[coalesceRangeKey(k)];
-    if (range && !inRange(n.interrupt_coalescing[k], range)) return rangeProblem(k, "advanced", range);
+    const coalescing = rangeProblem(k, "advanced", n.interrupt_coalescing[k], caps.ranges[coalesceRangeKey(k)]);
+    if (coalescing) return coalescing;
   }
   return eapolProblem(stored?.eapol ?? null, n.eapol);
 }
@@ -1197,7 +1191,7 @@ export function vlanProblem(
   if (level === "vif-c" && !sVlan) return problem("sVlanRequired", "basic");
   const idRange = caps.ranges.vlan_id;
   if (!n.vlan_id || !inRange(n.vlan_id, idRange)) {
-    return rangeProblem(level === "vif-c" ? "customerVlanId" : "vlanId", "basic", idRange);
+    return { ...saveIssue("range", idRange), area: "basic", field: level === "vif-c" ? "customerVlanId" : "vlanId" };
   }
   if (!original) {
     // vif and vif-s share one VLAN id space on the parent.

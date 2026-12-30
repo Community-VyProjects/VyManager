@@ -64,9 +64,9 @@ export function LLDPInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const problem = lldpInterfaceProblem(draft);
-    if (problem) {
-      setError(t(`modal.${problem.key}`));
+    const issue = lldpInterfaceProblem(draft);
+    if (issue) {
+      setError(t(`modal.${issue.problem}`));
       return;
     }
     setSubmitting(true);

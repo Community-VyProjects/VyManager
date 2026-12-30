@@ -7,7 +7,6 @@ A rejected discard must not overwrite the saved baseline. Discard leaves
 import asyncio
 import copy
 import functools
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +20,7 @@ from routers import events
 from config_candidate import kinds, restore, tree
 from config_candidate.masking import MASK
 from routers.config import config as config_router
+from tests.config_diff import by_path
 
 
 def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
@@ -146,8 +146,8 @@ def test_what_discard_left_alone_is_still_an_unsaved_change_afterwards(row):
     # No empty `service` left in the baseline: it would show as removed once https is gone.
     assert config_state.get_saved_config(ROW) == {"system": {"host-name": "lab"}}
     after = banner(router)
-    assert after["added"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}}}
-    assert after["modified"] == {} and after["removed"] == {}
+    assert by_path(after["added"]) == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}}}
+    assert after["modified"] == [] and after["removed"] == []
 
 
 @pytest.mark.parametrize(
@@ -177,7 +177,7 @@ def test_with_only_https_changes_there_is_nothing_to_discard_and_the_baseline_st
     assert config_router._discard_unsaved(router, ROW) is None
     assert router.committed == []
     assert config_state.get_saved_config(ROW) == saved
-    assert banner(router)["added"] == {"service.https.api.keys": {"id": {"vym": {"key": MASK}}}}
+    assert by_path(banner(router)["added"]) == {"service https api keys": {"id": {"vym": {"key": MASK}}}}
 
 
 def test_with_nothing_unsaved_under_https_discard_reseeds_from_the_router_as_before(row, monkeypatch):
@@ -246,8 +246,8 @@ def test_discard_leaves_the_objects_the_https_service_names(row):
     ]
     # All that was left is still unsaved, and the baseline got no empty parents for it.
     assert config_state.get_saved_config(ROW) == saved
-    assert banner(router)["added"] == {
-        "service.https.vrf": "mgmt", "service.https.certificates": NAMING["certificates"],
+    assert by_path(banner(router)["added"]) == {
+        "service https vrf": "mgmt", "service https certificates": NAMING["certificates"],
         "pki": {
             "certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}},
             "ca": PKI["ca"], "dh": PKI["dh"],
@@ -335,28 +335,8 @@ def test_two_changes_whose_names_are_secrets_are_both_shown():
 
     shown = config_router.unsaved_changes(running, baseline, "1.5")
 
-    assert list(shown["added"]) == [f"service.snmp.community.{MASK}", f"service.snmp.community.{MASK}(2)"]
+    assert shown["added"] == [{"path": ["service", "snmp", "community", MASK], "value": {MASK: MASK}}] * 2
     assert shown["summary"]["added"] == 2
-
-
-def test_many_changes_whose_names_are_secrets_are_numbered_without_searching_again():
-    """An archived backup can hold thousands: each gets the next number, found without a search from 2."""
-    count = 20000
-    baseline = {"service": {"snmp": {"community": {}}}}
-    running = {"service": {"snmp": {"community": {f"c{n}": {} for n in range(count)}}}}
-
-    started = time.monotonic()
-    shown = config_router.shown_changes(running, baseline, "1.5")
-    took = time.monotonic() - started
-
-    names = list(shown["added"])
-    assert len(names) == count and len(set(names)) == count
-    assert names[0] == f"service.snmp.community.{MASK}"
-    assert names[1] == f"service.snmp.community.{MASK}(2)"
-    assert names[-1] == f"service.snmp.community.{MASK}({count})"
-    assert shown["summary"] == {"added": count, "removed": 0, "modified": 0}
-    # Searching from 2 for each took half a minute for this many; numbering on takes a fraction of a second.
-    assert took < 10
 
 
 def test_the_unsaved_changes_hide_every_secret():
@@ -373,9 +353,9 @@ def test_the_unsaved_changes_hide_every_secret():
     shown = config_router.unsaved_changes(running, baseline, "1.5")
 
     assert "s3cret" not in repr(shown) and "old-key" not in repr(shown) and "new-key" not in repr(shown)
-    assert shown["added"]["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
-    assert shown["modified"] == {"service.https.api.keys.id.vym.key": {"old": MASK, "new": MASK}}
-    assert shown["added"]["system"]["login"]["user"]["bob"]["full-name"] == "Bob"
+    assert by_path(shown["added"])["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
+    assert by_path(shown["modified"]) == {"service https api keys id vym key": {"old": MASK, "new": MASK}}
+    assert by_path(shown["added"])["system"]["login"]["user"]["bob"]["full-name"] == "Bob"
     assert shown["has_changes"] is True and shown["summary"] == {"added": 3, "removed": 0, "modified": 1}
 
 
@@ -576,16 +556,27 @@ def test_a_value_with_dots_is_still_one_word():
     ]
 
 
-def test_the_diff_a_client_is_shown_still_joins_the_path_with_dots():
+def test_the_diff_a_client_is_shown_keeps_a_name_with_dots_whole():
     now = copy.deepcopy(ROUTE)
     now["system"] = {"host-name": "edited"}
     saved = {"system": {"host-name": "lab"}, "protocols": {"static": {"route": {}}}, "ntp": {}}
 
     shown = config_router.shown_changes(now, saved, "1.5")
 
-    assert shown["added"] == {"protocols.static.route.172.16.0.0/12": {"blackhole": {}}}
-    assert shown["removed"] == {"ntp": {}}
-    assert shown["modified"] == {"system.host-name": {"old": "lab", "new": "edited"}}
+    assert shown["added"] == [{"path": ["protocols", "static", "route", "172.16.0.0/12"], "value": {"blackhole": {}}}]
+    assert shown["removed"] == [{"path": ["ntp"], "value": {}}]
+    assert shown["modified"] == [{"path": ["system", "host-name"], "old": "lab", "new": "edited"}]
+
+
+def test_two_changes_whose_names_read_the_same_joined_with_dots_are_both_shown():
+    hosts = {"nas.inet": "192.0.2.1", "nas": {"inet": "192.0.2.2"}}
+
+    shown = config_router.shown_changes({"hosts": hosts}, {"hosts": {"nas": {}}}, "1.5")
+
+    assert shown["added"] == [
+        {"path": ["hosts", "nas.inet"], "value": "192.0.2.1"}, {"path": ["hosts", "nas", "inet"], "value": "192.0.2.2"},
+    ]
+    assert shown["summary"]["added"] == 2
 
 
 def test_discard_takes_the_router_back_to_the_saved_config_through_dotted_names(row):
@@ -705,7 +696,7 @@ def test_a_tag_node_that_reconciling_emptied_is_no_change(row, node, by_hand, by
 
     expected = [*(HOST_NAME_BACK if edited else []), *([{"op": "set", "path": set_back}] if set_back else [])]
     assert shown["summary"] == {"added": 0, "removed": int(bool(set_back)), "modified": int(edited)}
-    assert shown["removed"] == ({"firewall.ipv4.name": {"FOO": {}}} if set_back else {})
+    assert by_path(shown["removed"]) == ({"firewall ipv4 name": {"FOO": {}}} if set_back else {})
     assert sorted(router.committed, key=str) == sorted(expected, key=str)
     assert response is None if not expected else response.status == 200
     assert banner(router) == events._no_config_changes()

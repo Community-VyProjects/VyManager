@@ -61,9 +61,9 @@ const TAB_STEP: Record<OpenvpnTab, number> = {
 };
 
 /** The step holding the field a save problem names. */
-function problemStep(problem: OpenvpnProblem): number {
-  if (problem.key === "modeRequired" || problem.key === "capabilitiesMissing") return 0;
-  return TAB_STEP[OPENVPN_PROBLEM_TAB[problem.key]];
+function problemStep(issue: OpenvpnProblem): number {
+  if (issue.problem === "modeRequired" || issue.problem === "capabilitiesMissing") return 0;
+  return TAB_STEP[OPENVPN_PROBLEM_TAB[issue.problem]];
 }
 
 /** Of the form's save problems, the one on the earliest step up to `upTo`, or null when none is that early. */

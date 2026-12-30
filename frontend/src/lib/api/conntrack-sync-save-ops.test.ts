@@ -212,26 +212,21 @@ describe("conntrackSyncProblem", () => {
   });
 
   it("requires an interface and a sync group", () => {
-    assert.deepEqual(ok(draft({ interfaces: [] })), { key: "interfaceRequired" });
-    assert.deepEqual(ok(draft({ sync_group: " " })), { key: "syncGroupRequired" });
+    assert.deepEqual(ok(draft({ interfaces: [] })), { problem: "interfaceRequired", params: {} });
+    assert.deepEqual(ok(draft({ sync_group: " " })), { problem: "syncGroupRequired", params: {} });
   });
 
   it("rejects blank and duplicate interface names", () => {
-    assert.deepEqual(ok(draft({ interfaces: [{ name: " ", peer: "", port: "" }] })), {
-      key: "interfaceNameRequired",
-    });
+    assert.deepEqual(ok(draft({ interfaces: [{ name: " ", peer: "", port: "" }] })), { problem: "interfaceNameRequired", params: {} });
     assert.deepEqual(
       ok(draft({ interfaces: [{ name: "eth1", peer: "", port: "" }, { name: "eth1 ", peer: "", port: "" }] })),
-      { key: "duplicateInterface", values: { name: "eth1" } },
+      { problem: "duplicateInterface", params: { name: "eth1" } },
     );
   });
 
   it("checks the port against the capability range", () => {
     for (const port of ["0", "65536", "1e3", "-1"]) {
-      assert.deepEqual(ok(draft({ interfaces: [{ name: "eth1", peer: "", port }] })), {
-        key: "portRange",
-        values: { name: "eth1", min: 1, max: 65535 },
-      });
+      assert.deepEqual(ok(draft({ interfaces: [{ name: "eth1", peer: "", port }] })), { problem: "portRange", params: { name: "eth1", min: 1, max: 65535 } });
     }
   });
 
@@ -240,44 +235,32 @@ describe("conntrackSyncProblem", () => {
       { name: "eth1", peer: "192.0.2.2", port: "" },
       { name: "eth2", peer: "", port: "" },
     ];
-    assert.deepEqual(ok(draft({ interfaces })), { key: "mixedPeers" });
+    assert.deepEqual(ok(draft({ interfaces })), { problem: "mixedPeers", params: {} });
   });
 
   it("allows IPv6 addresses only where the device accepts them", () => {
     const v6Peer = draft({ interfaces: [{ name: "eth1", peer: "2001:db8::2", port: "" }], listen_addresses: [] });
-    assert.deepEqual(ok(v6Peer), { key: "peerFamily", values: { name: "eth1" } });
+    assert.deepEqual(ok(v6Peer), { problem: "peerFamily", params: { name: "eth1" } });
     assert.equal(ok(v6Peer, true), null);
-    assert.deepEqual(ok(draft({ mcast_group: "ff05::1:3" })), { key: "mcastFamily" });
+    assert.deepEqual(ok(draft({ mcast_group: "ff05::1:3" })), { problem: "mcastFamily", params: {} });
     assert.equal(ok(draft({ mcast_group: "ff05::1:3" }), true), null);
-    assert.deepEqual(ok(draft({ listen_addresses: ["2001:db8::1"] })), {
-      key: "listenFamily",
-      values: { address: "2001:db8::1" },
-    });
+    assert.deepEqual(ok(draft({ listen_addresses: ["2001:db8::1"] })), { problem: "listenFamily", params: { address: "2001:db8::1" } });
   });
 
   it("rejects a listen address of another family than the peers", () => {
     const d = draft({ interfaces: [{ name: "eth1", peer: "2001:db8::2", port: "" }], listen_addresses: ["192.0.2.1"] });
-    assert.deepEqual(ok(d, true), { key: "listenPeerFamily", values: { address: "192.0.2.1" } });
+    assert.deepEqual(ok(d, true), { problem: "listenPeerFamily", params: { address: "192.0.2.1" } });
   });
 
   it("rejects expect-sync all beside another protocol", () => {
-    assert.deepEqual(ok(draft({ expect_sync: ["all", "ftp"] })), { key: "expectSyncAll" });
+    assert.deepEqual(ok(draft({ expect_sync: ["all", "ftp"] })), { problem: "expectSyncAll", params: {} });
     assert.equal(ok(draft({ expect_sync: ["all"] })), null);
   });
 
   it("checks queue sizes and purge timeout against the capability ranges", () => {
-    assert.deepEqual(ok(draft({ event_listen_queue_size: "4294967296" })), {
-      key: "eventQueueRange",
-      values: { min: 0, max: 4294967295 },
-    });
-    assert.deepEqual(ok(draft({ sync_queue_size: "x" })), {
-      key: "syncQueueRange",
-      values: { min: 0, max: 4294967295 },
-    });
-    assert.deepEqual(ok(draft({ purge_timeout: "0" }), true), {
-      key: "purgeTimeoutRange",
-      values: { min: 1, max: 2147483647 },
-    });
+    assert.deepEqual(ok(draft({ event_listen_queue_size: "4294967296" })), { problem: "eventQueueRange", params: { min: 0, max: 4294967295 } });
+    assert.deepEqual(ok(draft({ sync_queue_size: "x" })), { problem: "syncQueueRange", params: { min: 0, max: 4294967295 } });
+    assert.deepEqual(ok(draft({ purge_timeout: "0" }), true), { problem: "purgeTimeoutRange", params: { min: 1, max: 2147483647 } });
     assert.equal(ok(draft({ purge_timeout: "000060" }), true), null);
   });
 });

@@ -38,6 +38,7 @@ import {
   type SubLeafGroup,
 } from "./ethernet-save-ops";
 import type { EthernetOp } from "./types/ethernet";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import type {
   VirtualEthernetCapabilities,
   VirtualEthernetFeature,
@@ -223,10 +224,8 @@ export type VirtualEthernetOwnProblemKey =
   | "netnsWithVlans"
   | "netnsWithMtu";
 
-export interface VirtualEthernetOwnProblem {
-  key: VirtualEthernetOwnProblemKey;
+export interface VirtualEthernetOwnProblem extends SaveIssue<VirtualEthernetOwnProblemKey> {
   area: ProblemArea;
-  values?: Record<string, string | number>;
 }
 
 /** A problem of a shared leaf (texts in the `ethernet` catalog) or of an own leaf or rule. */
@@ -246,11 +245,11 @@ const OWN_KEYS: readonly string[] = [
 
 /** True for a problem whose text is not in the `ethernet` catalog. */
 export function isOwnProblem(p: VirtualEthernetProblem): p is VirtualEthernetOwnProblem {
-  return OWN_KEYS.includes(p.key);
+  return OWN_KEYS.includes(p.problem);
 }
 
 function own(key: VirtualEthernetOwnProblemKey, values?: Record<string, string | number>): VirtualEthernetOwnProblem {
-  return values ? { key, area: "basic", values } : { key, area: "basic" };
+  return { ...saveIssue(key, values), area: "basic" };
 }
 
 /**
@@ -306,10 +305,7 @@ export function virtualEthernetProblem(
   return null;
 }
 
-export interface VirtualEthernetDeleteProblem {
-  key: "inNamespace";
-  values: { name: string };
-}
+export type VirtualEthernetDeleteProblem = SaveIssue<"inNamespace">;
 
 /**
  * The reason the lab would fail the delete, or null: deleting a pair with an
@@ -322,5 +318,5 @@ export function virtualEthernetDeleteProblem(
   const peer = configuredPeer(iface, others);
   // Proven on pairs only: an end left without its pair is still offered for delete.
   const inNamespace = peer ? [iface, peer].find((end) => end.netns) : undefined;
-  return inNamespace ? { key: "inNamespace", values: { name: inNamespace.name } } : null;
+  return inNamespace ? saveIssue("inNamespace", { name: inNamespace.name }) : null;
 }

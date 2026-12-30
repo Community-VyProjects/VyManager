@@ -252,7 +252,7 @@ describe("tunnel", () => {
   it("creates a bare tunnel and needs a picked interface", () => {
     assert.deepEqual(nhrpTunnelOps(null, tunnel({ name: "tun3" }, null), CAPS_14), [{ op: "set_tunnel", value: "tun3" }]);
     assert.deepEqual(nhrpTunnelOps(null, tunnel({ name: "tun3" }, null), CAPS_15), [{ op: "set_tunnel", value: "tun3" }]);
-    assert.deepEqual(nhrpTunnelProblem(null, tunnel({ name: "  " }, null), CAPS_15), { key: "tunnelRequired" });
+    assert.deepEqual(nhrpTunnelProblem(null, tunnel({ name: "  " }, null), CAPS_15), { problem: "tunnelRequired", params: {} });
     assert.equal(nhrpTunnelProblem(null, tunnel({ name: "tun3" }, null), CAPS_15), null);
   });
 
@@ -324,17 +324,13 @@ describe("pass phrase", () => {
 
   it("rejects the mask as a new pass phrase and never sends it", () => {
     assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: MASKED_SECRET }), CAPS_15), null);
-    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), {
-      key: "secretIsMask",
-    });
-    assert.deepEqual(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: MASKED_SECRET }, null), CAPS_14), {
-      key: "secretIsMask",
-    });
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), { problem: "secretIsMask", params: {} });
+    assert.deepEqual(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: MASKED_SECRET }, null), CAPS_14), { problem: "secretIsMask", params: {} });
     assert.deepEqual(nhrpTunnelOps(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), []);
   });
 
   it("refuses text around the mask of a stored pass phrase, before the length", () => {
-    const retype = { key: "secretContainsMask" };
+    const retype = { problem: "secretContainsMask", params: {} };
     // Typed behind, before or on both sides of the loaded mask, a pasted phrase that holds it, too long with it.
     for (const typed of ["***abcde", "ab***", "a***b", "***pass", "****", "***abcdefgh", "abcdefgh***", "*** x"]) {
       for (const [from, caps] of [[TUN_14, CAPS_14], [TUN_15, CAPS_15]] as const) {
@@ -365,13 +361,8 @@ describe("pass phrase", () => {
       assert.deepEqual(nhrpTunnelOps(BLANK, draft, CAPS_15), [{ op: "set_authentication", value: `tun9,${typed}` }]);
     }
     assert.equal(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: "***pass" }, null), CAPS_14), null);
-    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), {
-      key: "secretIsMask",
-    });
-    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: "***abcdef" }, BLANK), CAPS_15), {
-      key: "passPhraseInvalid",
-      max: 8,
-    });
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), { problem: "secretIsMask", params: {} });
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: "***abcdef" }, BLANK), CAPS_15), { problem: "passPhraseInvalid", params: { max: 8 } });
   });
 
   // The same table as the builder's tests: 1-8 UTF-8 bytes, no ASCII whitespace (both labs).
@@ -394,7 +385,7 @@ describe("pass phrase", () => {
       for (const bad of REJECTED) {
         assert.deepEqual(
           nhrpTunnelProblem(from, tunnel({ authentication: bad }, from), caps),
-          { key: "passPhraseInvalid", max: 8 },
+          { problem: "passPhraseInvalid", params: { max: 8 } },
           bad,
         );
       }
@@ -417,21 +408,21 @@ describe("numbers", () => {
   it("checks both sides of every served range", () => {
     for (const holdingTime of ["1", "65000"]) assert.equal(check15({ holdingTime }), null, holdingTime);
     for (const holdingTime of ["0", "65001"]) {
-      assert.deepEqual(check15({ holdingTime }), { key: "holdingTimeRange", min: 1, max: 65000 }, holdingTime);
+      assert.deepEqual(check15({ holdingTime }), { problem: "holdingTimeRange", params: { min: 1, max: 65000 } }, holdingTime);
     }
     for (const mtu of ["68", "16000"]) assert.equal(check15({ mtu }), null, mtu);
-    for (const mtu of ["67", "16001"]) assert.deepEqual(check15({ mtu }), { key: "mtuRange", min: 68, max: 16000 }, mtu);
+    for (const mtu of ["67", "16001"]) assert.deepEqual(check15({ mtu }), { problem: "mtuRange", params: { min: 68, max: 16000 } }, mtu);
     for (const networkId of ["1", "4294967295"]) assert.equal(check15({ networkId }), null, networkId);
     for (const networkId of ["0", "4294967296"]) {
-      assert.deepEqual(check15({ networkId }), { key: "networkIdRange", min: 1, max: 4294967295 }, networkId);
+      assert.deepEqual(check15({ networkId }), { problem: "networkIdRange", params: { min: 1, max: 4294967295 } }, networkId);
     }
   });
 
   it("reports bad text as a problem, never as a delete", () => {
     for (const bad of ["64e", "1.5", "-1", "1 2", "٣"]) {
-      assert.deepEqual(check15({ holdingTime: bad }), { key: "holdingTimeRange", min: 1, max: 65000 }, bad);
-      assert.deepEqual(check15({ mtu: bad }), { key: "mtuRange", min: 68, max: 16000 }, bad);
-      assert.deepEqual(check15({ networkId: bad }), { key: "networkIdRange", min: 1, max: 4294967295 }, bad);
+      assert.deepEqual(check15({ holdingTime: bad }), { problem: "holdingTimeRange", params: { min: 1, max: 65000 } }, bad);
+      assert.deepEqual(check15({ mtu: bad }), { problem: "mtuRange", params: { min: 68, max: 16000 } }, bad);
+      assert.deepEqual(check15({ networkId: bad }), { problem: "networkIdRange", params: { min: 1, max: 4294967295 } }, bad);
       assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ mtu: bad }), CAPS_15), [{ op: "set_mtu", value: `tun0,${bad}` }]);
     }
   });
@@ -439,7 +430,7 @@ describe("numbers", () => {
   it("takes any digits where the lab serves no range", () => {
     const check14 = (holdingTime: string) => nhrpTunnelProblem(TUN_14, tunnel({ holdingTime }, TUN_14), CAPS_14);
     for (const ok of ["0", "65001", "99999999999"]) assert.equal(check14(ok), null, ok);
-    for (const bad of ["abc", "64e", "1.5", "-1"]) assert.deepEqual(check14(bad), { key: "holdingTimeInvalid" }, bad);
+    for (const bad of ["abc", "64e", "1.5", "-1"]) assert.deepEqual(check14(bad), { problem: "holdingTimeInvalid", params: {} }, bad);
   });
 });
 
@@ -471,29 +462,15 @@ describe("multicast", () => {
     const keywordsOnly15 = { ...CAPS_15, multicast_address: false };
     assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: "host.example" }), keywordsOnly15), null);
     const address14 = { ...CAPS_14, multicast_address: true };
-    assert.deepEqual(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["host.example"] }, TUN_14), address14), {
-      key: "multicastAddressInvalid",
-      value: "host.example",
-      keywords: ["dynamic", "nhs"],
-    });
+    assert.deepEqual(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["host.example"] }, TUN_14), address14), { problem: "multicastAddressInvalid", params: { value: "host.example" }, lists: { keywords: ["dynamic", "nhs"] } });
     assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["nhs"] }, TUN_14), address14), null);
     const values = (patch: Partial<NhrpCapabilities["values"]>) => ({ ...CAPS_15, values: { ...CAPS_15.values, ...patch } });
     assert.equal(nhrpTunnelProblem(BLANK, tunnel({ multicast: ["other"] }, BLANK), values({ multicast: ["other"] })), null);
-    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ multicast: ["dynamic"] }, BLANK), values({ multicast: [] })), {
-      key: "multicastAddressInvalid",
-      value: "dynamic",
-      keywords: [],
-    });
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ multicast: ["dynamic"] }, BLANK), values({ multicast: [] })), { problem: "multicastAddressInvalid", params: { value: "dynamic" }, lists: { keywords: [] } });
     assert.equal(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "auto" }), values({ map_nbma: ["auto"] })), null);
-    assert.deepEqual(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "local" }), values({ map_nbma: ["auto"] })), {
-      key: "nbmaInvalid",
-      keywords: ["auto"],
-    });
+    assert.deepEqual(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "local" }), values({ map_nbma: ["auto"] })), { problem: "nbmaInvalid", params: {}, lists: { keywords: ["auto"] } });
     assert.equal(nhrpNhsProblem(BLANK, null, nhs({ tunnelIp: "any" }, null), values({ nhs_tunnel_ip: ["any"] })), null);
-    assert.deepEqual(nhrpNhsProblem(BLANK, null, nhs({ tunnelIp: "dynamic" }, null), values({ nhs_tunnel_ip: ["any"] })), {
-      key: "nhsTunnelIpInvalid",
-      keywords: ["any"],
-    });
+    assert.deepEqual(nhrpNhsProblem(BLANK, null, nhs({ tunnelIp: "dynamic" }, null), values({ nhs_tunnel_ip: ["any"] })), { problem: "nhsTunnelIpInvalid", params: {}, lists: { keywords: ["any"] } });
   });
 
   it("sets and deletes single values on 1.5 and merges text not added yet", () => {
@@ -521,11 +498,7 @@ describe("multicast", () => {
 
   it("takes a served keyword or an address on 1.5", () => {
     for (const bad of ["nhs", "10.0.0.0/24", "010.0.0.1", "fe80::1%eth0", "host.example"]) {
-      assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ multicast: ["dynamic"], multicastDraft: bad }), CAPS_15), {
-        key: "multicastAddressInvalid",
-        value: bad,
-        keywords: ["dynamic"],
-      });
+      assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ multicast: ["dynamic"], multicastDraft: bad }), CAPS_15), { problem: "multicastAddressInvalid", params: { value: bad }, lists: { keywords: ["dynamic"] } });
     }
   });
 });
@@ -553,7 +526,7 @@ describe("static map", () => {
   it("reads each map rule from its served fact, not from the feature flags", () => {
     // One fact flipped at a time on the other version's capabilities.
     const required15 = { ...CAPS_15, map_nbma_required: true };
-    assert.deepEqual(nhrpMapProblem(TUN_15, null, map({ tunnelIp: "10.0.0.9" }, null), required15), { key: "nbmaRequired" });
+    assert.deepEqual(nhrpMapProblem(TUN_15, null, map({ tunnelIp: "10.0.0.9" }, null), required15), { problem: "nbmaRequired", params: {} });
     assert.deepEqual(nhrpMapOps("tun0", MAP_15, map({ nbma: "" }), required15), []);
     const optional14 = { ...CAPS_14, map_nbma_required: false };
     assert.equal(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.9" }, null), optional14), null);
@@ -563,14 +536,9 @@ describe("static map", () => {
     const prefix15 = { ...CAPS_15, map_prefix_length: true };
     assert.equal(nhrpMapProblem(TUN_15, null, map({ tunnelIp: "10.0.0.9/24" }, null), prefix15), null);
     const plain14 = { ...CAPS_14, map_prefix_length: false };
-    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.9/24", nbma: "x" }, null), plain14), {
-      key: "mapTunnelIpInvalid",
-    });
+    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.9/24", nbma: "x" }, null), plain14), { problem: "mapTunnelIpInvalid", params: {} });
     const typed14 = { ...CAPS_14, typed_addresses: true };
-    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "hub.example.com" }, MAP_14), typed14), {
-      key: "nbmaInvalid",
-      keywords: [],
-    });
+    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "hub.example.com" }, MAP_14), typed14), { problem: "nbmaInvalid", params: {}, lists: { keywords: [] } });
     const text15 = { ...CAPS_15, typed_addresses: false };
     assert.equal(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "hub.example.com" }), text15), null);
   });
@@ -587,9 +555,9 @@ describe("static map", () => {
   });
 
   it("requires the 1.4 NBMA address and never deletes it", () => {
-    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.9" }, null), CAPS_14), { key: "nbmaRequired" });
-    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "  " }, MAP_14), CAPS_14), { key: "nbmaRequired" });
-    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "a b" }, MAP_14), CAPS_14), { key: "nbmaWordInvalid" });
+    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.9" }, null), CAPS_14), { problem: "nbmaRequired", params: {} });
+    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "  " }, MAP_14), CAPS_14), { problem: "nbmaRequired", params: {} });
+    assert.deepEqual(nhrpMapProblem(TUN_14, MAP_14, map({ nbma: "a b" }, MAP_14), CAPS_14), { problem: "nbmaWordInvalid", params: {} });
     assert.deepEqual(nhrpMapOps("tun0", MAP_14, map({ nbma: "" }, MAP_14), CAPS_14), []);
     assert.deepEqual(nhrpMapOps("tun0", MAP_14, map({ nbma: "192.0.2.3", cisco: false, register: true }, MAP_14), CAPS_14), [
       { op: "set_map_nbma", value: "tun0,10.0.0.2/24,192.0.2.3" },
@@ -616,9 +584,9 @@ describe("static map", () => {
     const check = (tunnelIp: string) => nhrpMapProblem(TUN_14, null, map({ tunnelIp, nbma: "192.0.2.1" }, null), CAPS_14);
     for (const ok of ["10.0.0.9", "10.0.0.9/24", "10.0.0.9/0", "10.0.0.9/32"]) assert.equal(check(ok), null, ok);
     for (const bad of ["10.0.0", "010.0.0.9", "10.0.0.9/33", "10.0.0.9/024", "10.0.0.9/", "2001:db8::1", "a,b", "10.0.0.9/24/1"]) {
-      assert.deepEqual(check(bad), { key: "mapTunnelIpPrefixInvalid" }, bad);
+      assert.deepEqual(check(bad), { problem: "mapTunnelIpPrefixInvalid", params: {} }, bad);
     }
-    assert.deepEqual(check(" "), { key: "tunnelIpRequired" });
+    assert.deepEqual(check(" "), { problem: "tunnelIpRequired", params: {} });
   });
 
   it("creates a bare 1.5 map and takes the keyword or an IPv4 address", () => {
@@ -632,14 +600,14 @@ describe("static map", () => {
       { op: "set_map_nbma", value: "tun0,10.0.0.9,local" },
     ]);
     for (const bad of ["2001:db8::1", "hub.example.com", "192.0.2.1/24", "192.0.2.01", "dynamic"]) {
-      assert.deepEqual(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: bad }), CAPS_15), { key: "nbmaInvalid", keywords: ["local"] }, bad);
+      assert.deepEqual(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: bad }), CAPS_15), { problem: "nbmaInvalid", params: {}, lists: { keywords: ["local"] } }, bad);
     }
   });
 
   it("is IPv4 only on 1.5, with no prefix length", () => {
     const check = (tunnelIp: string) => nhrpMapProblem(TUN_15, null, map({ tunnelIp }, null), CAPS_15);
     for (const bad of ["10.0.0.9/24", "2001:db8::1", "010.0.0.9", "local"]) {
-      assert.deepEqual(check(bad), { key: "mapTunnelIpInvalid" }, bad);
+      assert.deepEqual(check(bad), { problem: "mapTunnelIpInvalid", params: {} }, bad);
     }
   });
 
@@ -661,10 +629,8 @@ describe("static map", () => {
   });
 
   it("rejects a tunnel IP the tunnel already maps", () => {
-    assert.deepEqual(nhrpMapProblem(TUN_15, null, map({ tunnelIp: " 10.0.0.2 " }, null), CAPS_15), { key: "mapExists" });
-    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.2/24", nbma: "x" }, null), CAPS_14), {
-      key: "mapExists",
-    });
+    assert.deepEqual(nhrpMapProblem(TUN_15, null, map({ tunnelIp: " 10.0.0.2 " }, null), CAPS_15), { problem: "mapExists", params: {} });
+    assert.deepEqual(nhrpMapProblem(TUN_14, null, map({ tunnelIp: "10.0.0.2/24", nbma: "x" }, null), CAPS_14), { problem: "mapExists", params: {} });
     assert.equal(nhrpMapProblem(BLANK, null, map({ tunnelIp: "10.0.0.2" }, null), CAPS_15), null);
   });
 
@@ -700,9 +666,9 @@ describe("stored values the checks would reject", () => {
   };
 
   it("are rejected as new entries", () => {
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: mapped }), CAPS_15)?.key, "multicastAddressInvalid");
-    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: mapped }), CAPS_15)?.key, "nhsNbmaInvalid");
-    assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ holdingTime: "abc" }, TUN_14), CAPS_14)?.key, "holdingTimeInvalid");
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: mapped }), CAPS_15)?.problem, "multicastAddressInvalid");
+    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: mapped }), CAPS_15)?.problem, "nhsNbmaInvalid");
+    assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ holdingTime: "abc" }, TUN_14), CAPS_14)?.problem, "holdingTimeInvalid");
   });
 
   it("do not block a save that keeps them", () => {
@@ -711,12 +677,8 @@ describe("stored values the checks would reject", () => {
       { op: "delete_redirect", value: "tun0" },
     ]);
     // Changed to another bad value they are a problem; the other stored one still is not.
-    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ mtu: "99998" }, odd15), CAPS_15), {
-      key: "mtuRange", min: 68, max: 16000,
-    });
-    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ networkId: "4294967296" }, odd15), CAPS_15), {
-      key: "networkIdRange", min: 1, max: 4294967295,
-    });
+    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ mtu: "99998" }, odd15), CAPS_15), { problem: "mtuRange", params: { min: 68, max: 16000 } });
+    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ networkId: "4294967296" }, odd15), CAPS_15), { problem: "networkIdRange", params: { min: 1, max: 4294967295 } });
     // Padding is not counted as digits: the stored value is 7, and this one is 8 and sent as 8.
     assert.equal(nhrpTunnelProblem(odd15, tunnel({ networkId: "00000000008" }, odd15), CAPS_15), null);
     assert.deepEqual(nhrpTunnelOps(odd15, tunnel({ networkId: "00000000008" }, odd15), CAPS_15), [
@@ -779,30 +741,24 @@ describe("NHS", () => {
 
   it("takes the keyword or an IPv4 tunnel IP, and any address as NBMA", () => {
     for (const bad of ["2001:db8::1", "10.0.0.9/24", "010.0.0.9", "local"]) {
-      assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: bad }, null), CAPS_15), {
-        key: "nhsTunnelIpInvalid",
-        keywords: ["dynamic"],
-      });
+      assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: bad }, null), CAPS_15), { problem: "nhsTunnelIpInvalid", params: {}, lists: { keywords: ["dynamic"] } });
     }
-    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "" }, null), CAPS_15), { key: "tunnelIpRequired" });
+    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "" }, null), CAPS_15), { problem: "tunnelIpRequired", params: {} });
     for (const bad of ["dynamic", "192.0.2.1/32", "fe80::1%eth0", "host.example"]) {
-      assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: bad }), CAPS_15), { key: "nhsNbmaInvalid", value: bad });
+      assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: bad }), CAPS_15), { problem: "nhsNbmaInvalid", params: { value: bad } });
     }
   });
 
   it("checks malformed text next to a stored address it does not equal", () => {
     // Stored: NHS nbma `2001:db8::1`, tunnel multicast `2001:DB8::9`; a second `::` is not that address.
-    assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: "2001:db8::1::2" }), CAPS_15), {
-      key: "nhsNbmaInvalid",
-      value: "2001:db8::1::2",
-    });
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: "2001:db8::9::2" }), CAPS_15)?.key, "multicastAddressInvalid");
+    assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: "2001:db8::1::2" }), CAPS_15), { problem: "nhsNbmaInvalid", params: { value: "2001:db8::1::2" } });
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastDraft: "2001:db8::9::2" }), CAPS_15)?.problem, "multicastAddressInvalid");
     assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaDraft: "2001:DB8:0::1" }), CAPS_15), null);
   });
 
   it("rejects a tunnel IP the tunnel already has", () => {
-    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "10.0.0.1" }, null), CAPS_15), { key: "nhsExists" });
-    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "dynamic" }, null), CAPS_15), { key: "nhsExists" });
+    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "10.0.0.1" }, null), CAPS_15), { problem: "nhsExists", params: {} });
+    assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "dynamic" }, null), CAPS_15), { problem: "nhsExists", params: {} });
   });
 
   it("sets and deletes single NBMA addresses and deletes the list when emptied", () => {
@@ -840,8 +796,8 @@ describe("dynamic map", () => {
   });
 
   it("requires the domain name and only ever sets it", () => {
-    assert.deepEqual(nhrpDynamicMapProblem(TUN_14, DYNAMIC_MAP, dynamicMap({ nbmaDomainName: " " })), { key: "domainRequired" });
-    assert.deepEqual(nhrpDynamicMapProblem(TUN_14, DYNAMIC_MAP, dynamicMap({ nbmaDomainName: "a b" })), { key: "domainInvalid" });
+    assert.deepEqual(nhrpDynamicMapProblem(TUN_14, DYNAMIC_MAP, dynamicMap({ nbmaDomainName: " " })), { problem: "domainRequired", params: {} });
+    assert.deepEqual(nhrpDynamicMapProblem(TUN_14, DYNAMIC_MAP, dynamicMap({ nbmaDomainName: "a b" })), { problem: "domainInvalid", params: {} });
     assert.deepEqual(nhrpDynamicMapOps("tun0", DYNAMIC_MAP, dynamicMap({ nbmaDomainName: "" }), CAPS_14), []);
     assert.deepEqual(nhrpDynamicMapOps("tun0", DYNAMIC_MAP, dynamicMap({ nbmaDomainName: "spoke.example.com" }), CAPS_14), [
       { op: "set_dynamic_map_nbma_domain", value: "tun0,10.1.0.0/24,spoke.example.com" },
@@ -850,9 +806,9 @@ describe("dynamic map", () => {
 
   it("checks the network of an Add", () => {
     const check = (network: string) => nhrpDynamicMapProblem(TUN_14, null, dynamicMap({ network, nbmaDomainName: "x" }, null));
-    assert.deepEqual(check(""), { key: "networkRequired" });
-    for (const bad of ["10.9.0.0", "10.9.0.0/33", "2001:db8::/32", "a,b/24"]) assert.deepEqual(check(bad), { key: "networkInvalid" }, bad);
-    assert.deepEqual(check("10.1.0.0/24"), { key: "dynamicMapExists" });
+    assert.deepEqual(check(""), { problem: "networkRequired", params: {} });
+    for (const bad of ["10.9.0.0", "10.9.0.0/33", "2001:db8::/32", "a,b/24"]) assert.deepEqual(check(bad), { problem: "networkInvalid", params: {} }, bad);
+    assert.deepEqual(check("10.1.0.0/24"), { problem: "dynamicMapExists", params: {} });
     assert.equal(check("10.9.0.0/0"), null);
   });
 
@@ -885,16 +841,16 @@ describe("shortcut target", () => {
 
   it("reports bad holding time text as a problem, never as a delete", () => {
     for (const bad of ["64e", "1.5", "-1"]) {
-      assert.deepEqual(nhrpShortcutTargetProblem(TUN_14, TARGET, target({ holdingTime: bad })), { key: "holdingTimeInvalid" }, bad);
+      assert.deepEqual(nhrpShortcutTargetProblem(TUN_14, TARGET, target({ holdingTime: bad })), { problem: "holdingTimeInvalid", params: {} }, bad);
     }
     assert.equal(nhrpShortcutTargetProblem(TUN_14, TARGET, target({ holdingTime: "0" })), null);
   });
 
   it("checks the target of an Add", () => {
     const check = (value: string) => nhrpShortcutTargetProblem(TUN_14, null, target({ target: value }, null));
-    assert.deepEqual(check(" "), { key: "targetRequired" });
-    for (const bad of ["10.9.0.0", "10.9.0.0/33", "2001:db8::/32"]) assert.deepEqual(check(bad), { key: "targetInvalid" }, bad);
-    assert.deepEqual(check("10.2.0.0/16"), { key: "targetExists" });
+    assert.deepEqual(check(" "), { problem: "targetRequired", params: {} });
+    for (const bad of ["10.9.0.0", "10.9.0.0/33", "2001:db8::/32"]) assert.deepEqual(check(bad), { problem: "targetInvalid", params: {} }, bad);
+    assert.deepEqual(check("10.2.0.0/16"), { problem: "targetExists", params: {} });
   });
 
   it("deletes by target and sends nothing where the device has no shortcut target", () => {
@@ -998,7 +954,7 @@ describe("shared range check", () => {
 
   it("refuses a value outside the range or not a plain whole number", () => {
     for (const bad of ["67", "16001", "+1400", "-1400", "1e3", "1400.5", "12345678901"]) {
-      assert.deepEqual(mtu(bad), { key: "mtuRange", min: 68, max: 16000 }, bad);
+      assert.deepEqual(mtu(bad), { problem: "mtuRange", params: { min: 68, max: 16000 } }, bad);
     }
   });
 
@@ -1006,7 +962,7 @@ describe("shared range check", () => {
     for (const check of [holding14, target14]) {
       for (const ok of ["", "  ", "0", " 7 ", "007", "65001", "12345678901"]) assert.equal(check(ok), null, ok);
       for (const bad of ["+5", "-5", "1e3", "1.5", "5 5", "abc", "٣"]) {
-        assert.deepEqual(check(bad), { key: "holdingTimeInvalid" }, bad);
+        assert.deepEqual(check(bad), { problem: "holdingTimeInvalid", params: {} }, bad);
       }
     }
   });
@@ -1048,19 +1004,17 @@ describe("padded whole numbers", () => {
 
   it("checks the range on the number, whatever its padding", () => {
     assert.equal(mtu("016000"), null);
-    assert.deepEqual(mtu("016001"), { key: "mtuRange", min: 68, max: 16000 });
-    assert.deepEqual(mtu("067"), { key: "mtuRange", min: 68, max: 16000 });
+    assert.deepEqual(mtu("016001"), { problem: "mtuRange", params: { min: 68, max: 16000 } });
+    assert.deepEqual(mtu("067"), { problem: "mtuRange", params: { min: 68, max: 16000 } });
     assert.equal(mtu("00000001400"), null);
     assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ holdingTime: "065000" }), CAPS_15), null);
-    assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ holdingTime: "065001" }), CAPS_15), {
-      key: "holdingTimeRange", min: 1, max: 65000,
-    });
+    assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ holdingTime: "065001" }), CAPS_15), { problem: "holdingTimeRange", params: { min: 1, max: 65000 } });
   });
 
   it("keeps a blank unset and text that is not digits as typed", () => {
     assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ mtu: "  " }), CAPS_15), [{ op: "delete_mtu", value: "tun0" }]);
     assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ mtu: "+01400" }), CAPS_15), [{ op: "set_mtu", value: "tun0,+01400" }]);
-    assert.deepEqual(mtu("+01400"), { key: "mtuRange", min: 68, max: 16000 });
+    assert.deepEqual(mtu("+01400"), { problem: "mtuRange", params: { min: 68, max: 16000 } });
   });
 
   it("sends a pass phrase and a domain name of digits with a leading zero as typed", () => {

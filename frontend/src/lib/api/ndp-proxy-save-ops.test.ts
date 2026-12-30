@@ -58,9 +58,9 @@ describe("numbers", () => {
   it("checks route-refresh against the capability range; blank is the default", () => {
     assert.equal(routeRefreshProblem("", ROUTE_REFRESH), null);
     assert.equal(routeRefreshProblem("10000", ROUTE_REFRESH), null);
-    assert.deepEqual(routeRefreshProblem("9999", ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH });
-    assert.deepEqual(routeRefreshProblem("120001", ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH });
-    assert.deepEqual(routeRefreshProblem("2e4", ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH });
+    assert.deepEqual(routeRefreshProblem("9999", ROUTE_REFRESH), { problem: "outOfRange", params: ROUTE_REFRESH });
+    assert.deepEqual(routeRefreshProblem("120001", ROUTE_REFRESH), { problem: "outOfRange", params: ROUTE_REFRESH });
+    assert.deepEqual(routeRefreshProblem("2e4", ROUTE_REFRESH), { problem: "outOfRange", params: ROUTE_REFRESH });
   });
 
   it("takes route-refresh at both bounds and refuses everything that is not a plain number inside them", () => {
@@ -68,7 +68,7 @@ describe("numbers", () => {
       assert.equal(routeRefreshProblem(typed, ROUTE_REFRESH), null, typed);
     }
     for (const typed of ["9999", "120001", "-20000", "+20000", "2e4", "20000.5", "00000120001", "2 0000"]) {
-      assert.deepEqual(routeRefreshProblem(typed, ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH }, typed);
+      assert.deepEqual(routeRefreshProblem(typed, ROUTE_REFRESH), { problem: "outOfRange", params: ROUTE_REFRESH }, typed);
     }
   });
 });
@@ -96,24 +96,15 @@ describe("global", () => {
 
 describe("interface checks", () => {
   it("requires a new, unconfigured interface", () => {
-    assert.deepEqual(interfaceProblem(draft({ name: " " }), [], RANGES), { key: "interfaceRequired", values: {} });
-    assert.deepEqual(interfaceProblem(draft({ name: " eth0 " }), ["eth0"], RANGES), {
-      key: "interfaceExists",
-      values: { name: "eth0" },
-    });
+    assert.deepEqual(interfaceProblem(draft({ name: " " }), [], RANGES), { problem: "interfaceRequired", params: {} });
+    assert.deepEqual(interfaceProblem(draft({ name: " eth0 " }), ["eth0"], RANGES), { problem: "interfaceExists", params: { name: "eth0" } });
     assert.equal(interfaceProblem(draft(), null, RANGES), null);
   });
 
   it("checks timeout and ttl against the capability ranges", () => {
-    assert.deepEqual(interfaceProblem(draft({ timeout: "499" }), null, RANGES), {
-      key: "timeoutRange",
-      values: RANGES.timeout,
-    });
-    assert.deepEqual(interfaceProblem(draft({ timeout: "800x" }), null, RANGES), {
-      key: "timeoutRange",
-      values: RANGES.timeout,
-    });
-    assert.deepEqual(interfaceProblem(draft({ ttl: "9999" }), null, RANGES), { key: "ttlRange", values: RANGES.ttl });
+    assert.deepEqual(interfaceProblem(draft({ timeout: "499" }), null, RANGES), { problem: "timeoutRange", params: RANGES.timeout });
+    assert.deepEqual(interfaceProblem(draft({ timeout: "800x" }), null, RANGES), { problem: "timeoutRange", params: RANGES.timeout });
+    assert.deepEqual(interfaceProblem(draft({ ttl: "9999" }), null, RANGES), { problem: "ttlRange", params: RANGES.ttl });
     assert.equal(interfaceProblem(draft({ timeout: " 500 ", ttl: "120000" }), null, RANGES), null);
   });
 
@@ -124,7 +115,7 @@ describe("interface checks", () => {
     for (const typed of ["499", "120001", "-800", "+800", "1e3", "800.5", "00000120001"]) {
       assert.deepEqual(
         interfaceProblem(draft({ timeout: typed }), null, RANGES),
-        { key: "timeoutRange", values: RANGES.timeout },
+        { problem: "timeoutRange", params: RANGES.timeout },
         typed,
       );
     }
@@ -132,32 +123,23 @@ describe("interface checks", () => {
       assert.equal(interfaceProblem(draft({ ttl: typed }), null, RANGES), null, typed);
     }
     for (const typed of ["9999", "120001", "-20000", "2e4", "20000.5", "00000120001"]) {
-      assert.deepEqual(interfaceProblem(draft({ ttl: typed }), null, RANGES), { key: "ttlRange", values: RANGES.ttl }, typed);
+      assert.deepEqual(interfaceProblem(draft({ ttl: typed }), null, RANGES), { problem: "ttlRange", params: RANGES.ttl }, typed);
     }
   });
 
   it("checks prefix rows: address or prefix, unique after trim, forwarding interface in interface mode", () => {
     const row = prefixDraft(null);
-    assert.deepEqual(prefixProblem({ ...row, prefix: " " }, []), { key: "prefixRequired", values: {} });
-    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::/129" }, []), { key: "prefixInvalid", values: {} });
-    assert.deepEqual(prefixProblem({ ...row, prefix: "10.0.0.0/8" }, []), { key: "prefixInvalid", values: {} });
+    assert.deepEqual(prefixProblem({ ...row, prefix: " " }, []), { problem: "prefixRequired", params: {} });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::/129" }, []), { problem: "prefixInvalid", params: {} });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "10.0.0.0/8" }, []), { problem: "prefixInvalid", params: {} });
     // Lab `ipv6-prefix` / `ipv6-address`: no host bits, no zone, no dotted tail.
     for (const bad of ["2001:db8::1/64", "fe80::1%eth0", "::ffff:10.0.0.1"]) {
-      assert.deepEqual(prefixProblem({ ...row, prefix: bad }, []), { key: "prefixInvalid", values: {} }, bad);
+      assert.deepEqual(prefixProblem({ ...row, prefix: bad }, []), { problem: "prefixInvalid", params: {} }, bad);
     }
-    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:DB8::/64" }, ["2001:db8:0::/64"]), {
-      key: "prefixDuplicate",
-      values: { prefix: "2001:DB8::/64" },
-    });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:DB8::/64" }, ["2001:db8:0::/64"]), { problem: "prefixDuplicate", params: { prefix: "2001:DB8::/64" } });
     assert.equal(prefixProblem({ ...row, prefix: "2001:db8::1" }, []), null);
-    assert.deepEqual(prefixProblem({ ...row, prefix: " 2001:db8::/64 " }, ["2001:db8::/64"]), {
-      key: "prefixDuplicate",
-      values: { prefix: "2001:db8::/64" },
-    });
-    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::/64", mode: "interface", interface: " " }, []), {
-      key: "fwdInterfaceRequired",
-      values: { prefix: "2001:db8::/64" },
-    });
+    assert.deepEqual(prefixProblem({ ...row, prefix: " 2001:db8::/64 " }, ["2001:db8::/64"]), { problem: "prefixDuplicate", params: { prefix: "2001:db8::/64" } });
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::/64", mode: "interface", interface: " " }, []), { problem: "fwdInterfaceRequired", params: { prefix: "2001:db8::/64" } });
   });
 });
 

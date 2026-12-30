@@ -123,7 +123,7 @@ export function SuricataEditor({
   const issues = useMemo(() => reviewConfig(draft, eve, stored), [draft, eve, stored]);
   const blocks = issues.filter((issue) => issue.level === "block").map(issueText);
   const warnings = issues.filter((issue) => issue.level === "warn");
-  const canAddStandard = warnings.some((issue) => STANDARD_GROUP_ISSUES.includes(issue.key));
+  const canAddStandard = warnings.some((issue) => STANDARD_GROUP_ISSUES.includes(issue.problem));
   const home = draft.address_groups.find((group) => group.name === "home-net");
   const external = draft.address_groups.find((group) => group.name === "external-net");
   const externalIsDefault = external?.members.length === 0

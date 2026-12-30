@@ -77,7 +77,7 @@ export function BgpPeerGroupModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const problem = bgpPeerGroupProblem(existingPeerGroup, draft, {
+    const issue = bgpPeerGroupProblem(existingPeerGroup, draft, {
       ranges: capabilities?.ranges,
       remoteAsWords: remoteAsWords(
         capabilities?.features.remote_as?.values,
@@ -88,12 +88,12 @@ export function BgpPeerGroupModal({
       configuredNames,
       members: existingPeerGroup ? (peerGroupMembers[existingPeerGroup.name] ?? []) : [],
     });
-    if (problem) {
-      setError(isSecretMaskProblem(problem.key)
-        ? tc(problem.key, { field: tc("password") })
-        : isDescriptionProblem(problem.key)
-          ? tc(problem.key, problem.values)
-          : bgpProblemText(t, tc, { ...problem, key: problem.key }));
+    if (issue) {
+      setError(isSecretMaskProblem(issue.problem)
+        ? tc(issue.problem, { field: tc("password") })
+        : isDescriptionProblem(issue.problem)
+          ? tc(issue.problem, issue.params)
+          : bgpProblemText(t, tc, { ...issue, problem: issue.problem }));
       return;
     }
     setLoading(true);

@@ -157,7 +157,7 @@ function save(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryD
 
 /** The ops of a save the check blocks with `key`. */
 function blockedSave(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>, key: string): BatchOperation[] {
-  assert.equal(problem(original, patch)?.key, key);
+  assert.equal(problem(original, patch)?.problem, key);
   const ops = dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch)));
   for (const op of ops) blockedEmitted.add(op.op);
   return ops;
@@ -390,7 +390,7 @@ describe("global save", () => {
   });
 
   it("checks the interval range from capabilities", () => {
-    const range = { key: "intervalRange", values: { min: 60, max: 3600 } };
+    const range = { problem: "intervalRange", params: { min: 60, max: 3600 } };
     assert.deepEqual(dnsDynamicGlobalProblem({ interval: "59", vrf: "" }, CAPS), range);
     assert.deepEqual(dnsDynamicGlobalProblem({ interval: "3601", vrf: "" }, CAPS), range);
     assert.deepEqual(dnsDynamicGlobalProblem({ interval: "6e1", vrf: "" }, CAPS), range);
@@ -405,7 +405,7 @@ describe("entry lab validators", () => {
       assert.equal(problem(null, { ...FULL, hostnames: [ok] }), null, ok);
     }
     for (const bad of ["a", "-a.example", "a.example.", "a_b.example", "a b", "x@y", "**", "@_"]) {
-      assert.deepEqual(problem(null, { ...FULL, hostnames: ["b.example", bad] }), { key: "hostnameInvalid", values: { value: bad } }, bad);
+      assert.deepEqual(problem(null, { ...FULL, hostnames: ["b.example", bad] }), { problem: "hostnameInvalid", params: { value: bad } }, bad);
     }
   });
 
@@ -413,7 +413,7 @@ describe("entry lab validators", () => {
     const check = (hostnameDraft: string, hostnames = ["b.example"]) =>
       dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), hostnameDraft, ["home"], CAPS);
     const typing = check("host.");
-    assert.deepEqual(typing.onSave, { key: "hostnameInvalid", values: { value: "host." } });
+    assert.deepEqual(typing.onSave, { problem: "hostnameInvalid", params: { value: "host." } });
     assert.equal(typing.shown, null);
     assert.deepEqual(typing.submitted.hostnames, ["b.example", "host."]);
     const good = check(" c.example ");
@@ -421,9 +421,9 @@ describe("entry lab validators", () => {
     assert.deepEqual(normalizeEntryDraft(good.submitted).hostnames, ["b.example", "c.example"]);
     // Typed text equal to a listed bad value adds nothing, so the listed value is still shown.
     const listedBad = check("-x", ["-x"]);
-    assert.deepEqual(listedBad.shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    assert.deepEqual(listedBad.shown, { problem: "hostnameInvalid", params: { value: "-x" } });
     // Unrelated typed text does not hide a bad listed value.
-    assert.deepEqual(check("c.", ["-x"]).shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    assert.deepEqual(check("c.", ["-x"]).shown, { problem: "hostnameInvalid", params: { value: "-x" } });
     // Only typed text still counts as a host-name.
     assert.equal(check("c.example", []).onSave, null);
   });
@@ -431,7 +431,7 @@ describe("entry lab validators", () => {
   it("takes an IP address or host name as the server", () => {
     for (const ok of ["192.0.2.1", "2001:db8::1", "members.dyndns.org", "ns1"]) assert.equal(problem(null, { ...FULL, server: ok }), null, ok);
     for (const bad of ["-ns.example", "ns_1.example", "http://ns.example", "192.0.2.1:53"]) {
-      assert.deepEqual(problem(null, { ...FULL, server: bad }), { key: "serverInvalid", values: { value: bad } }, bad);
+      assert.deepEqual(problem(null, { ...FULL, server: bad }), { problem: "serverInvalid", params: { value: bad } }, bad);
     }
     // Blank stays unset outside nsupdate.
     assert.equal(problem(null, { ...FULL, server: " " }), null);
@@ -442,14 +442,14 @@ describe("entry lab validators", () => {
       assert.equal(problem(NSU, { key: ok }), null, ok);
     }
     for (const bad of ["ddns.key", "/config/ddns.key", "/config/auth", "/config/auth/", "/config/auth/sub/", "/config/auth/../x.key", "/config/auth/a/../../x", "/config/authx/k"]) {
-      assert.deepEqual(problem(NSU, { key: bad }), { key: "keyInvalid", values: { value: bad } }, bad);
+      assert.deepEqual(problem(NSU, { key: bad }), { problem: "keyInvalid", params: { value: bad } }, bad);
     }
   });
 
   it("takes a domain name as the zone", () => {
     assert.equal(problem(null, { ...FULL, zone: "example.com" }), null);
     for (const bad of ["-example.com", "exa mple.com", "example.com/x"]) {
-      assert.deepEqual(problem(null, { ...FULL, zone: bad }), { key: "zoneInvalid", values: { value: bad } }, bad);
+      assert.deepEqual(problem(null, { ...FULL, zone: bad }), { problem: "zoneInvalid", params: { value: bad } }, bad);
     }
   });
 
@@ -463,21 +463,21 @@ describe("entry lab validators", () => {
     }
     // Every other case is in validators/web-url.test.ts.
     for (const bad of ["checkip.dyndns.org", "ftp://checkip.dyndns.org", "https://"]) {
-      assert.deepEqual(problem(null, { ...web, webUrl: bad }), { key: "webUrlInvalid", values: { value: bad } }, bad);
+      assert.deepEqual(problem(null, { ...web, webUrl: bad }), { problem: "webUrlInvalid", params: { value: bad } }, bad);
     }
   });
 
   it("takes a description of at most 255 UTF-8 bytes", () => {
     assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
-    assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { problem: "descriptionTooLong", params: { max: 255 } });
     // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
     assert.equal(problem(null, { ...FULL, description: "描".repeat(85) }), null);
-    assert.deepEqual(problem(null, { ...FULL, description: "描".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.deepEqual(problem(null, { ...FULL, description: "描".repeat(86) }), { problem: "descriptionTooLong", params: { max: 255 } });
   });
 
   it("takes a description of one line with no quote", () => {
-    assert.deepEqual(problem(null, { ...FULL, description: "it's" }), { key: "descriptionQuote", values: { character: "'" } });
-    assert.deepEqual(problem(null, { ...FULL, description: "a\nb" }), { key: "descriptionMultiline", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, description: "it's" }), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(problem(null, { ...FULL, description: "a\nb" }), { problem: "descriptionMultiline", params: {} });
   });
 });
 
@@ -485,7 +485,7 @@ describe("entry save check", () => {
   it("counts a host-name typed into the add box but not added", () => {
     // The modal joins the add-box text before the check and the save.
     const typed = (text: string) => ({ ...FULL, hostnames: withDraftValue([], text) });
-    assert.deepEqual(problem(null, typed(" ")), { key: "hostnameRequired", values: {} });
+    assert.deepEqual(problem(null, typed(" ")), { problem: "hostnameRequired", params: {} });
     assert.equal(problem(null, typed(" host.example.com ")), null);
     assert.deepEqual(normalizeEntryDraft(draft(null, typed(" host.example.com "))).hostnames, ["host.example.com"]);
   });
@@ -500,67 +500,55 @@ describe("entry save check", () => {
   });
 
   it("checks the name", () => {
-    assert.deepEqual(problem(null, { ...FULL, name: " " }), { key: "nameRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { key: "nameInvalid", values: { value: "a b" } });
-    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { key: "nameInvalid", values: { value: "a.b" } });
-    assert.deepEqual(problem(null, { ...FULL, name: " home " }), { key: "nameExists", values: { name: "home" } });
+    assert.deepEqual(problem(null, { ...FULL, name: " " }), { problem: "nameRequired", params: {} });
+    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { problem: "nameInvalid", params: { value: "a b" } });
+    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { problem: "nameInvalid", params: { value: "a.b" } });
+    assert.deepEqual(problem(null, { ...FULL, name: " home " }), { problem: "nameExists", params: { name: "home" } });
     assert.equal(problem(null, { ...FULL, name: "Home_1-x" }), null);
   });
 
   it("requires protocol, a host-name and an address", () => {
-    assert.deepEqual(problem(null, { ...FULL, protocol: "" }), { key: "protocolRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, hostnames: [" "] }), { key: "hostnameRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, addressInterface: "" }), { key: "addressRequired", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, protocol: "" }), { problem: "protocolRequired", params: {} });
+    assert.deepEqual(problem(null, { ...FULL, hostnames: [" "] }), { problem: "hostnameRequired", params: {} });
+    assert.deepEqual(problem(null, { ...FULL, addressInterface: "" }), { problem: "addressRequired", params: {} });
     assert.equal(problem(null, { ...FULL, addressSource: "web", webUrl: "", webSkip: "" }), null);
   });
 
   it("rejects skip words without a url", () => {
-    assert.deepEqual(problem(null, { ...FULL, addressSource: "web", webUrl: " ", webSkip: "x" }), {
-      key: "skipNeedsUrl",
-      values: {},
-    });
-    assert.deepEqual(problem(WEB, { webUrl: "" }), { key: "skipNeedsUrl", values: {} });
-    assert.deepEqual(problem(BARE_WEB, { webSkip: "IP:" }), { key: "skipNeedsUrl", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, addressSource: "web", webUrl: " ", webSkip: "x" }), { problem: "skipNeedsUrl", params: {} });
+    assert.deepEqual(problem(WEB, { webUrl: "" }), { problem: "skipNeedsUrl", params: {} });
+    assert.deepEqual(problem(BARE_WEB, { webSkip: "IP:" }), { problem: "skipNeedsUrl", params: {} });
   });
 
   it("checks the username is ASCII and at most 128 characters", () => {
-    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: { value: "usér" } });
-    assert.deepEqual(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH + 1) }), {
-      key: "usernameTooLong",
-      values: { max: 128 },
-    });
+    assert.deepEqual(problem(STORED, { username: "usér" }), { problem: "usernameNotAscii", params: { value: "usér" } });
+    assert.deepEqual(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH + 1) }), { problem: "usernameTooLong", params: { max: 128 } });
     assert.equal(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH) }), null);
   });
 
   it("checks a typed password is ASCII", () => {
-    assert.deepEqual(problem(STORED, { password: "pässword" }), { key: "passwordNotAscii", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, password: "密码" }), { key: "passwordNotAscii", values: {} });
+    assert.deepEqual(problem(STORED, { password: "pässword" }), { problem: "passwordNotAscii", params: {} });
+    assert.deepEqual(problem(null, { ...FULL, password: "密码" }), { problem: "passwordNotAscii", params: {} });
     assert.equal(problem(STORED, { password: "p@ss w,rd!" }), null);
   });
 
   it("requires a password outside nsupdate unless one is stored", () => {
-    assert.deepEqual(problem(null, { ...FULL, password: "" }), { key: "passwordRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, password: "  " }), { key: "passwordRequired", values: {} });
-    assert.deepEqual(problem(STORED, { password: "" }), { key: "passwordRequired", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, password: "" }), { problem: "passwordRequired", params: {} });
+    assert.deepEqual(problem(null, { ...FULL, password: "  " }), { problem: "passwordRequired", params: {} });
+    assert.deepEqual(problem(STORED, { password: "" }), { problem: "passwordRequired", params: {} });
     assert.equal(problem(STORED, { description: "x" }), null);
-    assert.deepEqual(problem(NSU, { protocol: "dyndns2", username: "u" }), { key: "passwordRequired", values: {} });
+    assert.deepEqual(problem(NSU, { protocol: "dyndns2", username: "u" }), { problem: "passwordRequired", params: {} });
     assert.equal(problem(NSU, { protocol: "dyndns2", password: "pw" }), null);
   });
 
   it("rejects a typed mask when nothing is stored", () => {
-    assert.deepEqual(problem(null, { ...FULL, password: MASKED_SECRET }), { key: "secretIsMask", values: {} });
-    assert.deepEqual(problem(STORED, { password: `${MASKED_SECRET}x` }), { key: "secretContainsMask", values: {} });
-    assert.deepEqual(problem(NSU, { protocol: "dyndns2", password: MASKED_SECRET }), {
-      key: "secretIsMask",
-      values: {},
-    });
+    assert.deepEqual(problem(null, { ...FULL, password: MASKED_SECRET }), { problem: "secretIsMask", params: {} });
+    assert.deepEqual(problem(STORED, { password: `${MASKED_SECRET}x` }), { problem: "secretContainsMask", params: {} });
+    assert.deepEqual(problem(NSU, { protocol: "dyndns2", password: MASKED_SECRET }), { problem: "secretIsMask", params: {} });
   });
 
   it("checks the password length from capabilities", () => {
-    assert.deepEqual(problem(null, { ...FULL, password: "x".repeat(129) }), {
-      key: "passwordTooLong",
-      values: { max: 128 },
-    });
+    assert.deepEqual(problem(null, { ...FULL, password: "x".repeat(129) }), { problem: "passwordTooLong", params: { max: 128 } });
     assert.equal(problem(null, { ...FULL, password: "x".repeat(128) }), null);
     const caps15 = { ...CAPS, values: { ...CAPS.values, password_max_length: 512 } };
     assert.equal(dnsDynamicEntryProblem(null, draft(null, { ...FULL, password: "x".repeat(512) }), [], caps15), null);
@@ -568,21 +556,18 @@ describe("entry save check", () => {
 
   it("nsupdate needs server and key, and takes no password", () => {
     assert.equal(problem(NSU, { description: "x" }), null);
-    assert.deepEqual(problem(NSU, { server: "" }), { key: "serverRequired", values: {} });
-    assert.deepEqual(problem(NSU, { key: "" }), { key: "keyRequired", values: {} });
+    assert.deepEqual(problem(NSU, { server: "" }), { problem: "serverRequired", params: {} });
+    assert.deepEqual(problem(NSU, { key: "" }), { problem: "keyRequired", params: {} });
     assert.equal(problem(null, { ...FULL, protocol: "nsupdate", password: "" }), null);
   });
 
   it("checks the numeric ranges and expiry against wait", () => {
-    assert.deepEqual(problem(STORED, { ttl: "-1" }), { key: "ttlRange", values: { min: 0, max: 2147483647 } });
-    assert.deepEqual(problem(STORED, { ttl: "2147483648" }), { key: "ttlRange", values: { min: 0, max: 2147483647 } });
+    assert.deepEqual(problem(STORED, { ttl: "-1" }), { problem: "ttlRange", params: { min: 0, max: 2147483647 } });
+    assert.deepEqual(problem(STORED, { ttl: "2147483648" }), { problem: "ttlRange", params: { min: 0, max: 2147483647 } });
     assert.equal(problem(STORED, { ttl: "0" }), null);
-    assert.deepEqual(problem(STORED, { expiryTime: "299" }), {
-      key: "expiryTimeRange",
-      values: { min: 300, max: 2160000 },
-    });
-    assert.deepEqual(problem(STORED, { waitTime: "86401" }), { key: "waitTimeRange", values: { min: 60, max: 86400 } });
-    assert.deepEqual(problem(STORED, { expiryTime: "300", waitTime: "600" }), { key: "expiryBeforeWait", values: {} });
+    assert.deepEqual(problem(STORED, { expiryTime: "299" }), { problem: "expiryTimeRange", params: { min: 300, max: 2160000 } });
+    assert.deepEqual(problem(STORED, { waitTime: "86401" }), { problem: "waitTimeRange", params: { min: 60, max: 86400 } });
+    assert.deepEqual(problem(STORED, { expiryTime: "300", waitTime: "600" }), { problem: "expiryBeforeWait", params: {} });
     assert.equal(problem(STORED, { expiryTime: "600", waitTime: "600" }), null);
     assert.equal(problem(STORED, { expiryTime: "", waitTime: "600" }), null);
   });

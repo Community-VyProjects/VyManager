@@ -48,7 +48,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
     setError(null);
   };
 
-  const problem = dnsDynamicGlobalProblem(draft, capabilities);
+  const issue = dnsDynamicGlobalProblem(draft, capabilities);
   const hasChanges = dnsDynamicGlobalSaveOps(config, normalizeGlobalDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -57,7 +57,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
   };
 
   const handleSubmit = async () => {
-    if (problem || !hasChanges) return;
+    if (issue || !hasChanges) return;
     setSaving(true);
     setError(null);
     try {
@@ -103,13 +103,13 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
           </div>
         </fieldset>
 
-        <FormErrorLine message={problem ? tc("rangeError", { field: t("global.interval"), ...problem.values }) : error} />
+        <FormErrorLine message={issue ? tc("rangeError", { field: t("global.interval"), ...issue.params }) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+          <Button onClick={handleSubmit} disabled={saving || !!issue || !hasChanges}>
             {saving ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />

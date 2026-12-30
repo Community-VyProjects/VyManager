@@ -282,7 +282,7 @@ describe("l2tpv3UpdateOps", () => {
       f.session_id = "";
       f.peer_session_id = "";
     });
-    assert.equal(l2tpv3Problem(loaded, cleared, CAPS14)?.key, "remoteRequired");
+    assert.equal(l2tpv3Problem(loaded, cleared, CAPS14)?.problem, "remoteRequired");
     assert.deepEqual(l2tpv3UpdateOps(loaded, cleared, CAPS14), []);
   });
 
@@ -441,7 +441,7 @@ describe("l2tpv3Problem", () => {
     form: L2TPv3Form,
     ctx: L2TPv3SaveContext = {},
     c: L2TPv3Capabilities | null = CAPS15,
-  ): L2TPv3ProblemKey | null => l2tpv3Problem(original, form, c, ctx)?.key ?? null;
+  ): L2TPv3ProblemKey | null => l2tpv3Problem(original, form, c, ctx)?.problem ?? null;
 
   /** Another configured interface on a different tunnel and source address. */
   const other = (over: Partial<L2TPv3Interface> = {}) =>
@@ -453,7 +453,7 @@ describe("l2tpv3Problem", () => {
     assert.equal(key(null, newForm((f) => (f.name = "l2tpeth"))), "namePattern");
     assert.deepEqual(
       l2tpv3Problem(null, newForm((f) => (f.name = " l2tpeth9 ")), CAPS15, { others: [other()] }),
-      { key: "nameExists", values: { name: "l2tpeth9" } },
+      { problem: "nameExists", params: { name: "l2tpeth9" } },
     );
     assert.equal(key(null, newForm((f) => (f.name = " l2tpeth1 ")), { others: [other()] }), null);
     assert.equal(key(bare(), l2tpv3Form(bare()), { others: [] }), null);
@@ -513,7 +513,7 @@ describe("l2tpv3Problem", () => {
       for (const value of bad) {
         assert.deepEqual(
           l2tpv3Problem(null, newForm((f) => Object.assign(f, { [field]: value })), CAPS15),
-          { key: k, values: { min: range.min, max: range.max } },
+          { problem: k, params: { min: range.min, max: range.max } },
           `${field}=${value}`,
         );
       }
@@ -528,7 +528,7 @@ describe("l2tpv3Problem", () => {
       for (const value of ["535", "65535", "clamp", "1e3", CUSTOM_UNTYPED]) {
         assert.deepEqual(
           l2tpv3Problem(null, newForm((f) => (f[field] = value)), CAPS15),
-          { key: k, values: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
+          { problem: k, params: { ...RANGES.adjust_mss }, lists: { keywords: [CLAMP_MSS_TO_PMTU] } },
           `${field}=${value}`,
         );
       }
@@ -545,30 +545,18 @@ describe("l2tpv3Problem", () => {
   });
 
   it("limits the description to DESCRIPTION_MAX_BYTES UTF-8 bytes after trim", () => {
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), {
-      key: "descriptionTooLong",
-      values: { max: DESCRIPTION_MAX_BYTES },
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX_BYTES + 1))), CAPS15), { problem: "descriptionTooLong", params: { max: DESCRIPTION_MAX_BYTES } });
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX_BYTES)} `))), null);
     // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
     assert.equal(key(null, newForm((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "it's")), CAPS15), {
-      key: "descriptionQuote",
-      values: { character: "'" },
-    });
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "a\nb")), CAPS15), {
-      key: "descriptionMultiline",
-      values: {},
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "it's")), CAPS15), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "a\nb")), CAPS15), { problem: "descriptionMultiline", params: {} });
   });
 
   it("rejects a tunnel-id another interface uses, on create", () => {
     const others = [other({ tunnel_id: "10" })];
-    assert.deepEqual(l2tpv3Problem(null, newForm(), CAPS15, { others }), {
-      key: "tunnelIdInUse",
-      values: { id: "10", name: "l2tpeth9" },
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm(), CAPS15, { others }), { problem: "tunnelIdInUse", params: { id: "10", name: "l2tpeth9" } });
     assert.equal(key(null, newForm((f) => (f.tunnel_id = "010")), { others }), "tunnelIdInUse");
     assert.equal(key(null, newForm((f) => (f.tunnel_id = "11")), { others }), null);
     // A pair already stored does not block an edit (the id cannot change anyway).
@@ -579,10 +567,7 @@ describe("l2tpv3Problem", () => {
   it("rejects a UDP source address and port another interface binds", () => {
     const sameSource = other({ source_address: "192.0.2.1" });
     // Both on the default port.
-    assert.deepEqual(l2tpv3Problem(null, newForm(), CAPS15, { others: [sameSource] }), {
-      key: "sourceEndpointInUse",
-      values: { address: "192.0.2.1", port: "5000", name: "l2tpeth9" },
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm(), CAPS15, { others: [sameSource] }), { problem: "sourceEndpointInUse", params: { address: "192.0.2.1", port: "5000", name: "l2tpeth9" } });
     // The default spelled out on either side is the same port.
     assert.equal(key(null, newForm((f) => (f.source_port = "5000")), { others: [sameSource] }), "sourceEndpointInUse");
     assert.equal(key(null, newForm(), { others: [other({ source_address: "192.0.2.1", source_port: "5000" })] }), "sourceEndpointInUse");
@@ -615,7 +600,7 @@ describe("l2tpv3Problem", () => {
       f.source_port = "5000";
     });
     const typedOther = other({ source_address: "192.0.2.1", source_port: "5000", encapsulation: "udp" });
-    assert.equal(l2tpv3Problem(null, typed, noDefault, { others: [typedOther] })?.key, "sourceEndpointInUse");
+    assert.equal(l2tpv3Problem(null, typed, noDefault, { others: [typedOther] })?.problem, "sourceEndpointInUse");
   });
 
   it("checks the source endpoint on edit only when the save changes it", () => {
@@ -653,10 +638,7 @@ describe("l2tpv3Problem", () => {
     // 1.5 takes the network address, a /127 one included.
     assert.equal(at("2001:db8:5::/64", CAPS15), null);
     assert.equal(at("2001:db8:5::/127", CAPS15), null);
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), {
-      key: "addressInvalid",
-      values: { value: "2001:db8:5::/64" },
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), { problem: "addressInvalid", params: { value: "2001:db8:5::/64" } });
     // A network address the device already stored does not block an edit.
     const loaded = bare({ addresses: ["2001:db8:5::/64"] });
     const form = edit(loaded, (f) => (f.description = "edited"));
@@ -690,10 +672,7 @@ describe("l2tpv3Problem", () => {
 
   it("keeps an MTU below 1280 only with IPv6 off", () => {
     const low = String(IPV6_MIN_MTU - 1);
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.mtu = low)), CAPS15), {
-      key: "mtuNeedsIpv6Off",
-      values: { min: IPV6_MIN_MTU },
-    });
+    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.mtu = low)), CAPS15), { problem: "mtuNeedsIpv6Off", params: { min: IPV6_MIN_MTU } });
     const off = (change: (f: L2TPv3Form) => void = () => {}) =>
       newForm((f) => {
         f.mtu = low;
@@ -799,7 +778,7 @@ describe("l2tpv3Problem", () => {
   });
 
   it("refuses every save while the capabilities are missing", () => {
-    assert.deepEqual(l2tpv3Problem(null, newForm(), null), { key: "capabilitiesMissing" });
+    assert.deepEqual(l2tpv3Problem(null, newForm(), null), { problem: "capabilitiesMissing", params: {} });
     assert.equal(key(bare(), l2tpv3Form(bare()), {}, null), "capabilitiesMissing");
   });
 
@@ -807,13 +786,13 @@ describe("l2tpv3Problem", () => {
     const served = { ...CAPS15, ranges: { ...RANGES, mtu: { min: 1400, max: 1401 }, adjust_mss: { min: 600, max: 700 } }, values: { ...CAPS15.values, adjust_mss_keywords: ["other"] } };
     const at = (value: string) => l2tpv3Problem(null, newForm((f) => (f.mtu = value)), served);
     for (const value of ["1400", "1401"]) assert.equal(at(value), null, value);
-    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { key: "mtuRange", values: { min: 1400, max: 1401 } }, value);
+    for (const value of ["1399", "1402"]) assert.deepEqual(at(value), { problem: "mtuRange", params: { min: 1400, max: 1401 } }, value);
     const mss = (value: string) => l2tpv3Problem(null, newForm((f) => (f.ip_adjust_mss = value)), served);
     for (const value of ["600", "700", "other"]) assert.equal(mss(value), null, value);
     for (const value of ["599", "701", CLAMP_MSS_TO_PMTU]) {
       assert.deepEqual(
         mss(value),
-        { key: "ipAdjustMssInvalid", values: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
+        { problem: "ipAdjustMssInvalid", params: { min: 600, max: 700 }, lists: { keywords: ["other"] } },
         value,
       );
     }

@@ -1,5 +1,6 @@
 import type { BatchOperation, ConfigSyncConfig, ConfigSyncRanges } from "./config-sync";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { leaf, requiredSecretLeaf, secretMaskProblem, type SecretMaskProblem, secretText, text, wholeLeaf } from "../save-ops";
 
 /**
@@ -77,14 +78,15 @@ export function normalizeDraft(draft: ConfigSyncDraft): ConfigSyncDraft {
   };
 }
 
-export type ConfigSyncProblem =
-  | { key: "modeRequired" }
-  | { key: "addressRequired" }
-  | { key: "keyRequired" }
-  | { key: SecretMaskProblem }
-  | { key: "portRange"; values: NumberRange }
-  | { key: "timeoutRange"; values: NumberRange }
-  | { key: "sectionRequired" };
+export type ConfigSyncProblem = SaveIssue<
+  | "modeRequired"
+  | "addressRequired"
+  | "keyRequired"
+  | SecretMaskProblem
+  | "portRange"
+  | "timeoutRange"
+  | "sectionRequired"
+>;
 
 /**
  * Blocks a save the lab would reject: mode, secondary address and key are
@@ -97,18 +99,15 @@ export function configSyncProblem(
   ranges: ConfigSyncRanges,
 ): ConfigSyncProblem | null {
   const updated = normalizeDraft(draft);
-  if (!updated.mode) return { key: "modeRequired" };
-  if (!updated.address) return { key: "addressRequired" };
+  if (!updated.mode) return saveIssue("modeRequired");
+  if (!updated.address) return saveIssue("addressRequired");
   const mask = secretMaskProblem(null, updated.key);
-  if (mask) return { key: mask };
-  if (!updated.key && original.secondary.key === null) return { key: "keyRequired" };
-  if (!inRange(updated.port, ranges.port)) {
-    return { key: "portRange", values: { ...ranges.port } };
-  }
-  if (!inRange(updated.timeout, ranges.timeout)) {
-    return { key: "timeoutRange", values: { ...ranges.timeout } };
-  }
-  if (Object.keys(updated.sections).length === 0) return { key: "sectionRequired" };
+  if (mask) return saveIssue(mask);
+  if (!updated.key && original.secondary.key === null) return saveIssue("keyRequired");
+  const outside = rangeIssue("portRange", updated.port, ranges.port)
+    ?? rangeIssue("timeoutRange", updated.timeout, ranges.timeout);
+  if (outside) return outside;
+  if (Object.keys(updated.sections).length === 0) return saveIssue("sectionRequired");
   return null;
 }
 

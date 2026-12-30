@@ -6,12 +6,13 @@ import type {
   DynamicNameEntry,
 } from "./dns-dynamic";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole } from "../validators/number-range";
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import {
   isSecretMask,
   leaf,
@@ -155,45 +156,45 @@ export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEnt
 // Save checks
 // ---------------------------------------------------------------------------
 
-export type DNSDynamicGlobalProblem = { key: "intervalRange"; values: NumberRange };
+export type DNSDynamicGlobalProblem = SaveIssue<"intervalRange">;
 
 export function dnsDynamicGlobalProblem(
   draft: DNSDynamicGlobalDraft,
   capabilities: Pick<DNSDynamicCapabilities, "ranges">,
 ): DNSDynamicGlobalProblem | null {
   const { min, max } = capabilities.ranges.interval;
-  if (!inRange(draft.interval, { min, max })) return { key: "intervalRange", values: { min, max } };
+  const interval = rangeIssue("intervalRange", draft.interval, { min, max });
+  if (interval) return interval;
   return null;
 }
 
-type NoValues = Record<string, never>;
-
-export type DNSDynamicEntryProblem =
-  | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: { value: string } }
-  | { key: "nameExists"; values: { name: string } }
-  | { key: "protocolRequired"; values: NoValues }
-  | { key: "hostnameRequired"; values: NoValues }
-  | { key: "hostnameInvalid"; values: { value: string } }
-  | { key: "addressRequired"; values: NoValues }
-  | { key: "skipNeedsUrl"; values: NoValues }
-  | { key: "webUrlInvalid"; values: { value: string } }
-  | { key: "usernameNotAscii"; values: { value: string } }
-  | { key: "usernameTooLong"; values: { max: number } }
-  | { key: "passwordRequired"; values: NoValues }
-  | { key: SecretMaskProblem; values: NoValues }
-  | { key: "passwordNotAscii"; values: NoValues }
-  | { key: "passwordTooLong"; values: { max: number } }
-  | { key: "serverRequired"; values: NoValues }
-  | { key: "serverInvalid"; values: { value: string } }
-  | { key: "keyRequired"; values: NoValues }
-  | { key: "keyInvalid"; values: { value: string } }
-  | { key: "zoneInvalid"; values: { value: string } }
-  | { key: DescriptionProblemKey; values: Record<string, string | number> }
-  | { key: "ttlRange"; values: NumberRange }
-  | { key: "expiryTimeRange"; values: NumberRange }
-  | { key: "waitTimeRange"; values: NumberRange }
-  | { key: "expiryBeforeWait"; values: NoValues };
+export type DNSDynamicEntryProblem = SaveIssue<
+  | "nameRequired"
+  | "nameInvalid"
+  | "nameExists"
+  | "protocolRequired"
+  | "hostnameRequired"
+  | "hostnameInvalid"
+  | "addressRequired"
+  | "skipNeedsUrl"
+  | "webUrlInvalid"
+  | "usernameNotAscii"
+  | "usernameTooLong"
+  | "passwordRequired"
+  | SecretMaskProblem
+  | "passwordNotAscii"
+  | "passwordTooLong"
+  | "serverRequired"
+  | "serverInvalid"
+  | "keyRequired"
+  | "keyInvalid"
+  | "zoneInvalid"
+  | DescriptionProblemKey
+  | "ttlRange"
+  | "expiryTimeRange"
+  | "waitTimeRange"
+  | "expiryBeforeWait"
+>;
 
 /**
  * The first reason the lab would reject this entry, or null. An untouched
@@ -214,59 +215,56 @@ export function dnsDynamicEntryProblem(
   const leaves = dnsDynamicEntrySaveOps(original, { ...updated, name: updated.name || "_" });
   if (leaves.length === 0 && (original !== null || updated.name === "")) return null;
 
-  if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!isPlainName(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
+  if (!updated.name) return saveIssue("nameRequired");
+  if (!isPlainName(updated.name)) return saveIssue("nameInvalid", { value: updated.name });
   if (original === null && existingNames.includes(updated.name)) {
-    return { key: "nameExists", values: { name: updated.name } };
+    return saveIssue("nameExists", { name: updated.name });
   }
-  if (!updated.protocol) return { key: "protocolRequired", values: {} };
-  if (updated.hostnames.length === 0) return { key: "hostnameRequired", values: {} };
+  if (!updated.protocol) return saveIssue("protocolRequired");
+  if (updated.hostnames.length === 0) return saveIssue("hostnameRequired");
   const hostname = updated.hostnames.find((value) => value !== unchecked && !isRecordName(value));
-  if (hostname !== undefined) return { key: "hostnameInvalid", values: { value: hostname } };
+  if (hostname !== undefined) return saveIssue("hostnameInvalid", { value: hostname });
   // A web source with no URL is a bare `address web` (ddclient's default lookup).
-  if (!updated.address.web && !updated.address.interface) return { key: "addressRequired", values: {} };
-  if (updated.address.web_skip && !updated.address.web_url) return { key: "skipNeedsUrl", values: {} };
+  if (!updated.address.web && !updated.address.interface) return saveIssue("addressRequired");
+  if (updated.address.web_skip && !updated.address.web_url) return saveIssue("skipNeedsUrl");
   if (updated.address.web_url && !isWebUrl(updated.address.web_url)) {
-    return { key: "webUrlInvalid", values: { value: updated.address.web_url } };
+    return saveIssue("webUrlInvalid", { value: updated.address.web_url });
   }
   if (updated.username !== null) {
-    if (!isAsciiText(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
+    if (!isAsciiText(updated.username)) return saveIssue("usernameNotAscii", { value: updated.username });
     if (updated.username.length > USERNAME_MAX_LENGTH) {
-      return { key: "usernameTooLong", values: { max: USERNAME_MAX_LENGTH } };
+      return saveIssue("usernameTooLong", { max: USERNAME_MAX_LENGTH });
     }
   }
 
   const nsupdate = updated.protocol === NSUPDATE;
   if (!nsupdate) {
     const stored = original?.protocol === NSUPDATE ? null : original?.password;
-    if (updated.password === null) return { key: "passwordRequired", values: {} };
+    if (updated.password === null) return saveIssue("passwordRequired");
     const mask = secretMaskProblem(stored, updated.password);
-    if (mask) return { key: mask, values: {} };
+    if (mask) return saveIssue(mask);
     const max = capabilities.values.password_max_length;
     if (!isSecretMask(updated.password)) {
-      if (!isAsciiText(updated.password)) return { key: "passwordNotAscii", values: {} };
-      if (updated.password.length > max) return { key: "passwordTooLong", values: { max } };
+      if (!isAsciiText(updated.password)) return saveIssue("passwordNotAscii");
+      if (updated.password.length > max) return saveIssue("passwordTooLong", { max });
     }
   } else {
-    if (!updated.server) return { key: "serverRequired", values: {} };
-    if (!updated.key) return { key: "keyRequired", values: {} };
+    if (!updated.server) return saveIssue("serverRequired");
+    if (!updated.key) return saveIssue("keyRequired");
   }
-  if (updated.server && !isIPAddressOrFqdn(updated.server)) return { key: "serverInvalid", values: { value: updated.server } };
-  if (updated.key && !isAuthKeyPath(updated.key)) return { key: "keyInvalid", values: { value: updated.key } };
-  if (updated.zone && !isFqdn(updated.zone)) return { key: "zoneInvalid", values: { value: updated.zone } };
+  if (updated.server && !isIPAddressOrFqdn(updated.server)) return saveIssue("serverInvalid", { value: updated.server });
+  if (updated.key && !isAuthKeyPath(updated.key)) return saveIssue("keyInvalid", { value: updated.key });
+  if (updated.zone && !isFqdn(updated.zone)) return saveIssue("zoneInvalid", { value: updated.zone });
   const described = updated.description ? descriptionIssue(updated.description) : null;
-  if (described) return { key: described.problem, values: described.params };
+  if (described) return described;
 
   const { ttl, expiry_time, wait_time } = capabilities.ranges;
-  if (!inRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };
-  if (!inRange(draft.expiryTime, expiry_time)) {
-    return { key: "expiryTimeRange", values: { min: expiry_time.min, max: expiry_time.max } };
-  }
-  if (!inRange(draft.waitTime, wait_time)) {
-    return { key: "waitTimeRange", values: { min: wait_time.min, max: wait_time.max } };
-  }
+  const outside = rangeIssue("ttlRange", draft.ttl, ttl)
+    ?? rangeIssue("expiryTimeRange", draft.expiryTime, expiry_time)
+    ?? rangeIssue("waitTimeRange", draft.waitTime, wait_time);
+  if (outside) return outside;
   if (updated.expiry_time !== null && updated.wait_time !== null && updated.expiry_time < updated.wait_time) {
-    return { key: "expiryBeforeWait", values: {} };
+    return saveIssue("expiryBeforeWait");
   }
   return null;
 }

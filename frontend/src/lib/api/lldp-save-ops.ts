@@ -1,5 +1,6 @@
 import type { BatchOperation, LLDPCapabilities, LLDPConfig, LLDPInterface } from "./lldp";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, texts } from "../save-ops";
 
 // ============================================================================
@@ -36,17 +37,15 @@ export function isManagementAddress(value: string): boolean {
   return isIPAddress(text(value));
 }
 
-export type LLDPSettingsProblem =
-  | { key: "addressInvalid"; values: { address: string } }
-  | { key: "addressDuplicate"; values: { address: string } };
+export type LLDPSettingsProblem = SaveIssue<"addressInvalid" | "addressDuplicate">;
 
 /** Blocks a settings save the lab validators would reject. */
 export function lldpSettingsProblem(draft: LLDPSettingsDraft): LLDPSettingsProblem | null {
   const seen = new Set<string>();
   for (const address of normalizeSettings(draft).managementAddresses) {
-    if (!isManagementAddress(address)) return { key: "addressInvalid", values: { address } };
+    if (!isManagementAddress(address)) return saveIssue("addressInvalid", { address });
     const key = canonicalAddress(address);
-    if (seen.has(key)) return { key: "addressDuplicate", values: { address } };
+    if (seen.has(key)) return saveIssue("addressDuplicate", { address });
     seen.add(key);
   }
   return null;
@@ -138,13 +137,14 @@ const LONGITUDE = /^[0-9]+(\.[0-9]+)?[eEwW]$/;
 const ALTITUDE = /^[0-9]+$/;
 const ELIN = /^[0-9]{10,25}$/;
 
-export type LLDPInterfaceProblem =
-  | { key: "nameRequired" }
-  | { key: "latitudeInvalid" }
-  | { key: "longitudeInvalid" }
-  | { key: "altitudeInvalid" }
-  | { key: "latitudeRequired" }
-  | { key: "elinInvalid" };
+export type LLDPInterfaceProblem = SaveIssue<
+  | "nameRequired"
+  | "latitudeInvalid"
+  | "longitudeInvalid"
+  | "altitudeInvalid"
+  | "latitudeRequired"
+  | "elinInvalid"
+>;
 
 /**
  * Blocks an interface save the lab would reject. `coordinate-based` commits
@@ -152,12 +152,12 @@ export type LLDPInterfaceProblem =
  */
 export function lldpInterfaceProblem(draft: LLDPInterfaceDraft): LLDPInterfaceProblem | null {
   const d = normalizeInterface(draft);
-  if (!d.name) return { key: "nameRequired" };
-  if (d.latitude && !LATITUDE.test(d.latitude)) return { key: "latitudeInvalid" };
-  if (d.longitude && !LONGITUDE.test(d.longitude)) return { key: "longitudeInvalid" };
-  if (d.altitude && !ALTITUDE.test(d.altitude)) return { key: "altitudeInvalid" };
-  if (!d.latitude && (d.longitude || d.altitude || d.datum)) return { key: "latitudeRequired" };
-  if (d.elin && !ELIN.test(d.elin)) return { key: "elinInvalid" };
+  if (!d.name) return saveIssue("nameRequired");
+  if (d.latitude && !LATITUDE.test(d.latitude)) return saveIssue("latitudeInvalid");
+  if (d.longitude && !LONGITUDE.test(d.longitude)) return saveIssue("longitudeInvalid");
+  if (d.altitude && !ALTITUDE.test(d.altitude)) return saveIssue("altitudeInvalid");
+  if (!d.latitude && (d.longitude || d.altitude || d.datum)) return saveIssue("latitudeRequired");
+  if (d.elin && !ELIN.test(d.elin)) return saveIssue("elinInvalid");
   return null;
 }
 

@@ -16,7 +16,6 @@ import {
   pimJoinsForGroups,
   pimJoinsWithDrafts,
   pimRpGroupsWithDraft,
-  pimProblemArgs,
   pimRange,
   pimRpDeleteOps,
   pimRpOps,
@@ -189,13 +188,12 @@ describe("global settings", () => {
     assert.equal(pimGlobalProblem(draft(), CAPS), null);
     assert.equal(pimGlobalProblem(draft({ packets: "" }), CAPS), null);
     for (const bad of ["0", "256", "1e1", "3.0", "-1", "3abc", "0x3", "٣", "３"]) {
-      assert.deepEqual(pimGlobalProblem(draft({ packets: bad }), CAPS), { key: "packetsRange", min: 1, max: 255 }, bad);
+      assert.deepEqual(pimGlobalProblem(draft({ packets: bad }), CAPS), { problem: "packetsRange", params: { min: 1, max: 255 } }, bad);
     }
-    assert.deepEqual(pimGlobalProblem(draft({ keep_alive_timer: "65536" }), CAPS), { key: "keepAliveRange", min: 1, max: 65535 });
-    assert.deepEqual(pimGlobalProblem(draft({ join_prune_interval: "0" }), CAPS)?.key, "joinPruneRange");
-    assert.deepEqual(pimGlobalProblem(draft({ register_suppress_time: "65536" }), CAPS)?.key, "registerSuppressRange");
-    assert.deepEqual(pimGlobalProblem(draft({ igmp_watermark_warning: "0" }), CAPS)?.key, "watermarkRange");
-    assert.deepEqual(pimProblemArgs({ key: "packetsRange", min: 1, max: 255 }), { min: "1", max: "255" });
+    assert.deepEqual(pimGlobalProblem(draft({ keep_alive_timer: "65536" }), CAPS), { problem: "keepAliveRange", params: { min: 1, max: 65535 } });
+    assert.deepEqual(pimGlobalProblem(draft({ join_prune_interval: "0" }), CAPS)?.problem, "joinPruneRange");
+    assert.deepEqual(pimGlobalProblem(draft({ register_suppress_time: "65536" }), CAPS)?.problem, "registerSuppressRange");
+    assert.deepEqual(pimGlobalProblem(draft({ igmp_watermark_warning: "0" }), CAPS)?.problem, "watermarkRange");
   });
 });
 
@@ -206,14 +204,14 @@ describe("rp keep-alive timer", () => {
     const withRp = config({ rp: { addresses: [{ address: "192.0.2.50", groups: ["224.0.0.0/4"] }], keep_alive_timer: 180 } });
     assert.deepEqual(pimRpTimerOps(withRp, ""), [{ op: "delete_rp_keep_alive_timer" }]);
     assert.deepEqual(pimRpTimerOps(config(), "90"), [{ op: "set_rp_keep_alive_timer", value: "90" }]);
-    assert.deepEqual(pimRpTimerProblem("0", CAPS), { key: "rpKeepAliveRange", min: 1, max: 65535 });
+    assert.deepEqual(pimRpTimerProblem("0", CAPS), { problem: "rpKeepAliveRange", params: { min: 1, max: 65535 } });
     assert.equal(pimRpTimerProblem("", CAPS), null);
   });
 
   it("blocks a keep-alive-timer while no RP address exists", () => {
     const eth0 = config({ interfaces: [IFACE] });
-    assert.deepEqual(pimRpTimerProblem("90", CAPS, eth0), { key: "rpRequired" });
-    assert.deepEqual(pimRpTimerProblem("90", CAPS, { ...eth0, rp: { addresses: [], keep_alive_timer: 90 } }), { key: "rpRequired" });
+    assert.deepEqual(pimRpTimerProblem("90", CAPS, eth0), { problem: "rpRequired", params: {} });
+    assert.deepEqual(pimRpTimerProblem("90", CAPS, { ...eth0, rp: { addresses: [], keep_alive_timer: 90 } }), { problem: "rpRequired", params: {} });
     const withRp = { ...eth0, rp: { addresses: [{ address: "192.0.2.50", groups: ["224.0.0.0/4"] }], keep_alive_timer: null } };
     assert.equal(pimRpTimerProblem("90", CAPS, withRp), null);
     assert.equal(pimRpTimerProblem("", CAPS, eth0), null);
@@ -305,23 +303,23 @@ describe("interfaces", () => {
 
   it("checks ranges, addresses, join groups and a free interface on Add", () => {
     assert.equal(pimInterfaceProblem(null, ifaceDraft(), CAPS, ["eth1"]), null);
-    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ name: "" }), CAPS), { key: "selectInterface" });
-    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft(), CAPS, ["eth0"]), { key: "interfaceExists" });
+    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ name: "" }), CAPS), { problem: "selectInterface", params: {} });
+    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft(), CAPS, ["eth0"]), { problem: "interfaceExists", params: {} });
     assert.equal(pimInterfaceProblem(IFACE, ifaceDraft(), CAPS, ["eth0"]), null);
     assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ dr_priority: "4294967296" }), CAPS),
-      { key: "drPriorityRange", min: 1, max: 4294967295 });
-    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ hello: "181" }), CAPS)?.key, "helloRange");
-    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ source_address: "192.0.2.256" }), CAPS), { key: "sourceAddressInvalid" });
+      { problem: "drPriorityRange", params: { min: 1, max: 4294967295 } });
+    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ hello: "181" }), CAPS)?.problem, "helloRange");
+    assert.deepEqual(pimInterfaceProblem(null, ifaceDraft({ source_address: "192.0.2.256" }), CAPS), { problem: "sourceAddressInvalid", params: {} });
     const igmp = ifaceDraft().igmp!;
     const withIgmp = (over: Partial<typeof igmp>) => ifaceDraft({ igmp: { ...igmp, ...over } });
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ query_interval: "1801" }), CAPS)?.key, "queryIntervalRange");
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ query_max_response_time: "9" }), CAPS)?.key, "queryMaxResponseRange");
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ version: "4" }), CAPS)?.key, "igmpVersionRange");
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "10.0.0", source_addresses: [] }] }), CAPS)?.key, "joinGroupInvalid");
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "224.0.0.5", source_addresses: [] }] }), CAPS)?.key, "joinGroupReserved");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ query_interval: "1801" }), CAPS)?.problem, "queryIntervalRange");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ query_max_response_time: "9" }), CAPS)?.problem, "queryMaxResponseRange");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ version: "4" }), CAPS)?.problem, "igmpVersionRange");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "10.0.0", source_addresses: [] }] }), CAPS)?.problem, "joinGroupInvalid");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "224.0.0.5", source_addresses: [] }] }), CAPS)?.problem, "joinGroupReserved");
     // The lab takes a unicast join group.
     assert.equal(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "10.0.0.1", source_addresses: ["192.0.2.1"] }] }), CAPS), null);
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "239.1.1.1", source_addresses: ["x"] }] }), CAPS)?.key, "joinSourceInvalid");
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp({ joins: [{ group: "239.1.1.1", source_addresses: ["x"] }] }), CAPS)?.problem, "joinSourceInvalid");
     // A disabled IGMP section is not checked.
     assert.equal(pimInterfaceProblem(null, ifaceDraft({ igmp: null }), CAPS), null);
   });
@@ -331,18 +329,18 @@ describe("interfaces", () => {
       ifaceDraft({ igmp: { disabled: false, joins, query_interval: "", query_max_response_time: "", version: "" } });
     // 224.0.0.0/24 is reserved on both labs.
     for (const reserved of ["224.0.0.1", "224.0.0.22", "224.0.0.255"]) {
-      assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: reserved, source_addresses: [] }]), CAPS), { key: "joinGroupReserved" }, reserved);
+      assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: reserved, source_addresses: [] }]), CAPS), { problem: "joinGroupReserved", params: {} }, reserved);
     }
     assert.equal(pimInterfaceProblem(null, withIgmp([{ group: "224.0.1.1", source_addresses: [] }]), CAPS), null);
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "192.0.2.256", source_addresses: [] }]), CAPS), { key: "joinGroupInvalid" });
-    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.01"] }]), CAPS), { key: "joinSourceInvalid" });
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "192.0.2.256", source_addresses: [] }]), CAPS), { problem: "joinGroupInvalid", params: {} });
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.01"] }]), CAPS), { problem: "joinSourceInvalid", params: {} });
     assert.deepEqual(
       pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: [] }, { group: " 239.1.1.1", source_addresses: [] }]), CAPS),
-      { key: "joinExists" },
+      { problem: "joinExists", params: {} },
     );
     assert.deepEqual(
       pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.1 "] }]), CAPS),
-      { key: "joinSourceExists" },
+      { problem: "joinSourceExists", params: {} },
     );
   });
 
@@ -419,20 +417,20 @@ describe("rp addresses", () => {
 
   it("checks address, groups (multicast, no host bits, unique, at least one) and reuse", () => {
     assert.equal(pimRpProblem(null, RP, []), null);
-    assert.deepEqual(pimRpProblem(null, { ...RP, address: "192.0.2" }), { key: "rpAddressInvalid" });
-    assert.deepEqual(pimRpProblem(null, RP, [RP]), { key: "rpAddressExists" });
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: [] }), { key: "groupRequired" });
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.1/4"] }), { key: "groupInvalid" });
+    assert.deepEqual(pimRpProblem(null, { ...RP, address: "192.0.2" }), { problem: "rpAddressInvalid", params: {} });
+    assert.deepEqual(pimRpProblem(null, RP, [RP]), { problem: "rpAddressExists", params: {} });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: [] }), { problem: "groupRequired", params: {} });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.1/4"] }), { problem: "groupInvalid", params: {} });
     // An edit may not remove the last group; the user deletes the RP instead.
-    assert.deepEqual(pimRpProblem(RP, { ...RP, groups: [] }), { key: "groupLast" });
-    assert.deepEqual(pimRpProblem(RP, { ...RP, groups: [" "] }), { key: "groupLast" });
-    assert.deepEqual(pimRpProblem(null, RP, [], []), { key: "interfaceRequired" });
+    assert.deepEqual(pimRpProblem(RP, { ...RP, groups: [] }), { problem: "groupLast", params: {} });
+    assert.deepEqual(pimRpProblem(RP, { ...RP, groups: [" "] }), { problem: "groupLast", params: {} });
+    assert.deepEqual(pimRpProblem(null, RP, [], []), { problem: "interfaceRequired", params: {} });
     assert.equal(pimRpProblem(null, RP, [], ["eth0"]), null);
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.1.1.1/16"] }), { key: "groupInvalid" });
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["10.0.0.0/8"] }), { key: "groupInvalid" });
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.0/4", "224.0.0.0/4"] }), { key: "groupExists" });
-    assert.deepEqual(pimRpProblem(null, { address: "192.0.2.51", groups: ["224.0.0.0/4"] }, [RP]), { key: "groupUsed" });
-    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["239.0.0.1/8"] }), { key: "groupInvalid" });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.1.1.1/16"] }), { problem: "groupInvalid", params: {} });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["10.0.0.0/8"] }), { problem: "groupInvalid", params: {} });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.0/4", "224.0.0.0/4"] }), { problem: "groupExists", params: {} });
+    assert.deepEqual(pimRpProblem(null, { address: "192.0.2.51", groups: ["224.0.0.0/4"] }, [RP]), { problem: "groupUsed", params: {} });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["239.0.0.1/8"] }), { problem: "groupInvalid", params: {} });
   });
 
   it("tells multicast prefixes apart", () => {
@@ -444,18 +442,18 @@ describe("rp addresses", () => {
 describe("no interface", () => {
   const ETH0 = { ...IFACE };
   it("blocks global and rp-timer saves that set something while no interface exists", () => {
-    assert.deepEqual(pimGlobalProblem(draft(), CAPS, config()), { key: "interfaceRequired" });
+    assert.deepEqual(pimGlobalProblem(draft(), CAPS, config()), { problem: "interfaceRequired", params: {} });
     assert.equal(pimGlobalProblem(draft(), CAPS, config({ interfaces: [ETH0] })), null);
     const empty = pimGlobalDraft(config());
     assert.equal(pimGlobalProblem(empty, CAPS, config()), null, "clearing everything is allowed");
-    assert.deepEqual(pimRpTimerProblem("90", CAPS, config()), { key: "interfaceRequired" });
+    assert.deepEqual(pimRpTimerProblem("90", CAPS, config()), { problem: "interfaceRequired", params: {} });
     assert.equal(pimRpTimerProblem("", CAPS, config()), null);
   });
 
   it("blocks deleting the last interface while other PIM config remains", () => {
     const withRp = config({ interfaces: [ETH0], rp: { addresses: [{ address: "192.0.2.50", groups: ["224.0.0.0/4"] }], keep_alive_timer: null } });
-    assert.deepEqual(pimInterfaceDeleteProblem(withRp, "eth0"), { key: "lastInterface" });
-    assert.deepEqual(pimInterfaceDeleteProblem(config({ interfaces: [ETH0], packets: 3 }), "eth0"), { key: "lastInterface" });
+    assert.deepEqual(pimInterfaceDeleteProblem(withRp, "eth0"), { problem: "lastInterface", params: {} });
+    assert.deepEqual(pimInterfaceDeleteProblem(config({ interfaces: [ETH0], packets: 3 }), "eth0"), { problem: "lastInterface", params: {} });
     assert.equal(pimInterfaceDeleteProblem(config({ interfaces: [ETH0, { ...ETH0, name: "eth1" }], packets: 3 }), "eth0"), null);
     assert.equal(pimInterfaceDeleteProblem(config({ interfaces: [ETH0] }), "eth0"), null);
   });
@@ -669,7 +667,7 @@ describe("screens", () => {
 
 describe("shared range check", () => {
   const packets = (value: string) => pimGlobalProblem(draft({ packets: value }), CAPS);
-  const problem = { key: "packetsRange", min: 1, max: 255 };
+  const problem = { problem: "packetsRange", params: { min: 1, max: 255 } };
 
   it("takes a blank and both edges of the served range", () => {
     for (const ok of ["", "   ", "1", "255", " 5 ", "007"]) assert.equal(packets(ok), null, ok);
@@ -694,7 +692,7 @@ describe("shared range check", () => {
     assert.deepEqual(pimRange(CAPS, "timer"), { min: 1, max: 65535 });
     for (const ok of ["", " ", "0", "65536", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
     for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
-      assert.deepEqual(unserved(bad), { key: "joinPruneRange", min: undefined, max: undefined }, bad);
+      assert.deepEqual(unserved(bad), { problem: "joinPruneRange", params: { min: "", max: "" } }, bad);
     }
     assert.equal(rangeProblem(null, "timer", "joinPruneRange", "70000"), null);
   });
@@ -746,8 +744,8 @@ describe("padded whole numbers", () => {
 
   it("checks the range on the number, whatever its padding", () => {
     assert.equal(packets("0255"), null);
-    assert.deepEqual(packets("0256"), { key: "packetsRange", min: 1, max: 255 });
-    assert.deepEqual(packets("000"), { key: "packetsRange", min: 1, max: 255 });
+    assert.deepEqual(packets("0256"), { problem: "packetsRange", params: { min: 1, max: 255 } });
+    assert.deepEqual(packets("000"), { problem: "packetsRange", params: { min: 1, max: 255 } });
     // Padding is not counted as digits: this is 5, the text the save sends.
     assert.equal(packets("00000000005"), null);
     assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "00000000005" })), [{ op: "set_packets", value: "5" }]);
@@ -757,7 +755,7 @@ describe("padded whole numbers", () => {
   it("keeps a blank unset and text that is not digits as typed", () => {
     assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "  " })), [{ op: "delete_packets" }]);
     assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "+07" })), [{ op: "set_packets", value: "+07" }]);
-    assert.deepEqual(packets("+07"), { key: "packetsRange", min: 1, max: 255 });
+    assert.deepEqual(packets("+07"), { problem: "packetsRange", params: { min: 1, max: 255 } });
   });
 
   it("sends a text leaf of digits with a leading zero as typed", () => {

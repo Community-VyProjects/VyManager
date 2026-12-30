@@ -79,18 +79,17 @@ export function NTPGlobalSettingsModal({
     onOpenChange(next);
   };
 
-  const problemMessage = (problem: NTPSettingsProblem): string => {
-    switch (problem.key) {
+  const problemMessage = (issue: NTPSettingsProblem): string => {
+    switch (issue.problem) {
       case "range":
         return tc("rangeError", {
-          field: problem.field === "localStratum" ? t("field.localStratum") : t("field.ptpPort"),
-          min: problem.values.min,
-          max: problem.values.max,
+          field: issue.field === "localStratum" ? t("field.localStratum") : t("field.ptpPort"),
+          ...issue.params,
         });
       case "ptpInUse":
-        return t("settings.ptpInUse", { servers: problem.servers.join(t("listSeparator")) });
+        return t("settings.ptpInUse", { servers: issue.servers.join(t("listSeparator")) });
       default:
-        return t(`settings.${problem.key}`, problem.values);
+        return t(`settings.${issue.problem}`, issue.params);
     }
   };
 

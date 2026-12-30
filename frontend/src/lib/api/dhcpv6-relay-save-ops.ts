@@ -6,10 +6,11 @@ import type {
   DHCPv6RelaySettings,
   DHCPv6UpstreamInterface,
 } from "./dhcpv6-relay";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { parseWhole } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withDraftValue } from "../multi-value-drafts";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 // ---------------------------------------------------------------------------
@@ -69,14 +70,15 @@ export function normalizeDhcpv6RelayDraft(draft: DHCPv6RelayDraft): DHCPv6RelayS
 // Save check
 // ---------------------------------------------------------------------------
 
-export type DHCPv6RelayProblem =
-  | { key: "listenInvalid"; values: { iface: string; addr: string } }
-  | { key: "upstreamInvalid"; values: { iface: string; addr: string } }
-  | { key: "duplicateAddress"; values: { iface: string; addr: string } }
-  | { key: "hopCountRange"; values: NumberRange }
-  | { key: "listenRequired"; values: Record<string, never> }
-  | { key: "upstreamRequired"; values: Record<string, never> }
-  | { key: "upstreamAddressRequired"; values: { iface: string } };
+export type DHCPv6RelayProblem = SaveIssue<
+  | "listenInvalid"
+  | "upstreamInvalid"
+  | "duplicateAddress"
+  | "hopCountRange"
+  | "listenRequired"
+  | "upstreamRequired"
+  | "upstreamAddressRequired"
+>;
 
 /**
  * The first reason the lab would reject this save, or null. An unchanged save
@@ -96,7 +98,7 @@ export function dhcpv6RelayProblem(
 
   for (const row of updated.listen_interfaces) {
     if (row.address !== null && !isIPv6Address(row.address)) {
-      return { key: "listenInvalid", values: { iface: row.interface, addr: row.address } };
+      return saveIssue("listenInvalid", { iface: row.interface, addr: row.address });
     }
   }
   for (const row of updated.upstream_interfaces) {
@@ -104,19 +106,20 @@ export function dhcpv6RelayProblem(
     const unfinished = unchecked[row.interface] ?? "";
     for (const addr of row.addresses) {
       if (unfinished !== "" && addr === unfinished) continue;
-      if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
-      if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
+      if (!isIPv6Address(addr)) return saveIssue("upstreamInvalid", { iface: row.interface, addr });
+      if (seen.has(canonicalPrefix(addr))) return saveIssue("duplicateAddress", { iface: row.interface, addr });
       seen.add(canonicalPrefix(addr));
     }
   }
   const range = capabilities.ranges.max_hop_count;
-  if (!inRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
+  const hopCount = rangeIssue("hopCountRange", draft.maxHopCount, range);
+  if (hopCount) return hopCount;
 
   if (updated.disabled) return null;
-  if (updated.upstream_interfaces.length === 0) return { key: "upstreamRequired", values: {} };
+  if (updated.upstream_interfaces.length === 0) return saveIssue("upstreamRequired");
   const bare = updated.upstream_interfaces.find((row) => row.addresses.length === 0);
-  if (bare) return { key: "upstreamAddressRequired", values: { iface: bare.interface } };
-  if (updated.listen_interfaces.length === 0) return { key: "listenRequired", values: {} };
+  if (bare) return saveIssue("upstreamAddressRequired", { iface: bare.interface });
+  if (updated.listen_interfaces.length === 0) return saveIssue("listenRequired");
   return null;
 }
 

@@ -1,7 +1,8 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
+import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { leaf, requiredLeaf, text, wholeLeaf } from "../save-ops";
 import { isAsciiText } from "../validators/config-value";
 
@@ -34,17 +35,18 @@ export type RpkiTimerFields = Record<RpkiTimerKey, string>;
 type Caps = Pick<RpkiCapabilities, "ranges" | "features"> | null | undefined;
 
 export type RpkiProblem =
-  | { key: "addressRequired" }
-  | { key: "addressInvalid" }
-  | { key: "addressExists"; name: string }
-  | { key: "portRequired" }
-  | { key: "preferenceRequired" }
-  | { key: "preferenceTaken"; name: string }
-  | { key: "sourceAddressInvalid" }
-  | { key: "sshIncomplete" }
-  | { key: "usernameInvalid" }
-  | { key: "numberInvalid"; field: RpkiRangeKey }
-  | { key: "range"; field: RpkiRangeKey; min: number; max: number };
+  | SaveIssue<
+      | "addressRequired"
+      | "addressInvalid"
+      | "addressExists"
+      | "portRequired"
+      | "preferenceRequired"
+      | "preferenceTaken"
+      | "sourceAddressInvalid"
+      | "sshIncomplete"
+      | "usernameInvalid"
+    >
+  | (SaveIssue<"numberInvalid" | "range"> & { field: RpkiRangeKey });
 
 export function rpkiCacheFields(server: RpkiCacheServer | null | undefined): RpkiCacheFields {
   return {
@@ -89,9 +91,10 @@ export function rpkiRange(caps: Caps, key: RpkiRangeKey): NumberRange | null {
 
 function rangeProblem(caps: Caps, field: RpkiRangeKey, value: string): RpkiProblem | null {
   if (!value) return null;
-  if (!/^\d{1,10}$/.test(value)) return { key: "numberInvalid", field };
+  if (!/^\d{1,10}$/.test(value)) return { ...saveIssue("numberInvalid"), field };
   const range = rpkiRange(caps, field);
-  return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
+  const issue = rangeIssue("range", value, range);
+  return issue && { ...issue, field };
 }
 
 /**
@@ -108,28 +111,28 @@ export function rpkiCacheProblem(
   caps: Caps,
 ): RpkiProblem | null {
   const cache = normalizeCache(fields);
-  if (!cache.address) return { key: "addressRequired" };
-  if (!isIPAddressOrFqdn(cache.address)) return { key: "addressInvalid" };
+  if (!cache.address) return saveIssue("addressRequired");
+  if (!isIPAddressOrFqdn(cache.address)) return saveIssue("addressInvalid");
   if (!original) {
     const key = canonicalAddress(cache.address);
     const taken = servers.find((s) => canonicalAddress(s.address) === key);
-    if (taken) return { key: "addressExists", name: taken.address };
+    if (taken) return saveIssue("addressExists", { name: taken.address });
   }
-  if (!cache.port) return { key: "portRequired" };
+  if (!cache.port) return saveIssue("portRequired");
   const port = rangeProblem(caps, "port", cache.port);
   if (port) return port;
-  if (!cache.preference) return { key: "preferenceRequired" };
+  if (!cache.preference) return saveIssue("preferenceRequired");
   const preference = rangeProblem(caps, "preference", cache.preference);
   if (preference) return preference;
   const self = original?.address ?? cache.address;
   const taken = servers.find((s) => s.address !== self && s.preference != null && wholeText(s.preference) === cache.preference);
-  if (taken) return { key: "preferenceTaken", name: taken.address };
+  if (taken) return saveIssue("preferenceTaken", { name: taken.address });
   if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
-    return { key: "sourceAddressInvalid" };
+    return saveIssue("sourceAddressInvalid");
   }
   if (cache.sshEnabled) {
-    if (!cache.sshKey || !cache.sshUsername) return { key: "sshIncomplete" };
-    if (!isAsciiText(cache.sshUsername, SSH_USERNAME_MAX)) return { key: "usernameInvalid" };
+    if (!cache.sshKey || !cache.sshUsername) return saveIssue("sshIncomplete");
+    if (!isAsciiText(cache.sshUsername, SSH_USERNAME_MAX)) return saveIssue("usernameInvalid");
   }
   return null;
 }

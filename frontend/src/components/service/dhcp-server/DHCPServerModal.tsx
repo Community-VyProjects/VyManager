@@ -191,18 +191,17 @@ export function DHCPServerModal({
       ? validateServerShared(draft, existing.subnet, capabilities.ranges)
       : validateServerCreate(draft, capabilities.ranges);
     if (validationError) {
-      if (validationError.key === "rangeError") {
+      if (validationError.problem === "rangeError") {
         const labels = { lease: t("subnetForm.leaseTime"), clientPrefixLength: t("catalog.labels.client-prefix-length") };
-        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.values }));
+        setError(tc("rangeError", { field: labels[validationError.field], ...validationError.params }));
         return;
       }
-      if (validationError.key === "catalog.valueInvalid") {
+      if (validationError.problem === "catalog.valueInvalid") {
         setError(problemText(validationError));
         return;
       }
-      const { key } = validationError;
-      const values = "values" in validationError ? validationError.values : undefined;
-      setError(isDescriptionProblem(key) ? tc(key, values) : t(key, values));
+      const { problem, params } = validationError;
+      setError(isDescriptionProblem(problem) ? tc(problem, params) : t(problem, params));
       return;
     }
     const badOption = catalogProblem(subnetLeaves, catalogDraft);
@@ -234,7 +233,7 @@ export function DHCPServerModal({
         const config = await dhcpServerService.getConfig();
         const clash = serverClash(draft, config);
         if (clash) {
-          setError(t(clash.key, clash.values));
+          setError(t(clash.problem, clash.params));
           return;
         }
         const idRange = capabilities.ranges.subnet_id;

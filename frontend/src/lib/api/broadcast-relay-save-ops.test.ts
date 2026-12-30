@@ -155,7 +155,7 @@ describe("update", () => {
 
 describe("problem", () => {
   const key = (patch: Partial<BroadcastRelayDraft>, existing: string[] = []) =>
-    broadcastRelayProblem(draft(patch), RANGES, existing)?.key ?? null;
+    broadcastRelayProblem(draft(patch), RANGES, existing)?.problem ?? null;
 
   it("accepts a valid instance", () => {
     assert.equal(key({}), null);
@@ -167,7 +167,7 @@ describe("problem", () => {
     assert.equal(key({ id: "99" }), null);
     assert.equal(key({ id: "5" }, ["5"]), "idExists");
     assert.equal(key({ id: " 05" }, ["5"]), "idExists");
-    assert.deepEqual(broadcastRelayProblem(draft({ id: "0" }), RANGES)?.values, { min: 1, max: 99 });
+    assert.deepEqual(broadcastRelayProblem(draft({ id: "0" }), RANGES)?.params, { min: 1, max: 99 });
     for (const id of ["   ", "12abc", "+5", "0x5", "10000000000"]) assert.equal(key({ id }), "idRange", id);
     // The check reads the id the emit sends: spaces and leading zeros are not part of it.
     assert.equal(key({ id: " 007 " }), null);
@@ -180,7 +180,7 @@ describe("problem", () => {
     for (const port of ["", "0", "65536", "1e2", "8.5"]) assert.equal(key({ port }), "portRange", port);
     assert.equal(key({ port: "65535" }), null);
     for (const port of ["   ", "12abc", "-1", "+5", "0x50", "99999999999", "1".repeat(30)]) assert.equal(key({ port }), "portRange", port);
-    assert.deepEqual(broadcastRelayProblem(draft({ port: "0" }), RANGES)?.values, { min: 1, max: 65535 });
+    assert.deepEqual(broadcastRelayProblem(draft({ port: "0" }), RANGES)?.params, { min: 1, max: 65535 });
     // The check reads the port the emit sends: a whole number, and nothing for any other text.
     assert.equal(key({ port: " 0067 " }), null);
     assert.equal(normalizeBroadcastRelayDraft(draft({ port: " 0067 " })).port, 67);
@@ -207,15 +207,9 @@ describe("problem", () => {
 
   it("checks the description as the lab does: UTF-8 bytes, one line, no quote", () => {
     assert.equal(key({ description: "测".repeat(85) }), null);
-    assert.deepEqual(broadcastRelayProblem(draft({ description: "测".repeat(86) }), RANGES), {
-      key: "descriptionTooLong", values: { max: 255 },
-    });
-    assert.deepEqual(broadcastRelayProblem(draft({ description: "it's" }), RANGES), {
-      key: "descriptionQuote", values: { character: "'" },
-    });
-    assert.deepEqual(broadcastRelayProblem(draft({ description: "a\nb" }), RANGES), {
-      key: "descriptionMultiline", values: {},
-    });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "测".repeat(86) }), RANGES), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "it's" }), RANGES), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.deepEqual(broadcastRelayProblem(draft({ description: "a\nb" }), RANGES), { problem: "descriptionMultiline", params: {} });
   });
 });
 

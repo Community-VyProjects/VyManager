@@ -7,8 +7,8 @@ import type { CGNATProblem } from "@/lib/api/cgnat-save-ops";
 export function useCgnatProblemText(): (problem: CGNATProblem) => string {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
-  return ({ key, values }) =>
-    key === "perUserLimitInvalid"
-      ? tc("rangeError", { field: t("cgnat.perUserPortLimit"), ...values })
-      : t(`cgnat.problems.${key}`, values);
+  return ({ problem, params }) =>
+    problem === "perUserLimitInvalid"
+      ? tc("rangeError", { field: t("cgnat.perUserPortLimit"), ...params })
+      : t(`cgnat.problems.${problem}`, params);
 }

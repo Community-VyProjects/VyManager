@@ -77,11 +77,11 @@ export function SaltMinionSettingsModal({
       ...draft,
       masters: withDraftValue(draft.masters, masterDraft, canonicalAddress),
     };
-    const problem = saltMinionProblem(submitted, intervalRange);
-    if (problem) {
+    const issue = saltMinionProblem(submitted, intervalRange);
+    if (issue) {
       setError(
-        problem.key === "intervalRange" ? tc("rangeError", { field: t("settings.interval"), ...problem.values })
-          : t(`problem.${problem.key}`, problem.values),
+        issue.problem === "intervalRange" ? tc("rangeError", { field: t("settings.interval"), ...issue.params })
+          : t(`problem.${issue.problem}`, issue.params),
       );
       return;
     }
