@@ -1,7 +1,6 @@
-"""Aliased GraphQL op fields and their results for the dashboard reads.
+"""Aliased GraphQL op fields and their results, for every VyOS op sent over GraphQL.
 
-The dashboard batches several VyOS ops into one GraphQL POST, one aliased
-field each. A ``Show`` field reads an op path that the feature's mapper
+One POST may carry several ops, one aliased field each. A ``Show`` field reads an op path that the feature's mapper
 returns. VyOS answers a command that failed with ``success: false``,
 ``data: null`` and the command output in ``errors``; a field error leaves the
 alias out or null. Both are a failed read, never empty output, so the fields
@@ -31,7 +30,17 @@ class EnumValue(str):
     """An op input whose type is a GraphQL enum: written without quotes."""
 
 
+class Variable(str):
+    """An op input the document takes as a variable: ``Variable("name")`` is written ``$name``."""
+
+
+# The key literal of a document that takes the API key as the variable ``$key``.
+KEY_VARIABLE = "$key"
+
+
 def _input(value: Any) -> str:
+    if isinstance(value, Variable):
+        return f"${value}"
     return str(value) if isinstance(value, EnumValue) else json.dumps(value)
 
 
@@ -45,10 +54,10 @@ def op_field(
 ) -> str:
     """One aliased typed op field with no path (``ShowSummaryCpu``).
 
-    ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``): the
-    VyOS schema takes the key inside ``data``. ``args`` are the op's other
-    inputs (``{"detail": True}``), each JSON-encoded after the key, or bare
-    for an ``EnumValue``.
+    ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``) or
+    ``KEY_VARIABLE``: the VyOS schema takes the key inside ``data``. ``args``
+    are the op's other inputs (``{"detail": True}``), each JSON-encoded after
+    the key, or bare for an ``EnumValue`` or a ``Variable``.
 
     ``op_error`` selects the text of the op's own error. Only for an op that
     raises the named kinds (``UnconfiguredSubsystem``): on both labs the plain
@@ -142,7 +151,7 @@ def gql_errors(gql: Optional[dict], alias: str) -> str:
     """The device's error text for one failed alias: the op's own, then the other lines; ``""`` when none."""
     message = str(_op_error(gql, alias).get("message") or "")
     lines = [line for line in _error_lines(gql, alias) if line != _OP_ERROR_MARKER]
-    return "\n".join([message, *lines] if message else lines)
+    return "\n".join([message, *lines] if message else lines).strip()
 
 
 def gql_text(gql: Optional[dict], alias: str) -> Optional[str]:

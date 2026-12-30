@@ -23,9 +23,9 @@ from vyos_mappers.container.container_versions import get_container_mapper
 
 def _doc(field):
     return (
-        "mutation ($key: String!, $name: String!) { "
-        + field
-        + "(data: {key: $key, name: $name}) { success errors data { result } } }"
+        "mutation ($key: String, $name: String!) { "
+        f"{field}: {field}(data: {{key: $key, name: $name}}) "
+        "{ success errors op_mode_error { name message } data { result } } }"
     )
 
 
@@ -146,7 +146,7 @@ def _build_client(monkeypatch, scripted_body):
 
 
 def test_restart_posts_restart_mutation(monkeypatch):
-    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
     client = _build_client(monkeypatch, body)
 
     resp = client.post("/vyos/container/restart", json={"container_name": "web"})
@@ -186,12 +186,37 @@ def test_graphql_failure_surfaces_error(monkeypatch):
 
     resp = client.post("/vyos/container/image/pull", json={"image": "nginx:1.27"})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["success"] is False
-    assert "pull failed" in resp.json()["error"]
+    assert resp.json() == {"success": False, "output": None, "error": "pull failed"}
+
+
+def test_a_refused_op_carries_the_device_text(monkeypatch):
+    """Both labs answer a failed pull or delete with ``errors: null`` and the text in ``op_mode_error``."""
+    text = "Trying to pull t.invalid/x:1...\nError: pinging container registry t.invalid: no such host"
+    refused = {
+        "success": False,
+        "errors": None,
+        "op_mode_error": {"name": "InternalError", "message": text + "\n"},
+        "data": None,
+    }
+    client = _build_client(monkeypatch, {"data": {"AddImageContainer": refused}})
+    resp = client.post("/vyos/container/image/pull", json={"image": "t.invalid/x:1"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"success": False, "output": None, "error": text}
+
+
+@pytest.mark.parametrize("result, success", [("", True), ("done", True), (None, False)])
+def test_a_restart_that_failed_is_not_reported_as_done(monkeypatch, result, success):
+    """Both labs answer a failed restart with ``success: true`` and a null result, a good one with ``""``."""
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "op_mode_error": None,
+                                          "data": {"result": result}}}}
+    client = _build_client(monkeypatch, body)
+    resp = client.post("/vyos/container/restart", json={"container_name": "web"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"success": success, "output": result or None, "error": None}
 
 
 def test_ssh_key_gate_still_enforced(monkeypatch):
-    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
     client = _build_client(monkeypatch, body)
 
     _ROW["value"] = {
@@ -214,7 +239,7 @@ def test_ssh_key_gate_still_enforced(monkeypatch):
 
 
 def test_invalid_name_rejected_before_any_call(monkeypatch):
-    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
     client = _build_client(monkeypatch, body)
 
     resp = client.post("/vyos/container/restart", json={"container_name": "bad name; rm -rf /"})
@@ -285,7 +310,7 @@ def test_delete_ref_posts_the_delete_mutation(monkeypatch):
 
 
 def test_api_key_and_name_never_enter_the_query_text(monkeypatch):
-    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
     client = _build_client(monkeypatch, body)
     client.post("/vyos/container/restart", json={"container_name": "web"})
     assert _FakeAsyncClient.last_json is not None
@@ -300,7 +325,7 @@ def test_mutations_come_from_the_registry_mapper(monkeypatch):
             return GraphQLMutation("RestartContainer", "tagged-restart")
 
     monkeypatch.setitem(CommandMapperRegistry._features, "container", Tagged)
-    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": None}}}}
+    body = {"data": {"RestartContainer": {"success": True, "errors": None, "data": {"result": ""}}}}
     client = _build_client(monkeypatch, body)
     resp = client.post("/vyos/container/restart", json={"container_name": "web"})
     assert resp.status_code == 200, resp.text
@@ -383,17 +408,17 @@ def test_graphql_parts_that_are_not_objects_are_a_failed_reply(monkeypatch, body
     client = _build_client(monkeypatch, body)
     resp = client.post("/vyos/container/image/pull", json={"image": "nginx:1.27"})
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"success": False, "output": None, "error": "AddImageContainer failed"}
+    assert resp.json() == {"success": False, "output": None, "error": None}
 
 
-def test_graphql_empty_errors_names_the_mutation(monkeypatch):
+def test_graphql_failure_without_text_leaves_the_words_to_the_screen(monkeypatch):
     body = {"data": {"AddImageContainer": {"success": False, "errors": None, "data": None}}}
     client = _build_client(monkeypatch, body)
 
     resp = client.post("/vyos/container/image/pull", json={"image": "nginx:1.27"})
     assert resp.status_code == 200, resp.text
     assert resp.json()["success"] is False
-    assert "AddImageContainer failed" in resp.json()["error"]
+    assert resp.json()["error"] is None
 
 
 @pytest.mark.parametrize("version", ["1.4.3", "1.5", "2026.09.23-0027-rolling"])
@@ -402,7 +427,9 @@ def test_mapper_mutation_documents(version):
     mapper = get_container_mapper(version)
     assert mapper.add_image_mutation() == GraphQLMutation("AddImageContainer", ADD_DOC)
     assert mapper.delete_image_mutation() == GraphQLMutation("DeleteImageContainer", DELETE_DOC)
-    assert mapper.restart_mutation() == GraphQLMutation("RestartContainer", RESTART_DOC)
+    assert mapper.restart_mutation() == GraphQLMutation(
+        "RestartContainer", RESTART_DOC, null_result_failed=True
+    )
 
 
 def test_invalid_image_ref_detail_names_the_image(monkeypatch):

@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from starlette.concurrency import run_in_threadpool
 
+from gql_show import gql_result, gql_succeeded
 from vyos_mappers.pppoe_server import PPPoEServerMapper
 
 logger = logging.getLogger(__name__)
@@ -308,16 +309,11 @@ async def fetch_accel_ppp_sessions(
         body = resp.json()
         if body.get("errors"):
             logger.warning("PPPoE GraphQL field errors: %s", body["errors"])
-        data = body.get("data") or {}
-        node = data.get("ShowSessionsAccelppp") or {}
-        if not node.get("success"):
+        data = body.get("data")
+        if not gql_succeeded(data, "ShowSessionsAccelppp"):
             return None
-        result = (node.get("data") or {}).get("result")
-        sessions = parse_accel_ppp_sessions(result)
-        iface_node = data.get("ShowInterfaces") or {}
-        if iface_node.get("success"):
-            mtus = parse_interface_mtus((iface_node.get("data") or {}).get("result"))
-            apply_interface_mtus(sessions, mtus)
+        sessions = parse_accel_ppp_sessions(gql_result(data, "ShowSessionsAccelppp"))
+        apply_interface_mtus(sessions, parse_interface_mtus(gql_result(data, "ShowInterfaces")))
         return sessions
     except Exception as exc:
         if isinstance(exc, httpx.TimeoutException):
@@ -342,11 +338,7 @@ async def fetch_interface_mtus(service, mapper: PPPoEServerMapper) -> Dict[str, 
             logger.warning("ShowInterfaces MTU HTTP error %d", response.status_code)
             return {}
         body = response.json()
-        node = (body.get("data") or {}).get("ShowInterfaces") or {}
-        if not node.get("success"):
-            return {}
-        result = (node.get("data") or {}).get("result")
-        return parse_interface_mtus(result)
+        return parse_interface_mtus(gql_result(body.get("data"), "ShowInterfaces"))
     except Exception as exc:
         if isinstance(exc, httpx.TimeoutException):
             logger.warning("ShowInterfaces MTU fetch timed out")

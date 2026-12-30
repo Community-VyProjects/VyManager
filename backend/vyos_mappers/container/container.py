@@ -15,6 +15,8 @@ here too.
 
 from typing import Any, Dict, List, NamedTuple, Tuple
 
+from gql_show import KEY_VARIABLE, Variable, op_field
+
 from ..base import VersionedNodeMapper
 
 BASE = ["container"]
@@ -34,18 +36,20 @@ class GraphQLMutation(NamedTuple):
 
     The document takes ``$key`` and ``$name`` as variables, so neither the API
     key nor the client value is ever written into the query text.
+
+    ``null_result_failed``: the op answers a failure with ``success: true`` and
+    a null result, and a success with its output (an empty string).
     """
 
     field: str
     document: str
+    null_result_failed: bool = False
 
 
-def _mutation(field: str) -> GraphQLMutation:
+def _mutation(field: str, *, null_result_failed: bool = False) -> GraphQLMutation:
+    op = op_field(field, field, KEY_VARIABLE, {"name": Variable("name")}, op_error=True)
     return GraphQLMutation(
-        field,
-        "mutation ($key: String!, $name: String!) { "
-        f"{field}(data: {{key: $key, name: $name}}) "
-        "{ success errors data { result } } }",
+        field, "mutation ($key: String, $name: String!) { " + op + " }", null_result_failed
     )
 
 
@@ -191,7 +195,7 @@ class ContainerMapper(VersionedNodeMapper):
         return _mutation("DeleteImageContainer")
 
     def restart_mutation(self) -> GraphQLMutation:
-        return _mutation("RestartContainer")
+        return _mutation("RestartContainer", null_result_failed=True)
 
     # ========================================================================
     # Top-level delete

@@ -182,9 +182,9 @@ def test_apply_interface_mtus_joins_on_session_ifname():
 def test_mapper_sessions_query_joins_interfaces_on_same_post(version):
     assert _mapper(version).sessions_query() == (
         "query ($key: String) { "
-        'ShowSessionsAccelppp(data: {key: $key, protocol: "pppoe"}) '
+        'ShowSessionsAccelppp: ShowSessionsAccelppp(data: {key: $key, protocol: "pppoe"}) '
         "{ success errors data { result } } "
-        "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+        "ShowInterfaces: ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
     )
 
 
@@ -193,7 +193,7 @@ def test_mapper_interfaces_mtu_query_and_show_path(version):
     mapper = _mapper(version)
     assert mapper.interfaces_mtu_query() == (
         "query ($key: String) { "
-        "ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
+        "ShowInterfaces: ShowInterfaces(data: {key: $key}) { success errors data { result } } }"
     )
     assert mapper.sessions_show_path() == ["pppoe-server", "sessions"]
 
@@ -257,6 +257,24 @@ def test_fetch_sessions_sends_the_mapper_query_with_the_key_as_a_variable(monkey
         "auth": ("vyos", "se\"cret"),
     }]
     assert sessions is not None and sessions[0].mtu == 1492
+
+
+@pytest.mark.parametrize("sessions_node, interfaces_node, expected", [
+    # No pppoe-server configured (both labs): the text table decides.
+    ({"success": False, "errors": ["op_mode_error"], "data": None}, {"success": True, "data": {"result": []}}, None),
+    (None, None, None),
+    ({"success": True, "data": {"result": []}}, None, []),
+    ({"success": True, "data": {"result": [{"ifname": "ppp0", "username": "u"}]}},
+     {"success": False, "errors": ["KeyError('mtu')"], "data": None}, [None]),
+])
+def test_fetch_sessions_by_op_result(monkeypatch, sessions_node, interfaces_node, expected):
+    import asyncio
+    from pppoe_status import fetch_accel_ppp_sessions
+
+    body = {"data": {"ShowSessionsAccelppp": sessions_node, "ShowInterfaces": interfaces_node}}
+    _patch_httpx(monkeypatch, [], body)
+    sessions = asyncio.run(fetch_accel_ppp_sessions(_graphql_service(), _mapper()))
+    assert (sessions if sessions is None else [session.mtu for session in sessions]) == expected
 
 
 def test_fetch_interface_mtus_sends_the_mapper_query_with_the_key_as_a_variable(monkeypatch):

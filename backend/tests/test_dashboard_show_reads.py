@@ -22,7 +22,16 @@ from fastapi import HTTPException, Request
 import dashboard_broadcaster as pump
 import routers.show as show_router
 from firewall_statistics import fetch_firewall_statistics_text, firewall_gql_fields
-from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
+from gql_show import (
+    KEY_VARIABLE,
+    EnumValue,
+    Variable,
+    gql_errors,
+    gql_result,
+    gql_text,
+    op_field,
+    show_field,
+)
 from hardware_status import build_hardware_status, hardware_gql_fields
 from transceiver_status import transceiver_gql_fields
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
@@ -121,6 +130,13 @@ def test_a_successful_read_returns_its_result():
     # Empty output is a good read, not a failure.
     assert gql_text(gql, "Empty") == ""
     assert gql_result(None, "Text") is None
+
+
+def test_inputs_sent_as_variables_are_written_as_names():
+    field = op_field(
+        "A", "ClearX", KEY_VARIABLE, {"family": EnumValue("inet"), "address": Variable("ip"), "text": "$ip"}
+    )
+    assert field == 'A: ClearX(data: {key: $key, family: inet, address: $ip, text: "$ip"}) ' + SELECTION
 
 
 def test_gql_errors_joins_the_device_lines():

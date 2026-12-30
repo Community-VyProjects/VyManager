@@ -17,9 +17,11 @@ from typing import Any, List, Optional
 import httpx
 from pydantic import BaseModel
 
+from gql_show import gql_errors, gql_result, gql_succeeded, op_field, op_unconfigured
+
 logger = logging.getLogger(__name__)
 
-_UNCONFIGURED = "UnconfiguredSubsystem"
+_STATUS_OP = "ShowDynamicStatusDns"
 
 
 class DynamicDnsHostStatus(BaseModel):
@@ -45,12 +47,7 @@ def dynamic_status_gql_query(key_literal: str) -> dict:
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``).
     Forwarding statistics are a different op and are not requested.
     """
-    field = (
-        "ShowDynamicStatusDns(data: {key: "
-        + key_literal
-        + "}) { success errors op_mode_error { name message } data { result } }"
-    )
-    return {"query": "{ " + field + " }"}
+    return {"query": "{ " + op_field(_STATUS_OP, _STATUS_OP, key_literal, op_error=True) + " }"}
 
 
 def _text(value: Any) -> Optional[str]:
@@ -103,15 +100,13 @@ def parse_dynamic_dns_status(result: Any) -> List[DynamicDnsHostStatus]:
     return hosts
 
 
-def _from_node(node: dict) -> DynamicDnsStatusResponse:
-    if not node.get("success"):
-        error = node.get("op_mode_error") or {}
-        if error.get("name") == _UNCONFIGURED:
-            return DynamicDnsStatusResponse(available=True, hosts=[])
-        logger.warning("ShowDynamicStatusDns op failed: %s", node.get("errors"))
+def _status_from(gql: Optional[dict]) -> DynamicDnsStatusResponse:
+    if op_unconfigured(gql, _STATUS_OP):
+        return DynamicDnsStatusResponse(available=True, hosts=[])
+    if not gql_succeeded(gql, _STATUS_OP):
+        logger.warning("%s op failed: %s", _STATUS_OP, gql_errors(gql, _STATUS_OP))
         return DynamicDnsStatusResponse(available=False)
-    result = (node.get("data") or {}).get("result")
-    return DynamicDnsStatusResponse(available=True, hosts=parse_dynamic_dns_status(result))
+    return DynamicDnsStatusResponse(available=True, hosts=parse_dynamic_dns_status(gql_result(gql, _STATUS_OP)))
 
 
 async def fetch_dynamic_dns_status(service) -> DynamicDnsStatusResponse:
@@ -132,8 +127,7 @@ async def fetch_dynamic_dns_status(service) -> DynamicDnsStatusResponse:
         body = resp.json()
         if body.get("errors"):
             logger.warning("ShowDynamicStatusDns field errors: %s", body["errors"])
-        node = (body.get("data") or {}).get("ShowDynamicStatusDns") or {}
-        return _from_node(node)
+        return _status_from(body.get("data"))
     except Exception as exc:
         if isinstance(exc, httpx.TimeoutException):
             logger.warning("ShowDynamicStatusDns fetch timed out")
