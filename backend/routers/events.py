@@ -289,9 +289,9 @@ async def _gather_banner_state(request: Request, hears: FrozenSet[str]) -> Dict[
 def _no_config_changes() -> Dict[str, Any]:
     return {
         "has_changes": False,
-        "added": {},
-        "removed": {},
-        "modified": {},
+        "added": [],
+        "removed": [],
+        "modified": [],
         "summary": {"added": 0, "removed": 0, "modified": 0},
         "discard_keeps": False,
     }
