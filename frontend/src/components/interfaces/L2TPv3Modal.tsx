@@ -39,6 +39,7 @@ import {
   type L2TPv3ProblemKey,
 } from "@/lib/api/l2tpv3-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -85,6 +86,7 @@ const PROBLEM_TAB: Record<L2TPv3ProblemKey, L2TPv3Tab> = {
   baseReachableTimeRange: "ipv6",
   dadTransmitsRange: "ipv6",
   mirrorSelf: "advanced",
+  mirrorWithRedirect: "advanced",
 };
 
 interface L2TPv3ModalProps {
@@ -151,7 +153,7 @@ export function L2TPv3Modal({
 
   // An empty name reuses the shared common message.
   const problemText = (p: L2TPv3Problem) => {
-    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {

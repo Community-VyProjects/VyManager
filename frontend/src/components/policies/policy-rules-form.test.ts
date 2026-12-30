@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/access-list";
 import type { PrefixListCapabilitiesResponse, PrefixListRule } from "@/lib/api/prefix-list";
@@ -7,6 +6,7 @@ import { PICKED_NAME_KEYS } from "@/lib/api/route-map-save-ops";
 import { startingRuleForm } from "./prefix-list-rule-form";
 import { PICKED_NAME_LABEL, problemTab, ruleIssueParams } from "./route-map-rule-form";
 import { endpointParts, startingRuleForm as startingAccessRuleForm } from "./access-list-rule-form";
+import { messageCatalog } from "@/lib/test-messages";
 
 describe("prefix-list form helpers", () => {
   const caps = {
@@ -93,7 +93,7 @@ describe("route-map problem tab", () => {
 
   it("every picked name has a label, and the message arguments carry it", () => {
     assert.deepEqual(Object.keys(PICKED_NAME_LABEL), [...PICKED_NAME_KEYS]);
-    const { field } = JSON.parse(readFileSync("messages/en/routeMapRuleModal.json", "utf8"));
+    const { field } = messageCatalog("en", "routeMapRuleModal");
     for (const label of Object.values(PICKED_NAME_LABEL)) assert.ok(label.slice("field.".length) in field, label);
     assert.deepEqual(
       ruleIssueParams({ params: { rule: "10", value: "R'M", character: "'" }, field: "call" }, (label) => `<${label}>`),

@@ -533,7 +533,7 @@ export function bridgeProblem(
     if (issue) return issue;
   }
 
-  const shared = subProblem(stored, n, sub, ETHERNET_SUB_RULES);
+  const shared = subProblem(stored, n, original?.name ?? n.name, sub, ETHERNET_SUB_RULES);
   if (shared) return shared;
 
   // A lower MTU must still hold every stored vif, and one below the IPv6 minimum needs IPv6 off.

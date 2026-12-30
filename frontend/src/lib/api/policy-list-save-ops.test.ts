@@ -33,6 +33,7 @@ import {
 } from "./policy-list";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 const KINDS: PolicyListKind[] = ["as-path-list", "community-list", "extcommunity-list", "large-community-list"];
 const TAG_NAME = "[-_a-zA-Z0-9]+";
@@ -502,13 +503,10 @@ describe("save check texts", () => {
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const catalog = (name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
-      const errors = { ...catalog("common"), ...catalog("policyList").errors };
+      const errors = { ...messageCatalog(locale, "common"), ...messageCatalog(locale, "policyList").errors };
       for (const issue of issues) {
         assert.ok(issue);
-        // `{name}` or `{parts, plural, ...}`; the `{# part}` inside a plural is not a value.
-        const read = [...new Set([...String(errors[issue.problem]).matchAll(/\{(\w+)(?=[,}])/g)].map((match) => match[1]))];
-        assert.deepEqual(read.sort(), Object.keys(issue.params).sort(), `${locale} ${issue.problem}`);
+        assert.deepEqual(textValues(errors[issue.problem]), issueValues(issue), `${locale} ${issue.problem}`);
       }
     }
   });

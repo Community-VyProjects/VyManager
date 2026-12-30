@@ -31,9 +31,9 @@ import {
   type GroupProblemKey,
 } from "./firewall-groups-save-ops";
 import type { FirewallGroup, FirewallGroupsCapabilities, GroupsConfigResponse, GroupType } from "./types/firewall-groups";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
-const read = (file: string) => readFileSync(`${FRONTEND}/${file}`, "utf8");
 
 const INCLUDE_TYPES: GroupType[] = [
   "address-group",
@@ -404,15 +404,14 @@ describe("group save check", () => {
     ].map((patch) => problem(null, patch, config(group("address-group")))!);
     assert.deepEqual(found.map((issue) => issue.problem).sort(), Object.keys(PROBLEM_FIELD).sort());
     for (const locale of ["en", "zh-CN"]) {
-      const { errors } = JSON.parse(read(`messages/${locale}/firewallGroups.json`));
-      const common = JSON.parse(read(`messages/${locale}/common.json`));
+      const { errors } = messageCatalog(locale, "firewallGroups");
+      const common = messageCatalog(locale, "common");
       const shared = Object.keys(PROBLEM_FIELD).filter((key) => key === "alreadyConfigured" || isDescriptionProblem(key));
       for (const key of shared) assert.equal(key in errors, false, `${locale} ${key}`);
       const texts = { ...errors, ...Object.fromEntries(shared.map((key) => [key, common[key]])) };
       assert.deepEqual(Object.keys(texts).sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
-      for (const { problem: key, params } of found) {
-        const reads = [...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort();
-        assert.deepEqual(reads, Object.keys(params).sort(), `${locale} ${key}`);
+      for (const issue of found) {
+        assert.deepEqual(textValues(texts[issue.problem]), issueValues(issue), `${locale} ${issue.problem}`);
       }
     }
   });

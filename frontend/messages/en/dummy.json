@@ -39,7 +39,6 @@
       "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix",
       "macInvalid": "MAC address is not valid",
-      "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",
       "bridgeMemberVrf": "A bridge member cannot have a VRF",
       "bridgeMemberAddress": "A bridge member cannot have IP addresses",
       "updateFailed": "Failed to update dummy interface",

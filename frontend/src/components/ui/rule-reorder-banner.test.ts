@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { messageCatalog } from "@/lib/test-messages";
 
 // Every screen that lets the user drag rows shows an unsaved rule order through the one
 // RuleReorderBanner. The scan takes every screen with a drag context: it either renders the shared
@@ -8,13 +9,11 @@ import { describe, it } from "node:test";
 // Not followed: a drag context reached through a wrapper component under another name, and a rule
 // order changed without dragging.
 const SRC = new URL("../../", import.meta.url);
-const MESSAGES = new URL("../../../messages/", import.meta.url);
 const SHARED = "components/ui/rule-reorder-banner.tsx";
 const files = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .map((path) => path.replaceAll("\\", "/"))
   .filter((path) => path.endsWith(".tsx"));
 const read = (path: string) => readFileSync(new URL(path, SRC), "utf8");
-const catalog = (locale: string, name: string) => JSON.parse(readFileSync(new URL(`${locale}/${name}.json`, MESSAGES), "utf8"));
 
 /** Drag contexts that sort something other than rules, saved as it is dropped. */
 const NOT_RULES: Record<string, string> = {
@@ -118,7 +117,7 @@ describe("the rule reorder banner", () => {
       ["ruleReorder.title", "ruleReorder.renumbered", "cancel", "ruleReorder.saving", "ruleReorder.save"],
     );
     for (const locale of ["en", "zh-CN"]) {
-      const common = catalog(locale, "common");
+      const common = messageCatalog(locale, "common");
       assert.deepEqual(Object.keys(common.ruleReorder), ["title", "renumbered", "save", "saving"], locale);
       assert.ok(common.ruleReorder.renumbered.includes("{count"), locale);
       for (const [name, group] of [
@@ -130,9 +129,9 @@ describe("the rule reorder banner", () => {
         ["firewallCommon", "reorderBanner"],
         ["nat", "reorder"],
       ]) {
-        assert.equal(group in catalog(locale, name), false, `${locale} ${name}`);
+        assert.equal(group in messageCatalog(locale, name), false, `${locale} ${name}`);
       }
-      assert.deepEqual(Object.keys(catalog(locale, "policyList").reorder), ["failed"], locale);
+      assert.deepEqual(Object.keys(messageCatalog(locale, "policyList").reorder), ["failed"], locale);
     }
   });
 

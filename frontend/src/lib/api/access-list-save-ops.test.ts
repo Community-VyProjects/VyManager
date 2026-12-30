@@ -26,6 +26,7 @@ import {
 } from "./access-list";
 import { apiClient } from "./client";
 import { isDescriptionProblem } from "../validators/description";
+import { issueValues, messageCatalog, textValues } from "@/lib/test-messages";
 
 const CAPS: AccessListCapabilitiesResponse = {
   version: "1.5",
@@ -718,12 +719,6 @@ describe("op coverage", () => {
   });
 });
 
-/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
-const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
-/** The values an issue carries. */
-const carried = ({ params }: { params: object }) => Object.keys(params).sort();
-const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
-
 describe("save check texts", () => {
   const rule = (over: Partial<AccessListRuleForm>, listType: "ipv4" | "ipv6" = "ipv4", extended = false) =>
     accessListRuleProblem(listType, extended, null, form(over), CAPS, [V4]);
@@ -765,16 +760,16 @@ describe("save check texts", () => {
     for (const [key, problem] of Object.entries(PROBLEMS)) assert.equal(problem?.problem, key, key);
     for (const locale of ["en", "zh-CN"]) {
       const own = Object.keys(PROBLEMS).filter((key) => !isDescriptionProblem(key));
-      assert.deepEqual(Object.keys(catalog(locale, "accessList").errors).sort(), own.sort(), locale);
+      assert.deepEqual(Object.keys(messageCatalog(locale, "accessList").errors).sort(), own.sort(), locale);
     }
   });
 
   it("each text of both locales reads exactly the values its problem carries", () => {
     for (const locale of ["en", "zh-CN"]) {
-      const errors = { ...catalog(locale, "common"), ...catalog(locale, "accessList").errors };
+      const errors = { ...messageCatalog(locale, "common"), ...messageCatalog(locale, "accessList").errors };
       for (const [key, problem] of Object.entries(PROBLEMS)) {
         assert.ok(problem, key);
-        assert.deepEqual(textValues(errors[key]), carried(problem), `${locale} ${key}`);
+        assert.deepEqual(textValues(errors[key]), issueValues(problem), `${locale} ${key}`);
       }
     }
   });

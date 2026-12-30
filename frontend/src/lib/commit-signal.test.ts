@@ -6,6 +6,7 @@ import {
   CommitWatcher, TOAST_EVERY_MS, barFor, committedId, hearEvent, mayToast, noticeFor, notifyCommitted,
   onCommitted, pageName, toastFor, visitOf, type PageMark,
 } from "./commit-signal";
+import { messageCatalog, textValues } from "@/lib/test-messages";
 
 const me: PendingAuthor = { name: "Me", mine: true, other_organization: false };
 const bob: PendingAuthor = { name: "Bob", mine: false, other_organization: false };
@@ -432,8 +433,7 @@ describe("what the bar says", () => {
     assert.deepEqual(toastFor("removed"), { variant: "info", title: "removedTitle", message: "removedMessage" });
   });
 
-  it("has every word it can ask for in both languages", async () => {
-    const { readFileSync } = await import("node:fs");
+  it("has every word it can ask for in both languages", () => {
     // Every key the component can ask for, with the values it passes.
     const words: Record<string, string[]> = {
       committedTitle: ["name"], restoredTitle: ["name"], discardedTitle: ["name"], uncleanTitle: ["name"],
@@ -442,13 +442,11 @@ describe("what the bar says", () => {
       committedBy: ["name"], restoredBy: ["name"], discardedBy: ["name"], removedBy: ["name"],
       reloadToSee: [], reloadToChange: [], reload: [], dismiss: [],
     };
-    const placeholders = (message: string) =>
-      [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();
     for (const language of ["en", "zh-CN"]) {
-      const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).commitNotice;
+      const messages = messageCatalog(language, "configChanges").commitNotice;
       assert.deepEqual(Object.keys(messages).sort(), Object.keys(words).sort(), language);
       for (const [key, values] of Object.entries(words)) {
-        assert.deepEqual(placeholders(messages[key]), values, `${language} ${key}`);
+        assert.deepEqual(textValues(messages[key]), values, `${language} ${key}`);
       }
     }
   });

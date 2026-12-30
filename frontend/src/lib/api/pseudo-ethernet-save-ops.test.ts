@@ -563,6 +563,8 @@ describe("pseudoEthernetProblem", () => {
     assert.equal(key(create((f) => { f.addresses = ["192.0.2.300/24"]; })), "addressInvalid");
     assert.equal(create((f) => { f.addresses = ["dhcp", "dhcpv6", "192.0.2.1/24"]; }), null);
     assert.equal(key(create((f) => { f.mirror_ingress = "eth2"; f.redirect = "eth3"; })), "mirrorWithRedirect");
+    // The target can be picked before the name is typed.
+    assert.equal(key(create((f) => { f.mirror_egress = "peth7"; f.name = " peth7 "; })), "mirrorSelf");
     assert.equal(key(create((f) => { f.ipv6.address_eui64 = ["2001:db8::1/64"]; })), "eui64Invalid");
     assert.equal(key(create((f) => { f.ip.adjust_mss = "clamp"; })), "ipAdjustMssInvalid");
     assert.equal(create((f) => { f.ip.adjust_mss = "clamp-mss-to-pmtu"; f.ipv6.adjust_mss = "1400"; }), null);

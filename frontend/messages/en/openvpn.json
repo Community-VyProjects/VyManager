@@ -233,8 +233,6 @@
     "clientNameDuplicate": "Client {name} is listed twice",
     "clientNameColon": "Client name {name} cannot contain a colon",
     "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix",
-    "interfaceIdentifierInvalid": "Interface identifier must be the last 64 bits of an address, such as ::1",
-    "mirrorSelf": "An interface cannot mirror traffic to itself",
-    "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time"
+    "interfaceIdentifierInvalid": "Interface identifier must be the last 64 bits of an address, such as ::1"
   }
 }

@@ -30,6 +30,7 @@ import {
   type OpenvpnSaveContext,
 } from "./openvpn-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "../validators/description";
+import { isMirrorProblem } from "../mirror-redirect";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import {
   openvpnService,
@@ -45,6 +46,7 @@ import { apiClient } from "./client";
 import { firstFreeName } from "../free-name";
 import { MASKED_SECRET } from "../save-ops";
 import { rangeLabelKeys } from "@/lib/test-source";
+import { messageCatalog, messageKeys, textValues } from "@/lib/test-messages";
 
 // The capabilities both labs answer with (GET /vyos/openvpn/capabilities).
 const CAPS14: OpenvpnCapabilities = {
@@ -2896,26 +2898,21 @@ describe("source locks", () => {
   });
 
   it("has a message for every problem, in both locales and in the same order", () => {
-    const en = JSON.parse(read("../../../messages/en/openvpn.json"));
-    const zh = JSON.parse(read("../../../messages/zh-CN/openvpn.json"));
-    const flat = (value: unknown, prefix = ""): string[] =>
-      value && typeof value === "object"
-        ? Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))
-        : [prefix];
-    assert.deepEqual(flat(zh), flat(en));
-    // The name, capabilities, mask and description problems reuse the shared common messages, adjust-mss the shared IP section's.
+    const en = messageCatalog("en", "openvpn");
+    const zh = messageCatalog("zh-CN", "openvpn");
+    assert.deepEqual(messageKeys(zh), messageKeys(en));
+    // The name, capabilities, mask, description and mirror problems reuse the shared common messages, adjust-mss the shared IP section's.
     const adjustMss = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
     const elsewhere = ["nameRequired", "capabilitiesMissing", "secretIsMask", "secretContainsMask", ...adjustMss];
     const ranged = rangeLabelKeys(read("../../components/openvpn/OpenvpnFieldControls.tsx"));
     for (const k of ranged) assert.ok(k in OPENVPN_PROBLEM_TAB, k);
-    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !ranged.has(k) && !isDescriptionProblem(k));
-    const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
+    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k) && !ranged.has(k) && !isDescriptionProblem(k) && !isMirrorProblem(k));
+    const ethernet = messageCatalog("en", "ethernet");
     for (const k of adjustMss) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
     assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k) || ranged.has(k)).sort(), [...expected].sort());
     for (const locale of [en, zh]) {
       for (const [problemKey, placeholders] of Object.entries(PROBLEM_PLACEHOLDERS)) {
-        const found = [...String(locale.errors[problemKey]).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-        assert.deepEqual(found, [...placeholders].sort(), problemKey);
+        assert.deepEqual(textValues(locale.errors[problemKey]), [...placeholders].sort(), problemKey);
       }
     }
   });

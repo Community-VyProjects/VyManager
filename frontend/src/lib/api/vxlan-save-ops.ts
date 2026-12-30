@@ -23,6 +23,7 @@ import { withDraftValue } from "../multi-value-drafts";
 import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey } from "@/lib/mirror-redirect";
 import { flag, leaf, multi, op, rawText, requiredLeaf, text, textList } from "../save-ops";
 
 // ============================================================================
@@ -373,20 +374,6 @@ function vlanOps(ops: VxlanBatchOperation[], before: Norm["vlans"], after: Norm[
   }
 }
 
-/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
-function mirrorOps(ops: VxlanBatchOperation[], before: Norm, after: Norm, mirrorNode: boolean): void {
-  const leavesBefore = Boolean(before.mirror_ingress || before.mirror_egress);
-  const leavesAfter = Boolean(after.mirror_ingress || after.mirror_egress);
-  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect,
-  // so a mirror that ends empty is removed as one node.
-  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
-    ops.push(op("delete_mirror"));
-    return;
-  }
-  leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirror_ingress, after.mirror_ingress);
-  leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirror_egress, after.mirror_egress);
-}
-
 function diffOps(before: Norm, after: Norm, mirrorNode: boolean): VxlanBatchOperation[] {
   const ops: VxlanBatchOperation[] = [];
   leaf(ops, "set_vni", "delete_vni", before.vni, after.vni);
@@ -456,7 +443,7 @@ export type VxlanProblemKey =
   | "groupNeedsSourceInterface"
   | "groupWithRemote"
   | "addressFamilyMixed"
-  | "mirrorWithRedirect"
+  | MirrorProblemKey
   | "vlanToVniNeedsBridge"
   | "neighborSuppressNeedsBridge"
   | "bridgeMemberVrf"
@@ -571,7 +558,7 @@ export interface VxlanSaveContext {
 }
 
 /** The verify rules of `interfaces vxlan` (vni vs external, endpoints, families, bridge). */
-function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem | null {
+function verifyProblem(n: Norm, ownName: string, ctx: VxlanSaveContext, caps: Caps): VxlanProblem | null {
   const p = n.parameters;
   const others = ctx.others ?? [];
   if (!n.vni && !p.external) return problem("vniOrExternal");
@@ -601,7 +588,8 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem
   // The underlay is one family: the source address and every remote.
   const families = new Set([n.source_address, ...n.remotes].filter(Boolean).map((a) => a.includes(":")));
   if (families.size > 1) return problem("addressFamilyMixed");
-  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
+  const mirror = mirrorIssue(n, ownName);
+  if (mirror) return problem(mirror.problem, mirror.params);
   if (ctx.bridgeMember) {
     if (n.vrf) return problem("bridgeMemberVrf");
     if (n.addresses.length > 0) return problem("bridgeMemberAddress");
@@ -668,7 +656,7 @@ export function vxlanProblem(
   if (numbers) return numbers;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
 
-  const verify = verifyProblem(n, ctx, caps);
+  const verify = verifyProblem(n, original ? original.name : n.name, ctx, caps);
   if (verify) return verify;
 
   const p = n.parameters;

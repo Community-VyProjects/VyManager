@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
+import { messageCatalog } from "@/lib/test-messages";
 
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure; the policy list screens use caughtMessage instead.
@@ -118,10 +119,10 @@ describe("the policy list screen's reorder", () => {
   it("keeps the drag text once, in the common catalog of both locales", () => {
     const keys = ["instructions", "start", "over", "overNone", "end", "endNone", "cancel", "rule", "roleDescription"];
     for (const locale of ["en", "zh-CN"]) {
-      const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
+      const common = messageCatalog(locale, "common");
       assert.deepEqual(Object.keys(common.ruleDrag), keys, locale);
-      assert.equal("dnd" in JSON.parse(readFileSync(`messages/${locale}/routeMap.json`, "utf8")), false, locale);
-      assert.equal("reorder" in JSON.parse(readFileSync(`messages/${locale}/policyList.json`, "utf8")), true, locale);
+      assert.equal("dnd" in messageCatalog(locale, "routeMap"), false, locale);
+      assert.equal("reorder" in messageCatalog(locale, "policyList"), true, locale);
     }
     const helper = readFileSync("src/lib/rule-drag-accessibility.ts", "utf8");
     const read = [...helper.matchAll(/\btc\("ruleDrag\.(\w+)"/g)].map((match) => match[1]);

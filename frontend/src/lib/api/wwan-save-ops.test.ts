@@ -20,6 +20,7 @@ import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import type { EthernetOp } from "./types/ethernet";
 import { MASKED_SECRET } from "../save-ops";
+import { messageCatalog, messageKeys, messageText, textValues } from "@/lib/test-messages";
 
 // ============================================================================
 // Fixtures
@@ -544,6 +545,8 @@ describe("wwanProblem", () => {
     assert.equal(key(create((f) => { f.addresses = ["192.0.2.1"]; })), "addressInvalid");
     assert.equal(create((f) => { f.addresses = ["dhcp", "dhcpv6", "192.0.2.1/24", "2001:db8::1/64"]; }), null);
     assert.equal(key(create((f) => { f.mirror_ingress = "eth2"; f.redirect = "eth3"; })), "mirrorWithRedirect");
+    // The target can be picked before the name is typed.
+    assert.equal(key(create((f) => { f.mirror_egress = "wwan7"; f.name = " wwan7 "; })), "mirrorSelf");
     assert.equal(key(create((f) => { f.ip.adjust_mss = "clamp"; })), "ipAdjustMssInvalid");
     assert.equal(key(create((f) => { f.ip.adjust_mss = "535"; })), "ipAdjustMssInvalid");
     assert.equal(key(create((f) => { f.ipv6.adjust_mss = "65536"; })), "ipv6AdjustMssInvalid");
@@ -799,48 +802,42 @@ describe("the WWAN screen's sources", () => {
   });
 
   it("has every message it shows in both languages, with the same placeholders", () => {
-    const placeholders = (text: string) => (text.match(/\{[a-zA-Z]+/g) ?? []).sort().join();
-    const lookup = (locale: string, file: string, path: string): string => {
-      let node: unknown = JSON.parse(read(`messages/${locale}/${file}.json`));
-      for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];
-      assert.equal(typeof node, "string", `${locale} ${file} ${path}`);
-      return node as string;
-    };
     const shown: [string, string, string][] = [
       ["wwan", "tabs.connection", ""],
       ["wwan", "validation.namePattern", ""],
       ["wwan", "validation.apnRequired", ""],
       ["wwan", "validation.apnInvalid", ""],
-      ["ethernet", "errors.mtuNeedsIpv6Off", "{min"],
+      ["ethernet", "errors.mtuNeedsIpv6Off", "min"],
       ["wwan", "create.description", ""],
-      ["wwan", "edit.title", "{name"],
+      ["wwan", "edit.title", "name"],
       ["wwan", "edit.description", ""],
-      ["wwan", "delete.apn", "{apn"],
+      ["wwan", "delete.apn", "apn"],
       ["interfaces", "create.wwanInterface", ""],
-      ["common", "alreadyConfigured", "{name"],
+      ["common", "alreadyConfigured", "name"],
       ["common", "interfaceNameRequired", ""],
       ["pppoe", "routing.connectOnDemand", ""],
-      ["common", "defaultPlaceholder", "{value"],
+      ["common", "defaultPlaceholder", "value"],
       ["pppoe", "modal.errors.authenticationIncomplete", ""],
       ["pppoe", "modal.errors.usernameNotAscii", ""],
-      ["pppoe", "modal.errors.usernameTooLong", "{max"],
-      ["common", "secretIsMask", "{field"],
-      ["common", "secretContainsMask", "{field"],
+      ["pppoe", "modal.errors.usernameTooLong", "max"],
+      ["common", "secretIsMask", "field"],
+      ["common", "secretContainsMask", "field"],
       ["pppoe", "modal.errors.passwordNotAscii", ""],
-      ["pppoe", "modal.errors.passwordTooLong", "{max"],
+      ["pppoe", "modal.errors.passwordTooLong", "max"],
       ["ethernet", "modal.createFailed", ""],
       ["ethernet", "modal.editFailed", ""],
-      ["ethernet", "delete.title", "{name"],
+      ["ethernet", "delete.title", "name"],
       ["ethernet", "delete.confirm", ""],
       ["ethernet", "delete.failed", ""],
     ];
     for (const [file, path, expected] of shown) {
-      for (const locale of ["en", "zh-CN"]) assert.equal(placeholders(lookup(locale, file, path)), expected, `${locale} ${file} ${path}`);
+      for (const locale of ["en", "zh-CN"]) {
+        const text = messageText(messageCatalog(locale, file), path) ?? assert.fail(`${locale} ${file} ${path}`);
+        assert.equal(textValues(text).join(), expected, `${locale} ${file} ${path}`);
+      }
     }
     // The catalog holds nothing the screen no longer reads.
-    const flat = (node: unknown, prefix = ""): string[] =>
-      typeof node === "string" ? [prefix] : Object.entries(node as object).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k));
     const own = shown.filter(([file]) => file === "wwan").map(([, path]) => path);
-    for (const locale of ["en", "zh-CN"]) assert.deepEqual(flat(JSON.parse(read(`messages/${locale}/wwan.json`))), own, locale);
+    for (const locale of ["en", "zh-CN"]) assert.deepEqual(messageKeys(messageCatalog(locale, "wwan")), own, locale);
   });
 });

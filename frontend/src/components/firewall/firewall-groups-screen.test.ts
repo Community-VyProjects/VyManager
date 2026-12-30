@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { GROUP_TYPES, PROBLEM_FIELD } from "../../lib/api/firewall-groups-save-ops";
 import { isDescriptionProblem } from "../../lib/validators/description";
+import { messageCatalog, messageKeys, messageTexts } from "@/lib/test-messages";
 
 const PAGE = "src/app/firewall/groups/page.tsx";
 const MODAL = "src/components/firewall/GroupModal.tsx";
@@ -125,15 +126,11 @@ describe("the firewall groups page permissions", () => {
 });
 
 describe("the firewallGroups catalog", () => {
-  const flatten = (value: object, prefix = ""): [string, string][] =>
-    Object.entries(value).flatMap(([key, child]) =>
-      typeof child === "string" ? [[prefix + key, child] as [string, string]] : flatten(child, `${prefix}${key}.`),
-    );
-  const catalog = (locale: string, name: string) => flatten(JSON.parse(read(`messages/${locale}/${name}.json`)));
+  const catalog = (locale: string, name: string) => messageTexts(messageCatalog(locale, name));
 
   it("holds the keys the screen reads and no other, in one order", () => {
-    const keys = catalog("en", "firewallGroups").map(([key]) => key);
-    assert.deepEqual(catalog("zh-CN", "firewallGroups").map(([key]) => key), keys);
+    const keys = messageKeys(messageCatalog("en", "firewallGroups"));
+    assert.deepEqual(messageKeys(messageCatalog("zh-CN", "firewallGroups")), keys);
     const literal = [...(page + modal).matchAll(/\bt\("([\w.]+)"/g)].map((match) => match[1]);
     const all = GROUP_TYPES.map(({ message }) => message);
     const listed = GROUP_TYPES.filter(({ members }) => members).map(({ message }) => message);

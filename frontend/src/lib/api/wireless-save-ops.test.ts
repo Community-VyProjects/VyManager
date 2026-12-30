@@ -27,6 +27,7 @@ import {
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { MASKED_SECRET } from "../save-ops";
+import { messageCatalog, messageKeys, messageText, textValues } from "@/lib/test-messages";
 
 // ============================================================================
 // Fixtures
@@ -1247,6 +1248,7 @@ describe("wirelessProblem", () => {
     assert.equal(wirelessProblemTab(of((f) => { f.addresses = ["192.0.2.1"]; })!), "addresses");
     assert.equal(key(of((f) => { f.mac = "02:00"; })), "macInvalid");
     assert.equal(key(of((f) => { f.mirror_ingress = "eth1"; f.redirect = "eth2"; })), "mirrorWithRedirect");
+    assert.equal(key(of((f) => { f.mirror_ingress = wlan().name; })), "mirrorSelf");
     assert.equal(key(of((f) => { f.ip.arp_cache_timeout = "0"; })), "range");
     assert.equal(key(of((f) => { f.dhcp_options.reject = ["192.0.2.300"]; })), "rejectInvalid");
     // An IPv6 network address only where the device takes one.
@@ -1494,13 +1496,6 @@ describe("the wireless screen's sources", () => {
   });
 
   it("has every message it shows in both languages, with the same placeholders", () => {
-    const placeholders = (text: string) => (text.match(/\{[a-zA-Z]+/g) ?? []).sort().join();
-    const lookup = (locale: string, file: string, path: string): string => {
-      let node: unknown = JSON.parse(read(`messages/${locale}/${file}.json`));
-      for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];
-      assert.equal(typeof node, "string", `${locale} ${file} ${path}`);
-      return node as string;
-    };
     const shown: [string, string, string][] = [
       ["wireless", "tabs.accessPoint", ""],
       ["wireless", "tabs.capabilities", ""],
@@ -1524,16 +1519,16 @@ describe("the wireless screen's sources", () => {
       ["wireless", "security.groupCipher", ""],
       ["wireless", "security.groupMgmtCipher", ""],
       ["wireless", "security.radiusServers", ""],
-      ["wireless", "security.radiusServer", "{server"],
-      ["wireless", "security.radiusServerRow", "{position"],
-      ["wireless", "security.removeRadiusServer", "{server"],
-      ["wireless", "security.removeRadiusServerRow", "{position"],
+      ["wireless", "security.radiusServer", "server"],
+      ["wireless", "security.radiusServerRow", "position"],
+      ["wireless", "security.removeRadiusServer", "server"],
+      ["wireless", "security.removeRadiusServerRow", "position"],
       ["wireless", "security.sharedSecret", ""],
       ["wireless", "security.accounting", ""],
       ["wireless", "security.disableServer", ""],
       ["wireless", "security.wepKeys", ""],
-      ["wireless", "security.wepKey", "{position"],
-      ["wireless", "security.storedWepKeys", "{count"],
+      ["wireless", "security.wepKey", "position"],
+      ["wireless", "security.storedWepKeys", "count"],
       ["wireless", "security.removeStoredWepKeys", ""],
       ["wireless", "security.stationFilter", ""],
       ["wireless", "security.stationMode", ""],
@@ -1568,70 +1563,71 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.namePattern", ""],
       ["wireless", "validation.typeRequired", ""],
       ["wireless", "validation.ssidRequired", ""],
-      ["wireless", "validation.ssidTooLong", "{max"],
+      ["wireless", "validation.ssidTooLong", "max"],
       ["wireless", "validation.bssidInvalid", ""],
       ["wireless", "validation.countryCodeRequired", ""],
-      ["wireless", "validation.stationRadioTaken", "{device,{name"],
-      ["common", "secretIsMask", "{field"],
-      ["common", "secretContainsMask", "{field"],
-      ["wireless", "validation.passphraseLength", "{max,{min"],
+      ["wireless", "validation.stationRadioTaken", "device,name"],
+      ["common", "secretIsMask", "field"],
+      ["common", "secretContainsMask", "field"],
+      ["wireless", "validation.passphraseLength", "max,min"],
       ["wireless", "validation.usernameNeedsPassphrase", ""],
       ["wireless", "validation.wpaNeedsKey", ""],
-      ["wireless", "validation.radiusSourceAddressInvalid", "{value"],
-      ["wireless", "validation.radiusServerRequired", "{position"],
-      ["wireless", "validation.radiusServerInvalid", "{value"],
-      ["wireless", "validation.radiusServerDuplicate", "{server"],
-      ["wireless", "validation.radiusKeyRequired", "{server"],
-      ["wireless", "validation.radiusKeyNotAscii", "{server"],
-      ["wireless", "validation.radiusKeyTooLong", "{max,{server"],
-      ["wireless", "validation.radiusPortRange", "{max,{min,{server"],
+      ["wireless", "validation.radiusSourceAddressInvalid", "value"],
+      ["wireless", "validation.radiusServerRequired", "position"],
+      ["wireless", "validation.radiusServerInvalid", "value"],
+      ["wireless", "validation.radiusServerDuplicate", "server"],
+      ["wireless", "validation.radiusKeyRequired", "server"],
+      ["wireless", "validation.radiusKeyNotAscii", "server"],
+      ["wireless", "validation.radiusKeyTooLong", "max,server"],
+      ["wireless", "validation.radiusPortRange", "max,min,server"],
       ["wireless", "validation.wepKeyRequired", ""],
-      ["wireless", "validation.wepKeyInvalid", "{position"],
-      ["wireless", "validation.wepKeyDuplicate", "{position"],
-      ["wireless", "validation.stationMacInvalid", "{value"],
-      ["wireless", "validation.stbcRxInvalid", "{digits"],
+      ["wireless", "validation.wepKeyInvalid", "position"],
+      ["wireless", "validation.wepKeyDuplicate", "position"],
+      ["wireless", "validation.stationMacInvalid", "value"],
+      ["wireless", "validation.stbcRxInvalid", "digits"],
       ["wireless", "validation.vhtNeedsHt", ""],
       ["wireless", "validation.heNeedsChannelWidth", ""],
       ["wireless", "validation.beamformNeedsAntennas", ""],
       ["wireless", "validation.wpa3NeedsFrameProtection", ""],
       ["wireless", "create.description", ""],
-      ["wireless", "edit.title", "{name"],
+      ["wireless", "edit.title", "name"],
       ["wireless", "edit.description", ""],
-      ["wireless", "delete.ssid", "{ssid"],
+      ["wireless", "delete.ssid", "ssid"],
       ["interfaces", "create.wirelessInterface", ""],
       ["interfaces", "table.security", ""],
       ["interfaces", "table.addresses", ""],
       ["interfaces", "table.channel", ""],
-      ["common", "alreadyConfigured", "{name"],
+      ["common", "alreadyConfigured", "name"],
       ["common", "interfaceNameRequired", ""],
-      ["common", "rangeError", "{field,{max,{min"],
-      ["common", "rowError", "{error,{name"],
+      ["common", "rangeError", "field,max,min"],
+      ["common", "rowError", "error,name"],
       ["common", "addServer", ""],
       ["common", "server", ""],
       ["common", "port", ""],
       ["common", "sourceAddress", ""],
       ["common", "username", ""],
-      ["common", "defaultPlaceholder", "{value"],
+      ["common", "defaultPlaceholder", "value"],
       ["pppoe", "modal.errors.usernameNotAscii", ""],
-      ["pppoe", "modal.errors.usernameTooLong", "{max"],
+      ["pppoe", "modal.errors.usernameTooLong", "max"],
       ["ethernet", "modal.passphrase", ""],
       ["ethernet", "modal.hwId", ""],
       ["ethernet", "fields.macAddress", ""],
       ["ethernet", "errors.hwIdInvalid", ""],
       ["ethernet", "modal.createFailed", ""],
       ["ethernet", "modal.editFailed", ""],
-      ["ethernet", "delete.title", "{name"],
+      ["ethernet", "delete.title", "name"],
       ["ethernet", "delete.confirm", ""],
       ["ethernet", "delete.failed", ""],
     ];
     for (const [file, path, expected] of shown) {
-      for (const locale of ["en", "zh-CN"]) assert.equal(placeholders(lookup(locale, file, path)), expected, `${locale} ${file} ${path}`);
+      for (const locale of ["en", "zh-CN"]) {
+        const text = messageText(messageCatalog(locale, file), path) ?? assert.fail(`${locale} ${file} ${path}`);
+        assert.equal(textValues(text).join(), expected, `${locale} ${file} ${path}`);
+      }
     }
     // The catalog holds nothing the screen no longer reads.
-    const flat = (node: unknown, prefix = ""): string[] =>
-      typeof node === "string" ? [prefix] : Object.entries(node as object).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k));
     const own = shown.filter(([file]) => file === "wireless").map(([, path]) => path);
-    for (const locale of ["en", "zh-CN"]) assert.deepEqual(flat(JSON.parse(read(`messages/${locale}/wireless.json`))), own, locale);
+    for (const locale of ["en", "zh-CN"]) assert.deepEqual(messageKeys(messageCatalog(locale, "wireless")), own, locale);
     // Every own key is read by a screen file, directly or through a problem key or a label map.
     const sources = screen.join("") + saveOps;
     for (const path of own) {

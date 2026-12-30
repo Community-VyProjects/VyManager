@@ -85,9 +85,6 @@ class DummyInterfaceMapper(VersionedNodeMapper):
     def get_address(self, interface: str, address: str) -> List[str]:
         return self._base(interface) + ["address", address]
 
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
-
     def get_mtu(self, interface: str, mtu: str) -> List[str]:
         return self._base(interface) + ["mtu", mtu]
 

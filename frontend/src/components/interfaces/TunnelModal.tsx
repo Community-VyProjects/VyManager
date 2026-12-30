@@ -47,6 +47,7 @@ import {
   valueKey,
 } from "@/lib/api/tunnel-save-ops";
 import { DESCRIPTION_MAX_BYTES, isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { FLOWLABEL_BOUNDS, FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
@@ -159,7 +160,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
 
   // An empty name reuses the shared common message.
   const problemText = (p: TunnelProblem) => {
-    if (isDescriptionProblem(p.key)) return tc(p.key, p.values);
+    if (isDescriptionProblem(p.key) || isMirrorProblem(p.key)) return tc(p.key, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (p.key === "ipAdjustMssInvalid" || p.key === "ipv6AdjustMssInvalid") {

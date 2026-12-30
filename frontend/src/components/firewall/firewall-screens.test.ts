@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { messageCatalog, messageTexts, textValues } from "@/lib/test-messages";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -12,13 +13,7 @@ const MODALS = ["BridgeRuleModal", "BridgeChainModal", "CreateCustomBridgeChainM
 );
 const ROW = "src/components/firewall/BridgeRuleRow.tsx";
 
-type Catalog = { [key: string]: string | Catalog };
-const flatten = (value: Catalog, prefix = ""): [string, string][] =>
-  Object.entries(value).flatMap(([key, child]) =>
-    typeof child === "string" ? [[prefix + key, child] as [string, string]] : flatten(child, `${prefix}${key}.`),
-  );
-const catalog = (locale: string, name: string) =>
-  new Map(flatten(JSON.parse(read(`messages/${locale}/${name}.json`)) as Catalog));
+const catalog = (locale: string, name: string) => new Map(messageTexts(messageCatalog(locale, name)));
 
 describe("the bridge, flowtables and global options screens", () => {
   it("show failures through caughtMessage in the shared error line", () => {
@@ -110,8 +105,7 @@ describe("their catalogs", () => {
         const texts = catalog(locale, name);
         for (const [key, params] of Object.entries(keys)) {
           const text = texts.get(key) ?? assert.fail(`${locale} ${name}.${key}`);
-          const used = [...new Set([...text.matchAll(/\{(\w+)[,}]/g)].map((match) => match[1]))].sort();
-          assert.deepEqual(used, params, `${locale} ${name}.${key}`);
+          assert.deepEqual(textValues(text), params, `${locale} ${name}.${key}`);
         }
       }
     }

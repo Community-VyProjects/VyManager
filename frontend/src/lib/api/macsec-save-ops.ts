@@ -29,6 +29,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "@/lib/validators/d
 import { isMacAddress } from "@/lib/validators/mac-address";
 import { isDhcpOptionText, isDuid } from "@/lib/validators/dhcp-option";
 import { isHostName } from "@/lib/validators/host-name";
+import { mirrorIssue, mirrorOps, type MirrorProblemKey, type MirrorLeaves } from "@/lib/mirror-redirect";
 import {
   flag,
   isSecretMask,
@@ -554,6 +555,10 @@ function normalize(d: MacsecDraft, caps: Caps): Norm {
   };
 }
 
+function mirrorLeaves(n: Norm): MirrorLeaves {
+  return { mirror_ingress: n.mirrorIngress, mirror_egress: n.mirrorEgress, redirect: n.redirect };
+}
+
 function normalizedOriginal(original: MacsecInterface | null, caps: Caps): Norm {
   if (!original) {
     const blank = macsecDraft(null, caps);
@@ -772,14 +777,7 @@ export function macsecSaveOps(original: MacsecInterface | null, draft: MacsecDra
     ops.push(op("delete_dhcpv6_options"));
   }
 
-  // A bare `mirror {}` (left by deleting both leaves) still blocks redirect, so
-  // a draft without a mirror leaf deletes the node whenever the device has it.
-  if (!after.mirrorIngress && !after.mirrorEgress && original?.mirror_configured) {
-    ops.push(op("delete_mirror"));
-  } else {
-    leaf(ops, "set_mirror_ingress", "delete_mirror_ingress", before.mirrorIngress, after.mirrorIngress);
-    leaf(ops, "set_mirror_egress", "delete_mirror_egress", before.mirrorEgress, after.mirrorEgress);
-  }
+  mirrorOps(ops, mirrorLeaves(before), mirrorLeaves(after), original?.mirror_configured ?? false);
   leaf(ops, "set_redirect", "delete_redirect", before.redirect, after.redirect);
 
   return ops;
@@ -846,7 +844,7 @@ export type MacsecProblemKey =
   | "pdInterfaceDuplicate"
   | "pdAddressRange"
   | "pdSlaIdRange"
-  | "mirrorRedirect";
+  | MirrorProblemKey;
 
 export interface MacsecProblem {
   key: MacsecProblemKey;
@@ -1066,6 +1064,6 @@ export function macsecSaveProblem(
     const dhcpv6 = dhcpv6Problem(draft, after, ranges);
     if (dhcpv6) return dhcpv6;
   }
-  if ((after.mirrorIngress || after.mirrorEgress) && after.redirect) return problem("mirrorRedirect");
-  return null;
+  const mirror = mirrorIssue(mirrorLeaves(after), original ? original.name : text(draft.name));
+  return mirror ? problem(mirror.problem, mirror.params) : null;
 }

@@ -5,6 +5,7 @@ import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields
 import type { WireGuardProblem } from "@/lib/api/wireguard-save-ops";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { isMirrorProblem } from "@/lib/mirror-redirect";
 import { isFieldRange } from "@/lib/save-issue";
 
 /** Translates a WireGuard save problem with its `{min}`/`{max}`/`{name}` values. */
@@ -36,6 +37,7 @@ export function useWireGuardProblemText(): (problem: WireGuardProblem) => string
       const name = problem.values?.name;
       return name === undefined ? line : tc("rowError", { name, error: line });
     }
+    if (isMirrorProblem(problem.key)) return tc(problem.key, problem.values);
     if (problem.key === "capabilitiesMissing") return tc("capabilitiesMissing");
     if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
       return te(`errors.${problem.key}`, { ...problem.values, ...list(problem.lists) });

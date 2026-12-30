@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { createTranslator } from "next-intl";
 import { bgpProblemText, type BgpProblem } from "./bgp-problem-text";
+import { messageCatalog } from "@/lib/test-messages";
 
 const text = (problem: BgpProblem) => {
-  const read = (name: string) => JSON.parse(readFileSync(`messages/en/${name}.json`, "utf8"));
-  const messages = { bgp: read("bgp"), common: read("common") };
+  const messages = { bgp: messageCatalog("en", "bgp"), common: messageCatalog("en", "common") };
   const t = createTranslator({ locale: "en", messages, namespace: "bgp" });
   const tc = createTranslator({ locale: "en", messages, namespace: "common" });
   const [t2, tc2] = [t, tc] as unknown as Parameters<typeof bgpProblemText>;
