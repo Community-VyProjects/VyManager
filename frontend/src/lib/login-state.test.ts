@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, it } from "node:test";
 import { getActiveOrgId } from "@/lib/api/org-context";
 import { sessionService, type ActiveSession, type OrganizationMembership } from "@/lib/api/session";
@@ -51,9 +52,14 @@ describe("the end of a login", () => {
   it("is read again as the other user's when one signed in under an open page", async () => {
     sessionService.getCurrentSession = async () => session("second");
     sessionService.listOrganizations = async () => organizations("second") as Awaited<ReturnType<typeof sessionService.listOrganizations>>;
+    // Also when the first user's own read had not answered yet: the page waits for one to.
+    useOrgStore.setState({ loaded: false });
     readOtherLogin();
-    assert.equal(kept().on, null);
+    // Still loading, so the frame does not take "no session yet" for "no session" (AppLayout).
+    assert.deepEqual([kept().on, kept().isLoading], [null, true]);
     await settled();
-    assert.deepEqual([kept().on, kept().asked], ["second", "second"]);
+    assert.deepEqual([kept().on, kept().asked, kept().loaded], ["second", "second", true]);
+    const frame = readFileSync("src/components/layout/AppLayout.tsx", "utf8");
+    assert.match(frame, /if \(\s*!isChecking &&\s*!isLoading &&\s*!allowWithoutInstance &&\s*shouldRedirectToSites\(appliance, !!activeSession\)\s*\) \{\s*router\.push\("\/sites"\);/);
   });
 });
