@@ -127,6 +127,14 @@ describe("session answers that overlap", () => {
     useSessionStore.setState({ activeSession: null });
     await useSessionStore.getState().loadSession();
     assert.deepEqual(state(), [null, "session.connectRouterFailed", true, false]);
+    // The mode is taken from whoever answers about it, also when the session stays unknown.
+    sessionService.connectLocal = async () => { throw { message: "x", status: 404 }; };
+    await useSessionStore.getState().loadSession();
+    assert.deepEqual(state(), [null, "session.loadFailed", false, false]);
+    useSessionStore.setState({ appliance: true });
+    sessionService.getOnboardingStatus = async () => ({ needs_onboarding: false }) as Awaited<ReturnType<typeof original.getOnboardingStatus>>;
+    await useSessionStore.getState().loadSession();
+    assert.deepEqual(state(), [null, "session.loadFailed", false, false]);
   });
 
   it("says nothing of a failed session read when a newer one answered, but fails a connect that failed", async () => {

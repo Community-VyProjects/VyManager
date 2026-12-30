@@ -83,6 +83,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     let failure = sessionResult.status === "rejected" ? sessionResult.reason : null;
 
     const statusFailed = statusResult.status === "rejected";
+    // Without an answer about the mode, a known session keeps the mode it came with.
+    let modeKnown = !statusFailed;
     if (!session && (appliance || statusFailed)) {
       try {
         await sessionService.connectLocal();
@@ -90,9 +92,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         failure = null;
         appliance = true;
       } catch (error) {
-        // With no answer at all, the session and the mode known so far stay.
-        const nothingNew = statusFailed && failure !== null && get().activeSession !== null;
-        if ((apiStatus(error) !== 404 || appliance) && !nothingNew) {
+        const notAppliance = apiStatus(error) === 404 && !appliance;
+        modeKnown ||= notAppliance;
+        const keepsKnown = !modeKnown && failure !== null && get().activeSession !== null;
+        if (!notAppliance && !keepsKnown) {
           if (read.overtaken()) return;
           set({
             activeSession: null,
@@ -108,7 +111,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     // Not knowing the session is not the answer that there is none.
     if (failure !== null) {
       if (read.overtaken()) return;
-      set({ ...sessionError(failure, "session.loadFailed"), isLoading: false });
+      set({ ...sessionError(failure, "session.loadFailed"), isLoading: false, ...(modeKnown && { appliance }) });
       return;
     }
     if (!read.answered()) return;
