@@ -6,7 +6,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { INTERFACE_TYPE_FEATURES } from "@/lib/interface-types";
 import { navigation } from "@/lib/navigation";
 import {
-  INFRASTRUCTURE_FEATURES, MULTICAST_FEATURES, PAGE_FEATURES, STATIC_FAILOVER_FEATURES, UNICAST_PROTOCOL_FEATURES,
+  INFRASTRUCTURE_FEATURES, MULTICAST_FEATURES, PAGE_FEATURES, STATIC_FAILOVER_FEATURES, UNICAST_PROTOCOL_FEATURES, readableTabs,
 } from "@/lib/page-features";
 import { historyShown } from "@/components/config/commit-history";
 import { englishSearchI18n } from "./i18n";
@@ -135,14 +135,17 @@ describe("what the search index asks and offers by permission", () => {
     }
   });
 
-  it("opens a page of several features by the features of its tabs", () => {
-    for (const [entry, table] of [
-      [FeatureGroup.UNICAST_PROTOCOLS, UNICAST_PROTOCOL_FEATURES],
-      [FeatureGroup.STATIC_ROUTES, STATIC_FAILOVER_FEATURES],
-      [FeatureGroup.ROUTING_INFRASTRUCTURE, INFRASTRUCTURE_FEATURES],
-      [FeatureGroup.MULTICAST, MULTICAST_FEATURES],
+  it("opens a page of several features by the features of its tabs, and lists only the readable ones", () => {
+    for (const [entry, table, name, file] of [
+      [FeatureGroup.UNICAST_PROTOCOLS, UNICAST_PROTOCOL_FEATURES, "UNICAST_PROTOCOL_FEATURES", "unicast-protocols/page.tsx"],
+      [FeatureGroup.STATIC_ROUTES, STATIC_FAILOVER_FEATURES, "STATIC_FAILOVER_FEATURES", "static-failover/layout.tsx"],
+      [FeatureGroup.ROUTING_INFRASTRUCTURE, INFRASTRUCTURE_FEATURES, "INFRASTRUCTURE_FEATURES", "infrastructure/page.tsx"],
+      [FeatureGroup.MULTICAST, MULTICAST_FEATURES, "MULTICAST_FEATURES", "multicast/page.tsx"],
     ] as const) {
       assert.deepEqual([...PAGE_FEATURES[entry]].sort(), Object.values(table).flat().sort(), entry);
+      const calls = readFileSync(`src/app/routing/${file}`, "utf8").match(/readableTabs\([^)]*\)/g);
+      assert.deepEqual(calls, [`readableTabs(${name}, canRead)`], file);
     }
+    assert.deepEqual(readableTabs(MULTICAST_FEATURES, (feature) => feature !== FeatureGroup.PIM), ["igmp-proxy", "pim6"]);
   });
 });

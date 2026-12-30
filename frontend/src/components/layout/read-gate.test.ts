@@ -524,16 +524,10 @@ function exemptEntriesWithFeature(menu: ReturnType<typeof menuEntries>): string[
 }
 
 /**
- * The FeatureGroup members an expression names: a member, a list of members, a top-level constant
- * that is one of those, or `<constant list of objects>.map((item) => item.<key>)`. Undefined for
- * anything else.
+ * The FeatureGroup members an expression names: a member, a list of members, or the shared list of
+ * a menu entry. Undefined for anything else.
  */
 function featuresNamed(expression: ts.Expression, source: ts.SourceFile): string[] | undefined {
-  const constant = (name: string) =>
-    source.statements
-      .filter(ts.isVariableStatement)
-      .flatMap((statement) => [...statement.declarationList.declarations])
-      .find((declaration) => declaration.name.getText() === name)?.initializer;
   const bare = (node: ts.Expression): ts.Expression =>
     ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? bare(node.expression) : node;
   const node = bare(expression);
@@ -545,25 +539,6 @@ function featuresNamed(expression: ts.Expression, source: ts.SourceFile): string
   }
   if (ts.isArrayLiteralExpression(node)) {
     const members = node.elements.map((element) => featuresNamed(element, source));
-    return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
-  }
-  if (ts.isIdentifier(node)) {
-    const initializer = constant(node.text);
-    return initializer ? featuresNamed(initializer, source) : undefined;
-  }
-  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "map" && node.arguments.length === 1) {
-    const [pick] = node.arguments;
-    const list = ts.isIdentifier(node.expression.expression) ? constant(node.expression.expression.text) : undefined;
-    const items = list && bare(list);
-    if (!items || !ts.isArrayLiteralExpression(items) || !ts.isArrowFunction(pick) || pick.parameters.length !== 1 || ts.isBlock(pick.body)) return undefined;
-    const picked = bare(pick.body);
-    if (!ts.isPropertyAccessExpression(picked) || picked.expression.getText() !== pick.parameters[0].name.getText()) return undefined;
-    const members = items.elements.map((item) => {
-      const value = ts.isObjectLiteralExpression(item)
-        ? item.properties.filter(ts.isPropertyAssignment).find((property) => property.name.getText() === picked.name.text)?.initializer
-        : undefined;
-      return value ? featuresNamed(value, source) : undefined;
-    });
     return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
   }
   return undefined;

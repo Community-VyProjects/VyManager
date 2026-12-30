@@ -29,12 +29,18 @@ const grant = (permissions: Record<string, string>) => {
 /** The reads under way, each answered by the test. */
 let reads: { url: string; answer: () => void }[] = [];
 
+const INTERFACES = [
+  { name: "lan-of-wg", type: "wireguard" },
+  { name: "lan-of-ovpn", type: "openvpn" },
+  { name: "lan-of-vrf", type: "vrf" },
+];
+
 const answerOf = (url: string, from: string | null) => {
   if (url.includes("/dhcp-server/config")) {
     return { shared_networks: [{ name: `lan-of-${from}`, authoritative: true, subnets: [] }] };
   }
   if (url.includes("/ethernet/config")) return { interfaces: [{ name: "lan-of-eth", type: "ethernet", addresses: [] }] };
-  if (url.includes("/show/all-interfaces")) return { interfaces: [{ name: "lan-of-wg", type: "wireguard" }], total: 1 };
+  if (url.includes("/show/all-interfaces")) return { interfaces: INTERFACES, total: INTERFACES.length };
   return url.includes("/firewall/zones/config")
     ? { zones: [{ name: "firewall", interfaces: [], vrfs: [], description: "firewall" }] }
     : {};
@@ -304,6 +310,13 @@ describe("the search while its index is read", { timeout: 20_000 }, () => {
     await openPage();
     assert.deepEqual(await askedPaths(), ["show/all-interfaces", "vpn/wireguard/config"]);
     assert.deepEqual(interfaces(), ["lan-of-wg"]);
+    // The interfaces with a screen outside the Interfaces page.
+    for (const [feature, name] of [["OPENVPN", "lan-of-ovpn"], ["VRF", "lan-of-vrf"]]) {
+      grant({ [feature]: "READ" });
+      await openPage();
+      await finish();
+      assert.deepEqual(interfaces(), [name]);
+    }
   });
 
   it("offers the pages of the grants while the router is read", async () => {
