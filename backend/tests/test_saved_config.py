@@ -13,7 +13,7 @@ import saved_config
 from routers import events
 from routers.config import config as config_router
 from config_candidate.masking import MASK
-from routers.config.config import _discard_operations
+from config_candidate.restore import operations_between
 from tests.config_diff import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
@@ -202,7 +202,7 @@ def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
     assert saved["interfaces"]["ethernet"]["eth0"] == {"address": ["192.0.2.1/24"], "description": "uplink"}
     # Nothing in the running JSON says this leaf is multi, so it keeps the text's shape.
     assert saved["system"] == {"host-name": "lab", "name-server": "192.0.2.53"}
-    assert _discard_operations(now, saved, "1.5") == [
+    assert operations_between(now, saved) == [
         {"op": "set", "path": ["interfaces", "ethernet", "eth0", "description", "uplink"]},
         {"op": "set", "path": ["system", "name-server", "192.0.2.53"]},
     ]

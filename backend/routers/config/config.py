@@ -19,8 +19,7 @@ import device_keys
 import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
-from config_candidate import kinds, masking, restore
-from config_candidate.tree import DELETE, Operation, is_bare_tag_node
+from config_candidate import kinds, masking, restore, tree
 from config_state import node_at, reconcile_baseline, with_node_as_in
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
@@ -101,20 +100,6 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
     return added, removed, modified
 
 
-def _discard_operations(current: Dict[str, Any], target: Dict[str, Any], version: str) -> List[Operation]:
-    """The operations that take the router from ``current`` back to ``target``.
-
-    ``target`` can hold a tag node without a value (``interfaces dummy``): what
-    reconciling leaves when its saved values were deleted outside VyManager.
-    No router holds one, and a set of it would have the whole discard refused.
-    """
-    known = kinds.kinds_for(version)
-    return [
-        operation for operation in restore.operations_between(current, target)
-        if operation["op"] == DELETE or not is_bare_tag_node(known, operation["path"])
-    ]
-
-
 # VyManager reaches the router through this node (the API, its keys, the
 # listen address, port and allowed clients). Discard leaves it as it is: an
 # unsaved change there may be what lets VyManager in, and reverting it would
@@ -166,6 +151,16 @@ def _keeping(
     return target, kept
 
 
+def _possible(baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
+    """The baseline without what no router can hold: a tag node without a value.
+
+    Reconciling leaves one (``interfaces dummy: {}``) when its saved values
+    were deleted outside VyManager and VyManager added one of its own. It
+    would show as a change, and the router refuses to set it.
+    """
+    return tree.without_empty_tag_nodes(baseline, kinds.kinds_for(version))
+
+
 def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) -> Dict[str, Any]:
     """What differs between two config trees as clients are shown it, the secrets hidden.
 
@@ -209,6 +204,7 @@ def shown_changes(current: Dict[str, Any], saved: Dict[str, Any], version: str) 
 
 def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> Dict[str, Any]:
     """The unsaved changes as clients are shown them (``ConfigDiffResponse``), the secrets in them hidden."""
+    baseline = _possible(baseline, version)
     return {
         **shown_changes(running, baseline, version),
         "discard_keeps": bool(_keeping(baseline, running, version)[1]),
@@ -241,12 +237,10 @@ def _discard_unsaved(service, instance_id: str):
             # what is unsaved is told from its saved config.
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
-        target, kept = _keeping(baseline, current_config, service.get_version())
-        operations = _discard_operations(current_config, target, service.get_version())
+        version = service.get_version()
+        target, kept = _keeping(_possible(baseline, version), current_config, version)
+        operations = restore.operations_between(current_config, target)
         if not operations:
-            if not saved_config.same(current_config, target):
-                # Only such a tag node differs: left in the baseline, it would show as unsaved until a save.
-                saved_config.reseed_baseline(service, instance_id, current_config, kept)
             return None
 
         # A commit like any other in the router's history: it takes changes off the router.
@@ -339,8 +333,6 @@ async def discard_config(request: Request):
         instance_id = require_instance(request)["id"]
         response = await run_in_threadpool(_discard_unsaved, service, instance_id)
         if response is None:
-            # The baseline can have moved all the same (_discard_unsaved): every open banner reads again.
-            event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
             return SaveConfigResponse(success=True, message="No changes to discard")
 
         if response.status != 200:

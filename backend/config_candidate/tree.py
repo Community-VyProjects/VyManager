@@ -100,14 +100,6 @@ def node_path(kinds: Kinds, path: Sequence[str]) -> List[str]:
     return [step.name for step in steps]
 
 
-def is_bare_tag_node(kinds: Kinds, path: Sequence[str]) -> bool:
-    """Whether a path ends at a tag node, with no value for it. False for a path the reference tree does not know."""
-    try:
-        return split_path(kinds, path)[0][-1].is_tag_node
-    except PathError:
-        return False
-
-
 def parse_operation(kinds: Kinds, operation: Operation) -> Tuple[str, List[Step], Optional[str]]:
     """Check one ``{"op", "path"}`` and return its op, tree keys and leaf value."""
     op = operation["op"]
@@ -172,6 +164,25 @@ def _delete(config: Config, steps: List[Step], value: Optional[str]) -> None:
     # A tag node with no values left disappears. Plain nodes and tag values stay.
     if last.role == TAG_VALUE and not current:
         del parents[-1][steps[-2].name]
+
+
+def without_empty_tag_nodes(config: Config, kinds: Kinds) -> Config:
+    """The config without its tag nodes that have no value. What the reference tree does not know stays."""
+    kept: Config = {}
+    for name, node in config.items():
+        known = kinds.get(name)
+        if isinstance(node, dict) and isinstance(known, dict):
+            if known.get(KINDS_KEY, "N").startswith("T"):
+                if not node:
+                    continue
+                node = {
+                    value: without_empty_tag_nodes(below, known) if isinstance(below, dict) else below
+                    for value, below in node.items()
+                }
+            else:
+                node = without_empty_tag_nodes(node, known)
+        kept[name] = node
+    return kept
 
 
 def apply_operation(config: Config, kinds: Kinds, operation: Operation) -> None:

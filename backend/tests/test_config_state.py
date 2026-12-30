@@ -9,7 +9,7 @@ still break the banner:
 
 - the merged baseline itself
 - ``deep_diff(current, baseline)``, the changes the banner renders
-- ``_discard_operations`` between the two, which is what Discard executes
+- ``operations_between`` the two, which is what Discard executes
 
 and every baseline must stay JSON serializable, since ``/vyos/config/diff``
 serializes values taken straight out of it.
@@ -19,6 +19,7 @@ import json
 
 import pytest
 
+from config_candidate.restore import operations_between
 from config_state import (
     clear_managed_config,
     get_managed_config,
@@ -27,7 +28,6 @@ from config_state import (
     set_managed_config,
     set_saved_config,
 )
-from routers.config.config import _discard_operations
 from tests.config_diff import deep_diff
 
 
@@ -46,7 +46,7 @@ def reconcile(instance_id, saved, managed, current):
     set_managed_config(instance_id, managed)
     baseline = reconcile_baseline(instance_id, current)
     assert baseline is not None
-    return baseline, deep_diff(current, baseline), _discard_operations(current, baseline, "1.5")
+    return baseline, deep_diff(current, baseline), operations_between(current, baseline)
 
 
 # ---------------------------------------------------------------------------

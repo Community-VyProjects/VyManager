@@ -6,6 +6,7 @@ A rejected discard must not overwrite the saved baseline. Discard leaves
 
 import asyncio
 import copy
+import functools
 import time
 from types import SimpleNamespace
 
@@ -17,7 +18,7 @@ import config_state
 import device_keys
 from pyvyos.core.rest_client import ApiResponse
 from routers import events
-from config_candidate import kinds, tree
+from config_candidate import kinds, restore, tree
 from config_candidate.masking import MASK
 from routers.config import config as config_router
 
@@ -509,7 +510,7 @@ HOSTS = {"system": {"static-host-mapping": {"host-name": {"a.example.com": {"ine
 
 
 def discard_ops(current, baseline):
-    return config_router._discard_operations(current, baseline, "1.5")
+    return restore.operations_between(current, baseline)
 
 
 def test_an_added_route_is_deleted_by_its_whole_prefix():
@@ -656,27 +657,52 @@ def test_a_removed_flag_deep_in_a_removed_node_is_set_back_with_it(row):
     assert router.running == saved
 
 
+# What a router holds before and after each case, and the node VyManager deletes last. In both, the only saved
+# value of a tag node was deleted outside VyManager after VyManager had added one of its own there.
+EMPTIED = {
+    # The tag node goes with its last value: nothing is left to take back.
+    "the-value-added": (
+        ["interfaces", "dummy"], {"dum0": {}}, {"dum1": {}}, ["interfaces", "dummy", "dum1"], None,
+    ),
+    # The object the tag node was in is to be set back, without it.
+    "the-object-it-is-in": (
+        ["firewall", "ipv4", "name", "FOO", "rule"], {"10": {"action": "accept"}}, {"20": {"action": "drop"}},
+        ["firewall", "ipv4", "name", "FOO"], ["firewall", "ipv4", "name", "FOO"],
+    ),
+}
+
+
 @pytest.mark.parametrize("edited", [True, False], ids=["beside-a-change", "alone"])
-def test_a_tag_node_without_a_value_in_the_baseline_does_not_fail_the_discard(row, monkeypatch, edited):
-    """dum0 is deleted by hand and dum1, which VyManager added, by VyManager: the baseline keeps ``dummy: {}``."""
-    saved = {"system": {"host-name": "lab"}, "interfaces": {"ethernet": {"eth0": {}}, "dummy": {"dum0": {}}}}
-    running = copy.deepcopy(saved)
-    running["interfaces"]["dummy"]["dum1"] = {}
+@pytest.mark.parametrize("node,by_hand,by_vymanager,deleted,set_back", EMPTIED.values(), ids=EMPTIED.keys())
+def test_a_tag_node_that_reconciling_emptied_is_no_change(row, node, by_hand, by_vymanager, deleted, set_back, edited):
+    known = kinds.kinds_for("1.5")
+
+    def after(config, *operations):
+        return tree.apply_operations(config, known, [{"op": op, "path": path} for op, path in operations])
+
+    def leaves(values):
+        return restore.operations_between({}, functools.reduce(lambda below, name: {name: below}, reversed(node), values))
+
+    system = {"system": {"host-name": "lab"}, "service": {"https": API}}
+    saved = tree.apply_operations(system, known, leaves(by_hand))
+    running = tree.apply_operations(saved, known, leaves(by_vymanager))
     if edited:
         running["system"]["host-name"] = "edited"
     router = unsaved(saved, running)
-    del router.running["interfaces"]["dummy"]["dum0"]
-    banner(router)
-    del router.running["interfaces"]["dummy"]
+    router.running = after(router.running, *(("delete", [*node, value]) for value in by_hand))
+    banner(router)  # absorbs what was deleted by hand
+    router.running = after(router.running, ("delete", deleted))
     config_state.set_managed_config(ROW, router.running)
-    assert banner(router)["removed"] == {"interfaces.dummy": {}}
-    emitted = []
-    monkeypatch.setattr(config_router.event_manager, "emit", lambda *event: emitted.append(event))
+    assert config_state.node_at(config_state.get_saved_config(ROW), tuple(node)) == {}
 
-    response = post_discard(monkeypatch, router, ROW)
+    shown = banner(router)
+    response = config_router._discard_unsaved(router, ROW)
 
-    assert response.status_code == 200 and response.json()["success"] is True
-    assert router.committed == (HOST_NAME_BACK if edited else [])
-    assert router.running == {"system": {"host-name": "lab"}, "interfaces": {"ethernet": {"eth0": {}}}}
+    expected = [*(HOST_NAME_BACK if edited else []), *([{"op": "set", "path": set_back}] if set_back else [])]
+    assert shown["summary"] == {"added": 0, "removed": int(bool(set_back)), "modified": int(edited)}
+    assert shown["removed"] == ({"firewall.ipv4.name": {"FOO": {}}} if set_back else {})
+    assert sorted(router.committed, key=str) == sorted(expected, key=str)
+    assert response is None if not expected else response.status == 200
     assert banner(router) == events._no_config_changes()
-    assert emitted == [(ROW, config_router.EVENT_CONFIG_DIFF, None)]
+    if set_back:
+        assert config_state.node_at(router.running, tuple(set_back)) == {}
