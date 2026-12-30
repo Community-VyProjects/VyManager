@@ -27,7 +27,7 @@ import { CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { firstFreeName } from "../free-name";
 import { rangeLabelKeys } from "@/lib/test-source";
-import { messageCatalog, messageKeys } from "@/lib/test-messages";
+import { messageCatalog, messageKeys, messageText } from "@/lib/test-messages";
 
 /** The messages of the `ethernet` catalog every interface type with served bounds shares. */
 const SHARED_KEYS: readonly string[] = ["ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
@@ -1052,12 +1052,11 @@ describe("tunnelProblem", () => {
 
   it("reads only catalog keys that exist", () => {
     const en = messageCatalog("en", "tunnel");
-    const has = (path: string) => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], en) !== undefined;
     for (const file of ["TunnelModal.tsx"]) {
       const source = readFileSync(new URL(`../../components/interfaces/${file}`, import.meta.url), "utf8");
       const used = [...source.matchAll(/\bt(?:\.rich)?\("([a-zA-Z0-9.]+)"/g)].map((m) => m[1]);
       assert.ok(used.length > 0, file);
-      for (const k of used) assert.ok(has(k), `${file} ${k}`);
+      for (const k of used) assert.equal(typeof messageText(en, k), "string", `${file} ${k}`);
     }
   });
 

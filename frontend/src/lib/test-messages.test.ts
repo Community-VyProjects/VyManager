@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { issueValues, messageCatalog, messageKeys, messageTexts, textValues } from "./test-messages";
+import { issueValues, messageCatalog, messageKeys, messageText, messageTexts, textValues } from "./test-messages";
 
 const SRC = join(import.meta.dirname, "..");
 
@@ -16,6 +16,13 @@ describe("the message helpers of the tests", () => {
     const messages = { b: "1", a: { d: "2", c: { e: "3" } } };
     assert.deepEqual(messageTexts(messages), [["b", "1"], ["a.d", "2"], ["a.c.e", "3"]]);
     assert.deepEqual(messageKeys(messages), ["b", "a.d", "a.c.e"]);
+  });
+
+  it("find one text by its dotted key", () => {
+    const messages = { b: "1", a: { d: "2" } };
+    assert.equal(messageText(messages, "a.d"), "2");
+    assert.equal(messageText(messages, "a"), undefined);
+    assert.equal(messageText(messages, "a.x"), undefined);
   });
 
   it("name each value a text takes once, sorted", () => {
@@ -44,36 +51,52 @@ describe("the message helpers of the tests", () => {
  * How the tests wrote the helpers themselves, with samples the scan has to see. Not seen: a catalog
  * path kept in a variable of another name, and texts collected in a loop. A catalog may be imported.
  */
-const COPIES: { helper: string; pattern: RegExp; samples: string[] }[] = [
+const COPIES: { helper: string; pattern: RegExp; samples: string[]; others?: string[] }[] = [
   {
     helper: "messageCatalog",
-    pattern: /JSON\.parse\(\s*(?:readFileSync|read|source)\((?:(?!"utf8"|;)[\s\S])*?(?:messages\/|"messages"|\bMESSAGES)/,
+    pattern: /JSON\.parse\(\s*(?:fs\.)?(?:readFileSync|read|source)\((?:(?!"utf8"|;)[\s\S])*?(?:messages["/]|\bMESSAGES)/,
     samples: [
       'JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"))',
       'JSON.parse(readFileSync(new URL("../../../messages/en/vti.json", import.meta.url), "utf8"))',
       'JSON.parse(readFileSync(join(FRONTEND, "messages", locale, "pim.json"), "utf8"))',
+      'JSON.parse(readFileSync(join(import.meta.dirname, "../../../messages", locale, "vti.json"), "utf8"))',
+      'JSON.parse(fs.readFileSync("messages/en/common.json", "utf8"))',
       'JSON.parse(readFileSync(join(MESSAGES, locale, file), "utf8"))',
       "JSON.parse(\n  read(`messages/${locale}/pki.json`),\n)",
     ],
   },
   {
     helper: "messageTexts",
-    pattern: /\.flatMap\(\(\[(\w+), (\w+)\]\) =>[^;]*?\b\w+\(\2\b[^,;]*, [^;\n]*(?:\$\{\1\}\.?`|\+ \1\b)/,
+    pattern: /\.flatMap\(\(\[(\w+), (\w+)\]\) =>[^;]*?\b\w+\(\2\b[^,;]*, [^;\n]*(?:\$\{\w+\}\.?\$\{\1\}\.?`|\w \+ \1\b)/,
     samples: [
       "Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))",
       "Object.entries(node as object).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))",
       'Object.entries(value).flatMap(([key, child]) =>\n  typeof child === "string" ? [[prefix + key, child] as [string, string]] : flatten(child, `${prefix}${key}.`),',
       'Object.entries(node).flatMap(([k, v]) =>\n  v && typeof v === "object" ? flat(v as Record<string, unknown>, `${prefix}${k}.`) : [`${prefix}${k}`]);',
     ],
+    others: [
+      "cases.flatMap(([name, source]) => problems(source, `case ${name}`))",
+      "Object.entries(FILES).flatMap(([dir, names]) => list(names, `src/${dir}`))",
+    ],
+  },
+  {
+    helper: "messageText",
+    pattern: /\.split\("\."\)(?:\s*\.reduce\b|\) \w+ = [^;\n]*\[\w+\])/,
+    samples: [
+      'path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown>)?.[key], messages)',
+      'for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];',
+    ],
+    others: ['source.hrefParams(path ? path.split(".") : [])'],
   },
   {
     helper: "textValues",
-    pattern: /atch(?:All)?\(\/\\\{\(?(?:\\w|\[a-zA-Z(?:0-9)?_?\])\+\)?(?:\\\}|\[,\}\]|\(\?=\[,\}\]\))?\/g\)/,
+    pattern: /atch(?:All)?\(\/\\\{\(?(?:\\w|\[(?:a-zA-Z|A-Za-z)(?:0-9)?_?\])\+\)?(?:\\\}|\[,\}\]|\(\?=\[,\}\]\))?\/g\)/,
     samples: [
       String.raw`[...text.matchAll(/\{(\w+)(?=[,}])/g)]`,
       String.raw`[...text.matchAll(/\{(\w+)[,}]/g)]`,
       String.raw`[...text.matchAll(/\{(\w+)\}/g)]`,
       String.raw`text.match(/\{[a-zA-Z]+/g)`,
+      String.raw`[...text.matchAll(/\{([A-Za-z0-9_]+)\}/g)]`,
     ],
   },
 ];
@@ -91,9 +114,10 @@ describe("the copies of the message helpers", () => {
     assert.deepEqual(found, []);
   });
 
-  it("are what the scan sees", () => {
-    for (const { helper, pattern, samples } of COPIES) {
+  it("are what the scan sees, and nothing else", () => {
+    for (const { helper, pattern, samples, others = [] } of COPIES) {
       for (const sample of samples) assert.match(sample, pattern, helper);
+      for (const other of others) assert.doesNotMatch(other, pattern, helper);
     }
   });
 });

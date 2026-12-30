@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
-import { messageCatalog } from "@/lib/test-messages";
+import { messageCatalog, messageText } from "@/lib/test-messages";
 
 // The administration panels (users, authentication, API tokens, organizations) show a failure with
 // the backend's own text or their translated fallback, through the shared error line, and keep
@@ -930,8 +930,7 @@ describe("the administration panels' catalogs", () => {
     ];
     for (const locale of ["en", "zh-CN"]) {
       for (const [name, key, subjects] of QUESTIONS) {
-        const text: string = key.split(".").reduce((node, part) => node[part], messageCatalog(locale, name));
-        assert.equal(typeof text, "string", `${locale} ${key}`);
+        const text = messageText(messageCatalog(locale, name), key) ?? assert.fail(`${locale} ${key}`);
         for (const subject of subjects) assert.ok(text.includes(`<strong>{${subject}}</strong>`), `${locale} ${key} ${subject}`);
         // One question, no second sentence: the only stops are question marks, one per plural branch.
         assert.doesNotMatch(text, /[.。!！]/, `${locale} ${key}`);

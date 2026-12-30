@@ -27,7 +27,7 @@ import {
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { MASKED_SECRET } from "../save-ops";
-import { messageCatalog, messageKeys, textValues } from "@/lib/test-messages";
+import { messageCatalog, messageKeys, messageText, textValues } from "@/lib/test-messages";
 
 // ============================================================================
 // Fixtures
@@ -1495,12 +1495,6 @@ describe("the wireless screen's sources", () => {
   });
 
   it("has every message it shows in both languages, with the same placeholders", () => {
-    const lookup = (locale: string, file: string, path: string): string => {
-      let node: unknown = messageCatalog(locale, file);
-      for (const part of path.split(".")) node = (node as Record<string, unknown>)?.[part];
-      assert.equal(typeof node, "string", `${locale} ${file} ${path}`);
-      return node as string;
-    };
     const shown: [string, string, string][] = [
       ["wireless", "tabs.accessPoint", ""],
       ["wireless", "tabs.capabilities", ""],
@@ -1625,7 +1619,10 @@ describe("the wireless screen's sources", () => {
       ["ethernet", "delete.failed", ""],
     ];
     for (const [file, path, expected] of shown) {
-      for (const locale of ["en", "zh-CN"]) assert.equal(textValues(lookup(locale, file, path)).join(), expected, `${locale} ${file} ${path}`);
+      for (const locale of ["en", "zh-CN"]) {
+        const text = messageText(messageCatalog(locale, file), path) ?? assert.fail(`${locale} ${file} ${path}`);
+        assert.equal(textValues(text).join(), expected, `${locale} ${file} ${path}`);
+      }
     }
     // The catalog holds nothing the screen no longer reads.
     const own = shown.filter(([file]) => file === "wireless").map(([, path]) => path);

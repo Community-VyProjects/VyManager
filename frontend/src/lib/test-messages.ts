@@ -30,6 +30,11 @@ export function messageKeys(messages: object): string[] {
   return messageTexts(messages).map(([key]) => key);
 }
 
+/** The text of one dotted key, or undefined when there is none. */
+export function messageText(messages: object, key: string): string | undefined {
+  return new Map(messageTexts(messages)).get(key);
+}
+
 /** The names of the values a text takes, sorted, each once. A key the catalog does not have fails here. */
 export function textValues(text: unknown): string[] {
   if (typeof text !== "string") throw new TypeError(`Not a message: ${String(text)}`);
