@@ -318,6 +318,8 @@ class VrfBatchBuilder(BatchBuilder):
                 {
                     "ranges": {**dhcp_mapper.option_ranges(), **dhcp_mapper.ranges()},
                     "values": {
+                        "ha_mode": dhcp_mapper.failover_modes(),
+                        "ha_status": dhcp_mapper.failover_statuses(),
                         "ddns_toggle": dhcp_mapper.ddns_toggle_values(),
                         "ddns_replace_client_name": dhcp_mapper.ddns_replace_client_name_values(),
                     },

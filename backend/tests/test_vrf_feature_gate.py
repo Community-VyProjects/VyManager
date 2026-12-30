@@ -158,6 +158,8 @@ def test_service_ranges_match_the_lab_validators(version):
             "ddns_dns_server_port": {"min": 1, "max": 65535},
         },
         "values": {
+            "ha_mode": ["active-active", "active-passive"],
+            "ha_status": ["primary", "secondary"],
             "ddns_toggle": ["enable", "disable"],
             "ddns_replace_client_name": ["never", "always", "when-present", "when-not-present"],
         },

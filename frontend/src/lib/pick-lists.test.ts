@@ -182,7 +182,7 @@ describe("the VRF DHCP certificates", () => {
     assert.match(schema, /op: "vrf_dhcp_ha_certificate",.*pki: "storedCertificates" \}/);
     const editor = read("src/components/vrf/schema/SchemaEditor.tsx");
     assert.match(editor, /: field\.pki \? pki\[field\.pki\] : field\.clientClass \? clientClasses : undefined\}/);
-    assert.match(editor, /if \(\(field\.type === "text" \|\| field\.type === "select"\) && names\) \{\n\s*return \(\n\s*<div[^>]*>\n\s*<Label[^\n]*\n\s*<NamedListSelect/);
+    assert.match(editor, /if \(field\.type === "select" \|\| \(field\.type === "text" && names\)\) \{\n\s*return \(\n\s*<div[^>]*>\n\s*<Label[^\n]*\n\s*<NamedListSelect/);
   });
 });
 
