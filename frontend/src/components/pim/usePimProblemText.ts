@@ -16,10 +16,10 @@ export function usePimProblemText(): (problem: PimProblem) => string {
     keepAliveRange: t("content.keepAliveTimer"),
     registerSuppressRange: t("content.registerSuppressTime"),
     rpKeepAliveRange: t("content.rpKeepAliveTimer"),
-    watermarkRange: t("content.watermarkWarning"),
   };
-  /** Fields of the IGMP tab, whose own labels do not name it. */
+  /** Fields of the IGMP card and tab, whose own labels do not name it. */
   const igmpLabels = {
+    watermarkRange: t("content.watermarkWarning"),
     queryIntervalRange: t("interfaceModal.queryInterval"),
     queryMaxResponseRange: t("interfaceModal.queryMaxResponseTime"),
   };

@@ -87,10 +87,10 @@ export function CreateMrouteModal({
 
   const problemMessage = (problem: MrouteProblem): string => {
     switch (problem.key) {
-      case "range":
-        return problem.name
-          ? t("validation.distanceRangeNamed", { min: problem.min, max: problem.max, name: problem.name })
-          : tc("rangeError", { field: t("shared.distance"), min: problem.min, max: problem.max });
+      case "range": {
+        const error = tc("rangeError", { field: t("shared.distance"), min: problem.min, max: problem.max });
+        return problem.name ? tc("rowError", { name: problem.name, error }) : error;
+      }
       case "nextHopDuplicate":
       case "interfaceDuplicate":
         return t(`validation.${problem.key}`, { name: problem.name });

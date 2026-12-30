@@ -42,6 +42,18 @@ const RANGE_FIELD = {
   retransmitWindowRange: "interfaceModal.retransmitWindow",
 } as const satisfies Partial<Record<OspfProblemKey, string>>;
 
+/** The card of each range field of the Advanced tab whose own label does not name it. */
+const RANGE_SECTION = {
+  spfDelayRange: "advanced.spfThrottleTimers",
+  spfInitialHoldtimeRange: "advanced.spfThrottleTimers",
+  spfMaxHoldtimeRange: "advanced.spfThrottleTimers",
+  distanceExternalRange: "advanced.administrativeDistance",
+  distanceInterAreaRange: "advanced.administrativeDistance",
+  distanceIntraAreaRange: "advanced.administrativeDistance",
+  onShutdownRange: "advanced.maxMetricRouterLsa",
+  onStartupRange: "advanced.maxMetricRouterLsa",
+} as const satisfies Partial<Record<OspfProblemKey, string>>;
+
 /** Every other problem has a message of its own. */
 const MESSAGE = {
   helloMultiplierDeadInterval: "interfaceModal.helloMultiplierDeadInterval",
@@ -74,7 +86,7 @@ const BLOCK_LABELS = {
   local: ["advanced.localBlockLow", "advanced.localBlockHigh"],
 } as const;
 
-/** The text of a failed OSPF save check; a problem of a list row is named by its row. */
+/** The text of a failed OSPF save check; a problem of a list row or card is named by it. */
 export function useOspfProblemText(): (problem: OspfProblem) => string {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
@@ -84,6 +96,7 @@ export function useOspfProblemText(): (problem: OspfProblem) => string {
     const error = isFieldRange(RANGE_FIELD, key)
       ? tc("rangeError", { field: t(RANGE_FIELD[key]), ...bounds })
       : t(MESSAGE[key], { ...bounds, low, high });
-    return name ? tc("rowError", { name, error }) : error;
+    const where = name || (isFieldRange(RANGE_SECTION, key) && t(RANGE_SECTION[key]));
+    return where ? tc("rowError", { name: where, error }) : error;
   };
 }

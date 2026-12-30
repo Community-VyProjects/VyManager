@@ -652,7 +652,7 @@ describe("parameters", () => {
     );
     assert.equal(key({ cluster_id: "10.0.0.01" }), "form.ipv4Invalid");
     assert.deepEqual(bgpParametersProblem(config, bgpParametersForm(parameters({ tcp_keepalive: { ...tcp, probes: 31 } })), RANGES), {
-      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes",
+      key: "rangeError", values: { min: 1, max: 30 }, fieldKey: "content.params.tcpKeepalive.probes", sectionKey: "content.params.tcpKeepalive.title",
     });
     assert.equal(key({ minimum_holdtime: 0 }), "rangeError");
     assert.equal(key({ update_delay_max_delay: 0 }), null);

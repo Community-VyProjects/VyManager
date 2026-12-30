@@ -52,7 +52,7 @@ import {
   type PeerGroupRangeField,
   type BmpTargetRangeField,
 } from "./bgp-ranges";
-import { firstRangeIssue } from "../save-issue";
+import { firstRangeIssue, isFieldRange } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -1251,6 +1251,20 @@ export const PARAMETERS_RANGE_LABEL_KEYS = {
   confederationIdentifier: "content.params.confederationIdentifier",
 } as const satisfies Record<ParametersRangeField, string>;
 
+/** Heading of the group of each parameter whose own label does not name it. */
+const PARAMETERS_SECTION_KEYS = {
+  distanceExternal: "content.params.distanceTitle",
+  distanceInternal: "content.params.distanceTitle",
+  distanceLocal: "content.params.distanceTitle",
+  tcpKeepaliveIdle: "content.params.tcpKeepalive.title",
+  tcpKeepaliveInterval: "content.params.tcpKeepalive.title",
+  tcpKeepaliveProbes: "content.params.tcpKeepalive.title",
+  dampeningHalfLife: "content.params.dampening.title",
+  dampeningReUse: "content.params.dampening.title",
+  dampeningStartSuppressTime: "content.params.dampening.title",
+  dampeningMaxSuppressTime: "content.params.dampening.title",
+} as const satisfies Partial<Record<ParametersRangeField, string>>;
+
 export type BgpParametersProblemKey =
   | "rangeError"
   | "form.ipv4Invalid"
@@ -1263,7 +1277,10 @@ export type BgpParametersProblemKey =
   | "content.params.confederationPeerInvalid"
   | BgpDistancePrefixProblemKey;
 
-type ParametersLabelKey = (typeof PARAMETERS_RANGE_LABEL_KEYS)[ParametersRangeField] | "content.params.clusterId";
+type ParametersLabelKey =
+  | (typeof PARAMETERS_RANGE_LABEL_KEYS)[ParametersRangeField]
+  | (typeof PARAMETERS_SECTION_KEYS)[keyof typeof PARAMETERS_SECTION_KEYS]
+  | "content.params.clusterId";
 
 /**
  * First save problem of the parameters form. Lab rules: the distance trio and
@@ -1302,7 +1319,12 @@ export function bgpParametersProblem(
     },
     bgpFieldRanges(ranges, PARAMETERS_RANGE_KEYS),
   );
-  if (range) return { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] };
+  if (range) {
+    const problem = { key: "rangeError", values: range.params, fieldKey: PARAMETERS_RANGE_LABEL_KEYS[range.field] } as const;
+    return isFieldRange(PARAMETERS_SECTION_KEYS, range.field)
+      ? { ...problem, sectionKey: PARAMETERS_SECTION_KEYS[range.field] }
+      : problem;
+  }
   if (now.cluster_id && !isIPv4Address(now.cluster_id)) return { key: "form.ipv4Invalid", fieldKey: "content.params.clusterId" };
   const med = deterministicMedOffProblem(config, config.parameters.deterministic_med, now.flags.deterministic_med);
   if (med) return med;

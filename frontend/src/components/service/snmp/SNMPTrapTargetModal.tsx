@@ -59,7 +59,8 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
   const problem = snmpTrapTargetProblem(entry, draft, existingAddresses, capabilities);
   const problemText = problem && (isSnmpMaskProblem(problem)
     ? maskText(problem)
-    : problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values }) : t(`trap.errors.${problem.key}`, problem.values));
+    : problem.key === "portRange" ? tc("rangeError", { field: tc("port"), ...problem.values })
+    : t(`trap.errors.${problem.key}`, problem.values));
   const hasChanges = snmpTrapTargetSaveOps(entry, normalizeTrapTargetDraft(draft)).length > 0;
 
   const handleOpenChange = (next: boolean) => {

@@ -10,8 +10,7 @@
     "tableExists": "路由表 {name} 已存在",
     "nextHopAddressRequired": "每个下一跳都需要地址",
     "nextHopDuplicate": "下一跳 {name} 重复",
-    "interfaceDuplicate": "接口 {name} 重复",
-    "distanceRangeNamed": "{name} 的距离必须是 {min} 到 {max} 之间的整数"
+    "interfaceDuplicate": "接口 {name} 重复"
   },
   "shared": {
     "interface": "接口",

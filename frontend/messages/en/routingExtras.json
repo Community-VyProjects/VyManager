@@ -10,8 +10,7 @@
     "tableExists": "Table {name} already exists",
     "nextHopAddressRequired": "Every next-hop needs an address",
     "nextHopDuplicate": "Next-hop {name} is listed twice",
-    "interfaceDuplicate": "Interface {name} is listed twice",
-    "distanceRangeNamed": "Distance of {name} must be a whole number from {min} to {max}"
+    "interfaceDuplicate": "Interface {name} is listed twice"
   },
   "shared": {
     "interface": "Interface",
