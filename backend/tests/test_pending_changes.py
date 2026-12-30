@@ -516,27 +516,28 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
 LOOKS_LIKE_A_HOST = (
     r"(^|-)(ur[il]|hosts?|hostname|fqdn|servers?|address|domains?|remote|registry|origin|portal|controller|issuer|peers?"
     r"|relay|neighbor|gateway|location|master|target|cache|collector|nbma|dns|dnssl|suffix|axfr|bootfile|query|ok|block"
-    r"|hop|nexthop|router|ping|ips?|inet|giaddr|zone|alias|replacement|source|multicast)(-|$)"
+    r"|hop|nexthop|router|ping|ips?|inet|giaddr|zone|alias|replacement|source|multicast|src|reject|allow-list)(-|$)"
 )
-HOSTS_UNDER = (["records"], ["ipv6-next-hop"])  # every name under these two
+HOSTS_UNDER = (["records"], ["ipv6-next-hop"], ["gateway"], ["neighbor-proxy"])  # every name under these
 NOT_A_HOST = {
-    "6rd-relay-prefix", "address-group", "address-mapping", "address-mask", "all-ping", "allowed-ips",
-    "arp-cache-timeout", "block-category", "block-len", "block-time", "bootfile-size", "broadcast-ping",
-    "cache-entries", "cache-size", "client-ip-pool", "default-jump-target", "device source", "domain-group",
-    "dynamic-address-group", "ether source", "hop-count", "hop-limit", "host-uniq", "hostname-char-replacement",
-    "hostname-char-set", "interface-cache", "ip-src-route", "ip-version", "ipv4-address-group",
-    "ipv6-address-group", "ipv6-peer-interface-id", "ipv6-peer-interface-id-secret", "ipv6-source-validation",
-    "jump-target", "last-member-query-count", "last-member-query-interval", "ldap-ip-search", "local-block-keyword",
-    "mac-address", "mac-address-mask", "master-delay", "master-key", "master-refresh", "master-refresh-repeat",
-    "master-repeat", "match origin", "max-dns-retry", "max-hop-count", "max-zone-size", "mem-cache-size",
-    "name-server-lifetime", "neighbor-access-list", "neighbor-access-list6", "next-hop-interface", "offload-target",
-    "openfabric domain", "peer-description", "peer-fingerprint", "peer-group", "peer-name", "peer-session-id",
-    "peer-tunnel-id", "peers", "port source", "preferred-ip-protocol", "query-interval", "query-max-response-time",
-    "query-type", "relay-agents-packets", "remote-as", "remote-group", "remote-id", "remote-key", "remote-port",
+    "6rd-relay-prefix", "address-group", "address-mapping", "address-mask", "aggregate-address", "all-ping",
+    "allowed-ips", "arp-cache-timeout", "block-category", "block-len", "block-time", "bootfile-size",
+    "broadcast-ping", "cache-entries", "cache-size", "client-ip-pool", "default-jump-target", "device source",
+    "domain-group", "dynamic-address-group", "ether source", "hop-count", "hop-limit", "host-uniq",
+    "hostname-char-replacement", "hostname-char-set", "interface-cache", "ip-src-route", "ip-version",
+    "ipv4-address-group", "ipv6-address-group", "ipv6-peer-interface-id", "ipv6-peer-interface-id-secret",
+    "ipv6-source-validation", "ipv6-src-route", "jump-target", "last-member-query-count",
+    "last-member-query-interval", "ldap-ip-search", "local-block-keyword", "mac-address", "mac-address-mask",
+    "master-delay", "master-key", "master-refresh", "master-refresh-repeat", "master-repeat", "match origin",
+    "max-dns-retry", "max-hop-count", "max-zone-size", "mem-cache-size", "name-server-lifetime",
+    "neighbor-access-list", "neighbor-access-list6", "next-hop-interface", "offload-target", "openfabric domain",
+    "peer-description", "peer-fingerprint", "peer-group", "peer-name", "peer-session-id", "peer-tunnel-id", "peers",
+    "port source", "preferred-ip-protocol", "query-interval", "query-max-response-time", "query-type",
+    "relay-agents-packets", "remote-as", "remote-group", "remote-id", "remote-key", "remote-port",
     "reply-block-mime", "router-id", "server-mode", "set origin", "shortcut-target", "site-to-site peer",
     "snmp location", "source-group", "source-identifier", "source-interface", "source-port", "source-validation",
-    "source-vrf", "static peer", "stats-block-usecs", "telegraf source", "time-zone", "transition-script master",
-    "tunnel-all-dns", "volume source", "wireguard peer",
+    "source-vrf", "static peer", "stats-block-usecs", "summary-address", "telegraf source", "time-zone",
+    "transition-script master", "tunnel-all-dns", "volume source", "wireguard peer",
 }
 
 

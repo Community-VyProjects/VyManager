@@ -33,36 +33,37 @@ SECRET_NODES = frozenset({
 # that name hold a mode (OSPF area, stunnel) and are hidden with it. As a node
 # it is a feature's whole authentication block, most of it not secret.
 SECRET_LEAVES = frozenset({"authentication"})
-# The nodes and leaves whose value is a URL, a host, a host's address or a domain (not a network, a
-# prefix or a range). None of these is written with a ``:`` and an ``@`` behind it, but for a URL's path
-# or query, so there a login needs no scheme in front to be hidden (``user:password@host``); elsewhere
-# such a text can be a banner or an image name. A name that also stands for free text or a command is
-# written with the node over it: ``service snmp location`` is free text, a WireGuard ``peer`` an alias.
-# tests/test_pending_changes.py walks both trees and fails on a name that looks like one of these and
-# is neither here nor in its list of names known not to be.
+# The nodes and leaves whose value is a URL, a host, a host's address or a domain (not only a
+# network, a prefix or a range). None of these is written with a ``:`` and an ``@`` behind it, but
+# for a URL's path or query, so there a login needs no scheme in front to be hidden
+# (``user:password@host``); elsewhere such a text can be a banner or an image name. A name that also
+# stands for free text or a command is written with the node over it: ``service snmp location`` is
+# free text, a WireGuard ``peer`` an alias. tests/test_pending_changes.py walks both trees and fails
+# on a name that looks like one of these and is neither here nor in its list of names known not to
+# be.
 URL_OR_HOST_NODES = frozenset({
-    "address", "agent-address", "aggregate-address", "aggregator ip", "alias", "allow-origin", "append-domain",
-    "authoritative-domain", "axfr", "bfd peer", "bootfile-name", "bootfile-server", "browse-domain", "cache",
-    "cache-peer", "captive-portal", "capwap-controller", "client ip", "collector", "commit-archive location",
-    "default-router", "dhcp-relay", "dns-server", "dnssl", "domain-block", "domain-name", "domain-noncache",
-    "domain-search", "exclude-throttle-address", "excluded-address", "forward-domain", "forwarding domain", "fqdn",
-    "gateway", "gateway-address", "giaddr", "health-check ping", "hello-source-address", "host", "host-name",
-    "hostname", "ignore-address", "inet", "interface peer", "ip-address", "ip-next-hop", "ipv6-address",
-    "ipv6-next-hop global", "ipv6-next-hop local", "issuer", "join source", "jwks-url", "listen-address",
-    "local-address", "local-block", "local-block-url", "local-host", "local-ok", "local-ok-url",
-    "management-address", "match peer", "multi-hop source", "multicast", "name-server", "nas-ip-address", "nbma",
-    "nbma-address", "nbma-domain-name", "neighbor", "next-hop", "nexthop", "nis-domain", "nis-server",
-    "nisplus-domain", "nisplus-server", "ntp-server", "options domain", "outgoing-address", "outside-address",
-    "peer-address", "permitted-peer", "pop-server", "qualifying-suffix", "query-name", "real-server", "records a",
-    "records aaaa", "records cname", "records mx", "records naptr", "records ns", "records ptr", "records spf",
-    "records srv", "records txt", "recursion-exclude-address", "redirect-location", "redirect-url", "registry",
-    "remote", "remote-address", "remote-host", "replacement", "reverse-domain", "router-address",
-    "salt-minion master", "server", "server-active", "server-identifier", "sip-server", "smtp-server", "smux-peer",
-    "sntp-server", "source-address", "source-group domain", "source-peer", "split-dns", "static-ip",
-    "summary-address", "target", "tftp-server", "tftp-server-name", "time-server", "transport-ipv4-address",
-    "transport-ipv6-address", "trap-source", "trap-target", "tunnel-ip", "twice-nat-address", "unifi-controller",
-    "update-source", "uri", "url", "virtual-address", "virtual-server", "wins-server", "wpad-url", "zone",
-    "zone-cache",
+    "address", "agent-address", "aggregator ip", "alias", "allow-origin", "append-domain", "authoritative-domain",
+    "axfr", "bfd peer", "bootfile-name", "bootfile-server", "browse-domain", "cache", "cache-peer",
+    "captive-portal", "capwap-controller", "client ip", "collector", "commit-archive location", "default-router",
+    "dhcp-relay", "dns-server", "dnssl", "domain-block", "domain-name", "domain-noncache", "domain-search",
+    "edns-subnet-allow-list", "exclude-throttle-address", "excluded-address", "forward-domain", "forwarding domain",
+    "fqdn", "gateway", "gateway ipv4", "gateway ipv6", "gateway-address", "giaddr", "health-check ping",
+    "hello-source-address", "host", "host-name", "hostname", "ignore-address", "inet", "interface peer",
+    "ip-address", "ip-next-hop", "ipv6-address", "ipv6-next-hop global", "ipv6-next-hop local", "issuer",
+    "join source", "jwks-url", "listen-address", "local-address", "local-block", "local-block-url", "local-host",
+    "local-ok", "local-ok-url", "management-address", "match peer", "multi-hop source", "multicast", "name-server",
+    "nas-ip-address", "nbma", "nbma-address", "nbma-domain-name", "neighbor", "neighbor-proxy arp",
+    "neighbor-proxy nd", "next-hop", "nexthop", "nis-domain", "nis-server", "nisplus-domain", "nisplus-server",
+    "ntp-server", "options domain", "outgoing-address", "outside-address", "peer-address", "permitted-peer",
+    "pop-server", "qualifying-suffix", "query-name", "real-server", "records a", "records aaaa", "records cname",
+    "records mx", "records naptr", "records ns", "records ptr", "records spf", "records srv", "records txt",
+    "recursion-exclude-address", "redirect-location", "redirect-url", "registry", "reject", "remote",
+    "remote-address", "remote-host", "replacement", "reverse-domain", "router-address", "salt-minion master",
+    "server", "server-active", "server-identifier", "set src", "sip-server", "smtp-server", "smux-peer",
+    "sntp-server", "source-address", "source-group domain", "source-peer", "split-dns", "static-ip", "target",
+    "tftp-server", "tftp-server-name", "time-server", "transport-ipv4-address", "transport-ipv6-address",
+    "trap-source", "trap-target", "tunnel-ip", "twice-nat-address", "unifi-controller", "update-source", "uri",
+    "url", "virtual-address", "virtual-server", "wins-server", "wpad-url", "zone", "zone-cache",
 })
 
 
