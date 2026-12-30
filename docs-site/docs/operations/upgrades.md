@@ -78,7 +78,7 @@ one of its rules is a migration-time invariant, not a recurring check.
 
 ## VyOS router updates
 
-VyManager reports but does not install router updates. The Sites page shows a per-site rollup of `show system updates` across all reachable instances (see [Sites](../user-guide/sites#fleet-updates)). Install VyOS images through your normal router upgrade process.
+VyManager reports but does not install router updates. The Sites page shows a per-site rollup of `show system updates` across all reachable instances (see [Sites](../user-guide/sites#fleet-updates)), and the Update Check card in System, Advanced shows the connected router's own. Install VyOS images through your normal router upgrade process.
 
 After any VyOS image upgrade the router presents a new API certificate, unless it has one of its own under `service https certificates`: the default self-signed certificate is created per installed image. VyManager refuses the new one ("The router's API certificate changed; connection refused") until a site admin resets the pin under Site Manager → edit instance → Connection (in appliance mode: Administration → This router → Edit instance → Connection). To avoid this, press "Give the router its own certificate" there before the upgrade. See [Securing the API](../getting-started/vyos-http-api#securing-the-api).
 

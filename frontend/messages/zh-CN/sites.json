@@ -248,6 +248,8 @@
   },
   "updates": {
     "allUpToDate": "所有路由器均为最新版本",
+    "checkFailed": "检查失败",
+    "checkFailedCount": "{count} 个检查失败",
     "checking": "正在检查更新…",
     "dialogDescription": "{total, plural, one {# 个实例中有 {withUpdates} 个有可用更新} other {# 个实例中有 {withUpdates} 个有可用更新}}",
     "dialogTitle": "更新状态",
