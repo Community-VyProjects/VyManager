@@ -50,7 +50,7 @@ export function InterfacePicker({
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
   const [query, setQuery] = useState("");
-  const [custom, setCustom] = useState("");
+  const [customDraft, setCustomDraft] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
 
   const names = useMemo(() => {
@@ -68,13 +68,13 @@ export function InterfacePicker({
   }
 
   function addCustom() {
-    const name = custom.trim();
+    const name = customDraft.trim();
     if (!isSuricataInterfaceName(name)) {
       setCustomError(t("interfaceNameError"));
       return;
     }
     setCustomError(null);
-    setCustom("");
+    setCustomDraft("");
     toggle(name, true);
   }
 
@@ -113,9 +113,9 @@ export function InterfacePicker({
       </div>
       <div className="flex gap-2">
         <Input
-          value={custom}
+          value={customDraft}
           onChange={(event) => {
-            setCustom(event.target.value);
+            setCustomDraft(event.target.value);
             setCustomError(null);
           }}
           placeholder={t("otherInterfaceName")}
@@ -128,7 +128,7 @@ export function InterfacePicker({
             }
           }}
         />
-        <Button type="button" variant="outline" disabled={disabled || !custom.trim()} onClick={addCustom}>
+        <Button type="button" variant="outline" disabled={disabled || !customDraft.trim()} onClick={addCustom}>
           {tc("add")}
         </Button>
       </div>

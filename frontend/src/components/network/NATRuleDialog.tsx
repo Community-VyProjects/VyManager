@@ -38,7 +38,7 @@ import {
   withGroupType,
   withInvert,
   withMatchType,
-  withPendingBackend,
+  backendsWithDraft,
   type NATRuleFields,
   type NATRuleKind,
   type NATSideFields,
@@ -306,8 +306,8 @@ export function NATRuleDialog({
   const [translation, setTranslation] = useState<TranslationType>(() =>
     fields.translationAddress === "masquerade" ? "masquerade" : "address",
   );
-  const [backendName, setBackendName] = useState("");
-  const [backendWeight, setBackendWeight] = useState("");
+  const [backendNameDraft, setBackendNameDraft] = useState("");
+  const [backendWeightDraft, setBackendWeightDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -323,7 +323,7 @@ export function NATRuleDialog({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const submitted = { ...fields, backends: withPendingBackend(fields.backends, backendName, backendWeight) };
+    const submitted = { ...fields, backends: backendsWithDraft(fields.backends, backendNameDraft, backendWeightDraft) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
       setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
@@ -652,8 +652,8 @@ export function NATRuleDialog({
                         <Label htmlFor="load-balance-backend" className="text-xs">{t("form.backendServerIp")}</Label>
                         <Input
                           id="load-balance-backend"
-                          value={backendName}
-                          onChange={(e) => setBackendName(e.target.value)}
+                          value={backendNameDraft}
+                          onChange={(e) => setBackendNameDraft(e.target.value)}
                           placeholder={t("form.example", { value: "192.168.1.20" })}
                           className="font-mono"
                         />
@@ -661,8 +661,8 @@ export function NATRuleDialog({
                       <NumberField
                         id="load-balance-weight"
                         label={t("form.backendWeight")}
-                        value={backendWeight}
-                        onChange={setBackendWeight}
+                        value={backendWeightDraft}
+                        onChange={setBackendWeightDraft}
                         range={ranges.backend_weight}
                         className="w-32 space-y-1"
                         labelClassName="text-xs"
@@ -673,11 +673,11 @@ export function NATRuleDialog({
                         variant="outline"
                         size="icon"
                         aria-label={tc("addValue", { label: t("form.backends") })}
-                        disabled={!backendName.trim()}
+                        disabled={!backendNameDraft.trim()}
                         onClick={() => {
-                          update({ backends: withPendingBackend(fields.backends, backendName, backendWeight) });
-                          setBackendName("");
-                          setBackendWeight("");
+                          update({ backends: backendsWithDraft(fields.backends, backendNameDraft, backendWeightDraft) });
+                          setBackendNameDraft("");
+                          setBackendWeightDraft("");
                         }}
                       >
                         <Plus className="h-4 w-4" />

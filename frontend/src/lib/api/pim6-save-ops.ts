@@ -11,7 +11,7 @@ import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Multicast } from "../validators/multicast-address";
 import { isPlainName } from "../validators/tag-name";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, text, textOrNull, texts, wholeLeaf, type Scalar } from "../save-ops";
 
 type Op = Pim6BatchOperation;
@@ -200,24 +200,24 @@ export function pim6JoinsForGroups(joins: Pim6MldJoin[], groups: string[]): Pim6
 
 /**
  * The joins as Save sends them: the edited join groups with the group still in the add box, and
- * each group's sources with the source still in its add box (`typedSource(group)`). Typed text is
+ * each group's sources with the source still in its add box (`sourceDraft(group)`). Typed text is
  * merged by the key the save check compares a group or a source by.
  */
 export function pim6JoinsWithDrafts(
   joins: Pim6MldJoin[],
   groups: string[],
-  typedGroup: string,
-  typedSource: (group: string) => string,
+  joinGroupDraft: string,
+  sourceDraft: (group: string) => string,
 ): Pim6MldJoin[] {
-  return pim6JoinsForGroups(joins, withPendingValue(groups, typedGroup, canonicalPrefix)).map((join) => ({
+  return pim6JoinsForGroups(joins, withDraftValue(groups, joinGroupDraft, canonicalPrefix)).map((join) => ({
     ...join,
-    sources: withPendingValue(join.sources, typedSource(join.group), canonicalPrefix),
+    sources: withDraftValue(join.sources, sourceDraft(join.group), canonicalPrefix),
   }));
 }
 
 /** An RP address' groups with the group still in the add box, merged by the key the save check compares by. */
-export function pim6RpGroupsWithDraft(groups: string[], typed: string): string[] {
-  return withPendingValue(groups, typed, canonicalPrefix);
+export function pim6RpGroupsWithDraft(groups: string[], groupDraft: string): string[] {
+  return withDraftValue(groups, groupDraft, canonicalPrefix);
 }
 
 /** Joins by group compare key: the group text and its sources (compare key to text). */

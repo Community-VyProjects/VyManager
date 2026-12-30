@@ -158,7 +158,7 @@ export function RouterAccessPanel({
   const plan = loading ? null : (answer?.plan ?? null);
   const loadError = loading ? null : (answer?.error ?? null);
   const wanOffer = plan?.wan ?? null;
-  const wanDraft = wanOffer && (wanEdited ?? { interface: "", addresses: wanOffer.addresses, typed: "" });
+  const wanDraft = wanOffer && (wanEdited ?? { interface: "", addresses: wanOffer.addresses, addressDraft: "" });
   const wanPreview = useWanPreview(instanceId, plan, choices.wan ? wanDraft : null);
   const shown = plan && planView(plan, choices, wanPreview.limit);
   const outcome = result && resultView(result);

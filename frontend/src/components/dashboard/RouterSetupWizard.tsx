@@ -264,8 +264,8 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
                     label={t("nameServers")}
                     values={draft.nameServers}
                     onChange={(nameServers) => update({ nameServers })}
-                    draft={draft.nameServerTyped}
-                    onDraftChange={(nameServerTyped) => update({ nameServerTyped })}
+                    draft={draft.nameServerDraft}
+                    onDraftChange={(nameServerDraft) => update({ nameServerDraft })}
                     compareKey={canonicalAddress}
                     placeholder="9.9.9.9"
                   />

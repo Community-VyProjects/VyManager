@@ -224,7 +224,7 @@ export function RouteRuleModal({
       values={form[key]}
       onChange={(next) => set(key, next)}
       draft={drafts[key]}
-      onDraftChange={(typed) => setDrafts((prev) => ({ ...prev, [key]: typed }))}
+      onDraftChange={(draft) => setDrafts((prev) => ({ ...prev, [key]: draft }))}
       placeholder={rangeHint(rangeKey)}
       disabled={saving}
     />

@@ -12,7 +12,7 @@ import {
   schemaDescriptionProblem,
   schemaFieldKey,
   schemaNumberProblem,
-  schemaValuesWithDrafts,
+  withDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "./vrf-schema-save-ops";
@@ -317,19 +317,19 @@ describe("VRF schema list add boxes", () => {
   const values = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
 
   it("merges a list field's typed text once, trimmed", () => {
-    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: " 192.0.2.2 " }), { ...values, [key]: ["192.0.2.1", "192.0.2.2"] });
+    assert.deepEqual(withDrafts(fields, values, { [key]: " 192.0.2.2 " }), { ...values, [key]: ["192.0.2.1", "192.0.2.2"] });
   });
 
   it("ignores a blank box, a value already listed and text held for a field that is no list", () => {
-    assert.deepEqual(schemaValuesWithDrafts(fields, values, {}), values);
-    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: "  " }), values);
-    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [key]: " 192.0.2.1" }), values);
-    assert.deepEqual(schemaValuesWithDrafts(fields, values, { [CLIENT_CLASS.op]: "B" }), values);
+    assert.deepEqual(withDrafts(fields, values, {}), values);
+    assert.deepEqual(withDrafts(fields, values, { [key]: "  " }), values);
+    assert.deepEqual(withDrafts(fields, values, { [key]: " 192.0.2.1" }), values);
+    assert.deepEqual(withDrafts(fields, values, { [CLIENT_CLASS.op]: "B" }), values);
   });
 
   it("emits the typed value with the list", () => {
     const before = { [CLIENT_CLASS.op]: "A", [key]: ["192.0.2.1"] };
-    assert.deepEqual(buildSchemaOps(fields, SUBNET_ID, before, schemaValuesWithDrafts(fields, before, { [key]: "192.0.2.2" })), [
+    assert.deepEqual(buildSchemaOps(fields, SUBNET_ID, before, withDrafts(fields, before, { [key]: "192.0.2.2" })), [
       { op: "delete_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server" },
       { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.1" },
       { op: "set_vrf_dhcp_subnet_option", value: "BLUE,LAN,10.0.0.0/24,name-server,192.0.2.2" },

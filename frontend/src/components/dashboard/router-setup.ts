@@ -13,7 +13,7 @@ import type {
 import { FeatureGroup } from "@/lib/api/user-management";
 import { isHostAddress, reasonKey, type RouterAccessReasonKey } from "@/components/sites/router-access";
 import { authenticationProblem, type AuthenticationProblem } from "@/lib/api/authentication-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { quoteIn } from "@/lib/validators/config-value";
 import { isIPv4WithLength } from "@/lib/validators/ipv4-prefix";
 import { isInterfaceAddress } from "@/lib/validators/interface-address";
@@ -52,7 +52,7 @@ export interface SetupDraft {
   wanAddress: string;
   gateway: string;
   nameServers: string[];
-  nameServerTyped: string;
+  nameServerDraft: string;
   username: string;
   password: string;
   ipv6: boolean;
@@ -102,7 +102,7 @@ const portOf = (offer: RouterSetupOffer, name: string): RouterSetupPort | undefi
 export function wanDefaults(
   offer: RouterSetupOffer,
   name: string,
-): Pick<SetupDraft, "wanPort" | "mode" | "wanAddress" | "gateway" | "nameServers" | "nameServerTyped"> {
+): Pick<SetupDraft, "wanPort" | "mode" | "wanAddress" | "gateway" | "nameServers" | "nameServerDraft"> {
   const address = portOf(offer, name)?.configured.find(isIPv4WithLength) ?? "";
   const network = networkOf(address);
   const gateway = offer.default_gateway ?? "";
@@ -113,7 +113,7 @@ export function wanDefaults(
     wanAddress: uplink ? address : "",
     gateway: uplink ? gateway : "",
     nameServers: offer.name_servers,
-    nameServerTyped: "",
+    nameServerDraft: "",
   };
 }
 
@@ -215,7 +215,7 @@ export type SetupProblem =
   | { key: "account"; problem: AuthenticationProblem }
   | { key: "lanOverlap"; values: { name: string } };
 
-const nameServersOf = (draft: SetupDraft) => withPendingValue(draft.nameServers, draft.nameServerTyped, canonicalAddress);
+const nameServersOf = (draft: SetupDraft) => withDraftValue(draft.nameServers, draft.nameServerDraft, canonicalAddress);
 
 const NO_ACCOUNT = { username: "", password: "" };
 

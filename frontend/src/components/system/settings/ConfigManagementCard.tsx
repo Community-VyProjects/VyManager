@@ -50,7 +50,7 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
   });
 
   const { busy: archiveBusy, run, confirmRun } = useSettingsSave(onRefresh);
-  const [archiveInput, setArchiveInput] = useState("");
+  const [archiveDraft, setArchiveDraft] = useState("");
   const [archiveError, setArchiveError] = useState<string | null>(null);
   // The action outlives close so the dialog text does not flip during the animation.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
@@ -77,7 +77,7 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
   };
 
   const handleAddArchive = async () => {
-    const url = archiveInput.trim();
+    const url = archiveDraft.trim();
     if (!url) {
       setArchiveError(t("errors.required", { field: t("cm.archiveLocation") }));
       return;
@@ -95,7 +95,7 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     }
     setArchiveError(null);
     if (await run(() => systemSettingsService.addArchiveLocation(url), t("cm.archiveAdded"), setArchiveError)) {
-      setArchiveInput("");
+      setArchiveDraft("");
     }
   };
 
@@ -162,8 +162,8 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
             <div className="flex gap-2">
               <Input
                 id="cm-archive-location"
-                value={archiveInput}
-                onChange={(e) => setArchiveInput(e.target.value)}
+                value={archiveDraft}
+                onChange={(e) => setArchiveDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();

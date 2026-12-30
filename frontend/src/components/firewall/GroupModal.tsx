@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import {

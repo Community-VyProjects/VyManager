@@ -18,7 +18,7 @@ import {
   acceptingAddresses, haproxyServiceDraft, haproxyServiceIssue, isHttpMode, listenAddressChoices, withListenAddresses,
   type HaproxyServiceDraft,
 } from "@/lib/api/load-balancing-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { HeadersEditor, LoggingEditor, TimeoutField, useHaproxyIssueText } from "./HAProxyFields";
 import { FoldedSection } from "./FoldedSection";
@@ -26,12 +26,12 @@ import { FoldedSection } from "./FoldedSection";
 const PICKS = ["pki"] as const;
 
 /** Text in each chip list's add box; a save merges it into its list. */
-interface PendingValues {
+interface ListDrafts {
   address: string;
   mime: string;
 }
 
-const NO_PENDING: PendingValues = { address: "", mime: "" };
+const NO_DRAFTS: ListDrafts = { address: "", mime: "" };
 
 interface Props extends FormDialogHandlers {
   /** Null adds one. */
@@ -48,7 +48,7 @@ export function HAProxyServiceModal({ service, proxy, localAddresses, capabiliti
   const isEdit = service !== null;
   const { defaults, features, ranges, values } = capabilities;
   const [form, setForm] = useState<HaproxyServiceDraft>(() => haproxyServiceDraft(service));
-  const [pending, setPending] = useState<PendingValues>(NO_PENDING);
+  const [drafts, setDrafts] = useState<ListDrafts>(NO_DRAFTS);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const { saving, error, clearError, save } = useFormSave(dialog, useHaproxyIssueText());
   const { lists, error: picksError } = usePickLists(PICKS);
@@ -70,11 +70,11 @@ export function HAProxyServiceModal({ service, proxy, localAddresses, capabiliti
     // A value typed but not added with + is saved too, not dropped.
     const saved: HaproxyServiceDraft = {
       ...form,
-      listen_addresses: withPendingValue(form.listen_addresses, pending.address, canonicalAddress),
-      http_compression_mime_types: withPendingValue(form.http_compression_mime_types, pending.mime),
+      listen_addresses: withDraftValue(form.listen_addresses, drafts.address, canonicalAddress),
+      http_compression_mime_types: withDraftValue(form.http_compression_mime_types, drafts.mime),
     };
     setForm(saved);
-    setPending(NO_PENDING);
+    setDrafts(NO_DRAFTS);
     const issue = haproxyServiceIssue(service, saved, proxy.backends, proxy.services, capabilities);
     // The value at fault may be in the folded part.
     if (issue) setAdvancedOpen(true);
@@ -137,8 +137,8 @@ export function HAProxyServiceModal({ service, proxy, localAddresses, capabiliti
         label={t("listenAddresses")}
         values={form.listen_addresses}
         onChange={editList((addresses: string[]) => setForm((prev) => withListenAddresses(prev, addresses)))}
-        draft={pending.address}
-        onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, address: text })))}
+        draft={drafts.address}
+        onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, address: text })))}
         compareKey={canonicalAddress}
         suggestions={listenAddressChoices(localAddresses, form.listen_addresses)}
         placeholder={form.listen_addresses.length === 0 ? t("allAddresses") : undefined}
@@ -234,8 +234,8 @@ export function HAProxyServiceModal({ service, proxy, localAddresses, capabiliti
               label={t("serviceModal.mimeTypes")}
               values={form.http_compression_mime_types}
               onChange={editList((types: string[]) => set("http_compression_mime_types", types))}
-              draft={pending.mime}
-              onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, mime: text })))}
+              draft={drafts.mime}
+              onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, mime: text })))}
               placeholder="text/html"
               disabled={saving}
             />

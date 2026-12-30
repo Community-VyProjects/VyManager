@@ -20,7 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { Loader2, X } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
@@ -51,7 +51,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const maxHopCount = capabilities.features.max_hop_count;
   const [draft, setDraft] = useState<DHCPv6RelayDraft>(() => dhcpv6RelayDraft(config));
   // Server addresses typed into an upstream row's add box but not added, by interface; saved too.
-  const [pendingServers, setPendingServers] = useState<Record<string, string>>({});
+  const [serverDrafts, setServerDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -71,7 +71,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const upstreamNames = draft.upstream.map((row) => row.interface);
 
   // Addresses still in the upstream add boxes are saved too; an error only their unfinished text causes waits for Save.
-  const { submitted, onSave, shown: problem } = dhcpv6RelayTypedCheck(config, draft, pendingServers, capabilities);
+  const { submitted, onSave, shown: problem } = dhcpv6RelayTypedCheck(config, draft, serverDrafts, capabilities);
   const hasChanges = dhcpv6RelaySaveOps(config, normalizeDhcpv6RelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -182,7 +182,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                     onClick={() => {
                       update({ upstream: draft.upstream.filter((r) => r.interface !== row.interface) });
                       // Text typed for a removed row must not come back when the interface is added again.
-                      setPendingServers((prev) => {
+                      setServerDrafts((prev) => {
                         const rest = { ...prev };
                         delete rest[row.interface];
                         return rest;
@@ -197,8 +197,8 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                   label={t("modal.serverIpv6Address")}
                   values={row.addresses}
                   onChange={(addresses) => updateUpstream(row.interface, { addresses })}
-                  draft={pendingServers[row.interface] ?? ""}
-                  onDraftChange={editList((text: string) => setPendingServers((prev) => ({ ...prev, [row.interface]: text })))}
+                  draft={serverDrafts[row.interface] ?? ""}
+                  onDraftChange={editList((text: string) => setServerDrafts((prev) => ({ ...prev, [row.interface]: text })))}
                   compareKey={canonicalPrefix}
                   placeholder={t("modal.examplePlaceholder", { example: EXAMPLE_ADDRESS })}
                 />

@@ -18,7 +18,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardSourceGroup } from "@/lib/api/webproxy";
 import { sourceGroupProblem, type SourceGroupField } from "@/lib/api/webproxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -33,7 +33,7 @@ interface Props {
 
 type ListField = "address" | "domain" | "ldap_ip_search" | "ldap_user_search";
 
-const NO_PENDING: Record<ListField, string> = { address: "", domain: "", ldap_ip_search: "", ldap_user_search: "" };
+const NO_DRAFTS: Record<ListField, string> = { address: "", domain: "", ldap_ip_search: "", ldap_user_search: "" };
 
 const DOMAIN_EXAMPLE = "example.com";
 
@@ -50,7 +50,7 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
   const tc = useTranslations("common");
   const isEdit = !!sourceGroup;
   const [form, setForm] = useState<SquidGuardSourceGroup>(() => (sourceGroup ? { ...sourceGroup } : empty()));
-  const [pending, setPending] = useState<Record<ListField, string>>(NO_PENDING);
+  const [drafts, setDrafts] = useState<Record<ListField, string>>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,10 +71,10 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
     const submitted: SquidGuardSourceGroup = {
       ...form,
       name: form.name.trim(),
-      address: withPendingValue(form.address, pending.address),
-      domain: withPendingValue(form.domain, pending.domain),
-      ldap_ip_search: withPendingValue(form.ldap_ip_search, pending.ldap_ip_search),
-      ldap_user_search: withPendingValue(form.ldap_user_search, pending.ldap_user_search),
+      address: withDraftValue(form.address, drafts.address),
+      domain: withDraftValue(form.domain, drafts.domain),
+      ldap_ip_search: withDraftValue(form.ldap_ip_search, drafts.ldap_ip_search),
+      ldap_user_search: withDraftValue(form.ldap_user_search, drafts.ldap_user_search),
     };
     const problem = sourceGroupProblem(submitted, existingNames, isEdit);
     if (problem) {
@@ -107,8 +107,8 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
       label={label}
       values={form[field]}
       onChange={(values) => update({ [field]: values } as Pick<SquidGuardSourceGroup, ListField>)}
-      draft={pending[field]}
-      onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, [field]: text })))}
+      draft={drafts[field]}
+      onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [field]: text })))}
       placeholder={placeholder}
       disabled={loading}
     />

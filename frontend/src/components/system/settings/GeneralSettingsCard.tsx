@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { systemSettingsService, type SystemConfig, type SystemCapabilities } from "@/lib/api/system-settings";
 import { generalOps, type GeneralValues } from "@/lib/api/system-save-ops";
 import { EditableCard, ListField, TextField, ValuesField, useCardDraft } from "./EditableCard";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 
 interface Props {
   config: SystemConfig;
@@ -17,8 +17,8 @@ interface Props {
 
 /** The card's draft: the general leaves plus the name server / domain text typed but not yet added. */
 interface GeneralDraft extends GeneralValues {
-  nameServerInput: string;
-  domainSearchInput: string;
+  nameServerDraft: string;
+  domainSearchDraft: string;
 }
 
 function generalDraft(config: SystemConfig): GeneralDraft {
@@ -29,17 +29,17 @@ function generalDraft(config: SystemConfig): GeneralDraft {
     nameServers: config.name_servers,
     domainSearch: config.domain_search,
     performance: config.performance,
-    nameServerInput: "",
-    domainSearchInput: "",
+    nameServerDraft: "",
+    domainSearchDraft: "",
   };
 }
 
 /** A value typed but not yet added with "+" or Enter still counts. */
-function withTyped(draft: GeneralDraft): GeneralValues {
+function withDrafts(draft: GeneralDraft): GeneralValues {
   return {
     ...draft,
-    nameServers: withPendingValue(draft.nameServers, draft.nameServerInput),
-    domainSearch: withPendingValue(draft.domainSearch, draft.domainSearchInput),
+    nameServers: withDraftValue(draft.nameServers, draft.nameServerDraft),
+    domainSearch: withDraftValue(draft.domainSearch, draft.domainSearchDraft),
   };
 }
 
@@ -51,8 +51,8 @@ export function GeneralSettingsCard({ config, capabilities, isReadOnly, onRefres
 
   const card = useCardDraft({
     loaded: generalDraft(config),
-    opsOf: (before, after) => generalOps(before, withTyped(after), performanceMulti),
-    save: (before, after) => systemSettingsService.saveGeneral(before, withTyped(after), performanceMulti),
+    opsOf: (before, after) => generalOps(before, withDrafts(after), performanceMulti),
+    save: (before, after) => systemSettingsService.saveGeneral(before, withDrafts(after), performanceMulti),
     check: () => null,
     savedToast: t("general.saved"),
     onRefresh,
@@ -134,21 +134,21 @@ export function GeneralSettingsCard({ config, capabilities, isReadOnly, onRefres
           id="general-name-servers"
           label={t("general.nameServers")}
           values={shown.nameServers}
-          pending={shown.nameServerInput}
+          draft={shown.nameServerDraft}
           editing={editing}
           placeholder="192.0.2.53"
           onChange={(nameServers) => update({ nameServers })}
-          onPendingChange={(nameServerInput) => update({ nameServerInput })}
+          onDraftChange={(nameServerDraft) => update({ nameServerDraft })}
         />
         <ValuesField
           id="general-domain-search"
           label={t("general.domainSearch")}
           values={shown.domainSearch}
-          pending={shown.domainSearchInput}
+          draft={shown.domainSearchDraft}
           editing={editing}
           placeholder="example.com"
           onChange={(domainSearch) => update({ domainSearch })}
-          onPendingChange={(domainSearchInput) => update({ domainSearchInput })}
+          onDraftChange={(domainSearchDraft) => update({ domainSearchDraft })}
         />
       </div>
     </EditableCard>

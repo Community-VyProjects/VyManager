@@ -12,7 +12,7 @@ import { firstFreeNumber, inRange } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
 /** First number a new rule gets, as the other NAT rule lists start. */
@@ -147,8 +147,8 @@ export function externalPoolProblem(
 }
 
 /** The internal pool as Save sends it: a range typed but not added is one of its ranges. */
-export function internalPoolWithDraft(fields: CGNATInternalPoolFields, typed: string): CGNATInternalPoolFields {
-  return { ...fields, ranges: withPendingValue(fields.ranges, typed) };
+export function internalPoolWithDraft(fields: CGNATInternalPoolFields, rangeDraft: string): CGNATInternalPoolFields {
+  return { ...fields, ranges: withDraftValue(fields.ranges, rangeDraft) };
 }
 
 /** Internal pool values as the check and the emit read them. */

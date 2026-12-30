@@ -21,17 +21,17 @@ import {
   mplsLdpTargetedDraft,
   mplsLdpTargetedSaveOps,
   mplsLdpTargetedTypedCheck,
-  NO_TARGETED_TYPED,
+  NO_TARGETED_DRAFTS,
   normalizeLdpTargetedDraft,
   type MplsFamily,
   type MplsLdpTargetedDraft,
-  type MplsLdpTargetedTyped,
+  type MplsLdpTargetedDrafts,
   type MplsTargetedDraft,
 } from "@/lib/api/mpls-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
 
 interface Props {
@@ -47,12 +47,12 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<MplsLdpTargetedDraft>(() => mplsLdpTargetedDraft(ldp));
-  const [typed, setTyped] = useState<MplsLdpTargetedTyped>(NO_TARGETED_TYPED);
+  const [drafts, setDrafts] = useState<MplsLdpTargetedDrafts>(NO_TARGETED_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // An address still in an add box is saved too; an error only its unfinished text causes waits for Save.
-  const { submitted, onSave, shown: problem } = mplsLdpTargetedTypedCheck(ldp, draft, typed, ranges);
+  const { submitted, onSave, shown: problem } = mplsLdpTargetedTypedCheck(ldp, draft, drafts, ranges);
   const hasChanges = mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(submitted)).length > 0;
   const editList = listEditor(() => setError(null));
 
@@ -113,8 +113,8 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
                   label={t("targetedModal.addresses", { family: label })}
                   values={value.addresses}
                   onChange={(addresses) => update(family, { addresses })}
-                  draft={typed[family]}
-                  onDraftChange={editList((text: string) => setTyped((prev) => ({ ...prev, [family]: text })))}
+                  draft={drafts[family]}
+                  onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, [family]: text })))}
                   compareKey={canonicalPrefix}
                   placeholder={family === "ipv4" ? t("general.ipv4Placeholder") : t("general.ipv6Placeholder")}
                 />

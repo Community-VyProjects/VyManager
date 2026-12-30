@@ -22,7 +22,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { wholeText } from "@/lib/validators/number-range";
 import { useSSHProblemMessage } from "./ssh-form";
@@ -73,8 +73,8 @@ export function SSHConnectionModal({
     const next: SSHConfig = {
       ...config,
       // Compared by the keys the save check's duplicate test uses.
-      ports: withPendingValue(ports, portDraft, wholeText),
-      listen_addresses: withPendingValue(listenAddresses, listenDraft, canonicalAddress),
+      ports: withDraftValue(ports, portDraft, wholeText),
+      listen_addresses: withDraftValue(listenAddresses, listenDraft, canonicalAddress),
       vrfs,
       loglevel: loglevel || null,
       client_keepalive_interval: keepalive,

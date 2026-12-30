@@ -30,7 +30,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
 import { igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
 interface IgmpProxyInterfaceModalProps {
@@ -65,9 +65,9 @@ export function IgmpProxyInterfaceModal({
     existingInterface?.threshold != null ? String(existingInterface.threshold) : ""
   );
   const [altSubnets, setAltSubnets] = useState<string[]>(existingInterface?.alt_subnets ?? []);
-  const [pendingAltSubnet, setPendingAltSubnet] = useState("");
+  const [altSubnetDraft, setAltSubnetDraft] = useState("");
   const [whitelists, setWhitelists] = useState<string[]>(existingInterface?.whitelists ?? []);
-  const [pendingWhitelist, setPendingWhitelist] = useState("");
+  const [whitelistDraft, setWhitelistDraft] = useState("");
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -121,8 +121,8 @@ export function IgmpProxyInterfaceModal({
 
   const handleSubmit = async () => {
     // An entry typed but not added with + is saved too, not dropped.
-    const alt = withPendingValue(altSubnets, pendingAltSubnet);
-    const wl = withPendingValue(whitelists, pendingWhitelist);
+    const alt = withDraftValue(altSubnets, altSubnetDraft);
+    const wl = withDraftValue(whitelists, whitelistDraft);
     const validationError = validateForm(alt, wl);
     if (validationError) {
       setError(validationError);
@@ -220,8 +220,8 @@ export function IgmpProxyInterfaceModal({
             label={t("alternateSubnets")}
             values={altSubnets}
             onChange={editList(setAltSubnets)}
-            draft={pendingAltSubnet}
-            onDraftChange={editList(setPendingAltSubnet)}
+            draft={altSubnetDraft}
+            onDraftChange={editList(setAltSubnetDraft)}
             placeholder={t("altSubnetPlaceholder")}
             disabled={loading}
           />
@@ -230,8 +230,8 @@ export function IgmpProxyInterfaceModal({
             label={t("whitelist")}
             values={whitelists}
             onChange={editList(setWhitelists)}
-            draft={pendingWhitelist}
-            onDraftChange={editList(setPendingWhitelist)}
+            draft={whitelistDraft}
+            onDraftChange={editList(setWhitelistDraft)}
             placeholder={t("whitelistPlaceholder")}
             disabled={loading}
           />

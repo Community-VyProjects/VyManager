@@ -6,7 +6,7 @@ import type {
   RoutePolicyType,
   RouteRangeKey,
 } from "./route";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -193,16 +193,16 @@ export const NO_DRAFTS: RouteRuleDrafts = {
   connection_mark: "",
 };
 
-/** The form with each pending add-box text appended to its list, once. */
+/** The form with each add-box text appended to its list, once. */
 export function withDrafts(form: RouteRuleForm, drafts: RouteRuleDrafts): RouteRuleForm {
   const saved = { ...form };
-  for (const key of CHIP_KEYS) saved[key] = withPendingValue(form[key], drafts[key]);
+  for (const key of CHIP_KEYS) saved[key] = withDraftValue(form[key], drafts[key]);
   return saved;
 }
 
 /** The policy form with the interface pattern typed but not added. */
-export function withInterfaceDraft(form: PolicyForm, pattern: string): PolicyForm {
-  return { ...form, interfaces: withPendingValue(form.interfaces, pattern) };
+export function policyWithDraft(form: PolicyForm, patternDraft: string): PolicyForm {
+  return { ...form, interfaces: withDraftValue(form.interfaces, patternDraft) };
 }
 
 // ============================================================================

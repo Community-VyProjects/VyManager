@@ -39,7 +39,7 @@ import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { parseWhole, wholeText } from "../validators/number-range";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import {
   flag,
   isSecretMask,
@@ -73,7 +73,7 @@ function isPassPhrase(value: string): boolean {
 // Drafts and the one normalizer the checks and the emits both read
 // ============================================================================
 
-/** The tunnel form's raw field values. `multicastPending` is add-box text not added yet. */
+/** The tunnel form's raw field values. `multicastDraft` is add-box text not added yet. */
 export interface NhrpTunnelDraft {
   name: string;
   authentication: string;
@@ -81,7 +81,7 @@ export interface NhrpTunnelDraft {
   mtu: string;
   networkId: string;
   multicast: string[];
-  multicastPending: string;
+  multicastDraft: string;
   redirect: boolean;
   shortcut: boolean;
   nonCaching: boolean;
@@ -96,11 +96,11 @@ export interface NhrpMapDraft {
   register: boolean;
 }
 
-/** `nbmaPending` is add-box text not added yet. */
+/** `nbmaDraft` is add-box text not added yet. */
 export interface NhrpNhsDraft {
   tunnelIp: string;
   nbmaAddresses: string[];
-  nbmaPending: string;
+  nbmaDraft: string;
 }
 
 export interface NhrpDynamicMapDraft {
@@ -130,7 +130,7 @@ export function nhrpTunnelDraft(tunnel: NhrpTunnel | null): NhrpTunnelDraft {
     mtu: tunnel?.mtu ?? "",
     networkId: tunnel?.network_id ?? "",
     multicast: [...(tunnel?.multicast ?? [])],
-    multicastPending: "",
+    multicastDraft: "",
     redirect: tunnel?.redirect ?? false,
     shortcut: tunnel?.shortcut ?? false,
     nonCaching: tunnel?.non_caching ?? false,
@@ -149,7 +149,7 @@ export function nhrpMapDraft(map: NhrpMapEntry | null): NhrpMapDraft {
 }
 
 export function nhrpNhsDraft(nhs: NhrpNhsEntry | null): NhrpNhsDraft {
-  return { tunnelIp: nhs?.tunnel_ip ?? "", nbmaAddresses: [...(nhs?.nbma_addresses ?? [])], nbmaPending: "" };
+  return { tunnelIp: nhs?.tunnel_ip ?? "", nbmaAddresses: [...(nhs?.nbma_addresses ?? [])], nbmaDraft: "" };
 }
 
 export function nhrpDynamicMapDraft(map: NhrpDynamicMap | null): NhrpDynamicMapDraft {
@@ -168,8 +168,8 @@ function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
     holdingTime: wholeText(draft.holdingTime),
     mtu: wholeText(draft.mtu),
     networkId: wholeText(draft.networkId),
-    multicast: textList(withPendingValue(draft.multicast, draft.multicastPending, canonicalPrefix)),
-    multicastPending: "",
+    multicast: textList(withDraftValue(draft.multicast, draft.multicastDraft, canonicalPrefix)),
+    multicastDraft: "",
     redirect: draft.redirect,
     shortcut: draft.shortcut,
     nonCaching: draft.nonCaching,
@@ -185,8 +185,8 @@ function normalizeMap(draft: NhrpMapDraft): NhrpMapDraft {
 function normalizeNhs(draft: NhrpNhsDraft): NhrpNhsDraft {
   return {
     tunnelIp: text(draft.tunnelIp),
-    nbmaAddresses: textList(withPendingValue(draft.nbmaAddresses, draft.nbmaPending, canonicalPrefix)),
-    nbmaPending: "",
+    nbmaAddresses: textList(withDraftValue(draft.nbmaAddresses, draft.nbmaDraft, canonicalPrefix)),
+    nbmaDraft: "",
   };
 }
 

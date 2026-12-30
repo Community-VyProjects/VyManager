@@ -18,7 +18,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { PimRpAddress } from "@/lib/api/pim";
 import { pimProblemArgs, pimRpGroupsWithDraft, pimRpProblem, type PimProblem } from "@/lib/api/pim-save-ops";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface PimRpAddressModalProps {
@@ -47,7 +47,7 @@ export function PimRpAddressModal({
 
   const [address, setAddress] = useState(existingRp?.address ?? "");
   const [groups, setGroups] = useState<string[]>(existingRp ? [...existingRp.groups] : []);
-  const [pendingGroup, setPendingGroup] = useState("");
+  const [groupDraft, setGroupDraft] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +64,7 @@ export function PimRpAddressModal({
 
   const handleSubmit = async () => {
     // A group typed but not added with + is saved too, not dropped.
-    const saved = pimRpGroupsWithDraft(groups, pendingGroup);
+    const saved = pimRpGroupsWithDraft(groups, groupDraft);
     const rp: PimRpAddress = { address: address.trim(), groups: saved };
     const others = configuredRps.filter((r) => r.address !== existingRp?.address);
     const problem = pimRpProblem(existingRp ?? null, rp, others, configuredInterfaces);
@@ -76,7 +76,7 @@ export function PimRpAddressModal({
       setLoading(true);
       setError(null);
       setGroups(saved);
-      setPendingGroup("");
+      setGroupDraft("");
       await onSubmit(rp);
       onOpenChange(false);
     } catch (err) {
@@ -118,8 +118,8 @@ export function PimRpAddressModal({
             label={t("rpModal.multicastGroups")}
             values={groups}
             onChange={editList(setGroups)}
-            draft={pendingGroup}
-            onDraftChange={editList(setPendingGroup)}
+            draft={groupDraft}
+            onDraftChange={editList(setGroupDraft)}
             placeholder={t("rpModal.groupPlaceholder")}
             disabled={loading}
           />

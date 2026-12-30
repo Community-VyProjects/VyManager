@@ -86,8 +86,8 @@ export function EntryListCard({
   const { busy, run, confirmRun } = useSettingsSave(onChanged);
 
   const [adding, setAdding] = useState(false);
-  const [addName, setAddName] = useState("");
-  const [addValue, setAddValue] = useState("");
+  const [nameDraft, setNameDraft] = useState("");
+  const [valueDraft, setValueDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -102,8 +102,8 @@ export function EntryListCard({
   };
 
   const handleAdd = async () => {
-    const name = entryText(addName, numericField(nameField));
-    const value = entryText(addValue, numericField(valueField));
+    const name = entryText(nameDraft, numericField(nameField));
+    const value = entryText(valueDraft, numericField(valueField));
     const problem = !name
       ? t("errors.required", { field: nameLabel })
       : entries.some((e) => entryText(e.name, numericField(nameField)) === name)
@@ -179,8 +179,8 @@ export function EntryListCard({
               size="sm"
               variant="outline"
               onClick={() => {
-                setAddName("");
-                setAddValue("");
+                setNameDraft("");
+                setValueDraft("");
                 setFormError(null);
                 setAdding(true);
               }}
@@ -200,14 +200,14 @@ export function EntryListCard({
                 <Label htmlFor={`${id}-add-name`} className="text-xs">
                   {nameLabel}
                 </Label>
-                {fieldControl(nameField, `${id}-add-name`, addName, setAddName)}
+                {fieldControl(nameField, `${id}-add-name`, nameDraft, setNameDraft)}
               </div>
               {valueField && valueLabel && (
                 <div className="space-y-1">
                   <Label htmlFor={`${id}-add-value`} className="text-xs">
                     {valueLabel}
                   </Label>
-                  {fieldControl(valueField, `${id}-add-value`, addValue, setAddValue)}
+                  {fieldControl(valueField, `${id}-add-value`, valueDraft, setValueDraft)}
                 </div>
               )}
             </div>

@@ -34,7 +34,7 @@ import {
   type SubInterfaceCapabilities,
 } from "./ethernet-save-ops";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import type { EthernetOp, VlanParent } from "./types/ethernet";
 import type { BridgeCapabilities, BridgeFeature, BridgeInterface, BridgeMember } from "./bridge";
 import { textList } from "../save-ops";
@@ -181,14 +181,14 @@ export interface BridgeDrafts extends SubDrafts {
 
 export const NO_BRIDGE_DRAFTS: BridgeDrafts = { addresses: "", reject: "", eui64: "", allowedVlan: [] };
 
-/** The form with each list's pending add-box text merged in. */
-export function withBridgeDrafts(form: BridgeForm, drafts: BridgeDrafts): BridgeForm {
+/** The form with each list's add-box text merged in. */
+export function bridgeWithDrafts(form: BridgeForm, drafts: BridgeDrafts): BridgeForm {
   const merged = withDrafts(form, drafts);
   return {
     ...merged,
     members: merged.members.map((m, i) => ({
       ...m,
-      allowed_vlan: withPendingValue(m.allowed_vlan, drafts.allowedVlan[i] ?? ""),
+      allowed_vlan: withDraftValue(m.allowed_vlan, drafts.allowedVlan[i] ?? ""),
     })),
   };
 }

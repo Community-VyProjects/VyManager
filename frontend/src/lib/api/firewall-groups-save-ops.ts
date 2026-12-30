@@ -6,7 +6,7 @@ import type {
   GroupType,
 } from "./types/firewall-groups";
 import { maskArchiveLocation } from "./system-save-ops";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -239,10 +239,10 @@ export interface GroupDrafts {
 
 export const NO_DRAFTS: GroupDrafts = { members: "" };
 
-/** The draft with the pending add-box text appended to the members, once whatever its spelling. */
+/** The draft with the add-box text appended to the members, once whatever its spelling. */
 export function withDrafts(draft: GroupDraft, drafts: GroupDrafts): GroupDraft {
   const members = groupTypeEntry(draft.type).members;
-  return members ? { ...draft, members: withPendingValue(draft.members, drafts.members, members.key) } : draft;
+  return members ? { ...draft, members: withDraftValue(draft.members, drafts.members, members.key) } : draft;
 }
 
 /** An interface group's members as its two editors show them: names in the picker, `eth*` in the add box. */

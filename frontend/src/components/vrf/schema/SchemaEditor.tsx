@@ -27,7 +27,7 @@ import {
   schemaFieldKey,
   schemaDescriptionProblem,
   schemaNumberProblem,
-  schemaValuesWithDrafts,
+  withDrafts,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
@@ -91,7 +91,7 @@ export function SchemaEditor<K extends string>({
   const [initial, setInitial] = useState<Record<string, SchemaValue>>(loadedValues);
   const [values, setValues] = useState<Record<string, SchemaValue>>(initial);
   // The add-box text of each list field, by field key.
-  const [pending, setPending] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,7 +103,7 @@ export function SchemaEditor<K extends string>({
     setLastSeed(seedKey);
     setInitial(loaded);
     setValues(loaded);
-    setPending({});
+    setDrafts({});
     setError(null);
   }
 
@@ -124,7 +124,7 @@ export function SchemaEditor<K extends string>({
     }
     const ops = [
       ...schemaCreateOps(createOp, prefix),
-      ...buildSchemaOps(allFields, prefix, initial, schemaValuesWithDrafts(allFields, values, pending)),
+      ...buildSchemaOps(allFields, prefix, initial, withDrafts(allFields, values, drafts)),
     ];
     if (ops.length === 0) {
       onOpenChange(false);
@@ -175,8 +175,8 @@ export function SchemaEditor<K extends string>({
                       value={values[schemaFieldKey(field)]}
                       disabled={!canWrite || saving}
                       onChange={(v) => setField(schemaFieldKey(field), v)}
-                      pending={pending[schemaFieldKey(field)] ?? ""}
-                      onPendingChange={(text) => setPending((prev) => ({ ...prev, [schemaFieldKey(field)]: text }))}
+                      draft={drafts[schemaFieldKey(field)] ?? ""}
+                      onDraftChange={(text) => setDrafts((prev) => ({ ...prev, [schemaFieldKey(field)]: text }))}
                     />
                   ))}
                 </div>
@@ -210,8 +210,8 @@ function FieldControl({
   value,
   disabled,
   onChange,
-  pending,
-  onPendingChange,
+  draft,
+  onDraftChange,
 }: {
   field: FieldSpec<string>;
   /** The bounds of a `number` field. */
@@ -223,8 +223,8 @@ function FieldControl({
   disabled: boolean;
   onChange: (v: SchemaValue) => void;
   /** The add-box text of a list field. */
-  pending: string;
-  onPendingChange: (text: string) => void;
+  draft: string;
+  onDraftChange: (text: string) => void;
 }) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
@@ -241,8 +241,8 @@ function FieldControl({
           label={label}
           values={(value as string[]) || []}
           onChange={onChange}
-          draft={pending}
-          onDraftChange={onPendingChange}
+          draft={draft}
+          onDraftChange={onDraftChange}
           disabled={disabled}
           placeholder={t("schemaEditor.addListItem", {
             // Lower-casing only suits English labels.

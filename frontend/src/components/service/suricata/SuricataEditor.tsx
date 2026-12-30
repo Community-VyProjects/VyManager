@@ -116,7 +116,7 @@ export function SuricataEditor({
   const [dialog, setDialog] = useState<{ kind: "address" | "port"; group: SuricataGroup | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: "address" | "port"; name: string } | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [prefix, setPrefix] = useState("");
+  const [prefixDraft, setPrefixDraft] = useState("");
   const [prefixError, setPrefixError] = useState<string | null>(null);
   const [showVariables, setShowVariables] = useState(false);
 
@@ -168,7 +168,7 @@ export function SuricataEditor({
   }
 
   function addHomePrefix() {
-    const value = prefix.trim();
+    const value = prefixDraft.trim();
     if (!home) return;
     if (!isIPAddressOrPrefix(value)) {
       setPrefixError(t("prefixMustBeNetwork"));
@@ -182,7 +182,7 @@ export function SuricataEditor({
       ...home,
       members: [...home.members, { value, exclude: false }],
     });
-    setPrefix("");
+    setPrefixDraft("");
     setPrefixError(null);
   }
 
@@ -253,9 +253,9 @@ export function SuricataEditor({
             </div>
             <div className="flex gap-2">
               <Input
-                value={prefix}
+                value={prefixDraft}
                 onChange={(event) => {
-                  setPrefix(event.target.value);
+                  setPrefixDraft(event.target.value);
                   setPrefixError(null);
                 }}
                 placeholder="10.1.0.0/16"
@@ -268,7 +268,7 @@ export function SuricataEditor({
                   }
                 }}
               />
-              <Button type="button" variant="outline" disabled={disabled || !prefix.trim()} onClick={addHomePrefix}>
+              <Button type="button" variant="outline" disabled={disabled || !prefixDraft.trim()} onClick={addHomePrefix}>
                 {tc("add")}
               </Button>
             </div>

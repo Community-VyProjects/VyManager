@@ -34,7 +34,7 @@ import {
   type RALocalUserRow,
 } from "@/lib/api/ipsec-save-ops";
 import { listedNames } from "@/lib/named-list-select-options";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { usePickLists } from "@/hooks/usePickLists";
 import { CaCheckboxList } from "@/components/pki/CaCheckboxList";
@@ -79,7 +79,7 @@ export function RemoteAccessModal({
   const ra = capabilities.features.remote_access;
   // The required PSK and user passwords load blank (blank keeps); the optional passphrase loads as the mask.
   const [draft, setDraft] = useState<RAConnectionDraft>(() => raConnectionDraft(existingConnection));
-  const [pendingPrefix, setPendingPrefix] = useState("");
+  const [prefixDraft, setPrefixDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { lists: { pki }, error: pkiError } = usePickLists(PICKS, open);
@@ -104,7 +104,7 @@ export function RemoteAccessModal({
   };
 
   const handleSubmit = async () => {
-    const saved: RAConnectionDraft = { ...draft, local_prefixes: withPendingValue(draft.local_prefixes, pendingPrefix) };
+    const saved: RAConnectionDraft = { ...draft, local_prefixes: withDraftValue(draft.local_prefixes, prefixDraft) };
     const issue = raConnectionProblem(existingConnection, saved, capabilities.ranges, context);
     if (issue) {
       const { problem, params } = issue;
@@ -315,8 +315,8 @@ export function RemoteAccessModal({
               label={t("modal.localPrefix")}
               values={draft.local_prefixes}
               onChange={(local_prefixes) => update({ local_prefixes })}
-              draft={pendingPrefix}
-              onDraftChange={setPendingPrefix}
+              draft={prefixDraft}
+              onDraftChange={setPrefixDraft}
               placeholder={t("modal.examplePlaceholder", { example: "0.0.0.0/0" })}
               disabled={loading}
             />

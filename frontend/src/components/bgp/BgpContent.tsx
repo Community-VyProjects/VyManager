@@ -218,17 +218,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   // Address Family state
   // Only the user's pick is state; the shown AFI falls back to the first one.
   const [pickedAfi, setPickedAfi] = useState<string>("");
-  const [afNetwork, setAfNetwork] = useState<BgpNetworkForm>(BLANK_NETWORK);
+  const [networkDraft, setNetworkDraft] = useState<BgpNetworkForm>(BLANK_NETWORK);
   // The one value leaf of a configured table row that is being edited in its cell.
   const [rowEdit, setRowEdit] = useState<{ afi: string; row: string; leaf: RowLeaf; value: string } | null>(null);
-  const [afRedistProto, setAfRedistProto] = useState("");
-  const [afRedistRouteMap, setAfRedistRouteMap] = useState("");
-  const [afRedistMetric, setAfRedistMetric] = useState("");
-  const [afRedistTable, setAfRedistTable] = useState("");
-  const [afAggPrefix, setAfAggPrefix] = useState("");
-  const [afAggAsSet, setAfAggAsSet] = useState(false);
-  const [afAggSummaryOnly, setAfAggSummaryOnly] = useState(false);
-  const [afAggRouteMap, setAfAggRouteMap] = useState("");
+  const [redistributeProtocolDraft, setRedistributeProtocolDraft] = useState("");
+  const [redistributeRouteMapDraft, setRedistributeRouteMapDraft] = useState("");
+  const [redistributeMetricDraft, setRedistributeMetricDraft] = useState("");
+  const [redistributeTableDraft, setRedistributeTableDraft] = useState("");
+  const [aggregatePrefixDraft, setAggregatePrefixDraft] = useState("");
+  const [aggregateAsSetDraft, setAggregateAsSetDraft] = useState(false);
+  const [aggregateSummaryOnlyDraft, setAggregateSummaryOnlyDraft] = useState(false);
+  const [aggregateRouteMapDraft, setAggregateRouteMapDraft] = useState("");
   const [afSaving, setAfSaving] = useState(false);
   const [afError, setAfError] = useState<string | null>(null);
   // The user's maximum-paths edit, for the AFI it was typed in (null: the loaded values show).
@@ -239,7 +239,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const paramsSaving = paramsSection.saving;
 
   const [bmpError, setBmpError] = useState<string | null>(null);
-  const [bmpNew, setBmpNew] = useState<BgpBmpTargetForm>(NEW_BMP_TARGET);
+  const [bmpTargetDraft, setBmpTargetDraft] = useState<BgpBmpTargetForm>(NEW_BMP_TARGET);
   // The user's mirror buffer limit edit (null: the loaded value shows).
   const [bmpBufferEdit, setBmpBufferEdit] = useState<string | null>(null);
   const [bmpEdits, setBmpEdits] = useState<Record<string, Partial<BgpBmpTargetForm>>>({});
@@ -293,16 +293,16 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   /** A new AFI pick drops the picks, edits and error of the previous one. */
   const handlePickAfi = (afi: string) => {
     setPickedAfi(afi);
-    setAfRedistProto("");
-    setAfRedistTable("");
-    setAfRedistRouteMap("");
-    setAfRedistMetric("");
-    setAfAggPrefix("");
-    setAfAggAsSet(false);
-    setAfAggSummaryOnly(false);
-    setAfAggRouteMap("");
+    setRedistributeProtocolDraft("");
+    setRedistributeTableDraft("");
+    setRedistributeRouteMapDraft("");
+    setRedistributeMetricDraft("");
+    setAggregatePrefixDraft("");
+    setAggregateAsSetDraft(false);
+    setAggregateSummaryOnlyDraft(false);
+    setAggregateRouteMapDraft("");
     setMaxPathsEdit(null);
-    setAfNetwork(BLANK_NETWORK);
+    setNetworkDraft(BLANK_NETWORK);
     setRowEdit(null);
     setAfError(null);
   };
@@ -462,9 +462,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddNetwork = () => {
     void runSave(
       afSection(t("content.addNetworkFailed")),
-      bgpNetworkProblem(selectedAfi, afLeaves, currentAf?.networks || [], afNetwork, ranges),
-      () => service.addNetwork(selectedAfi, afLeaves, afNetwork),
-      () => setAfNetwork(BLANK_NETWORK),
+      bgpNetworkProblem(selectedAfi, afLeaves, currentAf?.networks || [], networkDraft, ranges),
+      () => service.addNetwork(selectedAfi, afLeaves, networkDraft),
+      () => setNetworkDraft(BLANK_NETWORK),
     );
   };
 
@@ -515,45 +515,45 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   };
 
   const handleAddRedistribute = () => {
-    if (!afRedistProto) return;
+    if (!redistributeProtocolDraft) return;
     void runSave(
       afSection(t("content.addRedistributeFailed")),
-      bgpRedistributeMetricProblem(afRedistMetric, ranges),
-      () => service.addRedistribute(selectedAfi, afRedistProto, afRedistRouteMap, afRedistMetric),
+      bgpRedistributeMetricProblem(redistributeMetricDraft, ranges),
+      () => service.addRedistribute(selectedAfi, redistributeProtocolDraft, redistributeRouteMapDraft, redistributeMetricDraft),
       () => {
-        setAfRedistProto("");
-        setAfRedistRouteMap("");
-        setAfRedistMetric("");
+        setRedistributeProtocolDraft("");
+        setRedistributeRouteMapDraft("");
+        setRedistributeMetricDraft("");
       },
     );
   };
 
   const handleAddRedistributeTable = () => {
-    if (!afRedistTable) return;
+    if (!redistributeTableDraft) return;
     void runSave(
       afSection(t("content.addRedistributeFailed")),
-      bgpRedistributeMetricProblem(afRedistMetric, ranges),
-      () => service.addRedistributeTable(selectedAfi, afRedistTable, afRedistRouteMap, afRedistMetric),
+      bgpRedistributeMetricProblem(redistributeMetricDraft, ranges),
+      () => service.addRedistributeTable(selectedAfi, redistributeTableDraft, redistributeRouteMapDraft, redistributeMetricDraft),
       () => {
-        setAfRedistTable("");
-        setAfRedistRouteMap("");
-        setAfRedistMetric("");
+        setRedistributeTableDraft("");
+        setRedistributeRouteMapDraft("");
+        setRedistributeMetricDraft("");
       },
     );
   };
 
   const handleAddAggregate = () => {
-    const prefix = afAggPrefix.trim();
+    const prefix = aggregatePrefixDraft.trim();
     if (!prefix) return;
     void runSave(
       afSection(t("content.addAggregateFailed")),
       bgpAggregateProblem(selectedAfi, currentAf?.aggregate_addresses || [], prefix),
-      () => service.addAggregateAddress(selectedAfi, { prefix, asSet: afAggAsSet, summaryOnly: afAggSummaryOnly, routeMap: afAggRouteMap }),
+      () => service.addAggregateAddress(selectedAfi, { prefix, asSet: aggregateAsSetDraft, summaryOnly: aggregateSummaryOnlyDraft, routeMap: aggregateRouteMapDraft }),
       () => {
-        setAfAggPrefix("");
-        setAfAggAsSet(false);
-        setAfAggSummaryOnly(false);
-        setAfAggRouteMap("");
+        setAggregatePrefixDraft("");
+        setAggregateAsSetDraft(false);
+        setAggregateSummaryOnlyDraft(false);
+        setAggregateRouteMapDraft("");
       },
     );
   };
@@ -638,9 +638,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddBmpTarget = () => {
     void runSave(
       bmpSection,
-      bgpBmpTargetProblem(null, bmpNew, { ranges, configuredNames: bmpNames }),
-      () => service.saveBmpTarget(null, bmpNew),
-      () => setBmpNew(NEW_BMP_TARGET),
+      bgpBmpTargetProblem(null, bmpTargetDraft, { ranges, configuredNames: bmpNames }),
+      () => service.saveBmpTarget(null, bmpTargetDraft),
+      () => setBmpTargetDraft(NEW_BMP_TARGET),
     );
   };
 
@@ -1318,9 +1318,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <Label htmlFor="bgp-af-network-prefix" className="text-xs">{t("content.prefix")}</Label>
                               <Input
                                 id="bgp-af-network-prefix"
-                                value={afNetwork.prefix}
+                                value={networkDraft.prefix}
                                 disabled={writeBusy}
-                                onChange={(e) => setAfNetwork({ ...afNetwork, prefix: e.target.value })}
+                                onChange={(e) => setNetworkDraft({ ...networkDraft, prefix: e.target.value })}
                                 placeholder={t("eg", { value: afiFamily(selectedAfi) === "ipv6" ? "2001:db8::/32" : "10.0.0.0/24" })}
                                 className="h-9"
                               />
@@ -1330,10 +1330,10 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 <Label htmlFor="bgp-af-network-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
                                 <NamedListSelect
                                   id="bgp-af-network-route-map"
-                                  value={afNetwork.route_map}
+                                  value={networkDraft.route_map}
                                   names={lists.routeMaps}
                                   disabled={writeBusy}
-                                  onValueChange={(route_map) => setAfNetwork({ ...afNetwork, route_map })}
+                                  onValueChange={(route_map) => setNetworkDraft({ ...networkDraft, route_map })}
                                 />
                               </div>
                             )}
@@ -1341,8 +1341,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <NumberField
                                 id="bgp-af-network-path-limit"
                                 label={t("content.af.pathLimit")}
-                                value={afNetwork.path_limit}
-                                onChange={(path_limit) => setAfNetwork({ ...afNetwork, path_limit })}
+                                value={networkDraft.path_limit}
+                                onChange={(path_limit) => setNetworkDraft({ ...networkDraft, path_limit })}
                                 range={pathLimitRange}
                                 disabled={writeBusy}
                                 className="w-[120px] space-y-1"
@@ -1355,9 +1355,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 <Label htmlFor="bgp-af-network-rd" className="text-xs">{t("content.af.evpn.rd")}</Label>
                                 <Input
                                   id="bgp-af-network-rd"
-                                  value={afNetwork.rd}
+                                  value={networkDraft.rd}
                                   disabled={writeBusy}
-                                  onChange={(e) => setAfNetwork({ ...afNetwork, rd: e.target.value })}
+                                  onChange={(e) => setNetworkDraft({ ...networkDraft, rd: e.target.value })}
                                   placeholder={t("eg", { value: "65001:100" })}
                                   className="h-9"
                                 />
@@ -1367,8 +1367,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <NumberField
                                 id="bgp-af-network-label"
                                 label={t("content.af.label")}
-                                value={afNetwork.label}
-                                onChange={(label) => setAfNetwork({ ...afNetwork, label })}
+                                value={networkDraft.label}
+                                onChange={(label) => setNetworkDraft({ ...networkDraft, label })}
                                 range={bgpRange(ranges, "label")}
                                 disabled={writeBusy}
                                 className="w-[150px] space-y-1"
@@ -1380,14 +1380,14 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <div className="flex items-center gap-1.5 pb-2">
                                 <Checkbox
                                   id="bgp-af-network-backdoor"
-                                  checked={afNetwork.backdoor}
+                                  checked={networkDraft.backdoor}
                                   disabled={writeBusy}
-                                  onCheckedChange={(c) => setAfNetwork({ ...afNetwork, backdoor: c === true })}
+                                  onCheckedChange={(c) => setNetworkDraft({ ...networkDraft, backdoor: c === true })}
                                 />
                                 <Label htmlFor="bgp-af-network-backdoor" className="text-xs cursor-pointer">{t("content.af.backdoor")}</Label>
                               </div>
                             )}
-                            <Button size="sm" onClick={handleAddNetwork} disabled={writeBusy || !afNetwork.prefix.trim()}>
+                            <Button size="sm" onClick={handleAddNetwork} disabled={writeBusy || !networkDraft.prefix.trim()}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
@@ -1481,7 +1481,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           <div className="flex items-end gap-3 mt-4">
                             <div className="w-[160px] space-y-1">
                               <Label htmlFor="bgp-af-redist-protocol" className="text-xs">{t("content.af.protocol")}</Label>
-                              <Select value={afRedistProto} onValueChange={setAfRedistProto} disabled={writeBusy}>
+                              <Select value={redistributeProtocolDraft} onValueChange={setRedistributeProtocolDraft} disabled={writeBusy}>
                                 <SelectTrigger id="bgp-af-redist-protocol" className="h-9">
                                   <SelectValue placeholder={t("content.af.selectEllipsis")} />
                                 </SelectTrigger>
@@ -1496,24 +1496,24 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <Label htmlFor="bgp-af-redist-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
                               <NamedListSelect
                                 id="bgp-af-redist-route-map"
-                                value={afRedistRouteMap}
+                                value={redistributeRouteMapDraft}
                                 names={lists.routeMaps}
                                 disabled={writeBusy}
-                                onValueChange={setAfRedistRouteMap}
+                                onValueChange={setRedistributeRouteMapDraft}
                               />
                             </div>
                             <NumberField
                               id="bgp-af-redist-metric"
                               label={t("content.af.metric")}
-                              value={afRedistMetric}
-                              onChange={setAfRedistMetric}
+                              value={redistributeMetricDraft}
+                              onChange={setRedistributeMetricDraft}
                               range={metricRange}
                               disabled={writeBusy}
                               className="w-[140px] space-y-1"
                               labelClassName="text-xs"
                               inputClassName="h-9"
                             />
-                            <Button size="sm" onClick={handleAddRedistribute} disabled={writeBusy || !afRedistProto}>
+                            <Button size="sm" onClick={handleAddRedistribute} disabled={writeBusy || !redistributeProtocolDraft}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
@@ -1525,15 +1525,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <Label htmlFor="bgp-af-redist-table" className="text-xs">{t("content.af.table")}</Label>
                               <NamedListSelect
                                 id="bgp-af-redist-table"
-                                value={afRedistTable}
+                                value={redistributeTableDraft}
                                 names={lists.routingTables.filter(
                                   (id) => !(currentAf?.redistribute ?? []).some((r) => r.protocol === "table" && wholeText(r.table) === wholeText(id)),
                                 )}
                                 disabled={writeBusy}
-                                onValueChange={setAfRedistTable}
+                                onValueChange={setRedistributeTableDraft}
                               />
                             </div>
-                            <Button size="sm" disabled={writeBusy || !afRedistTable} onClick={handleAddRedistributeTable}>
+                            <Button size="sm" disabled={writeBusy || !redistributeTableDraft} onClick={handleAddRedistributeTable}>
                               {tc("add")}
                             </Button>
                           </div>
@@ -1633,9 +1633,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <Label htmlFor="bgp-af-agg-prefix" className="text-xs">{t("content.prefix")}</Label>
                               <Input
                                 id="bgp-af-agg-prefix"
-                                value={afAggPrefix}
+                                value={aggregatePrefixDraft}
                                 disabled={writeBusy}
-                                onChange={(e) => setAfAggPrefix(e.target.value)}
+                                onChange={(e) => setAggregatePrefixDraft(e.target.value)}
                                 placeholder={t("eg", { value: afiFamily(selectedAfi) === "ipv6" ? "2001:db8::/32" : "10.0.0.0/8" })}
                                 className="h-9"
                               />
@@ -1644,33 +1644,33 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               <Label htmlFor="bgp-af-agg-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
                               <NamedListSelect
                                 id="bgp-af-agg-route-map"
-                                value={afAggRouteMap}
+                                value={aggregateRouteMapDraft}
                                 names={lists.routeMaps}
                                 disabled={writeBusy}
-                                onValueChange={setAfAggRouteMap}
+                                onValueChange={setAggregateRouteMapDraft}
                               />
                             </div>
                             <div className="flex items-center gap-3 pb-0.5">
                               <div className="flex items-center gap-1.5">
                                 <Checkbox
                                   id="agg-as-set"
-                                  checked={afAggAsSet}
+                                  checked={aggregateAsSetDraft}
                                   disabled={writeBusy}
-                                  onCheckedChange={(c) => setAfAggAsSet(c === true)}
+                                  onCheckedChange={(c) => setAggregateAsSetDraft(c === true)}
                                 />
                                 <Label htmlFor="agg-as-set" className="text-xs cursor-pointer">{t("content.af.asSet")}</Label>
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <Checkbox
                                   id="agg-summary"
-                                  checked={afAggSummaryOnly}
+                                  checked={aggregateSummaryOnlyDraft}
                                   disabled={writeBusy}
-                                  onCheckedChange={(c) => setAfAggSummaryOnly(c === true)}
+                                  onCheckedChange={(c) => setAggregateSummaryOnlyDraft(c === true)}
                                 />
                                 <Label htmlFor="agg-summary" className="text-xs cursor-pointer">{t("content.af.summaryOnly")}</Label>
                               </div>
                             </div>
-                            <Button size="sm" onClick={handleAddAggregate} disabled={writeBusy || !afAggPrefix.trim()}>
+                            <Button size="sm" onClick={handleAddAggregate} disabled={writeBusy || !aggregatePrefixDraft.trim()}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
                             </Button>
@@ -2013,8 +2013,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           label={t("content.params.confederationPeers")}
                           values={params.confederation.peers}
                           onChange={(peers) => updateParams(bgpConfederationPatch({ peers }))}
-                          draft={params.confederation.peersInput}
-                          onDraftChange={(peersInput) => updateParams(bgpConfederationPatch({ peersInput }))}
+                          draft={params.confederation.peersDraft}
+                          onDraftChange={(peersDraft) => updateParams(bgpConfederationPatch({ peersDraft }))}
                           compareKey={wholeText}
                           placeholder={t("eg", { value: "65001" })}
                           addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}
@@ -2091,9 +2091,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       <Label htmlFor="bgp-bmp-new-name" className="text-xs">{tc("name")}</Label>
                       <Input
                         id="bgp-bmp-new-name"
-                        value={bmpNew.name}
+                        value={bmpTargetDraft.name}
                         disabled={writeBusy}
-                        onChange={(e) => setBmpNew({ ...bmpNew, name: e.target.value })}
+                        onChange={(e) => setBmpTargetDraft({ ...bmpTargetDraft, name: e.target.value })}
                         className="h-9"
                       />
                     </div>
@@ -2103,8 +2103,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           key={key}
                           id={`bgp-bmp-new-${key}`}
                           label={bgpLabel(t, tc, label)}
-                          value={bmpNew[key]}
-                          onChange={(value) => setBmpNew({ ...bmpNew, [key]: value })}
+                          value={bmpTargetDraft[key]}
+                          onChange={(value) => setBmpTargetDraft({ ...bmpTargetDraft, [key]: value })}
                           range={bgpRange(ranges, rangeKey)}
                           disabled={writeBusy}
                           className="w-[150px] space-y-1"
@@ -2116,15 +2116,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           <Label htmlFor={`bgp-bmp-new-${key}`} className="text-xs">{t(label)}</Label>
                           <Input
                             id={`bgp-bmp-new-${key}`}
-                            value={bmpNew[key]}
+                            value={bmpTargetDraft[key]}
                             disabled={writeBusy}
-                            onChange={(e) => setBmpNew({ ...bmpNew, [key]: e.target.value })}
+                            onChange={(e) => setBmpTargetDraft({ ...bmpTargetDraft, [key]: e.target.value })}
                             className="h-9"
                           />
                         </div>
                       )
                     ))}
-                    <Button size="sm" disabled={writeBusy || !bmpNew.name.trim()} onClick={handleAddBmpTarget}>
+                    <Button size="sm" disabled={writeBusy || !bmpTargetDraft.name.trim()} onClick={handleAddBmpTarget}>
                       {tc("add")}
                     </Button>
                   </div>

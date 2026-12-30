@@ -57,7 +57,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import {
   deletesFirst,
   flag as flagOp,
@@ -369,7 +369,7 @@ export interface BgpAfVpnForm extends Record<VpnRouteTargets, string[]> {
   route_map_vrf_import: string;
   sid_vpn_export: string;
   /** Text typed in a route-target add box and not added yet, by list. */
-  pending: Partial<Record<VpnRouteTargets, string>>;
+  drafts: Partial<Record<VpnRouteTargets, string>>;
 }
 
 /** Lab: `route-target vpn <x>` is one value holding a space-separated list. */
@@ -391,13 +391,13 @@ export function bgpAfVpnForm(vpn: BgpAddressFamilyVpn | undefined): BgpAfVpnForm
     route_map_vpn_export: text(vpn?.route_map_vpn_export),
     route_map_vrf_import: text(vpn?.route_map_vrf_import),
     sid_vpn_export: text(vpn?.sid_vpn_export),
-    pending: {},
+    drafts: {},
   };
 }
 
 /** The form with every value in the spelling the emit compares; a typed-but-not-added route target is merged. */
 function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
-  const targets = (name: VpnRouteTargets) => textList(withPendingValue(form[name], form.pending[name] ?? ""));
+  const targets = (name: VpnRouteTargets) => textList(withDraftValue(form[name], form.drafts[name] ?? ""));
   return {
     ...form,
     import_vrfs: textList(form.import_vrfs),
@@ -411,7 +411,7 @@ function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
     route_map_vpn_export: text(form.route_map_vpn_export),
     route_map_vrf_import: text(form.route_map_vrf_import),
     sid_vpn_export: wholeText(form.sid_vpn_export),
-    pending: {},
+    drafts: {},
   };
 }
 
@@ -1135,7 +1135,7 @@ export interface BgpParametersForm {
   conditional_advertisement_timer: string;
   tcp_keepalive: Record<(typeof TCP_KEEPALIVE_LEAVES)[number], string>;
   dampening: Record<(typeof DAMPENING_LEAVES)[number], string>;
-  confederation: { identifier: string; peers: string[]; peersInput: string };
+  confederation: { identifier: string; peers: string[]; peersDraft: string };
 }
 
 /**
@@ -1186,7 +1186,7 @@ export function bgpParametersForm(p: BgpParameters): BgpParametersForm {
       start_suppress_time: wholeText(p.dampening.start_suppress_time),
       max_suppress_time: wholeText(p.dampening.max_suppress_time),
     },
-    confederation: { identifier: wholeText(p.confederation.identifier), peers: wholeList(p.confederation.peers), peersInput: "" },
+    confederation: { identifier: wholeText(p.confederation.identifier), peers: wholeList(p.confederation.peers), peersDraft: "" },
   };
 }
 
@@ -1214,8 +1214,8 @@ function normalParameters(form: BgpParametersForm): BgpParametersForm {
     dampening: whole(form.dampening),
     confederation: {
       identifier: wholeText(form.confederation.identifier),
-      peers: wholeList(withPendingValue(form.confederation.peers, form.confederation.peersInput, wholeText)),
-      peersInput: "",
+      peers: wholeList(withDraftValue(form.confederation.peers, form.confederation.peersDraft, wholeText)),
+      peersDraft: "",
     },
   };
 }
@@ -1711,7 +1711,7 @@ export type BgpEvpnForm = Record<EvpnRtList, string[]> & {
   ead_es_route_target_export: string[];
   vnis: BgpEvpnVniRow[];
   /** Text typed in a chip list's add box and not added yet, by list id (`evpnListId`). */
-  pending: Record<string, string>;
+  drafts: Record<string, string>;
 };
 
 /** Id of a chip list of the form: a global list, or one of VNI row `index`. */
@@ -1745,7 +1745,7 @@ export function bgpEvpnForm(af: Pick<BgpAddressFamily, "evpn" | "evpn_flags"> | 
     route_target_export: textList(evpn.route_target_export),
     ead_es_route_target_export: textList(evpn.ead_es_route_target_export),
     vnis: (evpn.vnis ?? []).map(vniRow),
-    pending: {},
+    drafts: {},
   };
 }
 
@@ -1781,7 +1781,7 @@ function storedVni(vnis: readonly BgpEvpnVni[], typed: string): BgpEvpnVni | und
  * stored text and normalize only a new one.
  */
 function normalEvpn(form: BgpEvpnForm): BgpEvpnForm {
-  const list = (values: string[], id: string) => textList(withPendingValue(values, form.pending[id] ?? ""));
+  const list = (values: string[], id: string) => textList(withDraftValue(values, form.drafts[id] ?? ""));
   return {
     ...form,
     flags: textList(form.flags),
@@ -1805,7 +1805,7 @@ function normalEvpn(form: BgpEvpnForm): BgpEvpnForm {
         route_target_export: list(row.route_target_export, evpnListId("route_target_export", index)),
       }))
       .filter((row) => row.vni || vniHasData(row)),
-    pending: {},
+    drafts: {},
   };
 }
 

@@ -184,12 +184,12 @@ describe("named list select", () => {
       assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
     assert.match(page, /\}, \[scoped, pickListText\]\);/);
-    assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], afNetwork, ranges\)/);
+    assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], networkDraft, ranges\)/);
     assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
     assert.match(page, /names=\{lists\.routingTables\.filter\(/);
     assert.doesNotMatch(page, /type="number"/);
-    assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
-    assert.match(page, /bgpBmpTargetProblem\(null, bmpNew, \{ ranges, configuredNames: bmpNames \}\)/);
+    assert.match(page, /setPickedAfi\(afi\);\n\s*setRedistributeProtocolDraft\(""\);\n\s*setRedistributeTableDraft\(""\);/);
+    assert.match(page, /bgpBmpTargetProblem\(null, bmpTargetDraft, \{ ranges, configuredNames: bmpNames \}\)/);
     assert.match(page, /overview\.save\(bgpOverviewProblem\(form, ranges\), async \(\) => \{/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);
     const peerFields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
@@ -300,7 +300,7 @@ describe("named list select", () => {
     assert.match(save, /ripService\.updateSettings\(/);
     assert.doesNotMatch(save, /updateTimers|updateGlobalSettings/);
     assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{writeBusy\}/);
-    assert.match(src, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
+    assert.match(src, /disabled=\{busy \|\| !draft\.trim\(\)\}/);
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
     assert.match(src, /const PICKS = \["routeMaps", "accessLists", "prefixLists"\] as const;/);
@@ -315,7 +315,7 @@ describe("named list select", () => {
     assert.match(src, /onClick=\{saveDlGlobal\} disabled=\{writeBusy\}/);
     assert.doesNotMatch(src, /disabled=\{!overviewEditing\}|disabled=\{!dlGlobalEditing\}/);
     // A section's add error goes when its draft changes or one of its items is deleted.
-    assert.match(src, /const change = \(v: string\) => \{\n\s*onInputChange\(v\);\n\s*clearListError\(kind\);/);
+    assert.match(src, /const change = \(v: string\) => \{\n\s*onDraftChange\(v\);\n\s*clearListError\(kind\);/);
     assert.match(src, /await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);\n\s*clearListError\(subject\.kind\);/);
   });
 

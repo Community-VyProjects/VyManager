@@ -26,14 +26,14 @@ import { ntpService, type NTPCapabilities, type NTPConfig } from "@/lib/api/ntp"
 import {
   ntpRange,
   ntpSettingsProblem,
-  ntpSettingsWithDrafts,
+  withDrafts,
   settingsDraftFromConfig,
   type NTPSettingsDraft,
   type NTPSettingsProblem,
 } from "@/lib/api/ntp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;
@@ -95,7 +95,7 @@ export function NTPGlobalSettingsModal({
   };
 
   const handleSubmit = async () => {
-    const next = ntpSettingsWithDrafts(
+    const next = withDrafts(
       draft,
       { listenAddresses: listenDraft, allowClients: allowDraft, sourceAddresses: sourceDraft },
       capabilities,

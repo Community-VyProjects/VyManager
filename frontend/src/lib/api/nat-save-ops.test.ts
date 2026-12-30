@@ -13,7 +13,7 @@ import {
   withGroupType,
   withInvert,
   withMatchType,
-  withPendingBackend,
+  backendsWithDraft,
   matchGroupTypes,
   plain,
   type NATRuleFields,
@@ -453,9 +453,9 @@ describe("form helpers", () => {
     assert.equal(plain(" eth0 "), "eth0");
     assert.equal(plain(" ! eth0 "), "eth0");
     const rows = [{ name: "192.0.2.10", weight: "" }];
-    assert.deepEqual(withPendingBackend(rows, " 192.0.2.11 ", "5"), [...rows, { name: "192.0.2.11", weight: "5" }]);
-    assert.equal(withPendingBackend(rows, "192.0.2.10", "5"), rows);
-    assert.equal(withPendingBackend(rows, " ", ""), rows);
+    assert.deepEqual(backendsWithDraft(rows, " 192.0.2.11 ", "5"), [...rows, { name: "192.0.2.11", weight: "5" }]);
+    assert.equal(backendsWithDraft(rows, "192.0.2.10", "5"), rows);
+    assert.equal(backendsWithDraft(rows, " ", ""), rows);
   });
 });
 

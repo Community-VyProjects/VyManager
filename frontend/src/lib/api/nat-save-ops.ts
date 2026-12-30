@@ -217,10 +217,10 @@ export function withGroupType(side: NATSideFields, from: string, to: string): NA
 }
 
 /** The backend rows with the backend still typed in the add row, once. */
-export function withPendingBackend(rows: NATBackendRow[], name: string, weight: string): NATBackendRow[] {
-  const typed = invertibleText(name);
-  if (!typed || rows.some((row) => invertibleText(row.name) === typed)) return rows;
-  return [...rows, { name: typed, weight }];
+export function backendsWithDraft(rows: NATBackendRow[], nameDraft: string, weightDraft: string): NATBackendRow[] {
+  const name = invertibleText(nameDraft);
+  if (!name || rows.some((row) => invertibleText(row.name) === name)) return rows;
+  return [...rows, { name, weight: weightDraft }];
 }
 
 /** First free rule number from 100 upward, or null when none is free up to the served maximum. */

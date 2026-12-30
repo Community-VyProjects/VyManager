@@ -550,15 +550,15 @@ describe("screens", () => {
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
     const modal = read("Pim6InterfaceModal.tsx");
-    assert.ok(modal.includes("const joins = pim6JoinsWithDrafts(mldJoins, joinGroups, pendingJoinGroup, pendingSource);"));
+    assert.ok(modal.includes("const joins = pim6JoinsWithDrafts(mldJoins, joinGroups, joinGroupDraft, sourceDraft);"));
     assert.ok(modal.includes("values={join.sources}"));
-    assert.ok(modal.includes("draft={pendingSource(join.group)}"));
-    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = pim6RpGroupsWithDraft(groups, pendingGroup);"));
+    assert.ok(modal.includes("draft={sourceDraft(join.group)}"));
+    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = pim6RpGroupsWithDraft(groups, groupDraft);"));
     // A removed join group takes its source add-box text with it, so adding it back starts empty.
-    assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
+    assert.ok(modal.includes("setSourceDrafts((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
     // A join group is free text (`constructor`), so its add-box text is only read as an own key.
-    assert.ok(modal.includes('const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");'));
-    assert.doesNotMatch(modal, /pendingSources\[join\.group\]/);
+    assert.ok(modal.includes('const sourceDraft = (group: string) => (Object.hasOwn(sourceDrafts, group) ? sourceDrafts[group] : "");'));
+    assert.doesNotMatch(modal, /sourceDrafts\[join\.group\]/);
     // A list edit clears the last save-check error.
     assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
     assert.equal(read("Pim6RpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);
@@ -718,21 +718,21 @@ describe("padded whole numbers", () => {
 });
 
 describe("PIM6 add boxes", () => {
-  const typedSource = (typed: Record<string, string>) => (group: string) => typed[group] ?? "";
+  const sourceDraft = (drafts: Record<string, string>) => (group: string) => drafts[group] ?? "";
 
   it("merge the typed join group and each group's typed source once, trimmed", () => {
     const joins = [{ group: G, sources: [S1] }];
-    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], " ff0e::2 ", typedSource({ [G]: ` ${S2} `, "ff0e::2": S1 })), [
+    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], " ff0e::2 ", sourceDraft({ [G]: ` ${S2} `, "ff0e::2": S1 })), [
       { group: G, sources: [S1, S2] },
       { group: "ff0e::2", sources: [S1] },
     ]);
-    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], "  ", typedSource({})), joins);
+    assert.deepEqual(pim6JoinsWithDrafts(joins, [G], "  ", sourceDraft({})), joins);
     assert.deepEqual(pim6RpGroupsWithDraft(["ff0e::/16"], " ff3e::/32 "), ["ff0e::/16", "ff3e::/32"]);
   });
 
   it("add nothing for a listed group or source typed in another spelling, so Save sees no duplicate", () => {
     const base = ifaceDraft().mld!;
-    const joins = pim6JoinsWithDrafts([{ group: G, sources: [S1] }], [G], "FF0E:0::1:3", typedSource({ [G]: "2001:DB8:0::10" }));
+    const joins = pim6JoinsWithDrafts([{ group: G, sources: [S1] }], [G], "FF0E:0::1:3", sourceDraft({ [G]: "2001:DB8:0::10" }));
     assert.deepEqual(joins, [{ group: G, sources: [S1] }]);
     assert.equal(pim6InterfaceProblem(IFACE, ifaceDraft({ mld: { ...base, joins } }), CAPS), null);
     const groups = pim6RpGroupsWithDraft(RP_GROUPS.groups, "FF0E:0::/16");

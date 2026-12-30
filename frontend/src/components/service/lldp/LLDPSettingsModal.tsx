@@ -24,7 +24,7 @@ import {
   type LLDPSettingsDraft,
 } from "@/lib/api/lldp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 
 interface LLDPSettingsModalProps {
@@ -71,7 +71,7 @@ export function LLDPSettingsModal({
     const next = {
       ...draft,
       // Compared by the key the save check's duplicate test uses.
-      managementAddresses: withPendingValue(draft.managementAddresses, addressDraft, canonicalAddress),
+      managementAddresses: withDraftValue(draft.managementAddresses, addressDraft, canonicalAddress),
     };
     const problem = lldpSettingsProblem(next);
     if (problem) {

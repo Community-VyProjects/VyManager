@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PolicyInterfacesField } from "./PolicyInterfacesField";
 import { routeService, type RouteCapabilitiesResponse, type RoutePolicyType } from "@/lib/api/route";
-import { normalizePolicyForm, policyProblem, withInterfaceDraft, type PolicyForm } from "@/lib/api/route-save-ops";
+import { normalizePolicyForm, policyProblem, policyWithDraft, type PolicyForm } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { useTranslations } from "next-intl";
@@ -40,7 +40,7 @@ export function CreateRoutePolicyModal({
   const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
   const [form, setForm] = useState<PolicyForm>({ name: "", description: "", default_log: false, interfaces: [] });
-  const [pattern, setPattern] = useState("");
+  const [patternDraft, setPatternDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const family = familyLabel(policyType);
@@ -48,7 +48,7 @@ export function CreateRoutePolicyModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     // A pattern still in the box counts as added, so the save sees it.
-    const saved = withInterfaceDraft(form, pattern);
+    const saved = policyWithDraft(form, patternDraft);
     const issue = policyProblem(saved, existingNames, capabilities);
     if (issue) {
       const { problem: key, params } = issue;
@@ -109,8 +109,8 @@ export function CreateRoutePolicyModal({
               id="route-policy-interfaces"
               values={form.interfaces}
               onChange={(interfaces) => setForm((prev) => ({ ...prev, interfaces }))}
-              pattern={pattern}
-              onPatternChange={setPattern}
+              patternDraft={patternDraft}
+              onPatternDraftChange={setPatternDraft}
               saving={saving}
             />
 

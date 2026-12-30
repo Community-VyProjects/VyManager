@@ -15,16 +15,16 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { ANY_WHOLE, firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isTagName } from "../validators/tag-name";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
 // Core helpers
 // ============================================================================
 
-/** A list with `pending`, the add-box text typed but not added; compared by `valueKey`. */
-function list(values: string[], pending = ""): string[] {
-  return texts(withPendingValue(values, pending, valueKey));
+/** A list with `draft`, the add-box text typed but not added; compared by `valueKey`. */
+function list(values: string[], draft = ""): string[] {
+  return texts(withDraftValue(values, draft, valueKey));
 }
 
 /** One spelling per address, prefix or name: IPv6 lowercased and expanded, names lowercased. */
@@ -227,7 +227,7 @@ export interface OptionsDraft {
   /** `multi:` leaves. */
   lists: Record<string, string[]>;
   /** Add-box text typed but not added. */
-  pending: Record<string, string>;
+  drafts: Record<string, string>;
 }
 
 /**
@@ -244,8 +244,8 @@ export function optionListEdit(name: string, values: string[]): OptionsEdit {
   return (options) => ({ ...options, lists: { ...options.lists, [name]: values } });
 }
 
-export function optionPendingEdit(name: string, text: string): OptionsEdit {
-  return (options) => ({ ...options, pending: { ...options.pending, [name]: text } });
+export function optionDraftEdit(name: string, text: string): OptionsEdit {
+  return (options) => ({ ...options, drafts: { ...options.drafts, [name]: text } });
 }
 
 function storedList(options: DHCPv6Options | null, field: keyof DHCPv6Options): string[] {
@@ -265,7 +265,7 @@ export function optionsDraftFromConfig(
   capabilities: DHCPv6ServerCapabilities,
   scope: DHCPv6OptionScope,
 ): OptionsDraft {
-  const draft: OptionsDraft = { values: {}, lists: {}, pending: {} };
+  const draft: OptionsDraft = { values: {}, lists: {}, drafts: {} };
   for (const name of scopeOptionLeaves(capabilities, scope)) {
     const { field } = OPTION_LEAVES[name];
     if (isMultiOption(capabilities, name)) draft.lists[name] = storedList(options, field);
@@ -283,9 +283,9 @@ function normalizeOptions(draft: OptionsDraft): OptionsDraft {
     ]),
   );
   const lists = Object.fromEntries(
-    Object.entries(draft.lists).map(([name, values]) => [name, list(values, draft.pending[name])]),
+    Object.entries(draft.lists).map(([name, values]) => [name, list(values, draft.drafts[name])]),
   );
-  return { values, lists, pending: {} };
+  return { values, lists, drafts: {} };
 }
 
 function optionsProblem(
@@ -433,7 +433,7 @@ export interface GlobalDraft {
   preference: string;
   nameServers: string[];
   /** Name-server add-box text typed but not added. */
-  pendingNameServer: string;
+  nameServerDraft: string;
   listenInterfaces: string[];
   logLevel: string;
   disableRouteAutoinstall: boolean;
@@ -443,7 +443,7 @@ export function globalDraftFromConfig(config: DHCPv6ServerConfig): GlobalDraft {
   return {
     preference: text(config.preference),
     nameServers: [...config.global_name_servers],
-    pendingNameServer: "",
+    nameServerDraft: "",
     listenInterfaces: [...config.listen_interfaces],
     logLevel: config.log_level ?? "",
     disableRouteAutoinstall: config.disable_route_autoinstall,
@@ -453,8 +453,8 @@ export function globalDraftFromConfig(config: DHCPv6ServerConfig): GlobalDraft {
 function normalizeGlobal(draft: GlobalDraft): GlobalDraft {
   return {
     preference: wholeText(draft.preference),
-    nameServers: list(draft.nameServers, draft.pendingNameServer),
-    pendingNameServer: "",
+    nameServers: list(draft.nameServers, draft.nameServerDraft),
+    nameServerDraft: "",
     listenInterfaces: list(draft.listenInterfaces),
     logLevel: text(draft.logLevel),
     disableRouteAutoinstall: draft.disableRouteAutoinstall,
@@ -1051,8 +1051,8 @@ export interface StaticMappingDraft {
   /** One value on 1.4. */
   ipv6Addresses: string[];
   ipv6Prefixes: string[];
-  pendingAddress: string;
-  pendingPrefix: string;
+  addressDraft: string;
+  prefixDraft: string;
   options: OptionsDraft;
 }
 
@@ -1090,8 +1090,8 @@ export function staticMappingDraftFromConfig(
     duid: mapping?.duid ?? "",
     ipv6Addresses: [...(mapping?.ipv6_addresses ?? [])],
     ipv6Prefixes: [...(mapping?.ipv6_prefixes ?? [])],
-    pendingAddress: "",
-    pendingPrefix: "",
+    addressDraft: "",
+    prefixDraft: "",
     options: optionsDraftFromConfig(mapping?.options ?? null, capabilities, "static_mapping"),
   };
 }
@@ -1103,10 +1103,10 @@ function normalizeMapping(draft: StaticMappingDraft): StaticMappingDraft {
     name: text(draft.name),
     mac: text(draft.mac),
     duid: text(draft.duid),
-    ipv6Addresses: list(draft.ipv6Addresses, draft.pendingAddress),
-    ipv6Prefixes: list(draft.ipv6Prefixes, draft.pendingPrefix),
-    pendingAddress: "",
-    pendingPrefix: "",
+    ipv6Addresses: list(draft.ipv6Addresses, draft.addressDraft),
+    ipv6Prefixes: list(draft.ipv6Prefixes, draft.prefixDraft),
+    addressDraft: "",
+    prefixDraft: "",
   };
 }
 

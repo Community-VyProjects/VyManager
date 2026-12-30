@@ -20,7 +20,7 @@ import {
   normalizeRuleDraft,
   rangedValueValid,
   ruleDraftFrom,
-  withPendingValues,
+  withDrafts,
   type BridgeRuleDraft,
   type BridgeValueField,
 } from "./firewall-bridge-save-ops";
@@ -644,10 +644,10 @@ describe("rule draft", () => {
   });
 
   it("merges text typed in an add box but never added", () => {
-    const fields = withPendingValues(draft({ dscp: ["1"] }), { dscp: " 2 ", connection_mark: "  ", state: "1" });
+    const fields = withDrafts(draft({ dscp: ["1"] }), { dscp: " 2 ", connection_mark: "  ", state: "1" });
     assert.deepEqual(fields.dscp, ["1", "2"]);
     assert.deepEqual(fields.connection_mark, []);
-    assert.deepEqual(withPendingValues(draft({ dscp: ["1"] }), { dscp: "1" }).dscp, ["1"]);
+    assert.deepEqual(withDrafts(draft({ dscp: ["1"] }), { dscp: "1" }).dscp, ["1"]);
   });
 });
 

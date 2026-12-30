@@ -33,7 +33,7 @@ import {
   type SNMPUserRekeyDraft,
 } from "@/lib/api/snmp-save-ops";
 import { useSnmpMaskText } from "./useSnmpMaskText";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
@@ -55,7 +55,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const protocolLabels = Object.fromEntries((features.protocol.values || []).map((p) => [p, p.toUpperCase()]));
   const [draft, setDraft] = useState<SNMPGeneralDraft>(() => snmpGeneralDraft(config));
   // A SMUX peer typed into the add box but not added is saved too.
-  const [pendingSmuxPeer, setPendingSmuxPeer] = useState("");
+  const [smuxPeerDraft, setSmuxPeerDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -74,7 +74,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   };
 
   // The check and the save read the SMUX peers with the add-box text joined.
-  const submitted: SNMPGeneralDraft = { ...draft, smuxPeers: withPendingValue(draft.smuxPeers, pendingSmuxPeer) };
+  const submitted: SNMPGeneralDraft = { ...draft, smuxPeers: withDraftValue(draft.smuxPeers, smuxPeerDraft) };
   const normalized = normalizeGeneralDraft(submitted);
   const problem = snmpGeneralProblem(config, submitted, capabilities);
   const problemText = problem && (isSnmpMaskProblem(problem)
@@ -261,8 +261,8 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             label={t("content.smuxPeers")}
             values={draft.smuxPeers}
             onChange={(smuxPeers) => update({ smuxPeers })}
-            draft={pendingSmuxPeer}
-            onDraftChange={editList(setPendingSmuxPeer)}
+            draft={smuxPeerDraft}
+            onDraftChange={editList(setSmuxPeerDraft)}
             placeholder={t("general.smuxPeersPlaceholder")}
             disabled={saving}
           />

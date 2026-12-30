@@ -849,7 +849,7 @@ describe("save checks", () => {
     assert.equal(key(null, { ...validCreate(), vni: "1e2" }), "vniRange");
   });
 
-  it("merges each pending add-box text, trimmed and once", () => {
+  it("merges each add-box text, trimmed and once", () => {
     const f = validCreate();
     const merged = withDrafts(f, { remotes: " 192.0.2.2 ", addresses: " 10.0.0.1/24 ", ipv6_address_eui64: "2001:db8::/64" });
     assert.deepEqual(merged.remotes, ["192.0.2.2"]);
@@ -1175,7 +1175,7 @@ describe("screen", () => {
       assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
     }
     assert.equal(modal.includes("const saved = withDrafts(form, drafts);"), true);
-    assert.equal(modal.includes("withPendingValue"), false);
+    assert.equal(modal.includes("withDraftValue"), false);
     assert.equal(modal.includes("vxlanProblem(original, saved, capabilities, { others, bridgeMember })"), true);
   });
 

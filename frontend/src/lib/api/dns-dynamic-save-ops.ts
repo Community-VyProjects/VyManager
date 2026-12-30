@@ -11,7 +11,7 @@ import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { isWebUrl } from "../validators/web-url";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import {
   isSecretMask,
   leaf,
@@ -280,18 +280,18 @@ interface DNSDynamicEntryTypedCheck {
   shown: DNSDynamicEntryProblem | null;
 }
 
-/** The entry check with the host-name still in the add box (`typed`), which is saved too. */
+/** The entry check with the host-name still in the add box (`hostnameDraft`), which is saved too. */
 export function dnsDynamicEntryTypedCheck(
   original: DynamicNameEntry | null,
   draft: DNSDynamicEntryDraft,
-  typed: string,
+  hostnameDraft: string,
   existingNames: readonly string[],
   capabilities: Pick<DNSDynamicCapabilities, "ranges" | "values">,
 ): DNSDynamicEntryTypedCheck {
-  const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withPendingValue(draft.hostnames, typed) };
+  const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withDraftValue(draft.hostnames, hostnameDraft) };
   // Text the merge did not add (blank, or a host-name already listed) is no unfinished value:
   // the listed one is checked as usual.
-  const unchecked = submitted.hostnames === draft.hostnames ? "" : typed.trim();
+  const unchecked = submitted.hostnames === draft.hostnames ? "" : hostnameDraft.trim();
   return {
     submitted,
     onSave: dnsDynamicEntryProblem(original, submitted, existingNames, capabilities),

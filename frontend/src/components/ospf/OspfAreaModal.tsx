@@ -110,7 +110,7 @@ export function OspfAreaModal({
   const [defaultCost, setDefaultCost] = useState(text(existingArea?.area_type_default_cost));
   const [translate, setTranslate] = useState(existingArea?.area_type_translate ?? "");
   const [networks, setNetworks] = useState<string[]>([...(existingArea?.networks ?? [])]);
-  const [newNetwork, setNewNetwork] = useState("");
+  const [networkDraft, setNetworkDraft] = useState("");
   const [authentication, setAuthentication] = useState(existingArea?.authentication ?? "");
   const [shortcut, setShortcut] = useState(existingArea?.shortcut ?? "");
   const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
@@ -144,13 +144,13 @@ export function OspfAreaModal({
   };
 
   const addNetwork = () => {
-    const pending = ospfNetworksWithDraft(networks, newNetwork);
-    if (pending.problem) {
-      setError(t(`areaModal.${pending.problem}`));
+    const merged = ospfNetworksWithDraft(networks, networkDraft);
+    if (merged.problem) {
+      setError(t(`areaModal.${merged.problem}`));
       return;
     }
-    setNetworks(pending.networks);
-    setNewNetwork("");
+    setNetworks(merged.networks);
+    setNetworkDraft("");
     setError(null);
   };
 
@@ -194,12 +194,12 @@ export function OspfAreaModal({
 
   const handleSubmit = async () => {
     // A network typed but not added with "+" is saved too, or blocks the save.
-    const pending = ospfNetworksWithDraft(networks, newNetwork);
-    if (pending.problem) {
-      setError(t(`areaModal.${pending.problem}`));
+    const merged = ospfNetworksWithDraft(networks, networkDraft);
+    if (merged.problem) {
+      setError(t(`areaModal.${merged.problem}`));
       return;
     }
-    const area = buildArea(pending.networks);
+    const area = buildArea(merged.networks);
     const areaProblem = ospfAreaProblem(area, capabilities, {
       retransmitWindow: showLinkRetransmitWindow,
       existingIds: isEditMode ? [] : existingAreaIds,
@@ -326,8 +326,8 @@ export function OspfAreaModal({
               <div className="flex gap-2">
                 <Input
                   id="ospf-area-network"
-                  value={newNetwork}
-                  onChange={(e) => setNewNetwork(e.target.value)}
+                  value={networkDraft}
+                  onChange={(e) => setNetworkDraft(e.target.value)}
                   placeholder={t("areaModal.networkPlaceholder")}
                   onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addNetwork())}
                 />

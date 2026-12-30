@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Plus, X } from "lucide-react";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 
 interface Props {
   label: string;
@@ -27,7 +27,7 @@ interface Props {
   id?: string;
   /**
    * The add-box text, held by the caller: text typed but not added is merged on save with
-   * `withPendingValue`, so it is never dropped.
+   * `withDraftValue`, so it is never dropped.
    *
    * An add calls `onChange` and then `onDraftChange("")` in one event. A caller whose two handlers
    * write the same state must update it from the previous state (`setX((prev) => ...)`), not from
@@ -37,7 +37,7 @@ interface Props {
   onDraftChange: (draft: string) => void;
   /**
    * The compare key of a list whose values have more than one spelling (an IPv6 address, a
-   * padded number): the same key the caller's save merge passes to `withPendingValue`, so the
+   * padded number): the same key the caller's save merge passes to `withDraftValue`, so the
    * add button refuses what the save would not add.
    */
   compareKey?: (value: string) => string;
@@ -78,7 +78,7 @@ export function MultiValueInput({
   const add = () => {
     const v = normalize ? normalize(draft.trim()) : draft.trim();
     // The save-time merge decides: a blank or already listed value is not added.
-    const next = withPendingValue(values, v, compareKey);
+    const next = withDraftValue(values, v, compareKey);
     if (next !== values) onChange(next);
     onDraftChange("");
   };

@@ -15,12 +15,12 @@ import {
   FIRST_RULE, haproxyRuleDraft, haproxyRuleIssue, ruleTargetNames,
   type HaproxyRule, type HaproxyRuleAction, type HaproxyRuleContext, type HaproxyRuleDraft,
 } from "@/lib/api/load-balancing-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { idPastHighest } from "@/lib/validators/number-range";
 import { useHaproxyIssueText } from "./HAProxyFields";
 
 /** Text in each chip list's add box; a save merges it into its list. */
-interface PendingValues {
+interface ListDrafts {
   domain: string;
   begin: string;
   end: string;
@@ -30,7 +30,7 @@ interface PendingValues {
 // Example paths shown in the empty add boxes; path text, the same in every locale.
 const URL_PATH_EXAMPLES = { begin: "/api", end: "/index.php", exact: "/login" } as const;
 
-const NO_PENDING: PendingValues = { domain: "", begin: "", end: "", exact: "" };
+const NO_DRAFTS: ListDrafts = { domain: "", begin: "", end: "", exact: "" };
 
 const ACTIONS: HaproxyRuleAction[] = ["target", "redirect"];
 
@@ -50,7 +50,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
   const { ranges, values, features } = capabilities;
   const [form, setForm] = useState<HaproxyRuleDraft>(() =>
     haproxyRuleDraft(rule, idPastHighest(context.rules.map((item) => item.rule_id), FIRST_RULE, ranges.rp_rule_id)));
-  const [pending, setPending] = useState<PendingValues>(NO_PENDING);
+  const [drafts, setDrafts] = useState<ListDrafts>(NO_DRAFTS);
   const { saving, error, clearError, save } = useFormSave(dialog, useHaproxyIssueText());
 
   const set = <K extends keyof HaproxyRuleDraft>(key: K, value: HaproxyRuleDraft[K]) =>
@@ -63,13 +63,13 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
     // A value typed but not added with + is saved too, not dropped.
     const saved: HaproxyRuleDraft = {
       ...form,
-      domain_names: withPendingValue(form.domain_names, pending.domain),
-      url_path_begin: withPendingValue(form.url_path_begin, pending.begin),
-      url_path_end: withPendingValue(form.url_path_end, pending.end),
-      url_path_exact: withPendingValue(form.url_path_exact, pending.exact),
+      domain_names: withDraftValue(form.domain_names, drafts.domain),
+      url_path_begin: withDraftValue(form.url_path_begin, drafts.begin),
+      url_path_end: withDraftValue(form.url_path_end, drafts.end),
+      url_path_exact: withDraftValue(form.url_path_exact, drafts.exact),
     };
     setForm(saved);
-    setPending(NO_PENDING);
+    setDrafts(NO_DRAFTS);
     return save(
       haproxyRuleIssue(rule, saved, context, capabilities),
       () => lbService.saveProxyRule(context.kind, owner, rule, saved, capabilities),
@@ -108,8 +108,8 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
           label={t("ruleModal.domainNames")}
           values={form.domain_names}
           onChange={editList((domains: string[]) => set("domain_names", domains))}
-          draft={pending.domain}
-          onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, domain: text })))}
+          draft={drafts.domain}
+          onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, domain: text })))}
           placeholder="example.com"
           disabled={saving}
         />
@@ -141,8 +141,8 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             label={t("ruleModal.beginsWith")}
             values={form.url_path_begin}
             onChange={editList((paths: string[]) => set("url_path_begin", paths))}
-            draft={pending.begin}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, begin: text })))}
+            draft={drafts.begin}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, begin: text })))}
             placeholder={URL_PATH_EXAMPLES.begin}
             disabled={saving}
           />
@@ -151,8 +151,8 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             label={t("ruleModal.endsWith")}
             values={form.url_path_end}
             onChange={editList((paths: string[]) => set("url_path_end", paths))}
-            draft={pending.end}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, end: text })))}
+            draft={drafts.end}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, end: text })))}
             placeholder={URL_PATH_EXAMPLES.end}
             disabled={saving}
           />
@@ -161,8 +161,8 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
             label={t("ruleModal.exactMatch")}
             values={form.url_path_exact}
             onChange={editList((paths: string[]) => set("url_path_exact", paths))}
-            draft={pending.exact}
-            onDraftChange={editList((text: string) => setPending((prev) => ({ ...prev, exact: text })))}
+            draft={drafts.exact}
+            onDraftChange={editList((text: string) => setDrafts((prev) => ({ ...prev, exact: text })))}
             placeholder={URL_PATH_EXAMPLES.exact}
             disabled={saving}
           />

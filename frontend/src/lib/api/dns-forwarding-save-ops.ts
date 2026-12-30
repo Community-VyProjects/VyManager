@@ -10,7 +10,7 @@ import type {
 } from "./dns-forwarding";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { byKey, firstDuplicate, flag, leaf, multi, op, requiredLeaf, text, texts } from "../save-ops";
 
 // ============================================================================
@@ -30,9 +30,9 @@ function filled(row: object): boolean {
   return Object.entries(row).some(([key, value]) => key !== "id" && Boolean(value));
 }
 
-/** A list with `pending`, the add-box text typed but not added; compared by the list's `key`. */
-function list(values: string[], pending = "", key: (value: string) => string = exactKey): string[] {
-  return texts(withPendingValue(values, pending, key));
+/** A list with `draft`, the add-box text typed but not added; compared by the list's `key`. */
+function list(values: string[], draft = "", key: (value: string) => string = exactKey): string[] {
+  return texts(withDraftValue(values, draft, key));
 }
 
 /** One spelling per address or prefix (`canonicalPrefix`: IPv6 lowercased and expanded; a leading `!` kept). */
@@ -294,14 +294,14 @@ export function settingsDraftFromConfig(config: DNSForwardingConfig): SettingsDr
 
 /**
  * The one normalizer the save check and the emit both read: lists trimmed
- * (pending add-box text merged in), numbers in one spelling.
+ * (add-box text merged in), numbers in one spelling.
  */
 function normalizeSettings(
   draft: SettingsDraft,
-  pending: Partial<Record<SettingsListKey, string>> = {},
+  drafts: Partial<Record<SettingsListKey, string>> = {},
 ): SettingsDraft {
   const lists = Object.fromEntries(
-    SETTINGS_LISTS.map((key) => [key, list(draft[key], pending[key], addressKey)]),
+    SETTINGS_LISTS.map((key) => [key, list(draft[key], drafts[key], addressKey)]),
   ) as Record<SettingsListKey, string[]>;
   return {
     ...draft,
@@ -336,9 +336,9 @@ export function settingsProblem(
   original: DNSForwardingConfig,
   draft: SettingsDraft,
   capabilities: DNSForwardingCapabilities,
-  pending: Partial<Record<SettingsListKey, string>> = {},
+  drafts: Partial<Record<SettingsListKey, string>> = {},
 ): DNSForwardingProblem | null {
-  const updated = normalizeSettings(draft, pending);
+  const updated = normalizeSettings(draft, drafts);
   const { ranges, features } = capabilities;
   const numbers: [string, DNSForwardingRangeKey, DNSForwardingLabel, boolean][] = [
     [updated.port, "port", "port", true],
@@ -359,7 +359,7 @@ export function settingsProblem(
     const p = duplicateProblem(updated[key], addressKey, key, null, SETTINGS_TABS[key]);
     if (p) return p;
   }
-  const creates = original.configured || settingsOps(original, draft, capabilities, pending).length > 0;
+  const creates = original.configured || settingsOps(original, draft, capabilities, drafts).length > 0;
   if (creates && updated.listenAddresses.length === 0) {
     return problem("listenRequired", "listenAddresses", {}, "listener");
   }
@@ -374,9 +374,9 @@ export function settingsOps(
   original: DNSForwardingConfig,
   draft: SettingsDraft,
   capabilities: DNSForwardingCapabilities,
-  pending: Partial<Record<SettingsListKey, string>> = {},
+  drafts: Partial<Record<SettingsListKey, string>> = {},
 ): BatchOperation[] {
-  const updated = normalizeSettings(draft, pending);
+  const updated = normalizeSettings(draft, drafts);
   const features = capabilities.features;
   const ops: BatchOperation[] = [];
 
@@ -622,7 +622,7 @@ interface RecordBase {
 export interface MultiRecordDraft extends RecordBase {
   values: string[];
   /** Add-box text typed but not added. */
-  pending: string;
+  draft: string;
 }
 
 export interface SingleRecordDraft extends RecordBase {
@@ -747,7 +747,7 @@ export function emptySrvEntry(): SRVEntryDraft {
 /** A blank record of `type`, for the modal's Add button. */
 export function emptyRecord<T extends RecordType>(type: T): AuthRecordsDraft[T][number] {
   const common: RecordBase = { id: rowId(), hostname: "", ttl: "", disabled: false };
-  if ((MULTI_TYPES as RecordType[]).includes(type)) return { ...common, values: [], pending: "" } as unknown as AuthRecordsDraft[T][number];
+  if ((MULTI_TYPES as RecordType[]).includes(type)) return { ...common, values: [], draft: "" } as unknown as AuthRecordsDraft[T][number];
   if ((SINGLE_TYPES as RecordType[]).includes(type)) return { ...common, value: "" } as unknown as AuthRecordsDraft[T][number];
   if (type === "mx") return { ...common, servers: [emptyMxServer()] } as unknown as AuthRecordsDraft[T][number];
   if (type === "naptr") return { ...common, rules: [emptyNaptrRule()] } as unknown as AuthRecordsDraft[T][number];
@@ -760,10 +760,10 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
     domain: domain?.domain ?? "",
     disabled: domain?.disabled ?? false,
     records: {
-      a: (r?.a ?? []).map((x) => ({ ...base(x), values: [...x.addresses], pending: "" })),
-      aaaa: (r?.aaaa ?? []).map((x) => ({ ...base(x), values: [...x.addresses], pending: "" })),
-      txt: (r?.txt ?? []).map((x) => ({ ...base(x), values: [...x.values], pending: "" })),
-      ns: (r?.ns ?? []).map((x) => ({ ...base(x), values: [...x.targets], pending: "" })),
+      a: (r?.a ?? []).map((x) => ({ ...base(x), values: [...x.addresses], draft: "" })),
+      aaaa: (r?.aaaa ?? []).map((x) => ({ ...base(x), values: [...x.addresses], draft: "" })),
+      txt: (r?.txt ?? []).map((x) => ({ ...base(x), values: [...x.values], draft: "" })),
+      ns: (r?.ns ?? []).map((x) => ({ ...base(x), values: [...x.targets], draft: "" })),
       cname: (r?.cname ?? []).map((x) => ({ ...base(x), value: x.target ?? "" })),
       ptr: (r?.ptr ?? []).map((x) => ({ ...base(x), value: x.target ?? "" })),
       spf: (r?.spf ?? []).map((x) => ({ ...base(x), value: x.value ?? "" })),
@@ -815,7 +815,7 @@ function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
   const r = draft.records;
   const multiRecords = (type: MultiRecordType, rows: MultiRecordDraft[]) =>
     rows
-      .map((x) => ({ ...normalizeBase(x), values: list(x.values, x.pending, multiRecordKey(type)), pending: "" }))
+      .map((x) => ({ ...normalizeBase(x), values: list(x.values, x.draft, multiRecordKey(type)), draft: "" }))
       .filter((x) => !(blankBase(x) && x.values.length === 0));
   const singleRecords = (rows: SingleRecordDraft[]) =>
     rows.map((x) => ({ ...normalizeBase(x), value: text(x.value) })).filter((x) => !(blankBase(x) && !x.value));

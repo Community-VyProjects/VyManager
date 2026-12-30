@@ -31,7 +31,7 @@ import { inRange, wholeText } from "../validators/number-range";
 import { isPortRangeValue, PORT_RANGE } from "../validators/port-multi";
 import { isHostName } from "../validators/host-name";
 import { isPlainName } from "../validators/tag-name";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import {
   flag,
   isSecretMask,
@@ -295,7 +295,7 @@ export function emptyContainer(name = ""): ContainerInstance {
 }
 
 /** A port row of the container editor: it holds the add-box text of its own listen addresses. */
-export type ContainerPortRow = ContainerPort & { pendingListen?: string };
+export type ContainerPortRow = ContainerPort & { listenDraft?: string };
 
 /** The container as the editor holds it. */
 export type ContainerForm = Omit<ContainerInstance, "ports"> & { ports: ContainerPortRow[] };
@@ -317,18 +317,18 @@ export function containerPortPatched(form: ContainerForm, index: number, patch: 
 export const NO_CONTAINER_DRAFTS: ContainerDrafts = { addresses: "", nameServers: "" };
 
 /**
- * The container with each pending add-box text merged into its list. The attachment text
+ * The container with each add-box text merged into its list. The attachment text
  * belongs to the one attachment; a port row's text is merged into that row and dropped.
  */
 export function containerWithDrafts(form: ContainerForm, drafts: ContainerDrafts): ContainerInstance {
   return {
     ...form,
-    name_servers: withPendingValue(form.name_servers, drafts.nameServers),
+    name_servers: withDraftValue(form.name_servers, drafts.nameServers),
     networks: form.networks.map((net, index) =>
-      index === 0 ? { ...net, addresses: withPendingValue(net.addresses, drafts.addresses) } : net),
-    ports: form.ports.map(({ pendingListen, ...row }) => ({
+      index === 0 ? { ...net, addresses: withDraftValue(net.addresses, drafts.addresses) } : net),
+    ports: form.ports.map(({ listenDraft, ...row }) => ({
       ...row,
-      listen_addresses: withPendingValue(row.listen_addresses, pendingListen ?? ""),
+      listen_addresses: withDraftValue(row.listen_addresses, listenDraft ?? ""),
     })),
   };
 }
@@ -895,12 +895,12 @@ export interface NetworkDrafts {
 
 export const NO_NETWORK_DRAFTS: NetworkDrafts = { prefixes: "", gateways: "" };
 
-/** The network with each pending add-box text merged into its list. */
+/** The network with each add-box text merged into its list. */
 export function networkWithDrafts(draft: ContainerNetworkConfig, drafts: NetworkDrafts): ContainerNetworkConfig {
   return {
     ...draft,
-    prefixes: withPendingValue(draft.prefixes, drafts.prefixes),
-    gateways: withPendingValue(draft.gateways, drafts.gateways),
+    prefixes: withDraftValue(draft.prefixes, drafts.prefixes),
+    gateways: withDraftValue(draft.gateways, drafts.gateways),
   };
 }
 

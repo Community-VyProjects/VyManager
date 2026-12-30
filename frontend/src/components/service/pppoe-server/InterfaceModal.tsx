@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEInterface } from "@/lib/api/pppoe-server";
 import { interfaceProblem, type PPPoEInterfaceDraft } from "@/lib/api/pppoe-server-save-ops";
-import { listEditor, withPendingValue } from "@/lib/multi-value-pending";
+import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
@@ -53,7 +53,7 @@ export function InterfaceModal({
     combined: existingInterface?.combined || false,
   }));
   // Text still in the VLAN add box; saved with the list so a typed VLAN is not lost.
-  const [pendingVlan, setPendingVlan] = useState("");
+  const [vlanDraft, setVlanDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editList = listEditor(() => setError(null));
@@ -66,7 +66,7 @@ export function InterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const saved: PPPoEInterfaceDraft = { ...draft, vlans: withPendingValue(draft.vlans, pendingVlan) };
+    const saved: PPPoEInterfaceDraft = { ...draft, vlans: withDraftValue(draft.vlans, vlanDraft) };
     const issue = interfaceProblem(existingInterface, saved, capabilities.ranges, vlanMonSupported);
     if (issue) {
       // "Interface name is required" is the shared common text.
@@ -122,8 +122,8 @@ export function InterfaceModal({
             values={draft.vlans}
             placeholder={t("interfaceModal.vlanPlaceholder")}
             onChange={editList((vlans: string[]) => update({ vlans }))}
-            draft={pendingVlan}
-            onDraftChange={editList(setPendingVlan)}
+            draft={vlanDraft}
+            onDraftChange={editList(setVlanDraft)}
             disabled={loading}
           />
 

@@ -45,8 +45,8 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
   const isEdit = !!event;
 
   const [draft, setDraft] = useState<EventDraft>(() => draftFromEvent(event));
-  const [newEnvName, setNewEnvName] = useState("");
-  const [newEnvValue, setNewEnvValue] = useState("");
+  const [envNameDraft, setEnvNameDraft] = useState("");
+  const [envValueDraft, setEnvValueDraft] = useState("");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,14 +62,14 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
   };
 
   const addEnvVar = () => {
-    const problem = envVarProblem(draft.environment, newEnvName);
+    const problem = envVarProblem(draft.environment, envNameDraft);
     if (problem) {
       setError(t(`modal.${problem.key}`, problem.values));
       return;
     }
-    update({ environment: [...draft.environment, { name: newEnvName.trim(), value: newEnvValue }] });
-    setNewEnvName("");
-    setNewEnvValue("");
+    update({ environment: [...draft.environment, { name: envNameDraft.trim(), value: envValueDraft }] });
+    setEnvNameDraft("");
+    setEnvValueDraft("");
   };
 
   const removeEnvVar = (envName: string) => {
@@ -77,8 +77,8 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
   };
 
   const handleSubmit = async () => {
-    if (newEnvName.trim() || newEnvValue) {
-      setError(t("modal.envPending"));
+    if (envNameDraft.trim() || envValueDraft) {
+      setError(t("modal.envDraft"));
       return;
     }
     const problem = eventProblem(draft, isEdit ? null : existingNames);
@@ -209,9 +209,9 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                     <div className="flex gap-2">
                       <Input
                         aria-label={t("modal.variableName")}
-                        value={newEnvName}
+                        value={envNameDraft}
                         onChange={(e) => {
-                          setNewEnvName(e.target.value);
+                          setEnvNameDraft(e.target.value);
                           setError(null);
                         }}
                         placeholder={tc("shown.name")}
@@ -220,9 +220,9 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                       />
                       <Input
                         aria-label={t("modal.variableValue")}
-                        value={newEnvValue}
+                        value={envValueDraft}
                         onChange={(e) => {
-                          setNewEnvValue(e.target.value);
+                          setEnvValueDraft(e.target.value);
                           setError(null);
                         }}
                         placeholder={t("modal.valuePlaceholder")}
@@ -234,7 +234,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                         variant="outline"
                         size="icon"
                         onClick={addEnvVar}
-                        disabled={!newEnvName.trim()}
+                        disabled={!envNameDraft.trim()}
                         aria-label={t("modal.addVariable")}
                       >
                         <Plus className="h-4 w-4" />

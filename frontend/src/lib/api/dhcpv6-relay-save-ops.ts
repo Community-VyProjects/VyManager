@@ -9,7 +9,7 @@ import type {
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { flag, leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 // ---------------------------------------------------------------------------
@@ -101,9 +101,9 @@ export function dhcpv6RelayProblem(
   }
   for (const row of updated.upstream_interfaces) {
     const seen = new Set<string>();
-    const typed = unchecked[row.interface] ?? "";
+    const unfinished = unchecked[row.interface] ?? "";
     for (const addr of row.addresses) {
-      if (typed !== "" && addr === typed) continue;
+      if (unfinished !== "" && addr === unfinished) continue;
       if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
       if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
       seen.add(canonicalPrefix(addr));
@@ -121,7 +121,7 @@ export function dhcpv6RelayProblem(
 }
 
 /**
- * The modal's check with the text still in each upstream row's add box (`typed`, by interface),
+ * The modal's check with the text still in each upstream row's add box (`drafts`, by interface),
  * which is saved too.
  */
 export interface DHCPv6RelayTypedCheck {
@@ -136,14 +136,14 @@ export interface DHCPv6RelayTypedCheck {
 export function dhcpv6RelayTypedCheck(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
-  typed: Readonly<Record<string, string>>,
+  drafts: Readonly<Record<string, string>>,
   capabilities: Pick<DHCPv6RelayCapabilities, "ranges">,
 ): DHCPv6RelayTypedCheck {
   const submitted: DHCPv6RelayDraft = {
     ...draft,
     upstream: draft.upstream.map((row) => ({
       ...row,
-      addresses: withPendingValue(row.addresses, typed[row.interface] ?? "", canonicalPrefix),
+      addresses: withDraftValue(row.addresses, drafts[row.interface] ?? "", canonicalPrefix),
     })),
   };
   // Text the merge did not add (blank, or an address its row lists in any spelling) is no unfinished
@@ -151,7 +151,7 @@ export function dhcpv6RelayTypedCheck(
   const unfinished = Object.fromEntries(
     draft.upstream.map((row, index) => [
       row.interface,
-      submitted.upstream[index].addresses === row.addresses ? "" : text(typed[row.interface]),
+      submitted.upstream[index].addresses === row.addresses ? "" : text(drafts[row.interface]),
     ]),
   );
   return {

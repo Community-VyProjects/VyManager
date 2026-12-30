@@ -24,7 +24,7 @@ import {
   type DynamicNameEntry,
 } from "./dns-dynamic";
 import { apiClient } from "./client";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { MASKED_SECRET } from "../save-ops";
 
 const CAPS: Pick<DNSDynamicCapabilities, "ranges" | "values"> = {
@@ -410,8 +410,8 @@ describe("entry lab validators", () => {
   });
 
   it("checks a typed host-name on Save only, and a listed one as it is shown", () => {
-    const check = (typed: string, hostnames = ["b.example"]) =>
-      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), typed, ["home"], CAPS);
+    const check = (hostnameDraft: string, hostnames = ["b.example"]) =>
+      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), hostnameDraft, ["home"], CAPS);
     const typing = check("host.");
     assert.deepEqual(typing.onSave, { key: "hostnameInvalid", values: { value: "host." } });
     assert.equal(typing.shown, null);
@@ -484,7 +484,7 @@ describe("entry lab validators", () => {
 describe("entry save check", () => {
   it("counts a host-name typed into the add box but not added", () => {
     // The modal joins the add-box text before the check and the save.
-    const typed = (text: string) => ({ ...FULL, hostnames: withPendingValue([], text) });
+    const typed = (text: string) => ({ ...FULL, hostnames: withDraftValue([], text) });
     assert.deepEqual(problem(null, typed(" ")), { key: "hostnameRequired", values: {} });
     assert.equal(problem(null, typed(" host.example.com ")), null);
     assert.deepEqual(normalizeEntryDraft(draft(null, typed(" host.example.com "))).hostnames, ["host.example.com"]);

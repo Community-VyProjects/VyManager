@@ -133,7 +133,7 @@ export function RoleMappingManager({
   const [panelGroups, setPanelGroups] = useState<string[]>([]);
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [addingGroup, setAddingGroup] = useState(false);
-  const [newGroupName, setNewGroupName] = useState("");
+  const [groupNameDraft, setGroupNameDraft] = useState("");
   const groups = groupNames(mappings, panelGroups);
   const keepGroup = (group: string) => setPanelGroups((names) => (names.includes(group) ? names : [...names, group]));
   const dropGroup = (group: string) => setPanelGroups((names) => names.filter((name) => name !== group));
@@ -371,12 +371,12 @@ export function RoleMappingManager({
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const confirmAddGroup = () => {
-    const name = newGroupName.trim();
+    const name = groupNameDraft.trim();
     if (!name) return;
     // A name that is already listed selects that group.
     if (!groups.includes(name)) keepGroup(name);
     selectGroup(name);
-    setNewGroupName("");
+    setGroupNameDraft("");
     setAddingGroup(false);
   };
 
@@ -472,8 +472,8 @@ export function RoleMappingManager({
                   <Input
                     id="role-mapping-new-group"
                     autoFocus
-                    value={newGroupName}
-                    onChange={(e) => setNewGroupName(e.target.value)}
+                    value={groupNameDraft}
+                    onChange={(e) => setGroupNameDraft(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && confirmAddGroup()}
                     placeholder={t("roleMapping.groupPlaceholder")}
                     className="h-8 text-sm"

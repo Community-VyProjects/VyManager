@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalPrefix } from "@/lib/validators/ip-address";
-import { listEditor } from "@/lib/multi-value-pending";
+import { listEditor } from "@/lib/multi-value-drafts";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPCommunity } from "@/lib/api/snmp";
 import {
@@ -26,7 +26,8 @@ import {
   snmpCommunitySaveOps,
   snmpCommunityTypedCheck,
   type SNMPCommunityDraft,
-  type SNMPCommunityTyped,
+  NO_COMMUNITY_DRAFTS,
+  type SNMPCommunityDrafts,
 } from "@/lib/api/snmp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -49,7 +50,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
   const [draft, setDraft] = useState<SNMPCommunityDraft>(() => snmpCommunityDraft(entry));
   // A client or network typed into its add box but not added is saved too.
-  const [pending, setPending] = useState<SNMPCommunityTyped>({ clients: "", networks: "" });
+  const [drafts, setDrafts] = useState<SNMPCommunityDrafts>(NO_COMMUNITY_DRAFTS);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,7 +62,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   const editList = listEditor(() => setError(null));
 
   // An error only the unfinished add-box text causes waits for Save.
-  const { submitted, onSave, shown: problem } = snmpCommunityTypedCheck(entry, draft, pending, existingNames, capabilities);
+  const { submitted, onSave, shown: problem } = snmpCommunityTypedCheck(entry, draft, drafts, existingNames, capabilities);
   const hasChanges = snmpCommunitySaveOps(entry, normalizeCommunityDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -128,8 +129,8 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
             label={t("community.allowedClients")}
             values={draft.clients}
             onChange={(clients) => update({ clients })}
-            draft={pending.clients}
-            onDraftChange={editList((clients: string) => setPending((prev) => ({ ...prev, clients })))}
+            draft={drafts.clients}
+            onDraftChange={editList((clients: string) => setDrafts((prev) => ({ ...prev, clients })))}
             compareKey={canonicalPrefix}
             placeholder={t("community.clientPlaceholder")}
             disabled={saving}
@@ -139,8 +140,8 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
             label={t("community.allowedNetworks")}
             values={draft.networks}
             onChange={(networks) => update({ networks })}
-            draft={pending.networks}
-            onDraftChange={editList((networks: string) => setPending((prev) => ({ ...prev, networks })))}
+            draft={drafts.networks}
+            onDraftChange={editList((networks: string) => setDrafts((prev) => ({ ...prev, networks })))}
             compareKey={canonicalPrefix}
             placeholder={t("community.networkPlaceholder")}
             disabled={saving}

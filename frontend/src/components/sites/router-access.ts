@@ -20,7 +20,7 @@ import {
   type SessionService,
 } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv4Multicast, isIPv6Multicast } from "@/lib/validators/multicast-address";
 
@@ -296,16 +296,16 @@ export function planView(
 // The WAN limit
 // ============================================================================
 
-/** The WAN limit as it is being filled in; `typed` is the address still in the add box. */
+/** The WAN limit as it is being filled in; `addressDraft` is the address still in the add box. */
 export interface WanDraft {
   interface: string;
   addresses: string[];
-  typed: string;
+  addressDraft: string;
 }
 
 /** The limit a draft asks for, with the address still in the add box. */
 export function wanLimitOf(draft: WanDraft): RouterAccessWanLimit {
-  return { interface: draft.interface, addresses: withPendingValue(draft.addresses, draft.typed, canonicalAddress) };
+  return { interface: draft.interface, addresses: withDraftValue(draft.addresses, draft.addressDraft, canonicalAddress) };
 }
 
 /** Whether a value is one address a host can have, as the backend takes it. */

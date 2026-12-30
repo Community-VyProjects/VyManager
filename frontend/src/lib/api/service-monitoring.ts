@@ -113,12 +113,12 @@ export interface ZabbixServerActive {
  * The active servers with the typed address (and optional port) appended once; a blank address changes
  * nothing, and a port typed for a listed address becomes that server's port.
  */
-export function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
-  const addr = address.trim();
+export function activeServersWithDraft(list: ZabbixServerActive[], addressDraft: string, portDraft: string): ZabbixServerActive[] {
+  const addr = addressDraft.trim();
   if (!addr) return list;
-  const typed = parseWhole(port);
-  if (!list.some((s) => s.address === addr)) return [...list, { address: addr, port: typed }];
-  return typed === null ? list : list.map((s) => (s.address === addr ? { ...s, port: typed } : s));
+  const port = parseWhole(portDraft);
+  if (!list.some((s) => s.address === addr)) return [...list, { address: addr, port }];
+  return port === null ? list : list.map((s) => (s.address === addr ? { ...s, port } : s));
 }
 
 export interface ZabbixConfig {

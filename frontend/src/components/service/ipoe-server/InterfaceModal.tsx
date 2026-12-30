@@ -26,7 +26,7 @@ import {
   type IPoEInterfaceContext,
   type IPoEInterfaceDraft,
 } from "@/lib/api/ipoe-server-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 
 interface InterfaceModalProps {
@@ -63,7 +63,7 @@ export function InterfaceModal({
   const [clientSubnet, setClientSubnet] = useState(existingInterface?.client_subnet || "");
   const [vlans, setVlans] = useState<string[]>(existingInterface?.vlans || []);
   // Text still in the VLAN add box; saved with the list so a typed VLAN is not lost.
-  const [pendingVlan, setPendingVlan] = useState("");
+  const [vlanDraft, setVlanDraft] = useState("");
   const [vlanMon, setVlanMon] = useState(existingInterface?.vlan_mon || false);
   const [luaUsername, setLuaUsername] = useState(existingInterface?.lua_username || "");
   const [dhcpRelay, setDhcpRelay] = useState(existingInterface?.external_dhcp?.dhcp_relay || "");
@@ -86,7 +86,7 @@ export function InterfaceModal({
       network,
       start_session: startSession,
       client_subnet: clientSubnet,
-      vlans: withPendingValue(vlans, pendingVlan),
+      vlans: withDraftValue(vlans, vlanDraft),
       vlan_mon: vlanMonSupported && vlanMon,
       lua_username: luaUsername,
       dhcp_relay: dhcpRelay,
@@ -194,8 +194,8 @@ export function InterfaceModal({
             values={vlans}
             placeholder={t("interfaceModal.vlanPlaceholder")}
             onChange={setVlans}
-            draft={pendingVlan}
-            onDraftChange={setPendingVlan}
+            draft={vlanDraft}
+            onDraftChange={setVlanDraft}
           />
 
           {vlanMonSupported && (

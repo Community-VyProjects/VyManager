@@ -28,7 +28,7 @@
     "envNameRequired": "环境变量名称为必填项。",
     "envNameInvalid": "环境变量“{name}”不能包含空格或逗号。",
     "envExists": "环境变量“{name}”已存在。",
-    "envPending": "保存前请先添加或清空正在输入的环境变量。",
+    "envDraft": "保存前请先添加或清空正在输入的环境变量。",
     "nameRequired": "名称为必填项。",
     "nameInvalid": "名称不能包含空格或逗号。",
     "nameExists": "事件“{name}”已存在。",

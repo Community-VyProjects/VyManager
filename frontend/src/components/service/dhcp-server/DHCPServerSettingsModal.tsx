@@ -16,7 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Settings2 } from "lucide-react";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { withDraftValue } from "@/lib/multi-value-drafts";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import { catalogDraftFrom, catalogOps, catalogRangeProblem, type CatalogDraft } from "./dhcp-catalog";
 import { caughtMessage } from "@/lib/api-error";
@@ -53,7 +53,7 @@ export function DHCPServerSettingsModal({
   const [listenAddresses, setListenAddresses] = useState<string[]>(() => [...(globalConfig.listen_addresses ?? [])]);
   const [listenInterfaces, setListenInterfaces] = useState<string[]>(() => [...(globalConfig.listen_interfaces ?? [])]);
   // Text still in the listen-address add box; saved with the list so a typed value is not lost.
-  const [pendingAddress, setPendingAddress] = useState("");
+  const [addressDraft, setAddressDraft] = useState("");
   const [hostfileUpdate, setHostfileUpdate] = useState(globalConfig.hostfile_update);
   const [hostDeclName, setHostDeclName] = useState(globalConfig.host_decl_name);
   const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(globalLeaves, globalConfig.catalog));
@@ -80,7 +80,7 @@ export function DHCPServerSettingsModal({
       );
       await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
-        listen_addresses: withPendingValue(listenAddresses, pendingAddress),
+        listen_addresses: withDraftValue(listenAddresses, addressDraft),
         listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,
@@ -119,8 +119,8 @@ export function DHCPServerSettingsModal({
             values={listenAddresses}
             placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
             onChange={setListenAddresses}
-            draft={pendingAddress}
-            onDraftChange={setPendingAddress}
+            draft={addressDraft}
+            onDraftChange={setAddressDraft}
             disabled={loading}
           />
 

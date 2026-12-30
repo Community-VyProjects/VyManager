@@ -7,7 +7,7 @@ import type {
 } from "./dhcp-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
-import { withPendingValue } from "../multi-value-pending";
+import { withDraftValue } from "../multi-value-drafts";
 import { leaf, multi, text, textOrNull, texts } from "../save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
@@ -118,7 +118,7 @@ export function dhcpRelayProblem(
   return null;
 }
 
-/** The modal's check with the text still in the server add box (`typed`), which is saved too. */
+/** The modal's check with the text still in the server add box (`serverDraft`), which is saved too. */
 export interface DHCPRelayTypedCheck {
   /** The draft with the typed server joined, as Save sends it. */
   submitted: DHCPRelayDraft;
@@ -131,12 +131,12 @@ export interface DHCPRelayTypedCheck {
 export function dhcpRelayTypedCheck(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
-  typed: string,
+  serverDraft: string,
   capabilities: Pick<DHCPRelayCapabilities, "ranges">,
 ): DHCPRelayTypedCheck {
-  const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, typed) };
+  const submitted: DHCPRelayDraft = { ...draft, servers: withDraftValue(draft.servers, serverDraft) };
   // Text equal to a server already in the list adds nothing, so that server is checked as usual.
-  const unfinished = submitted.servers === draft.servers ? "" : typed.trim();
+  const unfinished = submitted.servers === draft.servers ? "" : serverDraft.trim();
   return {
     submitted,
     onSave: dhcpRelayProblem(original, submitted, capabilities),

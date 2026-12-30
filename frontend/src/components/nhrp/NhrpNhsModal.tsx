@@ -95,8 +95,8 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
             label={t("shared.nbmaAddresses")}
             values={draft.nbmaAddresses}
             onChange={(nbmaAddresses) => update({ nbmaAddresses })}
-            draft={draft.nbmaPending}
-            onDraftChange={(nbmaPending) => update({ nbmaPending })}
+            draft={draft.nbmaDraft}
+            onDraftChange={(nbmaDraft) => update({ nbmaDraft })}
             compareKey={canonicalPrefix}
             placeholder={t("eg", { value: "192.0.2.1" })}
             addLabel={tc("addValue", { label: t("shared.nbmaAddresses") })}

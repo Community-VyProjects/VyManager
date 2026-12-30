@@ -13,7 +13,7 @@ import {
   wirelessSubCapabilities,
   wirelessSupports,
   wirelessValues,
-  withWirelessDrafts,
+  wirelessWithDrafts,
   type WirelessForm,
   type WirelessPeer,
   type WirelessProblem,
@@ -1281,7 +1281,7 @@ describe("wirelessProblem", () => {
     const security = noSecurity();
     security.wep.keys = [MASKED_SECRET];
     const wep = wlan({ security });
-    const saved = withWirelessDrafts(wirelessForm(wep), {
+    const saved = wirelessWithDrafts(wirelessForm(wep), {
       ...NO_WIRELESS_DRAFTS,
       addresses: " dhcp ",
       wepKey: " 0123456789 ",
@@ -1294,9 +1294,9 @@ describe("wirelessProblem", () => {
       "set_security_station_accept_mac 00:11:22:33:44:55",
       "set_security_station_deny_mac 00:11:22:33:44:66",
     ]);
-    const bad = withWirelessDrafts(wirelessForm(loaded), { ...NO_WIRELESS_DRAFTS, denyMac: "nonsense" });
+    const bad = wirelessWithDrafts(wirelessForm(loaded), { ...NO_WIRELESS_DRAFTS, denyMac: "nonsense" });
     assert.equal(key(wirelessProblem(loaded, bad, CAPS15, NO_OTHERS)), "stationMacInvalid");
-    assert.deepEqual(withWirelessDrafts(wirelessForm(loaded), NO_WIRELESS_DRAFTS), wirelessForm(loaded));
+    assert.deepEqual(wirelessWithDrafts(wirelessForm(loaded), NO_WIRELESS_DRAFTS), wirelessForm(loaded));
   });
 
   it("tells an own problem from a shared one and names its tab", () => {
@@ -1466,7 +1466,7 @@ describe("the wireless screen's sources", () => {
     assert.ok(modal.includes("return t(`validation.${p.key}`, p.values);"));
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
-    assert.ok(modal.includes("const saved = withWirelessDrafts(form, drafts);"));
+    assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));
     assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
     assert.ok(modal.includes('<TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>'));
