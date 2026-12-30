@@ -81,7 +81,7 @@
     "restoreSelected": "Restore Selected",
     "confirmRestore": "Confirm Restore",
     "confirmDescription": "This will immediately replace your running configuration.",
-    "restoringFile": "Restoring file:",
+    "restoringFile": "Restoring file",
     "addedInline": "+{count} added",
     "removedInline": "-{count} removed",
     "modifiedInline": "~{count} modified",

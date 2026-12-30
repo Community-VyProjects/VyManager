@@ -32,7 +32,7 @@
   },
   "modal": {
     "createTitle": "Create VPP Interface",
-    "editTitle": "Edit VPP {type}:",
+    "editTitle": "Edit VPP {type}",
     "selectTypeDescription": "Select the VPP interface type to create.",
     "editDescription": "Modify the VPP {type} interface configuration.",
     "createDescription": "Configure a new VPP {type} interface.",

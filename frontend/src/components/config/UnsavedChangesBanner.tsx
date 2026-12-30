@@ -287,7 +287,7 @@ export function UnsavedChangesBanner({ configDiff: diff, commitConfirm: cc, onCo
                 </p>
                 <p className="text-xs text-blue-100">
                   {changeDetails
-                    ? t("banner.withDetails", { summary: changeSummary, details: changeDetails })
+                    ? tc("noted", { text: changeSummary, note: changeDetails })
                     : changeSummary}
                 </p>
                 {commitConfirmWarnsBeforeArming(cc) && (

@@ -305,6 +305,7 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
               <NumberField
                 id="setup-vlan"
                 label={t("vlan")}
+                optional
                 value={draft.vlan}
                 onChange={(vlan) => update({ vlan })}
                 range={offer.ranges.vlan}

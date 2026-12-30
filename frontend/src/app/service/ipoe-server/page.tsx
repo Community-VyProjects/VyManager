@@ -540,7 +540,7 @@ function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
                       <p className="font-medium">{t("localAuth.inactive")}</p>
                       <p className="text-sm text-muted-foreground mt-1">
                         {t("localAuth.inactiveHelp")}{" "}
-                        {t("localAuth.currentMode")} <Badge variant="outline">{authMode}</Badge>
+                        {tc("inlineLabel", { label: t("localAuth.currentMode") })} <Badge variant="outline">{authMode}</Badge>
                       </p>
                     </Card>
                   ) : (

@@ -37,6 +37,7 @@ import {
 } from "@/lib/api/isis-save-ops";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface IsisRedistributeModalProps {
   open: boolean;
@@ -162,7 +163,8 @@ export function IsisRedistributeModal({
 
             <NumberField
               id="isis-redist-metric"
-              label={t("fields.metricOptional")}
+              label={t("fields.metric")}
+              optional
               value={form.metric}
               onChange={(v) => setForm({ ...form, metric: v })}
               range={capabilities.ranges.route_metric}
@@ -170,7 +172,7 @@ export function IsisRedistributeModal({
             />
 
             <div className="space-y-2">
-              <Label htmlFor="isis-redist-route-map">{t("fields.routeMapOptional")}</Label>
+              <Label htmlFor="isis-redist-route-map"><OptionalText label={t("fields.routeMap")} /></Label>
               <NamedListSelect
                 id="isis-redist-route-map"
                 value={form.route_map}

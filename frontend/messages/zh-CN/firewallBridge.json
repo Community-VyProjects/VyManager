@@ -103,8 +103,7 @@
     "editingRule": "正在编辑规则 <num>#{number}</num>",
     "ruleNumberFixed": "规则编号不可更改",
     "willBeCreatedAs": "规则将创建为 <num>#{number}</num>",
-    "actionRequired": "动作 *",
-    "jumpTarget": "跳转目标链 *",
+    "jumpTarget": "跳转目标链",
     "queueNumber": "队列编号",
     "queueOptions": "队列选项",
     "enableLogging": "启用日志",
@@ -234,7 +233,7 @@
     "nameReserved": "不能使用保留的链名称（forward、input、output、prerouting）",
     "createFailed": "创建自定义链失败",
     "title": "创建自定义链",
-    "chainName": "链名称 *",
+    "chainName": "链名称",
     "chainNamePlaceholder": "例如 my-custom-chain",
     "defaultAction": "默认动作",
     "createChain": "创建链"

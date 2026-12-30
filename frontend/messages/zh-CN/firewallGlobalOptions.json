@@ -7,7 +7,6 @@
   "saveSuccess": "配置已保存",
   "saveFailed": "保存配置失败",
   "options": {
-    "notSetDefault": "未设置（默认）",
     "enable": "启用",
     "disable": "禁用",
     "accept": "接受",

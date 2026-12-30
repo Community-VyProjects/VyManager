@@ -56,6 +56,7 @@ import {
   type SiteDraft,
 } from "@/components/sites/sites-form";
 import { useSitesProblemText } from "@/components/sites/useSitesProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 export default function OnboardingPage() {
   const t = useTranslations("onboarding");
@@ -436,7 +437,7 @@ export default function OnboardingPage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="siteDescription">{t("descriptionOptional")}</Label>
+                <Label htmlFor="siteDescription"><OptionalText label={tc("description")} /></Label>
                 <Textarea
                   id="siteDescription"
                   value={siteData.description}
@@ -501,7 +502,7 @@ export default function OnboardingPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="instanceDescription">{t("descriptionOptional")}</Label>
+                    <Label htmlFor="instanceDescription"><OptionalText label={tc("description")} /></Label>
                     <Textarea
                       id="instanceDescription"
                       value={instanceData.description}

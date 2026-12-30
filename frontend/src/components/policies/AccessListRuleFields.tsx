@@ -200,7 +200,7 @@ export function AccessListRuleFields({
           <div className="space-y-2">
             <Label htmlFor={`${idPrefix}-destination`}>
               {t("form.destination")}
-              {extended && " *"}
+              {extended && <> <span className="text-destructive">*</span></>}
             </Label>
             <Select
               value={destination}

@@ -18,6 +18,7 @@ import { systemSettingsService, type LoginUser } from "@/lib/api/system-settings
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { useSettingsSave } from "./EditableCard";
 import { userProblem } from "./login-form";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   open: boolean;
@@ -100,7 +101,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="user-fullname">{t("userModal.fullNameOptional")}</Label>
+            <Label htmlFor="user-fullname"><OptionalText label={t("users.fullName")} /></Label>
             <Input
               id="user-fullname"
               value={fullName}
@@ -112,7 +113,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
 
           <div className="space-y-2">
             <Label htmlFor="user-password">
-              {isEdit ? t("userModal.newPassword") : t("userModal.passwordOptional")}
+              {isEdit ? t("userModal.newPassword") : <OptionalText label={tc("password")} />}
             </Label>
             <Input
               id="user-password"

@@ -249,7 +249,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
           names={features[key].values}
           onValueChange={(value) => update((next) => (next.toggles[key] = value))}
           disabled={formLocked}
-          noneLabel={t("options.notSetDefault")}
+          noneLabel={tc("noted", { text: tc("notSet"), note: tc("default") })}
           labels={optionLabels}
         />
       )}
@@ -557,7 +557,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
                         names={features.geoip.providers}
                         onValueChange={(provider) => update((next) => (next.geoip.provider = provider))}
                         disabled={formLocked}
-                        noneLabel={t("options.notSetDefault")}
+                        noneLabel={tc("noted", { text: tc("notSet"), note: tc("default") })}
                       />
                     )}
                   </SettingRow>

@@ -51,8 +51,6 @@
     "createFailed": "Failed to create VRF",
     "title": "Create VRF Instance",
     "description": "Create a new Virtual Routing and Forwarding instance.",
-    "nameLabel": "Name *",
-    "tableLabel": "Table ID *",
     "createDisabled": "Create in disabled state"
   },
   "delete": {

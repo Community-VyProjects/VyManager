@@ -178,7 +178,6 @@
     "activeServers": "主动服务器",
     "activeServerPort": "主动服务器端口",
     "address": "地址",
-    "portOptional": "端口（可选）",
     "authentication": "认证",
     "mode": "模式",
     "pskId": "PSK ID",

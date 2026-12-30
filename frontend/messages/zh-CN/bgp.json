@@ -44,7 +44,6 @@
     "peerGroup": "对等体组",
     "prefix": "前缀",
     "routeMap": "路由映射",
-    "routeMapOptional": "路由映射（可选）",
     "yes": "是",
     "no": "否",
     "overview": {

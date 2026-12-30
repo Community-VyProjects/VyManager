@@ -123,6 +123,8 @@
   "instanceCount": "{count, plural, one {# instance} other {# instances}}",
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",
+  "inlineLabel": "{label}:",
+  "noted": "{text} ({note})",
   "secretIsMask": "{field}: *** stands for a stored secret and cannot be saved as one. Enter the value itself.",
   "secretContainsMask": "{field}: the text still contains the *** of the stored secret. Clear the field and type the whole new value. To use one that contains ***, first save with the field empty, if it can be left empty.",
   "ruleDrag": {

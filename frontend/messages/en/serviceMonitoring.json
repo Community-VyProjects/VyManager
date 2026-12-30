@@ -178,7 +178,6 @@
     "activeServers": "Active Servers",
     "activeServerPort": "Active server port",
     "address": "Address",
-    "portOptional": "Port (optional)",
     "authentication": "Authentication",
     "mode": "Mode",
     "pskId": "PSK ID",

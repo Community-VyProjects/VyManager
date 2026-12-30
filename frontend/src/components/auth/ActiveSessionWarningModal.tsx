@@ -118,7 +118,7 @@ export function ActiveSessionWarningModal({
 
           {/* Active Sessions List */}
           <div className="space-y-2">
-            <p className="text-sm font-medium">{t("activeSession.listTitle", { count: sessions.length })}</p>
+            <p className="text-sm font-medium">{tc("inlineLabel", { label: t("activeSession.listTitle", { count: sessions.length }) })}</p>
             {sessions.map((session) => (
               <div
                 key={session.token}

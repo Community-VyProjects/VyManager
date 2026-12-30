@@ -33,6 +33,7 @@ import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { parseWhole } from "@/lib/validators/number-range";
 import { withDraftValue } from "@/lib/multi-value-drafts";
 import { secretMaskProblem, secretText } from "@/lib/save-ops";
+import { useOptionalText } from "@/components/ui/optional-text";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -45,6 +46,8 @@ interface ZabbixModalProps {
 export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: ZabbixModalProps) {
   const t = useTranslations("serviceMonitoring");
   const tc = useTranslations("common");
+  const optionalText = useOptionalText();
+  const portLabel = optionalText(tc("port"));
   const [hostName, setHostName] = useState(original?.host_name ?? "");
   const [port, setPort] = useState(original?.port ? String(original.port) : "");
   const [directory, setDirectory] = useState(original?.directory ?? "");
@@ -290,8 +293,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 className="flex-1"
               />
               <Input
-                aria-label={t("zabbix.portOptional")}
-                placeholder={t("zabbix.portOptional")}
+                aria-label={portLabel}
+                placeholder={portLabel}
                 inputMode="numeric"
                 value={activePortDraft}
                 onChange={(e) => setActivePortDraft(e.target.value)}

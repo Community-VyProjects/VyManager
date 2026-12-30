@@ -74,7 +74,7 @@
   "localAuth": {
     "inactive": "本地认证未启用",
     "inactiveHelp": "仅当认证模式设置为 'local' 时，本地认证才会生效。",
-    "currentMode": "当前模式：",
+    "currentMode": "当前模式",
     "title": "本地 MAC 认证",
     "addMac": "添加 MAC",
     "noInterfaces": "未配置本地认证接口",
@@ -185,8 +185,8 @@
     "saveFailed": "保存 MAC 条目失败",
     "interface": "接口",
     "macAddress": "MAC 地址",
-    "staticIp": "静态 IP 地址（可选）",
-    "vlan": "VLAN（可选）",
+    "staticIp": "静态 IP 地址",
+    "vlan": "VLAN",
     "rateDownload": "下载限速 (kbit/s)",
     "rateUpload": "上传限速 (kbit/s)",
     "addEntry": "添加条目"
@@ -280,8 +280,7 @@
     "description": "配置 IPv4 客户端地址池。",
     "saveFailed": "保存地址池失败",
     "ranges": "范围",
-    "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254",
-    "nextPool": "下一个地址池（可选）"
+    "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254"
   },
   "ipv6PoolModal": {
     "createTitle": "创建 IPv6 池",

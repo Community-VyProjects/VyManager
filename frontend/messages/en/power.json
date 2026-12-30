@@ -26,7 +26,7 @@
     "invalidDate": "Enter a valid date",
     "enterMinutes": "Please enter number of minutes",
     "timeLabel": "Time (HH:MM)",
-    "dateLabel": "Date (optional)",
+    "dateLabel": "Date",
     "minutesLabel": "Minutes",
     "scheduling": "Scheduling..."
   },

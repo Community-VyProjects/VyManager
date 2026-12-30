@@ -15,7 +15,6 @@
   "shared": {
     "interface": "接口",
     "interfaces": "接口",
-    "descriptionOptional": "描述（可选）",
     "nextHops": "下一跳",
     "nextHopAddress": "下一跳地址",
     "distance": "距离",
@@ -91,8 +90,8 @@
     "createDescription": "创建用于策略路由的自定义路由表",
     "tableId": "路由表 ID",
     "descriptionPlaceholder": "例如 VPN 流量",
-    "ipv4Routes": "IPv4 路由：",
-    "ipv6Routes": "IPv6 路由：",
+    "ipv4Routes": "IPv4 路由",
+    "ipv6Routes": "IPv6 路由",
     "createTable": "创建路由表"
   },
   "accordion": {

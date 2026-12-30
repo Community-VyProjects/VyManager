@@ -20,6 +20,7 @@ import type { RipNetworkDistance, RipRanges } from "@/lib/api/rip";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { ripNetworkDistanceProblem } from "@/lib/api/rip-save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface RipNetworkDistanceModalProps {
   open: boolean;
@@ -122,7 +123,7 @@ export function RipNetworkDistanceModal({
 
           {/* Access List */}
           <div className="space-y-2">
-            <Label htmlFor="rip-nd-acl">{t("filters.accessList")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span></Label>
+            <Label htmlFor="rip-nd-acl"><OptionalText label={t("filters.accessList")} /></Label>
             <NamedListSelect
               id="rip-nd-acl"
               value={accessList}

@@ -103,8 +103,7 @@
     "editingRule": "Editing rule <num>#{number}</num>",
     "ruleNumberFixed": "Rule number cannot be changed",
     "willBeCreatedAs": "Rule will be created as <num>#{number}</num>",
-    "actionRequired": "Action *",
-    "jumpTarget": "Jump Target Chain *",
+    "jumpTarget": "Jump Target Chain",
     "queueNumber": "Queue Number",
     "queueOptions": "Queue Options",
     "enableLogging": "Enable logging",
@@ -234,7 +233,7 @@
     "nameReserved": "Cannot use reserved chain names (forward, input, output, prerouting)",
     "createFailed": "Failed to create custom chain",
     "title": "Create Custom Chain",
-    "chainName": "Chain Name *",
+    "chainName": "Chain Name",
     "chainNamePlaceholder": "e.g., my-custom-chain",
     "defaultAction": "Default Action",
     "createChain": "Create Chain"

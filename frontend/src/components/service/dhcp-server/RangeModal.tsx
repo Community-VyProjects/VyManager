@@ -164,7 +164,7 @@ export function RangeModal({
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
             <span>
-              {t("networkLabel")}{" "}
+              {tc("inlineLabel", { label: t("network") })}{" "}
               <span className="font-medium text-foreground">{network.name}</span>
             </span>
           </div>

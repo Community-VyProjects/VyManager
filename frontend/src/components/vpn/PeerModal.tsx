@@ -46,6 +46,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 import { isSecretMask } from "@/lib/save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface PeerModalProps {
   open: boolean;
@@ -181,7 +182,7 @@ export function PeerModal({
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-description">
-                    {isEdit ? tc("description") : t("shared.descriptionOptional")}
+                    {isEdit ? tc("description") : <OptionalText label={tc("description")} />}
                   </Label>
                   <Input
                     id="peer-description"
@@ -217,7 +218,7 @@ export function PeerModal({
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-psk">
-                    {isEdit ? t("peerModal.presharedKey") : t("peerModal.presharedKeyOptional")}
+                    {isEdit ? t("peerModal.presharedKey") : <OptionalText label={t("peerModal.presharedKey")} />}
                   </Label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">

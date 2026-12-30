@@ -438,7 +438,7 @@ export function InterfaceStatisticsCard({
           <>
             {/* Sort + count bar — pinned */}
             <div className="flex items-center gap-2 px-3 py-1.5 border-b border-t bg-muted/20 text-xs shrink-0">
-              <span className="text-muted-foreground shrink-0">{t("interfaceStatistics.sort")}</span>
+              <span className="text-muted-foreground shrink-0">{tc("inlineLabel", { label: t("interfaceStatistics.sort") })}</span>
               {(["interface", "rx_bytes", "tx_bytes"] as SortKey[]).map((key) => {
                 const labels: Record<SortKey, string> = {
                   interface: tc("name"),

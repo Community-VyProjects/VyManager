@@ -23,7 +23,7 @@
     "macTaken": "该子网中的另一个静态映射已使用此 MAC 地址",
     "duidTaken": "该子网中的另一个静态映射已使用此 DUID"
   },
-  "networkLabel": "网络：",
+  "network": "网络",
   "subnet": "子网",
   "selectSubnet": "选择子网",
   "subnetLocked": "子网不可更改",
@@ -75,7 +75,6 @@
     "macHelp": "设备的 MAC 地址（格式：XX:XX:XX:XX:XX:XX）",
     "create": "创建静态映射"
   },
-  "subnetLabel": "子网：",
   "deleteNetwork": {
     "failed": "删除 DHCP 配置失败",
     "titleNetwork": "删除共享网络",
@@ -237,10 +236,7 @@
     "disableNetwork": "禁用网络",
     "deleteNetwork": "删除网络",
     "stats": {
-      "networks": "网络：",
-      "subnets": "子网：",
-      "leases": "租约：",
-      "static": "静态："
+      "networks": "网络"
     },
     "globallyDisabled": "DHCP 服务器已全局禁用——所有网络均不提供服务。",
     "authoritative": "权威",
@@ -286,7 +282,6 @@
     "noMappingsMatch": "没有与搜索匹配的映射",
     "noMappingsHint": "未配置 MAC 到 IP 的静态映射",
     "searchLeases": "按 IP、MAC 或主机名搜索...",
-    "stateLabel": "状态：",
     "all": "全部",
     "expired": "已过期",
     "leaseStates": {

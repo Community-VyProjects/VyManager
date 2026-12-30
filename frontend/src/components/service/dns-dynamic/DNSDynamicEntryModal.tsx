@@ -44,6 +44,7 @@ import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { isSecretMaskProblem } from "@/lib/save-ops";
 import { isFieldRange } from "@/lib/save-issue";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface Props {
   open: boolean;
@@ -163,7 +164,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="ddns-server">{t("entry.serverOptional")}</Label>
+                  <Label htmlFor="ddns-server"><OptionalText label={tc("server")} /></Label>
                   <Input
                     id="ddns-server"
                     value={draft.server}
@@ -256,7 +257,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label htmlFor="ddns-skip">{t("entry.skipWords")}</Label>
+                      <Label htmlFor="ddns-skip"><OptionalText label={t("entry.skipWords")} /></Label>
                       <Input
                         id="ddns-skip"
                         value={draft.webSkip}
@@ -307,7 +308,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="ddns-key">{t("entry.keyFile")}</Label>
+                  <Label htmlFor="ddns-key"><OptionalText label={t("entry.keyFile")} /></Label>
                   <Input
                     id="ddns-key"
                     value={draft.key}
@@ -317,7 +318,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="ddns-zone">{t("entry.zone")}</Label>
+                  <Label htmlFor="ddns-zone"><OptionalText label={t("entry.zone")} /></Label>
                   <Input
                     id="ddns-zone"
                     value={draft.zone}

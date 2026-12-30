@@ -28,6 +28,7 @@ import {
   type SiteDraft,
 } from "./sites-form";
 import { useSitesProblemText } from "./useSitesProblemText";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface SiteModalProps {
   open: boolean;
@@ -123,7 +124,7 @@ export function SiteModal({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="site-description">{t("descriptionOptional")}</Label>
+              <Label htmlFor="site-description"><OptionalText label={tc("description")} /></Label>
               <Textarea
                 id="site-description"
                 value={draft.description}

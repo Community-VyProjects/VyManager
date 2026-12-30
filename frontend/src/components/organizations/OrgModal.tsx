@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { orgManagementService, type Organization, type OrgCreateResult } from "@/lib/api/organizations";
 import { answeredMessage } from "@/lib/api-error";
 import { orgDraftFrom, orgUpdatePatch, type OrgDraft } from "./org-form";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface OrgModalProps {
   open: boolean;
@@ -29,7 +30,6 @@ interface OrgModalProps {
 }
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
-const muted = (chunks: ReactNode) => <span className="text-muted-foreground text-xs">{chunks}</span>;
 
 export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProps) {
   const t = useTranslations("admin");
@@ -89,7 +89,7 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="org-description">{tc.rich("optionalField", { label: tc("description"), muted })}</Label>
+              <Label htmlFor="org-description"><OptionalText label={tc("description")} /></Label>
               <Input
                 id="org-description"
                 value={draft.description}

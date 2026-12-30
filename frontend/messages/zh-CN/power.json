@@ -26,7 +26,7 @@
     "invalidDate": "请输入有效日期",
     "enterMinutes": "请输入分钟数",
     "timeLabel": "时间（HH:MM）",
-    "dateLabel": "日期（可选）",
+    "dateLabel": "日期",
     "minutesLabel": "分钟",
     "scheduling": "正在计划..."
   },

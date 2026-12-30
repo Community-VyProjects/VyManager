@@ -15,7 +15,6 @@
   "shared": {
     "interface": "Interface",
     "interfaces": "Interfaces",
-    "descriptionOptional": "Description (optional)",
     "nextHops": "Next-Hops",
     "nextHopAddress": "Next-hop address",
     "distance": "Distance",
@@ -91,8 +90,8 @@
     "createDescription": "Create a custom routing table for policy-based routing",
     "tableId": "Table ID",
     "descriptionPlaceholder": "e.g., VPN traffic",
-    "ipv4Routes": "IPv4 Routes:",
-    "ipv6Routes": "IPv6 Routes:",
+    "ipv4Routes": "IPv4 Routes",
+    "ipv6Routes": "IPv6 Routes",
     "createTable": "Create Table"
   },
   "accordion": {

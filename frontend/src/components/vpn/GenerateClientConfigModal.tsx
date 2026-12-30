@@ -47,6 +47,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
+import { OptionalText } from "@/components/ui/optional-text";
 
 interface GenerateClientConfigModalProps {
   open: boolean;
@@ -290,7 +291,7 @@ export function GenerateClientConfigModal({
                   </div>
                   {input.publicKey && (
                     <div className="rounded bg-muted p-2 mt-2">
-                      <p className="text-xs text-muted-foreground mb-1">{t("generateClient.publicKeyLabel")}</p>
+                      <p className="text-xs text-muted-foreground mb-1">{tc("inlineLabel", { label: t("shared.publicKey") })}</p>
                       <p className="font-mono text-xs break-all">{input.publicKey}</p>
                     </div>
                   )}
@@ -327,7 +328,7 @@ export function GenerateClientConfigModal({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="config-dns">{t("generateClient.dnsServers")}</Label>
+                  <Label htmlFor="config-dns"><OptionalText label={t("generateClient.dnsServers")} /></Label>
                   <Input
                     id="config-dns"
                     value={dns}

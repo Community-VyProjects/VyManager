@@ -39,7 +39,6 @@
     "emptyTitle": "No Routes Found",
     "noMatch": "No routes match your search criteria",
     "emptyType": "No {type} static routes configured",
-    "disabledSuffix": " (disabled)",
     "active": "Active",
     "partial": "Partial"
   },

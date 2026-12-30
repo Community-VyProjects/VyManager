@@ -51,8 +51,6 @@
     "createFailed": "创建 VRF 失败",
     "title": "创建 VRF 实例",
     "description": "创建一个新的虚拟路由与转发实例。",
-    "nameLabel": "名称 *",
-    "tableLabel": "路由表 ID *",
     "createDisabled": "创建为禁用状态"
   },
   "delete": {

@@ -128,7 +128,7 @@
     "pullFailedSeeAbove": "Image pull failed — see above.",
     "unexpectedError": "Unexpected error",
     "title": "Install {name}",
-    "selectOption": "— Select —",
+    "selectOption": "Select an option",
     "fixedConfig": "Fixed configuration",
     "fixedImage": "Image: {image}",
     "fixedRestart": "Restart: {restart}",
@@ -140,7 +140,7 @@
     "modeExistingHelp": "Attach to a VyOS container network already configured.",
     "modeNewHelp": "Create a new VyOS container network as part of this installation.",
     "network": "Network",
-    "chooseNetwork": "— Choose a network —",
+    "chooseNetwork": "Choose a network",
     "noNetworksYet": "No networks configured yet.",
     "subnetPrefix": "Subnet Prefix",
     "review": "Review",
@@ -153,7 +153,6 @@
     "deploying": "Deploying…",
     "deploy": "Deploy",
     "ipAddress": "IP Address",
-    "macAddress": "MAC Address",
-    "optionalSuffix": "(optional)"
+    "macAddress": "MAC Address"
   }
 }

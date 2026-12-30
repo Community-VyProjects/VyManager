@@ -2,8 +2,7 @@
   "delete": {
     "title": "删除接口：{name}",
     "confirm": "确定要删除此 SSTP 客户端接口吗？这将断开 SSTP 会话，且无法撤销。",
-    "server": "服务器：",
-    "user": "用户：",
+    "user": "用户",
     "failed": "删除 SSTP 客户端接口失败"
   },
   "modal": {

@@ -298,7 +298,7 @@ export function DNSDynamicContent() {
               <CardContent className="p-4">
                 <div className="flex items-center gap-6 text-sm">
                   <div>
-                    <span className="text-muted-foreground">{t("content.checkInterval")}</span>
+                    <span className="text-muted-foreground">{tc("inlineLabel", { label: t("content.checkInterval") })}</span>{" "}
                     <span className="font-mono">
                       {config.interval !== null
                         ? `${config.interval}s`
@@ -307,7 +307,7 @@ export function DNSDynamicContent() {
                   </div>
                   {config.vrf && (
                     <div>
-                      <span className="text-muted-foreground">{t("content.vrf")}</span>
+                      <span className="text-muted-foreground">{tc("inlineLabel", { label: tc("vrf") })}</span>{" "}
                       <span className="font-mono">{config.vrf}</span>
                     </div>
                   )}

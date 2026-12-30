@@ -25,6 +25,7 @@ import { withDraftValue } from "@/lib/multi-value-drafts";
 import { caughtMessage } from "@/lib/api-error";
 import { randomHex } from "@/lib/random-hex";
 import { isSecretMaskProblem } from "@/lib/save-ops";
+import { OptionalText } from "@/components/ui/optional-text";
 
 type AuthPSKModalProps = {
   open: boolean;
@@ -177,7 +178,7 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
             />
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="auth-key-secret-type">{t("psk.secretType")}</Label>
+                <Label htmlFor="auth-key-secret-type"><OptionalText label={t("psk.secretType")} /></Label>
                 <NamedListSelect
                   id="auth-key-secret-type"
                   value={draft.secret_type}
@@ -189,7 +190,7 @@ export function AuthPSKModal(props: AuthPSKModalProps) {
               </div>
               {!isPpk && (
                 <div className="space-y-2">
-                  <Label htmlFor="auth-key-dhcp">{t("psk.dhcpInterface")}</Label>
+                  <Label htmlFor="auth-key-dhcp"><OptionalText label={t("psk.dhcpInterface")} /></Label>
                   <InterfaceMultiSelect
                     id="auth-key-dhcp"
                     values={draft.dhcp_interfaces}

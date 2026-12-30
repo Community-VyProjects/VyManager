@@ -77,7 +77,7 @@
     "bfdProfile": "BFD Profile",
     "drPriority": "DR Priority",
     "helloInterval": "Hello Interval (seconds)",
-    "sourceAddressPlaceholder": "IPv4 source address (optional)",
+    "sourceAddressPlaceholder": "IPv4 source address",
     "flags": "Flags",
     "passive": "Passive (no PIM hello packets)",
     "noBsm": "No BSM (do not process bootstrap messages)",

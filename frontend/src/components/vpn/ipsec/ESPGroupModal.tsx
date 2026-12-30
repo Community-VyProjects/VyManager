@@ -171,6 +171,7 @@ export function ESPGroupModal({
               <NumberField
                 id="esp-life-bytes"
                 label={t("esp.lifeBytes")}
+                optional
                 value={draft.life_bytes}
                 onChange={(life_bytes) => update({ life_bytes })}
                 range={capabilities.ranges.life_bytes}
@@ -178,6 +179,7 @@ export function ESPGroupModal({
               <NumberField
                 id="esp-life-packets"
                 label={t("esp.lifePackets")}
+                optional
                 value={draft.life_packets}
                 onChange={(life_packets) => update({ life_packets })}
                 range={capabilities.ranges.life_packets}

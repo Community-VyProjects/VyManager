@@ -82,7 +82,7 @@
     "zonesText": "适用于多个网络：在每对区域之间设置规则。"
   },
   "title": "设置此路由器",
-  "vlan": "VLAN（可选）",
+  "vlan": "VLAN",
   "wanAddress": "WAN 地址",
   "wanMode": "连接方式",
   "wanPort": "WAN 端口"
