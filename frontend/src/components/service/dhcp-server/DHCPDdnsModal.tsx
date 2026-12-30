@@ -30,7 +30,7 @@ import {
 } from "@/lib/api/dhcp-server";
 import type { SaveIssue } from "@/lib/save-issue";
 import { caughtMessage } from "@/lib/api-error";
-import { isSecretMaskProblem } from "@/lib/save-ops";
+import { hasLoadedKey, isSecretMaskProblem } from "@/lib/save-ops";
 import { firstFreeId } from "@/lib/validators/number-range";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { ddnsValueProblem, type DdnsValueProblem } from "./dhcp-ddns";
@@ -357,7 +357,7 @@ export function DHCPDdnsModal({
                           id={`ddns-${field}`}
                           value={form[field] ?? ""}
                           names={options}
-                          noneLabel={t("unset")}
+                          noneLabel={tc("notSet")}
                           onValueChange={(v) => setForm((prev) => ({ ...prev, [field]: v }))}
                           disabled={loading}
                         />
@@ -434,14 +434,14 @@ export function DHCPDdnsModal({
                             id={`ddns-key-${index}-algorithm`}
                             value={key.algorithm ?? ""}
                             names={algorithms}
-                            noneLabel={t("unset")}
+                            noneLabel={t("ddns.selectAlgorithm")}
                             onValueChange={(algorithm) => updateKey(index, { algorithm })}
                             disabled={loading}
                           />
                         </div>
                         <SecretInput
                           className="font-mono"
-                          placeholder={t("ddns.base64Secret")}
+                          placeholder={t(hasLoadedKey(key.name.trim(), key.loaded_name) ? "ddns.secretKeep" : "ddns.base64Secret")}
                           aria-label={t("ddns.tsigSecret")}
                           value={key.secret ?? ""}
                           onChange={(e) => updateKey(index, { secret: e.target.value })}

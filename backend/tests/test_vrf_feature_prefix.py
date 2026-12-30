@@ -337,7 +337,7 @@ def test_ui_schema_round_trip_uses_the_1_5_nodes():
         if field["op"] == "vrf_dhcp_subnet_option" and field["args"] != ["default-router"]:
             continue
         context, sample = wanted[field["op"]]
-        packed = ",".join(part for part in (context, *field["args"], sample) if part != "")
+        packed = ",".join((context, *field["args"], sample))
         getattr(builder, "set_" + field["op"])("blue", packed)
         emitted = builder.get_operations()[-1]["path"]
         assert emitted[-len(field["path"]) - 1 : -1] == field["path"], field
