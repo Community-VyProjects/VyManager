@@ -291,7 +291,8 @@ def _dated_start(time: str, day: str, zone: ZoneInfo) -> datetime:
     the time sent carries that difference. A time already passed is refused
     here: the device answers it with a traceback, or acts at once when it
     passed less than a minute ago. A time the clock reads twice, when
-    daylight-saving time ends, means the first of the two still ahead.
+    daylight-saving time ends, means the first of the two still ahead; one it
+    skips when that time starts fires an hour later by the clock.
     """
     if not _AT_DATE.fullmatch(day):
         raise HTTPException(status_code=400, detail=_DATE_DETAIL)
@@ -481,7 +482,7 @@ async def reboot_system(request: Request, body: PowerActionRequest):
     elif body.action == "cancel":
         message = "Reboot cancelled"
     elif scheduled_time:
-        message = f"Reboot scheduled for {scheduled_time}"
+        message = f"Reboot scheduled for {scheduled_time} UTC"
     else:
         message = "Reboot scheduled"
 
@@ -513,7 +514,7 @@ async def poweroff_system(request: Request, body: PowerActionRequest):
     elif body.action == "cancel":
         message = "Poweroff cancelled"
     elif scheduled_time:
-        message = f"Poweroff scheduled for {scheduled_time}"
+        message = f"Poweroff scheduled for {scheduled_time} UTC"
     else:
         message = "Poweroff scheduled"
 

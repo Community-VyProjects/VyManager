@@ -239,6 +239,8 @@ def clock(monkeypatch):
         ("America/Chicago", "2030-01-15", "06:01", ["06:01", "15/01/2030"], datetime(2030, 1, 15, 12, 1)),
         # daylight-saving time (UTC-5) by then: the device counts with today's UTC-6
         ("America/Chicago", "2030-07-15", "03:00", ["02:00", "15/07/2030"], datetime(2030, 7, 15, 8)),
+        # the clock goes from 02:00 to 03:00 that day: 02:30 fires at 03:30
+        ("America/Chicago", "2030-03-10", "02:30", ["02:30", "10/03/2030"], datetime(2030, 3, 10, 8, 30)),
         ("America/Chicago", "2030-07-15", "00:30", ["23:30", "14/07/2030"], datetime(2030, 7, 15, 5, 30)),
     ],
 )
@@ -252,6 +254,7 @@ def test_at_on_a_date_fires_at_that_time_on_the_routers_clock(
     assert device["calls"] == [(route.rsplit("/", 1)[1], ["at", sent[0], "date", sent[1]])]
     inserts = [args for query, args in db["executed"] if query.startswith("INSERT")]
     assert inserts[0][3] == fires_at
+    assert resp.json()["message"].endswith(f"scheduled for {fires_at} UTC")
 
 
 @pytest.mark.parametrize("route", ROUTES)
@@ -350,7 +353,7 @@ def test_a_time_alone_is_sent_without_the_routers_timezone(client, device, route
 
 
 @pytest.mark.parametrize("route", ROUTES)
-def test_a_device_traceback_is_not_shown(client, device, db, route):
+def test_a_device_traceback_is_not_shown(client, clock, device, db, route):
     device.update(result="Traceback (most recent call last):\n  File \"powerctrl.py\"\nPermissionError: x\n")
     resp = client.http.post(route, json={"action": "at", "value": "03:00", "date": "2030-07-15"})
     assert resp.status_code == 500
