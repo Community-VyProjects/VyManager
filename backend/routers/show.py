@@ -22,13 +22,12 @@ from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
-from vyos_mappers.system.updates import SystemUpdatesMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
 from middleware.session import still_acts_on
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
 from stream_auth import RecheckClock, fail_closed
-from system_updates import SystemUpdatesInfo, parse_system_updates
+from system_updates import SystemUpdatesInfo, UpdatesRefused, read_system_updates
 from hardware_status import (
     HARDWARE_READ_FAILED,
     HardwareSensorsResponse,
@@ -380,37 +379,21 @@ async def get_system_updates(request: Request):
     """
     Get available-update info for the active instance via ``show system updates``.
 
-    Requires ``set system update-check url <url>`` to be configured on the box;
-    when it is not, ``configured`` is False and the rest of the fields are empty.
+    ``status`` says whether ``system update-check url`` is set on the router and
+    whether the router got a version from it; ``check_url`` is that URL.
 
     The reported URL is for display only — VyManager never fetches it.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
         service = get_live_vyos_service(request)
-        mapper = cast(
-            SystemUpdatesMapper,
-            CommandMapperRegistry.get_mapper("system_updates", service.get_version() or ""),
-        )
-
-        response = await run_in_threadpool(
-            service.device.show, path=mapper.get_updates_show_path()
-        )
-        # An unset update-check url is an HTTP 200 whose text has no
-        # "Current version" line, which parses as configured=False. A refused
-        # or failed reply is a device error.
-        if response.status != 200 or response.error:
-            logger.warning(
-                "'show system updates' failed (status %s): %s",
-                response.status,
-                response.error,
-            )
-            raise HTTPException(status_code=500, detail="Unable to read system updates")
-
-        return parse_system_updates(_extract_show_output(response))
+        return await run_in_threadpool(read_system_updates, service)
 
     except HTTPException:
         raise
+    except UpdatesRefused as e:
+        logger.warning("Update check refused (%s)", e)
+        raise HTTPException(status_code=500, detail="Unable to read system updates")
     except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")

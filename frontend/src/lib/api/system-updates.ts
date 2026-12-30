@@ -12,8 +12,10 @@ import { apiClient } from "./client";
 
 /** Result of `show system updates` for a single instance. */
 export interface SystemUpdatesInfo {
-  /** update-check url is configured and the command returned usable output */
-  configured: boolean;
+  /** check_failed: the router could not read a version from its update-check url */
+  status: "ok" | "not_configured" | "check_failed";
+  /** The URL on the router itself; a staged change of it shows in the config only. */
+  check_url: string | null;
   current_version: string | null;
   update_available: boolean;
   available_version: string | null;
@@ -22,8 +24,7 @@ export interface SystemUpdatesInfo {
 
 /** Per-instance status within a site rollup. */
 export type InstanceUpdateState =
-  | "ok"
-  | "not_configured"
+  | SystemUpdatesInfo["status"]
   | "unreachable"
   | "error"
   | "inactive";
@@ -48,6 +49,7 @@ export interface SiteUpdatesSummary {
   with_updates: number;
   up_to_date: number;
   not_configured: number;
+  check_failed: number;
   unreachable: number;
   inactive: number;
   instances: InstanceUpdateStatus[];
@@ -58,10 +60,10 @@ export interface SiteUpdatesSummary {
  * Reachability derived from a fan-out result. The site-updates check connects
  * to each instance via the API with stored creds, so its status doubles as a
  * reachability signal:
- *  - ok / not_configured  → the API answered (reachable, creds valid)
- *  - unreachable / error  → could not be reached / bad response
- *  - inactive             → instance disabled, not polled
- *  - undefined            → not checked yet (unknown)
+ *  - ok / not_configured / check_failed → the API answered (reachable, creds valid)
+ *  - unreachable / error                → could not be reached / bad response
+ *  - inactive                           → instance disabled, not polled
+ *  - undefined                          → not checked yet (unknown)
  */
 export type ReachabilityState =
   | "reachable"
@@ -74,10 +76,10 @@ export function reachabilityOf(
 ): ReachabilityState {
   if (!status) return "unknown";
   if (status.status === "inactive") return "inactive";
-  if (status.status === "ok" || status.status === "not_configured") {
-    return "reachable";
+  if (status.status === "unreachable" || status.status === "error") {
+    return "unreachable";
   }
-  return "unreachable"; // unreachable | error
+  return "reachable";
 }
 
 class SystemUpdatesService {

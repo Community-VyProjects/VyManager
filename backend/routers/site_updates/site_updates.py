@@ -13,10 +13,10 @@ Security / safety notes:
   additionally requires SYSTEM read on the active instance and, for everyone
   but a site or org ADMIN, on each listed instance. A foreign/invalid site_id
   yields an empty list, not data.
-- The fan-out is the only new resource risk, so it is bounded: per-instance
-  timeout (each instance's configured timeout), a concurrency semaphore, and a
-  short server-side TTL cache keyed by instance id (shared across users/sites)
-  with ``?refresh=true`` to force. This protects both VyManager and the routers.
+- The fan-out is the only new resource risk, so it is bounded: the instance's
+  configured timeout on each of a check's two reads, a concurrency semaphore,
+  and a short server-side TTL cache keyed by instance id (shared across
+  users/sites) with ``?refresh=true`` to force. This protects both VyManager and the routers.
 - Credentials (VyOS API keys) are used to build each instance's service and are
   never logged or returned. Per-instance failures are reported coarsely.
 """
@@ -24,7 +24,7 @@ Security / safety notes:
 import asyncio
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional, Tuple, cast
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -36,9 +36,7 @@ from middleware.session import SERVICE_SELECT, service_instance
 from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_vyos_service import instance_service
-from system_updates import SystemUpdatesInfo, parse_system_updates
-from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.updates import SystemUpdatesMapper
+from system_updates import UpdatesRefused, read_system_updates
 
 import logging
 
@@ -72,7 +70,7 @@ class InstanceUpdateStatus(BaseModel):
     name: str
     host: str
     is_active: bool
-    # one of: ok | not_configured | unreachable | error | inactive
+    # one of: ok | not_configured | check_failed | unreachable | error | inactive
     status: str
     current_version: Optional[str] = None
     update_available: bool = False
@@ -90,6 +88,7 @@ class SiteUpdatesSummary(BaseModel):
     with_updates: int = 0
     up_to_date: int = 0
     not_configured: int = 0
+    check_failed: int = 0
     unreachable: int = 0
     inactive: int = 0
     instances: List[InstanceUpdateStatus] = []
@@ -116,47 +115,22 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
     """Blocking: poll a single instance for update info. Runs in a threadpool.
 
     ``row_read`` is ``device_keys.read_time()`` from before the row was read.
-    Any failure is mapped to a coarse status; exception detail is logged by
-    type only and never surfaced to the caller. Only the 409 of an instance
-    that was edited is raised: it says nothing about the router.
+    Any failure is mapped to a coarse status, never surfaced in detail to the
+    caller: a refusal is logged with the router's text, any other exception by
+    type only. Only the 409 of an instance that was edited is raised: it says
+    nothing about the router.
     """
     base = _described(inst)
 
     try:
         service = instance_service(service_instance(inst, row_read), inst["org_id"])
-        mapper = cast(
-            SystemUpdatesMapper,
-            CommandMapperRegistry.get_mapper("system_updates", service.get_version()),
-        )
-        response = service.device.show(path=mapper.get_updates_show_path())
-
-        # pyvyos sets ``error`` on an HTTP 200 the device refused and unwraps
-        # the reply's ``data`` into ``result``, a str for op commands.
-        if response.status != 200 or response.error:
-            logger.warning(
-                "Update check refused for instance %s (status %s): %s",
-                inst["instance_id"],
-                response.status,
-                response.error,
-            )
-            return InstanceUpdateStatus(status="error", **base)
-
-        output = response.result if isinstance(response.result, str) else ""
-
-        info: SystemUpdatesInfo = parse_system_updates(output)
-        if not info.configured:
-            return InstanceUpdateStatus(status="not_configured", **base)
-
-        return InstanceUpdateStatus(
-            status="ok",
-            current_version=info.current_version,
-            update_available=info.update_available,
-            available_version=info.available_version,
-            update_url=info.update_url,
-            **base,
-        )
+        info = read_system_updates(service)
+        return InstanceUpdateStatus(**info.model_dump(exclude={"check_url"}), **base)
     except HTTPException:
         raise
+    except UpdatesRefused as e:
+        logger.warning("Update check refused for instance %s (%s)", inst["instance_id"], e)
+        return InstanceUpdateStatus(status="error", **base)
     except Exception as e:
         logger.warning(
             "Update check failed for instance %s: %s", inst["instance_id"], type(e).__name__
@@ -311,7 +285,8 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             1 for r in results if r.status == "ok" and not r.update_available
         ),
         not_configured=sum(1 for r in results if r.status == "not_configured"),
-        unreachable=sum(1 for r in results if r.status in ("unreachable", "error")),
+        check_failed=sum(1 for r in results if r.status in ("check_failed", "error")),
+        unreachable=sum(1 for r in results if r.status == "unreachable"),
         inactive=sum(1 for r in results if r.status == "inactive"),
         instances=results,
         generated_at=datetime.now(timezone.utc),

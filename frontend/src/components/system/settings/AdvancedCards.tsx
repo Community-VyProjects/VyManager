@@ -21,6 +21,7 @@ import {
 } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
+import { RouterUpdateStatus } from "./RouterUpdateStatus";
 import { lcdProblem, proxyProblem } from "./advanced-form";
 import { firstRangeIssue, rangeIssue } from "@/lib/save-issue";
 import { isSecretMaskProblem } from "@/lib/save-ops";
@@ -322,6 +323,10 @@ export function UpdateCheckCard({ config, canEdit, onRefresh }: AdvancedCardProp
         editing={editing}
         onChange={(autoCheck) => update({ autoCheck })}
       />
+      {/* Not beside a draft: it can read the config again. */}
+      {!editing && config.update_check?.url && (
+        <RouterUpdateStatus key={config.update_check.url} url={config.update_check.url} onUrlChanged={onRefresh} />
+      )}
     </EditableCard>
   );
 }
