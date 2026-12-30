@@ -100,6 +100,14 @@ def node_path(kinds: Kinds, path: Sequence[str]) -> List[str]:
     return [step.name for step in steps]
 
 
+def is_bare_tag_node(kinds: Kinds, path: Sequence[str]) -> bool:
+    """Whether a path ends at a tag node, with no value for it. False for a path the reference tree does not know."""
+    try:
+        return split_path(kinds, path)[0][-1].is_tag_node
+    except PathError:
+        return False
+
+
 def parse_operation(kinds: Kinds, operation: Operation) -> Tuple[str, List[Step], Optional[str]]:
     """Check one ``{"op", "path"}`` and return its op, tree keys and leaf value."""
     op = operation["op"]

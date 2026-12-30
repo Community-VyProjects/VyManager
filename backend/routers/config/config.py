@@ -19,7 +19,8 @@ import device_keys
 import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
-from config_candidate import kinds, masking
+from config_candidate import kinds, masking, restore
+from config_candidate.tree import DELETE, Operation, is_bare_tag_node
 from config_state import node_at, reconcile_baseline, with_node_as_in
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
@@ -100,51 +101,18 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
     return added, removed, modified
 
 
-def _expand_set_ops(path_parts: list, value) -> list:
-    """Recursively expand a diff value into VyOS set operations."""
-    if isinstance(value, dict):
-        ops = []
-        for k, v in value.items():
-            ops.extend(_expand_set_ops(path_parts + [k], v))
-        return ops
-    elif isinstance(value, list):
-        return [{"op": "set", "path": path_parts + [str(item)]} for item in value]
-    else:
-        return [{"op": "set", "path": path_parts + [str(value)]}]
+def _discard_operations(current: Dict[str, Any], target: Dict[str, Any], version: str) -> List[Operation]:
+    """The operations that take the router from ``current`` back to ``target``.
 
-
-def _expand_delete_ops(path_parts: list, value) -> list:
-    """Recursively expand a diff value into VyOS delete operations."""
-    if isinstance(value, dict):
-        # Entire subtree is new — delete at the root (VyOS removes the whole tree)
-        return [{"op": "delete", "path": path_parts}]
-    elif isinstance(value, list):
-        return [{"op": "delete", "path": path_parts + [str(item)]} for item in value]
-    else:
-        return [{"op": "delete", "path": path_parts}]
-
-
-def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
-    """Build the reverse operations needed to undo a config diff from ``_diff_by_path``."""
-    operations = []
-    for path, value in added.items():
-        operations.extend(_expand_delete_ops(list(path), value))
-    for path, value in removed.items():
-        operations.extend(_expand_set_ops(list(path), value))
-    for path, change in modified.items():
-        path_parts = list(path)
-        old, new = change["old"], change["new"]
-        if isinstance(old, list) or isinstance(new, list):
-            # Multi-value node: use set-difference to only touch changed items
-            old_set = {str(x) for x in (old if isinstance(old, list) else [old])}
-            new_set = {str(x) for x in (new if isinstance(new, list) else [new])}
-            for item in new_set - old_set:  # in new but not old → delete
-                operations.append({"op": "delete", "path": path_parts + [item]})
-            for item in old_set - new_set:  # in old but not new → restore
-                operations.append({"op": "set", "path": path_parts + [item]})
-        else:
-            operations.extend(_expand_set_ops(path_parts, old))
-    return operations
+    ``target`` can hold a tag node without a value (``interfaces dummy``): what
+    reconciling leaves when its saved values were deleted outside VyManager.
+    No router holds one, and a set of it would have the whole discard refused.
+    """
+    known = kinds.kinds_for(version)
+    return [
+        operation for operation in restore.operations_between(current, target)
+        if operation["op"] == DELETE or not is_bare_tag_node(known, operation["path"])
+    ]
 
 
 # VyManager reaches the router through this node (the API, its keys, the
@@ -274,14 +242,15 @@ def _discard_unsaved(service, instance_id: str):
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
         target, kept = _keeping(baseline, current_config, service.get_version())
-        added, removed, modified = _diff_by_path(current_config, target)
-        if not added and not removed and not modified:
+        operations = _discard_operations(current_config, target, service.get_version())
+        if not operations:
+            if not saved_config.same(current_config, target):
+                # Only such a tag node differs: left in the baseline, it would show as unsaved until a save.
+                saved_config.reseed_baseline(service, instance_id, current_config, kept)
             return None
 
         # A commit like any other in the router's history: it takes changes off the router.
-        response = service.commit_operations(
-            _discard_operations(added, removed, modified), history=config_commits.DISCARD,
-        )
+        response = service.commit_operations(operations, history=config_commits.DISCARD)
         if response.status == 200:
             # The discard restored the reconciled baseline, but for the kept nodes.
             saved_config.reseed_baseline(service, instance_id, target, kept)
@@ -360,9 +329,9 @@ async def discard_config(request: Request):
     Discard the unsaved configuration changes for the active instance, but
     for those in ``_kept_nodes``.
 
-    Computes the reverse of the current diff (delete added, restore removed,
-    revert modified) and executes those operations directly — no config file
-    path required. Works on any VyOS setup regardless of config file location.
+    Commits the operations between the running config and the saved one — no
+    config file path required. Works on any VyOS setup regardless of config
+    file location.
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:

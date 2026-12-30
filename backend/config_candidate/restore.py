@@ -1,12 +1,13 @@
 """The operations that turn one config into another.
 
-Used to take back what a failed commit left on the router: the config read
+Used to take back what a failed commit left on the router (the config read
 before the commit is what is wanted, the config read after it is what is
-there. Both are the JSON the router returns: a node is a dict, a leaf a
-string, a multi leaf a list (or a string when it holds one value), and a
-leaf without a value or an empty node an empty dict. A leaf with one value
-cannot be told from a multi leaf holding one, so every leaf is treated as a
-list of values: that is right for both.
+there) and to discard unsaved changes (the saved config is what is wanted,
+the running one is what is there). Both are the JSON the router returns: a
+node is a dict, a leaf a string, a multi leaf a list (or a string when it
+holds one value), and a leaf without a value or an empty node an empty dict.
+A leaf with one value cannot be told from a multi leaf holding one, so every
+leaf is treated as a list of values: that is right for both.
 """
 
 from typing import Any, List, Sequence

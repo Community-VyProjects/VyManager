@@ -9,7 +9,7 @@ still break the banner:
 
 - the merged baseline itself
 - ``deep_diff(current, baseline)``, the changes the banner renders
-- ``_discard_operations`` on the same diff keyed by path, which is what Discard executes
+- ``_discard_operations`` between the two, which is what Discard executes
 
 and every baseline must stay JSON serializable, since ``/vyos/config/diff``
 serializes values taken straight out of it.
@@ -27,7 +27,7 @@ from config_state import (
     set_managed_config,
     set_saved_config,
 )
-from routers.config.config import _diff_by_path, _discard_operations
+from routers.config.config import _discard_operations
 from tests.config_diff import deep_diff
 
 
@@ -46,7 +46,7 @@ def reconcile(instance_id, saved, managed, current):
     set_managed_config(instance_id, managed)
     baseline = reconcile_baseline(instance_id, current)
     assert baseline is not None
-    return baseline, deep_diff(current, baseline), _discard_operations(*_diff_by_path(current, baseline))
+    return baseline, deep_diff(current, baseline), _discard_operations(current, baseline, "1.5")
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def test_vymanager_edit_survives_a_sibling_external_edit(instance):
     assert baseline == {"managed": 1, "external": 3}
     assert (added, removed) == ({}, {})
     assert modified == {"managed": {"old": 1, "new": 2}}
-    assert ops == [{"op": "set", "path": ["managed", "1"]}]
+    assert ops == [{"op": "delete", "path": ["managed", "2"]}, {"op": "set", "path": ["managed", "1"]}]
 
 
 def test_vymanager_added_leaf_still_live_is_reported_as_added(instance):
@@ -209,7 +209,10 @@ def test_same_leaf_conflict_keeps_the_saved_value_so_the_change_stays_visible(in
     assert baseline == {"system": {"host-name": "disk"}}
     assert (added, removed) == ({}, {})
     assert modified == {"system.host-name": {"old": "disk", "new": "cli"}}
-    assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
+    assert ops == [
+        {"op": "delete", "path": ["system", "host-name", "cli"]},
+        {"op": "set", "path": ["system", "host-name", "disk"]},
+    ]
 
 
 def test_vymanager_add_deleted_externally_leaves_no_sentinel_in_the_baseline(instance):
@@ -304,7 +307,10 @@ def test_discard_reverts_only_the_vymanager_edit_not_the_external_one(instance):
 
     assert (added, removed) == ({}, {})
     assert modified == {"system.host-name": {"old": "disk", "new": "vym"}}
-    assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
+    assert ops == [
+        {"op": "delete", "path": ["system", "host-name", "vym"]},
+        {"op": "set", "path": ["system", "host-name", "disk"]},
+    ]
     assert not any(op["path"][:2] == ["service", "ssh"] for op in ops)
 
 
