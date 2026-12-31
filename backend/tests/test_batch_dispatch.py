@@ -18,6 +18,7 @@ from batch_dispatch import (
     resolve_batch_method,
 )
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
+from tests.kept_separator_detail import kept_separator_detail
 
 
 def test_rejects_plumbing_names():
@@ -90,6 +91,15 @@ class _CommaBuilder:
     def set_packed(self, name, value=None):
         self.calls.append(("set_packed", name, value))
 
+    def delete_metric(self, protocol):
+        raise ValueError(f"redistribute {protocol} is not supported")
+
+    def set_metric(self, protocol, metric):
+        raise ValueError("metric must be a number")
+
+    def set_refusing_packed(self, name, value=None):
+        raise ValueError("expects 2 values")
+
 
 class _ItemBuilder:
     """Records the calls call_item_batch_op makes."""
@@ -108,6 +118,9 @@ class _ItemBuilder:
 
     def set_pair(self, item, key, value):
         self.calls.append(("set_pair", item, key, value))
+
+    def set_metric(self, item, protocol, metric):
+        raise ValueError("metric must be a number")
 
 
 def test_item_op_binds_the_item_and_splits_the_rest():
@@ -287,17 +300,56 @@ def test_comma_op_name_pattern_matches_the_whole_first_argument():
         ("set_pair", "eth0", "x,y"),
         ("delete_all",),
     ]
-    for op, value in (
-        ("delete_one", "eth0,x"),
-        ("delete_one", "eth0\n"),
-        ("set_pair", "ETH0,x"),
-        ("set_pair", " eth0,x"),
+    for op, value, extra in (
+        ("delete_one", "eth0,x", True),
+        ("delete_one", "eth0\n", False),
+        ("set_pair", "ETH0,x", False),
+        ("set_pair", " eth0,x", False),
+        # The name is a part of its own here: the comma in the value is not why it is refused.
+        ("set_pair", "ETH0,x,y", False),
     ):
         with pytest.raises(HTTPException) as ei:
             call_comma_batch_op(builder, op, value, name_pattern=pattern)
         assert ei.value.status_code == 400
-        assert ei.value.detail == f"Invalid name in operation '{op}'."
+        refusal = f"Invalid name in operation '{op}'."
+        assert ei.value.detail == (kept_separator_detail(op, 1, refusal) if extra else refusal)
     assert len(builder.calls) == 3
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("delete_metric", "bgp", "redistribute bgp is not supported"),
+    (
+        "delete_metric", "bgp,10",
+        "Operation delete_metric takes 1 value and reads any further ',' as part of it: "
+        "redistribute bgp,10 is not supported",
+    ),
+    ("set_metric", "bgp,x", "metric must be a number"),
+    (
+        "set_metric", "bgp,10,20",
+        "Operation set_metric takes 2 values and reads any further ',' as part of the last: metric must be a number",
+    ),
+    # A defaulted parameter: the method counts its values itself.
+    ("set_refusing_packed", "T-V,a,b", "expects 2 values"),
+])
+def test_comma_op_refused_value_with_an_extra_part_names_the_value_count(op, value, detail):
+    with pytest.raises(ValueError) as error:
+        call_comma_batch_op(_CommaBuilder(), op, value)
+    assert str(error.value) == detail
+
+
+@pytest.mark.parametrize("value, separator, extra", [
+    ("bgp|x", "|", False),
+    ("bgp|10|20", "|", True),
+    ("bgp|10,20", "|", False),
+    ("bgp,10,20", ",", True),
+    # IPv6 and MAC addresses are full of colons, so one says nothing about the count.
+    ("bgp:2001:db8::1", ":", False),
+])
+def test_item_op_refused_value_with_an_extra_part_names_the_value_count(value, separator, extra):
+    refusal = "metric must be a number"
+    with pytest.raises(ValueError) as error:
+        call_item_batch_op(_ItemBuilder(), "set_metric", 100, value, separator=separator)
+    assert str(error.value) == (kept_separator_detail("set_metric", 2, refusal, separator) if extra else refusal)
 
 
 def test_comma_op_zero_arg_with_a_value_is_400():

@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.suricata.suricata"
 BASE = ["service", "suricata"]
 
@@ -162,7 +164,7 @@ def test_batch_comma_in_one_arg_value_reaches_the_mapper(client):
     """split(",", 0) keeps the comma; the mapper rejects it with ValueError."""
     resp = _post(client, [{"op": "set_log_eve_filename", "value": "eve,json"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Invalid log file name"
+    assert resp.json()["detail"] == kept_separator_detail("set_log_eve_filename", 1, "Invalid log file name")
     assert client.executed == []
 
 

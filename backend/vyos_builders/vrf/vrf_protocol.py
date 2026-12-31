@@ -11,8 +11,9 @@ mapper returns, which a ``PathPrefixMapper`` would prefix too. Version differenc
 from __future__ import annotations
 
 import inspect
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from vyos_builders.batch_values import kept_separator
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
@@ -234,6 +235,17 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
     return parts
 
 
+def _call_with_parts(method: Callable[..., Any], parts: Sequence[str], *rest: str) -> Any:
+    """Call ``method`` with the split parts; a refused value says when an extra part caused it."""
+    try:
+        return method(*parts, *rest)
+    except ValueError as e:
+        note = kept_separator(parts, ",")
+        if note is None:
+            raise
+        raise ArityError(f"{note}: {e}") from e
+
+
 def _parameters(method: Callable[..., Any]) -> List[str]:
     return [name for name in inspect.signature(method).parameters if name != "self"]
 
@@ -246,7 +258,7 @@ def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) ->
             raise ArityError("takes no value")
         method()
         return
-    method(*_split_value(value, len(params)))
+    _call_with_parts(method, _split_value(value, len(params)))
 
 
 def _alias(proto: str, suffix: str) -> str:
@@ -374,7 +386,7 @@ def _emit_leaf(
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
         wrapped = PathPrefixMapper(_LEAF_CLASSES[proto](), vrf_path)
-    path = getattr(wrapped, gname)(*args)
+    path = _call_with_parts(getattr(wrapped, gname), args)
     if verb == "set":
         inner.add_set(path)
     else:
@@ -386,7 +398,7 @@ def _drop_set_leaf(inner: Any, proto: str, suffix: str, value: Optional[str]) ->
     method = getattr(inner, f"set_{_alias(proto, suffix)}")
     params = _parameters(method)
     tokens = _split_value(value, len(params) - 1) if len(params) > 1 else []
-    method(*tokens, "_")
+    _call_with_parts(method, tokens, "_")
     ops = inner.get_operations()
     inner._operations.clear()
     for op in ops:

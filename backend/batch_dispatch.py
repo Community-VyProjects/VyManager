@@ -6,9 +6,12 @@ lived in each file and drifted; one helper is the only allowed dispatch.
 
 import inspect
 import re
-from typing import Any, Callable, Collection, FrozenSet, List, Mapping, Optional, Union
+from contextlib import contextmanager
+from typing import Any, Callable, Collection, FrozenSet, Iterator, List, Mapping, Optional, Sequence, Union
 
 from fastapi import HTTPException
+
+from vyos_builders.batch_values import kept_separator
 
 # Plumbing every batch builder exposes. Underscore-prefixed names are also
 # rejected. If a builder defines _INTERNAL_BUILDER_METHODS, those names are
@@ -45,6 +48,29 @@ def resolve_batch_method(builder: Any, op: str) -> Callable[..., Any]:
     return method
 
 
+@contextmanager
+def naming_a_kept_separator(
+    op: str, method: Callable[..., Any], parts: Sequence[str], separator: str
+) -> Iterator[None]:
+    """Run method with parts split from a value; a refused value says when an extra part caused it.
+
+    The builder's text names the last value alone ("redistribute bgp,10 is not
+    supported"), so op and its value count go in front. A method with a
+    defaulted parameter counts its values itself (a packed VRF protocol op, a
+    DHCP catalog option), and its text stays as it is.
+    """
+    try:
+        yield
+    except ValueError as e:
+        note = kept_separator(parts, separator)
+        optional = any(
+            param.default is not inspect.Parameter.empty for param in inspect.signature(method).parameters.values()
+        )
+        if note is None or optional:
+            raise
+        raise ValueError(f"Operation {op} {note}: {e}") from e
+
+
 def call_comma_batch_op(
     builder: Any,
     op: str,
@@ -56,7 +82,8 @@ def call_comma_batch_op(
     """Resolve op and call it with value split on commas, else HTTP 400.
 
     The value is split into as many parts as the method has parameters, so a
-    comma inside the last argument is kept. A zero-arg op rejects a value:
+    comma inside the last argument is kept; when the builder then refuses the
+    value, the error names the op's value count. A zero-arg op rejects a value:
     calling it anyway drops the value and runs the wider op (delete_interfaces
     for a delete_interface that lost its name).
 
@@ -89,8 +116,11 @@ def call_comma_batch_op(
     ):
         raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
     if name_pattern is not None and not name_pattern.fullmatch(parts[0]):
-        raise HTTPException(status_code=400, detail=f"Invalid name in operation '{op}'.")
-    method(*parts)
+        detail = f"Invalid name in operation '{op}'."
+        note = kept_separator(parts, ",") if count == 1 else None
+        raise HTTPException(status_code=400, detail=f"Operation {op} {note}: {detail}" if note else detail)
+    with naming_a_kept_separator(op, method, parts, ","):
+        method(*parts)
 
 
 def call_item_batch_op(
@@ -107,7 +137,8 @@ def call_item_batch_op(
 
     The first parameter is the request's item_name (a name, or a rule number);
     the value fills the rest, split into as many parts as remain, so the
-    separator inside the last argument is kept. An item-only op rejects a
+    separator inside the last argument is kept; when the builder then refuses
+    the value, the error names the op's value count. An item-only op rejects a
     value: calling it anyway drops the value and runs the wider op
     (delete_interface for a delete that lost its leaf). A whitespace-only value
     or part counts as missing unless blank_is_missing is False, for a feature
@@ -143,4 +174,5 @@ def call_item_batch_op(
         if len(parts) != count or not all(present(part) for part in parts):
             raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
     values = iter(parts)
-    method(item_name, *(bound[name] if name in bound else next(values) for name in params[1:]))
+    with naming_a_kept_separator(op, method, parts, separator):
+        method(item_name, *(bound[name] if name in bound else next(values) for name in params[1:]))

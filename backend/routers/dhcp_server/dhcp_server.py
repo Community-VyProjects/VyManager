@@ -22,7 +22,7 @@ import ipaddress
 import httpx
 from datetime import datetime, timezone
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import naming_a_kept_separator, resolve_batch_method
 
 
 def split_packed_value(value: str, count: int) -> List[str]:
@@ -639,6 +639,7 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                 parameters = inspect.signature(method).parameters
                 params = list(parameters)
                 args: List[str] = []
+                values: List[str] = []  # the part of args that comes from op_value
 
                 if "network_name" in params:
                     args.append(request.network_name)
@@ -648,6 +649,7 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                     if request.subnet:
                         args.append(request.subnet)
                     elif op_value and not remaining:
+                        values = [op_value]
                         args.append(op_value)
                     else:
                         raise HTTPException(
@@ -672,7 +674,8 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                         )
                     args.extend(values)
 
-                method(*args)
+                with naming_a_kept_separator(op_name, method, values, "|"):
+                    method(*args)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

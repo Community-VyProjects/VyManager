@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.dhcp_server.dhcp_server"
 BASE = ["service", "dhcp-server"]
 LAN = BASE + ["shared-network-name", "LAN"]
@@ -187,6 +189,26 @@ def test_batch_short_multi_arg_value_is_400(client, op, value, count):
     resp = _post(client, [{"op": op, "value": value}], subnet="192.0.2.0/24")
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"Operation {op} requires {count} values"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value, subnet, count, refusal", [
+    (
+        "delete_client_class", "c1|x", None, 1,
+        "client-class name must start with a letter, digit, hyphen or underscore and contain only "
+        "letters, digits, hyphen, underscore, dot and plus",
+    ),
+    ("set_client_class_circuit_id", "c1|ge-0|x", None, 2, "circuit-id value cannot contain '|'"),
+    # Without a request-level subnet the value is the subnet.
+    (
+        "delete_subnet_enable_failover", "192.0.2.0/24|x", None, 1,
+        "subnet enable-failover is not supported on this device",
+    ),
+])
+def test_batch_extra_part_names_the_value_count(client, op, value, subnet, count, refusal):
+    resp = _post(client, [{"op": op, "value": value}], subnet=subnet)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(op, count, refusal, "|")
     assert client.executed == []
 
 

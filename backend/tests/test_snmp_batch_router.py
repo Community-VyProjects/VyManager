@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 MODULE = "routers.snmp.snmp"
 S = ["service", "snmp"]
 TREE = {
@@ -144,22 +146,31 @@ def test_value_on_zero_arg_op_is_400(client):
 
 @pytest.mark.parametrize("op, value", [
     ("set_community", "pub lic"),
-    ("set_community", "public,"),
     ("delete_community", "a" * 101),
     ("delete_all_community_clients", "pub.lic"),
     ("set_script_extension", "Disk"),
-    ("delete_script_extension", "t1,"),
     ("set_v3_user", "T-u"),
-    ("set_v3_user", "Tu,"),
     ("delete_v3_user", "a(b"),
     ("set_v3_view", "a|b"),
     ("delete_all_v3_view_oid_excludes", "T-v,1.3.6"),
-    ("set_v3_group", "Tg,"),
 ])
 def test_object_name_outside_the_lab_regex_is_400(client, op, value):
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("set_community", "public,"),
+    ("delete_script_extension", "t1,"),
+    ("set_v3_user", "Tu,"),
+    ("set_v3_group", "Tg,"),
+])
+def test_extra_part_on_an_object_name_names_the_value_count(client, op, value):
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(op, 1, f"Invalid name in operation '{op}'.")
     assert client.executed == []
 
 

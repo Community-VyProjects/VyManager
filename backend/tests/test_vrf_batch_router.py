@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.vrf.vrf"
 VRF = ["vrf", "name", "T-V"]
 
@@ -118,6 +120,26 @@ def test_packed_value_with_wrong_arity_is_400(client):
     resp = _post(client, [{"op": "set_vrf_static_route_next_hop_distance", "value": "T-V,198.51.100.0/24"}])
     assert resp.status_code == 400, resp.text
     assert "comma-separated" in resp.json()["detail"]
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value, count, refusal", [
+    ("delete_vrf_ospf_redistribute_metric", "T-V,bgp,10", 1, "redistribute bgp,10 is not supported on this device"),
+    ("set_vrf_static_route_interface", "T-V,198.51.100.0/24,eth0,10", 2, "interface must be an interface name"),
+    # A leaf the mapper alone builds.
+    (
+        "delete_vrf_dhcpv6_shared_network_option", "T-V,LAN,nis-domain,x", 2,
+        "option must be one of: name-server, domain-search, captive-portal, capwap-controller, info-refresh-time, "
+        "nis-domain, nis-server, nisplus-domain, nisplus-server, sip-server, sntp-server",
+    ),
+    # An op of the VRF builder itself: the instance is one of its values.
+    ("delete_vrf_ip_protocol_route_map", "T-V,bgp,10", 2, "vrf ip protocol bgp,10 is not supported on this device"),
+])
+def test_extra_part_names_the_value_count(client, commit, op, value, count, refusal):
+    commit["version"] = "1.5"
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(op, count, refusal)
     assert client.executed == []
 
 

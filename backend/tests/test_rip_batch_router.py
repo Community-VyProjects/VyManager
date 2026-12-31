@@ -11,6 +11,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.rip.rip"
 BASE = ["protocols", "rip"]
 
@@ -115,6 +117,16 @@ def test_batch_short_value_is_400(client, op, value, count):
     resp = _post(test_client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"Operation {op} requires {count} values"
+    assert executed == []
+
+
+def test_batch_extra_part_names_the_value_count(client):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "delete_redistribute_metric", "value": "bgp,10"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(
+        "delete_redistribute_metric", 1, "redistribute bgp,10 is not supported on this device"
+    )
     assert executed == []
 
 

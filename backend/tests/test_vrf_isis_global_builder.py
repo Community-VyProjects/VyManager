@@ -22,6 +22,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.isis.isis import IsisMapper
 from vyos_mappers.isis.isis_versions.v1_5 import IsisMapperV1_5
 from vyos_mappers.vrf.vrf import VrfMapper
+from tests.kept_separator_detail import kept_separator_detail
 
 VRF = "T-V"
 PREFIX = ["vrf", "name", VRF]
@@ -350,12 +351,23 @@ def test_bare_node_is_configured(bare):
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("verb", ["set", "delete"])
-@pytest.mark.parametrize("name", ["eth 0", "eth0,eth1", "eth'0", 'eth"0', "eth0\x07"])
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth0\x07"])
 def test_interface_name_is_checked_below_a_vrf(version, verb, name):
     """The VRF op runs the global builder, so the global mapper checks the name."""
     builder = VrfBatchBuilder(version)
     with pytest.raises(ValueError, match="^interface must be an interface name$"):
         getattr(builder, f"{verb}_vrf_isis_interface")(VRF, name)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("verb", ["set", "delete"])
+def test_extra_part_on_an_interface_op_names_the_value_count(version, verb):
+    builder = VrfBatchBuilder(version)
+    op = f"{verb}_vrf_isis_interface"
+    with pytest.raises(ValueError) as error:
+        getattr(builder, op)(VRF, "eth0,eth1")
+    assert str(error.value) == kept_separator_detail(op, 1, "interface must be an interface name")
     assert builder.get_operations() == []
 
 
