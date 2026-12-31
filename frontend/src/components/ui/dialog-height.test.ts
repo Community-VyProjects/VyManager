@@ -134,6 +134,12 @@ describe("dialogs taller than the window", () => {
     assert.deepEqual(undone, []);
   });
 
+  it("the progress bar of a wizard keeps its height beside a long step", () => {
+    // overflow-hidden takes away the smallest height a part has, so the dialog's column squeezes it.
+    const [root] = tags(parse("src/components/ui/progress.tsx")).filter((tag) => nameOf(tag) === "ProgressPrimitive.Root");
+    assert.ok(classes(root).includes("shrink-0"));
+  });
+
   const found = (jsx: string) => problems(parse("case.tsx", `const x = ${jsx};`));
 
   it("finds one that cannot be scrolled", () => {
