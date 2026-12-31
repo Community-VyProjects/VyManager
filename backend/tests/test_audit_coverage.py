@@ -196,12 +196,12 @@ def test_user_and_token_calls_do_not_name_the_connected_router(admin):
 @requires_db
 def test_a_call_that_names_an_instance_or_site_is_recorded_for_that_one(admin):
     """The administrator is connected to another router the whole time."""
-    ssh_key = "/vyos/monitoring/instances/i_other"
+    monitoring = "/vyos/monitoring/instances/i_other"
     calls = [
-        ("POST", f"{ssh_key}/ssh-host-key/reset", None),
-        ("POST", f"{ssh_key}/ssh-key/mark-configured", None),
-        ("POST", f"{ssh_key}/ssh-key/generate", None),
-        ("DELETE", f"{ssh_key}/ssh-key", None),
+        ("POST", f"{monitoring}/ssh-host-key/reset", None),
+        ("POST", f"{monitoring}/ssh-key/mark-configured", None),
+        ("POST", f"{monitoring}/ssh-key/generate", None),
+        ("DELETE", f"{monitoring}/ssh-key", None),
         ("PUT", "/session/instances/i_other", {"name": "renamed"}),
         ("PUT", "/session/sites/s_other", {"description": "x"}),
         ("DELETE", "/session/instances/i_other", None),
@@ -221,6 +221,48 @@ def test_a_call_that_names_an_instance_or_site_is_recorded_for_that_one(admin):
         (None, "s_other", None),
     ]
     assert [row[2] for row in found[-4:]] == [200, 200, 200, 200]
+
+
+@requires_db
+@pytest.mark.parametrize("named, expected", [
+    ({"instance_id": "i_other"}, (OTHER, "s_other", {"id": "i_other", "name": "other"})),
+    ({"site_id": "s_other"}, (OTHER, "s_other", {})),
+])
+def test_a_refused_call_of_another_organization_names_the_row(admin, named, expected):
+    """Row-level security hides the row from the caller, not from the audit log."""
+    import asyncpg
+    from middleware.audit import AuditMiddleware
+
+    role = "vym_audit_cov_role"
+    request = SimpleNamespace(
+        url=SimpleNamespace(path="/session/"), path_params=named, state=SimpleNamespace())
+
+    async def main():
+        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            try:
+                async with conn.transaction():
+                    await conn.execute(f"CREATE ROLE {role} NOLOGIN")
+            except asyncpg.InsufficientPrivilegeError:
+                return None
+            await conn.execute(f"GRANT USAGE ON SCHEMA public TO {role}")
+            await conn.execute(f"GRANT SELECT ON sites, instances TO {role}")
+            await conn.execute(f"SET LOCAL ROLE {role}")
+            await conn.execute(
+                "SELECT set_config('app.org_id', '', true),"
+                " set_config('app.is_system_admin', 'false', true)")
+            acted_on = await AuditMiddleware._acted_on(conn, request)
+            return acted_on, await conn.fetchval("SELECT COUNT(*) FROM sites")
+        finally:
+            await transaction.rollback()  # the role goes with it
+            await conn.close()
+
+    found = asyncio.run(main())
+    if found is None:
+        pytest.skip("no privilege to CREATE ROLE for the row-level security case")
+    assert found == (expected, 0)  # and the bypass ended with the lookup
 
 
 @requires_db

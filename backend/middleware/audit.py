@@ -22,7 +22,7 @@ import json
 from typing import Any, Dict, Optional, Tuple
 
 from middleware.session import active_instance, uses_api_token
-from org_scope import request_scoped_conn
+from org_scope import operator_bypass, request_scoped_conn
 import logging
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -33,7 +33,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
     AUDITED_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
     # The calls to a router, plus the admin surface: site/instance/connection/
-    # backup, user/grant/login, token, organization/membership, and single
+    # login/backup, user/grant, token, organization/membership, and single
     # sign-on provider/role mapping.
     AUDITED_PREFIXES = (
         "/vyos/",
@@ -99,21 +99,23 @@ class AuditMiddleware(BaseHTTPMiddleware):
         if path.startswith("/oauth-config"):
             # Single sign-on belongs to the deployment, not to an organization.
             return None, None, {}
-        # A row that is not found is unknown, or was removed by this call. The
+        # A row that is not found never existed, or was removed by this call. The
         # organization it was in is then not known: the caller's may be another.
         if "instance_id" in named:
             instance_id = named["instance_id"]
-            row = await conn.fetchrow(
-                'SELECT i.name, i."siteId" AS site_id, s."orgId" AS org_id'
-                ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
-                instance_id,
-            )
+            async with operator_bypass(conn):
+                row = await conn.fetchrow(
+                    'SELECT i.name, i."siteId" AS site_id, s."orgId" AS org_id'
+                    ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
+                    instance_id,
+                )
             if row is None:
                 return None, None, {"id": instance_id}
             return row["org_id"], row["site_id"], {"id": instance_id, "name": row["name"]}
         if "site_id" in named:
             site_id = named["site_id"]
-            org_id = await conn.fetchval('SELECT "orgId" FROM sites WHERE id = $1', site_id)
+            async with operator_bypass(conn):
+                org_id = await conn.fetchval('SELECT "orgId" FROM sites WHERE id = $1', site_id)
             return org_id, site_id, {}
         if path.startswith("/vyos/"):
             site = getattr(state, "site", None) or {}
