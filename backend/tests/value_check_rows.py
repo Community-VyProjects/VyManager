@@ -90,6 +90,6 @@ def check_stored_number_reaches_the_path(builder, method, args, stored):
 
 
 def check_trimmed_value_reaches_the_path(builder, method, args, path):
-    """An op that trimmed its value on beta still does, and the shared check sees the trimmed text."""
+    """The op trims its value, and the shared check sees the trimmed text."""
     getattr(builder, method)(*args)
     assert builder.get_operations() == [{"op": "set", "path": path}]

@@ -46,7 +46,7 @@ def _version(value: str) -> str:
 
 
 def _password(value: str) -> str:
-    """An interface password as typed: 1-16 bytes, no whitespace (lab regex, 1.4 and 1.5)."""
+    """An interface password as typed: one CLI word (no whitespace, quote or control character) of at most 16 bytes."""
     word("password", value)
     if len(value.encode("utf-8")) > PASSWORD_MAX_BYTES:
         raise ValueError(f"password must be at most {PASSWORD_MAX_BYTES} bytes")

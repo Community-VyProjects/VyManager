@@ -329,8 +329,8 @@ BAD_PREFIXES = (
 )
 BAD_ADDRESSES = ("", "192.0.2", "192.0.2.256", "192.0.2.01", "192.0.2.1/32", "2001:db8::1", "host")
 BAD_LIST_NAMES = ("", "PL.1", "PL+1", "P L", "PL,1", "PL\u00e9")
-# 17 bytes, 18 bytes in nine characters, whitespace inside and outside, a quote.
-BAD_PASSWORDS = ("", "x" * 17, "\u00e9" * 9, "a b", " a", "a ", "a\tb", "a\n", "a'b", 'a"b')
+# 17 bytes, 18 bytes in nine characters, whitespace inside and outside, control characters, quotes, half a surrogate pair.
+BAD_PASSWORDS = ("", "x" * 17, "\u00e9" * 9, "a b", " a", "a ", "a\tb", "a\n", "a\x01b", "a'b", 'a"b', "a\ud800")
 PASSWORD_REFUSAL = (
     "^password must (be at most 16 bytes|not contain a quote character"
     "|not be empty or contain whitespace or control characters)$"
@@ -416,6 +416,8 @@ def test_a_key_id_and_an_access_list_keep_their_stored_spelling(version, method,
     ("set_network", (" 10.0.0.0/8 ",), ["network", "10.0.0.0/8"]),
     ("set_neighbor", (" 192.0.2.1 ",), ["neighbor", "192.0.2.1"]),
     ("set_route_map", (" RM ",), ["route-map", "RM"]),
+    ("set_interface_authentication_md5_key", ("eth0", " 1 ", "K1"),
+     ["interface", "eth0", "authentication", "md5", "1", "password", "K1"]),
     ("set_distribute_list_access_list_in", (" 10 ",), ["distribute-list", "access-list", "in", "10"]),
     ("set_distribute_list_prefix_list_in", (" PL ",), ["distribute-list", "prefix-list", "in", "PL"]),
 ])
