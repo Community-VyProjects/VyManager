@@ -126,43 +126,54 @@ export function percentLevel(kind: "cpu" | "memory" | "disk", percent: number | 
  */
 export const HOLD_SECONDS = 20;
 /**
- * Longer for VRRP, and for a worse finding too: each router's state is read every 30 seconds, so after a failover the old state
+ * Longer for VRRP: each router's state is read every 30 seconds, so after a failover the old state
  * of one and the new state of the other look like two masters until both are read again.
  */
-const VRRP_HOLD: Hold = { seconds: 45, worseWaits: true };
+export const VRRP_HOLD_SECONDS = 45;
 
 type Percent = Extract<Problem, { percent: number }>;
+type VrrpFinding = Extract<Problem, { kind: "vrrp" }>;
 interface SettledFindings {
   cpu?: Settled<Percent>;
   memory?: Settled<Percent>;
   disk?: Settled<Percent>;
-  vrrp?: Settled<Problem>;
+  vrrp?: Settled<VrrpFinding>;
   unread?: Settled<Problem>;
 }
 
 export interface Settled<P extends { level: Level }> {
   shown: P | null;
-  /** Since when the findings are milder than what is shown, or worse, which counts anew. */
-  since?: { at: number; worse: boolean };
+  /** Since when the findings differ from what is shown. */
+  since?: number;
+  /** VRRP only: the finding that waits, and since when it is this one. */
+  waiting?: { key: string; since: number };
 }
 
 const severity = (finding: { level: Level } | null) => (finding === null ? 0 : finding.level === "warn" ? 1 : 2);
 
-interface Hold {
-  seconds: number;
-  /** A shown problem that gets worse waits as well. */
-  worseWaits?: boolean;
+export function settle<P extends { level: Level }>(before: Settled<P> | undefined, finding: P | null, now: number): Settled<P> {
+  if (!before) return { shown: finding };
+  const holds = before.shown === null ? finding === null : severity(finding) >= severity(before.shown);
+  if (holds) return { shown: finding };
+  const since = before.since ?? now;
+  return now - since >= HOLD_SECONDS ? { shown: finding } : { shown: before.shown, since };
 }
 
-export function settle<P extends { level: Level }>(
-  before: Settled<P> | undefined, finding: P | null, now: number, hold: Hold = { seconds: HOLD_SECONDS },
-): Settled<P> {
-  if (!before) return { shown: finding };
-  const change = severity(finding) - severity(before.shown);
-  if (change === 0 || (change > 0 && before.shown !== null && !hold.worseWaits)) return { shown: finding };
-  const worse = change > 0;
-  const since = before.since?.worse === worse ? before.since : { at: now, worse };
-  return now - since.at >= hold.seconds ? { shown: finding } : { shown: before.shown, since };
+const vrrpKey = (vrrp: VrrpProblem | null) => (vrrp ? `${vrrp.reason} ${vrrp.group}` : "");
+
+/**
+ * Each other finding waits anew, worse or not: what is seen while two routers are read at different
+ * times passes through several. One that keeps changing is shown in the end all the same.
+ */
+export function settleVrrp(before: Settled<VrrpFinding> | undefined, vrrp: VrrpProblem | null, now: number): Settled<VrrpFinding> {
+  const finding: VrrpFinding | null =
+    vrrp && { kind: "vrrp", level: vrrp.reason === "noBackup" || vrrp.reason === "masterUnknown" ? "warn" : "bad", vrrp };
+  const key = vrrpKey(vrrp);
+  if (!before || key === vrrpKey(before.shown?.vrrp ?? null)) return { shown: finding };
+  const since = before.since ?? now;
+  const waiting = before.waiting?.key === key ? before.waiting : { key, since: now };
+  const lasted = now - waiting.since >= VRRP_HOLD_SECONDS || now - since >= 3 * VRRP_HOLD_SECONDS;
+  return lasted ? { shown: finding } : { shown: before.shown, since, waiting };
 }
 
 const VRRP_ORDER: VrrpProblem["reason"][] = ["masters", "noMaster", "fault", "stopped", "noBackup", "masterUnknown"];
@@ -180,10 +191,10 @@ export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | n
   if (asked.some((r) => r.state === "connecting" || (r.state === "online" && r.read.vrrp === undefined))) return null;
 
   const isRead = (router: SiteRouter) => router.state === "online" && router.vrrp !== null;
-  // It replies, but never said which groups it is in: any of them.
-  const anywhere = asked.some((r) => !isRead(r) && r.state !== "no-answer" && r.knownVrrp === null);
-  // Of these it is not even asked, or not shown to this user.
-  const unasked = routers.some((r) => !asked.includes(r) && r.state !== "no-answer");
+  // These may be in any group: they never said, or it is not asked or not shown to this user.
+  const anywhere = routers.filter((r) => !asked.includes(r) || (!isRead(r) && r.knownVrrp === null));
+  const mayBeMaster = anywhere.length > 0;
+  const mayBeBackup = anywhere.some((r) => asked.includes(r) && r.state !== "no-answer");
   const groups = new Map<string, { router: SiteRouter; group: VrrpGroup }[]>();
   for (const router of asked) {
     for (const group of (isRead(router) ? router.vrrp : router.knownVrrp) ?? []) {
@@ -204,14 +215,14 @@ export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | n
       const members = all.filter((m) => sameId(m.group, group));
       const live = members.filter((m) => isRead(m.router));
       const lost = members.filter((m) => m.router.state === "no-answer");
-      const unsure = anywhere || live.length + lost.length < members.length;
+      const unsure = live.length + lost.length < members.length;
       const masters = live.filter((m) => m.group.state === "MASTER").length;
       const name = { group: group.name };
       if (group.state === null) report(router.id, { reason: "stopped", ...name });
       else if (group.state === "FAULT") report(router.id, { reason: "fault", ...name });
       else if (group.state === "MASTER" && masters > 1) report(router.id, { reason: "masters", ...name });
-      else if (masters === 0 && live.length > 1 && lost.length === 0 && !unsure && !unasked) report(router.id, { reason: "noMaster", ...name });
-      if (live.length === 1 && lost.length > 0 && !unsure) {
+      else if (masters === 0 && live.length > 1 && lost.length === 0 && !unsure && !mayBeMaster) report(router.id, { reason: "noMaster", ...name });
+      if (live.length === 1 && lost.length > 0 && !unsure && !mayBeBackup) {
         const missing = lost.map((m) => m.router.name).join(", ");
         report(router.id, { reason: group.state === "MASTER" ? "noBackup" : "masterUnknown", ...name, missing });
       }
@@ -219,9 +230,6 @@ export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | n
   }
   return found;
 }
-
-const vrrpFinding = (vrrp: VrrpProblem | null): Problem | null =>
-  vrrp && { kind: "vrrp", level: vrrp.reason === "noBackup" || vrrp.reason === "masterUnknown" ? "warn" : "bad", vrrp };
 
 /** `waiting` until each kind of data the user may see has arrived; `partly` when some of it could not be read. */
 export function readingOf(router: SiteRouter): "waiting" | "partly" | "all" {
@@ -265,13 +273,13 @@ function withRates(router: SiteRouter, at: number, interfaces: Counter[]): Recor
   return rates;
 }
 
-function settleVrrp(routers: SiteRouter[], now: number): SiteRouter[] {
+function settleSite(routers: SiteRouter[], now: number): SiteRouter[] {
   const found = vrrpProblems(routers);
   if (found === null) return routers;
   return routers.map((router) => {
     const finding = found.get(router.id);
     if (finding === undefined) return router;
-    return { ...router, settled: { ...router.settled, vrrp: settle(router.settled.vrrp, vrrpFinding(finding), now, VRRP_HOLD) } };
+    return { ...router, settled: { ...router.settled, vrrp: settleVrrp(router.settled.vrrp, finding, now) } };
   });
 }
 
@@ -347,7 +355,7 @@ export function overviewAfter(state: SiteOverviewState | null, event: OverviewEv
   };
   const routers = state.routers.map((router) => (router.id === event.id ? settleUnread(change(router)) : router));
   // Counters say nothing about VRRP, but they come often enough to end a hold.
-  return { ...state, routers: settleVrrp(routers, now) };
+  return { ...state, routers: settleSite(routers, now) };
 }
 
 // ---------------------------------------------------------------------------

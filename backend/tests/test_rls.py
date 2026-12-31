@@ -136,6 +136,7 @@ def test_rls_org_isolation_and_audit_append_only():
                 'INSERT INTO org_memberships (id,"userId","orgId","orgRole","createdAt","updatedAt")'
                 " VALUES ('rlsMB','rlsU','rlsOB','MEMBER',NOW(),NOW())")
 
+            # user_role ADMIN below is what the request began with; the database says VIEWER.
             async def runtime_role(conn):
                 await conn.execute(f"SET ROLE {RUNTIME}")
 
@@ -145,7 +146,7 @@ def test_rls_org_isolation_and_audit_append_only():
                 async def readable(site_id, connected_to):
                     request = SimpleNamespace(
                         app=SimpleNamespace(state=SimpleNamespace(db_pool=pool)),
-                        state=SimpleNamespace(user={"id": "rlsU"}, org=connected_to, user_role="VIEWER"),
+                        state=SimpleNamespace(user={"id": "rlsU"}, org=connected_to, user_role="ADMIN"),
                     )
                     found = await readable_site_instances(
                         cast(Any, request), site_id, "rlsU", (FeatureGroup.NAT, FeatureGroup.FIREWALL_POLICIES))

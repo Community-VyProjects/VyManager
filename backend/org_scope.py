@@ -363,7 +363,9 @@ async def site_conn(request: Request, site_id: str) -> AsyncIterator[asyncpg.Con
         async with conn.transaction():
             # Bootstrap bypass, as in _scoped_transaction; the real context is set below.
             await conn.execute("SELECT set_config('app.is_system_admin', 'true', true)")
-            is_admin = await _resolve_system_admin(conn, request)
+            # Not the role in request.state: an open stream asks again long after its request began.
+            role = user and await conn.fetchval("SELECT role FROM users WHERE id = $1", user["id"])
+            is_admin = role == "ADMIN"
             org_id = await conn.fetchval(
                 'SELECT s."orgId" FROM sites s WHERE s.id = $1 AND ($3 OR EXISTS ('
                 'SELECT 1 FROM org_memberships m WHERE m."orgId" = s."orgId" AND m."userId" = $2))',

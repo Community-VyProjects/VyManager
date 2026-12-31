@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   FOLD_ABOVE,
   HOLD_SECONDS,
+  VRRP_HOLD_SECONDS,
   latestRate,
   minutesSilent,
   namedProblem,
@@ -12,6 +13,7 @@ import {
   problemsOf,
   readingOf,
   settle,
+  settleVrrp,
   shortUptime,
   shownInterface,
   sparkline,
@@ -21,6 +23,7 @@ import {
   type Settled,
   type SiteRouter,
   type VrrpGroup,
+  type VrrpProblem,
 } from "./site-overview";
 
 const ALL = ["interfaces", "system", "vrrp"];
@@ -287,7 +290,7 @@ describe("VRRP across the site", () => {
   it("shows a failover only if it stays wrong", () => {
     const steps = [...pair, 0, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), 15, vrrp("2", group("MASTER"))];
     assert.deepEqual(run(...steps, 15 + 33, vrrp("1", group("BACKUP")), 100, counters("1", 1, 1)).routers.map(kinds), [[], []]);
-    assert.deepEqual(run(...steps, 15 + 45, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
+    assert.deepEqual(run(...steps, 15 + VRRP_HOLD_SECONDS, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
   });
 
   it("raises no two masters over a failback, whatever was seen of the outage", () => {
@@ -313,6 +316,31 @@ describe("VRRP across the site", () => {
     for (const other of [{ is_active: false }, { shows: ["system"] }]) {
       assert.deepEqual(reasons(site(instance("1"), instance("2"), instance("3", other)), ...backups), { 1: null, 2: null });
     }
+    // Nor beside one that is lost and never said which groups it is in, shown or not.
+    for (const shows of [["system"], ALL]) {
+      assert.deepEqual(reasons(site(instance("1"), instance("2"), instance("3", { shows })), ...backups, lost("3")), { 1: null, 2: null });
+    }
+  });
+
+  it("waits anew when another thing is wrong, and shows one that keeps changing in the end", () => {
+    const problem = (reason: "masters" | "noMaster" | "fault"): VrrpProblem => ({ reason, group: "LAN" });
+    const shown = (from: VrrpProblem | null, ...steps: [number, VrrpProblem | null][]) =>
+      steps.reduce((state, [at, finding]) => settleVrrp(state, finding, at), settleVrrp(undefined, from, 0)).shown?.vrrp.reason ?? null;
+    assert.equal(shown(null, [10, problem("fault")], [50, problem("masters")], [60, problem("masters")]), null);
+    assert.equal(shown(null, [10, problem("fault")], [50, problem("masters")], [95, problem("masters")]), "masters");
+    assert.equal(shown(problem("fault"), [10, problem("masters")], [54, problem("masters")]), "fault");
+    assert.equal(shown(problem("fault"), [10, problem("masters")], [55, problem("masters")]), "masters");
+    const flapping = [0, 30, 60, 90, 120, 135].map((at, i): [number, VrrpProblem] => [at, problem(i % 2 ? "masters" : "noMaster")]);
+    assert.equal(shown(null, ...flapping.slice(0, 5)), null);
+    assert.equal(shown(null, ...flapping), "masters");
+  });
+
+  it("raises no two masters after a short outage", () => {
+    const steps = [
+      ...pair, vrrp("1", group("BACKUP")), vrrp("2", group("MASTER")), 10, lost("2"), 20, vrrp("1", group("MASTER")),
+      48, online("2"), system("2"), vrrp("2", group("MASTER")), 60, counters("1", 1, 1),
+    ];
+    assert.deepEqual(run(...steps).routers.flatMap(problemsOf), []);
   });
 
   it("names the worst of several groups", () => {
