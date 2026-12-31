@@ -689,8 +689,11 @@ LOGIN_USER_BAD_SHAPES = [
         for path in ("/", "home/x", "/home/x/", "/home//x", "/home/../etc", "/home/.", "/home/a b", "/hom\u00e9", "/x\n")
     ],
     *[
-        (("1.4", "1.5"), "set_user_public_key_options", ("alice", "laptop", options), "SSH key options must be one line")
-        for options in ("no-pty\nssh-rsa AAAA", "command='x'", " ")
+        (("1.4", "1.5"), "set_user_public_key_options", ("alice", "laptop", options), "SSH key options must have spaces only")
+        for options in (
+            "no-pty\nssh-rsa AAAA", "command='x'", " ", "", 'from="192.0.2.0/24", no-pty', "no-pty no-X11-forwarding",
+            'command="date', "command=&quot;date", 'command="date\\"', "#no-pty", 'command="a\nb"',
+        )
     ],
     *[
         (("1.4", "1.5"), "set_user_public_key", ("alice", "laptop", body), "SSH key data must be one base64 text")
@@ -777,6 +780,8 @@ def test_key_options_are_stored_as_the_router_takes_them_and_read_back_as_typed(
     # Typed in the router's own spelling, the same value is stored.
     assert _run(version, "set_user_public_key_options", ("alice", "laptop", stored)) == [("set", path)]
     assert parse_key_options(stored) == typed
+    escaped = 'command="echo \\"a b\\"",no-pty'
+    assert _run(version, "set_user_public_key_options", ("alice", "laptop", escaped))[0][1][-1] == escaped.replace('"', "&quot;")
 
 
 def test_version_lists_reject_the_other_versions_values():

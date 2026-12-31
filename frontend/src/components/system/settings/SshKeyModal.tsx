@@ -62,7 +62,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
     e.preventDefault();
     setError(null);
 
-    const problem = sshKeyProblem({ keyName, keyType, keyData, options }, isEdit ? null : existingNames);
+    const problem = sshKeyProblem({ keyName, keyType, keyData, options }, isEdit ? null : existingNames, sshKey?.options ?? null);
     if (problem) {
       setError(problem === "exists" ? tc("alreadyConfigured", { name: keyName.trim() }) : t(`sshModal.${problem}`));
       return;

@@ -264,14 +264,14 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                 {groupChoices.length > 0 ? (
                   <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
                     {groupChoices.map((name, i) => (
-                      <div key={name} className="flex items-center gap-2">
+                      <div key={name} className="flex min-w-0 items-center gap-2">
                         <Checkbox
                           id={`user-operator-group-${i}`}
                           checked={draft.operatorGroups.includes(name)}
                           onCheckedChange={(checked) => toggleGroup(name, checked === true)}
                           disabled={loading}
                         />
-                        <Label htmlFor={`user-operator-group-${i}`} className="font-mono text-sm">{name}</Label>
+                        <Label htmlFor={`user-operator-group-${i}`} className="min-w-0 break-all font-mono text-sm">{name}</Label>
                       </div>
                     ))}
                   </div>

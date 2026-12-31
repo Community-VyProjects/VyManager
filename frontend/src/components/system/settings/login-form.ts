@@ -74,18 +74,20 @@ export type SshKeyProblem =
   | "keyTypeRequired"
   | "keyDataRequired"
   | "keyDataInvalid"
-  | "optionsQuote";
+  | "optionsInvalid";
 
 /**
  * Add mode (`existing` = the user's key names) needs a new name, a type and the key body; edit mode only
  * a type. A name with a comma is refused in both: the batch splits `name,value` on the first comma, so an
  * edit would write another key. The router refuses a quote in the name. The body is the base64 part of a
  * public key file, without its type and comment. The options are the one text whose double quotes are
- * stored escaped; a single quote is refused.
+ * stored escaped; a single quote is refused, and sshd drops a key whose options hold a space outside
+ * double quotes, an open quote or a leading `#`. `storedOptions` left as they are are not checked.
  */
 export function sshKeyProblem(
   draft: { keyName: string; keyType: string; keyData: string; options: string },
   existing: string[] | null,
+  storedOptions: string | null,
 ): SshKeyProblem | null {
   if (existing) {
     const name = draft.keyName.trim();
@@ -97,7 +99,8 @@ export function sshKeyProblem(
   const body = draft.keyData.trim();
   if (existing && !body) return "keyDataRequired";
   if (body && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body)) return "keyDataInvalid";
-  if (draft.options.includes("'")) return "optionsQuote";
+  const options = changedValue(storedOptions, draft.options);
+  if (options && !/^(?!#)(?:\\"|(?!\\")[^\s"']|"(?:\\"|(?!\\")[^"'])*")+$/.test(options)) return "optionsInvalid";
   return null;
 }
 

@@ -110,6 +110,9 @@ _BASE64 = re.compile(r"(?=.)(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-
 # A RADIUS or TACACS+ server key. Both labs also take white space at set, but the login modules read the
 # key as one word of a line in a config file: the rest is lost, or a line break starts another server.
 _SERVER_KEY = re.compile(r"(?:(?!['\"])[!-~]){1,128}")
+# authorized_keys options: comma-separated, a space only inside double quotes (``\"`` is a quote in one). sshd
+# reads a line with a bare space, an open quote or a leading ``#`` as no key at all; the labs commit it.
+_KEY_OPTIONS = re.compile(r'''(?!#)(?:\\"|(?!\\")[^\s"']|"(?:\\"|(?!\\")[^"'])*")+''')
 # The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
 # and a relative path (1.4 only). The commit gives the user everything below the directory, so
 # ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
@@ -449,8 +452,8 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_user_public_key_options(self, username: str, key_name: str, options: str) -> "SystemBatchBuilder":
         """Options as OpenSSH reads them, double quotes included (the mapper writes those as the router stores them)."""
-        if "'" in options or not options.strip() or _has_control(options):
-            raise ValueError("SSH key options must be one line of text without a single quote")
+        if _has_control(options) or not _KEY_OPTIONS.fullmatch(options.replace("&quot;", '"')):
+            raise ValueError("SSH key options must have spaces only inside closed double quotes, and no single quote")
         return self.add_set(self.mapper.get_user_public_key_options_path(username, self._key_name(key_name), options))
 
     def delete_user_public_key_options(self, username: str, key_name: str) -> "SystemBatchBuilder":

@@ -109,30 +109,42 @@ describe("sshKeyProblem", () => {
     options: "",
     ...over,
   });
+  const check = (draft: ReturnType<typeof add>, existing: string[] | null, stored: string | null = null) =>
+    sshKeyProblem(draft, existing, stored);
 
   it("checks a new key's name, type and body", () => {
-    assert.equal(sshKeyProblem(add(), []), null);
-    assert.equal(sshKeyProblem(add({ keyName: " " }), []), "keyNameRequired");
-    assert.equal(sshKeyProblem(add({ keyName: "a,b" }), []), "keyNameInvalid");
-    assert.equal(sshKeyProblem(add({ keyName: " laptop " }), ["laptop"]), "exists");
-    assert.equal(sshKeyProblem(add({ keyType: "" }), []), "keyTypeRequired");
-    assert.equal(sshKeyProblem(add({ keyData: "  " }), []), "keyDataRequired");
+    assert.equal(check(add(), []), null);
+    assert.equal(check(add({ keyName: " " }), []), "keyNameRequired");
+    assert.equal(check(add({ keyName: "a,b" }), []), "keyNameInvalid");
+    assert.equal(check(add({ keyName: " laptop " }), ["laptop"]), "exists");
+    assert.equal(check(add({ keyType: "" }), []), "keyTypeRequired");
+    assert.equal(check(add({ keyData: "  " }), []), "keyDataRequired");
   });
 
   it("lets an edit keep the stored key body, but not write through a name with a comma", () => {
-    assert.equal(sshKeyProblem(add({ keyData: "" }), null), null);
-    assert.equal(sshKeyProblem(add({ keyName: "a,b", keyData: "" }), null), "keyNameInvalid");
+    assert.equal(check(add({ keyData: "" }), null), null);
+    assert.equal(check(add({ keyName: "a,b", keyData: "" }), null), "keyNameInvalid");
   });
 
-  it("takes only the base64 part of a key file, and options without a single quote", () => {
+  it("takes only the base64 part of a key file, and options sshd can read", () => {
     for (const existing of [[], null]) {
-      assert.equal(sshKeyProblem(add({ keyData: " AAAAC3Nz/+== " }), existing), null);
+      assert.equal(check(add({ keyData: " AAAAC3Nz/+== " }), existing), null);
       for (const keyData of ["ssh-ed25519 AAAA", "AAAA me@laptop", "AAAA=A", "AAAAA", "AAAA\nAAAA"]) {
-        assert.equal(sshKeyProblem(add({ keyData }), existing), "keyDataInvalid");
+        assert.equal(check(add({ keyData }), existing), "keyDataInvalid");
       }
-      assert.equal(sshKeyProblem(add({ options: 'from="192.0.2.0/24",no-pty' }), existing), null);
-      assert.equal(sshKeyProblem(add({ options: "command='x'" }), existing), "optionsQuote");
+      assert.equal(check(add({ options: 'from="192.0.2.0/24",no-pty' }), existing), null);
+      assert.equal(check(add({ options: ' command="echo \\"a b\\"",no-pty ' }), existing), null);
+      for (const options of [
+        "command='x'", 'from="192.0.2.0/24", no-pty', "no-pty no-X11-forwarding", 'command="date', 'command="date\\"', "#no-pty",
+      ]) {
+        assert.equal(check(add({ options }), existing), "optionsInvalid", options);
+      }
     }
+  });
+
+  it("does not check stored options left as they are", () => {
+    assert.equal(check(add({ keyData: "", options: "no-pty no-x" }), null, "no-pty no-x"), null);
+    assert.equal(check(add({ keyData: "", options: "" }), null, "no-pty no-x"), null);
   });
 });
 

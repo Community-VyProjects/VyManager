@@ -63,8 +63,8 @@
     "addKey": "添加公钥",
     "options": "选项",
     "keyDataInvalid": "公钥数据必须是一段完整的 base64 文本，不含空格或换行。请勿包含公钥类型和注释。",
-    "optionsQuote": "选项不能包含单引号，请使用双引号。",
-    "keyNameInvalid": "公钥名称不能包含逗号或引号。"
+    "keyNameInvalid": "公钥名称不能包含逗号或引号。",
+    "optionsInvalid": "选项中的空格只能出现在成对的双引号内，不能包含单引号，也不能以 # 开头。"
   },
   "auth": {
     "serverRequired": "服务器地址为必填项",

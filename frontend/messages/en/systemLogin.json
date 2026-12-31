@@ -63,8 +63,8 @@
     "addKey": "Add Key",
     "options": "Options",
     "keyDataInvalid": "The key data must be one complete base64 text without spaces or line breaks. Leave out the key type and the comment.",
-    "optionsQuote": "The options cannot contain a single quote. Use double quotes.",
-    "keyNameInvalid": "Key name cannot contain a comma or a quote."
+    "keyNameInvalid": "Key name cannot contain a comma or a quote.",
+    "optionsInvalid": "The options may hold spaces only inside closed double quotes, no single quotes, and no # at the start."
   },
   "auth": {
     "serverRequired": "Server address is required",
