@@ -8,9 +8,7 @@
     "sshKeys": "SSH Keys",
     "empty": "No users configured",
     "set": "Set",
-    "removeKey": "Remove key",
     "editKey": "Edit key {key}",
-    "addSshKey": "Add SSH key",
     "loginTitle": "Login Settings",
     "sessionTimeout": "Session Timeout (seconds)",
     "maxLoginSessions": "Max Login Sessions",
@@ -42,13 +40,16 @@
     "otpRateTime": "Attempt Period (seconds)",
     "otpWindowSize": "Valid Codes",
     "disableUser": "Disable this user",
-    "homeDirectoryInvalid": "The home directory must be an absolute path such as /home/admin, without spaces, a closing slash or .. parts.",
+    "homeDirectoryInvalid": "The home directory must be an absolute path such as /home/admin: letters, digits, dots, hyphens and underscores between single slashes, with no closing slash and no . or .. part.",
     "otpKeyInvalid": "The one-time password key needs at least 26 characters: letters and the digits 2 to 7.",
-    "principalInvalid": "{value} is not a valid principal: use 1 to 100 letters, digits, dots, hyphens and underscores."
+    "principalInvalid": "{value} is not a valid principal: use 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "usernameInvalid": "The username may hold 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "fullNameInvalid": "The full name cannot contain a colon or a quote.",
+    "passwordQuote": "The password cannot contain a quote.",
+    "passwordHashInvalid": "This is not a password hash the router accepts."
   },
   "sshModal": {
     "keyNameRequired": "Key name is required.",
-    "keyNameComma": "Key name cannot contain a comma.",
     "keyTypeRequired": "Key type is required.",
     "keyDataRequired": "Key data is required.",
     "saved": "SSH key {key} saved",
@@ -60,8 +61,9 @@
     "keyData": "Public Key Data",
     "addKey": "Add Key",
     "options": "Options",
-    "keyDataInvalid": "Paste only the key data, without the key type in front or the comment behind it.",
-    "optionsQuote": "The options cannot contain a single quote. Use double quotes."
+    "keyDataInvalid": "The key data must be one complete base64 text without spaces or line breaks. Leave out the key type and the comment.",
+    "optionsQuote": "The options cannot contain a single quote. Use double quotes.",
+    "keyNameInvalid": "Key name cannot contain a comma or a quote."
   },
   "auth": {
     "serverRequired": "Server address is required",
@@ -113,7 +115,7 @@
     "deleted": "Operator group deleted",
     "deleteTitle": "Delete Operator Group",
     "deleteConfirm": "Delete operator group <strong>{name}</strong>?",
-    "inUse": "This group is used by {users}. Remove it from the user first."
+    "inUse": "This group is used by {users}. Remove it there first."
   },
   "leaveBlankToKeep": "Leave blank to keep the current key"
 }

@@ -54,7 +54,21 @@ describe("system settings confirms", () => {
   it("decides a config-dependent removal from the config shown when Apply is clicked", () => {
     assert.match(read("SyslogPanel.tsx"), /const confirm: PageConfirmAction \| null = removal && \{/);
     assert.match(read("LoginAuthPanel.tsx"), /const confirm: PageConfirmAction \| null = asked && \{/);
+    const users = read("UserManagementPanel.tsx");
+    assert.match(users, /const confirm: PageConfirmAction \| null = asked && \{/);
+    assert.match(users, /const members = operatorGroupUsers\(removal\.name, config\.login\.users\);\n\s*if \(members\.length > 0\) \{/);
     assert.match(read("FlowAccountingPanel.tsx"), /run: \(\) => confirmRun\(\(\) => pending\.send\(config\), pending\.done, tc\("deleteFailed"\)\),/);
+  });
+
+  it("locks every control of the login dialogs while they save", () => {
+    for (const file of ["UserModal.tsx", "SshKeyModal.tsx", "OperatorGroupModal.tsx"]) {
+      const source = read(file);
+      assert.match(source, /<fieldset disabled=\{loading\}/, file);
+      // Radix controls and chip lists take the flag themselves.
+      for (const [control] of source.matchAll(/<(?:Select|Checkbox|MultiValueInput)\n?\s[\s\S]*?\n?\s*\/?>\n/g)) {
+        assert.match(control, /disabled=\{loading\}/, `${file}: ${control}`);
+      }
+    }
   });
 
   it("checks a conntrack rule's description as it is sent, trimmed", () => {

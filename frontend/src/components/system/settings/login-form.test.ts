@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   authServerProblem,
   operatorGroupProblem,
+  operatorGroupUsers,
   sshKeyProblem,
   taskIntervalValid,
   taskProblem,
@@ -10,8 +11,12 @@ import {
   userProblem,
 } from "./login-form";
 import { loginUserValues } from "@/lib/api/system-save-ops";
+import type { LoginUser } from "@/lib/api/system-settings";
 
 describe("userProblem", () => {
+  const HASHES = ["[*!]", "\\$6\\$[a-z]*\\$[a-z]{4}"];
+  const check = (draft: Parameters<typeof userProblem>[0], existing: string[] | null) => userProblem(draft, existing, HASHES);
+
   const user = (over: Partial<{ username: string; password: string; confirmPassword: string; encrypted: boolean }> = {}) => ({
     username: "ann",
     password: "",
@@ -21,22 +26,30 @@ describe("userProblem", () => {
   });
 
   it("needs a new name on add", () => {
-    assert.equal(userProblem(user(), ["bob"]), null);
-    assert.equal(userProblem(user({ username: "  " }), []), "usernameRequired");
-    assert.equal(userProblem(user({ username: " bob " }), ["bob"]), "exists");
+    assert.equal(check(user(), ["bob"]), null);
+    assert.equal(check(user({ username: "  " }), []), "usernameRequired");
+    assert.equal(check(user({ username: " bob " }), ["bob"]), "exists");
+    for (const username of ["a b", "a/b", "a".repeat(101)]) assert.equal(check(user({ username }), []), "usernameInvalid");
     // An edit does not check the (fixed) name.
-    assert.equal(userProblem(user({ username: "" }), null), null);
+    assert.equal(check(user({ username: "" }), null), null);
   });
 
   it("checks a plain-text password against its confirmation, not a crypt hash", () => {
-    assert.equal(userProblem(user({ password: "a", confirmPassword: "b" }), null), "passwordMismatch");
-    assert.equal(userProblem(user({ password: "a", confirmPassword: "a" }), null), null);
-    assert.equal(userProblem(user({ password: "$6$x$y", encrypted: true }), null), null);
+    assert.equal(check(user({ password: "a", confirmPassword: "b" }), null), "passwordMismatch");
+    assert.equal(check(user({ password: "a", confirmPassword: "a" }), null), null);
+    assert.equal(check(user({ password: "$6$x$abcd", encrypted: true }), null), null);
+    // The whole value matches one of the device's hashes.
+    for (const password of ["notahash", "$6$x$abcde", "a!"]) {
+      assert.equal(check(user({ password, encrypted: true }), null), "passwordHashInvalid");
+    }
+    for (const password of ["it's", 'a"b']) {
+      assert.equal(check(user({ password, confirmPassword: password }), null), "passwordQuote");
+    }
     for (const encrypted of [false, true]) {
-      assert.equal(userProblem(user({ password: "***", confirmPassword: "***", encrypted }), null), "secretIsMask");
+      assert.equal(check(user({ password: "***", confirmPassword: "***", encrypted }), null), "secretIsMask");
     }
     // Only spaces count as no password, as in the save.
-    assert.equal(userProblem(user({ password: "  ", confirmPassword: "" }), null), null);
+    assert.equal(check(user({ password: "  ", confirmPassword: "" }), null), null);
   });
 });
 
@@ -63,11 +76,28 @@ describe("userLeafIssue", () => {
     }
   });
 
+  it("refuses a colon or a quote in a changed full name", () => {
+    assert.equal(problem({ fullName: " Ann B. " }), null);
+    for (const fullName of ["Ann: admin", "O'Brien", 'Ann "A"']) assert.equal(problem({ fullName }), "fullNameInvalid");
+  });
+
   it("names the first added principal the lab refuses", () => {
     assert.equal(problem({ principals: ["a.b_c-1", "a".repeat(100)] }), null);
     for (const bad of ["a@b", "a b", "a".repeat(101), "\u00e9"]) {
       assert.deepEqual(userLeafIssue(before, { ...before, principals: ["ok", bad] }), { problem: "principalInvalid", params: { value: bad } });
     }
+  });
+});
+
+describe("operatorGroupUsers", () => {
+  it("lists the users in the group", () => {
+    const user = (username: string, operator_groups: string[]): LoginUser => ({
+      username, operator_groups, full_name: null, has_password: false, ssh_keys: [], disabled: false, home_directory: null, otp: null,
+      principals: [],
+    });
+    const users = [user("ann", ["noc", "audit"]), user("bob", ["audit"]), user("cy", [])];
+    assert.deepEqual(operatorGroupUsers("audit", users), ["ann", "bob"]);
+    assert.deepEqual(operatorGroupUsers("noc2", users), []);
   });
 });
 
@@ -83,7 +113,7 @@ describe("sshKeyProblem", () => {
   it("checks a new key's name, type and body", () => {
     assert.equal(sshKeyProblem(add(), []), null);
     assert.equal(sshKeyProblem(add({ keyName: " " }), []), "keyNameRequired");
-    assert.equal(sshKeyProblem(add({ keyName: "a,b" }), []), "keyNameComma");
+    assert.equal(sshKeyProblem(add({ keyName: "a,b" }), []), "keyNameInvalid");
     assert.equal(sshKeyProblem(add({ keyName: " laptop " }), ["laptop"]), "exists");
     assert.equal(sshKeyProblem(add({ keyType: "" }), []), "keyTypeRequired");
     assert.equal(sshKeyProblem(add({ keyData: "  " }), []), "keyDataRequired");
@@ -91,13 +121,13 @@ describe("sshKeyProblem", () => {
 
   it("lets an edit keep the stored key body, but not write through a name with a comma", () => {
     assert.equal(sshKeyProblem(add({ keyData: "" }), null), null);
-    assert.equal(sshKeyProblem(add({ keyName: "a,b", keyData: "" }), null), "keyNameComma");
+    assert.equal(sshKeyProblem(add({ keyName: "a,b", keyData: "" }), null), "keyNameInvalid");
   });
 
   it("takes only the base64 part of a key file, and options without a single quote", () => {
     for (const existing of [[], null]) {
-      assert.equal(sshKeyProblem(add({ keyData: " AAAAC3Nz/a+b== " }), existing), null);
-      for (const keyData of ["ssh-ed25519 AAAA", "AAAA me@laptop", "AAAA=A"]) {
+      assert.equal(sshKeyProblem(add({ keyData: " AAAAC3Nz/+== " }), existing), null);
+      for (const keyData of ["ssh-ed25519 AAAA", "AAAA me@laptop", "AAAA=A", "AAAAA", "AAAA\nAAAA"]) {
         assert.equal(sshKeyProblem(add({ keyData }), existing), "keyDataInvalid");
       }
       assert.equal(sshKeyProblem(add({ options: 'from="192.0.2.0/24",no-pty' }), existing), null);

@@ -237,6 +237,8 @@ export interface SystemCapabilities {
   ranges: SystemRanges;
   /** True where ``system option performance`` takes several profiles (1.5); false: one (1.4). */
   performance_multi: boolean;
+  /** Regexes of the hashes an encrypted password may be; one matches the whole value. */
+  password_hashes: string[];
   /** True where flow accounting commits without NetFlow (1.4); false: NetFlow holds the interfaces and needs a server (1.5). */
   netflow_optional: boolean;
 }
@@ -272,7 +274,7 @@ export interface LoginUser {
   otp: LoginOtp | null;
   /** 1.5 only: names an SSH certificate may carry to sign in as this user. */
   principals: string[];
-  /** 1.5 only: a user in an operator group runs only the commands its groups allow. */
+  /** 1.5 only: groups of the operational commands allowed to a user without administrator rights. */
   operator_groups: string[];
 }
 

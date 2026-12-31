@@ -102,7 +102,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
 
             <div className="space-y-2">
               <Label htmlFor="ssh-keytype">{t("sshModal.keyType")}</Label>
-              <Select value={keyType} onValueChange={setKeyType}>
+              <Select value={keyType} onValueChange={setKeyType} disabled={loading}>
                 <SelectTrigger id="ssh-keytype">
                   <SelectValue placeholder={t("sshModal.selectKeyType")} />
                 </SelectTrigger>

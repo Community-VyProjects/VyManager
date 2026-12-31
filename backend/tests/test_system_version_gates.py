@@ -19,6 +19,7 @@ from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
     FLOW_ACCOUNTING_SFLOW_NODE,
+    PASSWORD_HASHES,
     SYSLOG_FILE_NODE,
     WATCHDOG_NODE,
     SystemMapper,
@@ -48,6 +49,7 @@ CAPS_V1_4 = {
     },
     "features": {"frr_profile": {"profiles": []}},
     "performance_multi": False,
+    "password_hashes": list(PASSWORD_HASHES),
     "netflow_optional": True,
 }
 
@@ -65,6 +67,7 @@ CAPS_V1_5 = {
     },
     "features": {"frr_profile": {"profiles": ["traditional", "datacenter"]}},
     "performance_multi": True,
+    "password_hashes": [*PASSWORD_HASHES, r"\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]{0,86}\$[./A-Za-z0-9]{43}"],
     "netflow_optional": False,
 }
 

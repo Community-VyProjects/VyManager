@@ -74,7 +74,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
     setError(null);
 
     const name = username.trim();
-    const problem = userProblem({ username, password, confirmPassword, encrypted }, isEdit ? null : existingNames);
+    const problem = userProblem({ username, password, confirmPassword, encrypted }, isEdit ? null : existingNames, capabilities.password_hashes);
     if (problem) {
       if (problem === "exists") setError(tc("alreadyConfigured", { name }));
       else if (isSecretMaskProblem(problem)) setError(tc(problem, { field: tc("password") }));
@@ -93,7 +93,8 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
       otpWindowSize: ranges.login_otp_window_size,
     });
     if (bad) {
-      setError(tc("rangeError", { field: t(`userModal.${bad.field}`), ...bad.params }));
+      const range = tc("rangeError", { field: t(`userModal.${bad.field}`), ...bad.params });
+      setError(tc("rowError", { name: t("users.oneTimePassword"), error: range }));
       return;
     }
     const values: LoginUserValues = { ...draft, principals: withDraftValue(draft.principals, principalDraft) };
@@ -175,6 +176,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                 id="user-password-encrypted"
                 checked={encrypted}
                 onCheckedChange={(v) => update({ encrypted: v === true })}
+                disabled={loading}
               />
               <Label htmlFor="user-password-encrypted">{t("userModal.encryptedPassword")}</Label>
             </div>
@@ -205,7 +207,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
               />
             </div>
 
-            <div className="space-y-4 rounded-md border p-3">
+            <div role="group" aria-label={t("users.oneTimePassword")} className="space-y-4 rounded-md border p-3">
               <div className="space-y-2">
                 <Label htmlFor="user-otp-key"><OptionalText label={t("userModal.otpKey")} /></Label>
                 <SecretInput
@@ -222,6 +224,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                   value={draft.otpRateLimit}
                   onChange={(otpRateLimit) => update({ otpRateLimit })}
                   range={ranges.login_otp_rate_limit}
+                  optional
                 />
                 <NumberField
                   id="user-otp-rate-time"
@@ -229,6 +232,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                   value={draft.otpRateTime}
                   onChange={(otpRateTime) => update({ otpRateTime })}
                   range={ranges.login_otp_rate_time}
+                  optional
                 />
                 <NumberField
                   id="user-otp-window-size"
@@ -236,6 +240,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                   value={draft.otpWindowSize}
                   onChange={(otpWindowSize) => update({ otpWindowSize })}
                   range={ranges.login_otp_window_size}
+                  optional
                 />
               </div>
             </div>
@@ -255,7 +260,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
 
             {nodes["login user operator"] === true && (
               <div role="group" aria-labelledby="user-operator-groups" className="space-y-2">
-                <p id="user-operator-groups" className="text-sm font-medium leading-none">{t("users.operatorGroups")}</p>
+                <p id="user-operator-groups" className="text-sm font-medium leading-none"><OptionalText label={t("users.operatorGroups")} /></p>
                 {groupChoices.length > 0 ? (
                   <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
                     {groupChoices.map((name, i) => (
@@ -264,6 +269,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                           id={`user-operator-group-${i}`}
                           checked={draft.operatorGroups.includes(name)}
                           onCheckedChange={(checked) => toggleGroup(name, checked === true)}
+                          disabled={loading}
                         />
                         <Label htmlFor={`user-operator-group-${i}`} className="font-mono text-sm">{name}</Label>
                       </div>
@@ -280,6 +286,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, capabilitie
                 id="user-disabled"
                 checked={draft.disabled}
                 onCheckedChange={(v) => update({ disabled: v === true })}
+                disabled={loading}
               />
               <Label htmlFor="user-disabled">{t("userModal.disableUser")}</Label>
             </div>

@@ -101,7 +101,11 @@ GLOBAL_ITEM = "_"
 
 # Text leaves of a login user (lab ``syntax:expression``).
 _OTP_KEY = re.compile(r"[a-zA-Z2-7]{26,10000}")
-_PRINCIPAL = re.compile(r"[-_a-zA-Z0-9.]{1,100}")
+# A user name and a certificate principal.
+_LOGIN_NAME = re.compile(r"[-_a-zA-Z0-9.]{1,100}")
+# The lab ``base64`` validator skips characters outside the alphabet, a line break included, and the
+# key is written to authorized_keys as it stands.
+_BASE64 = re.compile(r"(?=.)(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
 # The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
 # and a relative path (1.4 only). The commit gives the user everything below the directory, so
 # ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
@@ -195,7 +199,8 @@ class SystemBatchBuilder(BatchBuilder):
         values; ``values`` holds the lab ``allowed:`` list of every other leaf a
         set op checks (``performance_profiles`` included);
         ``ranges`` the ``{min, max}`` of every numeric leaf a set op checks on
-        this version; ``performance_multi`` whether ``option performance``
+        this version; ``password_hashes`` the regexes of an encrypted password
+        (a value matches one of them whole); ``performance_multi`` whether ``option performance``
         takes several profiles (1.5) or one (1.4); ``netflow_optional``
         whether flow accounting commits without NetFlow (1.4) or NetFlow,
         holding the interfaces, needs a server (1.5).
@@ -246,6 +251,7 @@ class SystemBatchBuilder(BatchBuilder):
                 "performance_profiles": list(m.performance_profiles()),
             },
             "ranges": m.ranges(),
+            "password_hashes": list(m.password_hashes()),
             "performance_multi": m.performance_is_multi(),
             "netflow_optional": m.netflow_is_optional(),
         }
@@ -307,13 +313,17 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def set_login_user(self, username: str) -> "SystemBatchBuilder":
+        if not _LOGIN_NAME.fullmatch(username):
+            raise ValueError("user name must be 1 to 100 letters, digits, '.', '_' or '-'")
         return self.add_set(self.mapper.get_login_user_path(username))
 
     def delete_login_user(self, username: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_login_user_path(username))
 
     def set_user_full_name(self, username: str, full_name: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_user_full_name_path(username, full_name))
+        if ":" in full_name:
+            raise ValueError("full name must not contain a colon")
+        return self.add_set(self.mapper.get_user_full_name_path(username, secret("full name", full_name)))
 
     def delete_user_full_name(self, username: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_user_full_name_path(username))
@@ -371,7 +381,7 @@ class SystemBatchBuilder(BatchBuilder):
     # Certificate principals and operator groups of a user (1.5)
     def set_user_principal(self, username: str, principal: str) -> "SystemBatchBuilder":
         path = self._versioned_path(USER_PRINCIPAL_NODE, "get_user_principal_path", username, principal)
-        if not _PRINCIPAL.fullmatch(principal):
+        if not _LOGIN_NAME.fullmatch(principal):
             raise ValueError("principal must be 1 to 100 letters, digits, '.', '_' or '-'")
         return self.add_set(path)
 
@@ -395,22 +405,31 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self._versioned_path(USER_OPERATOR_NODE, "get_delete_user_operator_path", username))
 
     def set_user_plaintext_password(self, username: str, password: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_user_plaintext_password_path(username, password))
+        return self.add_set(self.mapper.get_user_plaintext_password_path(username, secret("password", password)))
 
     def set_user_encrypted_password(self, username: str, enc_pw: str) -> "SystemBatchBuilder":
+        if not any(re.fullmatch(pattern, enc_pw) for pattern in self.mapper.password_hashes()):
+            raise ValueError("encrypted password must be a password hash this device takes")
         return self.add_set(self.mapper.get_user_encrypted_password_path(username, enc_pw))
+
+    def _key_name(self, key_name: str) -> str:
+        """The name ends the key's line in authorized_keys; the lab checks nothing of it."""
+        return secret("SSH key name", key_name)
 
     def set_user_public_key_type(self, username: str, key_name: str, key_type: str) -> "SystemBatchBuilder":
         choice("SSH key type", key_type, SSH_KEY_TYPES)
-        return self.add_set(self.mapper.get_user_public_key_type_path(username, key_name, key_type))
+        return self.add_set(self.mapper.get_user_public_key_type_path(username, self._key_name(key_name), key_type))
 
     def set_user_public_key(self, username: str, key_name: str, key_value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_user_public_key_path(username, key_name, key_value))
+        if not _BASE64.fullmatch(key_value):
+            raise ValueError("SSH key data must be one base64 text, without the key type or a comment")
+        return self.add_set(self.mapper.get_user_public_key_path(username, self._key_name(key_name), key_value))
 
     def set_user_public_key_options(self, username: str, key_name: str, options: str) -> "SystemBatchBuilder":
         """Options as OpenSSH reads them, double quotes included (the mapper writes those as the router stores them)."""
-        secret("SSH key options", options.replace('"', ""))
-        return self.add_set(self.mapper.get_user_public_key_options_path(username, key_name, options))
+        if "'" in options or not options.strip() or not options.isprintable():
+            raise ValueError("SSH key options must be one line of printable text without a single quote")
+        return self.add_set(self.mapper.get_user_public_key_options_path(username, self._key_name(key_name), options))
 
     def delete_user_public_key_options(self, username: str, key_name: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_user_public_key_options_path(username, key_name))

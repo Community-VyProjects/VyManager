@@ -45,6 +45,7 @@ from ..system import (
     CONNTRACK_MODULES,
     FLOW_ACCOUNTING,
     LCD_MODELS,
+    PASSWORD_HASHES,
     SFLOW,
     SYSLOG,
     SystemMapper,
@@ -131,6 +132,9 @@ class SystemMapperV1_5(SystemMapper):
 
     def performance_profiles(self) -> Tuple[str, ...]:
         return PERFORMANCE_PROFILES
+
+    def password_hashes(self) -> Tuple[str, ...]:
+        return (*PASSWORD_HASHES, r"\$y\$[./A-Za-z0-9]+\$[./A-Za-z0-9]{0,86}\$[./A-Za-z0-9]{43}")
 
     def performance_is_multi(self) -> bool:
         return True

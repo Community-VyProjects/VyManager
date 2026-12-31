@@ -29,6 +29,7 @@ import {
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
 import { loginSettingsOps, loginSettingsValues } from "@/lib/api/system-save-ops";
+import { operatorGroupUsers } from "./login-form";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
@@ -74,8 +75,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<OperatorGroup | null>(null);
 
-  // Page-level removal confirm; the action outlives close so the text does not flip.
-  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // Page-level removal confirm; the subject outlives close so the text does not flip.
+  const [asked, setAsked] = useState<Removal | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { confirmRun } = useSettingsSave(onRefresh);
 
@@ -122,50 +123,62 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
 
   const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-  const askRemoval = (removal: Removal) => {
+  const runRemoval = async (removal: Removal) => {
+    if (removal.kind === "group") {
+      // The router refuses this delete too, but says that the group does not exist.
+      const members = operatorGroupUsers(removal.name, config.login.users);
+      if (members.length > 0) {
+        const users = new Intl.ListFormat(locale, { type: "conjunction" }).format(members);
+        throw new Error(t("operatorGroups.inUse", { users }));
+      }
+    }
     const send = () =>
       removal.kind === "user"
         ? systemSettingsService.deleteUser(removal.username)
         : removal.kind === "key"
           ? systemSettingsService.deleteSshKey(removal.username, removal.keyName)
           : systemSettingsService.deleteOperatorGroup(removal.name);
-    const members =
-      removal.kind === "group"
-        ? config.login.users.filter((user) => user.operator_groups.includes(removal.name)).map((user) => user.username)
-        : [];
     const done =
       removal.kind === "user"
         ? t("users.userDeleted")
         : removal.kind === "key"
           ? t("users.keyRemoved")
           : t("operatorGroups.deleted");
-    setConfirm({
-      title:
-        removal.kind === "user"
-          ? t("users.deleteUserTitle")
-          : removal.kind === "key"
-            ? t("users.removeKeyTitle")
-            : t("operatorGroups.deleteTitle"),
-      description:
-        removal.kind === "user"
-          ? t.rich("users.deleteUserConfirm", { name: removal.username, strong })
-          : removal.kind === "key"
-            ? t.rich("users.removeKeyConfirm", { key: removal.keyName, user: removal.username, strong })
-            : t.rich("operatorGroups.deleteConfirm", { name: removal.name, strong }),
-      confirmLabel: removal.kind === "user" ? tc("delete") : tc("remove"),
-      failedMessage: tc("deleteFailed"),
-      destructive: true,
-      run: async () => {
-        // The router refuses this delete too, but says that the group does not exist.
-        if (members.length > 0) {
-          const users = new Intl.ListFormat(locale, { type: "conjunction" }).format(members);
-          throw new Error(t("operatorGroups.inUse", { users }));
-        }
-        await confirmRun(send, done, tc("deleteFailed"));
-      },
-    });
+    await confirmRun(send, done, tc("deleteFailed"));
+  };
+
+  const askRemoval = (removal: Removal) => {
+    setAsked(removal);
     setConfirmOpen(true);
   };
+
+  // Built on every render, so Apply decides the removal from the users shown now.
+  const confirm: PageConfirmAction | null = asked && {
+    title:
+      asked.kind === "user"
+        ? t("users.deleteUserTitle")
+        : asked.kind === "key"
+          ? t("users.removeKeyTitle")
+          : t("operatorGroups.deleteTitle"),
+    description:
+      asked.kind === "user"
+        ? t.rich("users.deleteUserConfirm", { name: asked.username, strong })
+        : asked.kind === "key"
+          ? t.rich("users.removeKeyConfirm", { key: asked.keyName, user: asked.username, strong })
+          : t.rich("operatorGroups.deleteConfirm", { name: asked.name, strong }),
+    confirmLabel: asked.kind === "user" ? tc("delete") : tc("remove"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => runRemoval(asked),
+  };
+
+  /** The one-time password limits that are set; they commit without a key. */
+  const otpLimits = ({ otp }: LoginUser) =>
+    [
+      { label: t("userModal.otpRateLimit"), value: otp?.rate_limit },
+      { label: t("userModal.otpRateTime"), value: otp?.rate_time },
+      { label: t("userModal.otpWindowSize"), value: otp?.window_size },
+    ].filter((limit) => limit.value != null);
 
   return (
     <div className="space-y-6">
@@ -224,6 +237,16 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         )}
                         {user.otp?.key && <Badge variant="secondary">{t("users.oneTimePassword")}</Badge>}
                       </div>
+                      {otpLimits(user).length > 0 && (
+                        <dl aria-label={t("users.oneTimePassword")} className="mt-1 text-xs text-muted-foreground">
+                          {otpLimits(user).map(({ label, value }) => (
+                            <div key={label} className="flex gap-1">
+                              <dt>{label}</dt>
+                              <dd className="font-mono">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
@@ -251,10 +274,13 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                                 type="button"
                                 className="text-muted-foreground hover:text-destructive"
                                 onClick={() => askRemoval({ kind: "key", username: user.username, keyName: k.key_name })}
-                                aria-label={t("users.removeKey")}
+                                aria-label={tc("removeValue", { value: k.key_name })}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
+                            )}
+                            {k.options && (
+                              <span className="font-mono text-xs text-muted-foreground break-all">{k.options}</span>
                             )}
                           </div>
                         ))}
@@ -266,7 +292,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                             type="button"
                             className="text-muted-foreground hover:text-primary ml-1"
                             onClick={() => openSshModal(user, null)}
-                            aria-label={t("users.addSshKey")}
+                            aria-label={t("sshModal.title", { name: user.username })}
                           >
                             <Plus className="h-3 w-3" />
                           </button>

@@ -3,49 +3,73 @@
 // (login-form.test.ts).
 
 import type { LoginUserValues } from "@/lib/api/system-save-ops";
+import type { LoginUser } from "@/lib/api/system-settings";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { addedValues, changedValue, isSecretMask, secretMaskProblem, type SecretMaskProblem, secretText, text } from "@/lib/save-ops";
 
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
-export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch" | SecretMaskProblem;
+export type UserProblem =
+  | "usernameRequired"
+  | "usernameInvalid"
+  | "exists"
+  | "passwordMismatch"
+  | "passwordQuote"
+  | "passwordHashInvalid"
+  | SecretMaskProblem;
+
+/** A user name and a certificate principal on both labs. */
+const LOGIN_NAME = /^[-_a-zA-Z0-9.]{1,100}$/;
 
 /**
  * Add mode (`existing` = the configured user names) needs a new name; a typed plain-text password
- * must match its confirmation (a crypt hash has none). Only spaces count as no password.
+ * must match its confirmation, and a crypt hash one of the device's `hashes`. Only spaces count as no
+ * password. No config value can hold a quote.
  */
 export function userProblem(
   draft: { username: string; password: string; confirmPassword: string; encrypted: boolean },
   existing: string[] | null,
+  hashes: string[],
 ): UserProblem | null {
   if (existing) {
     const name = draft.username.trim();
     if (!name) return "usernameRequired";
+    if (!LOGIN_NAME.test(name)) return "usernameInvalid";
     if (existing.includes(name)) return "exists";
   }
-  if (secretText(draft.password) && !draft.encrypted && draft.password !== draft.confirmPassword) return "passwordMismatch";
-  return secretMaskProblem(null, draft.password);
+  const password = secretText(draft.password);
+  if (password && !draft.encrypted && draft.password !== draft.confirmPassword) return "passwordMismatch";
+  const mask = secretMaskProblem(null, draft.password);
+  if (mask || !password) return mask;
+  if (draft.encrypted) return hashes.some((hash) => new RegExp(`^(?:${hash})$`).test(password)) ? null : "passwordHashInvalid";
+  return /['"]/.test(password) ? "passwordQuote" : null;
 }
 
 /** Keys under `userModal` in the systemLogin messages. */
-export type UserLeafProblem = "homeDirectoryInvalid" | "otpKeyInvalid" | "principalInvalid";
+export type UserLeafProblem = "fullNameInvalid" | "homeDirectoryInvalid" | "otpKeyInvalid" | "principalInvalid";
 
 /**
  * The leaves the edit changed, against the lab syntax. A home directory is an absolute path without a
  * closing slash or a `.` or `..` part: the commit gives the user everything below it.
  */
 export function userLeafIssue(before: LoginUserValues, after: LoginUserValues): SaveIssue<UserLeafProblem> | null {
+  if (/[:'"]/.test(changedValue(before.fullName, after.fullName) ?? "")) return saveIssue("fullNameInvalid");
   const home = changedValue(before.homeDirectory, after.homeDirectory);
   if (home && !/^(?:\/(?!\.{1,2}(?:\/|$))[-_a-zA-Z0-9.]+)+$/.test(home)) return saveIssue("homeDirectoryInvalid");
   const otpKey = text(after.otpKey);
   if (otpKey && !isSecretMask(otpKey) && !/^[a-zA-Z2-7]{26,10000}$/.test(otpKey)) return saveIssue("otpKeyInvalid");
-  const principal = addedValues(before.principals, after.principals).find((value) => !/^[-_a-zA-Z0-9.]{1,100}$/.test(value));
+  const principal = addedValues(before.principals, after.principals).find((value) => !LOGIN_NAME.test(value));
   return principal === undefined ? null : saveIssue("principalInvalid", { value: principal });
+}
+
+/** Users in the operator group; the router refuses to delete a group while it has one. */
+export function operatorGroupUsers(name: string, users: LoginUser[]): string[] {
+  return users.filter((user) => user.operator_groups.includes(name)).map((user) => user.username);
 }
 
 /** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type SshKeyProblem =
   | "keyNameRequired"
-  | "keyNameComma"
+  | "keyNameInvalid"
   | "exists"
   | "keyTypeRequired"
   | "keyDataRequired"
@@ -67,11 +91,11 @@ export function sshKeyProblem(
     if (!name) return "keyNameRequired";
     if (existing.includes(name)) return "exists";
   }
-  if (draft.keyName.includes(",")) return "keyNameComma";
+  if (draft.keyName.match(/[,'"]/)) return "keyNameInvalid";
   if (!draft.keyType) return "keyTypeRequired";
   const body = draft.keyData.trim();
   if (existing && !body) return "keyDataRequired";
-  if (body && !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) return "keyDataInvalid";
+  if (body && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body)) return "keyDataInvalid";
   if (draft.options.includes("'")) return "optionsQuote";
   return null;
 }

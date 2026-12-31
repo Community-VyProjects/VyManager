@@ -23,6 +23,9 @@ from tests.value_check_rows import check_stored_number_reaches_the_path
 from vyos_builders.system.system_batch_builder import SystemBatchBuilder
 from vyos_mappers.system.config_parse import parse_key_options
 
+SHA512 = "$6$abc$" + "h" * 86
+YESCRYPT = "$y$j9T$salt$" + "h" * 43
+
 ROLLING = "2026.09.23-0027-rolling"
 V14_VERSIONS = ["1.4", "1.4.3"]
 V15_VERSIONS = ["1.5", ROLLING]
@@ -315,7 +318,7 @@ COMMON_CASES = [
     ("set_time_zone", ("_", "Europe/Amsterdam"), "set", ["system", "time-zone", "Europe/Amsterdam"]),
     ("set_update_check_auto_check", ("_",), "set", ["system", "update-check", "auto-check"]),
     ("set_update_check_url", ("_", "https://example.net/version.json"), "set", ["system", "update-check", "url", "https://example.net/version.json"]),
-    ("set_user_encrypted_password", ("alice", "$6$abc"), "set", ["system", "login", "user", "alice", "authentication", "encrypted-password", "$6$abc"]),
+    ("set_user_encrypted_password", ("alice", SHA512), "set", ["system", "login", "user", "alice", "authentication", "encrypted-password", SHA512]),
     ("set_user_disable", ("alice",), "set", ["system", "login", "user", "alice", "disable"]),
     ("set_user_home_directory", ("alice", "/home/noc"), "set", ["system", "login", "user", "alice", "home-directory", "/home/noc"]),
     ("set_user_otp_key", ("alice", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"), "set", ["system", "login", "user", "alice", "authentication", "otp", "key", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]),
@@ -325,7 +328,7 @@ COMMON_CASES = [
     ("set_user_public_key_options", ("alice", "laptop", "no-pty"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "options", "no-pty"]),
     ("set_user_full_name", ("alice", "Alice Example"), "set", ["system", "login", "user", "alice", "full-name", "Alice Example"]),
     ("set_user_plaintext_password", ("alice", "pw"), "set", ["system", "login", "user", "alice", "authentication", "plaintext-password", "pw"]),
-    ("set_user_public_key", ("alice", "laptop", "AAAAC3Nza"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "key", "AAAAC3Nza"]),
+    ("set_user_public_key", ("alice", "laptop", "AAAAC3NzaC1l"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "key", "AAAAC3NzaC1l"]),
     ("set_user_public_key_type", ("alice", "laptop", "ssh-ed25519"), "set", ["system", "login", "user", "alice", "authentication", "public-keys", "laptop", "type", "ssh-ed25519"]),
 ]
 
@@ -686,9 +689,31 @@ LOGIN_USER_BAD_SHAPES = [
         for path in ("/", "home/x", "/home/x/", "/home//x", "/home/../etc", "/home/.", "/home/a b", "/hom\u00e9", "/x\n")
     ],
     *[
-        (("1.4", "1.5"), "set_user_public_key_options", ("alice", "laptop", options), "SSH key options must not")
-        for options in ("no-pty\nssh-rsa AAAA", "command='x'", '"')
+        (("1.4", "1.5"), "set_user_public_key_options", ("alice", "laptop", options), "SSH key options must be one line")
+        for options in ("no-pty\nssh-rsa AAAA", "command='x'", " ")
     ],
+    *[
+        (("1.4", "1.5"), "set_user_public_key", ("alice", "laptop", body), "SSH key data must be one base64 text")
+        for body in ("", "AAAA\nssh-rsa BBBB", "AAAA\n", "AAAA me@laptop", "AAAAA", "AAAA=", "AA=A")
+    ],
+    *[
+        (("1.4", "1.5"), method, ("alice", name, value), "SSH key name must not")
+        for method, value in (
+            ("set_user_public_key_type", "ssh-ed25519"),
+            ("set_user_public_key", "AAAA"),
+            ("set_user_public_key_options", "no-pty"),
+        )
+        for name in ("lap\ntop", "lap'top", 'lap"top')
+    ],
+    *[(("1.4", "1.5"), "set_login_user", (name,), "user name must be 1 to 100") for name in ("a b", "a/b", "a" * 101, "a\n")],
+    (("1.4", "1.5"), "set_user_full_name", ("alice", "Ann: admin"), "full name must not contain a colon"),
+    (("1.4", "1.5"), "set_user_full_name", ("alice", "O'Brien"), "full name must not contain a quote"),
+    (("1.4", "1.5"), "set_user_plaintext_password", ("alice", "it's"), "password must not contain a quote"),
+    *[
+        (("1.4", "1.5"), "set_user_encrypted_password", ("alice", value), "must be a password hash this device takes")
+        for value in ("***", "notahash", "$6$abc", SHA512 + "\n")
+    ],
+    (("1.4",), "set_user_encrypted_password", ("alice", YESCRYPT), "must be a password hash this device takes"),
     *[
         (("1.5",), "set_user_principal", ("alice", name), "principal must be 1 to 100")
         for name in ("a@b", "a b", "a" * 101, "a\n", "\u00e9")
@@ -711,6 +736,13 @@ def test_a_login_user_value_the_lab_refuses_is_rejected(versions, method, args, 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_the_login_user_values_the_lab_takes(version):
     user = ["system", "login", "user", "alice"]
+    hashes = ["!", "*", "a" * 13, "$1$s$" + "h" * 22, "$5$rounds=5000$s$" + "h" * 43, "$6$$" + "h" * 86, SHA512]
+    for value in hashes + ([YESCRYPT] if version == "1.5" else []):
+        path = [*user, "authentication", "encrypted-password", value]
+        assert _run(version, "set_user_encrypted_password", ("alice", value)) == [("set", path)]
+    for body in ("AAAA", "AAAAAA==", "AAAAAA+/AAA="):
+        path = [*user, "authentication", "public-keys", "me@my laptop", "key", body]
+        assert _run(version, "set_user_public_key", ("alice", "me@my laptop", body)) == [("set", path)]
     for key in ("a" * 26, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", "A" * 10000):
         assert _run(version, "set_user_otp_key", ("alice", key)) == [("set", [*user, "authentication", "otp", "key", key])]
     for path in ("/home/noc", "/data", "/config/user-data/a.b_c-1", "/home/..x", "/home/.x"):

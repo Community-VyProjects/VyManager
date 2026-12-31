@@ -164,6 +164,14 @@ AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
 LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
 # ``option performance`` on 1.4 (one value); 1.5 has other names and is ``multi:``.
 PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
+# ``user <u> authentication encrypted-password`` on 1.4: locked, DES, MD5, SHA-256, SHA-512. 1.5 adds yescrypt.
+PASSWORD_HASHES: Tuple[str, ...] = (
+    r"[*!]",
+    r"[a-zA-Z0-9./]{13}",
+    r"\$1\$[a-zA-Z0-9./]*\$[a-zA-Z0-9./]{22}",
+    r"\$5\$(?:rounds=[0-9]+\$)?[a-zA-Z0-9./]*\$[a-zA-Z0-9./]{43}",
+    r"\$6\$(?:rounds=[0-9]+\$)?[a-zA-Z0-9./]*\$[a-zA-Z0-9./]{86}",
+)
 # The rule tables a conntrack reorder walks, each with its CLI words between ``system conntrack``
 # and the family (``conntrack ignore`` and ``conntrack timeout custom``).
 CONNTRACK_RULE_TABLE_NODES: Dict[str, Tuple[str, ...]] = {"ignore": ("ignore",), "timeout": ("timeout", "custom")}
@@ -403,6 +411,10 @@ class SystemMapper(VersionedNodeMapper):
     def performance_profiles(self) -> Tuple[str, ...]:
         """``option performance`` values (1.4 lab ``allowed:``; 1.5 overrides)."""
         return PERFORMANCE_PROFILES
+
+    def password_hashes(self) -> Tuple[str, ...]:
+        """Regexes, one of which a whole ``encrypted-password`` matches. 1.5 adds yescrypt."""
+        return PASSWORD_HASHES
 
     def performance_is_multi(self) -> bool:
         """True where ``option performance`` is ``multi:`` (several profiles at once)."""
