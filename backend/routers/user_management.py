@@ -21,7 +21,7 @@ from rbac_permissions import (
     highest_grant_role,
     read_only_grant_refuses,
 )
-from fastapi_permissions import instance_permissions, require_super_admin
+from fastapi_permissions import instance_permissions, reject_limited_token, require_browser_login, require_super_admin
 from middleware.session import active_instance
 from record_name import RecordName
 
@@ -209,7 +209,7 @@ async def get_my_permissions(request: Request):
     )
 
 
-@router.get("/users", response_model=List[UserListItem])
+@router.get("/users", response_model=List[UserListItem], dependencies=[Depends(reject_limited_token)])
 async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get list of all users with their instance counts and site roles."""
     await require_super_admin(request)
@@ -249,7 +249,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
     ) for user in users]
 
 
-@router.get("/users/{user_id}", response_model=UserDetail)
+@router.get("/users/{user_id}", response_model=UserDetail, dependencies=[Depends(reject_limited_token)])
 async def get_user(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get detailed information about a specific user."""
     await require_super_admin(request)
@@ -270,7 +270,7 @@ async def get_user(request: Request, user_id: str, conn: asyncpg.Connection = De
     return UserDetail(**dict(user))
 
 
-@router.get("/users/{user_id}/assignments", response_model=List[UserInstanceAssignment])
+@router.get("/users/{user_id}/assignments", response_model=List[UserInstanceAssignment], dependencies=[Depends(reject_limited_token)])
 async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get all instance assignments for a specific user."""
     await require_super_admin(request)
@@ -319,7 +319,7 @@ async def get_user_assignments(request: Request, user_id: str, conn: asyncpg.Con
     return result
 
 
-@router.post("/users", response_model=UserDetail)
+@router.post("/users", response_model=UserDetail, dependencies=[Depends(require_browser_login)])
 async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Create a new user by calling Better Auth's internal API.
@@ -409,7 +409,7 @@ async def create_user(request: Request, body: CreateUserRequest, conn: asyncpg.C
     return UserDetail(**dict(user))
 
 
-@router.put("/users/{user_id}", response_model=UserDetail)
+@router.put("/users/{user_id}", response_model=UserDetail, dependencies=[Depends(require_browser_login)])
 async def update_user(request: Request, user_id: str, body: UpdateUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Update a user's name, email or site role."""
     await require_super_admin(request)
@@ -490,7 +490,7 @@ async def update_user(request: Request, user_id: str, body: UpdateUserRequest, c
     return UserDetail(**dict(user))
 
 
-@router.delete("/users/{user_id}", response_model=SuccessResponse)
+@router.delete("/users/{user_id}", response_model=SuccessResponse, dependencies=[Depends(require_browser_login)])
 async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Delete a user."""
     await require_super_admin(request)
@@ -518,7 +518,7 @@ async def delete_user(request: Request, user_id: str, conn: asyncpg.Connection =
 # Assignment Endpoints
 # ============================================================================
 
-@router.post("/assignments", response_model=AssignmentResponse)
+@router.post("/assignments", response_model=AssignmentResponse, dependencies=[Depends(require_browser_login)])
 async def assign_user_to_instances(request: Request, body: AssignUserRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Assign a user to instance(s) with a role and optional feature permissions."""
     await require_super_admin(request)
@@ -619,7 +619,7 @@ async def assign_user_to_instances(request: Request, body: AssignUserRequest, co
     )
 
 
-@router.delete("/assignments/{assignment_id}", response_model=SuccessResponse)
+@router.delete("/assignments/{assignment_id}", response_model=SuccessResponse, dependencies=[Depends(require_browser_login)])
 async def remove_assignment(request: Request, assignment_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Remove a user's access to an instance."""
     await require_super_admin(request)
@@ -651,7 +651,7 @@ async def remove_assignment(request: Request, assignment_id: str, conn: asyncpg.
     return SuccessResponse(success=True, message="Assignment removed successfully")
 
 
-@router.get("/instances/{instance_id}/users", response_model=List[InstanceUserListItem])
+@router.get("/instances/{instance_id}/users", response_model=List[InstanceUserListItem], dependencies=[Depends(reject_limited_token)])
 async def get_instance_users(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Get all users with access to a specific instance."""
     await require_super_admin(request)

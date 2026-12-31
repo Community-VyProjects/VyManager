@@ -158,6 +158,14 @@ class IsisMapper(VersionedNodeMapper):
     def _require_domain_password_mode(self, mode: str) -> None:
         supported("domain-password", mode, self.domain_password_modes())
 
+    def attached_bit_commits(self) -> bool:
+        """Whether this device commits ``set-attached-bit``; neither lab does.
+
+        Both templates have the leaf, but VyOS writes it to FRR as
+        ``set-attached-bit``, which FRR no longer has, so the commit fails.
+        """
+        return False
+
     def srv6_node_msd_types(self) -> List[str]:
         """``segment-routing srv6 node-msd`` children; none on 1.4."""
         return []

@@ -8,7 +8,7 @@ sidebar_position: 13
 
 The Settings page itself contains power management for the connected router: schedule a reboot or poweroff — immediately, at a time (optionally on a date, both on the router's clock), or in N minutes. Scheduled actions show a countdown banner on every page with a cancel button.
 
-Administration of VyManager itself — users, tokens, single sign-on — lives in the Site Manager's left rail (see [Sites](sites)), because it is independent of any connected instance. These sections require the global ADMIN role; the backend rejects changes from anyone else.
+Administration of VyManager itself — users, tokens, single sign-on — lives in the Site Manager's left rail (see [Sites](sites)), because it is independent of any connected instance. Every user manages their own API tokens and their own two-factor sign-in; everything else there requires the global ADMIN role, and the backend rejects changes from anyone else.
 
 ## User management
 
@@ -20,7 +20,7 @@ See [RBAC and permissions](../architecture/rbac) for how the roles are enforced.
 
 ## API tokens
 
-Personal access tokens for non-browser clients. Each token has a name, optional expiry (30/90/365 days or never), a read-only flag (default on), and an access restriction: all your instances, specific sites, or specific instances. The token value is shown once at creation. Tokens act as you and never exceed your own permissions; they can be revoked at any time. Usage details are in [Sessions and authentication](../architecture/sessions-and-auth#api-tokens).
+Personal access tokens for non-browser clients. Each token has a name, optional expiry (30/90/365 days or never), a read-only flag (default on), and an access restriction: all your instances, specific sites, or specific instances. The token value is shown once at creation. Tokens act as you and never exceed your own permissions; they can be revoked at any time. A token cannot change who has access: users, grants, single sign-on, organizations and other tokens are managed signed in here. A token restricted to sites or instances works on those routers only: it changes no site or instance in VyManager and reads no users or settings of the deployment. Usage details are in [Sessions and authentication](../architecture/sessions-and-auth#api-tokens).
 
 ## Two-factor authentication
 

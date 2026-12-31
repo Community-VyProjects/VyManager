@@ -80,6 +80,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import {
   chainSeparators,
   droppedPosition,
+  positionPastRules,
   withSeparators,
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
@@ -585,7 +586,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
                 </TableCell>
               </TableRow>
             ) : (
-              insertZone(Math.max(...shownRules.map(ruleNumberOf)) + 1)
+              insertZone(positionPastRules(shownRules.map(ruleNumberOf)))
             )}
           </TableBody>
         </Table>

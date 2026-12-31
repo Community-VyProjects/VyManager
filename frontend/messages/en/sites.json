@@ -11,6 +11,7 @@
   "host": "Host",
   "moveToSite": "Move to Site",
   "validation": {
+    "apiKeyForNewAddress": "Enter the API key on the Connection tab: the host, port or protocol changed",
     "apiKeyRequired": "API Key is required",
     "hostRequired": "Host is required",
     "httpConfirmRequired": "Confirm the HTTP warning on the Connection tab before saving",

@@ -26,7 +26,9 @@ Rules:
 
 - Tokens act as their owner and never exceed the owner's permissions.
 - A read-only token (the default) is rejected on every write operation, even if the owner is an admin.
-- API tokens cannot create or revoke other API tokens; use the signed-in browser session for those actions.
+- No token can change who has access. Creating or revoking API tokens, changing users, grants, organizations and their members, single sign-on or the two-factor policy, reading or ending login sessions, and restoring a backup (its preview included) answer 403 to every token: sign in to the web UI for those.
+- A token restricted to specific sites or instances never creates, edits, moves or deletes a site or an instance, not even one it is restricted to. It cannot export a backup, and cannot read users, grants, organizations, single sign-on settings, the two-factor policy or your token list. These answer 403. The site, instance and organization lists (`GET /session/sites`, `GET /session/sites/{site_id}/instances`, `GET /session/organizations`) and the update check of a site hold only what it is restricted to. The router setup, the SSH key and the pinned certificate of an instance it is restricted to work as for its owner.
+- A token without that restriction can do all of this as far as its owner may; the writes and the backup export also need a token that is not read-only.
 - Token clients have no persistent instance connection. Every request that touches a router must name the target with the `X-VyOS-Instance-Id` header; without it, endpoints that need a router answer as if you were disconnected.
 - A token restricted to specific sites or instances is rejected on any other instance, regardless of the owner's grants.
 - Expired or revoked tokens return `401 Invalid or expired API token`.

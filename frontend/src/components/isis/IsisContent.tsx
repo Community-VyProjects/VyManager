@@ -45,9 +45,9 @@ import {
   type IsisWriteService,
 } from "@/lib/api/isis";
 import {
-  ISIS_GENERAL_FLAGS,
   isisGeneralForm,
   isisGeneralProblem,
+  isisOfferedGeneralFlags,
   isisDeleteInterfaceProblem,
   isisSetupProblem,
   isisPasswordForMode,
@@ -100,7 +100,7 @@ const FLAG_LABELS = {
   advertise_high_metrics: "overview.advertiseHighMetrics",
   set_attached_bit: "overview.setAttachedBit",
   set_overload_bit: "overview.setOverloadBit",
-} as const satisfies Record<(typeof ISIS_GENERAL_FLAGS)[number][0], string>;
+} as const satisfies Record<ReturnType<typeof isisOfferedGeneralFlags>[number][0], string>;
 
 /**
  * A host that shows this screen for its own copy of the IS-IS tree (a VRF).
@@ -646,7 +646,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                     <CardContent className="p-6">
                       <h3 className="font-semibold mb-4">{t("overview.options")}</h3>
                       <div className="space-y-3">
-                        {ISIS_GENERAL_FLAGS.map(([field]) => (
+                        {isisOfferedGeneralFlags(capabilities?.features).map(([field]) => (
                           <div key={field} className="flex items-center gap-3">
                             <Checkbox
                               id={`isis-flag-${field}`}

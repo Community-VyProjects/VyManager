@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import reject_limited_token, require_browser_login, require_super_admin
 from record_name import RecordName
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -89,7 +89,7 @@ async def _require_org(conn: asyncpg.Connection, organization_id: str) -> asyncp
     return row
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(reject_limited_token)])
 async def list_organizations(
     request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)
 ):
@@ -107,7 +107,7 @@ async def list_organizations(
     return {"organizations": [_serialize_org(r) for r in rows]}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_browser_login)])
 async def create_organization(
     body: OrgCreateInput,
     request: Request,
@@ -142,7 +142,7 @@ async def create_organization(
     return result
 
 
-@router.patch("/{organization_id}")
+@router.patch("/{organization_id}", dependencies=[Depends(require_browser_login)])
 async def update_organization(
     organization_id: str,
     body: OrgUpdateInput,
@@ -176,7 +176,7 @@ async def update_organization(
     return {"organization": _serialize_org(row)}
 
 
-@router.delete("/{organization_id}")
+@router.delete("/{organization_id}", dependencies=[Depends(require_browser_login)])
 async def delete_organization(
     organization_id: str,
     request: Request,
@@ -203,7 +203,7 @@ async def delete_organization(
     return {"success": True}
 
 
-@router.get("/{organization_id}/members")
+@router.get("/{organization_id}/members", dependencies=[Depends(reject_limited_token)])
 async def list_members(
     organization_id: str,
     request: Request,
@@ -236,7 +236,7 @@ async def list_members(
     }
 
 
-@router.post("/{organization_id}/members")
+@router.post("/{organization_id}/members", dependencies=[Depends(require_browser_login)])
 async def add_member(
     organization_id: str,
     body: MemberAddInput,
@@ -310,7 +310,7 @@ async def _would_orphan_owner(
     return True
 
 
-@router.patch("/{organization_id}/members/{user_id}")
+@router.patch("/{organization_id}/members/{user_id}", dependencies=[Depends(require_browser_login)])
 async def set_member_role(
     organization_id: str,
     user_id: str,
@@ -344,7 +344,7 @@ async def set_member_role(
     return {"success": True}
 
 
-@router.delete("/{organization_id}/members/{user_id}")
+@router.delete("/{organization_id}/members/{user_id}", dependencies=[Depends(require_browser_login)])
 async def remove_member(
     organization_id: str,
     user_id: str,
