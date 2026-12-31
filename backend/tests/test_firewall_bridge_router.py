@@ -297,7 +297,7 @@ def test_reorder_moves_the_stored_leaves(monkeypatch, version):
 
 
 def test_reorder_keeps_every_leaf_of_a_full_rule():
-    """A tree rebuilt from the set paths parses like the stored rule."""
+    """A tree rebuilt from the set paths equals the stored rule."""
     base = ["firewall", "bridge", "forward", "filter", "rule", "20"]
     builder = BridgeFirewallBatchBuilder(version=V15).restore_rule("forward", "20", FULL_RULE)
     paths = [op["path"] for op in builder.get_operations()]

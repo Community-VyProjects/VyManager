@@ -323,10 +323,14 @@ def test_reorder_deletes_a_rule_and_shifts_the_rest(firewall):
 # ========================================================================
 
 
-@pytest.mark.parametrize("path", ["batch", "reorder"])
-def test_a_blank_chain_is_422(firewall, path):
-    body = {"chain": " ", "operations": [], "rules": [{"old_number": 1, "new_number": 2}]}
-    assert firewall.client().post(f"/vyos/firewall/ipv4/{path}", json=body).status_code == 422
+@pytest.mark.parametrize("path, body", [
+    ("batch", {"operations": []}),
+    ("reorder", {"rules": [{"old_number": 1, "new_number": 2}]}),
+])
+def test_a_blank_chain_is_422(firewall, path, body):
+    resp = firewall.client().post(f"/vyos/firewall/ipv4/{path}", json={"chain": " ", **body})
+    assert resp.status_code == 422, resp.text
+    assert [error["msg"] for error in resp.json()["detail"]] == ["Value error, chain must not be blank"]
 
 
 # pyvyos can set error on an HTTP 200 reply; that is not a commit either.
