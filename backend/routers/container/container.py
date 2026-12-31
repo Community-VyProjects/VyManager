@@ -321,7 +321,9 @@ def _container_mapper(service: Any) -> ContainerMapper:
 
 def _files_mapper(request: Request) -> ContainerMapper:
     """The mapper for the file handlers, which reach the router over SSH and need no API service."""
-    return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", require_instance(request)["vyos_version"]))
+    # An instance without a stored version is served as 1.5, as get_session_vyos_service does.
+    version = require_instance(request)["vyos_version"] or "1.5"
+    return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", version))
 
 
 def _require_container_name(mapper: ContainerMapper, container_name: str) -> None:

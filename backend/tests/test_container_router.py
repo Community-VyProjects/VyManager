@@ -532,3 +532,32 @@ def test_an_unexpected_error_of_a_command_is_a_500_with_a_detail(client, monkeyp
     resp = getattr(client.http, method)(path, **({"json": body} if body is not None else {}))
     assert resp.status_code == 500, resp.text
     assert resp.json()["detail"] == "Internal server error"
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5", None])
+def test_file_handlers_answer_whatever_version_the_instance_has(client, commit, shell, version):
+    """The stored version is nullable; the handlers read it from the instance, not from the API service."""
+    commit["version"] = version
+    shell["stdout"] = "exists\n"
+    path = "/config/containers/web"
+    assert client.http.get("/vyos/container/base-dir").json() == {"exists": True}
+    for resp in (
+        client.http.post("/vyos/container/base-dir"),
+        client.http.post("/vyos/container/mkdir", json={"paths": [path]}),
+        client.http.post("/vyos/container/touch", json={"paths": [f"{path}/a"]}),
+        client.http.get("/vyos/container/file", params={"path": f"{path}/a"}),
+        client.http.post("/vyos/container/file", json={"path": f"{path}/a", "content": "x"}),
+        client.http.post("/vyos/container/rmdir", json={"path": path}),
+    ):
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["success"] is True
+    assert shell["commands"] == [
+        "test -d /config/containers && echo exists || echo missing",
+        "sudo mkdir -p /config/containers",
+        f"sudo mkdir -p {path}",
+        f"sudo touch {path}/a",
+        f"sudo cat {path}/a",
+        f"sudo cp {path}/a {path}/a.bak 2>/dev/null || true",
+        f"sudo tee {path}/a > /dev/null",
+        f"sudo rm -rf {path}",
+    ]
