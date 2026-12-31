@@ -3,8 +3,14 @@
 The dashboard's pump reads every feature of the one router somebody works on.
 An overview has every router of a site open at once, so this pump asks only for
 what a row shows: the interface byte counters every ``_COUNTERS_EVERY`` seconds
-and, every ``_SLOW_EVERY`` polls, load, memory, disk, the default route and
-VRRP. It never reads the whole configuration.
+and, every ``_SLOW_EVERY`` polls, load, memory, disk, the default route and the
+VRRP configuration. All of it is GraphQL, and never the whole configuration.
+
+The ops are the cheap ones, measured on both labs: ``SystemStatus`` takes 0.3 to
+0.5 s where ``ShowUptime``, ``ShowMemory`` and ``ShowVersion`` take 0.05 s together.
+``show vrrp`` has no cheap form (over 2 s, most of it CPU), so only a router
+with VRRP groups is asked, less often, and in a request of its own that holds
+up nothing else.
 """
 
 import asyncio
@@ -14,10 +20,10 @@ import time
 from typing import Any, Dict, List, Optional, Tuple, cast
 
 import httpx
-from starlette.concurrency import run_in_threadpool
 
 from dashboard_broadcaster import DeviceDataBroadcaster, _interface_counters_field, _wraps, parse_gql_load
-from gql_show import gql_result, gql_succeeded, op_field
+from gql_show import gql_errors, gql_result, gql_succeeded, gql_text, op_field
+from utils.vyos_config_parser import parse_vyos_config
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
@@ -26,7 +32,8 @@ from vyos_mappers.system.default_route import DefaultRouteMapper
 logger = logging.getLogger(__name__)
 
 _COUNTERS_EVERY = 5.0  # seconds between two polls
-_SLOW_EVERY = 3  # every third poll also reads load, memory, disk, route and VRRP
+_SLOW_EVERY = 3  # every third poll also reads load, memory, disk, route and VRRP configuration
+_VRRP_EVERY = 2  # every second slow poll also runs ``show vrrp``, where VRRP is configured
 # A router that is off must be told from a slow one: connecting is quick, an answer may take a while.
 _TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 # An answered router counts as lost after this many polls in a row without an answer.
@@ -45,29 +52,43 @@ def _default_route(version: str) -> DefaultRouteMapper:
     return cast(DefaultRouteMapper, CommandMapperRegistry.get_mapper("default_route", version))
 
 
+_VRRP_CONFIG = "VrrpConfig"
+# What ``ShowConfig`` answers for a path without configuration (both labs).
+_EMPTY_CONFIG = "Configuration under specified path is empty"
+
+
+def _document(fields: List[str]) -> dict:
+    return {"query": "{ " + " ".join(fields) + " }"}
+
+
 def build_summary_query(api_key: str, version: str, *, slow: bool) -> dict:
     """The GraphQL body of one poll."""
     k = json.dumps(api_key)
     fields = [_interface_counters_field(k)]
     if slow:
         fields += [
-            op_field("SystemStatus", "SystemStatus", k),
+            op_field("Uptime", "ShowUptime", k),
+            op_field("Memory", "ShowMemory", k),
+            op_field("Version", "ShowVersion", k),
             op_field("Storage", "ShowStorage", k),
             *_default_route(version).gql_fields(k),
-            *vrrp_gql_fields(k, _high_availability(version)),
+            op_field(_VRRP_CONFIG, "ShowConfig", k, {"path": _high_availability(version).get_vrrp_config_path()}),
         ]
-    return {"query": "{ " + " ".join(fields) + " }"}
+    return _document(fields)
 
 
-async def fetch_summary(service, *, slow: bool) -> Tuple[Optional[dict], str]:
-    """One poll: the answered fields with ``ONLINE``, or None with why there are none."""
+def build_vrrp_query(api_key: str, version: str) -> dict:
+    """The GraphQL body that reads the running state of the VRRP groups."""
+    return _document(vrrp_gql_fields(json.dumps(api_key), _high_availability(version)))
+
+
+async def _ask(service, payload: dict) -> Tuple[Optional[dict], str]:
+    """One request: the answered fields with ``ONLINE``, or None with why there are none."""
     config = service.config
     url = f"{config.protocol}://{config.hostname}:{config.port}/graphql"
-    api_key = str(config.apikey)
     try:
-        payload = build_summary_query(api_key, service.get_version() or "", slow=slow)
         async with httpx.AsyncClient(verify=config.verify, timeout=_TIMEOUT) as client:
-            resp = await client.post(url, json=payload, auth=("vyos", api_key))
+            resp = await client.post(url, json=payload, auth=("vyos", str(config.apikey)))
         data = resp.json().get("data") if resp.status_code == 200 else None
     except Exception as exc:
         if _wraps(exc, (httpx.TransportError,)):
@@ -81,6 +102,17 @@ async def fetch_summary(service, *, slow: bool) -> Tuple[Optional[dict], str]:
     return data, ONLINE
 
 
+async def fetch_summary(service, *, slow: bool) -> Tuple[Optional[dict], str]:
+    """One poll."""
+    return await _ask(service, build_summary_query(str(service.config.apikey), service.get_version() or "", slow=slow))
+
+
+async def fetch_vrrp(service) -> Optional[dict]:
+    """The answer to ``show vrrp``, or None."""
+    gql, _outcome = await _ask(service, build_vrrp_query(str(service.config.apikey), service.get_version() or ""))
+    return gql
+
+
 def _percent(part: Any, whole: Any) -> Optional[float]:
     if not isinstance(part, (int, float)) or not isinstance(whole, (int, float)) or whole <= 0:
         return None
@@ -88,22 +120,24 @@ def _percent(part: Any, whole: Any) -> Optional[float]:
 
 
 def build_system(gql: dict) -> Optional[dict]:
-    """Version, uptime, load, memory and disk as percentages; None when the status read failed."""
-    status = gql_result(gql, "SystemStatus")
-    if not isinstance(status, dict):
+    """Version, uptime, load, memory and disk as percentages; None when none of them was read."""
+    uptime, memory, version, storage = (
+        result if isinstance(result, dict) else None
+        for result in (gql_result(gql, alias) for alias in ("Uptime", "Memory", "Version", "Storage"))
+    )
+    if uptime is None and memory is None and version is None and storage is None:
         return None
-    ram = status.get("ram") or {}
-    load = parse_gql_load(status.get("uptime") or {})
-    storage = gql_result(gql, "Storage")
+    load = parse_gql_load(uptime or {})
+    memory = memory or {}
     try:
-        disk = float(storage["use_percentage"]) if isinstance(storage, dict) else None
+        disk = float(storage["use_percentage"]) if storage else None
     except (KeyError, TypeError, ValueError):
         disk = None
     return {
-        "version": (status.get("version") or {}).get("version"),
+        "version": (version or {}).get("version"),
         "uptime": load["uptime"],
         "cpu": load["load_1min"],
-        "memory": _percent(ram.get("used"), ram.get("total")),
+        "memory": _percent(memory.get("used"), memory.get("total")),
         "disk": disk,
     }
 
@@ -120,18 +154,16 @@ def build_interfaces(gql: dict) -> Optional[List[dict]]:
     ]
 
 
-def read_virtual_addresses(service) -> Optional[Dict[str, List[str]]]:
-    """Blocking: group name -> its virtual addresses; None when the read failed.
+def virtual_addresses(gql: dict, version: str) -> Optional[Dict[str, List[str]]]:
+    """Configured group name -> its virtual addresses, which ``show vrrp`` does not name.
 
-    ``show vrrp`` does not name them, and they tell the same group on two
-    routers. Over REST: GraphQL's ``ShowConfig`` ignores its JSON format on
-    both versions.
+    Empty without VRRP, None when the read failed. ``ShowConfig`` answers in
+    config text whatever format it is asked for (both labs).
     """
-    mapper = _high_availability(service.get_version() or "")
-    response = service.device.retrieve_show_config(path=mapper.get_vrrp_config_path())
-    if response.status != 200 or not isinstance(response.result, dict):
-        return None
-    parsed = mapper.parse_config({"high-availability": {"vrrp": response.result}})
+    text = gql_text(gql, _VRRP_CONFIG)
+    if text is None:
+        return {} if _EMPTY_CONFIG in gql_errors(gql, _VRRP_CONFIG) else None
+    parsed = _high_availability(version).parse_config({"high-availability": {"vrrp": parse_vyos_config(text)}})
     return {
         group["name"]: sorted(entry["address"] for entry in group["addresses"])
         for group in parsed["vrrp"]["groups"]
@@ -153,7 +185,7 @@ class RouterSummaryPump(DeviceDataBroadcaster):
     """The dashboard pump's lifecycle with a small poll.
 
     Events: ``state`` (``ONLINE``, ``NO_ANSWER`` or ``NO_DATA``) when it changes,
-    ``interfaces`` on every poll, ``system`` and ``vrrp`` on the slow ones. A
+    ``interfaces`` on every poll, ``system`` on the slow ones, ``vrrp`` on some of those. A
     failed part keeps what was last sent. A new subscriber is sent the latest
     of each first, so it does not wait for the next slow poll.
     """
@@ -166,6 +198,7 @@ class RouterSummaryPump(DeviceDataBroadcaster):
         self._last_answer: Optional[float] = None
         self._default_interface: Optional[str] = None
         self._virtual_addresses: Dict[str, List[str]] = {}
+        self._slow_polls = 0
 
     def _registry(self) -> Dict[str, Any]:
         return _pumps
@@ -197,6 +230,7 @@ class RouterSummaryPump(DeviceDataBroadcaster):
         if gql is None:
             # The next poll is a slow one, so a router that comes back is shown whole at once.
             self._cycle = 0
+            self._slow_polls = 0
             self._misses += 1
             if outcome != NO_ANSWER or self._state != ONLINE or self._misses >= _MISSES_TO_LOSE:
                 self._set_state(outcome)
@@ -206,33 +240,41 @@ class RouterSummaryPump(DeviceDataBroadcaster):
         self._set_state(ONLINE)
         self._cycle += 1
         try:
-            if slow and build_vrrp(gql, {}):
-                await self._read_addresses(service)
-                if service.retired:
-                    return False
-            self._broadcast(gql, service.get_version() or "", slow)
+            version = service.get_version() or ""
+            self._broadcast(gql, version, slow)
+            if slow:
+                return await self._poll_vrrp(service, virtual_addresses(gql, version))
         except Exception:
             logger.exception("Site overview: unreadable summary of instance %s", self._key)
         return True
 
-    async def _read_addresses(self, service) -> None:
-        """Only for a router that runs VRRP; a failed read keeps the last addresses."""
-        try:
-            addresses = await run_in_threadpool(read_virtual_addresses, service)
-        except Exception as exc:
-            logger.warning("Site overview: VRRP addresses of %s unread (%s)", self._key, type(exc).__name__)
-            return
-        if addresses is not None:
+    async def _poll_vrrp(self, service, addresses: Optional[Dict[str, List[str]]]) -> bool:
+        """Sends the groups when it is their turn or their configuration changed; False when the service retired."""
+        due = self._slow_polls % _VRRP_EVERY == 0
+        self._slow_polls += 1
+        if addresses is None:  # unread: the last ones hold
+            addresses = self._virtual_addresses
+        elif addresses != self._virtual_addresses:
             self._virtual_addresses = addresses
+            due = True
+        if not due:
+            return True
+        if not addresses:
+            self._send("vrrp", {"groups": []})
+            return True
+        gql = await fetch_vrrp(service)
+        if service.retired:
+            return False
+        groups = build_vrrp(gql, addresses) if gql is not None else None
+        if groups is not None:
+            self._send("vrrp", {"groups": groups})
+        return True
 
     def _broadcast(self, gql: dict, version: str, slow: bool) -> None:
         if slow:
             system = build_system(gql)
             if system is not None:
                 self._send("system", system)
-            vrrp = build_vrrp(gql, self._virtual_addresses)
-            if vrrp is not None:
-                self._send("vrrp", {"groups": vrrp})
             routes = _default_route(version)
             if routes.answered(gql):
                 self._default_interface = routes.interface(gql)

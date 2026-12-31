@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   FOLD_ABOVE,
   HOLD_SECONDS,
+  VRRP_HOLD_SECONDS,
   minutesSilent,
   namedProblem,
   overviewAfter,
@@ -208,8 +209,8 @@ describe("VRRP across the site", () => {
 
   it("shows a failover only if it stays wrong", () => {
     const steps = [...pair, 0, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), 15, vrrp("2", group("MASTER"))];
-    assert.deepEqual(run(...steps, 18, vrrp("1", group("BACKUP")), 60, counters("1", 1, 1)).routers.map(kinds), [[], []]);
-    assert.deepEqual(run(...steps, 15 + HOLD_SECONDS, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
+    assert.deepEqual(run(...steps, 15 + 33, vrrp("1", group("BACKUP")), 100, counters("1", 1, 1)).routers.map(kinds), [[], []]);
+    assert.deepEqual(run(...steps, 15 + VRRP_HOLD_SECONDS, counters("1", 1, 1)).routers.map(kinds), [["vrrp"], ["vrrp"]]);
   });
 
   it("names the worst of several groups", () => {

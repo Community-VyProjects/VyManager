@@ -1,8 +1,6 @@
 """The light pump behind the site overview: its query, what it makes of the answers, and its states."""
 
 import asyncio
-import threading
-from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -37,24 +35,23 @@ GOOD = {
         {"ifname": "eth0.20", "rx_bytes": 40, "tx_bytes": 4},
         {"ifname": "lo", "rx_bytes": 999, "tx_bytes": 999},
     ]),
-    "SystemStatus": _ok({
-        "version": {"version": "1.4.3"},
-        "uptime": {"uptime": "1w 1d", "load_average": {"1": 0.25}},
-        "ram": {"total": 2000, "used": 500, "free": 1500},
-    }),
+    "Uptime": _ok({"uptime": "1w 1d", "load_average": {"1": 0.25}}),
+    "Memory": _ok({"total": 2000, "used": 500, "free": 1500}),
+    "Version": _ok({"version": "1.4.3"}),
     "Storage": _ok({"filesystem": "/dev/xvda3", "use_percentage": "81"}),
     "DefaultRoute4": _ok([_route("eth0")]),
     "DefaultRoute6": _ok([]),
-    "Vrrp": _ok(VRRP_TEXT),
+    "VrrpConfig": _ok(
+        " group LAN {\n     address 10.0.0.2/24 {\n     }\n     address 10.0.0.1/24 {\n     }\n"
+        "     authentication {\n         password hunter2\n         type ah\n     }\n     vrid 10\n }\n"
+    ),
 }
-# What both labs answer to a REST showConfig of the section.
-VRRP_CONFIG = {
-    "group": {
-        "LAN": {
-            "vrid": "10", "interface": "eth1", "address": {"10.0.0.2/24": {}, "10.0.0.1/24": {}},
-            "authentication": {"type": "ah", "password": "hunter2"},
-        }
-    }
+VRRP = {"Vrrp": _ok(VRRP_TEXT)}
+ADDRESSES = {"LAN": ["10.0.0.1/24", "10.0.0.2/24"]}
+# Both labs, for a path without configuration.
+NO_VRRP = {
+    "success": False, "data": None,
+    "errors": ["ConfigSessionError('Configuration under specified path is empty\\n')"],
 }
 
 
@@ -65,17 +62,6 @@ class Config:
 class Service:
     config = Config()
     retired = False
-
-    def __init__(self, status=200, result: Any = VRRP_CONFIG):
-        self.read: list = []
-        self.answer = SimpleNamespace(status=status, result=result, error=None)
-        self.device = SimpleNamespace(retrieve_show_config=self._show_config)
-
-    def _show_config(self, path):
-        self.read.append((path, threading.get_ident()))
-        if isinstance(self.answer, Exception):
-            raise self.answer
-        return self.answer
 
     def get_version(self):
         return "1.4"
@@ -102,10 +88,20 @@ def test_slow_poll_reads_what_a_row_shows(version):
     for part in (
         'ShowRoute(data: {key: "k\\"1", family: inet, net: "0.0.0.0/0"})',
         'ShowRoute(data: {key: "k\\"1", family: inet6, net: "::/0"})',
-        "SystemStatus(", "ShowStorage(", 'path: ["vrrp"]',
+        "ShowUptime(", "ShowMemory(", "ShowVersion(", "ShowStorage(",
+        'ShowConfig(data: {key: "k\\"1", path: ["high-availability", "vrrp"]})',
     ):
         assert part in query
-    assert query.count("(data:") == 6
+    assert query.count("(data:") == 8
+    # The two that cost a router the most.
+    assert "SystemStatus" not in query and "Show(" not in query
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_show_vrrp_is_a_request_of_its_own(version):
+    query = rs.build_vrrp_query("key", version)["query"]
+    assert query.count("(data:") == 1
+    assert 'Show(data: {key: "key", path: ["vrrp"]})' in query
 
 
 # ---------------------------------------------------------------------------
@@ -125,8 +121,10 @@ def test_an_unread_disk_is_unknown_and_the_rest_is_kept(storage):
     assert (system["disk"], system["memory"]) == (None, 25.0)
 
 
-def test_unread_status_makes_no_system():
-    assert rs.build_system({**GOOD, "SystemStatus": FAILED}) is None
+def test_each_unread_part_is_unknown_and_nothing_read_is_no_system():
+    system = cast(dict, rs.build_system({**GOOD, "Uptime": FAILED, "Memory": FAILED}))
+    assert system == {"version": "1.4.3", "uptime": None, "cpu": None, "memory": None, "disk": 81.0}
+    assert rs.build_system({"Uptime": FAILED, "Memory": FAILED, "Version": FAILED, "Storage": FAILED}) is None
 
 
 def test_interfaces_leave_out_the_loopback_and_are_not_added_up():
@@ -137,23 +135,23 @@ def test_interfaces_leave_out_the_loopback_and_are_not_added_up():
     assert rs.build_interfaces({**GOOD, "InterfaceCounters": FAILED}) is None
 
 
-def test_vrrp_groups_carry_their_virtual_addresses_and_no_secret():
-    service = Service()
-    addresses = cast(dict, rs.read_virtual_addresses(service))
-    assert [path for path, _thread in service.read] == [["high-availability", "vrrp"]]
-    groups = rs.build_vrrp(GOOD, addresses)
-    assert groups == [{"name": "LAN", "vrid": 10, "state": "MASTER", "addresses": ["10.0.0.1/24", "10.0.0.2/24"]}]
+@pytest.mark.parametrize("version", VERSIONS)
+def test_vrrp_groups_carry_their_virtual_addresses_and_no_secret(version):
+    addresses = cast(dict, rs.virtual_addresses(GOOD, version))
+    assert addresses == ADDRESSES
+    assert rs.build_vrrp(VRRP, addresses) == [
+        {"name": "LAN", "vrid": 10, "state": "MASTER", "addresses": ["10.0.0.1/24", "10.0.0.2/24"]}
+    ]
 
 
-@pytest.mark.parametrize("answer", [{"status": 400, "result": {}}, {"result": "text"}, {"result": None}])
-def test_unread_addresses_are_unknown(answer):
-    assert rs.read_virtual_addresses(Service(**answer)) is None
-    assert cast(list, rs.build_vrrp(GOOD, {}))[0]["addresses"] == []
+def test_no_vrrp_is_told_from_an_unread_configuration():
+    assert rs.virtual_addresses({"VrrpConfig": NO_VRRP}, "1.4") == {}
+    assert rs.virtual_addresses({"VrrpConfig": FAILED}, "1.4") is None
+    assert rs.virtual_addresses({}, "1.4") is None
 
 
-def test_vrrp_that_is_not_configured_is_no_group_and_a_failed_read_is_unknown():
-    assert rs.build_vrrp({**GOOD, "Vrrp": _ok("VRRP not configured!\n")}, {}) == []
-    assert rs.build_vrrp({**GOOD, "Vrrp": FAILED}, {}) is None
+def test_an_unread_state_is_unknown():
+    assert rs.build_vrrp({"Vrrp": FAILED}, ADDRESSES) is None
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -232,6 +230,8 @@ def pump(monkeypatch):
     """A pump whose polls answer from ``script``, without its task."""
     made = rs.RouterSummaryPump("i1", Service())
     script: list = []
+    vrrp: list = [VRRP]
+    vrrp_asked: list = []
     asked: list = []
     sent: list = []
 
@@ -239,8 +239,14 @@ def pump(monkeypatch):
         asked.append(slow)
         return script.pop(0)
 
+    async def fetch_vrrp(_service):
+        vrrp_asked.append(len(asked))
+        return vrrp[0]
+
     monkeypatch.setattr(rs, "fetch_summary", fetch)
+    monkeypatch.setattr(rs, "fetch_vrrp", fetch_vrrp)
     monkeypatch.setattr(made, "_push_to_all", sent.append)
+    made.vrrp, made.vrrp_asked = vrrp, vrrp_asked  # type: ignore[attr-defined]
     made.script, made.asked, made.sent = script, asked, sent  # type: ignore[attr-defined]
     return cast(Any, made)
 
@@ -260,7 +266,7 @@ def _states(sent):
 def test_the_first_poll_sends_everything_and_every_third_is_slow(pump):
     sent = _poll(pump, *[(GOOD, rs.ONLINE)] * 4)
     assert [e["type"] for e in sent] == [
-        "state", "system", "vrrp", "interfaces", "interfaces", "interfaces", "system", "vrrp", "interfaces"
+        "state", "system", "interfaces", "vrrp", "interfaces", "interfaces", "system", "interfaces"
     ]
     assert pump.asked == [True, False, False, True]
     counters = [e["data"] for e in sent if e["type"] == "interfaces"]
@@ -298,7 +304,7 @@ def test_a_router_that_comes_back_is_read_whole(pump):
     _poll(pump, (GOOD, rs.ONLINE), (None, rs.NO_ANSWER), (None, rs.NO_ANSWER))
     sent = _poll(pump, (GOOD, rs.ONLINE))
     assert pump.asked[-1] is True
-    assert [e["type"] for e in sent] == ["state", "system", "vrrp", "interfaces"]
+    assert [e["type"] for e in sent] == ["state", "system", "interfaces", "vrrp"]
 
 
 def test_an_unreadable_part_does_not_stop_the_pump(pump, monkeypatch):
@@ -306,24 +312,51 @@ def test_an_unreadable_part_does_not_stop_the_pump(pump, monkeypatch):
     assert _states(_poll(pump, (GOOD, rs.ONLINE), (GOOD, rs.ONLINE))) == ["online"]
 
 
-def _addresses(sent):
-    return [e["data"]["groups"][0]["addresses"] for e in sent if e["type"] == "vrrp"]
+FAST = {"InterfaceCounters": GOOD["InterfaceCounters"]}
 
 
-def test_the_addresses_are_read_off_the_event_loop_and_a_failed_read_keeps_them(pump):
-    service = pump._service
-    fast = {"InterfaceCounters": GOOD["InterfaceCounters"]}
-    assert _addresses(_poll(pump, *[(GOOD, rs.ONLINE)])) == [["10.0.0.1/24", "10.0.0.2/24"]]
-    assert [thread != threading.get_ident() for _path, thread in service.read] == [True]
-    _poll(pump, (fast, rs.ONLINE), (fast, rs.ONLINE))
-    assert len(service.read) == 1
-    service.answer = RuntimeError("no")
-    assert _addresses(_poll(pump, (GOOD, rs.ONLINE))) == [["10.0.0.1/24", "10.0.0.2/24"]]
+def _slow_polls(pump, *answers):
+    """Each answer as a slow poll, with the fast ones between; the VRRP events sent."""
+    sent = []
+    for answer in answers:
+        sent += _poll(pump, (answer, rs.ONLINE), (FAST, rs.ONLINE), (FAST, rs.ONLINE))
+    return [e["data"]["groups"] for e in sent if e["type"] == "vrrp"]
 
 
-def test_a_router_without_vrrp_is_not_asked_for_addresses(pump):
-    _poll(pump, ({**GOOD, "Vrrp": _ok("VRRP not configured!\n")}, rs.ONLINE))
-    assert pump._service.read == []
+def test_show_vrrp_runs_on_every_second_slow_poll(pump):
+    assert len(_slow_polls(pump, *[GOOD] * 4)) == 2
+    assert pump.vrrp_asked == [1, 7]
+
+
+def test_a_router_without_vrrp_is_never_asked_for_its_state(pump):
+    assert _slow_polls(pump, *[{**GOOD, "VrrpConfig": NO_VRRP}] * 3) == [[], []]
+    assert pump.vrrp_asked == []
+
+
+def test_a_changed_vrrp_configuration_is_read_at_once(pump):
+    none = {**GOOD, "VrrpConfig": NO_VRRP}
+    groups = _slow_polls(pump, none, GOOD, none, none)
+    assert [len(g) for g in groups] == [0, 1, 0]
+    assert pump.vrrp_asked == [4]
+
+
+def test_an_unread_configuration_keeps_the_addresses_and_an_unread_state_the_groups(pump):
+    unread = {**GOOD, "VrrpConfig": FAILED}
+    assert [g[0]["addresses"] for g in _slow_polls(pump, GOOD, GOOD, unread)] == [ADDRESSES["LAN"]] * 2
+    for answer in (None, {"Vrrp": FAILED}):
+        pump.vrrp[0] = answer
+        assert _slow_polls(pump, GOOD, GOOD) == []
+
+
+def test_a_service_retired_during_show_vrrp_sends_no_groups(pump, monkeypatch):
+    async def fetch_vrrp(service):
+        service.retired = True
+        return VRRP
+
+    monkeypatch.setattr(rs, "fetch_vrrp", fetch_vrrp)
+    pump.script.append((GOOD, rs.ONLINE))
+    assert asyncio.run(pump._poll()) is False
+    assert [e["type"] for e in pump.sent] == ["state", "system", "interfaces"]
 
 
 def test_a_retired_service_sends_nothing(pump):
@@ -339,7 +372,11 @@ def test_subscribers_share_one_pump_and_a_late_one_gets_the_latest(monkeypatch):
     async def fetch(_service, *, slow):
         return GOOD, rs.ONLINE
 
+    async def fetch_vrrp(_service):
+        return VRRP
+
     monkeypatch.setattr(rs, "fetch_summary", fetch)
+    monkeypatch.setattr(rs, "fetch_vrrp", fetch_vrrp)
 
     async def run():
         first = rs.summary_pump(Service())
@@ -355,4 +392,4 @@ def test_subscribers_share_one_pump_and_a_late_one_gets_the_latest(monkeypatch):
         assert rs._pumps == {}
         return kinds
 
-    assert asyncio.run(run()) == ["state", "system", "vrrp", "interfaces"]
+    assert asyncio.run(run()) == ["state", "system", "interfaces", "vrrp"]

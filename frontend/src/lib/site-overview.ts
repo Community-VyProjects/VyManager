@@ -113,6 +113,11 @@ export function percentLevel(kind: "cpu" | "memory" | "disk", percent: number | 
  * short spike does not move rows about. The first reading of a router counts at once.
  */
 export const HOLD_SECONDS = 20;
+/**
+ * Longer for VRRP: each router's state is read every 30 seconds, so after a failover the old state
+ * of one and the new state of the other look like two masters until both are read again.
+ */
+export const VRRP_HOLD_SECONDS = 45;
 
 type SettledKind = "cpu" | "memory" | "disk" | "vrrp";
 type Finding = Level | VrrpProblem | null;
@@ -124,11 +129,11 @@ export interface Settled {
 
 const same = (a: Finding, b: Finding) => JSON.stringify(a) === JSON.stringify(b);
 
-export function settle(before: Settled | undefined, finding: Finding, now: number): Settled {
+export function settle(before: Settled | undefined, finding: Finding, now: number, hold = HOLD_SECONDS): Settled {
   if (!before) return { shown: finding };
   if (same(before.shown, finding)) return before.next ? { shown: before.shown } : before;
   const since = before.next && same(before.next.finding, finding) ? before.next.since : now;
-  return now - since >= HOLD_SECONDS ? { shown: finding } : { shown: before.shown, next: { finding, since } };
+  return now - since >= hold ? { shown: finding } : { shown: before.shown, next: { finding, since } };
 }
 
 const VRRP_ORDER: VrrpProblem["reason"][] = ["masters", "noMaster", "fault", "noBackup"];
@@ -222,7 +227,7 @@ function settleVrrp(routers: SiteRouter[], now: number): SiteRouter[] {
   return routers.map((router) => {
     const finding = found.get(router.id);
     if (finding === undefined || router.state !== "online") return router;
-    const vrrp = settle(router.settled.vrrp, finding, now);
+    const vrrp = settle(router.settled.vrrp, finding, now, VRRP_HOLD_SECONDS);
     return vrrp === router.settled.vrrp ? router : { ...router, settled: { ...router.settled, vrrp } };
   });
 }
