@@ -182,9 +182,19 @@ _SYSLOG_V1_5: Dict[str, Any] = {
             "facility": {"auth": {"level": "err"}},
             "port": "6514",
             "protocol": "tcp",
+            "source-address": "192.0.2.1",
+            "vrf": "MGMT",
+            "tls": {
+                "auth-mode": "name",
+                "ca-certificate": "LOG-CA",
+                "certificate": "router",
+                "permitted-peer": ["logs.example.com", "SHA1:AA:BB"],
+            },
             "format": {"include-timezone": {}, "octet-counted": {}},
         },
         "192.0.2.12": {},
+        "192.0.2.13": {"protocol": "tcp", "tls": {}},
+        "192.0.2.14": {"protocol": "tcp", "tls": {"permitted-peer": "logs.example.com"}},
     },
     "console": {"facility": {"daemon": {"level": "warning"}}},
 }
@@ -200,10 +210,15 @@ _SYSLOG_V1_4: Dict[str, Any] = {
             "facility": {"daemon": {"level": "notice"}},
             "port": "514",
             "protocol": "udp",
+            "source-address": "192.0.2.1",
             "format": {"octet-counted": {}},
         }
     },
-    "file": {"router.log": {"facility": {"all": {"level": "notice"}}}, "empty.log": {}},
+    "file": {
+        "router.log": {"facility": {"all": {"level": "notice"}}, "archive": {"file": "0", "size": "1024"}},
+        "empty.log": {"archive": {}},
+    },
+    "vrf": "MGMT",
     "user": {"alice": {"facility": {"auth": {"level": "alert"}}}, "bob": {}},
 }
 

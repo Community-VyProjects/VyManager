@@ -8,6 +8,10 @@ names and is ``multi:``; ``conntrack log queue-size`` goes up to 2147483647;
 and these nodes exist only here (lab template tree)::
 
   syslog marker disable
+  syslog remote <host> vrf <name>
+  syslog remote <host> tls               a bare node is TLS on, mode anon
+  syslog remote <host> tls auth-mode <mode>, ca-certificate|certificate <name>
+  syslog remote <host> tls permitted-peer <name>                  multi
   login operator-group <name> command-policy allow <command>      multi
   flow-accounting netflow active-timeout|inactive-timeout <0-2147483647>
   flow-accounting netflow server <ip> source-address|source-interface <value>
@@ -31,9 +35,10 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List, Tuple
 
-from vyos_builders.value_checks import interface_name
+from vyos_builders.value_checks import interface_name, vrf_name
 
 from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
+from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..system import (
     CONNTRACK_MODULES,
     FLOW_ACCOUNTING,
@@ -50,6 +55,7 @@ WATCHDOG = ["system", "watchdog"]
 
 # Lab `allowed:` lines of the leaves only 1.5 has.
 FRR_PROFILES: Tuple[str, ...] = ("traditional", "datacenter")
+SYSLOG_TLS_AUTH_MODES: Tuple[str, ...] = ("anon", "fingerprint", "certvalid", "name")
 HUGEPAGE_SIZES: Tuple[str, ...] = ("2M", "1G")
 PERFORMANCE_PROFILES: Tuple[str, ...] = (
     "network-throughput",
@@ -106,6 +112,9 @@ class SystemMapperV1_5(SystemMapper):
     def frr_profiles(self) -> Tuple[str, ...]:
         return FRR_PROFILES
 
+    def syslog_tls_auth_modes(self) -> Tuple[str, ...]:
+        return SYSLOG_TLS_AUTH_MODES
+
     def lcd_models(self) -> Tuple[str, ...]:
         return (*LCD_MODELS, "mtc-s16209x")
 
@@ -128,11 +137,45 @@ class SystemMapperV1_5(SystemMapper):
         return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
     # =========================================================================
-    # Syslog marker
+    # Syslog marker, and the VRF and TLS of a remote host
     # =========================================================================
 
     def get_syslog_marker_disable_path(self) -> List[str]:
         return SYSLOG + ["marker", "disable"]
+
+    def get_syslog_remote_vrf_path(self, host: str, vrf: str) -> List[str]:
+        return self.get_delete_syslog_remote_vrf_path(host) + [
+            vrf_name("syslog remote vrf", vrf, VRF_NAME_CHARACTERS_V1_5)
+        ]
+
+    def get_delete_syslog_remote_vrf_path(self, host: str) -> List[str]:
+        return self.get_delete_syslog_remote_path(host) + ["vrf"]
+
+    def get_syslog_remote_tls_path(self, host: str) -> List[str]:
+        """The bare node is TLS on; its delete is TLS off with every leaf below."""
+        return self.get_delete_syslog_remote_path(host) + ["tls"]
+
+    def get_syslog_remote_tls_auth_mode_path(self, host: str, mode: str) -> List[str]:
+        return self.get_delete_syslog_remote_tls_auth_mode_path(host) + [mode]
+
+    def get_delete_syslog_remote_tls_auth_mode_path(self, host: str) -> List[str]:
+        return self.get_syslog_remote_tls_path(host) + ["auth-mode"]
+
+    def get_syslog_remote_tls_ca_certificate_path(self, host: str, ca: str) -> List[str]:
+        return self.get_delete_syslog_remote_tls_ca_certificate_path(host) + [ca]
+
+    def get_delete_syslog_remote_tls_ca_certificate_path(self, host: str) -> List[str]:
+        return self.get_syslog_remote_tls_path(host) + ["ca-certificate"]
+
+    def get_syslog_remote_tls_certificate_path(self, host: str, certificate: str) -> List[str]:
+        return self.get_delete_syslog_remote_tls_certificate_path(host) + [certificate]
+
+    def get_delete_syslog_remote_tls_certificate_path(self, host: str) -> List[str]:
+        return self.get_syslog_remote_tls_path(host) + ["certificate"]
+
+    def get_syslog_remote_tls_permitted_peer_path(self, host: str, peer: str) -> List[str]:
+        """``multi:``: the set and the delete of one peer."""
+        return self.get_syslog_remote_tls_path(host) + ["permitted-peer", peer]
 
     # =========================================================================
     # Login operator group

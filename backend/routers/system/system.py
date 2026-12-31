@@ -262,11 +262,23 @@ class SyslogFacility(BaseModel):
     level: str
 
 
+class SyslogRemoteTls(BaseModel):
+    """1.5 only. Present whenever the ``tls`` node is, a bare one included."""
+    auth_mode: Optional[str] = None
+    ca_certificate: Optional[str] = None
+    certificate: Optional[str] = None
+    permitted_peers: List[str] = Field(default_factory=list)
+
+
 class SyslogRemoteHost(BaseModel):
     host: str
     facilities: List[SyslogFacility] = Field(default_factory=list)
     port: Optional[int] = None
     protocol: Optional[str] = None
+    source_address: Optional[str] = None
+    # 1.5 only
+    vrf: Optional[str] = None
+    tls: Optional[SyslogRemoteTls] = None
     format_include_timezone: bool = False
     format_octet_counted: bool = False
 
@@ -274,6 +286,8 @@ class SyslogRemoteHost(BaseModel):
 class SyslogFileEntry(BaseModel):
     filename: str
     facilities: List[SyslogFacility] = Field(default_factory=list)
+    archive_file: Optional[int] = None
+    archive_size: Optional[int] = None
 
 
 class SyslogUserEntry(BaseModel):
@@ -290,6 +304,7 @@ class SyslogConfig(BaseModel):
     # 1.4 only
     files: List[SyslogFileEntry] = Field(default_factory=list)
     users: List[SyslogUserEntry] = Field(default_factory=list)
+    vrf: Optional[str] = None
 
 
 class ConntrackConfig(BaseModel):
