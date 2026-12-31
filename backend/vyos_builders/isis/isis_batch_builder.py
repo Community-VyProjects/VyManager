@@ -148,10 +148,12 @@ class IsisBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_advertise_high_metrics_path())
 
     def set_attached_bit(self) -> "IsisBatchBuilder":
+        if not self.m.attached_bit_commits():
+            raise ValueError("set-attached-bit is not supported on this device")
         return self.add_set(self.m.get_set_attached_bit_path())
 
     def delete_attached_bit(self) -> "IsisBatchBuilder":
-        return self.add_delete(self.m.get_set_attached_bit_delete_path())
+        return self.add_delete(self.m.get_set_attached_bit_path())
 
     def set_overload_bit(self) -> "IsisBatchBuilder":
         return self.add_set(self.m.get_set_overload_bit_path())
