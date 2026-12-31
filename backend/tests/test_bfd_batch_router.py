@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from vyos_builders.bfd import BfdBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.bfd import BfdMapper
+from tests.kept_separator_detail import kept_separator_detail
 
 ROUTER = "routers.bfd.bfd"
 BASE = ["protocols", "bfd"]
@@ -295,7 +296,7 @@ def test_routes_check_the_bfd_permission(monkeypatch, method, path, kind):
     assert seen == [(kind, FeatureGroup.BFD)]
 
 
-@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth0,x", "eth\u00e9"])
+@pytest.mark.parametrize("name", ["eth 0", "eth'0", 'eth"0', "eth\u00e9"])
 def test_bad_source_interface_name_is_400(client, name):
     """The mapper's ValueError is a 400 with its text, and nothing is committed."""
     test_client, service = client
@@ -305,6 +306,18 @@ def test_bad_source_interface_name_is_400(client, name):
     ])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "source interface must be an interface name"
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("op, value, count, refusal", [
+    ("set_peer_source_interface", "192.0.2.1,eth0,x", 2, "source interface must be an interface name"),
+    ("set_profile", "a,b", 1, "profile must be 1-32 letters, digits, hyphens or underscores"),
+])
+def test_extra_part_names_the_value_count(client, op, value, count, refusal):
+    test_client, service = client
+    resp = _post(test_client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(op, count, refusal)
     assert service.executed == []
 
 
@@ -325,7 +338,6 @@ def test_empty_source_interface_name_is_400(client):
 
 @pytest.mark.parametrize("operation", [
     {"op": "set_profile", "value": "core.1"},
-    {"op": "set_profile", "value": "a,b"},
     {"op": "delete_profile", "value": "core 1"},
     {"op": "set_profile_minimum_ttl", "value": "cor\u00e9,2"},
     {"op": "set_peer_profile", "value": "192.0.2.1," + "a" * 33},

@@ -11,8 +11,9 @@ mapper returns, which a ``PathPrefixMapper`` would prefix too. Version differenc
 from __future__ import annotations
 
 import inspect
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from vyos_builders.batch_values import extra_part_note
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
@@ -216,7 +217,7 @@ def parse_vrf_protocol_op(name: str) -> Optional[Tuple[str, str, Optional[str]]]
 
 
 class ArityError(ValueError):
-    """Packed value does not match the global builder method's arity."""
+    """Packed value does not fit the global builder method's arity: a part is missing, or one too many was refused."""
 
 
 def _split_value(value: Optional[str], count: int) -> List[str]:
@@ -234,11 +235,22 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
     return parts
 
 
+def _call_with_parts(inner: Any, call: Callable[..., Any], parts: Sequence[str]) -> Any:
+    """Run ``call`` with the split parts; a refusal caused by an extra part says so."""
+    try:
+        return call(*parts)
+    except ValueError as e:
+        note = extra_part_note(inner, call, parts, ",", e)
+        if note is None:
+            raise
+        raise ArityError(f"{note}: {e}") from e
+
+
 def _parameters(method: Callable[..., Any]) -> List[str]:
     return [name for name in inspect.signature(method).parameters if name != "self"]
 
 
-def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
+def _call_with_packed_value(inner: Any, method: Callable[..., Any], value: Optional[str]) -> None:
     params = _parameters(method)
     if not params:
         if value is not None:
@@ -246,7 +258,7 @@ def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) ->
             raise ArityError("takes no value")
         method()
         return
-    method(*_split_value(value, len(params)))
+    _call_with_parts(inner, method, _split_value(value, len(params)))
 
 
 def _alias(proto: str, suffix: str) -> str:
@@ -341,7 +353,7 @@ def _queue(owner: Any, inner: Any) -> Any:
 
 def _call_aliased(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
     method = getattr(inner, f"{verb}_{_alias(proto, suffix)}")
-    _call_with_packed_value(method, value)
+    _call_with_packed_value(inner, method, value)
 
 
 def _leaf_method(proto: str, verb: str, suffix: Optional[str]) -> Optional[Callable[..., List[str]]]:
@@ -374,7 +386,7 @@ def _emit_leaf(
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
         wrapped = PathPrefixMapper(_LEAF_CLASSES[proto](), vrf_path)
-    path = getattr(wrapped, gname)(*args)
+    path = _call_with_parts(inner, getattr(wrapped, gname), args)
     if verb == "set":
         inner.add_set(path)
     else:
@@ -386,7 +398,7 @@ def _drop_set_leaf(inner: Any, proto: str, suffix: str, value: Optional[str]) ->
     method = getattr(inner, f"set_{_alias(proto, suffix)}")
     params = _parameters(method)
     tokens = _split_value(value, len(params) - 1) if len(params) > 1 else []
-    method(*tokens, "_")
+    _call_with_parts(inner, lambda *names: method(*names, "_"), tokens)
     ops = inner.get_operations()
     inner._operations.clear()
     for op in ops:
@@ -415,7 +427,7 @@ def _run_feature_op(
     if suffix:
         method = getattr(inner, f"{verb}_{_alias(proto, suffix)}", None)
         if method is not None:
-            _call_with_packed_value(method, value)
+            _call_with_packed_value(inner, method, value)
             return _queue(owner, inner)
     if not _emit_leaf(inner, proto, verb, suffix, vrf_path, value):
         raise AttributeError(f"{verb}_vrf_{proto}" + (f"_{suffix}" if suffix else ""))
@@ -451,7 +463,7 @@ def run_vrf_protocol_op(
     method = getattr(inner, inner_name, None)
     if method is None:
         raise AttributeError(inner_name)
-    _call_with_packed_value(method, value)
+    _call_with_packed_value(inner, method, value)
     for op in inner.get_operations():
         path = owner.mappers["vrf"].get_vrf_subtree(vrf_name, op["path"])
         if op["op"] == "set":

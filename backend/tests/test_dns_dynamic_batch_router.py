@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 import routers.dns_dynamic.dns_dynamic as mod
 
+from tests.kept_separator_detail import kept_separator_detail
+
 PREFIX = "/vyos/dns-dynamic"
 ROOT = ["service", "dns", "dynamic"]
 NAME = ROOT + ["name", "home"]
@@ -152,10 +154,6 @@ NAME_REFUSAL = "name may only contain letters, digits, hyphen and underscore"
     ("set_name_protocol", " home,dyndns2"),
     ("set_name_description", "home.x,desc"),
     ("delete_name_password", "home x"),
-    # A single-argument op receives the whole value: the mapper refuses the comma.
-    ("delete_name", "home,extra"),
-    ("delete_name_zone", "home,"),
-    ("set_name_address_web", "home,x"),
     ("set_name_server", "ho'me,ddns.example"),
     ("set_name_ttl", "h\u00f4me,300"),
     ("delete_name_hostname", "home\n,a.example"),
@@ -167,6 +165,19 @@ def test_batch_entry_name_must_match_the_lab_name_regex(client, op, value):
     assert resp.json()["detail"] == NAME_REFUSAL
     assert client.executed == []
     assert client.device_threads == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("delete_name", "home,extra"),
+    ("delete_name_zone", "home,"),
+    ("set_name_address_web", "home,x"),
+])
+def test_batch_extra_part_on_an_entry_name_names_the_value_count(client, op, value):
+    """A single-argument op receives the whole value: the mapper refuses the comma."""
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == kept_separator_detail(op, 1, NAME_REFUSAL)
+    assert client.executed == []
 
 
 @pytest.mark.parametrize("name", ["a", "-", "_", "9", "a-b_C9", "x" * 64])
