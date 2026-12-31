@@ -46,7 +46,7 @@
     "masters": "VRRP {group} 有两个主路由器",
     "noMaster": "VRRP {group} 没有主路由器",
     "fault": "VRRP {group} 处于故障状态",
-    "noBackup": "VRRP {group} 没有备份：{missing} 无响应",
+    "noBackup": "VRRP {group}：伙伴路由器 {missing} 无响应",
     "partly": "部分数值无法读取",
     "stopped": "VRRP {group} 未运行",
     "masterUnknown": "VRRP {group}：主路由器未知，{missing} 无响应"

@@ -335,6 +335,19 @@ describe("VRRP across the site", () => {
     assert.equal(shown(null, ...flapping), "masters");
   });
 
+  it("raises no two masters when the lost router came back while the stream was cut", () => {
+    const cut = [...pair, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), lost("2"), site(instance("1"), instance("2"))];
+    const [first, second] = ["1", "2"].map((id) => [online(id), system(id), vrrp(id, group("MASTER"))]);
+    for (const told of [[...first, ...second], [...second, ...first]]) {
+      assert.deepEqual(run(...cut, ...told).routers.flatMap(problemsOf), []);
+    }
+  });
+
+  it("warns of a lost partner beside a third router that says nothing", () => {
+    const three = [site(instance("1"), instance("2"), instance("3", { shows: ["system"] })), online("1"), online("2")];
+    assert.equal(reasons(...three, vrrp("1", group("MASTER")), vrrp("2", group("BACKUP")), lost("2"))?.["1"], "noBackup");
+  });
+
   it("raises no two masters after a short outage", () => {
     const steps = [
       ...pair, vrrp("1", group("BACKUP")), vrrp("2", group("MASTER")), 10, lost("2"), 20, vrrp("1", group("MASTER")),

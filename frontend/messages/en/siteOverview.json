@@ -46,7 +46,7 @@
     "masters": "VRRP {group} has two masters",
     "noMaster": "VRRP {group} has no master",
     "fault": "VRRP {group} is in fault",
-    "noBackup": "VRRP {group} has no backup: {missing} does not answer",
+    "noBackup": "VRRP {group}: its partner {missing} does not answer",
     "partly": "Some values could not be read",
     "stopped": "VRRP {group} is not running",
     "masterUnknown": "VRRP {group}: master unknown, {missing} does not answer"

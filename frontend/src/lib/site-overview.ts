@@ -192,9 +192,7 @@ export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | n
 
   const isRead = (router: SiteRouter) => router.state === "online" && router.vrrp !== null;
   // These may be in any group: they never said, or it is not asked or not shown to this user.
-  const anywhere = routers.filter((r) => !asked.includes(r) || (!isRead(r) && r.knownVrrp === null));
-  const mayBeMaster = anywhere.length > 0;
-  const mayBeBackup = anywhere.some((r) => asked.includes(r) && r.state !== "no-answer");
+  const mayBeMaster = routers.some((r) => !asked.includes(r) || (!isRead(r) && r.knownVrrp === null));
   const groups = new Map<string, { router: SiteRouter; group: VrrpGroup }[]>();
   for (const router of asked) {
     for (const group of (isRead(router) ? router.vrrp : router.knownVrrp) ?? []) {
@@ -222,7 +220,7 @@ export function vrrpProblems(routers: SiteRouter[]): Map<string, VrrpProblem | n
       else if (group.state === "FAULT") report(router.id, { reason: "fault", ...name });
       else if (group.state === "MASTER" && masters > 1) report(router.id, { reason: "masters", ...name });
       else if (masters === 0 && live.length > 1 && lost.length === 0 && !unsure && !mayBeMaster) report(router.id, { reason: "noMaster", ...name });
-      if (live.length === 1 && lost.length > 0 && !unsure && !mayBeBackup) {
+      if (live.length === 1 && lost.length > 0 && !unsure) {
         const missing = lost.map((m) => m.router.name).join(", ");
         report(router.id, { reason: group.state === "MASTER" ? "noBackup" : "masterUnknown", ...name, missing });
       }
@@ -284,8 +282,8 @@ function settleSite(routers: SiteRouter[], now: number): SiteRouter[] {
 }
 
 /**
- * For a router that is not online: what it was before says nothing about after. Its first VRRP state
- * then waits like any other, as its partner's may still be the one from before.
+ * What a router was before an outage says nothing about after. The first VRRP state then waits like
+ * any other, as a partner's may still be the one from before.
  */
 const AFTER_OUTAGE = { vrrp: { shown: null } };
 
@@ -297,6 +295,8 @@ export function overviewAfter(state: SiteOverviewState | null, event: OverviewEv
   if (event.type === "site") {
     // The stream opened again and tells everything anew.
     const known = new Map(state?.routers.map((r) => [r.id, r]));
+    // One that was lost may be back by now, and its partners' states still be the ones from before.
+    const outage = state?.routers.some((r) => r.state === "no-answer" || r.state === "no-data");
     return {
       clockOffset: event.data.now - event.receivedAt,
       routers: event.data.instances.map((one) => {
@@ -306,7 +306,7 @@ export function overviewAfter(state: SiteOverviewState | null, event: OverviewEv
           lastAnswer: null, knownVrrp: null, defaultInterface: null, rates: {},
           ...before,
           ...UNTOLD,
-          settled: state === "no-answer" || state === "no-data" ? AFTER_OUTAGE : {},
+          settled: outage ? AFTER_OUTAGE : {},
           id: one.instance_id, name: one.name, host: one.host, port: one.port, shows: one.shows, state,
         };
       }),
