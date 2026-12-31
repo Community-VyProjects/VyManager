@@ -114,7 +114,8 @@ const pairChainKey = (row: PolicyRow) => `${row.sourceZone}>${row.destZone}>${ro
 /** Drag/row id. */
 const rowId = (row: PolicyRow) => `${pairChainKey(row)}-${row.rule.rule_number}`;
 
-const ruleNumberOf = (row: PolicyRow) => row.rule.rule_number;
+/** The rule's place among the separators, whose positions are numbers. */
+const positionOf = (row: PolicyRow) => Number(row.rule.rule_number);
 const dragIdFor = (entry: OrderedEntry<PolicyRow>): string =>
   entry.kind === "separator" ? separatorDragId(entry.separator.id) : rowId(entry.rule);
 
@@ -181,7 +182,7 @@ function SortableRuleRow({
           <div
             {...attributes}
             {...listeners}
-            aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })}
+            aria-label={tp("rule.drag", { number: row.rule.rule_number })}
             className={cn("p-1", dragDisabled ? "cursor-not-allowed opacity-50" : "cursor-grab active:cursor-grabbing")}
           >
             <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
@@ -260,7 +261,7 @@ function SortableRuleRow({
               size="icon"
               className="h-7 w-7"
               onClick={(e) => { e.stopPropagation(); onClick(); }}
-              aria-label={tp(onClone ? "rule.edit" : "rule.view", { number: String(row.rule.rule_number) })}
+              aria-label={tp(onClone ? "rule.edit" : "rule.view", { number: row.rule.rule_number })}
             >
               {onClone ? <Pencil className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </Button>
@@ -269,7 +270,7 @@ function SortableRuleRow({
               size="icon"
               className="h-7 w-7"
               onClick={(e) => { e.stopPropagation(); onClone(e); }}
-              aria-label={tp("rule.clone", { number: String(row.rule.rule_number) })}
+              aria-label={tp("rule.clone", { number: row.rule.rule_number })}
             >
               <Copy className="h-3.5 w-3.5" />
             </Button>}
@@ -602,11 +603,11 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   const showFocusedSeparators =
     selectedPair !== "all" && !isReordering && !!focusedChain && !searchQuery;
 
-  const buildFocusedOrder = (rows: PolicyRow[]) => withSeparators(rows, focusedSeparators, ruleNumberOf);
+  const buildFocusedOrder = (rows: PolicyRow[]) => withSeparators(rows, focusedSeparators, positionOf);
 
-  const openCreateSeparator = (anchorRuleNumber: number | null) => {
+  const openCreateSeparator = (position: number | null) => {
     setEditingSeparator(null);
-    setSeparatorAnchor(anchorRuleNumber);
+    setSeparatorAnchor(position);
     setSeparatorKey((key) => key + 1);
     setSeparatorModalOpen(true);
   };
@@ -630,7 +631,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     const from = entries.findIndex((entry) => dragIdFor(entry) === activeDragId);
     const to = entries.findIndex((entry) => dragIdFor(entry) === String(overId));
     if (from < 0 || to < 0) return;
-    void moveSeparator(activeDragId.slice("sep:".length), droppedPosition(arrayMove(entries, from, to), to, ruleNumberOf));
+    void moveSeparator(activeDragId.slice("sep:".length), droppedPosition(arrayMove(entries, from, to), to, positionOf));
   };
 
   // ── Reorder handlers ──────────────────────────────────────────────────────
@@ -771,7 +772,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
     const separator = separators.find((entry) => separatorDragId(entry.id) === id);
     if (separator) return ts("separatorBar.name", { label: separator.label });
     const row = displayRows.find((entry) => rowId(entry) === id);
-    return tc("ruleDrag.rule", { number: row ? String(row.rule.rule_number) : "" });
+    return tc("ruleDrag.rule", { number: row ? row.rule.rule_number : "" });
   };
 
   // Separator sortable ids (focused editable view only); used by SortableContext.
@@ -808,7 +809,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
             <SeparatorInsertZone
               key={`insert-${id}`}
               colSpan={colSpan}
-              onInsert={() => openCreateSeparator(row.rule.rule_number)}
+              onInsert={() => openCreateSeparator(positionOf(row))}
             />
           );
         }
@@ -837,7 +838,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
           <SeparatorInsertZone
             key="insert-bottom"
             colSpan={colSpan}
-            onInsert={() => openCreateSeparator(positionPastRules(displayRows.map(ruleNumberOf)))}
+            onInsert={() => openCreateSeparator(positionPastRules(displayRows.map(positionOf)))}
           />
         );
       }
@@ -889,7 +890,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
         csi = 0;
       }
       if (allViewDividers) {
-        while (csi < chainSeps.length && chainSeps[csi].position <= row.rule.rule_number) {
+        while (csi < chainSeps.length && chainSeps[csi].position <= positionOf(row)) {
           out.push(
             <SeparatorDivider key={`div-${currentGroup ?? ""}-${chainSeps[csi].id}`} separator={chainSeps[csi]} colSpan={colSpan} />
           );
@@ -1410,7 +1411,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
                     if (!row) return null;
                     return (
                       <div className="bg-background border rounded text-xs px-3 py-2 shadow-lg font-mono opacity-90">
-                        {t("table.ruleNumber", { number: String(row.rule.rule_number) })}
+                        {t("table.ruleNumber", { number: row.rule.rule_number })}
                         {hasNode(row.rule.nodes, "description") ? ` — ${nodeValue(row.rule.nodes, "description")}` : ""}
                       </div>
                     );

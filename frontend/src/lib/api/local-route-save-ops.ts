@@ -5,7 +5,7 @@ import type {
   LocalRouteType,
 } from "./local-route";
 import { withDraftValue } from "../multi-value-drafts";
-import { familyLabel } from "../rule-list";
+import { familyLabel, isRuleNumberTaken } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { canonicalPrefix, isFamilyAddressOrPrefix } from "../validators/ip-address";
 import { wholeText } from "../validators/number-range";
@@ -61,7 +61,7 @@ function targetOf(rule: LocalRouteRule): RouteTarget {
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: LocalRouteRule): LocalRouteRuleForm {
   return {
-    rule_number: String(rule.rule_number),
+    rule_number: rule.rule_number,
     source_addresses: rule.source_addresses,
     source_port: rule.source_port ?? "",
     destination_addresses: rule.destination_addresses,
@@ -203,7 +203,7 @@ export function localRouteRuleProblem(
   updated: LocalRouteRuleForm,
   caps: Caps,
   /** The family's rule numbers as loaded. */
-  existingNumbers: number[],
+  existingNumbers: string[],
 ): SaveIssue<LocalRouteProblemKey> | null {
   const f = normalizeRuleForm(updated);
   const stored = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm());
@@ -212,7 +212,7 @@ export function localRouteRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const range = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (range) return range;
-    if (existingNumbers.includes(Number(f.rule_number))) return saveIssue("ruleNumberTaken", { number: f.rule_number });
+    if (isRuleNumberTaken(f.rule_number, existingNumbers)) return saveIssue("ruleNumberTaken", { number: f.rule_number });
   }
 
   const address = (problem: LocalRouteProblemKey, key: "source_addresses" | "destination_addresses") => {

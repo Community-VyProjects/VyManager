@@ -6,6 +6,8 @@ the tree.
 
 from typing import Any, Dict, List, Optional
 
+from ..rule_tree import numbered_trees
+
 
 def parse_multi(value) -> List[str]:
     if value is None:
@@ -181,25 +183,23 @@ def parse_naptr_records(raw: dict) -> List[Dict[str, Any]]:
     result = []
     for hostname, attrs in _record_rows(raw):
         rules = []
-        rule_raw = attrs.get("rule", {})
-        if isinstance(rule_raw, dict):
-            for rule, rule_attrs in sorted(rule_raw.items()):
-                if not isinstance(rule_attrs, dict):
-                    rule_attrs = {}
-                rules.append(
-                    {
-                        "rule": str(rule),
-                        "order": parse_int(rule_attrs.get("order")),
-                        "preference": parse_int(rule_attrs.get("preference")),
-                        "lookup_a": "lookup-a" in rule_attrs,
-                        "lookup_srv": "lookup-srv" in rule_attrs,
-                        "protocol_specific": "protocol-specific" in rule_attrs,
-                        "resolve_uri": "resolve-uri" in rule_attrs,
-                        "regexp": parse_scalar(rule_attrs.get("regexp")),
-                        "replacement": parse_scalar(rule_attrs.get("replacement")),
-                        "service": parse_scalar(rule_attrs.get("service")),
-                    }
-                )
+        for rule, rule_attrs in numbered_trees(attrs.get("rule")).items():
+            if not isinstance(rule_attrs, dict):
+                rule_attrs = {}
+            rules.append(
+                {
+                    "rule": rule,
+                    "order": parse_int(rule_attrs.get("order")),
+                    "preference": parse_int(rule_attrs.get("preference")),
+                    "lookup_a": "lookup-a" in rule_attrs,
+                    "lookup_srv": "lookup-srv" in rule_attrs,
+                    "protocol_specific": "protocol-specific" in rule_attrs,
+                    "resolve_uri": "resolve-uri" in rule_attrs,
+                    "regexp": parse_scalar(rule_attrs.get("regexp")),
+                    "replacement": parse_scalar(rule_attrs.get("replacement")),
+                    "service": parse_scalar(rule_attrs.get("service")),
+                }
+            )
         result.append(
             {
                 "hostname": hostname,
@@ -227,20 +227,18 @@ def parse_srv_records(raw: dict) -> List[Dict[str, Any]]:
     result = []
     for hostname, attrs in _record_rows(raw):
         entries = []
-        entry_raw = attrs.get("entry", {})
-        if isinstance(entry_raw, dict):
-            for entry, entry_attrs in sorted(entry_raw.items()):
-                if not isinstance(entry_attrs, dict):
-                    entry_attrs = {}
-                entries.append(
-                    {
-                        "entry": str(entry),
-                        "hostname": parse_scalar(entry_attrs.get("hostname")),
-                        "port": parse_int(entry_attrs.get("port")),
-                        "priority": parse_int(entry_attrs.get("priority")),
-                        "weight": parse_int(entry_attrs.get("weight")),
-                    }
-                )
+        for entry, entry_attrs in numbered_trees(attrs.get("entry")).items():
+            if not isinstance(entry_attrs, dict):
+                entry_attrs = {}
+            entries.append(
+                {
+                    "entry": entry,
+                    "hostname": parse_scalar(entry_attrs.get("hostname")),
+                    "port": parse_int(entry_attrs.get("port")),
+                    "priority": parse_int(entry_attrs.get("priority")),
+                    "weight": parse_int(entry_attrs.get("weight")),
+                }
+            )
         result.append(
             {
                 "hostname": hostname,

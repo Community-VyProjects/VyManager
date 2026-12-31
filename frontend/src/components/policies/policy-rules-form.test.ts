@@ -18,7 +18,7 @@ describe("prefix-list form helpers", () => {
     },
   } as PrefixListCapabilitiesResponse;
   const rule = (n: number): PrefixListRule => ({
-    rule_number: n, action: "permit", description: null, prefix: "10.0.0.0/8", ge: null, le: null,
+    rule_number: String(n), action: "permit", description: null, prefix: "10.0.0.0/8", ge: null, le: null,
   });
 
   it("a new rule starts with a free number of the served range and the first served action", () => {
@@ -36,7 +36,7 @@ describe("access-list form helpers", () => {
     ranges: { rule: { min: 1, max: 65535 }, ipv4_list: { min: 0, max: 4294967295 } },
   } as AccessListCapabilitiesResponse;
   const rule = (over: Partial<AccessListRule> = {}): AccessListRule => ({
-    rule_number: 10,
+    rule_number: "10",
     action: "permit",
     description: null,
     source_any: false,
@@ -53,8 +53,8 @@ describe("access-list form helpers", () => {
 
   it("a new rule starts with a free number of the served range and the first served action", () => {
     assert.equal(startingAccessRuleForm([], caps).rule_number, "100");
-    assert.equal(startingAccessRuleForm([rule({ rule_number: 10 }), rule({ rule_number: 20 })], caps).rule_number, "21");
-    assert.equal(startingAccessRuleForm([rule({ rule_number: 65535 })], caps).rule_number, "1");
+    assert.equal(startingAccessRuleForm([rule({ rule_number: "10" }), rule({ rule_number: "20" })], caps).rule_number, "21");
+    assert.equal(startingAccessRuleForm([rule({ rule_number: "65535" })], caps).rule_number, "1");
     assert.equal(startingAccessRuleForm([], caps).action, "permit");
   });
 

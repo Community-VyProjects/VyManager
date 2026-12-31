@@ -656,7 +656,7 @@ def _own_paths(saved: Config, running: Config, version: str, instance_id: str) -
             nodes[("pki", "certificate", certificate)] = ()
         for family, numbers in wan_access.own_rules(config).items():
             for number in numbers:
-                nodes[("firewall", family, wan_access.CHAIN, "filter", "rule", str(number))] = ()
+                nodes[("firewall", family, wan_access.CHAIN, "filter", "rule", number)] = ()
     # After the user: with that one taken whole there is no key left to look at.
     nodes[(*_USER_PATH, "authentication", "public-keys", key)] = ("type", "key")
     paths: List[Tuple[str, ...]] = []

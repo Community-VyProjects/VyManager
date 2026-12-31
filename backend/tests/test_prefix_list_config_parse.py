@@ -54,14 +54,14 @@ def test_parse_config_every_leaf():
         "list_type": "ipv4",
         "description": "corp nets",
         "rules": [
-            {"rule_number": 10, "action": "deny", "description": "lab", "prefix": "10.0.0.0/8", "ge": 16, "le": 24},
-            {"rule_number": 20, "action": "permit", "description": None, "prefix": "172.16.0.0/12", "ge": None, "le": None},
+            {"rule_number": "10", "action": "deny", "description": "lab", "prefix": "10.0.0.0/8", "ge": 16, "le": 24},
+            {"rule_number": "20", "action": "permit", "description": None, "prefix": "172.16.0.0/12", "ge": None, "le": None},
         ],
     }
     empty, v6 = parsed["ipv6_lists"]
     assert empty == {"name": "EMPTY", "list_type": "ipv6", "description": None, "rules": []}
     assert v6["rules"] == [
-        {"rule_number": 1, "action": "permit", "description": None, "prefix": "2001:db8::/32", "ge": 48, "le": 64},
+        {"rule_number": "1", "action": "permit", "description": None, "prefix": "2001:db8::/32", "ge": 48, "le": 64},
     ]
     # The router model takes the parse unchanged.
     assert PrefixListConfigResponse(**parsed).model_dump() == parsed
@@ -78,7 +78,7 @@ def test_bad_shapes_read_as_unset():
     tree = {"policy": {"prefix-list": {"A": {"rule": {"x": {}, "3": {"ge": "abc", "le": {}}}}}}}
     (only,) = _parse(tree)["ipv4_lists"]
     assert only["rules"] == [
-        {"rule_number": 3, "action": None, "description": None, "prefix": None, "ge": None, "le": None},
+        {"rule_number": "3", "action": None, "description": None, "prefix": None, "ge": None, "le": None},
     ]
 
 
@@ -86,8 +86,8 @@ def test_rule_trees():
     mapper = _mapper("1.4")
     trees = mapper.rule_trees(TREE, "ipv4", "CORP")
     assert trees is not None
-    assert sorted(trees) == [10, 20]
-    assert trees[20] == {"action": "permit", "prefix": "172.16.0.0/12"}
+    assert sorted(trees) == ["10", "20"]
+    assert trees["20"] == {"action": "permit", "prefix": "172.16.0.0/12"}
     assert mapper.rule_trees(TREE, "ipv6", "EMPTY") == {}
     assert mapper.rule_trees(TREE, "ipv6", "CORP") is None
 

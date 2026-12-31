@@ -103,9 +103,9 @@ export function ZoneRulePanel({
   };
 
   const title = existing
-    ? t("rulePanel.editTitle", { number: String(existing.rule_number) })
+    ? t("rulePanel.editTitle", { number: existing.rule_number })
     : cloned
-      ? tp("rule.clone", { number: String(cloned.rule_number) })
+      ? tp("rule.clone", { number: cloned.rule_number })
       : t("rulePanel.newTitle");
   const zoneNames = zones.map((zone) => zone.name);
   const pairFixed = !!sourceZone && !!destZone;
@@ -180,7 +180,7 @@ export function ZoneRulePanel({
           {confirmingDelete && existing ? (
             <>
               <span className="flex-1 text-xs text-destructive">
-                {t("rulePanel.deleteConfirm", { number: String(existing.rule_number) })}
+                {t("rulePanel.deleteConfirm", { number: existing.rule_number })}
               </span>
               <Button variant="outline" size="sm" onClick={() => setConfirmingDelete(false)} disabled={busy}>
                 {tc("cancel")}
@@ -199,7 +199,7 @@ export function ZoneRulePanel({
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => setConfirmingDelete(true)}
                   disabled={busy}
-                  aria-label={tp("rule.delete", { number: String(existing.rule_number) })}
+                  aria-label={tp("rule.delete", { number: existing.rule_number })}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>

@@ -395,7 +395,7 @@ def test_reorder_rejects_a_partial_list(client, numbers):
     test_client, executed = client
     resp = _reorder(test_client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the list"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert executed == []
 
 

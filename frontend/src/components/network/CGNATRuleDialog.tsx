@@ -14,10 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { firstFreeRuleNumber } from "@/lib/rule-list";
 import { natService, type CGNATConfig, type CGNATRanges, type CGNATRule } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import {
-  nextCGNATRuleNumber,
   poolsUsedByOtherRules,
   ruleProblem,
   type CGNATRuleFields,
@@ -47,7 +47,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, ranges, onSu
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ruleNumber = rule ? rule.rule_number : nextCGNATRuleNumber(config.rules, ranges);
+  const ruleNumber = rule ? rule.rule_number : firstFreeRuleNumber(config.rules, ranges.cgnat_rule_number);
   // A pool can back one rule only; the edited rule's own pools stay listed.
   const used = poolsUsedByOtherRules(config.rules, rule?.rule_number ?? null);
   const internalNames = config.internal_pools.map((pool) => pool.name).filter((name) => !used.internal.has(name));

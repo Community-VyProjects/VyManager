@@ -69,7 +69,7 @@ interface BridgeRuleModalProps {
   onOpenChange: (open: boolean) => void;
   chain: string;
   capabilities: BridgeCapabilities;
-  existingRuleNumbers: number[];
+  existingRuleNumbers: string[];
   /** Configured VRFs: an interface `name` leaf also takes a VRF. */
   vrfNames: string[];
   interfaceGroupNames: string[];
@@ -195,8 +195,8 @@ export function BridgeRuleModal({
   const [rateUnit, setRateUnit] = useState<LimitRateUnit>(() => splitLimitRate(existing?.limit_rate ?? "").unit ?? "second");
   const chainLabel = useChainLabel();
 
-  // 0 when every number is taken: the save check refuses it.
-  const nextRuleNumber = Number(freeRuleNumber(existingRuleNumbers, capabilities.ranges.rule_number));
+  // Blank when every number is taken: the save check refuses it.
+  const nextRuleNumber = freeRuleNumber(existingRuleNumbers, capabilities.ranges.rule_number);
 
   const set = <K extends keyof BridgeRuleDraft>(field: K, value: BridgeRuleDraft[K]) =>
     setDraft((current) => ({ ...current, [field]: value }));
@@ -527,7 +527,7 @@ export function BridgeRuleModal({
           <DialogTitle>{isEdit ? t("ruleModal.editTitle") : t("ruleModal.createTitle")}</DialogTitle>
           <DialogDescription className="sr-only">
             {isEdit
-              ? t("ruleModal.editDescription", { number: String(existing.rule_number), chain: chainLabel(chain) })
+              ? t("ruleModal.editDescription", { number: existing.rule_number, chain: chainLabel(chain) })
               : t("ruleModal.createDescription", { chain: chainLabel(chain) })}
           </DialogDescription>
         </DialogHeader>
@@ -555,11 +555,11 @@ export function BridgeRuleModal({
                   <p className="text-sm text-muted-foreground">
                     {isEdit ? (
                       <>
-                        {t.rich("ruleModal.editingRule", { number: String(existing.rule_number), num: ruleNumberChunk })}
+                        {t.rich("ruleModal.editingRule", { number: existing.rule_number, num: ruleNumberChunk })}
                         <span className="sr-only">{t("ruleModal.ruleNumberFixed")}</span>
                       </>
                     ) : (
-                      t.rich("ruleModal.willBeCreatedAs", { number: String(nextRuleNumber), num: ruleNumberChunk })
+                      t.rich("ruleModal.willBeCreatedAs", { number: nextRuleNumber, num: ruleNumberChunk })
                     )}
                   </p>
                 </div>

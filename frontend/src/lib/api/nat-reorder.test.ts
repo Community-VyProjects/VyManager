@@ -16,7 +16,7 @@ function assert(cond: unknown, message: string): void {
 }
 
 const redirectOnly: DestinationNATRule = {
-  rule_number: 20,
+  rule_number: "20",
   disable: false,
   exclude: false,
   log: false,
@@ -26,7 +26,7 @@ const redirectOnly: DestinationNATRule = {
 };
 
 const backendOnly: DestinationNATRule = {
-  rule_number: 10,
+  rule_number: "10",
   disable: false,
   exclude: false,
   log: false,
@@ -34,8 +34,8 @@ const backendOnly: DestinationNATRule = {
 };
 
 // Each rule goes back exactly as GET /config returned it, minus its number.
-const items = buildNatReorderItems([redirectOnly, backendOnly], [10, 20]);
-assert(items[0].old_number === 20 && items[0].new_number === 10, "number mapping lost");
+const items = buildNatReorderItems([redirectOnly, backendOnly], ["10", "20"]);
+assert(items[0].old_number === "20" && items[0].new_number === "10", "number mapping lost");
 const redirectData = items[0].rule_data as Record<string, unknown>;
 assert(!("rule_number" in redirectData), "rule_number must not be sent");
 assert(JSON.stringify(redirectData.translation) === JSON.stringify({ redirect: { port: "8080" } }), "redirect port dropped");
@@ -48,13 +48,13 @@ assert(
 );
 
 const portOnly: SourceNATRule = {
-  rule_number: 30,
+  rule_number: "30",
   disable: false,
   exclude: false,
   log: false,
   translation: { port: "443" },
 };
-const sourceItems = buildNatReorderItems([portOnly], [30]);
+const sourceItems = buildNatReorderItems([portOnly], ["30"]);
 const { rule_number: _number, ...portData } = portOnly;
 void _number;
 assert(JSON.stringify(sourceItems[0].rule_data) === JSON.stringify(portData), "source rule changed on the way out");

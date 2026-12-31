@@ -1,4 +1,7 @@
-"""The shared reorder walk (``vyos_mappers.rule_tree.tree_set_paths``) and its project lock.
+"""The rules of a ``rule`` node (``vyos_mappers.rule_tree``): the shared reader, moves and walk, and their project lock.
+
+``numbered_trees`` reads the rules, keyed by the text the router stores;
+``reorder_moves`` says which rule gets which number.
 
 A rule reorder renumbers by delete and set: each rule that moves is recreated
 from the config subtree the device holds. One function turns that subtree into
@@ -10,15 +13,20 @@ set paths.
    ``rule_tree_paths``) only returns ``tree_set_paths`` of a path built from
    its rule number and of the subtree it was given.
 3. No other backend function walks a config subtree into paths.
+4. No other backend function reads the rules of a ``rule`` node.
 
-The tests enumerate the project; the only hand-kept list is ``EXEMPT`` (each
-row with its reason).
+The tests enumerate the project; the hand-kept lists are ``EXEMPT`` and
+``OTHER_READERS`` (each row with its reason) and ``NOT_READS``.
 
-Limits of the scan: one function is read at a time. A copy is a function that
+Limits of the scan of the walk: one function is read at a time. A copy is a function that
 tests a value with ``isinstance(..., dict)`` and extends a path with a
 stringified part (``path + [str(key)]`` or ``[*path, str(key)]``); a walk
 that never calls ``str`` on the part it appends, or that is split over two
 functions so that neither holds both, is not seen.
+
+Limits of the scan of the readers: it goes by the word ``"rule"`` where the
+node is read. A function that is handed the node, or a path to it, and does
+not rekey it is not seen.
 """
 
 import ast
@@ -28,7 +36,7 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 from tests.backend_sources import backend_trees
-from vyos_mappers.rule_tree import tree_set_paths
+from vyos_mappers.rule_tree import numbered_trees, reorder_moves, tree_set_paths
 
 SHARED = "vyos_mappers/rule_tree.py"
 
@@ -105,6 +113,155 @@ def test_the_base_path_is_not_changed():
     paths = tree_set_paths(base, {"action": "deny", "source": {"any": {}}})
     assert base == BASE
     assert [path[: len(BASE)] for path in paths] == [BASE] * 3
+
+
+# =============================================================================
+# The reader and the moves
+# =============================================================================
+
+
+def test_rules_are_keyed_as_stored_and_run_by_number():
+    # Both labs keep ``010`` as its own rule beside ``10``.
+    node = {"100": {"action": "deny"}, 20: {}, "010": {"action": "permit"}, "9": None, "10": {}}
+    trees = numbered_trees(node)
+    assert list(trees) == ["9", "010", "10", "20", "100"]
+    assert trees["010"] is node["010"]
+    assert trees["9"] is None
+
+
+def test_a_key_that_is_no_number_is_no_rule():
+    # U+00B2 is a digit for ``isdigit`` and U+0663 a decimal; ``int`` refuses the first one.
+    assert numbered_trees({"x": {}, "": {}, "-1": {}, "1.5": {}, "\u00b2": {}, "\u0663": {}, "7": {}}) == {"7": {}}
+
+
+@pytest.mark.parametrize("node", [None, {}, "10", ["10"], 10])
+def test_a_node_without_rules_has_none(node):
+    assert numbered_trees(node) == {}
+
+
+def test_a_moved_rule_takes_the_number_of_its_new_place():
+    rules = {"100": {}, "010": {}, "20": {}}
+    assert reorder_moves(rules, ["20", "010", "100"]) == [("20", "010"), ("010", "20")]
+    assert reorder_moves(rules, ["010", "20", "100"]) == []
+
+
+def test_two_spellings_of_one_number_are_two_rules():
+    assert reorder_moves(["10", "010"], ["10", "010"]) == [("10", "010"), ("010", "10")]
+
+
+@pytest.mark.parametrize("order", [[], ["10"], ["10", "20", "30"], ["10", "10"], ["010", "20"], ["10", "20", "20"]])
+def test_an_order_that_is_not_every_rule_once_is_refused(order):
+    with pytest.raises(ValueError, match="^The new order must list every configured rule number exactly once$"):
+        reorder_moves(["10", "20"], order)
+
+
+# file -> function -> why it reads a ``rule`` node by itself. None of them reads a rule's number.
+OTHER_READERS: Dict[str, Dict[str, str]] = {
+    "router_setup_firewall.py": {"own_firewall": "counts the rules"},
+    "vyos_mappers/interfaces/vpp_config_parse.py": {"_feature_interfaces": "the interfaces the NAT44 exclude rules name"},
+}
+
+# Calls that take the word "rule" and read no config: a check of one number, and a path under a list.
+NOT_READS = ("stored_number", "_stored_number", "_path")
+
+
+def _is_rule(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value == "rule"
+
+
+def _name(node: ast.AST) -> str:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def _ends_in_rule(node: ast.AST) -> bool:
+    """A path ``[..., "rule"]``, on its own or added to another."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        node = node.right
+    return isinstance(node, (ast.List, ast.Tuple)) and bool(node.elts) and _is_rule(node.elts[-1])
+
+
+def _reads_rules(node: ast.AST) -> bool:
+    """``<x>["rule"]``, or a call that is given ``"rule"`` or a path that ends in it."""
+    if isinstance(node, ast.Subscript):
+        return _is_rule(node.slice) and _name(node.value) != "RANGES"
+    if not isinstance(node, ast.Call) or _name(node.func) in NOT_READS:
+        return False
+    return any(_is_rule(arg) or _ends_in_rule(arg) for arg in [*node.args, *(word.value for word in node.keywords)])
+
+
+def _rekeys(node: ast.AST) -> bool:
+    """``{int(number): tree for number, tree in <x>.items()}``, or every child of a node under ``str(number)``."""
+    if not isinstance(node, ast.DictComp) or not isinstance(node.key, ast.Call) or len(node.key.args) != 1:
+        return False
+    loop = node.generators[0]
+    return (
+        (_name(node.key.func) == "int" or (_name(node.key.func) == "str" and not loop.ifs))
+        and isinstance(loop.iter, ast.Call)
+        and _name(loop.iter.func) == "items"
+        and isinstance(loop.target, ast.Tuple)
+        and _name(node.key.args[0]) == _name(loop.target.elts[0]) != ""
+    )
+
+
+def _own_readers(module: ast.Module) -> Set[str]:
+    """Functions that read a ``rule`` node without handing it straight to ``numbered_trees``, and names for "rule"."""
+    found: Set[str] = {
+        ast.unparse(target)
+        for node in ast.walk(module) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value and _is_rule(node.value)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+    }
+    for function in ast.walk(module):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        shared = {
+            id(node.args[0]) for node in ast.walk(function)
+            if isinstance(node, ast.Call) and _is_call_of(node, "numbered_trees") and node.args
+        }
+        if any((_reads_rules(node) and id(node) not in shared) or _rekeys(node) for node in ast.walk(function)):
+            found.add(function.name)
+    return found
+
+
+@pytest.mark.parametrize("body", [
+    # The eight copies this replaced, in their four spellings.
+    'rules = _dict(_dict(family[name]).get("rule"))\n    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}',
+    'return {int(number): tree for number, tree in _dict(_dict(raw).get("rule")).items() if str(number).isdecimal()}',
+    'for key in table_path(table, af):\n        node = node.get(key)\n    return {str(number): subtree for number, subtree in node.items()}',
+    'return [(family, int(n), r) for n, r in sorted(_entries(_node(raw, family), "rule").items(), key=lambda x: int(x[0]))]',
+    # Other ways to the same node.
+    'return x["rule"]',
+    'return x.get("rule", {})',
+    'return x.pop("rule", {})',
+    'return self._entries(x, "rule")',
+    'return _entries(x, "rule", {})',
+    'return _section(x, "rule")',
+    'return _node_at(x, ["policy", "route", name, "rule"])',
+    'return _node_at(x, base + ["rule"])',
+    'return _entries(x, name="rule")',
+    'return _parse_rules(x.get("rule") or {})',
+    'return numbered_trees(_dict(x.get("rule")))',
+])
+def test_the_scan_sees_a_private_reader(body):
+    assert _own_readers(ast.parse(f"def f(x):\n    {body}\n")) == {"f"}
+
+
+@pytest.mark.parametrize("name", ["RULE", "RULE: str"])
+def test_the_scan_sees_another_name_for_the_node(name):
+    assert _own_readers(ast.parse(f'{name} = "rule"\n\ndef f(x):\n    return x.get(RULE)\n')) == {"RULE"}
+
+
+@pytest.mark.parametrize("body", [
+    'numbered_trees(x.get("rule"))', 'numbered_trees(_entries(x, "rule"))', 'x.get("rules")', 'stored_number("rule", x, RANGES["rule"])',
+    'self._path(name, "rule", rule)', '["policy", "route", name, "rule", rule]', '{int(old): int(new) for old, new in moves}',
+    '{str(kind): name for kind, name in x.items() if name}',
+])
+def test_the_scan_leaves_other_code_alone(body):
+    assert _own_readers(ast.parse(f"def f(x):\n    return {body}\n")) == set()
+
+
+def test_no_other_function_reads_the_rules_of_a_config():
+    found = {file: names for file, module in _project() if file != SHARED and (names := _own_readers(module))}
+    assert found == {file: set(functions) for file, functions in OTHER_READERS.items()}
 
 
 # =============================================================================

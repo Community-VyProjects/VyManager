@@ -50,7 +50,7 @@ export function AccessListRuleModal({
     existing ? ruleFormFrom(existing) : startingRuleForm(accessList.rules, capabilities),
   );
   const extended = isExtendedList(capabilities, accessList.list_type, accessList.number);
-  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
+  const ruleNumber = lockedIdentity(existing, (r) => r.rule_number, form.rule_number);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -68,8 +68,8 @@ export function AccessListRuleModal({
       return;
     }
     // The write target is the stored rule number on edit, never the form.
-    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(accessList.list_type, form).rule_number);
+    const write = modalWriteKind(existing ? { name: existing.rule_number } : null);
+    const target = write.kind === "update" ? write.name : normalizeRuleForm(accessList.list_type, form).rule_number;
     setSaving(true);
     setError(null);
     try {

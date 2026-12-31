@@ -1,3 +1,4 @@
+import { isRuleNumberTaken } from "../rule-list";
 import { firstRangeIssue, rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { parseWhole, type NumberRange } from "../validators/number-range";
@@ -658,7 +659,7 @@ export function ruleProblem(
   if (!number) return problem("required", "number");
   const outside = rangeIssue("range", number, ranges.rule_number);
   if (outside) return { ...outside, field: "number" };
-  if (!isEdit && existing.some((other) => text(other) === number)) {
+  if (!isEdit && isRuleNumberTaken(number, existing)) {
     return problem("exists", "number", { value: number });
   }
   return localSitesProblem(rule);

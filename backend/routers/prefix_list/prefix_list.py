@@ -16,16 +16,20 @@ from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field, rule_order_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.prefix_list import PrefixListBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.prefix_list.prefix_list import RANGES, PrefixListMapper
+from vyos_mappers.rule_tree import reorder_moves
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/prefix-list", tags=["prefix-list"])
 
 ListType = Literal["ipv4", "ipv6"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule"])
+RuleOrderField = rule_order_field("rule number", RANGES["rule"])
 
 
 # ============================================================================
@@ -34,7 +38,7 @@ ListType = Literal["ipv4", "ipv6"]
 
 
 class PrefixListRule(BaseModel):
-    rule_number: int
+    rule_number: str
     action: Optional[str] = None
     description: Optional[str] = None
     prefix: Optional[str] = None
@@ -65,7 +69,7 @@ class PrefixListBatchRequest(BaseModel):
     """One commit on one list. Rule ops need rule_number; list ops take none."""
     list_type: ListType
     name: str = Field(..., min_length=1)
-    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
+    rule_number: Optional[RuleNumberField] = None
     operations: List[PrefixListBatchOperation]
 
     @field_validator("name")
@@ -80,14 +84,7 @@ class ReorderRequest(BaseModel):
     """New order of a list's rules; each listed number takes the next sorted slot."""
     list_type: ListType
     name: str = Field(..., min_length=1)
-    rule_numbers: List[int] = Field(..., min_length=1)
-
-    @field_validator("rule_numbers")
-    @classmethod
-    def no_duplicates(cls, value: List[int]) -> List[int]:
-        if len(set(value)) != len(value):
-            raise ValueError("rule_numbers must not repeat")
-        return value
+    rule_numbers: RuleOrderField = Field(..., min_length=1)
 
 
 class VyOSResponse(BaseModel):
@@ -153,7 +150,6 @@ async def prefix_list_batch_configure(http_request: Request, body: PrefixListBat
     try:
         service = get_session_vyos_service(http_request)
         builder = PrefixListBatchBuilder(version=service.get_version())
-        rule = str(body.rule_number) if body.rule_number else None
 
         try:
             for operation in body.operations:
@@ -162,7 +158,7 @@ async def prefix_list_batch_configure(http_request: Request, body: PrefixListBat
                     operation.op,
                     body.list_type,
                     operation.value,
-                    bound={"name": body.name, "rule": rule},
+                    bound={"name": body.name, "rule": body.rule_number},
                 )
         except ValueError as exc:
             # The builder raises ValueError for a name or value the lab rejects.
@@ -201,21 +197,18 @@ async def reorder_prefix_list_rules(http_request: Request, body: ReorderRequest)
         trees = mapper.rule_trees(full_config or {}, body.list_type, body.name)
         if trees is None:
             raise HTTPException(status_code=404, detail=f"Prefix list {body.name} not found")
-        if set(trees) != set(body.rule_numbers):
-            raise HTTPException(status_code=400, detail="rule_numbers must list every rule of the list")
-
-        targets = sorted(body.rule_numbers)
-        moves = [(old, new) for old, new in zip(body.rule_numbers, targets) if old != new]
-        if not moves:
-            return VyOSResponse(success=True, data={"message": "Rules reordered"})
 
         try:
+            moves = reorder_moves(trees, body.rule_numbers)
             for old, _ in moves:
-                builder.delete_rule(body.list_type, body.name, str(old))
+                builder.delete_rule(body.list_type, body.name, old)
             for old, new in moves:
-                builder.restore_rule(body.list_type, body.name, str(new), trees[old])
+                builder.restore_rule(body.list_type, body.name, new, trees[old])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+        if builder.is_empty():
+            return VyOSResponse(success=True, data={"message": "Rules reordered"})
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

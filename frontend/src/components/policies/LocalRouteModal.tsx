@@ -51,7 +51,7 @@ interface LocalRouteModalProps {
   /** The rule being edited, or null to create one. */
   existing: LocalRouteRule | null;
   /** The family's rule numbers as loaded. */
-  ruleNumbers: number[];
+  ruleNumbers: string[];
   capabilities: LocalRouteCapabilitiesResponse;
 }
 
@@ -84,7 +84,7 @@ export function LocalRouteModal({
   );
   const [drafts, setDrafts] = useState<LocalRouteRuleDrafts>(NO_DRAFTS);
   const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
-  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
+  const ruleNumber = lockedIdentity(existing, (r) => r.rule_number, form.rule_number);
 
   const set = (patch: Partial<LocalRouteRuleForm>) => setForm((current) => ({ ...current, ...patch }));
 
@@ -96,8 +96,8 @@ export function LocalRouteModal({
     setError(null);
     if (problem) return;
     // The write target is the stored rule number on edit, never the form.
-    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(saved).rule_number);
+    const write = modalWriteKind(existing ? { name: existing.rule_number } : null);
+    const target = write.kind === "update" ? write.name : normalizeRuleForm(saved).rule_number;
     setSaving(true);
     try {
       await localRouteService.saveRule(ruleType, target, existing, saved);

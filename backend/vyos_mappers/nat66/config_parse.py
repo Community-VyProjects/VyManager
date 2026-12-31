@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 if TYPE_CHECKING:
     from .nat66 import NAT66Mapper
 
@@ -32,16 +34,10 @@ def _parse_side(side_config: Any, match_key: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def _parse_rules(rules_config: Any, match_key: str, direction: str) -> List[Dict[str, Any]]:
+def _parse_rules(section: Any, match_key: str, direction: str) -> List[Dict[str, Any]]:
     """Source rules match on prefix and an outbound interface; destination rules on address and an inbound interface."""
-    if not isinstance(rules_config, dict):
-        return []
     rules = []
-    for rule_num_str, rule_data in rules_config.items():
-        try:
-            rule_number = int(rule_num_str)
-        except (ValueError, TypeError):
-            continue
+    for rule_number, rule_data in numbered_trees((section or {}).get("rule")).items():
         if not isinstance(rule_data, dict):
             rule_data = {}
 
@@ -64,15 +60,14 @@ def _parse_rules(rules_config: Any, match_key: str, direction: str) -> List[Dict
             } if isinstance(translation_config, dict) and translation_config else None,
         })
 
-    rules.sort(key=lambda rule: rule["rule_number"])
     return rules
 
 
 def parse_config(_mapper: "NAT66Mapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return the GET /config shape: source and destination rules plus their total."""
     nat66_config = full_config.get("nat66") or {}
-    source_rules = _parse_rules((nat66_config.get("source") or {}).get("rule"), "prefix", "outbound")
-    destination_rules = _parse_rules((nat66_config.get("destination") or {}).get("rule"), "address", "inbound")
+    source_rules = _parse_rules(nat66_config.get("source"), "prefix", "outbound")
+    destination_rules = _parse_rules(nat66_config.get("destination"), "address", "inbound")
     return {
         "source_rules": source_rules,
         "destination_rules": destination_rules,

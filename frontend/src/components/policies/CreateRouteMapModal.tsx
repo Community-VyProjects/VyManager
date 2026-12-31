@@ -105,7 +105,7 @@ export function CreateRouteMapModal({
         mapCreated = true;
         setCreated(name);
       }
-      await routeMapService.saveRule(name, Number(normalizeRuleForm(saved).rule_number), null, saved, capabilities);
+      await routeMapService.saveRule(name, normalizeRuleForm(saved).rule_number, null, saved, capabilities);
     } catch (err) {
       const reason = caughtMessage(err, mapCreated ? tr("addFailed") : t("create.failed"));
       // The route-map is on the device: say so above the device's reason for the rule.

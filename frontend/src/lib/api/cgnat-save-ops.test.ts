@@ -9,7 +9,6 @@ import {
   internalPoolWithDraft,
   isCGNATRange,
   logAllocationOps,
-  nextCGNATRuleNumber,
   poolDeleteOps,
   poolDeleteProblem,
   poolsUsedByOtherRules,
@@ -49,13 +48,13 @@ const EXTERNAL: CGNATExternalPool = {
 
 const INTERNAL: CGNATInternalPool = { name: "T-INT", ranges: ["100.64.0.0/24", "100.64.1.1-100.64.1.20"] };
 
-const RULE: CGNATRule = { rule_number: 100, source_pool: "T-INT", translation_pool: "T-EXT" };
+const RULE: CGNATRule = { rule_number: "100", source_pool: "T-INT", translation_pool: "T-EXT" };
 
 const CONFIG: CGNATConfig = {
   log_allocation: false,
   external_pools: [EXTERNAL, { name: "T-EXT2", ranges: [{ range: "203.0.113.1/32" }] }],
   internal_pools: [INTERNAL, { name: "T-INT2", ranges: ["100.65.0.0/24"] }],
-  rules: [RULE, { rule_number: 101, source_pool: "T-INT2", translation_pool: "T-EXT2" }],
+  rules: [RULE, { rule_number: "101", source_pool: "T-INT2", translation_pool: "T-EXT2" }],
 };
 
 function externalFields(pool: CGNATExternalPool): CGNATExternalPoolFields {
@@ -174,22 +173,14 @@ describe("internal pool add box", () => {
 
 describe("rule problems and helpers", () => {
   it("requires both pools and a free rule number", () => {
-    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, RANGES, 100), { problem: "sourcePoolRequired", params: {} });
-    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, 100), { problem: "translationPoolRequired", params: {} });
-    assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, 100), null);
+    assert.deepEqual(ruleProblem({ sourcePool: " ", translationPool: "T-EXT" }, RANGES, "100"), { problem: "sourcePoolRequired", params: {} });
+    assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "" }, RANGES, "100"), { problem: "translationPoolRequired", params: {} });
+    assert.equal(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, "100"), null);
     assert.deepEqual(ruleProblem({ sourcePool: "T-INT", translationPool: "T-EXT" }, RANGES, null), { problem: "ruleNumbersExhausted", params: { min: 100, max: 999999 } });
   });
 
-  it("numbers a new rule from the first free number from 100, null when none is free", () => {
-    assert.equal(nextCGNATRuleNumber([], RANGES), 100);
-    assert.equal(nextCGNATRuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 5 }], RANGES), 101);
-    assert.equal(nextCGNATRuleNumber([{ rule_number: 999998 }], RANGES), 100);
-    const all = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: 100 + i }));
-    assert.equal(nextCGNATRuleNumber(all, RANGES), null);
-  });
-
   it("lists the pools other rules use, keeping the edited rule's own", () => {
-    assert.deepEqual(poolsUsedByOtherRules(CONFIG.rules, 100), { internal: new Set(["T-INT2"]), external: new Set(["T-EXT2"]) });
+    assert.deepEqual(poolsUsedByOtherRules(CONFIG.rules, "100"), { internal: new Set(["T-INT2"]), external: new Set(["T-EXT2"]) });
     assert.deepEqual(poolsUsedByOtherRules(CONFIG.rules, null), {
       internal: new Set(["T-INT", "T-INT2"]),
       external: new Set(["T-EXT", "T-EXT2"]),
@@ -197,14 +188,14 @@ describe("rule problems and helpers", () => {
   });
 
   it("blocks deleting a pool a rule uses and the last rule while pools exist", () => {
-    assert.deepEqual(poolDeleteProblem(CONFIG, "external", "T-EXT2"), { problem: "poolInUse", params: { name: "T-EXT2", rule: 101 } });
-    assert.deepEqual(poolDeleteProblem(CONFIG, "internal", "T-INT"), { problem: "poolInUse", params: { name: "T-INT", rule: 100 } });
+    assert.deepEqual(poolDeleteProblem(CONFIG, "external", "T-EXT2"), { problem: "poolInUse", params: { name: "T-EXT2", rule: "101" } });
+    assert.deepEqual(poolDeleteProblem(CONFIG, "internal", "T-INT"), { problem: "poolInUse", params: { name: "T-INT", rule: "100" } });
     const spare = { ...CONFIG, internal_pools: [...CONFIG.internal_pools, { name: "T-SPARE", ranges: ["10.0.0.0/24"] }] };
     assert.equal(poolDeleteProblem(spare, "internal", "T-SPARE"), null);
-    assert.equal(ruleDeleteProblem(CONFIG, 101), null);
+    assert.equal(ruleDeleteProblem(CONFIG, "101"), null);
     const one = { ...CONFIG, rules: [RULE] };
-    assert.deepEqual(ruleDeleteProblem(one, 100), { problem: "lastRule", params: {} });
-    assert.equal(ruleDeleteProblem({ ...one, external_pools: [], internal_pools: [] }, 100), null);
+    assert.deepEqual(ruleDeleteProblem(one, "100"), { problem: "lastRule", params: {} });
+    assert.equal(ruleDeleteProblem({ ...one, external_pools: [], internal_pools: [] }, "100"), null);
   });
 });
 
@@ -359,7 +350,7 @@ describe("op coverage", () => {
     });
     const reorderOps: string[] = [];
     apiClient.post = (async (endpoint: string, body: unknown) => {
-      const items = (body as { nat_type?: string; rules?: { new_number: number | null }[] }).rules ?? [];
+      const items = (body as { nat_type?: string; rules?: { new_number: string | null }[] }).rules ?? [];
       if (
         endpoint === "/vyos/nat/reorder" &&
         (body as { nat_type?: string }).nat_type === "cgnat" &&
@@ -370,7 +361,7 @@ describe("op coverage", () => {
       return { success: true };
     }) as typeof apiClient.post;
     try {
-      await natService.deleteAndCompactCGNATRules(100);
+      await natService.deleteAndCompactCGNATRules("100");
     } finally {
       apiClient.post = original.post;
       natService.getConfig = original.getConfig;
@@ -387,9 +378,9 @@ describe("service", () => {
     await service.saveCGNATExternalPool(EXTERNAL, externalFields(EXTERNAL));
     await service.saveCGNATExternalPool(EXTERNAL, { ...externalFields(EXTERNAL), perUserLimitPort: " " });
     await service.saveCGNATInternalPool(INTERNAL, { name: "T-INT", ranges: ["100.64.0.0/24"] });
-    await service.saveCGNATRule(null, 102, { sourcePool: "T-INT", translationPool: "T-EXT" });
-    await service.saveCGNATRule(RULE, 999, { sourcePool: "T-INT", translationPool: "T-EXT2" });
-    await service.saveCGNATRule(RULE, 999, { sourcePool: "T-INT", translationPool: "T-EXT" });
+    await service.saveCGNATRule(null, "102", { sourcePool: "T-INT", translationPool: "T-EXT" });
+    await service.saveCGNATRule(RULE, "999", { sourcePool: "T-INT", translationPool: "T-EXT2" });
+    await service.saveCGNATRule(RULE, "999", { sourcePool: "T-INT", translationPool: "T-EXT" });
     await service.deleteCGNATPool("internal", "T-INT2");
     await service.setCGNATLogAllocation(false, true);
     await service.setCGNATLogAllocation(true, true);
@@ -407,7 +398,7 @@ describe("service", () => {
         operations: [{ op: "delete_cgnat_pool_internal_range", value: "100.64.1.1-100.64.1.20" }],
       },
       {
-        rule_number: 102,
+        rule_number: "102",
         nat_type: "cgnat",
         operations: [
           { op: "set_cgnat_rule" },
@@ -415,7 +406,7 @@ describe("service", () => {
           { op: "set_cgnat_rule_translation_pool", value: "T-EXT" },
         ],
       },
-      { rule_number: 100, nat_type: "cgnat", operations: [{ op: "set_cgnat_rule_translation_pool", value: "T-EXT2" }] },
+      { rule_number: "100", nat_type: "cgnat", operations: [{ op: "set_cgnat_rule_translation_pool", value: "T-EXT2" }] },
       { item_name: "T-INT2", nat_type: "cgnat", operations: [{ op: "delete_cgnat_pool_internal" }] },
       { nat_type: "cgnat", operations: [{ op: "set_cgnat_log_allocation" }] },
       { nat_type: "cgnat", operations: [{ op: "delete_cgnat" }] },
@@ -434,7 +425,7 @@ describe("service", () => {
       return { success: true };
     }) as typeof apiClient.post;
     try {
-      await natService.deleteAndCompactCGNATRules(100);
+      await natService.deleteAndCompactCGNATRules("100");
     } finally {
       apiClient.post = original.post;
       natService.getConfig = original.getConfig;
@@ -444,8 +435,8 @@ describe("service", () => {
       body: {
         nat_type: "cgnat",
         rules: [
-          { old_number: 100, new_number: null, rule_data: null },
-          { old_number: 101, new_number: 100, rule_data: { source_pool: "T-INT2", translation_pool: "T-EXT2" } },
+          { old_number: "100", new_number: null, rule_data: null },
+          { old_number: "101", new_number: "100", rule_data: { source_pool: "T-INT2", translation_pool: "T-EXT2" } },
         ],
       },
     });
@@ -464,7 +455,7 @@ describe("service", () => {
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Rule must be defined!",
       );
       await assert.rejects(
-        natService.deleteAndCompactCGNATRules(101),
+        natService.deleteAndCompactCGNATRules("101"),
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Rule must be defined!",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
@@ -486,7 +477,7 @@ describe("service", () => {
     try {
       await natService.saveCGNATExternalPool(EXTERNAL, externalFields(EXTERNAL));
       await natService.saveCGNATInternalPool(INTERNAL, internalFields(INTERNAL));
-      await natService.saveCGNATRule(RULE, 100, { sourcePool: "T-INT", translationPool: "T-EXT" });
+      await natService.saveCGNATRule(RULE, "100", { sourcePool: "T-INT", translationPool: "T-EXT" });
       await natService.setCGNATLogAllocation(false, false);
       assert.equal(posts, 0);
     } finally {

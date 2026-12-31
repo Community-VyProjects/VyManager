@@ -31,7 +31,7 @@ def client(monkeypatch, commit):
 def _batch(test_client, operations, rule_type="ipv4"):
     return test_client.post(
         "/vyos/local-route/batch",
-        json={"rule_number": 10, "rule_type": rule_type, "operations": operations},
+        json={"rule_number": "10", "rule_type": rule_type, "operations": operations},
     )
 
 
@@ -89,11 +89,11 @@ def test_config_returns_parsed_rules(monkeypatch):
     }
     assert resp.json() == {
         "ipv4_rules": [
-            {**empty, "rule_number": 10, "source_addresses": ["192.0.2.1", "192.0.2.0/28"],
+            {**empty, "rule_number": "10", "source_addresses": ["192.0.2.1", "192.0.2.0/28"],
              "source_port": "80", "protocol": "tcp"},
-            {**empty, "rule_number": 20, "table": "100"},
+            {**empty, "rule_number": "20", "table": "100"},
         ],
-        "ipv6_rules": [{**empty, "rule_number": 5, "destination_addresses": ["2001:db8::8"]}],
+        "ipv6_rules": [{**empty, "rule_number": "5", "destination_addresses": ["2001:db8::8"]}],
         "total_ipv4": 2,
         "total_ipv6": 1,
     }
@@ -272,7 +272,7 @@ def test_batch_rejected_commit_reports_failure(client, commit, status, error):
     ("get", "/vyos/local-route/capabilities", None),
     ("get", "/vyos/local-route/config", None),
     ("post", "/vyos/local-route/batch", {
-        "rule_number": 10, "rule_type": "ipv4", "operations": [{"op": "set_local_route_rule"}],
+        "rule_number": "10", "rule_type": "ipv4", "operations": [{"op": "set_local_route_rule"}],
     }),
     ("post", "/vyos/local-route/reorder", {
         "rule_type": "ipv4", "rule_numbers": [10],
@@ -379,7 +379,7 @@ def test_reorder_rejects_a_list_that_is_not_the_family(reorder_client, numbers):
     test_client, executed = reorder_client
     resp = _reorder(test_client, numbers)
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the family"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert executed == []
 
 

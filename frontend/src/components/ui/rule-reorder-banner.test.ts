@@ -43,7 +43,7 @@ const DROPS_NOTHING_TO_SAVE: Record<string, RegExp> = {
 
 /** The count each screen hands the banner: what its save renumbers. */
 const COUNT: Record<string, RegExp> = {
-  "app/firewall/bridge/page.tsx": /const renumbered = reorderedRules\n\s*\? reorderedRules\.filter\(\(rule, index\) => rule\.rule_number !== REORDER_BASE \+ index\)\.length\n\s*: 0;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
+  "app/firewall/bridge/page.tsx": /const renumbered = reorderedRules\n\s*\? reorderedRules\.filter\(\(rule, index\) => rule\.rule_number !== reorderedNumber\(index\)\)\.length\n\s*: 0;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/firewall/policies/page.tsx": /const renumbered = moves\.filter\(\(entry\) => entry\.old_number !== entry\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/firewall/zones/page.tsx": /const renumbered = reorderedMoves\.filter\(\(move\) => move\.old_number !== move\.new_number\)\.length;[^]*<RuleReorderBanner\n\s*count=\{renumbered\}\n/,
   "app/network/nat/page.tsx": /\bcount=\{reorderMoveCount\(pendingOrder\.map\(\(rule\) => rule\.rule_number\)\)\}\n/,

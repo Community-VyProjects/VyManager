@@ -9,6 +9,8 @@ value or several.
 
 from typing import Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 _GROUPS = {
     "address": "address-group",
     "domain": "domain-group",
@@ -124,7 +126,7 @@ def _parse_rule(number: str, rule: Dict[str, Any]) -> Dict[str, Any]:
         match[f"time_{leaf}"] = _str(time.get(leaf))
 
     return {
-        "rule_number": int(number),
+        "rule_number": number,
         "description": _str(rule.get("description")),
         "disable": "disable" in rule,
         "log": "log" in rule,
@@ -136,19 +138,13 @@ def _parse_rule(number: str, rule: Dict[str, Any]) -> Dict[str, Any]:
 
 def _parse_policy(policy_type: str, name: str, raw: Any) -> Dict[str, Any]:
     policy = _dict(raw)
-    rules = [
-        _parse_rule(number, _dict(rule))
-        for number, rule in _dict(policy.get("rule")).items()
-        if str(number).isdigit()
-    ]
-    rules.sort(key=lambda item: item["rule_number"])
     return {
         "name": name,
         "policy_type": policy_type,
         "description": _str(policy.get("description")),
         "default_log": "default-log" in policy,
         "interfaces": _list(policy.get("interface")),
-        "rules": rules,
+        "rules": [_parse_rule(number, _dict(rule)) for number, rule in numbered_trees(policy.get("rule")).items()],
     }
 
 
@@ -165,10 +161,9 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def rule_trees(full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[int, Any]]:
-    """Raw rule subtrees of one policy keyed by number, or None when the policy is absent."""
+def rule_trees(full_config: Dict[str, Any], policy_type: str, name: str) -> Optional[Dict[str, Any]]:
+    """Raw rule subtrees of one policy keyed by stored number, or None when the policy is absent."""
     family = _dict(_dict(_dict(full_config).get("policy")).get(policy_type))
     if name not in family:
         return None
-    rules = _dict(_dict(family[name]).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}
+    return numbered_trees(_dict(family[name]).get("rule"))

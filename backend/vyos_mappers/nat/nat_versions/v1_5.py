@@ -7,6 +7,7 @@ here. Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List
 
+from ...rule_tree import RuleNumber
 from ..nat import NATMapper
 
 # ``nat cgnat`` bounds from the lab validators.
@@ -27,35 +28,35 @@ class NATMapper_v1_5(NATMapper):
 
     # ==================== Rule FQDN matches ====================
 
-    def get_source_rule_source_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
+    def get_source_rule_source_fqdn(self, rule_number: RuleNumber, fqdn: str) -> List[str]:
         """Get command path for source rule source FQDN."""
         return ["nat", "source", "rule", str(rule_number), "source", "fqdn", fqdn]
 
-    def get_source_rule_source_fqdn_path(self, rule_number: int) -> List[str]:
+    def get_source_rule_source_fqdn_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for source rule source FQDN (for deletion)."""
         return ["nat", "source", "rule", str(rule_number), "source", "fqdn"]
 
-    def get_source_rule_destination_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
+    def get_source_rule_destination_fqdn(self, rule_number: RuleNumber, fqdn: str) -> List[str]:
         """Get command path for source rule destination FQDN."""
         return ["nat", "source", "rule", str(rule_number), "destination", "fqdn", fqdn]
 
-    def get_source_rule_destination_fqdn_path(self, rule_number: int) -> List[str]:
+    def get_source_rule_destination_fqdn_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for source rule destination FQDN (for deletion)."""
         return ["nat", "source", "rule", str(rule_number), "destination", "fqdn"]
 
-    def get_destination_rule_source_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
+    def get_destination_rule_source_fqdn(self, rule_number: RuleNumber, fqdn: str) -> List[str]:
         """Get command path for destination rule source FQDN."""
         return ["nat", "destination", "rule", str(rule_number), "source", "fqdn", fqdn]
 
-    def get_destination_rule_source_fqdn_path(self, rule_number: int) -> List[str]:
+    def get_destination_rule_source_fqdn_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for destination rule source FQDN (for deletion)."""
         return ["nat", "destination", "rule", str(rule_number), "source", "fqdn"]
 
-    def get_destination_rule_destination_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
+    def get_destination_rule_destination_fqdn(self, rule_number: RuleNumber, fqdn: str) -> List[str]:
         """Get command path for destination rule destination FQDN."""
         return ["nat", "destination", "rule", str(rule_number), "destination", "fqdn", fqdn]
 
-    def get_destination_rule_destination_fqdn_path(self, rule_number: int) -> List[str]:
+    def get_destination_rule_destination_fqdn_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for destination rule destination FQDN (for deletion)."""
         return ["nat", "destination", "rule", str(rule_number), "destination", "fqdn"]
 
@@ -117,22 +118,22 @@ class NATMapper_v1_5(NATMapper):
         """Get command path for CGNAT internal pool range (for deletion)."""
         return ["nat", "cgnat", "pool", "internal", pool_name, "range"]
 
-    def get_cgnat_rule(self, rule_number: int) -> List[str]:
+    def get_cgnat_rule(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for CGNAT rule."""
         return ["nat", "cgnat", "rule", str(rule_number)]
 
-    def get_cgnat_rule_source_pool(self, rule_number: int, pool_name: str) -> List[str]:
+    def get_cgnat_rule_source_pool(self, rule_number: RuleNumber, pool_name: str) -> List[str]:
         """Get command path for CGNAT rule source pool."""
         return ["nat", "cgnat", "rule", str(rule_number), "source", "pool", pool_name]
 
-    def get_cgnat_rule_source_pool_path(self, rule_number: int) -> List[str]:
+    def get_cgnat_rule_source_pool_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for CGNAT rule source pool (for deletion)."""
         return ["nat", "cgnat", "rule", str(rule_number), "source", "pool"]
 
-    def get_cgnat_rule_translation_pool(self, rule_number: int, pool_name: str) -> List[str]:
+    def get_cgnat_rule_translation_pool(self, rule_number: RuleNumber, pool_name: str) -> List[str]:
         """Get command path for CGNAT rule translation pool."""
         return ["nat", "cgnat", "rule", str(rule_number), "translation", "pool", pool_name]
 
-    def get_cgnat_rule_translation_pool_path(self, rule_number: int) -> List[str]:
+    def get_cgnat_rule_translation_pool_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for CGNAT rule translation pool (for deletion)."""
         return ["nat", "cgnat", "rule", str(rule_number), "translation", "pool"]

@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat66 import NAT66BatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/nat66", tags=["nat66"])
 
 RuleType = Literal["source", "destination"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
 
 
 # ==================== Request/Response Models ====================
@@ -37,13 +39,13 @@ class NAT66BatchOperation(BaseModel):
 
 class NAT66BatchRequest(BaseModel):
     """Model for batch NAT66 rule configuration."""
-    rule_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT66 rule number")
+    rule_number: RuleNumberField = Field(..., description="NAT66 rule number")
     rule_type: RuleType = Field(..., description="Rule type: 'source' or 'destination'")
     operations: List[NAT66BatchOperation] = Field(..., description="List of operations to perform")
 
     model_config = ConfigDict(json_schema_extra={
         "example": {
-            "rule_number": 100,
+            "rule_number": "100",
             "rule_type": "source",
             "operations": [
                 {"op": "set_source_rule"},
@@ -108,7 +110,7 @@ class NAT66RuleData(BaseModel):
 
 class NAT66SourceRule(BaseModel):
     """NAT66 source rule configuration."""
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
     disable: bool = False
     exclude: bool = False
@@ -122,7 +124,7 @@ class NAT66SourceRule(BaseModel):
 
 class NAT66DestinationRule(BaseModel):
     """NAT66 destination rule configuration."""
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
     disable: bool = False
     exclude: bool = False
@@ -143,8 +145,8 @@ class NAT66ConfigResponse(BaseModel):
 
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
-    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
-    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
+    old_number: RuleNumberField
+    new_number: Optional[RuleNumberField] = None  # None = delete-only
     rule_data: Optional[NAT66RuleData] = None
 
     @model_validator(mode="after")
@@ -270,8 +272,8 @@ async def batch_configure(http_request: Request, request: NAT66BatchRequest):
 
 
 def _set_groups(
-    set_group: Callable[[int, str, str], Any],
-    number: int,
+    set_group: Callable[[str, str, str], Any],
+    number: str,
     side: Optional[NAT66RuleMatch],
 ) -> None:
     """Re-set each group match; the builder rejects a type the device lacks (ValueError)."""
@@ -282,7 +284,7 @@ def _set_groups(
             set_group(number, key.replace("_", "-"), name)
 
 
-def _recreate_source_rule(batch: NAT66BatchBuilder, num: int, rd: NAT66RuleData) -> None:
+def _recreate_source_rule(batch: NAT66BatchBuilder, num: str, rd: NAT66RuleData) -> None:
     batch.set_source_rule(num)
     if rd.description:
         batch.set_source_rule_description(num, rd.description)
@@ -315,7 +317,7 @@ def _recreate_source_rule(batch: NAT66BatchBuilder, num: int, rd: NAT66RuleData)
             batch.set_source_rule_translation_port(num, rd.translation.port)
 
 
-def _recreate_destination_rule(batch: NAT66BatchBuilder, num: int, rd: NAT66RuleData) -> None:
+def _recreate_destination_rule(batch: NAT66BatchBuilder, num: str, rd: NAT66RuleData) -> None:
     batch.set_destination_rule(num)
     if rd.description:
         batch.set_destination_rule_description(num, rd.description)

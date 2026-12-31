@@ -5,6 +5,7 @@ import type {
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
+import { isRuleNumberTaken } from "../rule-list";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
@@ -40,7 +41,7 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pre
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PrefixListRule): PrefixListRuleForm {
   return {
-    rule_number: String(rule.rule_number),
+    rule_number: rule.rule_number,
     action: text(rule.action),
     description: text(rule.description),
     prefix: text(rule.prefix),
@@ -162,8 +163,9 @@ export function prefixListRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (outside) return outside;
-    const rule = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === rule)) return saveIssue("ruleNumberTaken", { rule });
+    if (isRuleNumberTaken(f.rule_number, existingRules.map((r) => r.rule_number))) {
+      return saveIssue("ruleNumberTaken", { rule: f.rule_number });
+    }
   }
   // Lab verify: a rule needs an action and a prefix.
   if (!f.action) return saveIssue("actionRequired");

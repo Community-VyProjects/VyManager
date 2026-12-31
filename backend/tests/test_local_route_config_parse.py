@@ -44,7 +44,7 @@ def test_parse_config_feeds_router_models():
 
     assert response.total_ipv4 == 2
     assert response.total_ipv6 == 1
-    assert [rule.rule_number for rule in response.ipv4_rules] == [10, 20]
+    assert [rule.rule_number for rule in response.ipv4_rules] == ["10", "20"]
 
     first = response.ipv4_rules[0]
     assert first.source_addresses == ["192.0.2.1", "192.0.2.0/28"]
@@ -63,7 +63,7 @@ def test_parse_config_feeds_router_models():
     assert second.table == "100"
 
     six = response.ipv6_rules[0]
-    assert six.rule_number == 5
+    assert six.rule_number == "5"
     assert six.destination_addresses == ["2001:db8::8"]
     assert six.source_addresses == []
     assert six.vrf == "blue"

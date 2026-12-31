@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   destinationRuleOps,
   natRuleProblem,
-  nextNATRuleNumber,
   ruleFields,
   sideMatch,
   sourceRuleOps,
@@ -32,7 +31,7 @@ const FQDN = { fqdnSupported: true };
 const NO_FQDN = { fqdnSupported: false };
 
 const SOURCE: SourceNATRule = {
-  rule_number: 100,
+  rule_number: "100",
   description: "lan out",
   source: { address: "!192.0.2.0/24", port: "80,443", group: { "mac-group": "T-MAC", "port-group": "T-WEB" } },
   destination: { address: null, fqdn: "example.com", group: null },
@@ -47,7 +46,7 @@ const SOURCE: SourceNATRule = {
 };
 
 const DESTINATION: DestinationNATRule = {
-  rule_number: 7,
+  rule_number: "7",
   description: null,
   source: null,
   destination: { address: "203.0.113.1", port: "22", group: null },
@@ -61,7 +60,7 @@ const DESTINATION: DestinationNATRule = {
 };
 
 const STATIC: StaticNATRule = {
-  rule_number: 5,
+  rule_number: "5",
   description: "web",
   destination: { address: "203.0.113.10" },
   inbound_interface: "eth0",
@@ -97,16 +96,6 @@ function fullSource(): NATRuleFields {
     backends: [{ name: "192.0.2.20", weight: "60" }, { name: "192.0.2.21", weight: "1" }],
   };
 }
-
-describe("value checks", () => {
-  it("picks the first free rule number from 100 up to the served maximum", () => {
-    assert.equal(nextNATRuleNumber([], RANGES.rule_number), 100);
-    assert.equal(nextNATRuleNumber([{ rule_number: 100 }, { rule_number: 102 }], RANGES.rule_number), 101);
-    assert.equal(nextNATRuleNumber([{ rule_number: 5 }], RANGES.rule_number), 100);
-    const full = Array.from({ length: RANGES.rule_number.max - 99 }, (_, i) => ({ rule_number: 100 + i }));
-    assert.equal(nextNATRuleNumber(full, RANGES.rule_number), null);
-  });
-});
 
 describe("natRuleProblem", () => {
   it("passes a stored rule untouched and a filled new rule", () => {
@@ -524,14 +513,14 @@ describe("static rule", () => {
 
 describe("reorder payload", () => {
   it("re-sends each rule exactly as the config returned it, without its number", () => {
-    const items = buildNatReorderItems([DESTINATION, SOURCE], [100, 101]);
+    const items = buildNatReorderItems([DESTINATION, SOURCE], ["100", "101"]);
     const { rule_number: _d, ...destination } = DESTINATION;
     const { rule_number: _s, ...source } = SOURCE;
     void _d;
     void _s;
     assert.deepEqual(items, [
-      { old_number: 7, new_number: 100, rule_data: destination },
-      { old_number: 100, new_number: 101, rule_data: source },
+      { old_number: "7", new_number: "100", rule_data: destination },
+      { old_number: "100", new_number: "101", rule_data: source },
     ]);
   });
 });
@@ -555,13 +544,13 @@ describe("natService rule saves", () => {
   }
 
   it("posts one batch per save under the rule's number and skips an empty diff", async () => {
-    assert.deepEqual(await capture(() => natService.saveSourceRule(SOURCE, 999, ruleFields("source", SOURCE), FQDN)), []);
+    assert.deepEqual(await capture(() => natService.saveSourceRule(SOURCE, "999", ruleFields("source", SOURCE), FQDN)), []);
     const sent = await capture(() =>
-      natService.saveDestinationRule(DESTINATION, 999, { ...ruleFields("destination", DESTINATION), log: true }, FQDN),
+      natService.saveDestinationRule(DESTINATION, "999", { ...ruleFields("destination", DESTINATION), log: true }, FQDN),
     );
-    assert.deepEqual(sent, [{ rule_number: 7, nat_type: "destination", operations: [{ op: "set_destination_rule_log" }] }]);
-    const created = await capture(() => natService.saveStaticRule(null, 101, staticRuleFields(STATIC)));
-    assert.equal(created[0].rule_number, 101);
+    assert.deepEqual(sent, [{ rule_number: "7", nat_type: "destination", operations: [{ op: "set_destination_rule_log" }] }]);
+    const created = await capture(() => natService.saveStaticRule(null, "101", staticRuleFields(STATIC)));
+    assert.equal(created[0].rule_number, "101");
     assert.equal(created[0].nat_type, "static");
   });
 
@@ -569,7 +558,7 @@ describe("natService rule saves", () => {
     let failure: unknown = null;
     await capture(async () => {
       try {
-        await natService.saveSourceRule(null, 101, fullSource(), FQDN);
+        await natService.saveSourceRule(null, "101", fullSource(), FQDN);
       } catch (err) {
         failure = err;
       }
@@ -580,7 +569,7 @@ describe("natService rule saves", () => {
   it("deletes and compacts in one reorder with a null item for the deleted rule", async () => {
     const service = Object.create(natService) as typeof natService;
     service.getConfig = async () => ({
-      source_rules: [SOURCE, { ...SOURCE, rule_number: 105 }, { ...SOURCE, rule_number: 103 }],
+      source_rules: [SOURCE, { ...SOURCE, rule_number: "103" }, { ...SOURCE, rule_number: "105" }],
       destination_rules: [],
       static_rules: [],
       total: 3,
@@ -591,15 +580,15 @@ describe("natService rule saves", () => {
       posted = { natType, rules };
       return { success: true };
     };
-    await service.deleteAndCompactRules("source", 100);
+    await service.deleteAndCompactRules("source", "100");
     const { rule_number: _n, ...data } = SOURCE;
     void _n;
     assert.deepEqual(posted, {
       natType: "source",
       rules: [
-        { old_number: 100, new_number: null, rule_data: null },
-        { old_number: 103, new_number: 100, rule_data: data },
-        { old_number: 105, new_number: 101, rule_data: data },
+        { old_number: "100", new_number: null, rule_data: null },
+        { old_number: "103", new_number: "100", rule_data: data },
+        { old_number: "105", new_number: "101", rule_data: data },
       ],
     });
   });

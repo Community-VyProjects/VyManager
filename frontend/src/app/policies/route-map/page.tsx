@@ -64,7 +64,7 @@ interface ModalState {
 /** What a delete confirm removes: a route-map, or one rule of it. */
 interface ConfirmSubject {
   routeMap: string;
-  rule: number | null;
+  rule: string | null;
 }
 
 /** An unsaved drag order, with the route-map (`list`) it belongs to. */
@@ -225,7 +225,7 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
     const counts = routeMapRuleCounts(rule);
     const badges = [...routeMapMatchOverviewBadges(rule.match), ...routeMapSetOverviewBadges(rule.set)].map(badgeText);
     return [
-      String(rule.rule_number),
+      rule.rule_number,
       rule.description ?? "",
       rule.action,
       action,

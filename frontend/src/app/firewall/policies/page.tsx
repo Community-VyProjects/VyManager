@@ -125,11 +125,12 @@ interface FamilyData {
 }
 
 type ConfirmSubject =
-  | { kind: "rule"; family: FirewallFamily; chain: ChainRef; number: number; moves: ReorderRuleItem[] }
+  | { kind: "rule"; family: FirewallFamily; chain: ChainRef; number: string; moves: ReorderRuleItem[] }
   | { kind: "chain"; family: FirewallFamily; chain: ChainRef; ruleCount: number }
   | { kind: "separator"; separator: FirewallSeparator };
 
-const ruleNumberOf = (rule: FirewallRule) => rule.rule_number;
+/** The rule's place among the separators, whose positions are numbers. */
+const positionOf = (rule: FirewallRule) => Number(rule.rule_number);
 const dragId = (entry: OrderedEntry<FirewallRule>) =>
   entry.kind === "separator" ? separatorDragId(entry.separator.id) : entry.rule.rule_number;
 
@@ -330,7 +331,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const entries = withSeparators(
     shownRules,
     barsShown ? chainSeparators(separators, family, selected.name) : [],
-    ruleNumberOf,
+    positionOf,
   );
 
   const selectFamily = (next: FirewallFamily) => {
@@ -399,7 +400,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     }
     return {
       title: t("deleteRule.title"),
-      description: t("deleteRule.question", { number: String(subject.number), chain: chainLabel(subject.chain) }),
+      description: t("deleteRule.question", { number: subject.number, chain: chainLabel(subject.chain) }),
       confirmLabel: tc("delete"),
       failedMessage: t("deleteRule.failed"),
       destructive: true,
@@ -437,7 +438,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     const next = arrayMove(entries, from, to);
     const dragged = entries[from];
     if (dragged.kind === "separator") {
-      void move(dragged.separator.id, droppedPosition(next, to, ruleNumberOf));
+      void move(dragged.separator.id, droppedPosition(next, to, positionOf));
       return;
     }
     // Dropped beside a bar without passing a rule, the order is unchanged.
@@ -520,7 +521,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
       />
     ) : (
       <Fragment key={dragId(entry)}>
-        {insertZone(entry.rule.rule_number)}
+        {insertZone(positionOf(entry.rule))}
         <FirewallRuleRow
           rule={entry.rule}
           family={family}
@@ -586,7 +587,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
                 </TableCell>
               </TableRow>
             ) : (
-              insertZone(positionPastRules(shownRules.map(ruleNumberOf)))
+              insertZone(positionPastRules(shownRules.map(positionOf)))
             )}
           </TableBody>
         </Table>

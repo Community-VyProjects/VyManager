@@ -6,6 +6,8 @@ the tree.
 
 from typing import Any, Dict, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 from .policy_list import KIND_SPEC, PolicyListMapper
 
 
@@ -21,13 +23,11 @@ def parse_config(mapper: PolicyListMapper, full_config: Dict[str, Any]) -> Dict[
     for name, list_data in raw.items():
         list_data = _dict(list_data)
         rules = []
-        for rule_number, rule_data in _dict(list_data.get("rule")).items():
-            if not str(rule_number).isdigit():
-                continue
+        for rule_number, rule_data in numbered_trees(list_data.get("rule")).items():
             rule_data = _dict(rule_data)
             rules.append(
                 {
-                    "rule_number": int(rule_number),
+                    "rule_number": rule_number,
                     "description": rule_data.get("description"),
                     "action": rule_data.get("action"),
                     "regex": rule_data.get("regex"),
@@ -37,16 +37,15 @@ def parse_config(mapper: PolicyListMapper, full_config: Dict[str, Any]) -> Dict[
             {
                 "name": name,
                 "description": list_data.get("description"),
-                "rules": sorted(rules, key=lambda rule: rule["rule_number"]),
+                "rules": rules,
             }
         )
     return {lists_field: lists, "total": len(lists)}
 
 
-def rule_trees(mapper: PolicyListMapper, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
-    """Raw rule subtrees of one list keyed by rule number, or None when the list is absent."""
+def rule_trees(mapper: PolicyListMapper, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    """Raw rule subtrees of one list keyed by stored number, or None when the list is absent."""
     lists = _dict(_dict(_dict(full_config).get("policy")).get(mapper.kind))
     if name not in lists:
         return None
-    rules = _dict(_dict(lists[name]).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}
+    return numbered_trees(_dict(lists[name]).get("rule"))

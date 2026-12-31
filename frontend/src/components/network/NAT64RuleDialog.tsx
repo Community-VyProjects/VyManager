@@ -16,9 +16,9 @@ import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import { nat64Service, type NAT64Ranges, type NAT64SourceRule } from "@/lib/api/nat64";
 import {
-  NAT64_FIRST_RULE,
   nat64RuleProblem,
   type NAT64RuleFields,
 } from "@/lib/api/nat64-save-ops";
@@ -29,7 +29,7 @@ interface NAT64RuleDialogProps {
   onOpenChange: (open: boolean) => void;
   rule: NAT64SourceRule | null;
   /** First free rule number; null when every number is in use. */
-  nextRuleNumber: number | null;
+  nextRuleNumber: string | null;
   /** Numeric bounds, from capabilities. */
   ranges: NAT64Ranges;
   onSuccess: () => void;
@@ -68,7 +68,7 @@ export function NAT64RuleDialog({
     event.preventDefault();
     const target = rule ? rule.rule_number : nextRuleNumber;
     if (target === null) {
-      setError(t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const problem = nat64RuleProblem(fields, ranges, rule);
@@ -104,7 +104,7 @@ export function NAT64RuleDialog({
       <DialogContent className="max-w-md max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {rule ? t("ruleDialog.editTitle", { number: String(rule.rule_number) }) : t("ruleDialog.createTitle")}
+            {rule ? t("ruleDialog.editTitle", { number: rule.rule_number }) : t("ruleDialog.createTitle")}
           </DialogTitle>
           <DialogDescription>{t("ruleDialog.description")}</DialogDescription>
         </DialogHeader>

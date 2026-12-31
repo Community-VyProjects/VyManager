@@ -373,6 +373,7 @@ describe("save checks", () => {
     assert.equal(ruleProblem(rule({ number: "1025" }), RANGES, [], false)?.problem, "range");
     assert.deepEqual(ruleProblem(rule({ number: "1.5" }), RANGES, [], false)?.problem, "range");
     assert.deepEqual(ruleProblem(rule({ number: "10" }), RANGES, ["10"], false), { problem: "exists", params: { value: "10" }, field: "number" });
+    assert.equal(ruleProblem(rule({ number: "10" }), RANGES, ["010"], false)?.problem, "exists");
     assert.equal(ruleProblem(rule({ number: "10" }), RANGES, ["10"], true), null);
     const sg = squidGuardDraft(squidguard({ auto_update_hour: 3 }));
     assert.equal(sg.autoUpdateHour, "3");

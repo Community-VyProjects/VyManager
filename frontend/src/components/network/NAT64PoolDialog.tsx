@@ -26,10 +26,10 @@ import { caughtMessage } from "@/lib/api-error";
 interface NAT64PoolDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  ruleNumber: number;
+  ruleNumber: string;
   pool: NAT64TranslationPool | null;
   /** First free pool number of the rule; null when every number is in use. */
-  nextPoolNumber: number | null;
+  nextPoolNumber: string | null;
   /** Numeric bounds, from capabilities. */
   ranges: NAT64Ranges;
   onSuccess: () => void;
@@ -106,8 +106,8 @@ export function NAT64PoolDialog({
         <DialogHeader>
           <DialogTitle>
             {pool
-              ? t("poolDialog.editTitle", { pool: String(pool.pool_number), rule: String(ruleNumber) })
-              : t("poolDialog.addTitle", { rule: String(ruleNumber) })}
+              ? t("poolDialog.editTitle", { pool: pool.pool_number, rule: ruleNumber })
+              : t("poolDialog.addTitle", { rule: ruleNumber })}
           </DialogTitle>
           <DialogDescription>{t("poolDialog.description")}</DialogDescription>
         </DialogHeader>

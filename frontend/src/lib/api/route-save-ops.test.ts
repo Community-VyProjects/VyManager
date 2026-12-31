@@ -160,7 +160,7 @@ function emptyMatch(): MatchConditions {
   };
 }
 
-function bareRule(n = 10): PolicyRouteRule {
+function bareRule(n = "10"): PolicyRouteRule {
   return {
     rule_number: n,
     description: null,
@@ -675,7 +675,7 @@ describe("ruleSaveOps edit", () => {
 });
 
 describe("routeRuleProblem", () => {
-  const problem = (form: RouteRuleForm, caps = CAPS15, family: "route" | "route6" = "route", existing: number[] = []) =>
+  const problem = (form: RouteRuleForm, caps = CAPS15, family: "route" | "route6" = "route", existing: string[] = []) =>
     routeRuleProblem(family, null, form, caps, existing);
   const key = (...args: Parameters<typeof problem>) => problem(...args)?.problem ?? null;
   const base = () => emptyRuleForm("10");
@@ -704,9 +704,12 @@ describe("routeRuleProblem", () => {
     for (const value of ["0", "1000000", "1.5", "1e2", "-1"]) {
       assert.deepEqual(problem(emptyRuleForm(value)), { problem: "ruleNumberRange", params: { min: 1, max: 999999, value } });
     }
-    assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", [10]), { problem: "ruleNumberTaken", params: { rule: 10 } });
-    assert.equal(key(emptyRuleForm("11"), CAPS15, "route", [10]), null);
-    assert.equal(routeRuleProblem("route", bareRule(10), emptyRuleForm("10"), CAPS15, [10]), null);
+    assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", ["10"]), { problem: "ruleNumberTaken", params: { rule: "10" } });
+    assert.equal(key(emptyRuleForm("11"), CAPS15, "route", ["10"]), null);
+    assert.equal(key(emptyRuleForm("10"), CAPS15, "route", ["010"]), "ruleNumberTaken");
+    // A new rule loses its padding, in the check and in what is saved.
+    assert.deepEqual(problem(emptyRuleForm("010"), CAPS15, "route", ["10"]), { problem: "ruleNumberTaken", params: { rule: "10" } });
+    assert.equal(routeRuleProblem("route", bareRule("10"), emptyRuleForm("10"), CAPS15, ["10"]), null);
   });
 
   it("bounds the description", () => {
@@ -1149,8 +1152,8 @@ describe("quote and byte checks of a rule", () => {
       assert.deepEqual(check({ description: `a${quote}b` }), { problem: "descriptionQuote", params: { character: quote } });
     }
     // An edit checks it too.
-    const stored = bareRule(10);
-    assert.equal(routeRuleProblem("route", stored, { ...ruleFormFrom(stored), description: "it's" }, CAPS15, [10])?.problem, "descriptionQuote");
+    const stored = bareRule("10");
+    assert.equal(routeRuleProblem("route", stored, { ...ruleFormFrom(stored), description: "it's" }, CAPS15, ["10"])?.problem, "descriptionQuote");
   });
 
   it("every free-text value refuses each quote", () => {
@@ -1271,13 +1274,13 @@ describe("routeService", () => {
     await service.deletePolicy(policy.policy_type, policy.name);
     const form = emptyRuleForm(" 20 ");
     form.action = "drop";
-    await service.saveRule("route", "PBR", 20, null, form, CAPS15);
-    const stored = bareRule(10);
+    await service.saveRule("route", "PBR", "20", null, form, CAPS15);
+    const stored = bareRule("10");
     const edit = ruleFormFrom(stored);
     edit.rule_number = "99";
     edit.description = "d";
     await service.saveRule("route6", "PBR", stored.rule_number, stored, edit, CAPS15);
-    await service.deleteRule("route", "PBR", 10);
+    await service.deleteRule("route", "PBR", "10");
     assert.deepEqual(posted, [
       { policy_type: "route", name: "NEW", operations: [{ op: "create_policy" }] },
       { policy_type: "route6", name: "PBR", operations: [{ op: "set_policy_description", value: "d" }] },
@@ -1285,16 +1288,16 @@ describe("routeService", () => {
       {
         policy_type: "route",
         name: "PBR",
-        rule_number: 20,
+        rule_number: "20",
         operations: [{ op: "create_rule" }, { op: "set_rule_action", value: "drop" }],
       },
       {
         policy_type: "route6",
         name: "PBR",
-        rule_number: 10,
+        rule_number: "10",
         operations: [{ op: "set_rule_description", value: "d" }],
       },
-      { policy_type: "route", name: "PBR", rule_number: 10, operations: [{ op: "delete_rule" }] },
+      { policy_type: "route", name: "PBR", rule_number: "10", operations: [{ op: "delete_rule" }] },
     ]);
   });
 });
@@ -1324,25 +1327,25 @@ describe("batchConfigure and reorder", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost({ success: false, error: "Commit failed" }, async (posts) => {
-      await assert.rejects(routeService.deleteRule("route", "PBR", 10), { message: "Commit failed" });
+      await assert.rejects(routeService.deleteRule("route", "PBR", "10"), { message: "Commit failed" });
       assert.deepEqual(posts, [
-        ["/vyos/route/batch", { policy_type: "route", name: "PBR", rule_number: 10, operations: [{ op: "delete_rule" }] }],
+        ["/vyos/route/batch", { policy_type: "route", name: "PBR", rule_number: "10", operations: [{ op: "delete_rule" }] }],
       ]);
     });
     await withPost({ success: false }, async () => {
-      await assert.rejects(routeService.deleteRule("route", "PBR", 10), { message: "" });
+      await assert.rejects(routeService.deleteRule("route", "PBR", "10"), { message: "" });
     });
   });
 
   it("reorder posts every rule number and throws on a rejected commit", async () => {
     await withPost({ success: true }, async (posts) => {
-      await routeService.reorderRules("route", "PBR", [20, 10, 30]);
+      await routeService.reorderRules("route", "PBR", ["20", "10", "30"]);
       assert.deepEqual(posts, [
-        ["/vyos/route/reorder", { policy_type: "route", policy_name: "PBR", rule_numbers: [20, 10, 30] }],
+        ["/vyos/route/reorder", { policy_type: "route", policy_name: "PBR", rule_numbers: ["20", "10", "30"] }],
       ]);
     });
     await withPost({ success: false, error: "bad" }, async () => {
-      await assert.rejects(routeService.reorderRules("route", "PBR", [1]), { message: "bad" });
+      await assert.rejects(routeService.reorderRules("route", "PBR", ["1"]), { message: "bad" });
     });
   });
 });
@@ -1427,7 +1430,7 @@ describe("op coverage", () => {
 
 describe("save check texts", () => {
   const rule = (over: Partial<RouteRuleForm>, family: "route" | "route6" = "route", caps = CAPS15) =>
-    routeRuleProblem(family, null, { ...emptyRuleForm("20"), ...over }, caps, [10]);
+    routeRuleProblem(family, null, { ...emptyRuleForm("20"), ...over }, caps, ["10"]);
   const policy = (over: Partial<PolicyForm>) =>
     policyProblem({ name: "P", description: "", default_log: false, interfaces: [], ...over }, ["PBR"], CAPS15);
   // One problem of every key the two checks return. The quote text is the policy's, a description's is in `common`.

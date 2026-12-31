@@ -9,7 +9,7 @@ interface SourceNATModalProps {
   onOpenChange: (open: boolean) => void;
   existing?: SourceNATRule | null;
   /** The number a new rule gets; null when none is free. */
-  ruleNumber: number | null;
+  ruleNumber: string | null;
   capabilities: NATCapabilities;
   groups: GroupsConfigResponse | null;
   onSuccess: () => void;

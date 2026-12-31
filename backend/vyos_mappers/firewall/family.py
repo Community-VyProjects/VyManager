@@ -17,7 +17,7 @@ from vyos_builders.value_checks import choice, interface_names, supported
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
-from ..rule_tree import tree_set_paths
+from ..rule_tree import RuleNumber, tree_set_paths
 
 FAMILIES = ("ipv4", "ipv6")
 
@@ -372,7 +372,7 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         supported(f"firewall {self.family} chain {chain}", node, self.chain_nodes(self.chain_key(chain, is_custom)))
         return [*base, node, *value]
 
-    def rule_path(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> List[str]:
+    def rule_path(self, chain: str, rule_number: RuleNumber, is_custom: bool, node: str = "", *value: str) -> List[str]:
         """Path of a rule, or of a node below it (space-joined, as in ``rule_nodes``)."""
         base = [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
         if not node:
@@ -391,12 +391,12 @@ class FirewallFamilyMapper(BaseFeatureMapper):
 
         return parse_family_config(self, full_config)
 
-    def rule_trees(self, full_config: Dict[str, Any], chain: str, is_custom: bool) -> Dict[int, Any]:
-        """Raw rule subtrees of one chain keyed by number (reorder)."""
+    def rule_trees(self, full_config: Dict[str, Any], chain: str, is_custom: bool) -> Dict[str, Any]:
+        """Raw rule subtrees of one chain keyed by stored number (reorder)."""
         from .family_config_parse import rule_trees
 
         return rule_trees(full_config, self.chain_path(chain, is_custom))
 
-    def rule_tree_paths(self, chain: str, rule_number: int, is_custom: bool, tree: Any) -> List[List[str]]:
+    def rule_tree_paths(self, chain: str, rule_number: RuleNumber, is_custom: bool, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
         return tree_set_paths(self.rule_path(chain, rule_number, is_custom), tree)

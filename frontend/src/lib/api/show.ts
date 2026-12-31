@@ -65,12 +65,11 @@ export function findFirewallCounter(
   rules: FirewallRuleCounter[],
   family: string,
   chain: string,
-  rule: string | number,
+  rule: string,
   custom: boolean,
 ): FirewallRuleCounter | undefined {
-  const id = String(rule);
   return rules.find(
-    (row) => row.family === family && row.chain === chain && row.custom === custom && row.rule === id,
+    (row) => row.family === family && row.chain === chain && row.custom === custom && row.rule === rule,
   );
 }
 
