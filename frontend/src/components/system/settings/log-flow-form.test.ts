@@ -7,6 +7,7 @@ import {
   faSflowProblem,
   nextConntrackRuleNumber,
   sflowProblem,
+  syslogRemoteProblem,
   validEngineId,
   validPortList,
   validToken,
@@ -48,6 +49,33 @@ describe("log and flow form checks", () => {
     assert.equal(sflowProblem({ interfaces: [] }, 1), "lastSflowInterface");
     assert.equal(sflowProblem({ interfaces: ["eth0"] }, 0), "sflowNeedsCollector");
     assert.equal(sflowProblem({ interfaces: ["eth0"] }, 1), null);
+  });
+
+  it("a remote syslog host: the source address family and what TLS needs", () => {
+    const host = {
+      name: "192.0.2.9", protocol: "", sourceAddress: "", tls: false, tlsAuthMode: "", tlsCaCertificate: "", tlsPermittedPeers: [] as string[],
+    };
+    assert.equal(syslogRemoteProblem(host), null);
+    assert.equal(syslogRemoteProblem({ ...host, sourceAddress: " 192.0.2.1 " }), null);
+    assert.equal(syslogRemoteProblem({ ...host, sourceAddress: "eth0" }), "sourceAddressInvalid");
+    assert.equal(syslogRemoteProblem({ ...host, sourceAddress: "2001:db8::1" }), "sourceAddressFamily");
+    assert.equal(syslogRemoteProblem({ ...host, name: " 2001:db8::9 ", sourceAddress: "192.0.2.1" }), "sourceAddressFamily");
+    // A host name can resolve to either family.
+    assert.equal(syslogRemoteProblem({ ...host, name: "logs.example.com", sourceAddress: "2001:db8::1" }), null);
+
+    const tls = { ...host, tls: true, protocol: "tcp" };
+    assert.equal(syslogRemoteProblem(tls), null);
+    assert.equal(syslogRemoteProblem({ ...tls, tlsAuthMode: "anon" }), null);
+    for (const protocol of ["", "udp"]) assert.equal(syslogRemoteProblem({ ...tls, protocol }), "tlsNeedsTcp", protocol);
+    for (const tlsAuthMode of ["certvalid", "fingerprint", "name"]) {
+      const mode = { ...tls, tlsAuthMode };
+      assert.equal(syslogRemoteProblem(mode), "tlsNeedsCa", tlsAuthMode);
+      const peerOnly = tlsAuthMode === "certvalid" ? null : "tlsNeedsPeer";
+      assert.equal(syslogRemoteProblem({ ...mode, tlsCaCertificate: "CA" }), peerOnly, tlsAuthMode);
+      assert.equal(syslogRemoteProblem({ ...mode, tlsCaCertificate: "CA", tlsPermittedPeers: ["a"] }), null, tlsAuthMode);
+      // With TLS off its leaves are not sent, so nothing is asked of them.
+      assert.equal(syslogRemoteProblem({ ...mode, tls: false, protocol: "" }), null, tlsAuthMode);
+    }
   });
 
   it("an ignore rule with a port needs protocol tcp or udp", () => {

@@ -65,6 +65,7 @@ const CALLERS = [
 // Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
 const CALLERS_WITH_OTHER_BADGES = [
   "src/components/load-balancing/HAProxyServiceModal.tsx",
+  "src/components/system/settings/SyslogRemoteModal.tsx",
 ];
 
 function sources(dir: string): string[] {

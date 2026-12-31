@@ -36,7 +36,7 @@ performance profile.
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import IP_PROTOCOL, choice, number, stored_number
+from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, number, secret, stored_number, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.rule_tree import reorder_moves
@@ -80,7 +80,10 @@ from vyos_mappers.system.system import (
     SSH_KEY_TYPES,
     SYSLOG_FILE_NODE,
     SYSLOG_MARKER_DISABLE_NODE,
+    SYSLOG_REMOTE_TLS_NODE,
+    SYSLOG_REMOTE_VRF_NODE,
     SYSLOG_USER_NODE,
+    SYSLOG_VRF_NODE,
     TABLE_SIZES,
     TCP_MSS_PROBING,
     TIME_FORMATS,
@@ -175,10 +178,11 @@ class SystemBatchBuilder(BatchBuilder):
 
         ``versioned_nodes`` maps every version-only CLI node to whether this
         device has it; it is the only on/off answer for a version-only node.
-        ``syslog`` holds the target node names and the facility and level
-        lists, ``conntrack`` the module list, ``features.frr_profile`` the
-        ``frr profile`` values; ``values`` holds the lab ``allowed:`` list of every
-        other leaf a set op checks (``performance_profiles`` included);
+        ``syslog`` holds the target node names and the facility, level, protocol
+        and TLS auth mode lists (the last empty where a host has no TLS),
+        ``conntrack`` the module list, ``features.frr_profile`` the ``frr profile``
+        values; ``values`` holds the lab ``allowed:`` list of every other leaf a
+        set op checks (``performance_profiles`` included);
         ``ranges`` the ``{min, max}`` of every numeric leaf a set op checks on
         this version; ``performance_multi`` whether ``option performance``
         takes several profiles (1.5) or one (1.4); ``netflow_optional``
@@ -193,6 +197,8 @@ class SystemBatchBuilder(BatchBuilder):
                 "remote_target": m.SYSLOG_REMOTE,
                 "facilities": list(m.syslog_facilities()),
                 "levels": list(m.syslog_levels()),
+                "protocols": list(m.syslog_protocols()),
+                "tls_auth_modes": list(m.syslog_tls_auth_modes()),
             },
             "conntrack": {
                 "available_modules": list(m.conntrack_modules()),
@@ -499,6 +505,20 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_syslog_remote_port(self, host: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_remote_port_path(host))
 
+    def set_syslog_remote_protocol(self, host: str, protocol: str) -> "SystemBatchBuilder":
+        choice("syslog remote protocol", protocol, self.mapper.syslog_protocols())
+        return self.add_set(self.mapper.get_syslog_remote_protocol_path(host, protocol))
+
+    def delete_syslog_remote_protocol(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_syslog_remote_protocol_path(host))
+
+    def set_syslog_remote_source_address(self, host: str, addr: str) -> "SystemBatchBuilder":
+        ip_address("syslog remote source address", addr)
+        return self.add_set(self.mapper.get_syslog_remote_source_address_path(host, addr))
+
+    def delete_syslog_remote_source_address(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_syslog_remote_source_address_path(host))
+
     def delete_syslog_remote(self, host: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_remote_path(host))
 
@@ -535,6 +555,77 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_syslog_marker_interval(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_marker_interval_path())
 
+    # Remote host VRF and TLS (1.5)
+    def set_syslog_remote_vrf(self, host: str, vrf: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(SYSLOG_REMOTE_VRF_NODE, "get_syslog_remote_vrf_path", host, vrf))
+
+    def delete_syslog_remote_vrf(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(SYSLOG_REMOTE_VRF_NODE, "get_delete_syslog_remote_vrf_path", host))
+
+    def set_syslog_remote_tls(self, host: str) -> "SystemBatchBuilder":
+        """TLS on; without another TLS op the auth mode is ``anon``."""
+        return self.add_set(self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_syslog_remote_tls_path", host))
+
+    def delete_syslog_remote_tls(self, host: str) -> "SystemBatchBuilder":
+        """TLS off, with every leaf below it."""
+        return self.add_delete(self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_syslog_remote_tls_path", host))
+
+    def set_syslog_remote_tls_auth_mode(self, host: str, mode: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_syslog_remote_tls_auth_mode_path", host, mode)
+        choice("syslog remote TLS auth mode", mode, self.mapper.syslog_tls_auth_modes())
+        return self.add_set(path)
+
+    def delete_syslog_remote_tls_auth_mode(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_delete_syslog_remote_tls_auth_mode_path", host)
+        )
+
+    def set_syslog_remote_tls_ca_certificate(self, host: str, ca: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(
+                SYSLOG_REMOTE_TLS_NODE,
+                "get_syslog_remote_tls_ca_certificate_path",
+                host,
+                word("syslog remote TLS CA certificate", ca),
+            )
+        )
+
+    def delete_syslog_remote_tls_ca_certificate(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_delete_syslog_remote_tls_ca_certificate_path", host)
+        )
+
+    def set_syslog_remote_tls_certificate(self, host: str, certificate: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(
+                SYSLOG_REMOTE_TLS_NODE,
+                "get_syslog_remote_tls_certificate_path",
+                host,
+                word("syslog remote TLS certificate", certificate),
+            )
+        )
+
+    def delete_syslog_remote_tls_certificate(self, host: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_delete_syslog_remote_tls_certificate_path", host)
+        )
+
+    def set_syslog_remote_tls_permitted_peer(self, host: str, peer: str) -> "SystemBatchBuilder":
+        """One peer: a certificate fingerprint or a subject name, which may hold spaces."""
+        return self.add_set(
+            self._versioned_path(
+                SYSLOG_REMOTE_TLS_NODE,
+                "get_syslog_remote_tls_permitted_peer_path",
+                host,
+                secret("syslog remote TLS permitted peer", peer),
+            )
+        )
+
+    def delete_syslog_remote_tls_permitted_peer(self, host: str, peer: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_REMOTE_TLS_NODE, "get_syslog_remote_tls_permitted_peer_path", host, peer)
+        )
+
     # Marker disable (1.5)
     def set_syslog_marker_disable(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self._versioned_path(SYSLOG_MARKER_DISABLE_NODE, "get_syslog_marker_disable_path"))
@@ -542,7 +633,7 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_syslog_marker_disable(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self._versioned_path(SYSLOG_MARKER_DISABLE_NODE, "get_syslog_marker_disable_path"))
 
-    # File and user targets (1.4)
+    # File and user targets, and the VRF of every remote host (1.4)
     def set_syslog_file_facility(self, filename: str, facility: str, level: str) -> "SystemBatchBuilder":
         return self.add_set(
             self._versioned_path(
@@ -562,6 +653,26 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_syslog_file(self, filename: str) -> "SystemBatchBuilder":
         return self.add_delete(self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_path", filename))
 
+    def set_syslog_file_archive_file(self, filename: str, count: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(SYSLOG_FILE_NODE, "get_syslog_file_archive_file_path", filename, count)
+        self._ranged_number(count, "syslog_file_archive_file", "syslog file archive count")
+        return self.add_set(path)
+
+    def delete_syslog_file_archive_file(self, filename: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_archive_file_path", filename)
+        )
+
+    def set_syslog_file_archive_size(self, filename: str, size: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(SYSLOG_FILE_NODE, "get_syslog_file_archive_size_path", filename, size)
+        self._ranged_number(size, "syslog_file_archive_size", "syslog file archive size")
+        return self.add_set(path)
+
+    def delete_syslog_file_archive_size(self, filename: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_archive_size_path", filename)
+        )
+
     def set_syslog_user_facility(self, username: str, facility: str, level: str) -> "SystemBatchBuilder":
         return self.add_set(
             self._versioned_path(
@@ -580,6 +691,12 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_syslog_user(self, username: str) -> "SystemBatchBuilder":
         return self.add_delete(self._versioned_path(SYSLOG_USER_NODE, "get_delete_syslog_user_path", username))
+
+    def set_syslog_vrf(self, scope: str, vrf: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(SYSLOG_VRF_NODE, "get_syslog_vrf_path", vrf))
+
+    def delete_syslog_vrf(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(SYSLOG_VRF_NODE, "get_delete_syslog_vrf_path"))
 
     # =========================================================================
     # Conntrack

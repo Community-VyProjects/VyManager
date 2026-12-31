@@ -337,6 +337,11 @@ V14_CASES = [
     ("delete_syslog_remote_format_include_timezone", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "format", "include-timezone"]),
     ("delete_syslog_remote_format_octet_counted", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "format", "octet-counted"]),
     ("delete_syslog_remote_port", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "port"]),
+    ("delete_syslog_remote_protocol", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "protocol"]),
+    ("delete_syslog_remote_source_address", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "source-address"]),
+    ("delete_syslog_vrf", ("_",), "delete", ["system", "syslog", "vrf"]),
+    ("delete_syslog_file_archive_file", ("router.log",), "delete", ["system", "syslog", "file", "router.log", "archive", "file"]),
+    ("delete_syslog_file_archive_size", ("router.log",), "delete", ["system", "syslog", "file", "router.log", "archive", "size"]),
     ("delete_syslog_user", ("alice",), "delete", ["system", "syslog", "user", "alice"]),
     ("delete_syslog_user_facility", ("alice", "auth"), "delete", ["system", "syslog", "user", "alice", "facility", "auth"]),
     ("set_conntrack_timeout_icmp", ("_", "30"), "set", ["system", "conntrack", "timeout", "icmp", "30"]),
@@ -358,6 +363,11 @@ V14_CASES = [
     ("set_syslog_remote_format_include_timezone", ("192.0.2.10",), "set", ["system", "syslog", "host", "192.0.2.10", "format", "include-timezone"]),
     ("set_syslog_remote_format_octet_counted", ("192.0.2.10",), "set", ["system", "syslog", "host", "192.0.2.10", "format", "octet-counted"]),
     ("set_syslog_remote_port", ("192.0.2.10", "514"), "set", ["system", "syslog", "host", "192.0.2.10", "port", "514"]),
+    ("set_syslog_remote_protocol", ("192.0.2.10", "tcp"), "set", ["system", "syslog", "host", "192.0.2.10", "protocol", "tcp"]),
+    ("set_syslog_remote_source_address", ("192.0.2.10", "192.0.2.1"), "set", ["system", "syslog", "host", "192.0.2.10", "source-address", "192.0.2.1"]),
+    ("set_syslog_vrf", ("_", "MGMT"), "set", ["system", "syslog", "vrf", "MGMT"]),
+    ("set_syslog_file_archive_file", ("router.log", "10"), "set", ["system", "syslog", "file", "router.log", "archive", "file", "10"]),
+    ("set_syslog_file_archive_size", ("router.log", "10"), "set", ["system", "syslog", "file", "router.log", "archive", "size", "10"]),
     ("set_syslog_user_facility", ("alice", "auth", "alert"), "set", ["system", "syslog", "user", "alice", "facility", "auth", "level", "alert"]),
 ]
 
@@ -395,6 +405,14 @@ V15_CASES = [
     ("delete_syslog_remote_format_include_timezone", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "format", "include-timezone"]),
     ("delete_syslog_remote_format_octet_counted", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "format", "octet-counted"]),
     ("delete_syslog_remote_port", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "port"]),
+    ("delete_syslog_remote_protocol", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "protocol"]),
+    ("delete_syslog_remote_source_address", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "source-address"]),
+    ("delete_syslog_remote_vrf", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "vrf"]),
+    ("delete_syslog_remote_tls", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls"]),
+    ("delete_syslog_remote_tls_auth_mode", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "auth-mode"]),
+    ("delete_syslog_remote_tls_ca_certificate", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "ca-certificate"]),
+    ("delete_syslog_remote_tls_certificate", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "certificate"]),
+    ("delete_syslog_remote_tls_permitted_peer", ("192.0.2.10", "logs.example.com"), "delete", ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", "logs.example.com"]),
     ("delete_watchdog_module", ("_",), "delete", ["system", "watchdog", "module"]),
     ("delete_watchdog_reboot_timeout", ("_",), "delete", ["system", "watchdog", "reboot-timeout"]),
     ("delete_watchdog_shutdown_timeout", ("_",), "delete", ["system", "watchdog", "shutdown-timeout"]),
@@ -431,6 +449,14 @@ V15_CASES = [
     ("set_syslog_remote_format_include_timezone", ("192.0.2.10",), "set", ["system", "syslog", "remote", "192.0.2.10", "format", "include-timezone"]),
     ("set_syslog_remote_format_octet_counted", ("192.0.2.10",), "set", ["system", "syslog", "remote", "192.0.2.10", "format", "octet-counted"]),
     ("set_syslog_remote_port", ("192.0.2.10", "514"), "set", ["system", "syslog", "remote", "192.0.2.10", "port", "514"]),
+    ("set_syslog_remote_protocol", ("192.0.2.10", "tcp"), "set", ["system", "syslog", "remote", "192.0.2.10", "protocol", "tcp"]),
+    ("set_syslog_remote_source_address", ("192.0.2.10", "192.0.2.1"), "set", ["system", "syslog", "remote", "192.0.2.10", "source-address", "192.0.2.1"]),
+    ("set_syslog_remote_vrf", ("192.0.2.10", "MGMT"), "set", ["system", "syslog", "remote", "192.0.2.10", "vrf", "MGMT"]),
+    ("set_syslog_remote_tls", ("192.0.2.10",), "set", ["system", "syslog", "remote", "192.0.2.10", "tls"]),
+    ("set_syslog_remote_tls_auth_mode", ("192.0.2.10", "name"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "auth-mode", "name"]),
+    ("set_syslog_remote_tls_ca_certificate", ("192.0.2.10", "LOG-CA"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "ca-certificate", "LOG-CA"]),
+    ("set_syslog_remote_tls_certificate", ("192.0.2.10", "router"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "certificate", "router"]),
+    ("set_syslog_remote_tls_permitted_peer", ("192.0.2.10", "logs.example.com"), "set", ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", "logs.example.com"]),
     ("set_watchdog_module", ("_", "softdog"), "set", ["system", "watchdog", "module", "softdog"]),
     ("set_watchdog_reboot_timeout", ("_", "120"), "set", ["system", "watchdog", "reboot-timeout", "120"]),
     ("set_watchdog_shutdown_timeout", ("_", "300"), "set", ["system", "watchdog", "shutdown-timeout", "300"]),
@@ -561,6 +587,7 @@ BAD_VALUES = [
     ("set_syslog_local_facility", ("kern", "verbose")),
     ("set_syslog_remote_facility", ("192.0.2.10", "protocols", "info")),
     ("set_syslog_console_facility", ("kern", "trace")),
+    ("set_syslog_remote_protocol", ("192.0.2.10", "tls")),
     ("delete_conntrack_timeout_custom_rule_protocol", ("ipv4", "10", "icmp")),
     ("delete_conntrack_timeout_custom_rule_protocol", ("ip", "10", "tcp")),
     ("set_performance", ("_", "turbo")),
@@ -580,6 +607,7 @@ def test_a_value_outside_the_lab_list_is_rejected(version, method, args):
 # 1.5-only sets with a lab list: the 1.4 gate fires first, the list on 1.5.
 V15_BAD_VALUES = [
     ("set_frr_profile", ("_", "traditional-with-members"), "FRR profile must be one of: "),
+    ("set_syslog_remote_tls_auth_mode", ("192.0.2.10", "x509"), "syslog remote TLS auth mode must be one of: "),
     ("set_wireless_country_code", ("_", "xx"), "wireless country code must be one of: "),
     ("set_option_kernel_memory_default_hugepage_size", ("_", "4K"), "hugepage size must be one of: "),
     ("set_option_kernel_memory_hugepage_size", ("4K",), "hugepage size must be one of: "),
@@ -596,6 +624,33 @@ def test_a_1_5_value_outside_the_lab_list_is_rejected(method, args, message):
     assert builder.is_empty()
     with pytest.raises(ValueError, match="is not supported on this device"):
         getattr(SystemBatchBuilder(version="1.4"), method)(*args)
+
+
+# Sets of the syslog leaves with a shape check: (version, method, args, refusal).
+SYSLOG_BAD_SHAPES = [
+    ("1.4", "set_syslog_remote_source_address", ("192.0.2.10", "192.0.2.1/24"), "must be an IPv4 or IPv6 address"),
+    ("1.5", "set_syslog_remote_source_address", ("192.0.2.10", "eth0"), "must be an IPv4 or IPv6 address"),
+    ("1.4", "set_syslog_vrf", ("_", "eth-logs"), "syslog vrf must be a VRF name"),
+    ("1.5", "set_syslog_remote_vrf", ("192.0.2.10", "a.b"), "syslog remote vrf must be a VRF name"),
+    ("1.5", "set_syslog_remote_tls_ca_certificate", ("192.0.2.10", "LOG CA"), "CA certificate must not be empty"),
+    ("1.5", "set_syslog_remote_tls_certificate", ("192.0.2.10", "a'b"), "certificate must not contain a quote"),
+    ("1.5", "set_syslog_remote_tls_permitted_peer", ("192.0.2.10", 'a"b'), "permitted peer must not contain a quote"),
+]
+
+
+@pytest.mark.parametrize("version, method, args, message", SYSLOG_BAD_SHAPES)
+def test_a_syslog_value_the_lab_refuses_is_rejected(version, method, args, message):
+    builder = SystemBatchBuilder(version=version)
+    with pytest.raises(ValueError, match=message):
+        getattr(builder, method)(*args)
+    assert builder.is_empty()
+
+
+def test_a_permitted_peer_keeps_its_spaces_and_commas():
+    peer = "SHA1:AA:BB, logs one"
+    path = ["system", "syslog", "remote", "192.0.2.10", "tls", "permitted-peer", peer]
+    assert _run("1.5", "set_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("set", path)]
+    assert _run("1.5", "delete_syslog_remote_tls_permitted_peer", ("192.0.2.10", peer)) == [("delete", path)]
 
 
 def test_version_lists_reject_the_other_versions_values():
@@ -826,6 +881,8 @@ RANGE_OPS = [
     ("set_sflow_server_port", ("192.0.2.8", "{}"), "sflow_server_port", None),
     ("set_syslog_marker_interval", ("_", "{}"), "syslog_marker_interval", None),
     ("set_syslog_remote_port", ("192.0.2.30", "{}"), "syslog_remote_port", None),
+    ("set_syslog_file_archive_file", ("router.log", "{}"), "syslog_file_archive_file", "1.4"),
+    ("set_syslog_file_archive_size", ("router.log", "{}"), "syslog_file_archive_size", "1.4"),
     ("set_tacacs_server_port", ("192.0.2.6", "{}"), "tacacs_server_port", None),
     ("set_tacacs_timeout", ("_", "{}"), "tacacs_timeout", None),
     ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate", "1.4"),
@@ -887,6 +944,8 @@ LAB_RANGES = {
         "conntrack_log_queue_size": (100, 999999),
         "flow_accounting_sflow_sampling_rate": (0, 4294967295),
         "flow_accounting_sflow_server_port": (1025, 65535),
+        "syslog_file_archive_file": (0, 4294967295),
+        "syslog_file_archive_size": (0, 4294967295),
         "syslog_marker_interval": (1, 4294967295),
     },
     "1.5": {

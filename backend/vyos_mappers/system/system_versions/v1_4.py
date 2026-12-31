@@ -6,7 +6,9 @@ flow-accounting ``interface`` list sits directly under ``flow-accounting``; and
 these nodes exist only here (lab template tree)::
 
   syslog file <name> facility <f> level <l>
+  syslog file <name> archive file|size <number>
   syslog user <name> facility <f> level <l>
+  syslog vrf <name>                      one for every remote host
   conntrack timeout icmp|other <1-21474836>
   conntrack timeout tcp <state> <1-21474836>
   conntrack timeout udp other|stream <1-21474836>
@@ -19,6 +21,8 @@ Path methods do not re-check the node: the builder already called
 """
 
 from typing import Dict, List, Tuple
+
+from vyos_builders.value_checks import vrf_name
 
 from ..system import FLOW_ACCOUNTING, SYSLOG, SystemMapper
 
@@ -34,6 +38,9 @@ RANGES_V1_4: Dict[str, Dict[str, int]] = {
     "conntrack_log_queue_size": {"min": 100, "max": 999999},
     # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
     "syslog_marker_interval": {"min": 1, "max": 4294967295},
+    # ``file <name> archive`` file and size are ``[0-9]+`` (no upper bound; u32 here).
+    "syslog_file_archive_file": {"min": 0, "max": 4294967295},
+    "syslog_file_archive_size": {"min": 0, "max": 4294967295},
     "flow_accounting_sflow_sampling_rate": {"min": 0, "max": 4294967295},
     "flow_accounting_sflow_server_port": {"min": 1025, "max": 65535},
 }
@@ -61,7 +68,7 @@ class SystemMapperV1_4(SystemMapper):
         return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_4.items()}}
 
     # =========================================================================
-    # Syslog file and user targets
+    # Syslog file and user targets, and the VRF
     # =========================================================================
 
     def get_syslog_file_facility_path(self, filename: str, facility: str, level: str) -> List[str]:
@@ -73,6 +80,18 @@ class SystemMapperV1_4(SystemMapper):
     def get_delete_syslog_file_path(self, filename: str) -> List[str]:
         return SYSLOG + ["file", filename]
 
+    def get_syslog_file_archive_file_path(self, filename: str, count: str) -> List[str]:
+        return self.get_delete_syslog_file_archive_file_path(filename) + [count]
+
+    def get_delete_syslog_file_archive_file_path(self, filename: str) -> List[str]:
+        return self.get_delete_syslog_file_path(filename) + ["archive", "file"]
+
+    def get_syslog_file_archive_size_path(self, filename: str, size: str) -> List[str]:
+        return self.get_delete_syslog_file_archive_size_path(filename) + [size]
+
+    def get_delete_syslog_file_archive_size_path(self, filename: str) -> List[str]:
+        return self.get_delete_syslog_file_path(filename) + ["archive", "size"]
+
     def get_syslog_user_facility_path(self, username: str, facility: str, level: str) -> List[str]:
         return self.get_delete_syslog_user_facility_path(username, facility) + ["level", level]
 
@@ -81,6 +100,12 @@ class SystemMapperV1_4(SystemMapper):
 
     def get_delete_syslog_user_path(self, username: str) -> List[str]:
         return SYSLOG + ["user", username]
+
+    def get_syslog_vrf_path(self, vrf: str) -> List[str]:
+        return self.get_delete_syslog_vrf_path() + [vrf_name("syslog vrf", vrf, None)]
+
+    def get_delete_syslog_vrf_path(self) -> List[str]:
+        return SYSLOG + ["vrf"]
 
     # =========================================================================
     # Conntrack global timeouts

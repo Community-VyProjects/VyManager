@@ -384,7 +384,7 @@ const SERVER_NODES_15: NetflowServerNodes = { sourceAddress: true, sourceInterfa
 
 function config(overrides: Partial<SystemConfig> = {}): SystemConfig {
   return {
-    syslog: { local_facilities: [], preserve_fqdn: false, remote_hosts: [], console_facilities: [], files: [], users: [] },
+    syslog: { local_facilities: [], preserve_fqdn: false, remote_hosts: [], console_facilities: [], files: [], users: [], vrf: null },
     syslog_marker: null,
     conntrack: {
       modules: [],
@@ -447,6 +447,9 @@ describe("syslog ops", () => {
             host: "10.0.0.5",
             port: 514,
             protocol: null,
+            source_address: "10.0.0.1",
+            vrf: "MGMT",
+            tls: null,
             facilities: [{ facility: "all", level: "info" }, { facility: "auth", level: "err" }],
             format_include_timezone: true,
             format_octet_counted: false,
@@ -459,6 +462,9 @@ describe("syslog ops", () => {
       ...before,
       facilities: [{ facility: "all", level: "debug" }],
       port: "",
+      protocol: "tcp",
+      sourceAddress: " ",
+      vrf: " LOGS ",
       includeTimezone: false,
       octetCounted: true,
     };
@@ -466,10 +472,78 @@ describe("syslog ops", () => {
       { op: "delete_syslog_remote_facility", value: "auth" },
       { op: "set_syslog_remote_facility", value: "all,debug" },
       { op: "delete_syslog_remote_port" },
+      { op: "set_syslog_remote_protocol", value: "tcp" },
+      { op: "delete_syslog_remote_source_address" },
+      { op: "set_syslog_remote_vrf", value: "LOGS" },
       { op: "delete_syslog_remote_format_include_timezone" },
       { op: "set_syslog_remote_format_octet_counted" },
     ]);
     assert.ok(!syslogTargetOps("remote", before, after).some((op) => op.op === "delete_syslog_remote"));
+  });
+
+  it("loads every leaf of a remote host, a bare TLS node as TLS on", () => {
+    const host = {
+      host: "h", facilities: [], port: null, protocol: "tcp", source_address: null, vrf: null,
+      format_include_timezone: false, format_octet_counted: false,
+    };
+    const load = (tls: object | null) =>
+      syslogTargetValues("remote", config({ syslog: { ...config().syslog, remote_hosts: [{ ...host, tls }] } } as Partial<SystemConfig>), "h");
+    assert.equal(load(null).tls, false);
+    const bare = load({ auth_mode: null, ca_certificate: null, certificate: null, permitted_peers: [] });
+    assert.equal(bare.tls, true);
+    assert.deepEqual([bare.tlsAuthMode, bare.tlsCaCertificate, bare.tlsCertificate, bare.tlsPermittedPeers], ["", "", "", []]);
+    const full = load({ auth_mode: "name", ca_certificate: "CA", certificate: "C", permitted_peers: ["a", "b"] });
+    assert.deepEqual([full.tlsAuthMode, full.tlsCaCertificate, full.tlsCertificate, full.tlsPermittedPeers], ["name", "CA", "C", ["a", "b"]]);
+    for (const loaded of [bare, full]) assert.deepEqual(syslogTargetOps("remote", loaded, loaded), []);
+  });
+
+  it("TLS of a remote host: on is the node and its leaves, off is the node alone, an edit is a diff", () => {
+    const off = { ...syslogTargetValues("remote", config(), null), name: "h", protocol: "tcp" };
+    const on = {
+      ...off, tls: true, tlsAuthMode: "name", tlsCaCertificate: "CA", tlsCertificate: "C", tlsPermittedPeers: ["a", "b, c"],
+    };
+    assert.deepEqual(syslogTargetOps("remote", off, { ...off, tls: true }), [{ op: "set_syslog_remote_tls" }]);
+    const turnedOn = [
+      { op: "set_syslog_remote_tls" },
+      { op: "set_syslog_remote_tls_auth_mode", value: "name" },
+      { op: "set_syslog_remote_tls_ca_certificate", value: "CA" },
+      { op: "set_syslog_remote_tls_certificate", value: "C" },
+      { op: "set_syslog_remote_tls_permitted_peer", value: "a" },
+      { op: "set_syslog_remote_tls_permitted_peer", value: "b, c" },
+    ];
+    assert.deepEqual(syslogTargetOps("remote", off, on), turnedOn);
+    // A new host sends the same, and leaves typed before TLS was turned off again send nothing.
+    assert.deepEqual(syslogTargetOps("remote", null, on), [{ op: "set_syslog_remote_protocol", value: "tcp" }, ...turnedOn]);
+    assert.deepEqual(syslogTargetOps("remote", off, { ...on, tls: false }), []);
+    assert.deepEqual(syslogTargetOps("remote", on, { ...on, tls: false, protocol: "" }), [
+      { op: "delete_syslog_remote_protocol" },
+      { op: "delete_syslog_remote_tls" },
+    ]);
+    assert.deepEqual(syslogTargetOps("remote", on, { ...off, tls: true, tlsPermittedPeers: ["a"] }), [
+      { op: "delete_syslog_remote_tls_auth_mode" },
+      { op: "delete_syslog_remote_tls_ca_certificate" },
+      { op: "delete_syslog_remote_tls_certificate" },
+      { op: "delete_syslog_remote_tls_permitted_peer", value: "b, c" },
+    ]);
+  });
+
+  it("the 1.4 VRF of every remote host is one leaf", () => {
+    const before = syslogSettingsValues(config({ syslog: { ...config().syslog, vrf: "MGMT" } }));
+    assert.equal(before.vrf, "MGMT");
+    assert.deepEqual(syslogSettingsOps(before, { ...before, vrf: "LOGS" }, false), [{ op: "set_syslog_vrf", value: "LOGS" }]);
+    assert.deepEqual(syslogSettingsOps(before, { ...before, vrf: "" }, false), [{ op: "delete_syslog_vrf" }]);
+  });
+
+  it("the archive leaves belong to a file target", () => {
+    const files = [{ filename: "app", facilities: [], archive_file: 0, archive_size: 1024 }];
+    const before = syslogTargetValues("file", config({ syslog: { ...config().syslog, files } }), "app");
+    assert.deepEqual([before.archiveFile, before.archiveSize], ["0", "1024"]);
+    const after = { ...before, archiveFile: "3", archiveSize: "" };
+    assert.deepEqual(syslogTargetOps("file", before, after), [
+      { op: "set_syslog_file_archive_file", value: "3" },
+      { op: "delete_syslog_file_archive_size" },
+    ]);
+    for (const kind of ["remote", "user"] as const) assert.deepEqual(syslogTargetOps(kind, before, after), []);
   });
 
   it("file and user targets use their own ops", () => {
@@ -480,7 +554,7 @@ describe("syslog ops", () => {
   });
 
   it("removing a facility of a target deletes that facility only, the last one included", () => {
-    const before = { name: "app", facilities: [{ facility: "daemon", level: "notice" }], port: "", includeTimezone: false, octetCounted: false };
+    const before = { ...syslogTargetValues("file", config(), "app"), facilities: [{ facility: "daemon", level: "notice" }] };
     assert.deepEqual(syslogTargetOps("file", before, { ...before, facilities: [] }), [
       { op: "delete_syslog_file_facility", value: "daemon" },
     ]);
@@ -1008,6 +1082,10 @@ describe("numeric leaves are sent as plain decimals", () => {
     const remote = syslogTargetValues("remote", config(), null);
     assert.deepEqual(syslogTargetOps("remote", remote, { ...remote, port: "0514" }), [{ op: "set_syslog_remote_port", value: "514" }]);
     assert.deepEqual(syslogTargetOps("remote", { ...remote, port: "0514" }, { ...remote, port: "514" }), []);
+    const file = syslogTargetValues("file", config(), null);
+    assert.deepEqual(syslogTargetOps("file", { ...file, archiveSize: "0256" }, { ...file, archiveFile: "05", archiveSize: "256" }), [
+      { op: "set_syslog_file_archive_file", value: "5" },
+    ]);
   });
 
   it("conntrack timeouts by state, global and of a custom rule; the rule number stays as loaded", () => {

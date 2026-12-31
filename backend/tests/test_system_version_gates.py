@@ -40,6 +40,8 @@ CAPS_V1_4 = {
         "remote_target": "host",
         "facilities": FACILITIES,
         "levels": LEVELS,
+        "protocols": ["udp", "tcp"],
+        "tls_auth_modes": [],
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp"],
@@ -55,6 +57,8 @@ CAPS_V1_5 = {
         "remote_target": "remote",
         "facilities": FACILITIES,
         "levels": LEVELS,
+        "protocols": ["udp", "tcp"],
+        "tls_auth_modes": ["anon", "fingerprint", "certvalid", "name"],
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "rtsp", "sip", "sqlnet", "tftp"],
@@ -74,6 +78,7 @@ V14_NODES = {
     "flow-accounting sflow",
     "syslog file",
     "syslog user",
+    "syslog vrf",
 }
 V15_NODES = {
     "flow-accounting netflow active-timeout",
@@ -91,6 +96,8 @@ V15_NODES = {
     "option resource-limits",
     "sflow enable-egress",
     "syslog marker disable",
+    "syslog remote tls",
+    "syslog remote vrf",
     "watchdog",
     "wireless",
 }
@@ -352,6 +359,8 @@ def test_targets_and_lists_follow_the_mapper(monkeypatch, version):
     monkeypatch.setattr(type(builder.mapper), "SYSLOG_REMOTE", "there")
     monkeypatch.setattr(builder.mapper, "syslog_facilities", lambda: ("f1",))
     monkeypatch.setattr(builder.mapper, "syslog_levels", lambda: ("l1",))
+    monkeypatch.setattr(builder.mapper, "syslog_protocols", lambda: ("t1",))
+    monkeypatch.setattr(builder.mapper, "syslog_tls_auth_modes", lambda: ("a1",))
     monkeypatch.setattr(builder.mapper, "conntrack_modules", lambda: ("m1",))
     monkeypatch.setattr(builder.mapper, "frr_profiles", lambda: ("p1",))
     caps = builder.get_capabilities()
@@ -359,6 +368,8 @@ def test_targets_and_lists_follow_the_mapper(monkeypatch, version):
     assert caps["syslog"]["remote_target"] == "there"
     assert caps["syslog"]["facilities"] == ["f1"]
     assert caps["syslog"]["levels"] == ["l1"]
+    assert caps["syslog"]["protocols"] == ["t1"]
+    assert caps["syslog"]["tls_auth_modes"] == ["a1"]
     assert caps["conntrack"]["available_modules"] == ["m1"]
     assert caps["features"]["frr_profile"]["profiles"] == ["p1"]
     assert "standalone_sflow" not in caps["features"]
@@ -464,6 +475,10 @@ def _batch(client, item, *ops):
         ("1.4", "_", "set_frr_profile", "datacenter", "frr profile"),
         ("1.4", "_", "set_option_resource_limits_shmmax", "8589934592", "option resource-limits"),
         ("1.4", "_", "set_syslog_marker_disable", None, "syslog marker disable"),
+        ("1.4", "192.0.2.10", "set_syslog_remote_tls", None, "syslog remote tls"),
+        ("1.4", "192.0.2.10", "set_syslog_remote_vrf", "MGMT", "syslog remote vrf"),
+        ("1.5", "_", "set_syslog_vrf", "MGMT", "syslog vrf"),
+        ("1.5", "router.log", "set_syslog_file_archive_size", "10", "syslog file"),
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),
         ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout tcp"),
         ("1.5", "_", "set_conntrack_timeout_icmp", "30", "conntrack timeout icmp"),

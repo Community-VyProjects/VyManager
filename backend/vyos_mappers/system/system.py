@@ -42,6 +42,7 @@ SFLOW = SYSTEM + ["sflow"]
 # 1.4
 SYSLOG_FILE_NODE = "syslog file"
 SYSLOG_USER_NODE = "syslog user"
+SYSLOG_VRF_NODE = "syslog vrf"
 CONNTRACK_TIMEOUT_ICMP_NODE = "conntrack timeout icmp"
 CONNTRACK_TIMEOUT_OTHER_NODE = "conntrack timeout other"
 CONNTRACK_TIMEOUT_TCP_NODE = "conntrack timeout tcp"
@@ -57,6 +58,8 @@ NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
 FLOW_ACCOUNTING_SFLOW_NODE = "flow-accounting sflow"
 # 1.5
 SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
+SYSLOG_REMOTE_TLS_NODE = "syslog remote tls"
+SYSLOG_REMOTE_VRF_NODE = "syslog remote vrf"
 OPERATOR_GROUP_NODE = "login operator-group"
 NETFLOW_ACTIVE_TIMEOUT_NODE = "flow-accounting netflow active-timeout"
 NETFLOW_INACTIVE_TIMEOUT_NODE = "flow-accounting netflow inactive-timeout"
@@ -101,6 +104,7 @@ SYSLOG_FACILITIES: Tuple[str, ...] = (
 SYSLOG_LEVELS: Tuple[str, ...] = ("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "all")
 # The level a facility uses when none is set (lab val_help: "err; Error messages (default)").
 SYSLOG_DEFAULT_LEVEL = "err"
+SYSLOG_PROTOCOLS: Tuple[str, ...] = ("udp", "tcp")
 CONNTRACK_MODULES: Tuple[str, ...] = ("ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp")
 CONNTRACK_LOG_EVENTS: Tuple[str, ...] = ("destroy", "new", "update")
 CONNTRACK_LOG_PROTOCOLS: Tuple[str, ...] = ("icmp", "other", "tcp", "udp")
@@ -228,12 +232,17 @@ class SystemMapper(VersionedNodeMapper):
             "get_syslog_file_facility_path",
             "get_delete_syslog_file_facility_path",
             "get_delete_syslog_file_path",
+            "get_syslog_file_archive_file_path",
+            "get_delete_syslog_file_archive_file_path",
+            "get_syslog_file_archive_size_path",
+            "get_delete_syslog_file_archive_size_path",
         ),
         SYSLOG_USER_NODE: (
             "get_syslog_user_facility_path",
             "get_delete_syslog_user_facility_path",
             "get_delete_syslog_user_path",
         ),
+        SYSLOG_VRF_NODE: ("get_syslog_vrf_path", "get_delete_syslog_vrf_path"),
         CONNTRACK_TIMEOUT_ICMP_NODE: ("get_conntrack_timeout_icmp_path", "get_delete_conntrack_timeout_icmp_path"),
         CONNTRACK_TIMEOUT_OTHER_NODE: ("get_conntrack_timeout_other_path", "get_delete_conntrack_timeout_other_path"),
         CONNTRACK_TIMEOUT_TCP_NODE: ("get_conntrack_timeout_tcp_path", "get_delete_conntrack_timeout_tcp_path"),
@@ -254,6 +263,17 @@ class SystemMapper(VersionedNodeMapper):
         ),
         # 1.5
         SYSLOG_MARKER_DISABLE_NODE: ("get_syslog_marker_disable_path",),
+        SYSLOG_REMOTE_TLS_NODE: (
+            "get_syslog_remote_tls_path",
+            "get_syslog_remote_tls_auth_mode_path",
+            "get_delete_syslog_remote_tls_auth_mode_path",
+            "get_syslog_remote_tls_ca_certificate_path",
+            "get_delete_syslog_remote_tls_ca_certificate_path",
+            "get_syslog_remote_tls_certificate_path",
+            "get_delete_syslog_remote_tls_certificate_path",
+            "get_syslog_remote_tls_permitted_peer_path",
+        ),
+        SYSLOG_REMOTE_VRF_NODE: ("get_syslog_remote_vrf_path", "get_delete_syslog_remote_vrf_path"),
         OPERATOR_GROUP_NODE: ("get_operator_group_allow_path", "get_delete_operator_group_path"),
         NETFLOW_ACTIVE_TIMEOUT_NODE: (
             "get_flow_accounting_netflow_active_timeout_path",
@@ -335,6 +355,14 @@ class SystemMapper(VersionedNodeMapper):
     def syslog_levels(self) -> Tuple[str, ...]:
         """``facility <f> level`` values (``allowed:`` on both labs)."""
         return SYSLOG_LEVELS
+
+    def syslog_protocols(self) -> Tuple[str, ...]:
+        """Remote host ``protocol`` values (``allowed:`` on both labs)."""
+        return SYSLOG_PROTOCOLS
+
+    def syslog_tls_auth_modes(self) -> Tuple[str, ...]:
+        """Remote host ``tls auth-mode`` values. The leaf does not exist on 1.4."""
+        return ()
 
     def conntrack_modules(self) -> Tuple[str, ...]:
         """Child nodes of ``conntrack modules``. 1.5 adds ``rtsp``."""
@@ -625,6 +653,18 @@ class SystemMapper(VersionedNodeMapper):
 
     def get_delete_syslog_remote_port_path(self, host: str) -> List[str]:
         return self.get_delete_syslog_remote_path(host) + ["port"]
+
+    def get_syslog_remote_protocol_path(self, host: str, protocol: str) -> List[str]:
+        return self.get_delete_syslog_remote_protocol_path(host) + [protocol]
+
+    def get_delete_syslog_remote_protocol_path(self, host: str) -> List[str]:
+        return self.get_delete_syslog_remote_path(host) + ["protocol"]
+
+    def get_syslog_remote_source_address_path(self, host: str, addr: str) -> List[str]:
+        return self.get_delete_syslog_remote_source_address_path(host) + [addr]
+
+    def get_delete_syslog_remote_source_address_path(self, host: str) -> List[str]:
+        return self.get_delete_syslog_remote_path(host) + ["source-address"]
 
     def get_delete_syslog_remote_path(self, host: str) -> List[str]:
         return SYSLOG + [self.SYSLOG_REMOTE, host]
