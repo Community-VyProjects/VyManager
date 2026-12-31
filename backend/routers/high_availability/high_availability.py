@@ -177,19 +177,10 @@ async def batch_configure(http_request: Request, request: BatchRequest):
             params = list(inspect.signature(resolve_batch_method(batch, op.op)).parameters)
             if params and params[0] != "_name" and not request.item_name.strip():
                 raise HTTPException(status_code=400, detail=f"Operation {op.op} requires item_name")
-            # The VRRP password validator (.{1,8}) accepts spaces, so a
-            # whitespace-only password is sent to the device as typed.
-            call_item_batch_op(
-                batch,
-                op.op,
-                request.item_name,
-                op.value,
-                blank_is_missing=op.op != "set_vrrp_group_auth_password",
-            )
+            call_item_batch_op(batch, op.op, request.item_name, op.value)
     except ValueError as e:
-        # The mapper rejects a leaf this version does not have (1.5-only VRRP
-        # leaves on 1.4), a forward-method value neither version accepts and a value
-        # that is not an interface name.
+        # A leaf this version does not have (1.5-only VRRP leaves on 1.4), or a
+        # value the lab validator of its leaf refuses.
         raise HTTPException(status_code=400, detail=str(e))
 
     if batch.is_empty():

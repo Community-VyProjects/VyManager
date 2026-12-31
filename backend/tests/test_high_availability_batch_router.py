@@ -105,13 +105,28 @@ def test_batch_binds_item_name_and_value_onto_builder_args(client):
     ]]
 
 
-def test_whitespace_password_is_sent_as_typed(client):
+def test_password_keeps_its_outer_space(client):
     test_client, service = client
-    resp = _post(test_client, "G1", [{"op": "set_vrrp_group_auth_password", "value": "  "}])
+    resp = _post(test_client, "G1", [{"op": "set_vrrp_group_auth_password", "value": "a b "}])
     assert resp.status_code == 200, resp.text
     assert service.executed == [[
-        {"op": "set", "path": BASE + ["vrrp", "group", "G1", "authentication", "password", "  "]},
+        {"op": "set", "path": BASE + ["vrrp", "group", "G1", "authentication", "password", "a b "]},
     ]]
+
+
+@pytest.mark.parametrize("op,value,detail", [
+    ("set_vrrp_group_auth_password", "123456789", "authentication password must be 1 to 8 bytes without control characters"),
+    ("set_vrrp_group_vrid", "256", "vrid must be a number from 1 to 255"),
+    ("set_virtual_server_protocol", "icmp", "protocol must be one of: tcp, udp"),
+    ("set_vrrp_group_peer_address", "192.0.2", "peer-address must be an IPv4 or IPv6 address"),
+    ("set_virtual_server_real_server", "web1", "real-server must be an IPv4 or IPv6 address"),
+])
+def test_a_value_the_lab_refuses_is_400(client, op, value, detail):
+    test_client, service = client
+    resp = _post(test_client, "G1", [{"op": "create_vrrp_group"}, {"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert service.executed == []
 
 
 def test_real_server_ops_take_the_server_and_value(client):
@@ -159,6 +174,8 @@ def test_object_op_without_item_name_is_400(client, item_name, op):
     {"op": "set_vrrp_group_vrid"},
     {"op": "set_vrrp_group_vrid", "value": ""},
     {"op": "set_vrrp_group_vrid", "value": "   "},
+    # Both labs refuse a password of only spaces at commit.
+    {"op": "set_vrrp_group_auth_password", "value": "  "},
     {"op": "set_virtual_server_real_server_port"},
     {"op": "set_virtual_server_real_server_port", "value": ""},
 ])
