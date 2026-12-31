@@ -17,7 +17,6 @@ import { NumberField } from "@/components/ui/number-field";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Loader2 } from "lucide-react";
@@ -118,115 +117,113 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <fieldset disabled={saving} className="space-y-4 pb-2 min-w-0">
+        <fieldset disabled={saving} className="space-y-4 min-w-0">
+          <div className="space-y-2">
+            <Label htmlFor="net-name">{t("networkModal.networkName")}</Label>
+            <Input
+              id="net-name"
+              value={draft.name}
+              onChange={(e) => set({ name: e.target.value })}
+              disabled={isEditMode}
+              maxLength={11}
+              className={isEditMode ? "bg-muted font-mono" : "font-mono"}
+              placeholder={t("networkModal.namePlaceholder")}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="net-desc">{tc("description")}</Label>
+            <Input
+              id="net-desc"
+              value={draft.description ?? ""}
+              onChange={(e) => set({ description: e.target.value })}
+              maxLength={DESCRIPTION_MAX_BYTES}
+              placeholder={tc("optionalDescription")}
+            />
+          </div>
+
+          {features.network_type && (
             <div className="space-y-2">
-              <Label htmlFor="net-name">{t("networkModal.networkName")}</Label>
-              <Input
-                id="net-name"
-                value={draft.name}
-                onChange={(e) => set({ name: e.target.value })}
-                disabled={isEditMode}
-                maxLength={11}
-                className={isEditMode ? "bg-muted font-mono" : "font-mono"}
-                placeholder={t("networkModal.namePlaceholder")}
+              <Label htmlFor="net-type">{t("networkModal.networkType")}</Label>
+              <NamedListSelect
+                id="net-type"
+                disabled={saving}
+                value={draft.network_type ?? ""}
+                names={values.network_types || []}
+                onValueChange={(v) => set({ network_type: v || null })}
+                noneLabel={tc("default")}
               />
             </div>
+          )}
 
-            <div className="space-y-2">
-              <Label htmlFor="net-desc">{tc("description")}</Label>
-              <Input
-                id="net-desc"
-                value={draft.description ?? ""}
-                onChange={(e) => set({ description: e.target.value })}
-                maxLength={DESCRIPTION_MAX_BYTES}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-
-            {features.network_type && (
+          {macvlan && (
+            <>
               <div className="space-y-2">
-                <Label htmlFor="net-type">{t("networkModal.networkType")}</Label>
+                <Label htmlFor="net-mode">{t("networkModal.macvlanMode")}</Label>
                 <NamedListSelect
-                  id="net-type"
+                  id="net-mode"
                   disabled={saving}
-                  value={draft.network_type ?? ""}
-                  names={values.network_types || []}
-                  onValueChange={(v) => set({ network_type: v || null })}
-                  noneLabel={tc("default")}
+                  value={draft.macvlan_mode ?? ""}
+                  names={values.macvlan_modes || []}
+                  onValueChange={(v) => set({ macvlan_mode: v || null })}
                 />
               </div>
-            )}
+              <div className="space-y-2">
+                <Label htmlFor="net-parent">{t("networkModal.parentInterface")}</Label>
+                <InterfaceSelect
+                  id="net-parent"
+                  disabled={saving}
+                  value={draft.macvlan_parent ?? ""}
+                  onValueChange={(v) => set({ macvlan_parent: v || null })}
+                  filter={(iface) => MACVLAN_PARENT_TYPES.includes(iface.type) && MACVLAN_PARENT_RE.test(iface.name)}
+                  className="font-mono"
+                />
+              </div>
+            </>
+          )}
 
-            {macvlan && (
-              <>
-                <div className="space-y-2">
-                  <Label htmlFor="net-mode">{t("networkModal.macvlanMode")}</Label>
-                  <NamedListSelect
-                    id="net-mode"
-                    disabled={saving}
-                    value={draft.macvlan_mode ?? ""}
-                    names={values.macvlan_modes || []}
-                    onValueChange={(v) => set({ macvlan_mode: v || null })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="net-parent">{t("networkModal.parentInterface")}</Label>
-                  <InterfaceSelect
-                    id="net-parent"
-                    disabled={saving}
-                    value={draft.macvlan_parent ?? ""}
-                    onValueChange={(v) => set({ macvlan_parent: v || null })}
-                    filter={(iface) => MACVLAN_PARENT_TYPES.includes(iface.type) && MACVLAN_PARENT_RE.test(iface.name)}
-                    className="font-mono"
-                  />
-                </div>
-              </>
-            )}
-
-            {features.network_mtu && (
-              <NumberField
-                id="net-mtu"
-                label="MTU"
-                value={draft.mtu ?? ""}
-                onChange={(value) => set({ mtu: value })}
-                range={ranges.network_mtu}
-                placeholder={t("networkModal.mtuPlaceholder")}
-                mono
-              />
-            )}
-
-            <div className="space-y-2">
-              <Label htmlFor="net-vrf">{tc("vrf")}</Label>
-              <VrfSelect id="net-vrf" disabled={saving} value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox id="net-nns" checked={draft.no_name_server} onCheckedChange={(v) => set({ no_name_server: v === true })} />
-              <Label htmlFor="net-nns" className="cursor-pointer">{t("networkModal.noNameServer")}</Label>
-            </div>
-
-            <MultiValueInput
-              label={t("networks.prefixes")}
-              values={draft.prefixes}
-              onChange={(prefixes) => set({ prefixes })}
-              draft={drafts.prefixes}
-              onDraftChange={(prefixes) => setDrafts((d) => ({ ...d, prefixes }))}
-              placeholder={t("networkModal.prefixPlaceholder")}
+          {features.network_mtu && (
+            <NumberField
+              id="net-mtu"
+              label="MTU"
+              value={draft.mtu ?? ""}
+              onChange={(value) => set({ mtu: value })}
+              range={ranges.network_mtu}
+              placeholder={t("networkModal.mtuPlaceholder")}
+              mono
             />
+          )}
 
-            {features.network_gateway && (
-              <MultiValueInput
-                label={t("networks.gateways")}
-                values={draft.gateways}
-                onChange={(gateways) => set({ gateways })}
-                draft={drafts.gateways}
-                onDraftChange={(gateways) => setDrafts((d) => ({ ...d, gateways }))}
-                placeholder={t("networkModal.gatewayPlaceholder")}
-              />
-            )}
-          </fieldset>
-        </ScrollArea>
+          <div className="space-y-2">
+            <Label htmlFor="net-vrf">{tc("vrf")}</Label>
+            <VrfSelect id="net-vrf" disabled={saving} value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Checkbox id="net-nns" checked={draft.no_name_server} onCheckedChange={(v) => set({ no_name_server: v === true })} />
+            <Label htmlFor="net-nns" className="cursor-pointer">{t("networkModal.noNameServer")}</Label>
+          </div>
+
+          <MultiValueInput
+            label={t("networks.prefixes")}
+            values={draft.prefixes}
+            onChange={(prefixes) => set({ prefixes })}
+            draft={drafts.prefixes}
+            onDraftChange={(prefixes) => setDrafts((d) => ({ ...d, prefixes }))}
+            placeholder={t("networkModal.prefixPlaceholder")}
+          />
+
+          {features.network_gateway && (
+            <MultiValueInput
+              label={t("networks.gateways")}
+              values={draft.gateways}
+              onChange={(gateways) => set({ gateways })}
+              draft={drafts.gateways}
+              onDraftChange={(gateways) => setDrafts((d) => ({ ...d, gateways }))}
+              placeholder={t("networkModal.gatewayPlaceholder")}
+            />
+          )}
+        </fieldset>
 
         <FormErrorLine message={error} />
 

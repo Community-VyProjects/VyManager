@@ -198,11 +198,11 @@ export function HardwareSensorsCard({
                       {t("hardwareSensors.perCoreTemps")}
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-[min(680px,calc(100vw-2rem))] max-h-[80vh] overflow-hidden">
+                  <DialogContent className="sm:max-w-[min(680px,calc(100vw-2rem))]">
                     <DialogHeader>
                       <DialogTitle>{t("hardwareSensors.coreTemps")}</DialogTitle>
                     </DialogHeader>
-                    <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+                    <div className="space-y-2">
                       {cpu.sensors.map((sensor, index) => (
                         <div key={`${sensor.name}-${index}`} className="flex items-center justify-between gap-3 rounded-md border p-2">
                           <span className="min-w-0 flex-1 text-sm font-medium break-words">{sensor.name}</span>

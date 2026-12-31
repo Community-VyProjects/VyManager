@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -263,10 +262,9 @@ export function ContainerModal({
             ))}
           </TabsList>
 
-          <ScrollArea className="max-h-[55vh] mt-2 pr-4">
-            <fieldset disabled={saving} className="contents">
+          <fieldset disabled={saving} className="mt-2 min-w-0">
             {/* ---------------------------------------------------------------- General */}
-            <TabsContent value="general" className="m-0 px-1">
+            <TabsContent value="general" className="m-0">
               <div className="space-y-4 pb-2">
                 <div className="space-y-2">
                   <Label htmlFor="c-name">{t("modal.containerName")}</Label>
@@ -414,7 +412,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Runtime */}
-            <TabsContent value="runtime" className="m-0 px-1">
+            <TabsContent value="runtime" className="m-0">
               <div className="space-y-4 pb-2">
                 <div className="space-y-2">
                   <Label htmlFor="c-cmd">{t("modal.command")}</Label>
@@ -557,7 +555,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Networking */}
-            <TabsContent value="networking" className="m-0 px-1">
+            <TabsContent value="networking" className="m-0">
               <div className="space-y-5 pb-2">
                 <div className="flex items-center gap-2">
                   <Checkbox
@@ -661,7 +659,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Storage */}
-            <TabsContent value="storage" className="m-0 px-1">
+            <TabsContent value="storage" className="m-0">
               <div className="space-y-5 pb-2">
                 <RowList
                   title={t("modal.volumeMounts")}
@@ -755,7 +753,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Environment */}
-            <TabsContent value="environment" className="m-0 px-1">
+            <TabsContent value="environment" className="m-0">
               <div className="space-y-5 pb-2">
                 <RowList
                   title={t("modal.environmentVariables")}
@@ -794,7 +792,7 @@ export function ContainerModal({
             </TabsContent>
 
             {/* ---------------------------------------------------------------- Security */}
-            <TabsContent value="security" className="m-0 px-1">
+            <TabsContent value="security" className="m-0">
               <div className="space-y-5 pb-2">
                 <div className="space-y-3">
                   <p className="text-sm font-semibold">{t("modal.hostAccess")}</p>
@@ -852,8 +850,7 @@ export function ContainerModal({
                 </RowList>
               </div>
             </TabsContent>
-            </fieldset>
-          </ScrollArea>
+          </fieldset>
         </Tabs>
 
         {error && <div className="mt-2"><FormErrorLine message={error} /></div>}
