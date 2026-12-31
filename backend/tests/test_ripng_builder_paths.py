@@ -74,7 +74,7 @@ CASES = [
     # timers
     ("set_timers_update", ("5",), "set", ["timers", "update", "5"]),
     ("delete_timers_update", (), "delete", ["timers", "update"]),
-    ("set_timers_timeout", ("2147483647",), "set", ["timers", "timeout", "2147483647"]),
+    ("set_timers_timeout", ("65535",), "set", ["timers", "timeout", "65535"]),
     ("delete_timers_timeout", (), "delete", ["timers", "timeout"]),
     ("set_timers_garbage_collection", ("120",), "set", ["timers", "garbage-collection", "120"]),
     ("delete_timers_garbage_collection", (), "delete", ["timers", "garbage-collection"]),
@@ -235,7 +235,7 @@ def test_capabilities_do_not_branch_on_version():
 def test_ranges_match_the_lab():
     assert RANGES == {
         "metric": {"min": 1, "max": 16},
-        "timer": {"min": 5, "max": 2147483647},
+        "timer": {"min": 5, "max": 65535},
     }
 
 
@@ -326,7 +326,7 @@ def test_every_interface_op_is_in_the_interface_rows():
 
 @pytest.mark.parametrize("method, args, plain, refusal", [
     ("set_default_metric", ("01",), "1", number_refusal("metric", 1, 16)),
-    ("set_timers_update", ("030",), "30", number_refusal("timer", 5, 2147483647)),
+    ("set_timers_update", ("030",), "30", number_refusal("timer", 5, 65535)),
 ])
 def test_a_padded_leaf_is_refused(method, args, plain, refusal):
     check_padded_leaf_is_refused(lambda: RipNgBatchBuilder("1.5"), method, args, plain, refusal)
