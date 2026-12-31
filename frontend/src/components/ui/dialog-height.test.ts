@@ -112,14 +112,23 @@ describe("dialogs taller than the window", () => {
     assert.deepEqual(files.flatMap(problems), []);
   });
 
-  it("a list in a popover opened from a dialog scrolls", () => {
+  it("a popover stops at the window and scrolls, in a dialog too", () => {
     const modal = (tag: Tag) =>
       tag.attributes.properties.find((property) => ts.isJsxAttribute(property) && property.name.getText() === "modal")?.getText();
     const own = parse("src/components/ui/popover.tsx");
     const [root] = tags(own).filter((tag) => nameOf(tag) === "PopoverPrimitive.Root");
     assert.equal(modal(root), "modal={modal}");
+    const content = tags(own).find((tag) => nameOf(tag) === "PopoverPrimitive.Content");
+    assert.ok(content);
+    assert.deepEqual(
+      classes(content).filter((word) => /^(max-h|overflow)-/.test(bare(word))),
+      ["max-h-(--radix-popover-content-available-height)", "overflow-y-auto"],
+    );
     assert.match(own.text, /function Popover\(\{\s*modal = true,/);
-    const undone = sourcesUnder("src").filter((path) => tags(parse(path)).some((tag) => nameOf(tag) === "Popover" && modal(tag)));
+    const undoes = (tag: Tag) =>
+      (nameOf(tag) === "Popover" && modal(tag)) ||
+      (nameOf(tag) === "PopoverContent" && classes(tag).some((word) => /^(max-h|overflow)-/.test(bare(word))));
+    const undone = sourcesUnder("src").filter((path) => tags(parse(path)).some(undoes));
     assert.deepEqual(undone, []);
   });
 
