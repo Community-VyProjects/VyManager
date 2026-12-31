@@ -150,7 +150,7 @@ def test_modals_use_shared_mode_helpers():
         modal = (COMP / name).read_text()
         assert 'from "@/lib/modal-mode"' in modal
         assert "lockedIdentity(existing, (r) => r.rule_number" in modal
-        assert "modalWriteKind(existing ? { name: String(existing.rule_number) } : null)" in modal
+        assert "modalWriteKind(existing ? { name: existing.rule_number } : null)" in modal
 
 
 def test_form_logic_lives_in_a_tested_module():
