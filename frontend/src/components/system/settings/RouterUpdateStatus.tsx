@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
+import { LineLoading } from "@/components/ui/part-loading";
 import { UpdateStatusBadge } from "@/components/system/UpdateStatusBadge";
 import { systemUpdatesService, type SystemUpdatesInfo } from "@/lib/api/system-updates";
 import { answeredMessage } from "@/lib/api-error";
@@ -60,12 +61,7 @@ export function RouterUpdateStatus({ url, onUrlChanged }: { url: string; onUrlCh
     return <LoadFailedLine message={message} onRetry={checkAgain} busy={checking} />;
   }
   if (!info) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {ts("updates.checking")}
-      </div>
-    );
+    return <LineLoading message={ts("updates.checking")} />;
   }
   if (info.check_url !== url) return null;
   // The image URL comes from the update server's list: shown, never made a link.

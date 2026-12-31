@@ -76,7 +76,6 @@
     "manualEntry": "或手动输入文件名",
     "selectPrompt": "选择一个备份以预览更改",
     "selectHint": "该备份与当前运行配置之间的差异将显示在此处。",
-    "loadingDiff": "正在加载差异…",
     "diffUnavailableHint": "你仍然可以恢复此备份——只是此协议或文件无法预览差异。",
     "restoreSelected": "恢复所选",
     "confirmRestore": "确认恢复",
