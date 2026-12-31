@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
-import { LineLoading } from "@/components/ui/part-loading";
+import { PartLoading } from "@/components/ui/part-loading";
 import { UpdateStatusBadge } from "@/components/system/UpdateStatusBadge";
 import { systemUpdatesService, type SystemUpdatesInfo } from "@/lib/api/system-updates";
 import { answeredMessage } from "@/lib/api-error";
@@ -61,7 +61,7 @@ export function RouterUpdateStatus({ url, onUrlChanged }: { url: string; onUrlCh
     return <LoadFailedLine message={message} onRetry={checkAgain} busy={checking} />;
   }
   if (!info) {
-    return <LineLoading message={ts("updates.checking")} />;
+    return <PartLoading message={ts("updates.checking")} />;
   }
   if (info.check_url !== url) return null;
   // The image URL comes from the update server's list: shown, never made a link.

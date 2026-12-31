@@ -306,7 +306,7 @@ export function OrgManagement() {
       )}
 
       {orgsError ? (
-        // Kept while the retry runs, so the panel does not flash back to the loading line.
+        // Kept while the retry runs, so the panel does not flash back to the spinner.
         <LoadFailedLine message={orgsError} onRetry={reloadAll} busy={refreshing} />
       ) : orgsLoad === null ? (
         <PartLoading />

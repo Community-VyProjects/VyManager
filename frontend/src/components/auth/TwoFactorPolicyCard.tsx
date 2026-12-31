@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { LineLoading } from "@/components/ui/part-loading";
+import { PartLoading } from "@/components/ui/part-loading";
 import { Loader2, Shield } from "lucide-react";
 import { sessionService, type TwoFactorPolicy } from "@/lib/api/session";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
@@ -49,7 +49,7 @@ export function TwoFactorPolicyCard() {
 
   // Another organization's policy is not this one's.
   if (read === null || read.orgId !== activeOrgId) {
-    return <LineLoading message={t("policy.loading")} />;
+    return <PartLoading message={t("policy.loading")} />;
   }
 
   const { policy } = read;

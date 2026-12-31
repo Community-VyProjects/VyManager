@@ -5,8 +5,9 @@ import { bare, classes, nameOf, parse, sourcesUnder, tags, type Tag } from "@/li
 
 // A part of a page or dialog that waits shows PartLoading or LineLoading; the page-wide waits are in
 // PageStates.tsx. No other file draws a spinner outside a button, or writes a loading text of its own.
-// Not read: a spinner drawn without a loader icon and without `animate-spin`, and a waiting part that
-// shows nothing at all.
+// A loading text is known by its key, which starts or ends with one of the verbs below. Not read: a key
+// under another word ("waiting", which is mostly a stream with no data yet), a spinner drawn without a
+// loader icon and without `animate-spin`, and a waiting part that shows nothing at all.
 
 const VIEWS = "src/components/ui/part-loading.tsx";
 const SHARED = [VIEWS, "src/components/ui/loading-spinner.tsx", "src/components/layout/PageStates.tsx"];
@@ -21,9 +22,10 @@ const OWN_WAIT: Record<string, { wait: string; reason: string }> = {
 
 const BUTTONS = /(^b|B)utton$|^AlertDialogAction$|^DropdownMenuItem$/;
 const LOADERS = /^(Loader|Loader2|LoaderCircle|LoaderPinwheel|LoadingSpinner)$/;
-const LOADING_KEY = /(^|\.)(loading|checking|reading)([A-Z]\w*)?$|Loading$/;
-/** Where a picker says itself that its list is still on its way, and where the shared views take their text. */
-const TEXT_PROPS = ["placeholder", "noneLabel", "emptyText"];
+const LOADING_KEY = /(^|\.)(applying|building|checking|fetching|loading|reading|saving)([A-Z]\w*)?$|Loading$/;
+/** Where a picker says itself that its list is still on its way, and the text of a form's save button. */
+const TEXT_PROPS = ["placeholder", "noneLabel", "emptyText", "savingLabel"];
+/** The shared views, which take their text from the caller. */
 const VIEW_NAMES = ["PartLoading", "LineLoading", "ScreenLoading"];
 
 function ancestors(node: ts.Node): ts.Node[] {
@@ -61,9 +63,8 @@ function ownLoadingTexts(source: ts.SourceFile): string[] {
   const found: string[] = [];
   const walk = (node: ts.Node) => {
     if (ts.isCallExpression(node) && /^t\w{0,3}$/.test(node.expression.getText())) {
-      const key = node.arguments[0];
       const inJsx = ancestors(node).some((outer) => ts.isJsxElement(outer) || ts.isJsxSelfClosingElement(outer) || ts.isJsxFragment(outer));
-      if (key && ts.isStringLiteralLike(key) && LOADING_KEY.test(key.text) && inJsx && !insideButton(node) && !inTextProp(node)) found.push(node.getText());
+      if (keysOf(node.arguments[0]).some((key) => LOADING_KEY.test(key)) && inJsx && !insideButton(node) && !inTextProp(node)) found.push(node.getText());
     }
     ts.forEachChild(node, walk);
   };
@@ -72,6 +73,14 @@ function ownLoadingTexts(source: ts.SourceFile): string[] {
 }
 
 const SOURCES = sourcesUnder("src").map((path) => [path, parse(path)] as const);
+
+/** The keys a translator call can ask for: the one written, or both sides of a pick. */
+function keysOf(key: ts.Expression | undefined): string[] {
+  if (!key) return [];
+  if (ts.isStringLiteralLike(key)) return [key.text];
+  if (ts.isParenthesizedExpression(key)) return keysOf(key.expression);
+  return ts.isConditionalExpression(key) ? [...keysOf(key.whenTrue), ...keysOf(key.whenFalse)] : [];
+}
 
 const ownWaits = (source: ts.SourceFile) => [...ownSpinners(source), ...ownLoadingTexts(source)];
 const sample = (jsx: string, imports = "") => ownWaits(parse("sample.tsx", `${imports}\nconst view = <>${jsx}</>;`));
@@ -109,6 +118,8 @@ describe("a part of a page or dialog that waits", () => {
     ["the page-wide spinner", '<LoadingSpinner message="" />', ["<LoadingSpinner>"]],
     ["a text alone", '<p>{tc("loading")}</p>', ['tc("loading")']],
     ["a text for one list", '<p>{loading ? t("orgs.loadingMembers") : null}</p>', ['t("orgs.loadingMembers")']],
+    ["a text for a running action", '{busy && <p className="text-sm">{t("applying")}</p>}', ['t("applying")']],
+    ["a text picked inside the call", '<p>{t(busy ? "loading" : "empty")}</p>', ['t(busy ? "loading" : "empty")']],
     ["a text in the empty view", '<EmptyState label={ready ? t("empty") : t("sessions.loading")} />', ['t("sessions.loading")']],
   ] as [string, string, string[], string?][]) {
     it(`finds ${name}`, () => assert.deepEqual(sample(jsx, imports), waits));
@@ -120,7 +131,7 @@ describe("a part of a page or dialog that waits", () => {
     ["a turning refresh button", '<button><RefreshCw className={`h-4 ${busy ? "animate-spin" : ""}`} /></button>'],
     ["a picker that waits for its list", '<InterfaceSelect emptyText={loading ? t("interfaceSelect.loading") : t("none")} />'],
     ["a pulsing status dot", '<span className="h-2 w-2 animate-pulse" />'],
-    ["a key that only contains the word", '<p>{t("nav.loadBalancing")}</p>'],
+    ["a key that only contains the word", '<p>{t("advanced.noStrictLsaChecking")}</p>'],
   ]) {
     it(`leaves ${name} alone`, () => assert.deepEqual(sample(jsx), []));
   }
