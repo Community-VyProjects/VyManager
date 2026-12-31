@@ -94,7 +94,7 @@ export function NATRuleRow({
         <div
           {...(draggable ? attributes : {})}
           {...(draggable ? listeners : {})}
-          aria-label={draggable ? t("ruleRow.drag", { number: String(rule.rule_number) }) : undefined}
+          aria-label={draggable ? t("ruleRow.drag", { number: rule.rule_number }) : undefined}
           className={cn(
             "h-full flex items-center justify-center px-2",
             draggable && "cursor-grab active:cursor-grabbing hover:bg-primary/10 group/drag",
@@ -128,7 +128,7 @@ export function NATRuleRow({
               variant="ghost"
               size="icon"
               className="h-8 w-8"
-              aria-label={t("ruleRow.edit", { number: String(rule.rule_number) })}
+              aria-label={t("ruleRow.edit", { number: rule.rule_number })}
               disabled={actionsDisabled || editDisabled}
               onClick={onEdit}
             >
@@ -138,7 +138,7 @@ export function NATRuleRow({
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-              aria-label={t("ruleRow.delete", { number: String(rule.rule_number) })}
+              aria-label={t("ruleRow.delete", { number: rule.rule_number })}
               disabled={actionsDisabled}
               onClick={onDelete}
             >

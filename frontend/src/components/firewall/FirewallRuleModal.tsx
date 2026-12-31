@@ -73,7 +73,7 @@ export function FirewallRuleModal({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {existing
-              ? t("dialog.ruleInChain", { number: String(existing.rule_number), chain: chainLabel })
+              ? t("dialog.ruleInChain", { number: existing.rule_number, chain: chainLabel })
               : t("dialog.newInChain", { chain: chainLabel })}
           </DialogDescription>
         </DialogHeader>

@@ -20,6 +20,6 @@ export interface BatchOperation {
 
 export interface BatchRequest {
   identifier: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: BatchOperation[];
 }

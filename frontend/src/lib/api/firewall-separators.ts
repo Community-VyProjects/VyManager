@@ -45,8 +45,8 @@ export interface SeparatorBatchRequest {
  * mapping they already built for the reorder request.
  */
 export interface RuleRenumber {
-  old_number: number;
-  new_number: number | null;
+  old_number: string;
+  new_number: string | null;
 }
 
 interface SeparatorListResponse {
@@ -107,18 +107,13 @@ class FirewallSeparatorsService {
     const affected = all.filter((s) => s.family === family && s.chain === chain);
     if (!affected.length) return all;
 
-    const sorted = [...mapping].sort((a, b) => a.old_number - b.old_number);
-    const keptNumbers = sorted
-      .map((m) => m.new_number)
-      .filter((n): n is number => n !== null);
-    const trailingPosition = positionPastRules(keptNumbers);
+    const kept = mapping
+      .flatMap((m) => (m.new_number === null ? [] : [{ from: Number(m.old_number), to: Number(m.new_number) }]))
+      .sort((a, b) => a.from - b.from);
+    const trailingPosition = positionPastRules(kept.map((m) => m.to));
 
-    const newPositionFor = (position: number): number => {
-      for (const m of sorted) {
-        if (m.old_number >= position && m.new_number !== null) return m.new_number;
-      }
-      return trailingPosition;
-    };
+    const newPositionFor = (position: number): number =>
+      kept.find((m) => m.from >= position)?.to ?? trailingPosition;
 
     const upserts: SeparatorUpsert[] = affected
       .map((s) => ({ sep: s, position: newPositionFor(s.position) }))

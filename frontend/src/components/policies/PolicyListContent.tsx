@@ -55,7 +55,7 @@ interface ModalState {
 /** What a delete confirm removes: a list, or one rule of it. */
 interface ConfirmSubject {
   list: string;
-  rule: number | null;
+  rule: string | null;
 }
 
 /** The screen of one policy list family: its lists, the rules of the selected list, and their order. */
@@ -166,7 +166,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   /** The action text the table shows, plus the raw values. */
   const ruleSearchText = (rule: PolicyListRule) => {
     const actionKey = actionMessageKey(rule.action);
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(actionKey) : "", rule.regex ?? ""]
+    return [rule.rule_number, rule.description ?? "", rule.action ?? "", actionKey ? t(actionKey) : "", rule.regex ?? ""]
       .join("\n")
       .toLowerCase();
   };

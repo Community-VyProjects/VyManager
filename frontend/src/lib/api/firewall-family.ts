@@ -1,6 +1,7 @@
 /** Client of `firewall ipv4` and `firewall ipv6`: chains and their rules. */
 
 import { throwIfFailed } from "../api-error";
+import { sortedRuleNumbers } from "../rule-list";
 import type { VyOSResponse } from "../types/api";
 import type { NumberRange } from "../validators/number-range";
 import { apiClient } from "./client";
@@ -26,7 +27,7 @@ export type FirewallFamily = "ipv4" | "ipv6";
 export type RuleNodes = Record<string, string[]>;
 
 export interface FirewallRule {
-  rule_number: number;
+  rule_number: string;
   nodes: RuleNodes;
 }
 
@@ -89,8 +90,8 @@ export interface FirewallBatchOperation {
 
 /** `new_number: null` deletes the rule. */
 export interface ReorderRuleItem {
-  old_number: number;
-  new_number: number | null;
+  old_number: string;
+  new_number: string | null;
 }
 
 /** A chain as the batch and reorder requests name it. */
@@ -117,16 +118,17 @@ export function offeredChainNodes(capabilities: FirewallCapabilitiesResponse, ch
 }
 
 /** Delete one rule and close the gap: each rule below it moves up by one number. */
-export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: number): ReorderRuleItem[] {
+export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: string): ReorderRuleItem[] {
+  const deleted = Number(ruleNumber);
   return rules.map(({ rule_number: number }) => ({
     old_number: number,
-    new_number: number === ruleNumber ? null : number > ruleNumber ? number - 1 : number,
+    new_number: number === ruleNumber ? null : Number(number) > deleted ? String(Number(number) - 1) : number,
   }));
 }
 
 /** Give the rules, in their new order, the numbers the chain already uses. */
 export function reorderMoves(ordered: readonly FirewallRule[]): ReorderRuleItem[] {
-  const numbers = ordered.map((rule) => rule.rule_number).sort((a, b) => a - b);
+  const numbers = sortedRuleNumbers(ordered.map((rule) => rule.rule_number));
   return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: numbers[i] }));
 }
 
@@ -135,7 +137,7 @@ export function ruleMatches(rule: FirewallRule, query: string): boolean {
   const text = query.trim().toLowerCase();
   if (!text) return true;
   const searched = ["action", "protocol", "description", "source address", "destination address"];
-  return [String(rule.rule_number), ...searched.map((node) => nodeValue(rule.nodes, node))].some((value) =>
+  return [rule.rule_number, ...searched.map((node) => nodeValue(rule.nodes, node))].some((value) =>
     value.toLowerCase().includes(text),
   );
 }
@@ -163,7 +165,7 @@ export class FirewallFamilyService {
   /** POST one batch; an empty one is not sent. */
   async batchConfigure(
     chain: ChainRef,
-    ruleNumber: number | null,
+    ruleNumber: string | null,
     operations: FirewallBatchOperation[],
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
@@ -192,7 +194,7 @@ export class FirewallFamilyService {
 
   async createRule(
     chain: ChainRef,
-    ruleNumber: number,
+    ruleNumber: string,
     draft: RuleNodes,
     capabilities: FirewallCapabilitiesResponse,
   ): Promise<VyOSResponse> {

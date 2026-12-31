@@ -49,7 +49,7 @@ interface NAT66RuleDialogProps {
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groupsConfig: GroupsConfigResponse | null;
   /** The number a new rule gets; null when every number is in use. */
-  nextRuleNumber: number | null;
+  nextRuleNumber: string | null;
   onSuccess: () => void;
 }
 
@@ -238,7 +238,7 @@ export function NAT66RuleDialog({
         <DialogHeader>
           <DialogTitle>
             {editingRule
-              ? t("ruleDialog.editTitle", { type: ruleType, number: String(editingRule.rule_number) })
+              ? t("ruleDialog.editTitle", { type: ruleType, number: editingRule.rule_number })
               : t("ruleDialog.createTitle", { type: ruleType })}
           </DialogTitle>
           <DialogDescription>

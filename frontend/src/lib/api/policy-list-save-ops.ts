@@ -5,6 +5,7 @@ import type {
   PolicyListKind,
   PolicyListRule,
 } from "./policy-list";
+import { isRuleNumberTaken } from "../rule-list";
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
@@ -37,7 +38,7 @@ export function emptyRuleForm(ruleNumber: string = "", action: string = ""): Pol
 /** The editable form of a loaded rule. */
 export function ruleFormFrom(rule: PolicyListRule): PolicyListRuleForm {
   return {
-    rule_number: String(rule.rule_number),
+    rule_number: rule.rule_number,
     action: text(rule.action),
     description: text(rule.description),
     regex: text(rule.regex),
@@ -204,8 +205,9 @@ export function policyListRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const range = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (range) return range;
-    const number = Number(f.rule_number);
-    if (existingRules.some((r) => r.rule_number === number)) return saveIssue("ruleNumberTaken", { number });
+    if (isRuleNumberTaken(f.rule_number, existingRules.map((r) => r.rule_number))) {
+      return saveIssue("ruleNumberTaken", { number: f.rule_number });
+    }
   }
   if (!f.action) return saveIssue("actionRequired");
   if (changed("action") && !caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });

@@ -55,7 +55,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   const offered = chain ? offeredRuleNodes(capabilities, chain) : [];
   const actions = chain ? (capabilities.actions[chainKey(chain.name, chain.isCustom)] ?? []) : [];
   // Until the user types a number, a new rule follows the chain picked for it.
-  const numberText = existing ? null : (typedNumber ?? String(nextRuleNumber(rules, capabilities.ranges.rule_number) ?? ""));
+  const numberText = existing ? null : (typedNumber ?? nextRuleNumber(rules, capabilities.ranges.rule_number));
 
   /** Saves the draft; false when a check or the device refused it. */
   const save = async (): Promise<boolean> => {
@@ -83,7 +83,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
     try {
       const service = firewallService(family);
       if (existing) await service.updateRule(chain, existing, next, capabilities);
-      else await service.createRule(chain, Number(number), next, capabilities);
+      else await service.createRule(chain, number, next, capabilities);
       return true;
     } catch (err) {
       setError(caughtMessage(err, existing ? t("dialog.updateFailed") : t("dialog.createFailed")));

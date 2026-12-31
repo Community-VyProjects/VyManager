@@ -9,6 +9,7 @@ import type {
 } from "./route-map";
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
+import { isRuleNumberTaken } from "../rule-list";
 import { first, rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
@@ -167,7 +168,7 @@ function ipNexthopValue(set: SetActions): string {
 export function ruleFormFrom(rule: RouteMapRule): RouteMapRuleForm {
   const m = rule.match;
   const s = rule.set;
-  const form = emptyRuleForm(String(rule.rule_number), text(rule.action));
+  const form = emptyRuleForm(rule.rule_number, text(rule.action));
   form.description = text(rule.description);
   form.call = text(rule.call);
   form.continue_rule = text(rule.continue_rule);
@@ -741,10 +742,10 @@ export function routeMapRuleProblem(
   original: RouteMapRule | null,
   updated: RouteMapRuleForm,
   caps: Caps,
-  existingRuleNumbers: number[],
+  existingRuleNumbers: string[],
 ): RouteMapRuleIssue | null {
   const f = normalizeRuleForm(updated);
-  const rule = original ? String(original.rule_number) : f.rule_number;
+  const rule = original ? original.rule_number : f.rule_number;
   const problem = (key: RouteMapRuleProblemKey, params: SaveIssue<string>["params"] = {}): RouteMapRuleIssue =>
     saveIssue(key, { rule, ...params });
   const checkRange = (key: SingleKey, rangeKey: RouteMapRangeKey, problemKey: RouteMapRuleProblemKey) =>
@@ -756,7 +757,7 @@ export function routeMapRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (outside) return outside;
-    if (existingRuleNumbers.includes(Number(f.rule_number))) return problem("ruleNumberTaken");
+    if (isRuleNumberTaken(f.rule_number, existingRuleNumbers)) return problem("ruleNumberTaken");
   }
   // Lab verify: every rule needs an action.
   if (!f.action) return problem("actionRequired");

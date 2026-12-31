@@ -3,7 +3,7 @@
  * the capabilities `ranges`; a blank field means "unset".
  */
 
-import { inRange, numberPastHighest, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, idPastHighest, type NumberRange } from "@/lib/validators/number-range";
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
 export function validName(text: string): boolean {
@@ -95,10 +95,10 @@ export function conntrackIgnoreProblem(draft: {
  * (the save check names the range).
  */
 export function nextRuleNumber(
-  rules: { ip_version: string; rule_id: number }[],
+  rules: { ip_version: string; rule_id: string }[],
   family: string,
   bounds: NumberRange,
-): number {
+): string {
   const numbers = rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
-  return numberPastHighest(numbers, bounds.min, bounds) ?? bounds.max + 1;
+  return idPastHighest(numbers, bounds.min, bounds) || String(bounds.max + 1);
 }

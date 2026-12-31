@@ -69,7 +69,7 @@ interface ModalState {
 interface ConfirmSubject {
   type: RoutePolicyType;
   list: string;
-  rule: number | null;
+  rule: string | null;
 }
 
 /** An unsaved drag order, with the policy (`list`) it belongs to. */
@@ -188,7 +188,7 @@ function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
   });
 
   const ruleSearchText = (rule: PolicyRouteRule) =>
-    [String(rule.rule_number), rule.description ?? "", rule.action ?? ""].join("\n").toLowerCase();
+    [rule.rule_number, rule.description ?? "", rule.action ?? ""].join("\n").toLowerCase();
 
   const filteredRules = currentRules.filter((rule) => {
     const query = ruleSearchQuery.trim().toLowerCase();

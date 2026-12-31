@@ -60,7 +60,7 @@ export function FirewallRuleRow({
     attributes: { roleDescription: tc("ruleDrag.roleDescription") },
   });
   const { nodes } = rule;
-  const number = String(rule.rule_number);
+  const number = rule.rule_number;
 
   const code = (text: string) =>
     text ? (

@@ -606,7 +606,7 @@ export interface BridgeRuleProblem extends SaveIssue<BridgeRuleProblemKey> {
 
 export interface BridgeRuleContext {
   /** Number the rule is created under; omitted for an edit. */
-  ruleNumber?: number;
+  ruleNumber?: string;
   /** Rule paths the chain lacks (`excludedRuleNodes`). */
   excluded?: readonly string[];
   /** The loaded rule of an edit: a text leaf it still holds is on the device and not checked again. */
@@ -709,7 +709,7 @@ export function bridgeRuleProblem(
     if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
   }
 
-  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), ranges.rule_number)) {
+  if (ctx.ruleNumber !== undefined && !isNumberIn(ctx.ruleNumber, ranges.rule_number)) {
     return { ...saveIssue("ruleNumberRange", { max: ranges.rule_number.max }), field: "rule_number" };
   }
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);

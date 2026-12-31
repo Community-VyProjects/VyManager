@@ -10,7 +10,7 @@ import type {
 } from "./nat";
 import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { firstFreeId, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isFamilyAddressOrPrefix, isFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
@@ -224,8 +224,8 @@ export function backendsWithDraft(rows: NATBackendRow[], nameDraft: string, weig
 }
 
 /** First free rule number from 100 upward, or null when none is free up to the served maximum. */
-export function nextNATRuleNumber(rules: readonly { rule_number: number }[], range: NumberRange): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT_FIRST_RULE, range);
+export function nextNATRuleNumber(rules: readonly { rule_number: string }[], range: NumberRange): string | null {
+  return firstFreeId(rules.map((rule) => rule.rule_number), NAT_FIRST_RULE, range) || null;
 }
 
 // ==================== Value checks ====================

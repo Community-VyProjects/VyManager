@@ -69,13 +69,13 @@ export interface NATRuleDialogProps {
   onOpenChange: (open: boolean) => void;
   existing: SourceNATRule | DestinationNATRule | null;
   /** The number a new rule gets; null when none is free. */
-  ruleNumber: number | null;
+  ruleNumber: string | null;
   capabilities: NATCapabilities;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groups: GroupsConfigResponse | null;
   fqdnSupported: boolean;
   /** Posts the save under the rule's number; throws a rejected commit. */
-  save: (fields: NATRuleFields, ruleNumber: number) => Promise<unknown>;
+  save: (fields: NATRuleFields, ruleNumber: string) => Promise<unknown>;
   onSuccess: () => void;
 }
 
@@ -360,7 +360,7 @@ export function NATRuleDialog({
       <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {existing ? t(`${modal}.editTitle`, { number: String(existing.rule_number) }) : t(`${modal}.createTitle`)}
+            {existing ? t(`${modal}.editTitle`, { number: existing.rule_number }) : t(`${modal}.createTitle`)}
           </DialogTitle>
           <DialogDescription>{isEdit ? t(`${modal}.editDescription`) : t(`${modal}.createDescription`)}</DialogDescription>
         </DialogHeader>

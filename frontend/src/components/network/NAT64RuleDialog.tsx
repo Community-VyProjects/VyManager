@@ -29,7 +29,7 @@ interface NAT64RuleDialogProps {
   onOpenChange: (open: boolean) => void;
   rule: NAT64SourceRule | null;
   /** First free rule number; null when every number is in use. */
-  nextRuleNumber: number | null;
+  nextRuleNumber: string | null;
   /** Numeric bounds, from capabilities. */
   ranges: NAT64Ranges;
   onSuccess: () => void;
@@ -104,7 +104,7 @@ export function NAT64RuleDialog({
       <DialogContent className="max-w-md max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {rule ? t("ruleDialog.editTitle", { number: String(rule.rule_number) }) : t("ruleDialog.createTitle")}
+            {rule ? t("ruleDialog.editTitle", { number: rule.rule_number }) : t("ruleDialog.createTitle")}
           </DialogTitle>
           <DialogDescription>{t("ruleDialog.description")}</DialogDescription>
         </DialogHeader>

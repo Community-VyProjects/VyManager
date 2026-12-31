@@ -22,7 +22,7 @@ export type AccessListType = "ipv4" | "ipv6";
 
 /** One field per lab leaf. IPv6 rules have no host, inverse-mask or destination. */
 export interface AccessListRule {
-  rule_number: number;
+  rule_number: string;
   action: string | null;
   description: string | null;
   source_any: boolean;
@@ -88,7 +88,7 @@ export interface AccessListBatchRequest {
   list_type: AccessListType;
   /** The IPv4 list number or the IPv6 list name. */
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: AccessListBatchOperation[];
 }
 
@@ -155,7 +155,7 @@ class AccessListService {
   async saveRule(
     listType: AccessListType,
     listName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: AccessListRule | null,
     form: AccessListRuleForm,
   ): Promise<VyOSResponse> {
@@ -167,7 +167,7 @@ class AccessListService {
     });
   }
 
-  async deleteRule(listType: AccessListType, listName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(listType: AccessListType, listName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       list_type: listType,
       name: listName,
@@ -177,7 +177,7 @@ class AccessListService {
   }
 
   /** New order of every rule of the list; a rejected commit throws. */
-  async reorderRules(listType: AccessListType, listName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(listType: AccessListType, listName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/access-list/reorder", {
         list_type: listType,

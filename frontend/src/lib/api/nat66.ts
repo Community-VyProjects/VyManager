@@ -4,6 +4,7 @@ import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,
+  NAT66_FIRST_RULE,
   type NAT66RuleFields,
   type NAT66RuleType,
 } from "./nat66-save-ops";
@@ -32,7 +33,7 @@ export interface NAT66RuleTranslation {
 }
 
 export interface NAT66SourceRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   disable: boolean;
   exclude: boolean;
@@ -45,7 +46,7 @@ export interface NAT66SourceRule {
 }
 
 export interface NAT66DestinationRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   disable: boolean;
   exclude: boolean;
@@ -98,8 +99,8 @@ export interface NAT66BatchOperation {
 export type NAT66RuleData = Omit<NAT66SourceRule, "rule_number"> | Omit<NAT66DestinationRule, "rule_number">;
 
 interface ReorderRuleItem {
-  old_number: number;
-  new_number: number | null; // null = delete-only (removed, not recreated)
+  old_number: string;
+  new_number: string | null; // null = delete-only (removed, not recreated)
   rule_data: NAT66RuleData | null;
 }
 
@@ -136,7 +137,7 @@ class NAT66Service {
 
   /** POST one batch; an empty batch is not sent. */
   async batchConfigure(
-    ruleNumber: number,
+    ruleNumber: string,
     ruleType: NAT66RuleType,
     operations: NAT66BatchOperation[]
   ): Promise<VyOSResponse> {
@@ -161,7 +162,7 @@ class NAT66Service {
 
   async createRule(
     ruleType: NAT66RuleType,
-    ruleNumber: number,
+    ruleNumber: string,
     fields: NAT66RuleFields,
     groupTypes: readonly string[]
   ): Promise<VyOSResponse> {
@@ -188,7 +189,7 @@ class NAT66Service {
    * reorder route (commit-confirm allows one un-confirmed change at a time).
    * The config is read first so every remaining rule is re-sent in full.
    */
-  async deleteAndCompactRules(ruleType: NAT66RuleType, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteAndCompactRules(ruleType: NAT66RuleType, ruleNumber: string): Promise<VyOSResponse> {
     const config = await this.getConfig(true);
     const rules: (NAT66SourceRule | NAT66DestinationRule)[] =
       ruleType === "source" ? config.source_rules ?? [] : config.destination_rules ?? [];
@@ -197,7 +198,7 @@ class NAT66Service {
       { old_number: ruleNumber, new_number: null, rule_data: null },
       ...remaining.map((rule, i) => ({
         old_number: rule.rule_number,
-        new_number: 100 + i,
+        new_number: String(NAT66_FIRST_RULE + i),
         rule_data: ruleData(ruleType, rule),
       })),
     ];

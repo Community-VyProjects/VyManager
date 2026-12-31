@@ -316,7 +316,7 @@ export function BridgeRuleRow({
             {...attributes}
             {...listeners}
             className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
-            aria-label={t("ruleRow.dragHandle", { number: String(rule.rule_number) })}
+            aria-label={t("ruleRow.dragHandle", { number: rule.rule_number })}
           >
             <GripVertical className="h-4 w-4" />
           </button>
@@ -502,7 +502,7 @@ export function BridgeRuleRow({
               onClick={() => onDelete(rule)}
               disabled={actionsDisabled}
               className="h-7 px-2 text-destructive hover:text-destructive"
-              aria-label={t("ruleRow.deleteRule", { number: String(rule.rule_number) })}
+              aria-label={t("ruleRow.deleteRule", { number: rule.rule_number })}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>

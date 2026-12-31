@@ -367,7 +367,7 @@ function ConntrackRuleModal({
               <Select
                 value={draft.family}
                 disabled={!!loaded}
-                onValueChange={(family) => setDraft({ ...draft, family, rule: String(nextRuleNumber(rules, family, ruleRange)) })}
+                onValueChange={(family) => setDraft({ ...draft, family, rule: nextRuleNumber(rules, family, ruleRange) })}
               >
                 <SelectTrigger id="ct-rule-family"><SelectValue /></SelectTrigger>
                 <SelectContent>

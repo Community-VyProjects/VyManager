@@ -20,7 +20,7 @@ export interface NAT64TranslationPoolProtocol {
 }
 
 export interface NAT64TranslationPool {
-  pool_number: number;
+  pool_number: string;
   address?: string | null;
   description?: string | null;
   disable: boolean;
@@ -29,7 +29,7 @@ export interface NAT64TranslationPool {
 }
 
 export interface NAT64SourceRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   disable: boolean;
   match_mark?: string | null;
@@ -70,8 +70,8 @@ export interface NAT64BatchOperation {
 export type NAT64RuleData = Omit<NAT64SourceRule, "rule_number">;
 
 export interface NAT64ReorderItem {
-  old_number: number;
-  new_number: number | null; // null = delete-only (removed, not recreated)
+  old_number: string;
+  new_number: string | null; // null = delete-only (removed, not recreated)
   rule_data: NAT64RuleData | null;
 }
 
@@ -99,9 +99,9 @@ class NAT64Service {
 
   /** POST one batch; an empty batch is not sent. */
   async batchConfigure(
-    ruleNumber: number,
+    ruleNumber: string,
     operations: NAT64BatchOperation[],
-    poolNumber?: number
+    poolNumber?: string
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/nat64/batch", {
@@ -121,7 +121,7 @@ class NAT64Service {
 
   // ==================== Rule Helpers ====================
 
-  async createRule(ruleNumber: number, fields: NAT64RuleFields): Promise<VyOSResponse> {
+  async createRule(ruleNumber: string, fields: NAT64RuleFields): Promise<VyOSResponse> {
     return this.batchConfigure(ruleNumber, buildRuleCreateOps(fields));
   }
 
@@ -129,7 +129,7 @@ class NAT64Service {
     return this.batchConfigure(current.rule_number, buildRuleUpdateOps(current, fields));
   }
 
-  async toggleRuleDisable(ruleNumber: number, currentlyDisabled: boolean): Promise<VyOSResponse> {
+  async toggleRuleDisable(ruleNumber: string, currentlyDisabled: boolean): Promise<VyOSResponse> {
     const op = currentlyDisabled ? "delete_source_rule_disable" : "set_source_rule_disable";
     return this.batchConfigure(ruleNumber, [{ op }]);
   }
@@ -137,15 +137,15 @@ class NAT64Service {
   // ==================== Pool Helpers ====================
 
   async createPool(
-    ruleNumber: number,
-    poolNumber: number,
+    ruleNumber: string,
+    poolNumber: string,
     fields: NAT64PoolFields
   ): Promise<VyOSResponse> {
     return this.batchConfigure(ruleNumber, buildPoolCreateOps(fields), poolNumber);
   }
 
   async updatePool(
-    ruleNumber: number,
+    ruleNumber: string,
     current: NAT64TranslationPool,
     fields: NAT64PoolFields
   ): Promise<VyOSResponse> {
@@ -156,13 +156,13 @@ class NAT64Service {
     );
   }
 
-  async deletePool(ruleNumber: number, poolNumber: number): Promise<VyOSResponse> {
+  async deletePool(ruleNumber: string, poolNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure(ruleNumber, [{ op: "delete_source_rule_translation_pool" }], poolNumber);
   }
 
   // ==================== Delete + Compact ====================
 
-  async deleteAndCompactRules(ruleNumber: number): Promise<VyOSResponse> {
+  async deleteAndCompactRules(ruleNumber: string): Promise<VyOSResponse> {
     // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit
     // via the reorder endpoint. The deleted rule is sent with new_number=null
     // (removed, not recreated); remaining rules compact to [100, 101, 102, ...].
@@ -174,7 +174,7 @@ class NAT64Service {
       { old_number: ruleNumber, new_number: null, rule_data: null },
       ...remaining.map((rule, i) => ({
         old_number: rule.rule_number,
-        new_number: NAT64_FIRST_RULE + i,
+        new_number: String(NAT64_FIRST_RULE + i),
         rule_data: ruleData(rule),
       })),
     ];

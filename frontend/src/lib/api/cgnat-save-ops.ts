@@ -8,7 +8,7 @@ import type {
   NATCapabilities,
 } from "./nat";
 import { isIPv4Range } from "../validators/ipv4-address";
-import { firstFreeNumber } from "../validators/number-range";
+import { firstFreeId } from "../validators/number-range";
 import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 import { isIPv4WithLength } from "../validators/ipv4-prefix";
 import { isTagName } from "../validators/tag-name";
@@ -214,7 +214,7 @@ export function poolDeleteOps(kind: CGNATPoolKind): NATBatchOperation[] {
  * Both pools are required on a rule, so an edit only re-points them (a set replaces). `ruleNumber`
  * is the edited rule's number, or `nextCGNATRuleNumber` on create (null when none is free).
  */
-export function ruleProblem(fields: CGNATRuleFields, ranges: CGNATRanges, ruleNumber: number | null): CGNATProblem | null {
+export function ruleProblem(fields: CGNATRuleFields, ranges: CGNATRanges, ruleNumber: string | null): CGNATProblem | null {
   if (ruleNumber === null) {
     return saveIssue("ruleNumbersExhausted", { min: CGNAT_FIRST_RULE, max: ranges.cgnat_rule_number.max });
   }
@@ -231,14 +231,14 @@ export function ruleOps(original: CGNATRule | null, fields: CGNATRuleFields): NA
 }
 
 /** First free rule number from 100 upward, or null when every number up to the served maximum is used. */
-export function nextCGNATRuleNumber(rules: readonly CGNATRule[], ranges: CGNATRanges): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), CGNAT_FIRST_RULE, ranges.cgnat_rule_number);
+export function nextCGNATRuleNumber(rules: readonly CGNATRule[], ranges: CGNATRanges): string | null {
+  return firstFreeId(rules.map((rule) => rule.rule_number), CGNAT_FIRST_RULE, ranges.cgnat_rule_number) || null;
 }
 
 /** Pools another rule already uses: the lab lets one rule use a pool. */
 export function poolsUsedByOtherRules(
   rules: readonly CGNATRule[],
-  ruleNumber: number | null,
+  ruleNumber: string | null,
 ): { internal: Set<string>; external: Set<string> } {
   const others = rules.filter((rule) => rule.rule_number !== ruleNumber);
   return {
@@ -256,7 +256,7 @@ export function poolDeleteProblem(config: CGNATConfig, kind: CGNATPoolKind, name
 }
 
 /** The last rule cannot go while pools exist (`Rule must be defined!`); Remove CGNAT deletes everything. */
-export function ruleDeleteProblem(config: CGNATConfig, ruleNumber: number): CGNATProblem | null {
+export function ruleDeleteProblem(config: CGNATConfig, ruleNumber: string): CGNATProblem | null {
   const remaining = config.rules.filter((rule) => rule.rule_number !== ruleNumber);
   const pools = config.external_pools.length + config.internal_pools.length;
   return remaining.length === 0 && pools > 0 ? saveIssue("lastRule") : null;

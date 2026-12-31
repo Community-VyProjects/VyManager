@@ -310,10 +310,10 @@ function extractTitle(obj: Record<string, unknown>, i18n: SearchI18n): { raw: st
     if (typeof v === "string" && v.trim()) return same(v.trim());
     if (typeof v === "number") return same(String(v));
   }
-  if (typeof obj.rule_number === "number") {
+  if (typeof obj.rule_number === "string") {
     return obj.description && typeof obj.description === "string"
       ? same(obj.description)
-      : { raw: `Rule ${obj.rule_number}`, title: i18n.t("rule", { number: String(obj.rule_number) }) };
+      : { raw: `Rule ${obj.rule_number}`, title: i18n.t("rule", { number: obj.rule_number }) };
   }
   if (typeof obj.destination === "string") return same(obj.destination);
   if (typeof obj.subnet === "string") return same(obj.subnet);

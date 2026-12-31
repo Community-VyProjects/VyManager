@@ -8,7 +8,7 @@ import type {
 import { isPortProtocol } from "../validators/port-protocol";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { firstFreeId, type NumberRange } from "../validators/number-range";
 import { changedValue, flag, leaf, text } from "../save-ops";
 import type { SaveIssue } from "../save-issue";
 
@@ -16,8 +16,8 @@ import type { SaveIssue } from "../save-issue";
 export const NAT66_FIRST_RULE = 100;
 
 /** First free rule number from 100 upward; null when every number up to the served maximum is used. */
-export function nextNAT66RuleNumber(rules: readonly { rule_number: number }[], range: NumberRange): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT66_FIRST_RULE, range);
+export function nextNAT66RuleNumber(rules: readonly { rule_number: string }[], range: NumberRange): string | null {
+  return firstFreeId(rules.map((rule) => rule.rule_number), NAT66_FIRST_RULE, range) || null;
 }
 
 export type NAT66RuleType = "source" | "destination";

@@ -23,7 +23,7 @@ import {
 export type PolicyListKind = "as-path-list" | "community-list" | "extcommunity-list" | "large-community-list";
 
 export interface PolicyListRule {
-  rule_number: number;
+  rule_number: string;
   description: string | null;
   /** Null only for a rule the device holds without one (the lab refuses to commit such a rule). */
   action: string | null;
@@ -87,7 +87,7 @@ export interface PolicyListBatchOperation {
 /** One commit on one list. Rule ops need rule_number; list ops ignore it. */
 export interface PolicyListBatchRequest {
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: PolicyListBatchOperation[];
 }
 
@@ -134,7 +134,7 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
   async createList(list: PolicyListForm, rule: PolicyListRuleForm): Promise<VyOSResponse> {
     return this.batchConfigure({
       name: normalizeListForm(list).name,
-      rule_number: Number(normalizeRuleForm(rule).rule_number),
+      rule_number: normalizeRuleForm(rule).rule_number,
       operations: listCreateOps(this.kind, list, rule),
     });
   }
@@ -158,7 +158,7 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
   /** Create a rule (original null) or edit one: only changed leaves are sent. */
   async saveRule(
     listName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: PolicyListRule | null,
     form: PolicyListRuleForm,
   ): Promise<VyOSResponse> {
@@ -169,7 +169,7 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
     });
   }
 
-  async deleteRule(listName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(listName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       name: listName,
       rule_number: ruleNumber,
@@ -178,7 +178,7 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
   }
 
   /** New order of every rule of the list; a rejected commit throws. */
-  async reorderRules(listName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(listName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>(`/vyos/${this.kind}/reorder`, {
         name: listName,

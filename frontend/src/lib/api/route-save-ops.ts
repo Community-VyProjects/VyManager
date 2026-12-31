@@ -8,9 +8,10 @@ import type {
 } from "./route";
 import { withDraftValue } from "../multi-value-drafts";
 import { quoteIn } from "../validators/config-value";
+import { isRuleNumberTaken } from "../rule-list";
 import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isPortProtocol } from "../validators/port-protocol";
 import { isRulesetName } from "../validators/tag-name";
 import { flag, leaf, multi, rawList, rawText, text, textList, texts } from "../save-ops";
@@ -121,7 +122,7 @@ export function emptyRuleForm(ruleNumber: string = ""): RouteRuleForm {
 export function ruleFormFrom(rule: PolicyRouteRule): RouteRuleForm {
   const m = rule.match;
   const s = rule.set;
-  const form = emptyRuleForm(String(rule.rule_number));
+  const form = emptyRuleForm(rule.rule_number);
   form.description = rawText(rule.description);
   form.disable = rule.disable === true;
   form.log = rule.log === true;
@@ -219,7 +220,7 @@ function orderedWeekdays(days: string[], caps: Caps): string[] {
 /** Trim every field and dedupe every list, so the check and the emit see the same value. */
 export function normalizeRuleForm(form: RouteRuleForm, caps: Caps): RouteRuleForm {
   const out = { ...form } as RouteRuleForm;
-  out.rule_number = text(form.rule_number);
+  out.rule_number = wholeText(form.rule_number);
   out.description = text(form.description);
   out.action = text(form.action);
   for (const key of SINGLE_KEYS) out[key] = text(form[key]);
@@ -576,7 +577,7 @@ export function routeRuleProblem(
   original: PolicyRouteRule | null,
   updated: RouteRuleForm,
   caps: Caps,
-  existingRuleNumbers: number[],
+  existingRuleNumbers: string[],
 ): SaveIssue<RouteRuleProblemKey> | null {
   const f = normalizeRuleForm(updated, caps);
   const before = normalizeRuleForm(original ? ruleFormFrom(original) : emptyRuleForm(), caps);
@@ -585,8 +586,7 @@ export function routeRuleProblem(
     if (!f.rule_number) return saveIssue("ruleNumberRequired");
     const outside = rangeIssue("ruleNumberRange", f.rule_number, caps.ranges.rule, { value: f.rule_number });
     if (outside) return outside;
-    const rule = Number(f.rule_number);
-    if (existingRuleNumbers.includes(rule)) return saveIssue("ruleNumberTaken", { rule });
+    if (isRuleNumberTaken(f.rule_number, existingRuleNumbers)) return saveIssue("ruleNumberTaken", { rule: f.rule_number });
   }
   const described = descriptionIssue(f.description, caps.description_max_length);
   if (described) return described;

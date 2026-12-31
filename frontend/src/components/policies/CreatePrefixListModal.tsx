@@ -90,7 +90,7 @@ export function CreatePrefixListModal({
         listCreated = true;
         setCreated(name);
       }
-      await prefixListService.saveRule(listType, name, Number(normalizeRuleForm(ruleForm).rule_number), null, ruleForm);
+      await prefixListService.saveRule(listType, name, normalizeRuleForm(ruleForm).rule_number, null, ruleForm);
     } catch (err) {
       const reason = caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed"));
       // The list is on the device: say so above the device's reason for the rule.
