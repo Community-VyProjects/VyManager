@@ -9,7 +9,7 @@ import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 
-/** A tag name (host, file, user, collector): not blank, no whitespace. */
+/** A tag name (syslog host, file, user): not blank, no whitespace. */
 export function validName(text: string): boolean {
   return /^\S+$/.test(text.trim());
 }
@@ -65,6 +65,16 @@ export function syslogRemoteProblem(draft: {
   return null;
 }
 
+/** Keys under `flow` in the systemFlowArchive messages. */
+export type FlowAccountingProblem = "lastInterface" | "imtNeedsExport";
+
+/** Flow accounting needs an interface; `disable-imt` (1.4) needs NetFlow or flow-accounting sFlow (lab). */
+export function flowAccountingProblem(draft: { interfaces: string[]; disableImt: boolean }, exporting: boolean): FlowAccountingProblem | null {
+  if (draft.interfaces.length === 0) return "lastInterface";
+  if (draft.disableImt && !exporting) return "imtNeedsExport";
+  return null;
+}
+
 /** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`; no leading zero (lab regex). */
 export function validEngineId(text: string, bounds: { whole: NumberRange; part: NumberRange }): boolean {
   const value = text.trim();
@@ -76,43 +86,104 @@ export function validEngineId(text: string, bounds: { whole: NumberRange; part: 
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */
-export type CollectorProblem = "serverRequired" | "interfaceRequired" | "sflowInterfaceRequired" | "sourceExclusive";
+export type EngineIdProblem = "engineIdInvalid" | "engineIdNeedsPair" | "engineIdNeedsNumber";
+
+/** NetFlow version 5 takes the `<a>:<b>` engine ID only, every other version (unset is 9) the number only (lab). */
+export function engineIdProblem(
+  draft: { engineId: string; version: string },
+  bounds: { whole: NumberRange; part: NumberRange },
+): EngineIdProblem | null {
+  if (!validEngineId(draft.engineId, bounds)) return "engineIdInvalid";
+  const value = draft.engineId.trim();
+  if (value === "" || value.includes(":") === (draft.version === "5")) return null;
+  return draft.version === "5" ? "engineIdNeedsPair" : "engineIdNeedsNumber";
+}
+
+/** An unset address leaf, or one IPv4 or IPv6 address. */
+export function validAddress(text: string): boolean {
+  const value = text.trim();
+  return value === "" || isIPAddress(value);
+}
+
+function familiesDiffer(one: string, other: string): boolean {
+  return isIPv4Address(one.trim()) !== isIPv4Address(other.trim());
+}
+
+/** Keys under `flow` in the systemFlowArchive messages. */
+export type CollectorProblem =
+  | "serverRequired"
+  | "interfaceRequired"
+  | "sflowInterfaceRequired"
+  | "sflowNeedsSource"
+  | "sourceAddressInvalid"
+  | "sourceExclusive"
+  | "sourceFamily"
+  | "faSflowFamily";
+
+/** What a new flow accounting or sFlow tree is set up with beside its first collector. */
+export interface CollectorSetup {
+  kind: "netflow" | "sflow";
+  interfaces: string[];
+  /** 1.4 NetFlow only: the interfaces can be set up alone. */
+  serverOptional: boolean;
+  /** VPP sampling is ticked; undefined where the device has no `sflow vpp`. */
+  vpp?: boolean;
+}
 
 /**
  * A collector dialog. Setting up (`setup`) takes the interfaces with the first collector: it needs an
  * interface, and a server unless the tree can live without one (`serverOptional`, only for 1.4 NetFlow:
  * a blank server and port set up the interfaces alone; `system sflow` always needs a server). A 1.5
- * NetFlow server takes source-address or source-interface, not both (lab: "cannot have both").
+ * NetFlow server takes source-address or source-interface, not both (lab: "cannot have both"), and an
+ * address of the server's family. 1.4 `flow-accounting sflow` (`faSflow`: what it holds beside this
+ * collector) takes collectors of one family, the agent address included.
  */
 export function collectorProblem(
   draft: { server: string; port: string; sourceAddress: string; sourceInterface: string },
-  setup: { kind: "netflow" | "sflow"; interfaces: string[]; serverOptional: boolean } | null,
+  setup: CollectorSetup | null,
+  faSflow: { servers: string[]; agentAddress: string } | null = null,
 ): CollectorProblem | null {
   const blank = draft.server.trim() === "" && draft.port.trim() === "";
   const serverOptional = setup?.kind === "netflow" && setup.serverOptional;
-  if (!validName(draft.server) && !(serverOptional && blank)) return "serverRequired";
-  if (setup && setup.interfaces.length === 0) return setup.kind === "sflow" ? "sflowInterfaceRequired" : "interfaceRequired";
+  if (!isIPAddress(draft.server.trim()) && !(serverOptional && blank)) return "serverRequired";
+  if (setup && setup.interfaces.length === 0 && !setup.vpp) {
+    if (setup.kind === "netflow") return "interfaceRequired";
+    return setup.vpp === undefined ? "sflowInterfaceRequired" : "sflowNeedsSource";
+  }
   if (draft.sourceAddress.trim() !== "" && draft.sourceInterface.trim() !== "") return "sourceExclusive";
+  if (!validAddress(draft.sourceAddress)) return "sourceAddressInvalid";
+  if (draft.sourceAddress.trim() !== "" && familiesDiffer(draft.sourceAddress, draft.server)) return "sourceFamily";
+  const others = faSflow ? [...faSflow.servers, faSflow.agentAddress].filter((value) => value.trim() !== "") : [];
+  if (others.some((value) => familiesDiffer(value, draft.server))) return "faSflowFamily";
   return null;
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */
-export type SflowProblem = "lastSflowInterface" | "sflowNeedsCollector";
+export type SflowProblem = "lastSflowInterface" | "sflowNeedsSource" | "sflowNeedsCollector";
 
-/** `system sflow` needs an interface and a server while it is configured (lab, both versions). */
-export function sflowProblem(draft: { interfaces: string[] }, servers: number): SflowProblem | null {
-  if (draft.interfaces.length === 0) return "lastSflowInterface";
+/** `system sflow` needs an interface, or VPP sampling where the device has it (`vppNode`, 1.5), and a server (lab). */
+export function sflowProblem(draft: { interfaces: string[]; vpp: boolean }, servers: number, vppNode: boolean): SflowProblem | null {
+  if (draft.interfaces.length === 0 && !vppNode) return "lastSflowInterface";
+  if (draft.interfaces.length === 0 && !draft.vpp) return "sflowNeedsSource";
   if (servers === 0) return "sflowNeedsCollector";
   return null;
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */
-export type FaSflowProblem = "faSflowNeedsCollector";
+export type FaSflowProblem = "faSflowNeedsCollector" | "agentAddressIPv4" | "sourceAddressInvalid" | "faSflowFamily";
 
-/** 1.4 `flow-accounting sflow`: agent-address and sampling-rate need a server (lab). */
-export function faSflowProblem(draft: { agentAddress: string; samplingRate: string }, servers: number): FaSflowProblem | null {
-  const used = draft.agentAddress.trim() !== "" || draft.samplingRate.trim() !== "";
-  return used && servers === 0 ? "faSflowNeedsCollector" : null;
+/** 1.4 `flow-accounting sflow`: every leaf needs a server, and the agent address is IPv4 as the servers then are (lab). */
+export function faSflowProblem(
+  draft: { agentAddress: string; samplingRate: string; sourceAddress: string },
+  servers: string[],
+): FaSflowProblem | null {
+  const agent = draft.agentAddress.trim();
+  const used = agent !== "" || draft.samplingRate.trim() !== "" || draft.sourceAddress.trim() !== "";
+  if (used && servers.length === 0) return "faSflowNeedsCollector";
+  if (agent !== "" && !isIPv4Address(agent)) return "agentAddressIPv4";
+  if (!validAddress(draft.sourceAddress)) return "sourceAddressInvalid";
+  if (agent !== "" && servers.some((server) => familiesDiffer(agent, server))) return "faSflowFamily";
+  return null;
 }
 
 /** Keys under `rule` in the systemConntrack messages. */
