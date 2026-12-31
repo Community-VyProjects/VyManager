@@ -173,7 +173,8 @@ function versionLabels(value: string): string[] {
 function sameText(value: string): string {
   const text = value
     .replaceAll("…", "...")
-    .replace(/\{\w+(?=[,}])/g, "{")
+    // `one {rule}` is a branch of a plural: its word is text.
+    .replace(/(?<!\b(?:one|other|=\d+) )\{\w+(?=[,}])/g, "{")
     .replace(/(?<!\.)\.$/, "");
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
@@ -195,7 +196,6 @@ function commonCopy(common: Record<string, string>, value: string): string | und
 // A table read by a computed name holds one entry per id, so its rows may repeat
 // each other. A key outside the tables does not repeat a row: its caller reads the row.
 const REPEATING_TABLES = [
-  "configChanges.history.scope", // commit-history.ts, by commit scope
   "policyList.errors.", // by save-check problem
 ];
 const REPEATS: Record<string, string> = {
@@ -208,29 +208,16 @@ const REPEATS: Record<string, string> = {
   "serviceMonitoring.networkEvent.events.addr": "the event named addr, not the address of the Zabbix server",
 };
 
-type Repeat = { keys: string[]; exempt: string[] };
-
-/**
- * The keys of one catalog that hold the same text in every locale. `exempt` names the
- * tables and single keys that keep a group from being a copy.
- */
-function repeatedTexts(catalog: string, texts: Record<string, string>[], tables: readonly string[], own: readonly string[]): Repeat[] {
-  const plain = (value: string) => sameText(value.replace(/。$/, ""));
+/** The groups of keys of one catalog that hold the same text in every locale, without the ones `tables` and `own` allow. */
+function repeatedTexts(catalog: string, texts: Record<string, string>[], tables: readonly string[], own: readonly string[]): string[][] {
   const groups = new Map<string, string[]>();
   for (const key of Object.keys(texts[0])) {
-    const text = JSON.stringify(texts.map((keys) => plain(keys[key])));
+    const text = JSON.stringify(texts.map((keys) => sameText(keys[key].replace(/。$/, ""))));
     groups.set(text, [...(groups.get(text) ?? []), `${catalog}.${key}`]);
   }
-  return [...groups.values()].filter((keys) => keys.length > 1).map((keys) => {
-    const exempt = new Set<string>();
-    const written = keys.filter((key) => {
-      const row = own.includes(key) ? key : tables.find((prefix) => key.startsWith(prefix));
-      if (row) exempt.add(row);
-      return !row;
-    });
-    const rowed = keys.some((key) => tables.some((prefix) => key.startsWith(prefix)));
-    return { keys: written.length > 1 || (written.length === 1 && rowed) ? keys : [], exempt: [...exempt] };
-  });
+  return [...groups.values()]
+    .map((keys) => keys.filter((key) => !own.includes(key)))
+    .filter((keys) => keys.length > 1 && !keys.every((key) => tables.some((prefix) => key.startsWith(prefix))));
 }
 
 /** The common.json key a string holds in brackets after its own text: `common.noted` puts the two together. */
@@ -548,28 +535,28 @@ describe("message catalogs", () => {
   });
 
   it("holds a text once in a catalog", () => {
-    const tables = [...LOOKUP_TABLES, ...REPEATING_TABLES];
-    const copies: string[] = [];
-    const exempt = new Set<string>();
-    for (const file of catalogs.get("en")?.keys() ?? []) {
-      const texts = locales.map((locale) => catalogs.get(locale)?.get(file) ?? {});
-      for (const repeat of repeatedTexts(file.replace(/\.json$/, ""), texts, tables, Object.keys(REPEATS))) {
-        if (repeat.keys.length) copies.push(repeat.keys.join(" = "));
-        for (const row of repeat.exempt) exempt.add(row);
-      }
-    }
-    assert.deepEqual(copies, []);
+    const own = Object.keys(REPEATS);
+    const copies = (repeating: readonly string[], single: readonly string[]) =>
+      [...(catalogs.get("en")?.keys() ?? [])].flatMap((file) => {
+        const texts = locales.map((locale) => catalogs.get(locale)?.get(file) ?? {});
+        return repeatedTexts(file.replace(/\.json$/, ""), texts, [...LOOKUP_TABLES, ...repeating], single).map((keys) => keys.join(" = "));
+      });
+    assert.deepEqual(copies(REPEATING_TABLES, own), []);
     // A row that exempts nothing any more goes.
-    for (const row of [...REPEATING_TABLES, ...Object.keys(REPEATS)]) assert.ok(exempt.has(row), row);
+    const without = (rows: readonly string[], row: string) => rows.filter((other) => other !== row);
+    for (const row of REPEATING_TABLES) assert.notDeepEqual(copies(without(REPEATING_TABLES, row), own), [], row);
+    for (const row of own) assert.notDeepEqual(copies(REPEATING_TABLES, without(own, row)), [], row);
   });
 
   it("tells a repeated text from a translated difference and a table row", () => {
     const found = (en: Record<string, string>, zh: Record<string, string>) =>
-      repeatedTexts("a", [en, zh], ["a.errors.", "a.problems."], ["a.own"]).flatMap(({ keys }) => (keys.length ? [keys] : []));
+      repeatedTexts("a", [en, zh], ["a.errors.", "a.problems."], ["a.own"]);
     assert.deepEqual(found({ x: "No servers", y: "No Servers." }, { x: "无", y: "无。" }), [["a.x", "a.y"]]);
     assert.deepEqual(found({ x: "{name} saved", y: "{facility} saved" }, { x: "{name} 已保存", y: "{facility} 已保存" }), [["a.x", "a.y"]]);
     const routes = (name: string, one: string, other: string) => `{${name}, plural, one {# ${one}} other {# ${other}}}`;
     assert.deepEqual(found({ x: routes("count", "route", "routes"), y: routes("total", "route", "routes") }, { x: "{count} 条", y: "{total} 条" }), [["a.x", "a.y"]]);
+    const nouns = { x: "{count, plural, one {rule} other {rules}}", y: "{count, plural, one {zone} other {zones}}" };
+    assert.deepEqual(found(nouns, { x: "项", y: "项" }), []);
     assert.deepEqual(found({ x: "Shutdown", y: "Shutdown" }, { x: "关闭", y: "已关闭" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", "problems.x": "Bad" }, { "errors.x": "错", "problems.x": "错" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", y: "Bad" }, { "errors.x": "错", y: "错" }), [["a.errors.x", "a.y"]]);
