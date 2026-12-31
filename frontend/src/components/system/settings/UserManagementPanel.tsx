@@ -89,7 +89,13 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         { timeout: draft.timeout, maxSessions: draft.maxSessions },
         { timeout: capabilities.ranges.login_timeout, maxSessions: capabilities.ranges.max_login_session },
       );
-      if (!bad) return null;
+      if (!bad) {
+        const quoted = [
+          { field: t("users.preLoginBanner"), value: draft.preBanner },
+          { field: t("users.postLoginBanner"), value: draft.postBanner },
+        ].find(({ value }) => /['"]/.test(value));
+        return quoted ? t("users.bannerQuote", { field: quoted.field }) : null;
+      }
       const labels = { timeout: t("users.sessionTimeout"), maxSessions: t("users.maxLoginSessions") };
       return tc("rangeError", { field: labels[bad.field], ...bad.params });
     },

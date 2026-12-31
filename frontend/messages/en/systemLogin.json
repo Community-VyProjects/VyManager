@@ -22,7 +22,8 @@
     "removeKeyTitle": "Remove SSH Key",
     "removeKeyConfirm": "Remove key <strong>{key}</strong> from <strong>{user}</strong>?",
     "principals": "Certificate Principals",
-    "oneTimePassword": "One-time password"
+    "oneTimePassword": "One-time password",
+    "bannerQuote": "{field} cannot contain a quote."
   },
   "userModal": {
     "usernameRequired": "Username is required.",
@@ -102,7 +103,9 @@
     "removeRadiusSectionTitle": "Remove RADIUS",
     "removeRadiusSectionConfirm": "Remove every RADIUS server and setting?",
     "removeTacacsSectionTitle": "Remove TACACS+",
-    "removeTacacsSectionConfirm": "Remove every TACACS+ server and setting?"
+    "removeTacacsSectionConfirm": "Remove every TACACS+ server and setting?",
+    "keyInvalid": "The shared key must be at most 128 ASCII characters without a quote.",
+    "radiusKeySpace": "A RADIUS shared key cannot contain a space."
   },
   "operatorGroups": {
     "addGroup": "Add Group",
@@ -115,7 +118,9 @@
     "deleted": "Operator group deleted",
     "deleteTitle": "Delete Operator Group",
     "deleteConfirm": "Delete operator group <strong>{name}</strong>?",
-    "inUse": "This group is used by {users}. Remove it there first."
+    "inUse": "This group is used by {users}. Remove it there first.",
+    "nameInvalid": "The group name may hold 1 to 100 letters, digits, dots, hyphens and underscores.",
+    "allowQuote": "An allowed command cannot contain a quote."
   },
   "leaveBlankToKeep": "Leave blank to keep the current key"
 }

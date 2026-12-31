@@ -34,10 +34,11 @@ performance profile.
 """
 
 import re
+import unicodedata
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, number, secret, stored_number, word
+from vyos_builders.value_checks import IP_PROTOCOL, choice, ip_address, number, secret, stored_number, unquoted, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
 from vyos_mappers.rule_tree import reorder_moves
@@ -101,11 +102,30 @@ GLOBAL_ITEM = "_"
 
 # Text leaves of a login user (lab ``syntax:expression``).
 _OTP_KEY = re.compile(r"[a-zA-Z2-7]{26,10000}")
-# A user name and a certificate principal.
+# A user name, a certificate principal and an operator group name.
 _LOGIN_NAME = re.compile(r"[-_a-zA-Z0-9.]{1,100}")
 # The lab ``base64`` validator skips characters outside the alphabet, a line break included, and the
 # key is written to authorized_keys as it stands.
 _BASE64 = re.compile(r"(?=.)(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+
+
+def _has_control(value: str) -> bool:
+    """A line break or another control character, or half of a surrogate pair."""
+    return any(unicodedata.category(ch) in ("Cc", "Cs") for ch in value)
+
+
+def _one_line(label: str, value: str) -> str:
+    """Free text in one line. An ideographic or no-break space is part of a name or a password."""
+    if not value or _has_control(value):
+        raise ValueError(f"{label} must not be empty or contain control characters")
+    return unquoted(label, value)
+
+
+def _server_key(label: str, key: str) -> str:
+    """The lab takes 1 to 128 ASCII characters, a line break included, and writes the key to a config file as it stands."""
+    if not key.isascii() or len(key) > 128:
+        raise ValueError(f"{label} must be 1 to 128 ASCII characters")
+    return _one_line(label, key)
 # The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
 # and a relative path (1.4 only). The commit gives the user everything below the directory, so
 # ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
@@ -323,7 +343,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_user_full_name(self, username: str, full_name: str) -> "SystemBatchBuilder":
         if ":" in full_name:
             raise ValueError("full name must not contain a colon")
-        return self.add_set(self.mapper.get_user_full_name_path(username, secret("full name", full_name)))
+        return self.add_set(self.mapper.get_user_full_name_path(username, _one_line("full name", full_name)))
 
     def delete_user_full_name(self, username: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_user_full_name_path(username))
@@ -405,7 +425,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self._versioned_path(USER_OPERATOR_NODE, "get_delete_user_operator_path", username))
 
     def set_user_plaintext_password(self, username: str, password: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_user_plaintext_password_path(username, secret("password", password)))
+        return self.add_set(self.mapper.get_user_plaintext_password_path(username, _one_line("password", password)))
 
     def set_user_encrypted_password(self, username: str, enc_pw: str) -> "SystemBatchBuilder":
         if not any(re.fullmatch(pattern, enc_pw) for pattern in self.mapper.password_hashes()):
@@ -414,7 +434,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def _key_name(self, key_name: str) -> str:
         """The name ends the key's line in authorized_keys; the lab checks nothing of it."""
-        return secret("SSH key name", key_name)
+        return _one_line("SSH key name", key_name)
 
     def set_user_public_key_type(self, username: str, key_name: str, key_type: str) -> "SystemBatchBuilder":
         choice("SSH key type", key_type, SSH_KEY_TYPES)
@@ -427,8 +447,8 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_user_public_key_options(self, username: str, key_name: str, options: str) -> "SystemBatchBuilder":
         """Options as OpenSSH reads them, double quotes included (the mapper writes those as the router stores them)."""
-        if "'" in options or not options.strip() or not options.isprintable():
-            raise ValueError("SSH key options must be one line of printable text without a single quote")
+        if "'" in options or not options.strip() or _has_control(options):
+            raise ValueError("SSH key options must be one line of text without a single quote")
         return self.add_set(self.mapper.get_user_public_key_options_path(username, self._key_name(key_name), options))
 
     def delete_user_public_key_options(self, username: str, key_name: str) -> "SystemBatchBuilder":
@@ -445,13 +465,13 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_login_timeout_path())
 
     def set_post_login_banner(self, scope: str, banner: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_post_login_banner_path(banner))
+        return self.add_set(self.mapper.get_post_login_banner_path(unquoted("post-login banner", banner)))
 
     def delete_post_login_banner(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_post_login_banner_path())
 
     def set_pre_login_banner(self, scope: str, banner: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_pre_login_banner_path(banner))
+        return self.add_set(self.mapper.get_pre_login_banner_path(unquoted("pre-login banner", banner)))
 
     def delete_pre_login_banner(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_pre_login_banner_path())
@@ -472,7 +492,10 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_radius_server_path(server))
 
     def set_radius_server_key(self, server: str, key: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_radius_server_key_path(server, key))
+        # The key is one word of a space-separated line in pam_radius_auth.conf.
+        if any(ch.isspace() for ch in key):
+            raise ValueError("RADIUS server key must not contain white space")
+        return self.add_set(self.mapper.get_radius_server_key_path(server, _server_key("RADIUS server key", key)))
 
     def set_radius_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
         self._ranged_number(port, "radius_server_port", "RADIUS server port")
@@ -532,7 +555,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_tacacs_server_path(server))
 
     def set_tacacs_server_key(self, server: str, key: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_tacacs_server_key_path(server, key))
+        return self.add_set(self.mapper.get_tacacs_server_key_path(server, _server_key("TACACS server key", key)))
 
     def set_tacacs_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
         self._ranged_number(port, "tacacs_server_port", "TACACS server port")
@@ -579,7 +602,11 @@ class SystemBatchBuilder(BatchBuilder):
     # ---- Operator group (1.5) ----
 
     def set_operator_group_allow(self, group: str, command: str) -> "SystemBatchBuilder":
-        return self.add_set(self._versioned_path(OPERATOR_GROUP_NODE, "get_operator_group_allow_path", group, command))
+        path = self._versioned_path(OPERATOR_GROUP_NODE, "get_operator_group_allow_path", group, command)
+        if not _LOGIN_NAME.fullmatch(group):
+            raise ValueError("operator group must be 1 to 100 letters, digits, '.', '_' or '-'")
+        _one_line("allowed command", command)
+        return self.add_set(path)
 
     def delete_operator_group_allow(self, group: str, command: str) -> "SystemBatchBuilder":
         return self.add_delete(

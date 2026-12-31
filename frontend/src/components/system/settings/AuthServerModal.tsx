@@ -67,6 +67,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
     e.preventDefault();
     setError(null);
     const problem = authServerProblem(
+      protocol,
       { server: address, key: values.key, disable: values.disable },
       servers,
       server?.server ?? null,

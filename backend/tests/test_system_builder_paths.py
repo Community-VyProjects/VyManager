@@ -705,6 +705,26 @@ LOGIN_USER_BAD_SHAPES = [
         )
         for name in ("lap\ntop", "lap'top", 'lap"top')
     ],
+    *[
+        (("1.4", "1.5"), method, ("192.0.2.1", key), message)
+        for method in ("set_radius_server_key", "set_tacacs_server_key")
+        for key, message in (
+            ("it's", "server key must not contain a quote"),
+            ("k" * 129, "server key must be 1 to 128 ASCII"),
+            ("cl\u00e9", "server key must be 1 to 128 ASCII"),
+            ("", "server key must not be empty"),
+        )
+    ],
+    *[
+        (("1.4", "1.5"), "set_radius_server_key", ("192.0.2.1", key), "RADIUS server key must not contain white space")
+        for key in ("k 3", "k 3\n198.51.100.9:1812 other")
+    ],
+    (("1.4", "1.5"), "set_tacacs_server_key", ("192.0.2.1", "k\nserver=198.51.100.9"), "control characters"),
+    (("1.4", "1.5"), "set_pre_login_banner", ("_", "Don't"), "pre-login banner must not contain a quote"),
+    (("1.4", "1.5"), "set_post_login_banner", ("_", 'a "b"'), "post-login banner must not contain a quote"),
+    *[(("1.5",), "set_operator_group_allow", (name, "show"), "operator group must be 1 to 100") for name in ("a b", "a" * 101)],
+    (("1.5",), "set_operator_group_allow", ("noc", "show 'x'"), "allowed command must not contain a quote"),
+    (("1.5",), "set_operator_group_allow", ("noc", "show\nx"), "control characters"),
     *[(("1.4", "1.5"), "set_login_user", (name,), "user name must be 1 to 100") for name in ("a b", "a/b", "a" * 101, "a\n")],
     (("1.4", "1.5"), "set_user_full_name", ("alice", "Ann: admin"), "full name must not contain a colon"),
     (("1.4", "1.5"), "set_user_full_name", ("alice", "O'Brien"), "full name must not contain a quote"),
@@ -740,6 +760,14 @@ def test_the_login_user_values_the_lab_takes(version):
     for value in hashes + ([YESCRYPT] if version == "1.5" else []):
         path = [*user, "authentication", "encrypted-password", value]
         assert _run(version, "set_user_encrypted_password", ("alice", value)) == [("set", path)]
+    for text in ("\u5f20\u3000\u4f1f", "Ann\u00a0B"):
+        assert _run(version, "set_user_full_name", ("alice", text)) == [("set", [*user, "full-name", text])]
+        path = [*user, "authentication", "plaintext-password", text]
+        assert _run(version, "set_user_plaintext_password", ("alice", text)) == [("set", path)]
+    banner = ["system", "login", "banner", "pre-login", "Line 1\nLine 2"]
+    assert _run(version, "set_pre_login_banner", ("_", "Line 1\nLine 2")) == [("set", banner)]
+    tacacs = ["system", "login", "tacacs", "server", "192.0.2.1", "key", "a key"]
+    assert _run(version, "set_tacacs_server_key", ("192.0.2.1", "a key")) == [("set", tacacs)]
     for body in ("AAAA", "AAAAAA==", "AAAAAA+/AAA="):
         path = [*user, "authentication", "public-keys", "me@my laptop", "key", body]
         assert _run(version, "set_user_public_key", ("alice", "me@my laptop", body)) == [("set", path)]

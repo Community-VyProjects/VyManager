@@ -17,7 +17,7 @@ export type UserProblem =
   | "passwordHashInvalid"
   | SecretMaskProblem;
 
-/** A user name and a certificate principal on both labs. */
+/** A user name, a certificate principal and an operator group name on the labs. */
 const LOGIN_NAME = /^[-_a-zA-Z0-9.]{1,100}$/;
 
 /**
@@ -79,8 +79,8 @@ export type SshKeyProblem =
 /**
  * Add mode (`existing` = the user's key names) needs a new name, a type and the key body; edit mode only
  * a type. A name with a comma is refused in both: the batch splits `name,value` on the first comma, so an
- * edit would write another key. The body is the base64 part of a public key file, without its type and
- * comment. No config value can hold a single quote; double quotes are stored escaped.
+ * edit would write another key. A quote in the name is refused by the router. The body is the base64 part of a public key file, without its type and
+ * comment. The options are the one text whose double quotes are stored escaped; a single quote is refused.
  */
 export function sshKeyProblem(
   draft: { keyName: string; keyType: string; keyData: string; options: string },
@@ -101,13 +101,15 @@ export function sshKeyProblem(
 }
 
 /** Keys under `auth` in the systemLogin messages; `exists` is the shared "already configured". */
-export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "lastEnabledServer" | SecretMaskProblem;
+export type AuthServerProblem = "serverRequired" | "exists" | "keyRequired" | "keyInvalid" | "radiusKeySpace" | "lastEnabledServer" | SecretMaskProblem;
 
 /**
- * A new server needs an unused address and a key (the lab refuses a server without one); the last
+ * A new server needs an unused address and a key (the lab refuses a server without one). A key is up to 128
+ * ASCII characters without a quote, and a RADIUS key is one word of a space-separated file. The last
  * enabled server cannot be disabled ("All servers are disabled").
  */
 export function authServerProblem(
+  protocol: "radius" | "tacacs",
   draft: { server: string; key: string; disable: boolean },
   servers: { server: string; disable: boolean }[],
   editing: string | null,
@@ -120,6 +122,9 @@ export function authServerProblem(
   }
   const mask = secretMaskProblem(null, draft.key);
   if (mask) return mask;
+  const key = secretText(draft.key);
+  if (key && !/^(?:(?!['"])[ -~]){1,128}$/.test(key)) return "keyInvalid";
+  if (protocol === "radius" && key.includes(" ")) return "radiusKeySpace";
   if (draft.disable) {
     const othersEnabled = servers.some((s) => s.server !== editing && !s.disable);
     if (!othersEnabled) return "lastEnabledServer";
@@ -128,7 +133,7 @@ export function authServerProblem(
 }
 
 /** Keys under `operatorGroups` in the systemLogin messages; `exists` is the shared "already configured". */
-export type OperatorGroupProblem = "nameRequired" | "exists" | "allowRequired";
+export type OperatorGroupProblem = "nameRequired" | "nameInvalid" | "exists" | "allowRequired" | "allowQuote";
 
 export function operatorGroupProblem(
   draft: { name: string; allow: string[] },
@@ -137,9 +142,11 @@ export function operatorGroupProblem(
   if (existing) {
     const name = draft.name.trim();
     if (!name) return "nameRequired";
+    if (!LOGIN_NAME.test(name)) return "nameInvalid";
     if (existing.includes(name)) return "exists";
   }
   if (draft.allow.length === 0) return "allowRequired";
+  if (draft.allow.some((command) => /['"]/.test(command))) return "allowQuote";
   return null;
 }
 

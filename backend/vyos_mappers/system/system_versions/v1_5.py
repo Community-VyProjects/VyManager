@@ -5,6 +5,7 @@ On 1.5 the local syslog target is ``local`` and remote hosts sit under
 flow-accounting ``interface`` list sits under ``flow-accounting netflow``;
 ``conntrack modules`` has ``rtsp``; ``option performance`` has other profile
 names and is ``multi:``; ``conntrack log queue-size`` goes up to 2147483647;
+an encrypted login password may be a yescrypt hash;
 and these nodes exist only here (lab template tree)::
 
   syslog marker disable
