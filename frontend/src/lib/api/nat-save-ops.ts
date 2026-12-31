@@ -16,7 +16,6 @@ import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
 
-
 /** A source or destination rule, and the source or destination side of a rule. */
 export type NATRuleKind = "source" | "destination";
 

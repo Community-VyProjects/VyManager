@@ -350,7 +350,7 @@ describe("op coverage", () => {
     });
     const reorderOps: string[] = [];
     apiClient.post = (async (endpoint: string, body: unknown) => {
-      const items = (body as { nat_type?: string; rules?: { new_number: number | null }[] }).rules ?? [];
+      const items = (body as { nat_type?: string; rules?: { new_number: string | null }[] }).rules ?? [];
       if (
         endpoint === "/vyos/nat/reorder" &&
         (body as { nat_type?: string }).nat_type === "cgnat" &&

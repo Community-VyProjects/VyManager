@@ -16,7 +16,6 @@ import { withDraftValue } from "../multi-value-drafts";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { flag, leaf, multi, requiredLeaf, text, texts } from "../save-ops";
 
-
 /** The served `nat cgnat` bounds; null while they are not loaded or on a version without the node. */
 export function cgnatRanges(caps: Pick<NATCapabilities, "ranges"> | null): CGNATRanges | null {
   if (!caps) return null;
