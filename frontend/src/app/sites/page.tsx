@@ -872,7 +872,7 @@ export default function SitesPage() {
                     <TabsTrigger
                       key={view}
                       value={view}
-                      className="rounded-none border-0 border-b-2 border-transparent px-4 pb-2.5 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent"
+                      className="rounded-none border-0 border-b-2 border-transparent px-4 pb-2.5 focus-visible:bg-accent/50 focus-visible:outline-none focus-visible:ring-0 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent"
                     >
                       {to(`tabs.${view}`)}
                     </TabsTrigger>

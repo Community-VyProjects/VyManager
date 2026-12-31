@@ -239,7 +239,7 @@ function RouterRow({ row, filter, serverNow, connecting, connectError, busy, onO
       <Meter className={MEMORY_CELL} label={t("columns.memory")} percent={live ? router.system?.memory : null} level={levelOf("memory")} />
       <Meter className={DISK_CELL} label={t("columns.disk")} percent={live ? router.system?.disk : null} level={levelOf("disk")} />
 
-      <div className={WAN_CELL}>{live && router.counters ? <WanTraffic router={router} /> : <span className="hidden @3xl:inline">{NONE}</span>}</div>
+      <div className={cn(WAN_CELL, "text-xs")}>{live && router.counters ? <WanTraffic router={router} /> : <span className="hidden @3xl:inline">{NONE}</span>}</div>
 
       <div className={cn(VRRP_CELL, "space-y-0.5 text-xs")}>
         {live && router.vrrp && router.vrrp.length > 0
