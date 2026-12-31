@@ -99,7 +99,8 @@ export function sshKeyProblem(
   const body = draft.keyData.trim();
   if (existing && !body) return "keyDataRequired";
   if (body && !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body)) return "keyDataInvalid";
-  const options = changedValue(storedOptions, draft.options);
+  // The router's own spelling of a double quote reads as one, as in the builder.
+  const options = changedValue(storedOptions, draft.options)?.replaceAll("&quot;", '"');
   if (options && !/^(?!#)(?:\\"|(?!\\")[^\s"']|"(?:\\"|(?!\\")[^"'])*")+$/.test(options)) return "optionsInvalid";
   return null;
 }

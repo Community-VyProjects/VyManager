@@ -134,8 +134,9 @@ describe("sshKeyProblem", () => {
       }
       assert.equal(check(add({ options: 'from="192.0.2.0/24",no-pty' }), existing), null);
       assert.equal(check(add({ options: ' command="echo \\"a b\\"",no-pty ' }), existing), null);
+      assert.equal(check(add({ options: "command=&quot;/bin/date -u&quot;" }), existing), null);
       for (const options of [
-        "command='x'", 'from="192.0.2.0/24", no-pty', "no-pty no-X11-forwarding", 'command="date', 'command="date\\"', "#no-pty",
+        "command=&quot;date", "command='x'", 'from="192.0.2.0/24", no-pty', "no-pty no-X11-forwarding", 'command="date', 'command="date\\"', "#no-pty",
       ]) {
         assert.equal(check(add({ options }), existing), "optionsInvalid", options);
       }
