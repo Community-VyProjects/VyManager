@@ -4,7 +4,6 @@ import { apiClient } from "./client";
 import {
   deleteRuleMoves,
   FirewallFamilyService,
-  reorderMoves,
   ruleMatches,
   type FirewallCapabilitiesResponse,
   type FirewallChain,
@@ -19,7 +18,7 @@ import {
   chainNameProblem,
   chainProblem,
   groupNames,
-  nextRuleNumber,
+  nextChainRuleNumber,
   ruleNumberProblem,
   normalizeRule,
   opStem,
@@ -61,7 +60,7 @@ const caps = (family: "ipv4" | "ipv6" = "ipv4") =>
 
 const ops = (before: RuleNodes | null, after: RuleNodes) =>
   buildRuleOps(before, after, OFFERED).map(({ op, value }) => (value === undefined ? op : `${op}=${value}`));
-const rule = (rule_number: number, nodes: RuleNodes = {}): FirewallRule => ({ rule_number, nodes });
+const rule = (rule_number: string, nodes: RuleNodes = {}): FirewallRule => ({ rule_number, nodes });
 
 describe("rule ops", () => {
   it("name each leaf the way the backend does", () => {
@@ -232,15 +231,15 @@ describe("ruleProblem", () => {
 });
 
 describe("rule numbers and moves", () => {
-  const rules = [rule(10), rule(20), rule(21)];
+  const rules = [rule("10"), rule("20"), rule("21")];
 
   it("take the next number, else the first free one", () => {
-    assert.equal(nextRuleNumber([], { min: 1, max: 99 }), 10);
-    assert.equal(nextRuleNumber(rules, { min: 1, max: 99 }), 22);
+    assert.equal(nextChainRuleNumber([], { min: 1, max: 99 }), "10");
+    assert.equal(nextChainRuleNumber(rules, { min: 1, max: 99 }), "22");
     // Rules below the first number of an empty chain: one past the highest all the same.
-    assert.equal(nextRuleNumber([rule(3), rule(5)], { min: 1, max: 99 }), 6);
-    assert.equal(nextRuleNumber(rules, { min: 1, max: 21 }), 1);
-    assert.equal(nextRuleNumber([rule(1), rule(2)], { min: 1, max: 2 }), null);
+    assert.equal(nextChainRuleNumber([rule("3"), rule("5")], { min: 1, max: 99 }), "6");
+    assert.equal(nextChainRuleNumber(rules, { min: 1, max: 21 }), "1");
+    assert.equal(nextChainRuleNumber([rule("1"), rule("2")], { min: 1, max: 2 }), "");
   });
 
   it("refuse a typed number that is taken or out of range", () => {
@@ -248,22 +247,23 @@ describe("rule numbers and moves", () => {
     assert.deepEqual(["15", "20", "", "0", "100", "x"].map(check), [
       null, "ruleNumberExists", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange",
     ]);
+    assert.equal(ruleNumberProblem("10", [rule("010")], { min: 1, max: 99 })?.problem, "ruleNumberExists");
   });
 
   it("delete one rule and shift those below it", () => {
-    assert.deepEqual(deleteRuleMoves(rules, 20), [
-      { old_number: 10, new_number: 10 },
-      { old_number: 20, new_number: null },
-      { old_number: 21, new_number: 20 },
+    assert.deepEqual(deleteRuleMoves(rules, "20"), [
+      { old_number: "10", new_number: "10" },
+      { old_number: "20", new_number: null },
+      { old_number: "21", new_number: "20" },
     ]);
   });
 
-  it("reuse the chain's own numbers in a reorder", () => {
-    assert.deepEqual(reorderMoves([rules[2], rules[0], rules[1]]), [
-      { old_number: 21, new_number: 10 },
-      { old_number: 10, new_number: 20 },
-      { old_number: 20, new_number: 21 },
-    ]);
+  it("a stored 010 is another rule than 10, and a moved rule keeps its padding", () => {
+    const moves = (numbers: string[], deleted: string) =>
+      deleteRuleMoves(numbers.map((number) => rule(number)), deleted).map((move) => move.new_number);
+    assert.deepEqual(moves(["010", "10", "11"], "10"), ["010", null, "11"]);
+    assert.deepEqual(moves(["010", "20"], "010"), [null, "19"]);
+    assert.deepEqual(moves(["9", "010", "10", "011"], "9"), [null, "009", "9", "010"]);
   });
 });
 
@@ -310,7 +310,7 @@ it("group pickers offer the family's own lists (#1243)", () => {
 });
 
 it("the search reads the leaves the table shows", () => {
-  const listed = rule(10, { action: ["accept"], description: ["Web"], "destination address": ["10.0.0.9"] });
+  const listed = rule("10", { action: ["accept"], description: ["Web"], "destination address": ["10.0.0.9"] });
   for (const query of ["", "web", "10.0.0", "ACC"]) assert.ok(ruleMatches(listed, query), query);
   assert.ok(!ruleMatches(listed, "udp"));
 });
@@ -339,18 +339,18 @@ describe("the service", () => {
 
   it("throws a refused save instead of reporting it saved (#1220, #1253)", async () => {
     const { service, sent } = stub({ success: false, error: "refused" });
-    await assert.rejects(service.reorderRules(chain, [{ old_number: 1, new_number: null }]), { message: "refused" });
+    await assert.rejects(service.reorderRules(chain, [{ old_number: "1", new_number: null }]), { message: "refused" });
     await assert.rejects(service.deleteCustomChain("LAN"), { message: "refused" });
     assert.deepEqual(sent, [
-      { chain: "forward", is_custom_chain: false, rules: [{ old_number: 1, new_number: null }] },
+      { chain: "forward", is_custom_chain: false, rules: [{ old_number: "1", new_number: null }] },
       { chain: "LAN", is_custom_chain: true, operations: [{ op: "delete_custom_chain" }] },
     ]);
   });
 
   it("does not post an empty change", async () => {
     const { service, sent } = stub({ success: true });
-    await service.reorderRules(chain, [{ old_number: 1, new_number: 1 }]);
-    await service.updateRule(chain, rule(1, { action: ["drop"] }), { action: ["drop"] }, caps());
+    await service.reorderRules(chain, [{ old_number: "1", new_number: "1" }]);
+    await service.updateRule(chain, rule("1", { action: ["drop"] }), { action: ["drop"] }, caps());
     assert.deepEqual(sent, []);
   });
 });

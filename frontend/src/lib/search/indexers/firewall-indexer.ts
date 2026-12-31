@@ -28,7 +28,7 @@ function indexFamilyRules(
     const words = key.replace("_", " ");
     const label = words[0].toUpperCase() + words.slice(1);
     chain.rules.forEach((rule) => {
-      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: String(rule.rule_number) });
+      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: rule.rule_number });
       const action = nodeValue(rule.nodes, "action") || i18n.t("firewall.actionFallback");
       results.push(
         createSearchResult({
@@ -41,7 +41,7 @@ function indexFamilyRules(
           subcategory: `${i18n.nav("Policies")} · ${familyLabel} · ${label}`,
           href: buildHref("/firewall/policies", { section: family, chain: key }),
           icon: Shield,
-          keywords: [label, family, "policy", String(rule.rule_number), nodeValue(rule.nodes, "action")],
+          keywords: [label, family, "policy", rule.rule_number, nodeValue(rule.nodes, "action")],
           data: { chain: key, rule },
         })
       );
@@ -70,7 +70,7 @@ function indexFamilyRules(
     );
 
     chain.rules.forEach((rule) => {
-      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: String(rule.rule_number) });
+      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: rule.rule_number });
       results.push(
         createSearchResult({
           id: `fw-${family}-custom-rule-${chain.name}-${rule.rule_number}`,
@@ -85,7 +85,7 @@ function indexFamilyRules(
           subcategory: `${i18n.nav("Policies")} · ${familyLabel} · ${customChains} · ${chain.name}`,
           href: buildHref("/firewall/policies", { section: family, chain: chain.name, custom: "1" }),
           icon: Shield,
-          keywords: [i18n.label("custom chain"), family, chain.name, String(rule.rule_number)],
+          keywords: [i18n.label("custom chain"), family, chain.name, rule.rule_number],
           data: { chain: chain.name, rule },
         })
       );
@@ -188,7 +188,7 @@ function indexBridge(
       ...chain.rules.map((rule) =>
         createSearchResult({
           id: `fw-bridge-rule-${chain.name}-${rule.rule_number}`,
-          title: rule.description || i18n.t("rule", { number: String(rule.rule_number) }),
+          title: rule.description || i18n.t("rule", { number: rule.rule_number }),
           subtitle: `${bridge} · ${chain.name}`,
           description: i18n.t("firewall.bridgeRuleDescription", { action: rule.action ?? "" }),
           kind: "firewall-rule",

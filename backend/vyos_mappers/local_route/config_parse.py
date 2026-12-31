@@ -7,6 +7,8 @@ labs, so each is a list.
 
 from typing import Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 from .local_route import FAMILIES
 
 
@@ -26,7 +28,7 @@ def _list(value: Any) -> List[str]:
     return [text for text in map(_str, values) if text is not None]
 
 
-def _parse_rule(rule_number: int, raw: Any) -> Dict[str, Any]:
+def _parse_rule(rule_number: str, raw: Any) -> Dict[str, Any]:
     rule = _dict(raw)
     source = _dict(rule.get("source"))
     destination = _dict(rule.get("destination"))
@@ -45,16 +47,15 @@ def _parse_rule(rule_number: int, raw: Any) -> Dict[str, Any]:
     }
 
 
-def rule_trees(full_config: Dict[str, Any], node: str) -> Dict[int, Any]:
-    """Raw rule subtrees of one family keyed by number."""
-    rules = _dict(_dict(_dict(_dict(full_config).get("policy")).get(node)).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}
+def rule_trees(full_config: Dict[str, Any], node: str) -> Dict[str, Any]:
+    """Raw rule subtrees of one family keyed by stored number."""
+    return numbered_trees(_dict(_dict(_dict(full_config).get("policy")).get(node)).get("rule"))
 
 
 def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Parse ``policy local-route`` and ``policy local-route6`` into the shape the client reads."""
     parsed = {
-        rule_type: [_parse_rule(number, tree) for number, tree in sorted(rule_trees(full_config, node).items())]
+        rule_type: [_parse_rule(number, tree) for number, tree in rule_trees(full_config, node).items()]
         for rule_type, node in FAMILIES.items()
     }
     return {

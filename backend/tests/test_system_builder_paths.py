@@ -1057,7 +1057,7 @@ def test_reorder_is_not_a_batch_op():
 
 def test_reorder_moves_only_the_rules_whose_number_changes_with_every_child():
     builder = SystemBatchBuilder("1.5")
-    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, [10, 30, 20]) is True
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, ["10", "30", "20"]) is True
     root = ["system", "conntrack", "ignore", "ipv4", "rule"]
     assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
         ("delete", root + ["30"]),
@@ -1073,7 +1073,7 @@ def test_reorder_moves_only_the_rules_whose_number_changes_with_every_child():
 def test_reorder_of_custom_timeout_rules_keeps_the_numbering_scheme():
     builder = SystemBatchBuilder("1.4")
     rules = {"5": {"protocol": {"udp": {"replied": "30"}}}, "100": {}}
-    assert builder.reorder_conntrack_rules("timeout", "ipv6", rules, [100, 5]) is True
+    assert builder.reorder_conntrack_rules("timeout", "ipv6", rules, ["100", "5"]) is True
     root = ["system", "conntrack", "timeout", "custom", "ipv6", "rule"]
     assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
         ("delete", root + ["100"]),
@@ -1088,7 +1088,7 @@ def test_reorder_names_each_rule_as_the_device_stores_it():
     # Both labs keep ``010`` as written and refuse ``delete ... rule 10`` (nothing to delete).
     builder = SystemBatchBuilder("1.5")
     rules = {"010": {"description": "ten"}, "20": {"protocol": "tcp"}, "030": {}}
-    assert builder.reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10, 30]) is True
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", rules, ["20", "010", "030"]) is True
     root = ["system", "conntrack", "ignore", "ipv4", "rule"]
     assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
         ("delete", root + ["20"]),
@@ -1100,21 +1100,27 @@ def test_reorder_names_each_rule_as_the_device_stores_it():
     ]
 
 
-def test_two_stored_spellings_of_one_number_cannot_be_reordered():
-    rules = {"010": {}, "10": {}, "20": {}}
-    with pytest.raises(ValueError, match="order must list every configured rule number exactly once"):
-        SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10])
-    with pytest.raises(ValueError, match="order must list every configured rule number exactly once"):
-        SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", rules, [20, 10, 10])
+def test_two_stored_spellings_of_one_number_are_two_rules():
+    rules = {"10": {"protocol": "tcp"}, "010": {}, "20": {}}
+    builder = SystemBatchBuilder("1.5")
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", rules, ["10", "010", "20"]) is True
+    root = ["system", "conntrack", "ignore", "ipv4", "rule"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("delete", root + ["10"]),
+        ("delete", root + ["010"]),
+        ("set", root + ["010"]),
+        ("set", root + ["010", "protocol", "tcp"]),
+        ("set", root + ["10"]),
+    ]
 
 
 def test_an_unchanged_order_adds_nothing():
     builder = SystemBatchBuilder("1.5")
-    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, [10, 20, 30]) is False
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, ["10", "20", "30"]) is False
     assert builder.is_empty()
 
 
-@pytest.mark.parametrize("order", [[10, 20], [10, 20, 30, 40], [10, 10, 30], [10, 20, 31]])
+@pytest.mark.parametrize("order", [["10", "20"], ["10", "20", "30", "40"], ["10", "10", "30"], ["10", "20", "31"], ["010", "20", "30"]])
 def test_an_order_that_is_not_the_configured_numbers_is_refused(order):
     with pytest.raises(ValueError, match="every configured rule number exactly once"):
         SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", RULES, order)
@@ -1123,7 +1129,7 @@ def test_an_order_that_is_not_the_configured_numbers_is_refused(order):
 @pytest.mark.parametrize("table, family", [("custom", "ipv4"), ("ignore", "ip")])
 def test_reorder_checks_the_table_and_family(table, family):
     with pytest.raises(ValueError, match="^conntrack rule (table|family) must be one of: "):
-        SystemBatchBuilder("1.5").reorder_conntrack_rules(table, family, RULES, [10, 20, 30])
+        SystemBatchBuilder("1.5").reorder_conntrack_rules(table, family, RULES, ["10", "20", "30"])
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

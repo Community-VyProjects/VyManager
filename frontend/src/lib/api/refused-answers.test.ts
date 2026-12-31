@@ -41,7 +41,7 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ["/vyos/openvpn/client-export", () => openvpnService.exportClientConfig({ interface: "vtun0", certificate: "c" })],
   ["/vyos/system/batch", () => systemSettingsService.deleteTask("backup")],
   ["/vyos/system/config/restore", () => systemSettingsService.restoreFromArchive("scp://host/dir", "config.boot")],
-  ["/vyos/system/conntrack/reorder", () => systemSettingsService.reorderConntrackRules("ignore", "ipv4", [2, 1])],
+  ["/vyos/system/conntrack/reorder", () => systemSettingsService.reorderConntrackRules("ignore", "ipv4", ["2", "1"])],
 ];
 
 const refusal = (call: () => Promise<unknown>) =>

@@ -1,15 +1,8 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { changedMoves, deleteAndRenumberMoves, type RuleMove } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
-  buildNatReorderItems,
-  type NATReorderItem,
-  type ReorderableNATRule,
-  type ListNATType,
-  type ReorderNATType,
-} from "./nat-reorder";
-import {
-  NAT_FIRST_RULE,
   destinationRuleOps,
   sourceRuleOps,
   staticRuleOps,
@@ -18,7 +11,6 @@ import {
   type StaticRuleFields,
 } from "./nat-save-ops";
 import {
-  CGNAT_FIRST_RULE,
   externalPoolOps,
   internalPoolOps,
   logAllocationOps,
@@ -75,7 +67,7 @@ export interface NATRuleLoadBalance {
 }
 
 export interface SourceNATRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   source?: NATRuleSource | null;
   destination?: NATRuleDestination | null;
@@ -90,7 +82,7 @@ export interface SourceNATRule {
 }
 
 export interface DestinationNATRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   source?: NATRuleSource | null;
   destination?: NATRuleDestination | null;
@@ -110,7 +102,7 @@ export interface StaticNATAddress {
 }
 
 export interface StaticNATRule {
-  rule_number: number;
+  rule_number: string;
   description?: string | null;
   destination?: StaticNATAddress | null;
   inbound_interface?: string | null;
@@ -138,10 +130,15 @@ export interface CGNATInternalPool {
 }
 
 export interface CGNATRule {
-  rule_number: number;
+  rule_number: string;
   source_pool?: string | null;
   translation_pool?: string | null;
 }
+
+export type ReorderableNATRule = SourceNATRule | DestinationNATRule | StaticNATRule;
+/** The rule lists the NAT page edits and drags (CGNAT has its own view). */
+export type ListNATType = "source" | "destination" | "static";
+export type ReorderNATType = ListNATType | "cgnat";
 
 export interface CGNATConfig {
   log_allocation: boolean;
@@ -221,7 +218,7 @@ export interface NATBatchOperation {
 }
 
 export interface NATBatchRequest {
-  rule_number?: number;
+  rule_number?: string;
   item_name?: string;
   nat_type: ReorderNATType;
   operations: NATBatchOperation[];
@@ -261,17 +258,17 @@ class NATService {
   /** POST one rule batch; an empty one is not sent. */
   private async ruleBatch(
     natType: ListNATType,
-    ruleNumber: number,
+    ruleNumber: string,
     operations: NATBatchOperation[]
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ rule_number: ruleNumber, nat_type: natType, operations });
   }
 
-  /** Create (`original` null, number from `nextNATRuleNumber`) or edit a source rule in one batch. */
+  /** Create (`original` null, number from `firstFreeRuleNumber`) or edit a source rule in one batch. */
   async saveSourceRule(
     original: SourceNATRule | null,
-    ruleNumber: number,
+    ruleNumber: string,
     fields: NATRuleFields,
     options: NATRuleOptions
   ): Promise<VyOSResponse> {
@@ -282,7 +279,7 @@ class NATService {
   /** Create (`original` null) or edit a destination rule in one batch. */
   async saveDestinationRule(
     original: DestinationNATRule | null,
-    ruleNumber: number,
+    ruleNumber: string,
     fields: NATRuleFields,
     options: NATRuleOptions
   ): Promise<VyOSResponse> {
@@ -293,7 +290,7 @@ class NATService {
   /** Create (`original` null) or edit a static rule in one batch. */
   async saveStaticRule(
     original: StaticNATRule | null,
-    ruleNumber: number,
+    ruleNumber: string,
     fields: StaticRuleFields
   ): Promise<VyOSResponse> {
     const number = original ? original.rule_number : ruleNumber;
@@ -301,62 +298,25 @@ class NATService {
   }
 
   /**
-   * Delete a rule and compact remaining rules to fill gaps.
-   * After deletion, renumbers all rules sequentially starting from 100.
+   * Delete one rule and renumber the rest from 100 in ONE commit via the
+   * reorder route (commit-confirm allows one un-confirmed change at a time).
    */
-  async deleteAndCompactRules(
-    natType: ListNATType,
-    ruleNumber: number
-  ): Promise<VyOSResponse> {
-    // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit
-    // via the reorder endpoint. The deleted rule is sent with new_number=null
-    // (removed, not recreated); remaining rules compact to [100, 101, 102, ...].
-    // Splitting delete and reorder into two requests breaks under commit-confirm,
-    // which only allows one un-confirmed change at a time.
+  async deleteAndCompactRules(natType: ReorderNATType, ruleNumber: string): Promise<VyOSResponse> {
     const config = await this.getConfig(true);
-    const rules: ReorderableNATRule[] =
-      natType === "source"
-        ? config.source_rules ?? []
-        : natType === "destination"
-          ? config.destination_rules ?? []
-          : config.static_rules ?? [];
-    const remaining = rules
-      .filter((r) => r.rule_number !== ruleNumber)
-      .sort((a, b) => a.rule_number - b.rule_number);
-    const reorderItems: NATReorderItem[] = [
-      { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...buildNatReorderItems(remaining, remaining.map((_, idx) => NAT_FIRST_RULE + idx)),
-    ];
-    return this.reorderRules(natType, reorderItems);
+    const rules = {
+      source: config.source_rules,
+      destination: config.destination_rules,
+      static: config.static_rules,
+      cgnat: config.cgnat?.rules,
+    }[natType];
+    return this.reorderRules(natType, deleteAndRenumberMoves(rules ?? [], ruleNumber));
   }
 
-  /**
-   * Delete a CGNAT rule and compact remaining CGNAT rules sequentially from 100.
-   * A rejected commit throws an ApiError carrying the device error.
-   */
-  async deleteAndCompactCGNATRules(ruleNumber: number): Promise<VyOSResponse> {
-    // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit
-    // (see deleteAndCompactRules). The deleted rule is sent with new_number=null;
-    // remaining rules compact to [100, 101, 102, ...].
-    const config = await this.getConfig(true);
-    const remaining = (config.cgnat?.rules ?? [])
-      .filter((r) => r.rule_number !== ruleNumber)
-      .sort((a, b) => a.rule_number - b.rule_number);
-    return this.reorderRules("cgnat", [
-      { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...buildNatReorderItems(remaining, remaining.map((_, idx) => CGNAT_FIRST_RULE + idx)),
-    ]);
-  }
-
-  /**
-   * Reorder NAT rules in a single batch operation
-   */
-  async reorderRules(natType: ReorderNATType, rules: NATReorderItem[]): Promise<VyOSResponse> {
-    const response = await apiClient.post<VyOSResponse>("/vyos/nat/reorder", {
-      nat_type: natType,
-      rules: rules
-    });
-    return throwIfFailed(response);
+  /** Renumbers and deletes rules in one commit; the backend rebuilds each moved rule from the device. */
+  async reorderRules(natType: ReorderNATType, moves: RuleMove[]): Promise<VyOSResponse> {
+    const rules = changedMoves(moves);
+    if (rules.length === 0) return NO_CHANGES;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/nat/reorder", { nat_type: natType, rules }));
   }
 
   // ==================== CGNAT Methods ====================
@@ -366,7 +326,7 @@ class NATService {
    * `success: false`) throws an ApiError carrying the device error, so the dialog stays open.
    */
   private async cgnatBatch(
-    target: { item_name?: string; rule_number?: number },
+    target: { item_name?: string; rule_number?: string },
     operations: NATBatchOperation[]
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
@@ -395,10 +355,10 @@ class NATService {
     return this.cgnatBatch({ item_name: name }, poolDeleteOps(kind));
   }
 
-  /** Create (`original` null, number from `nextCGNATRuleNumber`) or re-point a CGNAT rule. */
+  /** Create (`original` null, number from `firstFreeRuleNumber`) or re-point a CGNAT rule. */
   async saveCGNATRule(
     original: CGNATRule | null,
-    ruleNumber: number,
+    ruleNumber: string,
     updated: CGNATRuleFields
   ): Promise<VyOSResponse> {
     return this.cgnatBatch({ rule_number: original ? original.rule_number : ruleNumber }, ruleOps(original, updated));

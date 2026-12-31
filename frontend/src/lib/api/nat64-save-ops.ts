@@ -1,5 +1,5 @@
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { firstFreeId, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isPortOrRange } from "../validators/port-multi";
 import type {
@@ -12,8 +12,6 @@ import type {
 import { changedValue, flag, leaf, requiredLeaf, text } from "../save-ops";
 import type { SaveIssue } from "../save-issue";
 
-/** First number a new rule gets (rules compact to 100, 101, ... on delete). */
-export const NAT64_FIRST_RULE = 100;
 /** First number a new pool gets. */
 export const NAT64_FIRST_POOL = 1;
 
@@ -82,14 +80,9 @@ export function nat64PoolProblem(
   return description === null ? null : descriptionIssue(description);
 }
 
-/** First free rule number from 100 upward; null when every number up to the served maximum is used. */
-export function nextNAT64RuleNumber(rules: readonly NAT64SourceRule[], range: NumberRange): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT64_FIRST_RULE, range);
-}
-
 /** First free pool number of a rule from 1 upward; null when every number is used. */
-export function nextNAT64PoolNumber(rule: NAT64SourceRule, range: NumberRange): number | null {
-  return firstFreeNumber(rule.translation_pools.map((pool) => pool.pool_number), NAT64_FIRST_POOL, range);
+export function nextNAT64PoolNumber(rule: NAT64SourceRule, range: NumberRange): string | null {
+  return firstFreeId(rule.translation_pools.map((pool) => pool.pool_number), NAT64_FIRST_POOL, range) || null;
 }
 
 export function buildRuleCreateOps(fields: NAT64RuleFields): NAT64BatchOperation[] {

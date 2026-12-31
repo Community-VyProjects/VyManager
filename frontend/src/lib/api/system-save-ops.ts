@@ -902,7 +902,7 @@ export interface ConntrackRuleValues {
 export function conntrackRuleValues(
   rule: ConntrackIgnoreRule | ConntrackTimeoutCustomRule | null,
   family: string,
-  number: number,
+  number: string,
 ): ConntrackRuleValues {
   const states: Record<string, string> = {};
   let timeoutProtocol: "tcp" | "udp" = "tcp";
@@ -915,7 +915,7 @@ export function conntrackRuleValues(
   }
   return {
     family: rule?.ip_version ?? family,
-    rule: String(rule?.rule_id ?? number),
+    rule: rule?.rule_id ?? number,
     description: text(rule?.description),
     protocol: rule && "protocol" in rule ? text(rule.protocol) : "",
     sourceAddress: text(rule?.source_address),
@@ -995,8 +995,8 @@ export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleV
 }
 
 /** Removes one rule (the family is the request's item). */
-export function conntrackRuleDeleteOps(kind: ConntrackRuleKind, rule: number): BatchOp[] {
-  return [{ op: CONNTRACK_RULE_OPS[kind].rule[1], value: String(rule) }];
+export function conntrackRuleDeleteOps(kind: ConntrackRuleKind, rule: string): BatchOp[] {
+  return [{ op: CONNTRACK_RULE_OPS[kind].rule[1], value: rule }];
 }
 
 // --- Flow accounting / NetFlow -------------------------------------------------

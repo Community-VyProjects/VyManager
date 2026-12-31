@@ -5,6 +5,7 @@
 
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { changedMoves, type RuleMove } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildChainCreateOps,
@@ -22,7 +23,7 @@ import {
 // ============================================================================
 
 export interface BridgeRule {
-  rule_number: number;
+  rule_number: string;
   action?: string | null;
   description?: string | null;
   disabled: boolean;
@@ -257,12 +258,6 @@ export interface BridgeBatchOperation {
   value?: string | null;
 }
 
-export interface BridgeReorderItem {
-  old_number: number;
-  new_number: number;
-  rule_data: BridgeRule;
-}
-
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 // ============================================================================
@@ -286,7 +281,7 @@ class BridgeFirewallService {
    */
   async batchConfigure(
     chain: string,
-    ruleNumber: number | null,
+    ruleNumber: string | null,
     operations: BridgeBatchOperation[],
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
@@ -295,8 +290,10 @@ class BridgeFirewallService {
     return throwIfFailed(result);
   }
 
-  /** Deletes the listed rules and recreates each loaded row under its new number, in one commit. */
-  async reorderRules(chain: string, rules: BridgeReorderItem[]): Promise<VyOSResponse> {
+  /** Renumbers and deletes rules in one commit; the backend rebuilds each moved rule from the device. */
+  async reorderRules(chain: string, moves: RuleMove[]): Promise<VyOSResponse> {
+    const rules = changedMoves(moves);
+    if (rules.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/firewall/bridge/reorder", { chain, rules });
     return throwIfFailed(result);
   }
@@ -308,7 +305,7 @@ class BridgeFirewallService {
   /** `excluded`: rule paths the chain lacks (`excludedRuleNodes`); those fields are never sent. */
   async createRule(
     chain: string,
-    ruleNumber: number,
+    ruleNumber: string,
     draft: BridgeRuleDraft,
     excluded: readonly string[] = [],
   ): Promise<VyOSResponse> {
@@ -324,7 +321,7 @@ class BridgeFirewallService {
     return this.batchConfigure(chain, current.rule_number, buildRuleUpdateOps(current, draft, excluded));
   }
 
-  async deleteRule(chain: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(chain: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure(chain, ruleNumber, buildRuleDeleteOps());
   }
 

@@ -68,7 +68,7 @@ interface ModalState {
 interface ConfirmSubject {
   type: PrefixListType;
   list: string;
-  rule: number | null;
+  rule: string | null;
 }
 
 /** An unsaved drag order, with the list it belongs to. */
@@ -188,7 +188,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   /** The action text the table shows, plus the raw values. */
   const ruleSearchText = (rule: PrefixListRule) => {
     const actionKey = actionMessageKey(rule.action);
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", rule.prefix ?? ""]
+    return [rule.rule_number, rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", rule.prefix ?? ""]
       .join("\n")
       .toLowerCase();
   };

@@ -99,7 +99,7 @@ import {
 } from "./EditableCard";
 import {
   conntrackIgnoreProblem,
-  nextRuleNumber,
+  nextConntrackRuleNumber,
   validPortList,
   validToken,
 } from "./log-flow-form";
@@ -259,7 +259,7 @@ function ConntrackRuleModal({
   const firstFamily = families[0] ?? "";
   const loaded = rule ? conntrackRuleValues(rule, rule.ip_version, rule.rule_id) : null;
   const [draft, setDraft] = useState<ConntrackRuleValues>(
-    loaded ?? conntrackRuleValues(null, firstFamily, nextRuleNumber(rules, firstFamily, ruleRange)),
+    loaded ?? conntrackRuleValues(null, firstFamily, nextConntrackRuleNumber(rules, firstFamily, ruleRange)),
   );
   const [error, setError] = useState<string | null>(null);
   const states = draft.timeoutProtocol === "udp" ? udpStates : tcpStates;
@@ -367,7 +367,7 @@ function ConntrackRuleModal({
               <Select
                 value={draft.family}
                 disabled={!!loaded}
-                onValueChange={(family) => setDraft({ ...draft, family, rule: String(nextRuleNumber(rules, family, ruleRange)) })}
+                onValueChange={(family) => setDraft({ ...draft, family, rule: nextConntrackRuleNumber(rules, family, ruleRange) })}
               >
                 <SelectTrigger id="ct-rule-family"><SelectValue /></SelectTrigger>
                 <SelectContent>

@@ -232,6 +232,7 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("QoSMapper", "get_precedence_field"): {"leaf": "queue-limit"},
     ("QoSMapper", "get_precedence_field_delete"): {"leaf": "queue-limit"},
     ("QoSMapperV1_5", "get_tmg_match_field"): {"leaf": "description"},
+    ("RouteMapMapper", "moved_targets"): {"rules": ["10", "20"], "moves": [("10", "20")]},
     ("RouteMapper", "get_match_hop_limit"): {"policy_type": "route6", "op": "eq"},
     ("RouteMapper", "get_match_hop_limit_node_path"): {"policy_type": "route6"},
     ("RouteMapper", "get_match_hop_limit_path"): {"policy_type": "route6", "op": "eq"},

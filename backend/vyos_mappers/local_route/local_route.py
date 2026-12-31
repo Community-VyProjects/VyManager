@@ -14,7 +14,7 @@ from vyos_builders.value_checks import interface_name
 
 from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS
-from ..rule_tree import tree_set_paths
+from ..rule_tree import RuleNumber, tree_set_paths
 
 # Rule type -> CLI node under ``policy``.
 FAMILIES: Dict[str, str] = {"ipv4": "local-route", "ipv6": "local-route6"}
@@ -66,13 +66,13 @@ class LocalRouteMapper(VersionedNodeMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def rule_trees(self, full_config: Dict[str, Any], rule_type: str) -> Dict[int, Any]:
+    def rule_trees(self, full_config: Dict[str, Any], rule_type: str) -> Dict[str, Any]:
         """Raw rule subtrees of one family (reorder)."""
         from .config_parse import rule_trees
 
         return rule_trees(full_config, FAMILIES[rule_type])
 
-    def rule_tree_paths(self, rule_type: str, rule_number: int, tree: Any) -> List[List[str]]:
+    def rule_tree_paths(self, rule_type: str, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
         """Set paths that recreate a rule from its config subtree (reorder)."""
         base = self.get_local_route_rule(rule_number) if rule_type == "ipv4" else self.get_local_route6_rule(rule_number)
         return tree_set_paths(base, tree)
@@ -98,7 +98,7 @@ class LocalRouteMapper(VersionedNodeMapper):
     # IPv4 Local Route - Rule Paths
     # ========================================================================
 
-    def get_local_route_rule(self, rule_number: int) -> List[str]:
+    def get_local_route_rule(self, rule_number: RuleNumber) -> List[str]:
         """An IPv4 local route rule."""
         return ["policy", "local-route", "rule", str(rule_number)]
 
@@ -107,21 +107,21 @@ class LocalRouteMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_local_route_rule_source(
-        self, rule_number: int, source: str
+        self, rule_number: RuleNumber, source: str
     ) -> List[str]:
         """One IPv4 source address or prefix (a multi leaf)."""
         return ["policy", "local-route", "rule", str(rule_number), "source", "address", source]
 
-    def get_local_route_rule_source_node_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_source_node_path(self, rule_number: RuleNumber) -> List[str]:
         """The whole source node, address and port."""
         return ["policy", "local-route", "rule", str(rule_number), "source"]
 
-    def get_local_route_rule_source_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_source_path(self, rule_number: RuleNumber) -> List[str]:
         """Every source address; the source port is kept."""
         return ["policy", "local-route", "rule", str(rule_number), "source", "address"]
 
     def get_local_route_rule_destination(
-        self, rule_number: int, destination: str
+        self, rule_number: RuleNumber, destination: str
     ) -> List[str]:
         """One IPv4 destination address or prefix (a multi leaf)."""
         return [
@@ -134,11 +134,11 @@ class LocalRouteMapper(VersionedNodeMapper):
             destination,
         ]
 
-    def get_local_route_rule_destination_node_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_destination_node_path(self, rule_number: RuleNumber) -> List[str]:
         """The whole destination node, address and port."""
         return ["policy", "local-route", "rule", str(rule_number), "destination"]
 
-    def get_local_route_rule_destination_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_destination_path(self, rule_number: RuleNumber) -> List[str]:
         """Every destination address; the destination port is kept."""
         return [
             "policy",
@@ -150,7 +150,7 @@ class LocalRouteMapper(VersionedNodeMapper):
         ]
 
     def get_local_route_rule_inbound_interface(
-        self, rule_number: int, interface: str
+        self, rule_number: RuleNumber, interface: str
     ) -> List[str]:
         """Get command path for IPv4 rule inbound interface."""
         return [
@@ -163,31 +163,31 @@ class LocalRouteMapper(VersionedNodeMapper):
         ]
 
     def get_local_route_rule_inbound_interface_path(
-        self, rule_number: int
+        self, rule_number: RuleNumber
     ) -> List[str]:
         """Get command path for IPv4 rule inbound interface (for deletion)."""
         return ["policy", "local-route", "rule", str(rule_number), "inbound-interface"]
 
-    def get_local_route_rule_fwmark(self, rule_number: int, fwmark: str) -> List[str]:
+    def get_local_route_rule_fwmark(self, rule_number: RuleNumber, fwmark: str) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "fwmark", fwmark]
 
-    def get_local_route_rule_fwmark_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_fwmark_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "fwmark"]
 
-    def get_local_route_rule_protocol(self, rule_number: int, protocol: str) -> List[str]:
+    def get_local_route_rule_protocol(self, rule_number: RuleNumber, protocol: str) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "protocol", protocol]
 
-    def get_local_route_rule_protocol_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_protocol_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "protocol"]
 
-    def get_local_route_rule_source_port(self, rule_number: int, port: str) -> List[str]:
+    def get_local_route_rule_source_port(self, rule_number: RuleNumber, port: str) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "source", "port", port]
 
-    def get_local_route_rule_source_port_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_source_port_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "source", "port"]
 
     def get_local_route_rule_destination_port(
-        self, rule_number: int, port: str
+        self, rule_number: RuleNumber, port: str
     ) -> List[str]:
         return [
             "policy",
@@ -199,16 +199,16 @@ class LocalRouteMapper(VersionedNodeMapper):
             port,
         ]
 
-    def get_local_route_rule_destination_port_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_destination_port_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route", "rule", str(rule_number), "destination", "port"]
 
     def get_local_route_rule_set_table(
-        self, rule_number: int, table: str
+        self, rule_number: RuleNumber, table: str
     ) -> List[str]:
         """Get command path for IPv4 rule routing table."""
         return ["policy", "local-route", "rule", str(rule_number), "set", "table", table]
 
-    def get_local_route_rule_set_table_path(self, rule_number: int) -> List[str]:
+    def get_local_route_rule_set_table_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for IPv4 rule table (for deletion)."""
         return ["policy", "local-route", "rule", str(rule_number), "set", "table"]
 
@@ -216,7 +216,7 @@ class LocalRouteMapper(VersionedNodeMapper):
     # IPv6 Local Route - Rule Paths
     # ========================================================================
 
-    def get_local_route6_rule(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule(self, rule_number: RuleNumber) -> List[str]:
         """An IPv6 local route rule."""
         return ["policy", "local-route6", "rule", str(rule_number)]
 
@@ -225,21 +225,21 @@ class LocalRouteMapper(VersionedNodeMapper):
     # ========================================================================
 
     def get_local_route6_rule_source(
-        self, rule_number: int, source: str
+        self, rule_number: RuleNumber, source: str
     ) -> List[str]:
         """One IPv6 source address or prefix (a multi leaf)."""
         return ["policy", "local-route6", "rule", str(rule_number), "source", "address", source]
 
-    def get_local_route6_rule_source_node_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_source_node_path(self, rule_number: RuleNumber) -> List[str]:
         """The whole source node, address and port."""
         return ["policy", "local-route6", "rule", str(rule_number), "source"]
 
-    def get_local_route6_rule_source_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_source_path(self, rule_number: RuleNumber) -> List[str]:
         """Every source address; the source port is kept."""
         return ["policy", "local-route6", "rule", str(rule_number), "source", "address"]
 
     def get_local_route6_rule_destination(
-        self, rule_number: int, destination: str
+        self, rule_number: RuleNumber, destination: str
     ) -> List[str]:
         """One IPv6 destination address or prefix (a multi leaf)."""
         return [
@@ -252,11 +252,11 @@ class LocalRouteMapper(VersionedNodeMapper):
             destination,
         ]
 
-    def get_local_route6_rule_destination_node_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_destination_node_path(self, rule_number: RuleNumber) -> List[str]:
         """The whole destination node, address and port."""
         return ["policy", "local-route6", "rule", str(rule_number), "destination"]
 
-    def get_local_route6_rule_destination_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_destination_path(self, rule_number: RuleNumber) -> List[str]:
         """Every destination address; the destination port is kept."""
         return [
             "policy",
@@ -268,7 +268,7 @@ class LocalRouteMapper(VersionedNodeMapper):
         ]
 
     def get_local_route6_rule_inbound_interface(
-        self, rule_number: int, interface: str
+        self, rule_number: RuleNumber, interface: str
     ) -> List[str]:
         """Get command path for IPv6 rule inbound interface."""
         return [
@@ -281,35 +281,35 @@ class LocalRouteMapper(VersionedNodeMapper):
         ]
 
     def get_local_route6_rule_inbound_interface_path(
-        self, rule_number: int
+        self, rule_number: RuleNumber
     ) -> List[str]:
         """Get command path for IPv6 rule inbound interface (for deletion)."""
         return ["policy", "local-route6", "rule", str(rule_number), "inbound-interface"]
 
-    def get_local_route6_rule_fwmark(self, rule_number: int, fwmark: str) -> List[str]:
+    def get_local_route6_rule_fwmark(self, rule_number: RuleNumber, fwmark: str) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "fwmark", fwmark]
 
-    def get_local_route6_rule_fwmark_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_fwmark_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "fwmark"]
 
     def get_local_route6_rule_protocol(
-        self, rule_number: int, protocol: str
+        self, rule_number: RuleNumber, protocol: str
     ) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "protocol", protocol]
 
-    def get_local_route6_rule_protocol_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_protocol_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "protocol"]
 
     def get_local_route6_rule_source_port(
-        self, rule_number: int, port: str
+        self, rule_number: RuleNumber, port: str
     ) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "source", "port", port]
 
-    def get_local_route6_rule_source_port_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_source_port_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "source", "port"]
 
     def get_local_route6_rule_destination_port(
-        self, rule_number: int, port: str
+        self, rule_number: RuleNumber, port: str
     ) -> List[str]:
         return [
             "policy",
@@ -321,11 +321,11 @@ class LocalRouteMapper(VersionedNodeMapper):
             port,
         ]
 
-    def get_local_route6_rule_destination_port_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_destination_port_path(self, rule_number: RuleNumber) -> List[str]:
         return ["policy", "local-route6", "rule", str(rule_number), "destination", "port"]
 
     def get_local_route6_rule_set_table(
-        self, rule_number: int, table: str
+        self, rule_number: RuleNumber, table: str
     ) -> List[str]:
         """Get command path for IPv6 rule routing table."""
         return [
@@ -338,6 +338,6 @@ class LocalRouteMapper(VersionedNodeMapper):
             table,
         ]
 
-    def get_local_route6_rule_set_table_path(self, rule_number: int) -> List[str]:
+    def get_local_route6_rule_set_table_path(self, rule_number: RuleNumber) -> List[str]:
         """Get command path for IPv6 rule table (for deletion)."""
         return ["policy", "local-route6", "rule", str(rule_number), "set", "table"]

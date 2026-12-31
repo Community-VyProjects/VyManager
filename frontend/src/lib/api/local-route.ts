@@ -11,7 +11,7 @@ import { ruleDeleteOps, ruleSaveOps, type LocalRouteRuleForm } from "./local-rou
 export type LocalRouteType = "ipv4" | "ipv6";
 
 export interface LocalRouteRule {
-  rule_number: number;
+  rule_number: string;
   source_addresses: string[];
   destination_addresses: string[];
   inbound_interface: string | null;
@@ -65,7 +65,7 @@ export interface LocalRouteBatchOperation {
 /** One commit on one rule. */
 export interface LocalRouteBatchRequest {
   rule_type: LocalRouteType;
-  rule_number: number;
+  rule_number: string;
   operations: LocalRouteBatchOperation[];
 }
 
@@ -98,7 +98,7 @@ class LocalRouteService {
   /** Create a rule (original null) or edit one: only changed leaves are sent. */
   async saveRule(
     ruleType: LocalRouteType,
-    ruleNumber: number,
+    ruleNumber: string,
     original: LocalRouteRule | null,
     form: LocalRouteRuleForm,
   ): Promise<VyOSResponse> {
@@ -109,7 +109,7 @@ class LocalRouteService {
     });
   }
 
-  async deleteRule(ruleType: LocalRouteType, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(ruleType: LocalRouteType, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       rule_type: ruleType,
       rule_number: ruleNumber,
@@ -118,7 +118,7 @@ class LocalRouteService {
   }
 
   /** New order of every rule of the family; a rejected commit throws. */
-  async reorderRules(ruleType: LocalRouteType, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(ruleType: LocalRouteType, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/local-route/reorder", {
         rule_type: ruleType,

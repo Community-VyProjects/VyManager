@@ -131,6 +131,8 @@ async def create_organization(
         raise HTTPException(
             status_code=409, detail="An organization with this name already exists"
         )
+    # The path does not name the new organization; the audit log reads it here.
+    request.state.created_org_id = organization_id
     result: Dict[str, Any] = {"organization": _serialize_org(row)}
     if not org_enforcement_enabled():
         count = await conn.fetchval("SELECT COUNT(*) FROM organizations")
@@ -278,14 +280,19 @@ async def _would_orphan_owner(
     user_id: str,
     removing: bool = False,
 ) -> bool:
-    """True if the operation would leave members with no OWNER.
+    """True if the operation would take the last OWNER from an organization
+    that keeps members.
 
-    Invariant: any remaining member implies at least one owner. Demoting
-    the sole OWNER always violates it (they remain as an owner-less
+    Demoting the sole OWNER always does (they remain as an owner-less
     member — the old member_count > 1 boundary let a solo owner demote
     themselves into exactly that state). Removing the sole OWNER only
-    violates it while other members remain; removing the last member
-    empties the org, which is valid."""
+    does while other members remain; removing the last member empties the
+    org, which is valid.
+
+    Holds the organization's row until the caller's transaction ends, so two
+    requests that each take one of two owners cannot both pass."""
+    await conn.execute(
+        "SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE", organization_id)
     is_owner = await conn.fetchval(
         'SELECT 1 FROM org_memberships WHERE "orgId" = $1 AND "userId" = $2'
         ' AND "orgRole" = \'OWNER\'',

@@ -8,6 +8,7 @@
  */
 
 import { positionPastRules } from "../firewall-separator-order";
+import { compareRuleNumbers, type RuleMove } from "../rule-list";
 import { apiClient } from "./client";
 
 // ==================== Type Definitions ====================
@@ -36,17 +37,6 @@ export interface SeparatorUpsert {
 export interface SeparatorBatchRequest {
   upserts?: SeparatorUpsert[];
   deletes?: string[];
-}
-
-/**
- * One entry of a chain renumber: a rule's old number and the number it became.
- * `new_number === null` means the rule was deleted (not recreated). This is the
- * same shape the firewall reorder endpoint receives, so callers can reuse the
- * mapping they already built for the reorder request.
- */
-export interface RuleRenumber {
-  old_number: number;
-  new_number: number | null;
 }
 
 interface SeparatorListResponse {
@@ -94,31 +84,26 @@ class FirewallSeparatorsService {
    * below it, it trails the (renumbered) last rule.
    *
    * `mapping` must be the COMPLETE old→new map for the chain (every original
-   * rule), which is exactly what the reorder endpoint receives. Fetches the
-   * current separators itself, so callers need not hold separator state.
+   * rule), the unchanged numbers included. Fetches the current separators
+   * itself, so callers need not hold separator state.
    * Returns the instance's full separator list afterwards.
    */
   async applyRenumber(
     family: SeparatorFamily,
     chain: string,
-    mapping: RuleRenumber[]
+    mapping: RuleMove[]
   ): Promise<FirewallSeparator[]> {
     const all = await this.list();
     const affected = all.filter((s) => s.family === family && s.chain === chain);
     if (!affected.length) return all;
 
-    const sorted = [...mapping].sort((a, b) => a.old_number - b.old_number);
-    const keptNumbers = sorted
-      .map((m) => m.new_number)
-      .filter((n): n is number => n !== null);
-    const trailingPosition = positionPastRules(keptNumbers);
+    const kept = [...mapping]
+      .sort((a, b) => compareRuleNumbers(a.old_number, b.old_number))
+      .flatMap((m) => (m.new_number === null ? [] : [{ from: Number(m.old_number), to: Number(m.new_number) }]));
+    const trailingPosition = positionPastRules(kept.map((m) => m.to));
 
-    const newPositionFor = (position: number): number => {
-      for (const m of sorted) {
-        if (m.old_number >= position && m.new_number !== null) return m.new_number;
-      }
-      return trailingPosition;
-    };
+    const newPositionFor = (position: number): number =>
+      kept.find((m) => m.from >= position)?.to ?? trailingPosition;
 
     const upserts: SeparatorUpsert[] = affected
       .map((s) => ({ sep: s, position: newPositionFor(s.position) }))

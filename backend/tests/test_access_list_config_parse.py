@@ -73,7 +73,7 @@ def test_parse_config_every_leaf():
         "description": "corp nets",
         "rules": [
             {
-                "rule_number": 10,
+                "rule_number": "10",
                 "action": "deny",
                 "description": "lab",
                 "source_any": False,
@@ -87,7 +87,7 @@ def test_parse_config_every_leaf():
                 "destination_inverse_mask": None,
             },
             {
-                "rule_number": 20,
+                "rule_number": "20",
                 "action": "permit",
                 "description": None,
                 "source_any": False,
@@ -110,7 +110,7 @@ def test_parse_config_every_leaf():
     assert empty == {"number": "EMPTY", "list_type": "ipv6", "description": None, "rules": []}
     assert v6["rules"] == [
         {
-            "rule_number": 1,
+            "rule_number": "1",
             "action": "permit",
             "description": None,
             "source_any": False,
@@ -121,7 +121,7 @@ def test_parse_config_every_leaf():
             **UNSET_DESTINATION,
         },
         {
-            "rule_number": 2,
+            "rule_number": "2",
             "action": "deny",
             "description": None,
             "source_any": True,
@@ -148,7 +148,7 @@ def test_bad_shapes_read_as_unset():
     (only,) = _parse(tree)["ipv4_lists"]
     assert only["rules"] == [
         {
-            "rule_number": 3,
+            "rule_number": "3",
             "action": None,
             "description": None,
             "source_any": False,
@@ -166,8 +166,8 @@ def test_rule_trees():
     mapper = _mapper("1.4")
     trees = mapper.rule_trees(TREE, "ipv4", "100")
     assert trees is not None
-    assert sorted(trees) == [10, 20]
-    assert trees[10]["destination"] == {"any": {}}
+    assert sorted(trees) == ["10", "20"]
+    assert trees["10"]["destination"] == {"any": {}}
     assert mapper.rule_trees(TREE, "ipv6", "EMPTY") == {}
     assert mapper.rule_trees(TREE, "ipv6", "100") is None
 

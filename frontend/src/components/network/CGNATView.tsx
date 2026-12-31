@@ -121,10 +121,10 @@ export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNA
     });
 
   const deleteRule = (rule: CGNATRule) =>
-    confirmDelete(t("cgnat.ruleName", { number: String(rule.rule_number) }), async () => {
+    confirmDelete(t("cgnat.ruleName", { number: rule.rule_number }), async () => {
       const problem = ruleDeleteProblem(current, rule.rule_number);
       if (problem) refuse(problem);
-      await natService.deleteAndCompactCGNATRules(rule.rule_number);
+      await natService.deleteAndCompactRules("cgnat", rule.rule_number);
     });
 
   const toggleLogAllocation = (enable: boolean) =>
@@ -416,8 +416,8 @@ export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNA
                         </TableCell>
                         <TableCell>
                           {rowActions(
-                            t("ruleRow.edit", { number: String(rule.rule_number) }),
-                            t("ruleRow.delete", { number: String(rule.rule_number) }),
+                            t("ruleRow.edit", { number: rule.rule_number }),
+                            t("ruleRow.delete", { number: rule.rule_number }),
                             () => openDialog({ kind: "rule", rule }),
                             () => deleteRule(rule),
                           )}

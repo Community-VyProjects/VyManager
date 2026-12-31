@@ -26,6 +26,7 @@ from vyos_mappers.firewall.family import (
     WEEKDAYS,
     FirewallFamilyMapper,
 )
+from vyos_mappers.rule_tree import RuleNumber
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     address_or_prefix,
@@ -65,11 +66,11 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def _m(self) -> FirewallFamilyMapper:
         return cast(FirewallFamilyMapper, self.mappers[self.mapper_key])
 
-    def _set_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
+    def _set_rule(self, chain: str, rule_number: RuleNumber, is_custom: bool, node: str = "", *value: str) -> Self:
         stored_number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         return self.add_set(self._m().rule_path(chain, rule_number, is_custom, node, *value))
 
-    def _delete_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
+    def _delete_rule(self, chain: str, rule_number: RuleNumber, is_custom: bool, node: str = "", *value: str) -> Self:
         """Delete a rule, a leaf, or one value of a multi leaf.
 
         The value is only checked to be one CLI word: a stored value the set
@@ -83,7 +84,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Reorder helper the router calls itself, not a batch op.
     _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
 
-    def restore_rule(self, chain: str, is_custom: bool, rule_number: int, tree: Any) -> Self:
+    def restore_rule(self, chain: str, is_custom: bool, rule_number: RuleNumber, tree: Any) -> Self:
         """Recreate a rule from the config subtree the device returned (reorder)."""
         stored_number("rule number", str(rule_number), self._m().ranges()["rule_number"])
         for path in self._m().rule_tree_paths(chain, rule_number, is_custom, tree):
@@ -204,11 +205,11 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Base chains (forward, input, output and the 1.5 raw chains)
     # ========================================================================
 
-    def set_base_chain_rule(self, chain: str, rule_number: int) -> Self:
+    def set_base_chain_rule(self, chain: str, rule_number: RuleNumber) -> Self:
         """Create a rule in a base chain."""
         return self._set_rule(chain, rule_number, False)
 
-    def delete_base_chain_rule(self, chain: str, rule_number: int) -> Self:
+    def delete_base_chain_rule(self, chain: str, rule_number: RuleNumber) -> Self:
         """Delete a rule from a base chain."""
         return self._delete_rule(chain, rule_number, False)
 
@@ -266,11 +267,11 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         """Delete a custom chain and its rules."""
         return self.add_delete(self._m().chain_path(chain_name, True))
 
-    def set_custom_chain_rule(self, chain_name: str, rule_number: int) -> Self:
+    def set_custom_chain_rule(self, chain_name: str, rule_number: RuleNumber) -> Self:
         """Create a rule in a custom chain."""
         return self._set_rule(chain_name, rule_number, True)
 
-    def delete_custom_chain_rule(self, chain_name: str, rule_number: int) -> Self:
+    def delete_custom_chain_rule(self, chain_name: str, rule_number: RuleNumber) -> Self:
         """Delete a rule from a custom chain."""
         return self._delete_rule(chain_name, rule_number, True)
 
@@ -312,93 +313,93 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: action and options
     # ========================================================================
 
-    def set_rule_action(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_action(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the action."""
         return self._set_rule(chain, rule_number, is_custom, "action", self._action(chain, is_custom, value))
 
-    def delete_rule_action(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_action(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the action."""
         return self._delete_rule(chain, rule_number, is_custom, "action")
 
-    def set_rule_description(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_description(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the description."""
         return self._set_rule(chain, rule_number, is_custom, "description", description(value))
 
-    def delete_rule_description(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_description(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the description."""
         return self._delete_rule(chain, rule_number, is_custom, "description")
 
-    def set_rule_disable(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_disable(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the disable flag."""
         return self._set_rule(chain, rule_number, is_custom, "disable")
 
-    def delete_rule_disable(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_disable(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the disable flag."""
         return self._delete_rule(chain, rule_number, is_custom, "disable")
 
-    def set_rule_jump_target(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_jump_target(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the jump target chain."""
         return self._set_rule(chain, rule_number, is_custom, "jump-target", self._chain_name(value))
 
-    def delete_rule_jump_target(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_jump_target(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the jump target chain."""
         return self._delete_rule(chain, rule_number, is_custom, "jump-target")
 
-    def set_rule_offload_target(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_offload_target(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the offload flowtable."""
         return self._set_rule(chain, rule_number, is_custom, "offload-target", word("offload-target", value))
 
-    def delete_rule_offload_target(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_offload_target(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the offload flowtable."""
         return self._delete_rule(chain, rule_number, is_custom, "offload-target")
 
-    def set_rule_queue(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_queue(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the queue number or range."""
         return self._set_rule(chain, rule_number, is_custom, "queue", self._number("queue", value))
 
-    def delete_rule_queue(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_queue(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the queue number or range."""
         return self._delete_rule(chain, rule_number, is_custom, "queue")
 
-    def set_rule_queue_options(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_queue_options(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one queue-options value."""
         return self._set_rule(chain, rule_number, is_custom, "queue-options", self._choice("queue-options", value))
 
-    def delete_rule_queue_options(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_queue_options(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one queue-options value."""
         return self._delete_rule(chain, rule_number, is_custom, "queue-options", value)
 
-    def set_rule_synproxy_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_synproxy_tcp_mss(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the synproxy TCP MSS."""
         return self._set_rule(
             chain, rule_number, is_custom, "synproxy tcp mss", self._number("synproxy tcp mss", value)
         )
 
-    def delete_rule_synproxy_tcp_mss(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_synproxy_tcp_mss(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the synproxy TCP MSS."""
         return self._delete_rule(chain, rule_number, is_custom, "synproxy tcp mss")
 
     def set_rule_synproxy_tcp_window_scale(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the synproxy window scale."""
         return self._set_rule(
             chain, rule_number, is_custom, "synproxy tcp window-scale", self._number("synproxy tcp window-scale", value)
         )
 
-    def delete_rule_synproxy_tcp_window_scale(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_synproxy_tcp_window_scale(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the synproxy window scale."""
         return self._delete_rule(chain, rule_number, is_custom, "synproxy tcp window-scale")
 
-    def delete_rule_synproxy(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_synproxy(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every synproxy option."""
         return self._delete_rule(chain, rule_number, is_custom, "synproxy")
 
-    def set_rule_last_used(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_last_used(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the last-used marker."""
         return self._set_rule(chain, rule_number, is_custom, "last-used")
 
-    def delete_rule_last_used(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_last_used(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the last-used marker."""
         return self._delete_rule(chain, rule_number, is_custom, "last-used")
 
@@ -406,26 +407,26 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: logging
     # ========================================================================
 
-    def set_rule_log(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_log(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the log flag."""
         return self._set_rule(chain, rule_number, is_custom, "log")
 
-    def delete_rule_log(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the log flag."""
         return self._delete_rule(chain, rule_number, is_custom, "log")
 
-    def set_rule_log_options_group(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_log_options_group(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the NFLOG group."""
         return self._set_rule(
             chain, rule_number, is_custom, "log-options group", self._number("log-options group", value)
         )
 
-    def delete_rule_log_options_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log_options_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the NFLOG group."""
         return self._delete_rule(chain, rule_number, is_custom, "log-options group")
 
     def set_rule_log_options_queue_threshold(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the log queue threshold."""
         return self._set_rule(
@@ -433,12 +434,12 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             self._number("log-options queue-threshold", value),
         )
 
-    def delete_rule_log_options_queue_threshold(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log_options_queue_threshold(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the log queue threshold."""
         return self._delete_rule(chain, rule_number, is_custom, "log-options queue-threshold")
 
     def set_rule_log_options_snapshot_length(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the logged packet length."""
         return self._set_rule(
@@ -446,21 +447,21 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             self._number("log-options snapshot-length", value),
         )
 
-    def delete_rule_log_options_snapshot_length(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log_options_snapshot_length(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the logged packet length."""
         return self._delete_rule(chain, rule_number, is_custom, "log-options snapshot-length")
 
-    def set_rule_log_options_level(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_log_options_level(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the log level."""
         return self._set_rule(
             chain, rule_number, is_custom, "log-options level", self._choice("log-options level", value)
         )
 
-    def delete_rule_log_options_level(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log_options_level(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the log level."""
         return self._delete_rule(chain, rule_number, is_custom, "log-options level")
 
-    def delete_rule_log_options(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_log_options(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every log option."""
         return self._delete_rule(chain, rule_number, is_custom, "log-options")
 
@@ -468,108 +469,108 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: source
     # ========================================================================
 
-    def set_rule_source_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_address(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source address."""
         return self._set_rule(chain, rule_number, is_custom, "source address", match_address("source address", value, self.family))
 
-    def delete_rule_source_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source address."""
         return self._delete_rule(chain, rule_number, is_custom, "source address")
 
-    def set_rule_source_address_mask(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_address_mask(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source address mask."""
         return self._set_rule(
             chain, rule_number, is_custom, "source address-mask", self._address_mask("source address-mask", value)
         )
 
-    def delete_rule_source_address_mask(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_address_mask(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source address mask."""
         return self._delete_rule(chain, rule_number, is_custom, "source address-mask")
 
-    def set_rule_source_fqdn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_fqdn(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source domain name."""
         return self._set_rule(chain, rule_number, is_custom, "source fqdn", fqdn("source fqdn", value))
 
-    def delete_rule_source_fqdn(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_fqdn(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source domain name."""
         return self._delete_rule(chain, rule_number, is_custom, "source fqdn")
 
-    def set_rule_source_mac_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_mac_address(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source MAC address."""
         return self._set_rule(
             chain, rule_number, is_custom, "source mac-address", self._mac_address("source mac-address", value)
         )
 
-    def delete_rule_source_mac_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_mac_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source MAC address."""
         return self._delete_rule(chain, rule_number, is_custom, "source mac-address")
 
     def set_rule_source_mac_address_mask(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the source MAC address mask."""
         return self._set_rule(
             chain, rule_number, is_custom, "source mac-address-mask", mac_address("source mac-address-mask", value)
         )
 
-    def delete_rule_source_mac_address_mask(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_mac_address_mask(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source MAC address mask."""
         return self._delete_rule(chain, rule_number, is_custom, "source mac-address-mask")
 
-    def set_rule_source_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_port(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source ports."""
         return self._set_rule(chain, rule_number, is_custom, "source port", match_ports("source port", value))
 
-    def delete_rule_source_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_port(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source ports."""
         return self._delete_rule(chain, rule_number, is_custom, "source port")
 
-    def set_rule_source_geoip_country(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_geoip_country(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one source country code value."""
         return self._set_rule(
             chain, rule_number, is_custom, "source geoip country-code", self._choice("source geoip country-code", value)
         )
 
     def delete_rule_source_geoip_country(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Delete one source country code value."""
         return self._delete_rule(chain, rule_number, is_custom, "source geoip country-code", value)
 
-    def set_rule_source_geoip_asn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_geoip_asn(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one source AS number value."""
         return self._set_rule(
             chain, rule_number, is_custom, "source geoip asn", self._number("source geoip asn", value)
         )
 
-    def delete_rule_source_geoip_asn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_source_geoip_asn(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one source AS number value."""
         return self._delete_rule(chain, rule_number, is_custom, "source geoip asn", value)
 
-    def set_rule_source_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_source_geoip_inverse(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the inverted source GeoIP match."""
         return self._set_rule(chain, rule_number, is_custom, "source geoip inverse-match")
 
-    def delete_rule_source_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_geoip_inverse(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the inverted source GeoIP match."""
         return self._delete_rule(chain, rule_number, is_custom, "source geoip inverse-match")
 
-    def delete_rule_source_geoip(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_geoip(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every source GeoIP match."""
         return self._delete_rule(chain, rule_number, is_custom, "source geoip")
 
-    def set_rule_source_group_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_address(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source address group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group address-group", match_group("address-group", value)
         )
 
-    def delete_rule_source_group_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source address group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group address-group")
 
     def set_rule_source_group_dynamic_address(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the source dynamic-address group."""
         return self._set_rule(
@@ -577,63 +578,63 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             match_group("dynamic-address-group", value),
         )
 
-    def delete_rule_source_group_dynamic_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_dynamic_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source dynamic-address group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group dynamic-address-group")
 
-    def set_rule_source_group_domain(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_domain(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source domain group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group domain-group", match_group("domain-group", value)
         )
 
-    def delete_rule_source_group_domain(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_domain(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source domain group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group domain-group")
 
-    def set_rule_source_group_mac(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_mac(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source mac group."""
         return self._set_rule(chain, rule_number, is_custom, "source group mac-group", match_group("mac-group", value))
 
-    def delete_rule_source_group_mac(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_mac(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source mac group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group mac-group")
 
-    def set_rule_source_group_network(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_network(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source network group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group network-group", match_group("network-group", value)
         )
 
-    def delete_rule_source_group_network(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_network(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source network group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group network-group")
 
-    def set_rule_source_group_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_port(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source port group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group port-group", match_group("port-group", value)
         )
 
-    def delete_rule_source_group_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_port(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source port group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group port-group")
 
-    def set_rule_source_group_remote(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_source_group_remote(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the source remote group."""
         return self._set_rule(
             chain, rule_number, is_custom, "source group remote-group", match_group("remote-group", value)
         )
 
-    def delete_rule_source_group_remote(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group_remote(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source remote group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group remote-group")
 
-    def delete_rule_source_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every source group."""
         return self._delete_rule(chain, rule_number, is_custom, "source group")
 
-    def delete_rule_source(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_source(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every source match."""
         return self._delete_rule(chain, rule_number, is_custom, "source")
 
@@ -641,18 +642,18 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: destination
     # ========================================================================
 
-    def set_rule_destination_address(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_destination_address(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the destination address."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination address", match_address("destination address", value, self.family)
         )
 
-    def delete_rule_destination_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination address."""
         return self._delete_rule(chain, rule_number, is_custom, "destination address")
 
     def set_rule_destination_address_mask(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination address mask."""
         return self._set_rule(
@@ -660,20 +661,20 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             self._address_mask("destination address-mask", value),
         )
 
-    def delete_rule_destination_address_mask(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_address_mask(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination address mask."""
         return self._delete_rule(chain, rule_number, is_custom, "destination address-mask")
 
-    def set_rule_destination_fqdn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_destination_fqdn(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the destination domain name."""
         return self._set_rule(chain, rule_number, is_custom, "destination fqdn", fqdn("destination fqdn", value))
 
-    def delete_rule_destination_fqdn(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_fqdn(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination domain name."""
         return self._delete_rule(chain, rule_number, is_custom, "destination fqdn")
 
     def set_rule_destination_mac_address(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination MAC address."""
         return self._set_rule(
@@ -681,12 +682,12 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             self._mac_address("destination mac-address", value),
         )
 
-    def delete_rule_destination_mac_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_mac_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination MAC address."""
         return self._delete_rule(chain, rule_number, is_custom, "destination mac-address")
 
     def set_rule_destination_mac_address_mask(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination MAC address mask."""
         return self._set_rule(
@@ -694,20 +695,20 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             mac_address("destination mac-address-mask", value),
         )
 
-    def delete_rule_destination_mac_address_mask(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_mac_address_mask(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination MAC address mask."""
         return self._delete_rule(chain, rule_number, is_custom, "destination mac-address-mask")
 
-    def set_rule_destination_port(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_destination_port(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the destination ports."""
         return self._set_rule(chain, rule_number, is_custom, "destination port", match_ports("destination port", value))
 
-    def delete_rule_destination_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_port(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination ports."""
         return self._delete_rule(chain, rule_number, is_custom, "destination port")
 
     def set_rule_destination_geoip_country(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Add one destination country code value."""
         return self._set_rule(
@@ -716,49 +717,49 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         )
 
     def delete_rule_destination_geoip_country(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Delete one destination country code value."""
         return self._delete_rule(chain, rule_number, is_custom, "destination geoip country-code", value)
 
-    def set_rule_destination_geoip_asn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_destination_geoip_asn(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one destination AS number value."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination geoip asn", self._number("destination geoip asn", value)
         )
 
     def delete_rule_destination_geoip_asn(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Delete one destination AS number value."""
         return self._delete_rule(chain, rule_number, is_custom, "destination geoip asn", value)
 
-    def set_rule_destination_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_destination_geoip_inverse(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the inverted destination GeoIP match."""
         return self._set_rule(chain, rule_number, is_custom, "destination geoip inverse-match")
 
-    def delete_rule_destination_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_geoip_inverse(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the inverted destination GeoIP match."""
         return self._delete_rule(chain, rule_number, is_custom, "destination geoip inverse-match")
 
-    def delete_rule_destination_geoip(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_geoip(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every destination GeoIP match."""
         return self._delete_rule(chain, rule_number, is_custom, "destination geoip")
 
     def set_rule_destination_group_address(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination address group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group address-group", match_group("address-group", value)
         )
 
-    def delete_rule_destination_group_address(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_address(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination address group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group address-group")
 
     def set_rule_destination_group_dynamic_address(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination dynamic-address group."""
         return self._set_rule(
@@ -767,74 +768,74 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         )
 
     def delete_rule_destination_group_dynamic_address(
-        self, chain: str, rule_number: int, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, is_custom: bool = False
     ) -> Self:
         """Delete the destination dynamic-address group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group dynamic-address-group")
 
     def set_rule_destination_group_domain(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination domain group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group domain-group", match_group("domain-group", value)
         )
 
-    def delete_rule_destination_group_domain(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_domain(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination domain group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group domain-group")
 
-    def set_rule_destination_group_mac(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_destination_group_mac(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the destination mac group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group mac-group", match_group("mac-group", value)
         )
 
-    def delete_rule_destination_group_mac(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_mac(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination mac group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group mac-group")
 
     def set_rule_destination_group_network(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination network group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group network-group", match_group("network-group", value)
         )
 
-    def delete_rule_destination_group_network(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_network(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination network group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group network-group")
 
     def set_rule_destination_group_port(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination port group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group port-group", match_group("port-group", value)
         )
 
-    def delete_rule_destination_group_port(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_port(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination port group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group port-group")
 
     def set_rule_destination_group_remote(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the destination remote group."""
         return self._set_rule(
             chain, rule_number, is_custom, "destination group remote-group", match_group("remote-group", value)
         )
 
-    def delete_rule_destination_group_remote(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group_remote(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination remote group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group remote-group")
 
-    def delete_rule_destination_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every destination group."""
         return self._delete_rule(chain, rule_number, is_custom, "destination group")
 
-    def delete_rule_destination(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_destination(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every destination match."""
         return self._delete_rule(chain, rule_number, is_custom, "destination")
 
@@ -843,54 +844,54 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_rule_inbound_interface_name(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the inbound interface."""
         return self._set_rule(chain, rule_number, is_custom, "inbound-interface name", value)
 
-    def delete_rule_inbound_interface_name(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_inbound_interface_name(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the inbound interface."""
         return self._delete_rule(chain, rule_number, is_custom, "inbound-interface name")
 
     def set_rule_inbound_interface_group(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the inbound interface group."""
         return self._set_rule(
             chain, rule_number, is_custom, "inbound-interface group", match_group("interface-group", value)
         )
 
-    def delete_rule_inbound_interface_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_inbound_interface_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the inbound interface group."""
         return self._delete_rule(chain, rule_number, is_custom, "inbound-interface group")
 
-    def delete_rule_inbound_interface(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_inbound_interface(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the inbound interface match."""
         return self._delete_rule(chain, rule_number, is_custom, "inbound-interface")
 
     def set_rule_outbound_interface_name(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the outbound interface."""
         return self._set_rule(chain, rule_number, is_custom, "outbound-interface name", value)
 
-    def delete_rule_outbound_interface_name(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_outbound_interface_name(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the outbound interface."""
         return self._delete_rule(chain, rule_number, is_custom, "outbound-interface name")
 
     def set_rule_outbound_interface_group(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the outbound interface group."""
         return self._set_rule(
             chain, rule_number, is_custom, "outbound-interface group", match_group("interface-group", value)
         )
 
-    def delete_rule_outbound_interface_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_outbound_interface_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the outbound interface group."""
         return self._delete_rule(chain, rule_number, is_custom, "outbound-interface group")
 
-    def delete_rule_outbound_interface(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_outbound_interface(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the outbound interface match."""
         return self._delete_rule(chain, rule_number, is_custom, "outbound-interface")
 
@@ -898,170 +899,170 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: protocol
     # ========================================================================
 
-    def set_rule_protocol(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_protocol(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the protocol."""
         return self._set_rule(chain, rule_number, is_custom, "protocol", self._protocol(value))
 
-    def delete_rule_protocol(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_protocol(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the protocol."""
         return self._delete_rule(chain, rule_number, is_custom, "protocol")
 
-    def set_rule_tcp_flags(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_tcp_flags(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Match one TCP flag (``syn``), or its absence (``not syn``)."""
         return self._set_rule(chain, rule_number, is_custom, "tcp flags", *self._tcp_flag(value))
 
-    def delete_rule_tcp_flags(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_tcp_flags(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every TCP flag match."""
         return self._delete_rule(chain, rule_number, is_custom, "tcp flags")
 
-    def set_rule_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_tcp_mss(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the matched TCP MSS."""
         return self._set_rule(chain, rule_number, is_custom, "tcp mss", self._number("tcp mss", value))
 
-    def delete_rule_tcp_mss(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_tcp_mss(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the matched TCP MSS."""
         return self._delete_rule(chain, rule_number, is_custom, "tcp mss")
 
-    def delete_rule_tcp(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_tcp(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every TCP match."""
         return self._delete_rule(chain, rule_number, is_custom, "tcp")
 
-    def set_rule_icmp_code(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_icmp_code(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the ICMP code."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().icmp_leaf} code",
             self._number(f"{self._m().icmp_leaf} code", value),
         )
 
-    def delete_rule_icmp_code(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_icmp_code(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the ICMP code."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().icmp_leaf} code")
 
-    def set_rule_icmp_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_icmp_type(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the ICMP type."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().icmp_leaf} type",
             self._number(f"{self._m().icmp_leaf} type", value),
         )
 
-    def delete_rule_icmp_type(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_icmp_type(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the ICMP type."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().icmp_leaf} type")
 
-    def set_rule_icmp_type_name(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_icmp_type_name(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the ICMP type name."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().icmp_leaf} type-name",
             self._choice(f"{self._m().icmp_leaf} type-name", value),
         )
 
-    def delete_rule_icmp_type_name(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_icmp_type_name(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the ICMP type name."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().icmp_leaf} type-name")
 
-    def delete_rule_icmp(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_icmp(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every ICMP match."""
         return self._delete_rule(chain, rule_number, is_custom, self._m().icmp_leaf)
 
-    def set_rule_ttl_eq(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_ttl_eq(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the match on a TTL or hop limit equal to the value."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().hop_leaf} eq", self._number(f"{self._m().hop_leaf} eq", value)
         )
 
-    def delete_rule_ttl_eq(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ttl_eq(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the match on a TTL or hop limit equal to the value."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().hop_leaf} eq")
 
-    def set_rule_ttl_gt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_ttl_gt(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the match on a TTL or hop limit above the value."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().hop_leaf} gt", self._number(f"{self._m().hop_leaf} gt", value)
         )
 
-    def delete_rule_ttl_gt(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ttl_gt(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the match on a TTL or hop limit above the value."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().hop_leaf} gt")
 
-    def set_rule_ttl_lt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_ttl_lt(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the match on a TTL or hop limit below the value."""
         return self._set_rule(
             chain, rule_number, is_custom, f"{self._m().hop_leaf} lt", self._number(f"{self._m().hop_leaf} lt", value)
         )
 
-    def delete_rule_ttl_lt(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ttl_lt(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the match on a TTL or hop limit below the value."""
         return self._delete_rule(chain, rule_number, is_custom, f"{self._m().hop_leaf} lt")
 
-    def delete_rule_ttl(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ttl(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every TTL or hop limit match."""
         return self._delete_rule(chain, rule_number, is_custom, self._m().hop_leaf)
 
-    def set_rule_gre_key(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_gre_key(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the GRE key."""
         return self._set_rule(chain, rule_number, is_custom, "gre key", self._number("gre key", value))
 
-    def delete_rule_gre_key(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_key(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE key."""
         return self._delete_rule(chain, rule_number, is_custom, "gre key")
 
-    def set_rule_gre_version(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_gre_version(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the GRE version."""
         return self._set_rule(chain, rule_number, is_custom, "gre version", self._choice("gre version", value))
 
-    def delete_rule_gre_version(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_version(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE version."""
         return self._delete_rule(chain, rule_number, is_custom, "gre version")
 
-    def set_rule_gre_inner_proto(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_gre_inner_proto(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the GRE inner protocol."""
         return self._set_rule(chain, rule_number, is_custom, "gre inner-proto", self._gre_inner_protocol(value))
 
-    def delete_rule_gre_inner_proto(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_inner_proto(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE inner protocol."""
         return self._delete_rule(chain, rule_number, is_custom, "gre inner-proto")
 
-    def set_rule_gre_flags_checksum(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_checksum(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the GRE checksum flag match."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags checksum")
 
-    def delete_rule_gre_flags_checksum(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_flags_checksum(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE checksum flag match."""
         return self._delete_rule(chain, rule_number, is_custom, "gre flags checksum")
 
-    def set_rule_gre_flags_checksum_unset(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_checksum_unset(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match a clear GRE checksum flag."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags checksum unset")
 
-    def set_rule_gre_flags_key(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_key(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the GRE key flag match."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags key")
 
-    def delete_rule_gre_flags_key(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_flags_key(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE key flag match."""
         return self._delete_rule(chain, rule_number, is_custom, "gre flags key")
 
-    def set_rule_gre_flags_key_unset(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_key_unset(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match a clear GRE key flag."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags key unset")
 
-    def set_rule_gre_flags_sequence(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_sequence(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the GRE sequence flag match."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags sequence")
 
-    def delete_rule_gre_flags_sequence(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_flags_sequence(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the GRE sequence flag match."""
         return self._delete_rule(chain, rule_number, is_custom, "gre flags sequence")
 
-    def set_rule_gre_flags_sequence_unset(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_gre_flags_sequence_unset(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match a clear GRE sequence flag."""
         return self._set_rule(chain, rule_number, is_custom, "gre flags sequence unset")
 
-    def delete_rule_gre_flags(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre_flags(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every GRE flag match."""
         return self._delete_rule(chain, rule_number, is_custom, "gre flags")
 
-    def delete_rule_gre(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_gre(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every GRE match."""
         return self._delete_rule(chain, rule_number, is_custom, "gre")
 
@@ -1069,67 +1070,67 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: connection
     # ========================================================================
 
-    def set_rule_state_established(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_state_established(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match established connections."""
         return self._set_rule(chain, rule_number, is_custom, "state", "established")
 
-    def delete_rule_state_established(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_state_established(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Stop matching established connections."""
         return self._delete_rule(chain, rule_number, is_custom, "state", "established")
 
-    def set_rule_state_new(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_state_new(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match new connections."""
         return self._set_rule(chain, rule_number, is_custom, "state", "new")
 
-    def delete_rule_state_new(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_state_new(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Stop matching new connections."""
         return self._delete_rule(chain, rule_number, is_custom, "state", "new")
 
-    def set_rule_state_related(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_state_related(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match related connections."""
         return self._set_rule(chain, rule_number, is_custom, "state", "related")
 
-    def delete_rule_state_related(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_state_related(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Stop matching related connections."""
         return self._delete_rule(chain, rule_number, is_custom, "state", "related")
 
-    def set_rule_state_invalid(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_state_invalid(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Match invalid connections."""
         return self._set_rule(chain, rule_number, is_custom, "state", "invalid")
 
-    def delete_rule_state_invalid(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_state_invalid(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Stop matching invalid connections."""
         return self._delete_rule(chain, rule_number, is_custom, "state", "invalid")
 
-    def set_rule_connection_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_connection_mark(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one connection mark value."""
         return self._set_rule(chain, rule_number, is_custom, "connection-mark", self._number("connection-mark", value))
 
-    def delete_rule_connection_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_connection_mark(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one connection mark value."""
         return self._delete_rule(chain, rule_number, is_custom, "connection-mark", value)
 
-    def set_rule_connection_status_nat(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_connection_status_nat(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the NAT status."""
         return self._set_rule(
             chain, rule_number, is_custom, "connection-status nat", self._choice("connection-status nat", value)
         )
 
-    def delete_rule_connection_status_nat(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_connection_status_nat(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the NAT status."""
         return self._delete_rule(chain, rule_number, is_custom, "connection-status nat")
 
-    def delete_rule_connection_status(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_connection_status(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the connection status match."""
         return self._delete_rule(chain, rule_number, is_custom, "connection-status")
 
-    def set_rule_conntrack_helper(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_conntrack_helper(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one conntrack helper value."""
         return self._set_rule(
             chain, rule_number, is_custom, "conntrack-helper", self._choice("conntrack-helper", value)
         )
 
-    def delete_rule_conntrack_helper(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_conntrack_helper(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one conntrack helper value."""
         return self._delete_rule(chain, rule_number, is_custom, "conntrack-helper", value)
 
@@ -1137,147 +1138,147 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: packet
     # ========================================================================
 
-    def set_rule_dscp(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_dscp(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one DSCP value."""
         return self._set_rule(chain, rule_number, is_custom, "dscp", self._number("dscp", value))
 
-    def delete_rule_dscp(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_dscp(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one DSCP value."""
         return self._delete_rule(chain, rule_number, is_custom, "dscp", value)
 
-    def set_rule_dscp_exclude(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_dscp_exclude(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one excluded DSCP value."""
         return self._set_rule(chain, rule_number, is_custom, "dscp-exclude", self._number("dscp-exclude", value))
 
-    def delete_rule_dscp_exclude(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_dscp_exclude(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one excluded DSCP value."""
         return self._delete_rule(chain, rule_number, is_custom, "dscp-exclude", value)
 
-    def set_rule_fragment_match_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_fragment_match_frag(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the match on later fragments."""
         return self._set_rule(chain, rule_number, is_custom, "fragment match-frag")
 
-    def delete_rule_fragment_match_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_fragment_match_frag(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the match on later fragments."""
         return self._delete_rule(chain, rule_number, is_custom, "fragment match-frag")
 
-    def set_rule_fragment_match_non_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_fragment_match_non_frag(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the match on first fragments and whole packets."""
         return self._set_rule(chain, rule_number, is_custom, "fragment match-non-frag")
 
-    def delete_rule_fragment_match_non_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_fragment_match_non_frag(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the match on first fragments and whole packets."""
         return self._delete_rule(chain, rule_number, is_custom, "fragment match-non-frag")
 
-    def delete_rule_fragment(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_fragment(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the fragment match."""
         return self._delete_rule(chain, rule_number, is_custom, "fragment")
 
-    def set_rule_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_mark(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the matched packet mark."""
         return self._set_rule(chain, rule_number, is_custom, "mark", self._number("mark", value))
 
-    def delete_rule_mark(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_mark(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the matched packet mark."""
         return self._delete_rule(chain, rule_number, is_custom, "mark")
 
-    def set_rule_packet_length(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_packet_length(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one packet length value."""
         return self._set_rule(chain, rule_number, is_custom, "packet-length", self._number("packet-length", value))
 
-    def delete_rule_packet_length(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_packet_length(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one packet length value."""
         return self._delete_rule(chain, rule_number, is_custom, "packet-length", value)
 
-    def set_rule_packet_length_exclude(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_packet_length_exclude(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one excluded packet length value."""
         return self._set_rule(
             chain, rule_number, is_custom, "packet-length-exclude", self._number("packet-length-exclude", value)
         )
 
     def delete_rule_packet_length_exclude(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Delete one excluded packet length value."""
         return self._delete_rule(chain, rule_number, is_custom, "packet-length-exclude", value)
 
-    def set_rule_packet_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_packet_type(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the packet type."""
         return self._set_rule(chain, rule_number, is_custom, "packet-type", self._choice("packet-type", value))
 
-    def delete_rule_packet_type(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_packet_type(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the packet type."""
         return self._delete_rule(chain, rule_number, is_custom, "packet-type")
 
-    def set_rule_ipsec_match_ipsec(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_ipsec(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-ipsec match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-ipsec")
 
-    def delete_rule_ipsec_match_ipsec(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_ipsec(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-ipsec match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-ipsec")
 
-    def set_rule_ipsec_match_none(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_none(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-none match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-none")
 
-    def delete_rule_ipsec_match_none(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_none(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-none match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-none")
 
-    def set_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-ipsec-in match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-ipsec-in")
 
-    def delete_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_ipsec_in(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-ipsec-in match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-ipsec-in")
 
-    def set_rule_ipsec_match_none_in(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_none_in(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-none-in match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-none-in")
 
-    def delete_rule_ipsec_match_none_in(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_none_in(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-none-in match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-none-in")
 
-    def set_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-ipsec-out match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-ipsec-out")
 
-    def delete_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_ipsec_out(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-ipsec-out match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-ipsec-out")
 
-    def set_rule_ipsec_match_none_out(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def set_rule_ipsec_match_none_out(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Set the IPsec match-none-out match."""
         return self._set_rule(chain, rule_number, is_custom, "ipsec match-none-out")
 
-    def delete_rule_ipsec_match_none_out(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec_match_none_out(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the IPsec match-none-out match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec match-none-out")
 
-    def delete_rule_ipsec(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_ipsec(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every IPsec match."""
         return self._delete_rule(chain, rule_number, is_custom, "ipsec")
 
-    def set_rule_fib_lookup(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_fib_lookup(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Add one FIB lookup value."""
         return self._set_rule(chain, rule_number, is_custom, "fib lookup", self._choice("fib lookup", value))
 
-    def delete_rule_fib_lookup(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def delete_rule_fib_lookup(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Delete one FIB lookup value."""
         return self._delete_rule(chain, rule_number, is_custom, "fib lookup", value)
 
-    def set_rule_fib_match_route_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_fib_match_route_type(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the FIB route type."""
         return self._set_rule(chain, rule_number, is_custom, "fib match route-type", self._route_type(value))
 
-    def delete_rule_fib_match_route_type(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_fib_match_route_type(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the FIB route type."""
         return self._delete_rule(chain, rule_number, is_custom, "fib match route-type")
 
-    def delete_rule_fib(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_fib(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the FIB match."""
         return self._delete_rule(chain, rule_number, is_custom, "fib")
 
@@ -1285,87 +1286,87 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: rate and time
     # ========================================================================
 
-    def set_rule_limit_rate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_limit_rate(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the rate limit."""
         return self._set_rule(chain, rule_number, is_custom, "limit rate", self._limit_rate(value))
 
-    def delete_rule_limit_rate(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_limit_rate(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the rate limit."""
         return self._delete_rule(chain, rule_number, is_custom, "limit rate")
 
-    def set_rule_limit_burst(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_limit_burst(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the burst above the rate limit."""
         return self._set_rule(chain, rule_number, is_custom, "limit burst", self._number("limit burst", value))
 
-    def delete_rule_limit_burst(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_limit_burst(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the burst above the rate limit."""
         return self._delete_rule(chain, rule_number, is_custom, "limit burst")
 
-    def delete_rule_limit(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_limit(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the rate limit."""
         return self._delete_rule(chain, rule_number, is_custom, "limit")
 
-    def set_rule_recent_count(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_recent_count(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the recent connection count."""
         return self._set_rule(chain, rule_number, is_custom, "recent count", self._number("recent count", value))
 
-    def delete_rule_recent_count(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_recent_count(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the recent connection count."""
         return self._delete_rule(chain, rule_number, is_custom, "recent count")
 
-    def set_rule_recent_time(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_recent_time(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the recent connection period."""
         return self._set_rule(chain, rule_number, is_custom, "recent time", self._choice("recent time", value))
 
-    def delete_rule_recent_time(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_recent_time(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the recent connection period."""
         return self._delete_rule(chain, rule_number, is_custom, "recent time")
 
-    def delete_rule_recent(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_recent(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the recent connection match."""
         return self._delete_rule(chain, rule_number, is_custom, "recent")
 
-    def set_rule_time_startdate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_time_startdate(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the start date."""
         return self._set_rule(chain, rule_number, is_custom, "time startdate", iso_date("time startdate", value))
 
-    def delete_rule_time_startdate(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time_startdate(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the start date."""
         return self._delete_rule(chain, rule_number, is_custom, "time startdate")
 
-    def set_rule_time_stopdate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_time_stopdate(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the stop date."""
         return self._set_rule(chain, rule_number, is_custom, "time stopdate", iso_date("time stopdate", value))
 
-    def delete_rule_time_stopdate(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time_stopdate(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the stop date."""
         return self._delete_rule(chain, rule_number, is_custom, "time stopdate")
 
-    def set_rule_time_starttime(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_time_starttime(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the start time."""
         return self._set_rule(chain, rule_number, is_custom, "time starttime", clock_time("time starttime", value))
 
-    def delete_rule_time_starttime(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time_starttime(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the start time."""
         return self._delete_rule(chain, rule_number, is_custom, "time starttime")
 
-    def set_rule_time_stoptime(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_time_stoptime(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the stop time."""
         return self._set_rule(chain, rule_number, is_custom, "time stoptime", clock_time("time stoptime", value))
 
-    def delete_rule_time_stoptime(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time_stoptime(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the stop time."""
         return self._delete_rule(chain, rule_number, is_custom, "time stoptime")
 
-    def set_rule_time_weekdays(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_time_weekdays(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the weekdays."""
         return self._set_rule(chain, rule_number, is_custom, "time weekdays", self._weekdays(value))
 
-    def delete_rule_time_weekdays(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time_weekdays(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the weekdays."""
         return self._delete_rule(chain, rule_number, is_custom, "time weekdays")
 
-    def delete_rule_time(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_time(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every time match."""
         return self._delete_rule(chain, rule_number, is_custom, "time")
 
@@ -1373,51 +1374,51 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # Rule: changes to the packet
     # ========================================================================
 
-    def set_rule_set_connection_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_set_connection_mark(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the connection mark to set."""
         return self._set_rule(
             chain, rule_number, is_custom, "set connection-mark", self._number("set connection-mark", value)
         )
 
-    def delete_rule_set_connection_mark(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set_connection_mark(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the connection mark to set."""
         return self._delete_rule(chain, rule_number, is_custom, "set connection-mark")
 
-    def set_rule_set_dscp(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_set_dscp(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the DSCP to set."""
         return self._set_rule(chain, rule_number, is_custom, "set dscp", self._number("set dscp", value))
 
-    def delete_rule_set_dscp(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set_dscp(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the DSCP to set."""
         return self._delete_rule(chain, rule_number, is_custom, "set dscp")
 
-    def set_rule_set_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_set_mark(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the packet mark to set."""
         return self._set_rule(chain, rule_number, is_custom, "set mark", self._number("set mark", value))
 
-    def delete_rule_set_mark(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set_mark(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the packet mark to set."""
         return self._delete_rule(chain, rule_number, is_custom, "set mark")
 
-    def set_rule_set_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_set_tcp_mss(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the TCP MSS to set."""
         return self._set_rule(chain, rule_number, is_custom, "set tcp-mss", self._number("set tcp-mss", value))
 
-    def delete_rule_set_tcp_mss(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set_tcp_mss(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the TCP MSS to set."""
         return self._delete_rule(chain, rule_number, is_custom, "set tcp-mss")
 
-    def set_rule_set_ttl(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> Self:
+    def set_rule_set_ttl(self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False) -> Self:
         """Set the TTL or hop limit to set."""
         return self._set_rule(
             chain, rule_number, is_custom, f"set {self._m().hop_leaf}", self._number(f"set {self._m().hop_leaf}", value)
         )
 
-    def delete_rule_set_ttl(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set_ttl(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the TTL or hop limit to set."""
         return self._delete_rule(chain, rule_number, is_custom, f"set {self._m().hop_leaf}")
 
-    def delete_rule_set(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_set(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete every change to the packet."""
         return self._delete_rule(chain, rule_number, is_custom, "set")
 
@@ -1426,7 +1427,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_rule_add_address_to_group_src_group(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the dynamic group the source address joins."""
         return self._set_rule(
@@ -1434,12 +1435,12 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             firewall_group_name("address-group", value),
         )
 
-    def delete_rule_add_address_to_group_src_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_add_address_to_group_src_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the dynamic group the source address joins."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group source-address address-group")
 
     def set_rule_add_address_to_group_src_timeout(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set how long the source address stays in the group."""
         return self._set_rule(
@@ -1447,17 +1448,17 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         )
 
     def delete_rule_add_address_to_group_src_timeout(
-        self, chain: str, rule_number: int, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, is_custom: bool = False
     ) -> Self:
         """Delete how long the source address stays in the group."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group source-address timeout")
 
-    def delete_rule_add_address_to_group_src(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_add_address_to_group_src(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the source address entry."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group source-address")
 
     def set_rule_add_address_to_group_dst_group(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set the dynamic group the destination address joins."""
         return self._set_rule(
@@ -1465,14 +1466,14 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             firewall_group_name("address-group", value),
         )
 
-    def delete_rule_add_address_to_group_dst_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_add_address_to_group_dst_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the dynamic group the destination address joins."""
         return self._delete_rule(
             chain, rule_number, is_custom, "add-address-to-group destination-address address-group"
         )
 
     def set_rule_add_address_to_group_dst_timeout(
-        self, chain: str, rule_number: int, value: str, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, value: str, is_custom: bool = False
     ) -> Self:
         """Set how long the destination address stays in the group."""
         return self._set_rule(
@@ -1480,16 +1481,16 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         )
 
     def delete_rule_add_address_to_group_dst_timeout(
-        self, chain: str, rule_number: int, is_custom: bool = False
+        self, chain: str, rule_number: RuleNumber, is_custom: bool = False
     ) -> Self:
         """Delete how long the destination address stays in the group."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group destination-address timeout")
 
-    def delete_rule_add_address_to_group_dst(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_add_address_to_group_dst(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete the destination address entry."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group destination-address")
 
-    def delete_rule_add_address_to_group(self, chain: str, rule_number: int, is_custom: bool = False) -> Self:
+    def delete_rule_add_address_to_group(self, chain: str, rule_number: RuleNumber, is_custom: bool = False) -> Self:
         """Delete both dynamic group entries."""
         return self._delete_rule(chain, rule_number, is_custom, "add-address-to-group")
 

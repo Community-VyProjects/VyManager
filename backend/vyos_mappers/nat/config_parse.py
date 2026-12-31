@@ -1,6 +1,8 @@
 """Parse ``nat`` source, destination, static and CGNAT config from the VyOS config tree."""
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+from vyos_mappers.rule_tree import numbered_trees
 
 if TYPE_CHECKING:
     from .nat import NATMapper
@@ -89,24 +91,17 @@ def _parse_load_balance(lb_config: Any) -> Optional[Dict[str, Any]]:
     return {"hash": _values(lb_config.get("hash")), "backends": backends}
 
 
-def _rule_items(section: Any) -> List[Tuple[int, Dict[str, Any]]]:
-    """``(rule_number, rule_data)`` pairs under ``<section> rule``; non-numeric tags are skipped."""
-    items = []
-    for rule_num, rule_data in _dict(_dict(section).get("rule")).items():
-        try:
-            number = int(rule_num)
-        except (TypeError, ValueError):
-            continue
-        items.append((number, _dict(rule_data)))
-    items.sort(key=lambda item: item[0])
-    return items
+def rule_trees(full_config: Dict[str, Any], nat_type: str) -> Dict[str, Any]:
+    """Raw rule subtrees of ``source``, ``destination``, ``static`` or ``cgnat`` keyed by stored number."""
+    return numbered_trees(_dict(_dict(_dict(full_config).get("nat")).get(nat_type)).get("rule"))
 
 
-def _parse_nat_rules(section: Any, direction: str) -> List[Dict[str, Any]]:
+def _parse_nat_rules(trees: Dict[str, Any], direction: str) -> List[Dict[str, Any]]:
     """Source rules carry ``outbound_interface``; destination rules ``inbound_interface`` and redirect."""
     is_destination = direction == "inbound"
     rules = []
-    for number, rule in _rule_items(section):
+    for number, tree in trees.items():
+        rule = _dict(tree)
         rules.append({
             "rule_number": number,
             "description": _text(rule.get("description")),
@@ -124,9 +119,10 @@ def _parse_nat_rules(section: Any, direction: str) -> List[Dict[str, Any]]:
     return rules
 
 
-def _parse_static_rules(section: Any) -> List[Dict[str, Any]]:
+def _parse_static_rules(trees: Dict[str, Any]) -> List[Dict[str, Any]]:
     rules = []
-    for number, rule in _rule_items(section):
+    for number, tree in trees.items():
+        rule = _dict(tree)
         destination = rule.get("destination")
         translation = rule.get("translation")
         rules.append({
@@ -140,7 +136,7 @@ def _parse_static_rules(section: Any) -> List[Dict[str, Any]]:
     return rules
 
 
-def _parse_cgnat(cgnat_config: Any) -> Optional[Dict[str, Any]]:
+def _parse_cgnat(cgnat_config: Any, trees: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not isinstance(cgnat_config, dict):
         return None
     pools = _dict(cgnat_config.get("pool"))
@@ -169,10 +165,10 @@ def _parse_cgnat(cgnat_config: Any) -> Optional[Dict[str, Any]]:
     rules = [
         {
             "rule_number": number,
-            "source_pool": _text(_dict(rule.get("source")).get("pool")),
-            "translation_pool": _text(_dict(rule.get("translation")).get("pool")),
+            "source_pool": _text(_dict(_dict(tree).get("source")).get("pool")),
+            "translation_pool": _text(_dict(_dict(tree).get("translation")).get("pool")),
         }
-        for number, rule in _rule_items(cgnat_config)
+        for number, tree in trees.items()
     ]
 
     return {
@@ -185,11 +181,10 @@ def _parse_cgnat(cgnat_config: Any) -> Optional[Dict[str, Any]]:
 
 def parse_config(_mapper: "NATMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return the GET /config shape: rules per NAT type, CGNAT, and their counts."""
-    nat_config = _dict((full_config or {}).get("nat"))
-    source_rules = _parse_nat_rules(nat_config.get("source"), "outbound")
-    destination_rules = _parse_nat_rules(nat_config.get("destination"), "inbound")
-    static_rules = _parse_static_rules(nat_config.get("static"))
-    cgnat = _parse_cgnat(nat_config.get("cgnat"))
+    source_rules = _parse_nat_rules(rule_trees(full_config, "source"), "outbound")
+    destination_rules = _parse_nat_rules(rule_trees(full_config, "destination"), "inbound")
+    static_rules = _parse_static_rules(rule_trees(full_config, "static"))
+    cgnat = _parse_cgnat(_dict(_dict(full_config).get("nat")).get("cgnat"), rule_trees(full_config, "cgnat"))
     by_type = {
         "source": len(source_rules),
         "destination": len(destination_rules),

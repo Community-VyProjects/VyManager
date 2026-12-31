@@ -145,7 +145,7 @@ def test_config_parses_every_leaf(client):
     assert policy["default_log"] is True
     assert policy["interfaces"] == ["eth0", "eth1.7"]
     r10, r20 = policy["rules"]
-    assert (r10["rule_number"], r10["disable"], r10["log"], r10["action"]) == (10, True, True, "accept")
+    assert (r10["rule_number"], r10["disable"], r10["log"], r10["action"]) == ("10", True, True, "accept")
     m10 = r10["match"]
     assert m10["source_mac_address"] == "00:11:22:33:44:55"
     assert m10["source_group_port"] == "GPOR" and m10["source_group_mac"] == "GMAC"
@@ -349,8 +349,8 @@ def test_reorder_same_order_commits_nothing(client):
 @pytest.mark.parametrize(
     "numbers,status,detail",
     [
-        ([10], 400, "rule_numbers must list every rule of the policy"),
-        ([10, 20, 30], 400, "rule_numbers must list every rule of the policy"),
+        ([10], 400, "The new order must list every configured rule number exactly once"),
+        ([10, 20, 30], 400, "The new order must list every configured rule number exactly once"),
     ],
 )
 def test_reorder_rejects_a_partial_list(client, numbers, status, detail):

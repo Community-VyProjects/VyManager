@@ -27,6 +27,7 @@ import {
   Pencil,
   Trash2,
 } from "lucide-react";
+import { FIRST_RULE, firstFreeRuleNumber } from "@/lib/rule-list";
 import {
   nat66Service,
   type NAT66ConfigResponse,
@@ -50,7 +51,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
-import { NAT66_FIRST_RULE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
+import type { NAT66RuleType } from "@/lib/api/nat66-save-ops";
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { NAT66_TYPES } from "@/lib/query-tabs";
@@ -65,7 +66,7 @@ interface RuleSubject {
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
   type: NAT66RuleType;
-  number: number;
+  number: string;
 }
 
 function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
@@ -134,7 +135,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   const currentRules = rulesOf(selectedType);
 
   const ruleRange = capabilities?.ranges.rule_number;
-  const nextNumber = (type: NAT66RuleType) => (ruleRange ? nextNAT66RuleNumber(rulesOf(type), ruleRange) : null);
+  const nextNumber = (type: NAT66RuleType) => (ruleRange ? firstFreeRuleNumber(rulesOf(type), ruleRange) : null);
   const numbersTaken = nextNumber(selectedType) === null;
 
   const openRuleDialog = (rule: NAT66SourceRule | NAT66DestinationRule | null) => {
@@ -153,7 +154,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
   /** The delete the confirm runs, built each render from the rules on screen. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
     const rule = rulesOf(subject.type).find((r) => r.rule_number === subject.number);
-    const number = String(subject.number);
+    const { number } = subject;
     return {
       title: t("deleteDialog.title", { type: subject.type, number }),
       description: rule?.description
@@ -181,7 +182,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     if (selectedType === "source") {
       const r = rule as NAT66SourceRule;
       return (
-        r.rule_number.toString().includes(query) ||
+        r.rule_number.includes(query) ||
         r.description?.toLowerCase().includes(query) ||
         r.protocol?.toLowerCase().includes(query) ||
         r.outbound_interface?.toLowerCase().includes(query) ||
@@ -192,7 +193,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     } else {
       const r = rule as NAT66DestinationRule;
       return (
-        r.rule_number.toString().includes(query) ||
+        r.rule_number.includes(query) ||
         r.description?.toLowerCase().includes(query) ||
         r.protocol?.toLowerCase().includes(query) ||
         r.inbound_interface?.toLowerCase().includes(query) ||
@@ -404,7 +405,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
           )}
           {hasWrite && ruleRange && numbersTaken && (
             <div className="mb-4">
-              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: ruleRange.max })} />
+              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ruleRange.max })} />
             </div>
           )}
 
@@ -589,7 +590,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    aria-label={t("page.editRule", { number: String(rule.rule_number) })}
+                                    aria-label={t("page.editRule", { number: rule.rule_number })}
                                     disabled={loading}
                                     onClick={() => openRuleDialog(rule)}
                                   >
@@ -599,7 +600,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    aria-label={t("page.deleteRule", { number: String(rule.rule_number) })}
+                                    aria-label={t("page.deleteRule", { number: rule.rule_number })}
                                     disabled={loading}
                                     onClick={() => openConfirm({ type: selectedType, number: rule.rule_number })}
                                   >

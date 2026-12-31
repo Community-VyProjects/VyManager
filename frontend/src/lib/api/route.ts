@@ -92,7 +92,7 @@ export interface SetActions {
 }
 
 export interface PolicyRouteRule {
-  rule_number: number;
+  rule_number: string;
   description: string | null;
   disable: boolean;
   log: boolean;
@@ -189,7 +189,7 @@ export interface RouteBatchOperation {
 export interface RouteBatchRequest {
   policy_type: RoutePolicyType;
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: RouteBatchOperation[];
 }
 
@@ -256,7 +256,7 @@ class RouteService {
   async saveRule(
     policyType: RoutePolicyType,
     policyName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: PolicyRouteRule | null,
     form: RouteRuleForm,
     caps: RouteCapabilitiesResponse,
@@ -269,7 +269,7 @@ class RouteService {
     });
   }
 
-  async deleteRule(policyType: RoutePolicyType, policyName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(policyType: RoutePolicyType, policyName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       policy_type: policyType,
       name: policyName,
@@ -279,7 +279,7 @@ class RouteService {
   }
 
   /** New order of every rule of the policy; a rejected commit throws. */
-  async reorderRules(policyType: RoutePolicyType, policyName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(policyType: RoutePolicyType, policyName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/route/reorder", {
         policy_type: policyType,

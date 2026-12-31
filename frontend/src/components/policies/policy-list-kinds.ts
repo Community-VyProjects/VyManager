@@ -33,6 +33,6 @@ export const REGEX_EXAMPLE: Record<PolicyListKind, string> = {
 };
 
 /** The form a new rule opens with: the next free number of the served range and the first served action. */
-export function startingRuleForm(existingNumbers: number[], capabilities: PolicyListCapabilities): PolicyListRuleForm {
+export function startingRuleForm(existingNumbers: string[], capabilities: PolicyListCapabilities): PolicyListRuleForm {
   return emptyRuleForm(nextRuleNumber(existingNumbers, capabilities.ranges.rule), capabilities.values.rule_actions[0]);
 }

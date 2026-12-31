@@ -10,15 +10,11 @@ import type {
 } from "./nat";
 import { rangeIssue, type SaveIssue, saveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
-import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isFamilyAddressOrPrefix, isFqdn, isIPv4AddressPrefixOrRange } from "../validators/ip-address";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { isPortProtocol } from "../validators/port-protocol";
 import { changedValue, flag, invertibleText, leaf, multi, requiredLeaf, textList } from "../save-ops";
-
-/** First number a new rule gets, as the NAT rule lists start. */
-export const NAT_FIRST_RULE = 100;
 
 /** A source or destination rule, and the source or destination side of a rule. */
 export type NATRuleKind = "source" | "destination";
@@ -221,11 +217,6 @@ export function backendsWithDraft(rows: NATBackendRow[], nameDraft: string, weig
   const name = invertibleText(nameDraft);
   if (!name || rows.some((row) => invertibleText(row.name) === name)) return rows;
   return [...rows, { name, weight: weightDraft }];
-}
-
-/** First free rule number from 100 upward, or null when none is free up to the served maximum. */
-export function nextNATRuleNumber(rules: readonly { rule_number: number }[], range: NumberRange): number | null {
-  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT_FIRST_RULE, range);
 }
 
 // ==================== Value checks ====================

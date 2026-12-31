@@ -88,7 +88,7 @@ def test_every_chain_and_leaf_reaches_the_response(family):
     base = {chain.name: chain for chain in config.base_chains}
     assert list(base) == ["forward", "input", "output", "output_raw", "prerouting_raw"]
     assert base["forward"].default_action == "drop" and base["forward"].default_log is True
-    assert [rule.rule_number for rule in base["forward"].rules] == [10, 20]
+    assert [rule.rule_number for rule in base["forward"].rules] == ["10", "20"]
     assert base["forward"].rules[0].nodes == NODES
     assert base["input"].disable_conntrack is True and base["input"].default_action is None
     assert base["input"].default_log is False and base["forward"].disable_conntrack is False

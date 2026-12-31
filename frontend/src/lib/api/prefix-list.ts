@@ -21,7 +21,7 @@ import {
 export type PrefixListType = "ipv4" | "ipv6";
 
 export interface PrefixListRule {
-  rule_number: number;
+  rule_number: string;
   action: string | null;
   description: string | null;
   prefix: string | null;
@@ -76,7 +76,7 @@ export interface PrefixListBatchOperation {
 export interface PrefixListBatchRequest {
   list_type: PrefixListType;
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: PrefixListBatchOperation[];
 }
 
@@ -143,7 +143,7 @@ class PrefixListService {
   async saveRule(
     listType: PrefixListType,
     listName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: PrefixListRule | null,
     form: PrefixListRuleForm,
   ): Promise<VyOSResponse> {
@@ -155,7 +155,7 @@ class PrefixListService {
     });
   }
 
-  async deleteRule(listType: PrefixListType, listName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(listType: PrefixListType, listName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({
       list_type: listType,
       name: listName,
@@ -165,7 +165,7 @@ class PrefixListService {
   }
 
   /** New order of every rule of the list; a rejected commit throws. */
-  async reorderRules(listType: PrefixListType, listName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(listType: PrefixListType, listName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/prefix-list/reorder", {
         list_type: listType,

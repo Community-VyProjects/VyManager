@@ -39,6 +39,7 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import IP_PROTOCOL, choice, number, stored_number
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.masked_secret import MASKED_SECRET
+from vyos_mappers.rule_tree import reorder_moves
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,
@@ -1757,28 +1758,21 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def reorder_conntrack_rules(
-        self, table: str, ip_version: str, rules: Dict[str, Any], order: Sequence[int]
+        self, table: str, ip_version: str, rules: Dict[str, Any], order: Sequence[str]
     ) -> bool:
         """Renumber the rules of one table and family so they run in ``order``.
 
         ``rules`` is the raw ``rule`` node (number -> subtree) as the device
         returns it; ``order`` is every configured rule number, in the new
-        order. The sorted numbers are handed out in that order, so the
-        numbering scheme stays. A rule whose number changes is deleted and
+        order. A rule whose number changes (``reorder_moves``) is deleted and
         re-created from its raw subtree under the new number, so every child
-        survives, including the ones the config parse ignores. Each rule is
-        named as the device stores it (``010`` is not ``10`` there). Returns
-        False (and adds nothing) when no number changes. ValueError when
-        ``order`` is not exactly the configured numbers.
+        survives, including the ones the config parse ignores. Returns False
+        (and adds nothing) when no number changes. ValueError when ``order``
+        is not exactly the configured numbers.
         """
         choice("conntrack rule table", table, CONNTRACK_RULE_TABLES)
         family = self._family(ip_version)
-        stored = sorted(rules, key=int)
-        configured = [int(rule) for rule in stored]
-        if len(order) != len(set(order)) or sorted(order) != configured:
-            raise ValueError("order must list every configured rule number exactly once")
-        by_number = dict(zip(configured, stored))
-        moves = [(by_number[old], new) for old, new in zip(order, stored) if by_number[old] != new]
+        moves = reorder_moves(rules, order)
         for old, _new in moves:
             self.add_delete(self.mapper.conntrack_rule_path(table, family, old))
         for old, new in moves:

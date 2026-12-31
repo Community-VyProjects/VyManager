@@ -346,8 +346,8 @@ describe("indexed objects", () => {
   const NO_GROUPS = Object.fromEntries(GROUP_TYPES.map(({ list }) => [list, []]));
   const GROUPS = { ...NO_GROUPS, address_groups: [{ name: "SERVERS", type: "address-group", members: [], included_groups: [] }] };
   const FAMILY_RULES = {
-    base_chains: [{ name: "forward", rules: [{ rule_number: 10, nodes: [] }] }],
-    custom_chains: [{ name: "GUESTS", rules: [{ rule_number: 10, nodes: [] }] }],
+    base_chains: [{ name: "forward", rules: [{ rule_number: "10", nodes: [] }] }],
+    custom_chains: [{ name: "GUESTS", rules: [{ rule_number: "10", nodes: [] }] }],
   };
   const ANSWERS: Record<string, unknown> = {
     "/vyos/container/config": {
@@ -392,13 +392,13 @@ describe("indexed objects", () => {
       ],
     },
     "/vyos/nat/config": {
-      source_rules: [{ rule_number: 10, outbound_interface: { name: "eth0" } }],
-      destination_rules: [{ rule_number: 20, inbound_interface: { group: "WAN" } }],
-      static_rules: [{ rule_number: 30, inbound_interface: "eth0" }],
+      source_rules: [{ rule_number: "10", outbound_interface: { name: "eth0" } }],
+      destination_rules: [{ rule_number: "20", inbound_interface: { group: "WAN" } }],
+      static_rules: [{ rule_number: "30", inbound_interface: "eth0" }],
       cgnat: {
         external_pools: [{ name: "ext", ranges: [] }],
         internal_pools: [{ name: "int", ranges: [] }],
-        rules: [{ rule_number: 40 }],
+        rules: [{ rule_number: "40" }],
       },
     },
     "/vyos/ospf/config": { interfaces: [{ name: "eth0", area: "0" }] },
@@ -418,7 +418,7 @@ describe("indexed objects", () => {
     },
     "/vyos/firewall/groups/config": GROUPS,
     "/vyos/firewall/zones/config": { zones: [{ name: "LAN", interfaces: ["eth1"], vrfs: [] }] },
-    "/vyos/firewall/bridge/config": { chains: [{ name: "forward", rule_count: 1, rules: [{ rule_number: 10 }] }], custom_chains: [] },
+    "/vyos/firewall/bridge/config": { chains: [{ name: "forward", rule_count: 1, rules: [{ rule_number: "10" }] }], custom_chains: [] },
     "/vyos/vpn/wireguard/config": { interfaces: [{ name: "wg0", peers: [{ name: "phone", allowed_ips: [] }] }] },
     "/vyos/pki/config": { dh: [{ name: "dh1" }], certificates: [{ name: "crt" }] },
   };

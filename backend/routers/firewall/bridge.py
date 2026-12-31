@@ -7,19 +7,24 @@ Supports version-aware configuration for VyOS 1.4 and 1.5.
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from typing import List, Dict, Optional, Any
+from pydantic import BaseModel, ConfigDict, Field
+from typing import List, Dict, Optional, Any, cast
+from rule_number_field import rule_moves_field, rule_number_field
 from session_vyos_service import get_session_vyos_service
 from batch_dispatch import call_item_batch_op
 from vyos_builders.firewall import BridgeFirewallBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.firewall.bridge import BridgeFirewallMapper
+from vyos_mappers.firewall.bridge import RANGES, BridgeFirewallMapper
+from vyos_mappers.rule_tree import renumbered_rules
 from fastapi_permissions import require_read_permission, require_write_permission, FeatureGroup
 from middleware.session import add_instance_identity
 import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/firewall/bridge", tags=["firewall-bridge"])
+
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
+RuleMovesField = rule_moves_field("rule number", RANGES["rule_number"])
 
 
 # Request/Response Models
@@ -32,14 +37,14 @@ class BridgeBatchOperation(BaseModel):
 class BridgeBatchRequest(BaseModel):
     """Model for batch bridge firewall configuration."""
     chain: str = Field(..., description="Base chain (forward, input, output, prerouting) or a named chain")
-    rule_number: Optional[int] = Field(None, description="Rule number (required for rule operations)")
+    rule_number: Optional[RuleNumberField] = Field(None, description="Rule number (required for rule operations)")
     operations: List[BridgeBatchOperation] = Field(..., description="List of operations to perform")
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
                 "chain": "forward",
-                "rule_number": 10,
+                "rule_number": "10",
                 "operations": [
                     {"op": "set_rule"},
                     {"op": "set_rule_action", "value": "accept"},
@@ -59,8 +64,8 @@ class VyOSResponse(BaseModel):
 
 
 class BridgeRule(BaseModel):
-    """Bridge firewall rule, as ``parse_config`` returns it."""
-    rule_number: int
+    """One rule of a chain, as ``parse_config`` returns it."""
+    rule_number: str
     action: Optional[str] = None
     description: Optional[str] = None
     disabled: bool = False
@@ -295,38 +300,20 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-# Reorder request models
-class ReorderRuleItem(BaseModel):
-    """Single rule in a reorder request."""
-    old_number: int
-    new_number: int
-    rule_data: BridgeRule
-
-
 class ReorderRequest(BaseModel):
-    """Request model for reordering rules."""
-    chain: str = Field(..., description="Chain name")
-    rules: List[ReorderRuleItem] = Field(..., min_length=1, description="Rules with old and new numbers")
-
-    @model_validator(mode="after")
-    def _numbers_are_unique(self) -> "ReorderRequest":
-        """Two rules on one number would merge their leaves in the commit."""
-        olds = [rule.old_number for rule in self.rules]
-        if len(olds) != len(set(olds)):
-            raise ValueError("old_number values must be unique")
-        news = [rule.new_number for rule in self.rules]
-        if len(news) != len(set(news)):
-            raise ValueError("new_number values must be unique")
-        return self
+    """New numbers for rules of one chain; rules left out keep theirs."""
+    model_config = ConfigDict(extra="forbid")
+    chain: str = Field(..., description="Base chain (forward, input, output, prerouting) or a named chain")
+    rules: RuleMovesField = Field(..., description="Current and new rule numbers")
 
 
 @router.post("/reorder", response_model=VyOSResponse)
 async def reorder_bridge_rules(request: Request, body: ReorderRequest):
     """
-    Reorder rules in a bridge firewall chain.
+    Renumber or delete rules of a bridge firewall chain in one commit.
 
-    Deletes every listed rule and recreates each one under its new number
-    with all of its fields, in one commit.
+    Each moved rule is deleted and recreated under its new number from the
+    config subtree the device holds, so no leaf is dropped.
 
     Requires WRITE permission on FIREWALL_BRIDGE feature.
     """
@@ -336,14 +323,25 @@ async def reorder_bridge_rules(request: Request, body: ReorderRequest):
         service = get_session_vyos_service(request)
         version = service.get_version()
         batch = BridgeFirewallBatchBuilder(version=version)
+        mapper = cast(BridgeFirewallMapper, CommandMapperRegistry.get_mapper("firewall_bridge", version))
+        full_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
+        # ValueError is a number the rules do not allow, or a chain the device lacks.
         try:
-            for old_number in sorted((item.old_number for item in body.rules), reverse=True):
-                batch.delete_rule(body.chain, old_number)
-            for item in body.rules:
-                batch.restore_rule(body.chain, item.new_number, item.rule_data.model_dump())
+            deleted, recreated = renumbered_rules(
+                mapper.rule_trees(full_config, body.chain),
+                [(move.old_number, move.new_number) for move in body.rules],
+                f"chain {body.chain}",
+            )
+            for number in deleted:
+                batch.delete_rule(body.chain, number)
+            for number, tree in recreated:
+                batch.restore_rule(body.chain, number, tree)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+        if batch.is_empty():
+            return VyOSResponse(success=True, data={"message": "Rules reordered"})
 
         response = await run_in_threadpool(service.execute_batch, batch)
         ok = response.status == 200 and not response.error

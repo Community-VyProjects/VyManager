@@ -69,7 +69,7 @@ interface ModalState {
 interface ConfirmSubject {
   type: AccessListType;
   list: string;
-  rule: number | null;
+  rule: string | null;
 }
 
 /** An unsaved drag order, with the list it belongs to. */
@@ -193,7 +193,7 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
     const endpoints = (["source", "destination"] as const).flatMap((which) =>
       endpointParts(rule, which).map((part) => tr(part.key, part)),
     );
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", ...endpoints]
+    return [rule.rule_number, rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", ...endpoints]
       .join("\n")
       .toLowerCase();
   };

@@ -119,7 +119,7 @@ export interface SetActions {
 }
 
 export interface RouteMapRule {
-  rule_number: number;
+  rule_number: string;
   description: string | null;
   action: string;
   call: string | null;
@@ -228,7 +228,7 @@ export interface RouteMapBatchOperation {
  */
 export interface RouteMapBatchRequest {
   name: string;
-  rule_number?: number;
+  rule_number?: string;
   operations: RouteMapBatchOperation[];
 }
 
@@ -282,7 +282,7 @@ class RouteMapService {
   /** Create a rule (original null) or edit one: only changed leaves are sent. */
   async saveRule(
     routeMapName: string,
-    ruleNumber: number,
+    ruleNumber: string,
     original: RouteMapRule | null,
     form: RouteMapRuleForm,
     caps: RouteMapCapabilities,
@@ -294,12 +294,12 @@ class RouteMapService {
     });
   }
 
-  async deleteRule(routeMapName: string, ruleNumber: number): Promise<VyOSResponse> {
+  async deleteRule(routeMapName: string, ruleNumber: string): Promise<VyOSResponse> {
     return this.batchConfigure({ name: routeMapName, rule_number: ruleNumber, operations: ruleDeleteOps() });
   }
 
   /** New order of every rule of the route-map; a rejected commit throws. */
-  async reorderRules(routeMapName: string, ruleNumbers: number[]): Promise<VyOSResponse> {
+  async reorderRules(routeMapName: string, ruleNumbers: string[]): Promise<VyOSResponse> {
     return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/route-map/reorder", {
         name: routeMapName,

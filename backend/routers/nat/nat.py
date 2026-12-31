@@ -7,27 +7,30 @@ Supports source, destination, static and CGNAT (1.5) rules.
 
 import inspect
 import logging
-from typing import Any, Callable, Dict, List, Literal, Optional, Type, Union, cast
+from typing import Any, Callable, Dict, List, Literal, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op, resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_moves_field, rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
-from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.nat.nat import NAT_GROUP_TYPES, RANGES, NATMapper
+from vyos_mappers.nat.nat import RANGES, NATMapper
+from vyos_mappers.rule_tree import renumbered_rules
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/nat", tags=["nat"])
 
 NATType = Literal["source", "destination", "static", "cgnat"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
+RuleMovesField = rule_moves_field("rule number", RANGES["rule_number"])
 
 
 # Builder op names per NAT type: ``set_<scope>...`` / ``delete_<scope>...``.
@@ -50,16 +53,14 @@ class NATBatchOperation(BaseModel):
 
 class NATBatchRequest(BaseModel):
     """Model for batch NAT configuration."""
-    rule_number: Optional[int] = Field(
-        None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT rule number (source/destination/static/cgnat rule ops)"
-    )
+    rule_number: Optional[RuleNumberField] = Field(None, description="NAT rule number (source/destination/static/cgnat rule ops)")
     item_name: Optional[str] = Field(None, description="CGNAT pool name (cgnat pool ops)")
     nat_type: NATType = Field(..., description="NAT type: source, destination, static, or cgnat")
     operations: List[NATBatchOperation] = Field(..., description="List of operations to perform")
 
     model_config = ConfigDict(extra="forbid", json_schema_extra={
         "example": {
-            "rule_number": 100,
+            "rule_number": "100",
             "nat_type": "source",
             "operations": [
                 {"op": "set_source_rule"},
@@ -80,40 +81,29 @@ class VyOSResponse(BaseModel):
     error: Optional[str] = None
 
 
-# ==================== Rule Models (config response and reorder body) ====================
+# ==================== Config Response Models ====================
 
 class NATRuleMatch(BaseModel):
     """Source or destination match of a source/destination rule."""
-    model_config = ConfigDict(extra="forbid")
     address: Optional[str] = None
     fqdn: Optional[str] = None
     port: Optional[str] = None
     group: Optional[Dict[str, str]] = None  # {group-type: name}
 
-    @field_validator("group")
-    @classmethod
-    def _group_types(cls, value: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
-        for group_type in value or ():
-            choice("nat group type", group_type, NAT_GROUP_TYPES)
-        return value
-
 
 class NATRuleTranslationOptions(BaseModel):
     """Translation options configuration."""
-    model_config = ConfigDict(extra="forbid")
     address_mapping: Optional[str] = None
     port_mapping: Optional[str] = None
 
 
 class NATRuleTranslationRedirect(BaseModel):
     """Translation redirect configuration (destination rules)."""
-    model_config = ConfigDict(extra="forbid")
     port: Optional[str] = None
 
 
 class NATRuleTranslation(BaseModel):
     """Translation configuration for a source/destination rule."""
-    model_config = ConfigDict(extra="forbid")
     address: Optional[str] = None
     port: Optional[str] = None
     options: Optional[NATRuleTranslationOptions] = None
@@ -122,26 +112,19 @@ class NATRuleTranslation(BaseModel):
 
 class NATRuleLoadBalanceBackend(BaseModel):
     """Load balance backend with optional weight."""
-    model_config = ConfigDict(extra="forbid")
     name: str
     weight: Optional[str] = None
 
 
 class NATRuleLoadBalance(BaseModel):
     """Load balance configuration; ``hash`` is a ``multi:`` leaf."""
-    model_config = ConfigDict(extra="forbid")
     hash: List[str] = []
     backends: List[NATRuleLoadBalanceBackend] = []
 
 
-def _check_interface(interface: Optional[Dict[str, str]]) -> None:
-    if interface is not None and set(interface) not in ({"name"}, {"group"}):
-        raise ValueError("interface takes exactly one of 'name' or 'group'")
-
-
-class SourceNATRuleData(BaseModel):
-    """Leaves of one source rule, without its number (the reorder body)."""
-    model_config = ConfigDict(extra="forbid")
+class SourceNATRule(BaseModel):
+    """Source NAT rule configuration."""
+    rule_number: str
     description: Optional[str] = None
     source: Optional[NATRuleMatch] = None
     destination: Optional[NATRuleMatch] = None
@@ -154,17 +137,10 @@ class SourceNATRuleData(BaseModel):
     exclude: bool = False
     log: bool = False
 
-    @model_validator(mode="after")
-    def _source_leaves(self) -> "SourceNATRuleData":
-        _check_interface(self.outbound_interface)
-        if self.translation is not None and self.translation.redirect is not None:
-            raise ValueError("a source rule has no translation redirect")
-        return self
 
-
-class DestinationNATRuleData(BaseModel):
-    """Leaves of one destination rule, without its number (the reorder body)."""
-    model_config = ConfigDict(extra="forbid")
+class DestinationNATRule(BaseModel):
+    """Destination NAT rule configuration."""
+    rule_number: str
     description: Optional[str] = None
     source: Optional[NATRuleMatch] = None
     destination: Optional[NATRuleMatch] = None
@@ -177,21 +153,15 @@ class DestinationNATRuleData(BaseModel):
     exclude: bool = False
     log: bool = False
 
-    @model_validator(mode="after")
-    def _destination_leaves(self) -> "DestinationNATRuleData":
-        _check_interface(self.inbound_interface)
-        return self
-
 
 class StaticNATAddress(BaseModel):
     """``destination`` / ``translation`` of a static rule."""
-    model_config = ConfigDict(extra="forbid")
     address: Optional[str] = None
 
 
-class StaticNATRuleData(BaseModel):
-    """Leaves of one static rule, without its number (the reorder body)."""
-    model_config = ConfigDict(extra="forbid")
+class StaticNATRule(BaseModel):
+    """Static NAT rule configuration."""
+    rule_number: str
     description: Optional[str] = None
     destination: Optional[StaticNATAddress] = None
     inbound_interface: Optional[str] = None
@@ -199,31 +169,11 @@ class StaticNATRuleData(BaseModel):
     log: bool = False
 
 
-class CGNATRuleData(BaseModel):
-    """Leaves of one CGNAT rule, without its number (the reorder body)."""
-    model_config = ConfigDict(extra="forbid")
+class CGNATRule(BaseModel):
+    """CGNAT rule configuration."""
+    rule_number: str
     source_pool: Optional[str] = None
     translation_pool: Optional[str] = None
-
-
-class SourceNATRule(SourceNATRuleData):
-    """Source NAT rule configuration."""
-    rule_number: int
-
-
-class DestinationNATRule(DestinationNATRuleData):
-    """Destination NAT rule configuration."""
-    rule_number: int
-
-
-class StaticNATRule(StaticNATRuleData):
-    """Static NAT rule configuration."""
-    rule_number: int
-
-
-class CGNATRule(CGNATRuleData):
-    """CGNAT rule configuration."""
-    rule_number: int
 
 
 class CGNATExternalPoolRange(BaseModel):
@@ -266,67 +216,11 @@ class NATConfigResponse(BaseModel):
 
 # ==================== Reorder Models ====================
 
-NATRuleData = Union[SourceNATRuleData, DestinationNATRuleData, StaticNATRuleData, CGNATRuleData]
-
-_RULE_DATA_MODELS: Dict[str, Type[BaseModel]] = {
-    "source": SourceNATRuleData,
-    "destination": DestinationNATRuleData,
-    "static": StaticNATRuleData,
-    "cgnat": CGNATRuleData,
-}
-
-
-class ReorderRuleItem(BaseModel):
-    """Single rule item for reordering."""
-    model_config = ConfigDict(extra="forbid")
-    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
-    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
-    rule_data: Optional[NATRuleData] = None
-
-    @model_validator(mode="after")
-    def _data_for_recreated_rule(self) -> "ReorderRuleItem":
-        if self.new_number is not None and self.rule_data is None:
-            raise ValueError("rule_data is required when new_number is set")
-        return self
-
-
 class ReorderNATRequest(BaseModel):
-    """Request model for reordering NAT rules of one type."""
+    """New numbers for NAT rules of one type; rules left out keep theirs."""
     model_config = ConfigDict(extra="forbid")
     nat_type: NATType = Field(..., description="NAT type: source, destination, static, or cgnat")
-    rules: List[ReorderRuleItem] = Field(..., min_length=1, description="Rules with old and new numbers")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _type_rule_data(cls, data: Any) -> Any:
-        """Validate each rule_data against the model of ``nat_type`` (the four shapes overlap)."""
-        if not isinstance(data, dict):
-            return data
-        payload = cast(Dict[str, Any], data)
-        model = _RULE_DATA_MODELS.get(str(payload.get("nat_type")))
-        rules = payload.get("rules")
-        if model is None or not isinstance(rules, list):
-            return payload
-        typed: List[Any] = []
-        for item in cast(List[Any], rules):
-            if isinstance(item, dict) and isinstance(item.get("rule_data"), dict):
-                item = {**cast(Dict[str, Any], item), "rule_data": model.model_validate(item["rule_data"])}
-            typed.append(item)
-        return {**payload, "rules": typed}
-
-    @model_validator(mode="after")
-    def _rules_match_type(self) -> "ReorderNATRequest":
-        old = [item.old_number for item in self.rules]
-        new = [item.new_number for item in self.rules if item.new_number is not None]
-        if len(set(old)) != len(old):
-            raise ValueError("duplicate old_number")
-        if len(set(new)) != len(new):
-            raise ValueError("duplicate new_number")
-        model = _RULE_DATA_MODELS[self.nat_type]
-        for item in self.rules:
-            if item.rule_data is not None and type(item.rule_data) is not model:
-                raise ValueError(f"rule_data is not a {self.nat_type} rule")
-        return self
+    rules: RuleMovesField = Field(..., description="Current and new rule numbers")
 
 
 # ==================== Endpoints ====================
@@ -467,206 +361,9 @@ async def batch_configure_nat(http_request: Request, request: NATBatchRequest):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-# ==================== Reorder recreate helpers ====================
+# ==================== Reorder ====================
 
-def _set_match(
-    num: int,
-    side: Optional[NATRuleMatch],
-    set_address: Callable[[int, str], Any],
-    set_fqdn: Callable[[int, str], Any],
-    set_port: Callable[[int, str], Any],
-    set_group: Callable[[int, str, str], Any],
-) -> None:
-    if side is None:
-        return
-    if side.address:
-        set_address(num, side.address)
-    if side.fqdn:
-        set_fqdn(num, side.fqdn)  # ValueError on 1.4
-    if side.port:
-        set_port(num, side.port)
-    for group_type, group_name in (side.group or {}).items():
-        set_group(num, group_type, group_name)
-
-
-def _set_interface(
-    num: int,
-    interface: Optional[Dict[str, str]],
-    set_name: Callable[[int, str], Any],
-    set_group: Callable[[int, str], Any],
-) -> None:
-    if not interface:
-        return
-    if interface.get("name"):
-        set_name(num, interface["name"])
-    if interface.get("group"):
-        set_group(num, interface["group"])
-
-
-def _set_translation(
-    num: int,
-    translation: Optional[NATRuleTranslation],
-    set_address: Callable[[int, str], Any],
-    set_port: Callable[[int, str], Any],
-    set_address_mapping: Callable[[int, str], Any],
-    set_port_mapping: Callable[[int, str], Any],
-    set_redirect: Optional[Callable[[int], Any]] = None,
-    set_redirect_port: Optional[Callable[[int, str], Any]] = None,
-) -> None:
-    if translation is None:
-        return
-    if translation.address:
-        set_address(num, translation.address)
-    if translation.port:
-        set_port(num, translation.port)
-    if translation.options is not None:
-        if translation.options.address_mapping:
-            set_address_mapping(num, translation.options.address_mapping)
-        if translation.options.port_mapping:
-            set_port_mapping(num, translation.options.port_mapping)
-    # A redirect without a port is still a redirect: the bare node is rebuilt too.
-    if set_redirect is not None and set_redirect_port is not None and translation.redirect is not None:
-        if translation.redirect.port:
-            set_redirect_port(num, translation.redirect.port)
-        else:
-            set_redirect(num)
-
-
-def _set_load_balance(
-    num: int,
-    load_balance: Optional[NATRuleLoadBalance],
-    set_hash: Callable[[int, str], Any],
-    set_backend: Callable[[int, str], Any],
-    set_backend_weight: Callable[[int, str, str], Any],
-) -> None:
-    if load_balance is None:
-        return
-    for hash_value in load_balance.hash:
-        set_hash(num, hash_value)
-    for backend in load_balance.backends:
-        set_backend(num, backend.name)
-        if backend.weight:
-            set_backend_weight(num, backend.name, backend.weight)
-
-
-def _recreate_source_rule(batch: NATBatchBuilder, num: int, rd: SourceNATRuleData) -> None:
-    batch.set_source_rule(num)
-    if rd.description:
-        batch.set_source_rule_description(num, rd.description)
-    _set_match(
-        num, rd.source,
-        batch.set_source_rule_source_address, batch.set_source_rule_source_fqdn,
-        batch.set_source_rule_source_port, batch.set_source_rule_source_group,
-    )
-    _set_match(
-        num, rd.destination,
-        batch.set_source_rule_destination_address, batch.set_source_rule_destination_fqdn,
-        batch.set_source_rule_destination_port, batch.set_source_rule_destination_group,
-    )
-    _set_interface(
-        num, rd.outbound_interface,
-        batch.set_source_rule_outbound_interface_name, batch.set_source_rule_outbound_interface_group,
-    )
-    if rd.protocol:
-        batch.set_source_rule_protocol(num, rd.protocol)
-    if rd.packet_type:
-        batch.set_source_rule_packet_type(num, rd.packet_type)
-    _set_translation(
-        num, rd.translation,
-        batch.set_source_rule_translation_address, batch.set_source_rule_translation_port,
-        batch.set_source_rule_translation_options_address_mapping,
-        batch.set_source_rule_translation_options_port_mapping,
-    )
-    _set_load_balance(
-        num, rd.load_balance,
-        batch.set_source_rule_load_balance_hash, batch.set_source_rule_load_balance_backend,
-        batch.set_source_rule_load_balance_backend_weight,
-    )
-    if rd.disable:
-        batch.set_source_rule_disable(num)
-    if rd.exclude:
-        batch.set_source_rule_exclude(num)
-    if rd.log:
-        batch.set_source_rule_log(num)
-
-
-def _recreate_destination_rule(batch: NATBatchBuilder, num: int, rd: DestinationNATRuleData) -> None:
-    batch.set_destination_rule(num)
-    if rd.description:
-        batch.set_destination_rule_description(num, rd.description)
-    _set_match(
-        num, rd.source,
-        batch.set_destination_rule_source_address, batch.set_destination_rule_source_fqdn,
-        batch.set_destination_rule_source_port, batch.set_destination_rule_source_group,
-    )
-    _set_match(
-        num, rd.destination,
-        batch.set_destination_rule_destination_address, batch.set_destination_rule_destination_fqdn,
-        batch.set_destination_rule_destination_port, batch.set_destination_rule_destination_group,
-    )
-    _set_interface(
-        num, rd.inbound_interface,
-        batch.set_destination_rule_inbound_interface_name, batch.set_destination_rule_inbound_interface_group,
-    )
-    if rd.protocol:
-        batch.set_destination_rule_protocol(num, rd.protocol)
-    if rd.packet_type:
-        batch.set_destination_rule_packet_type(num, rd.packet_type)
-    _set_translation(
-        num, rd.translation,
-        batch.set_destination_rule_translation_address, batch.set_destination_rule_translation_port,
-        batch.set_destination_rule_translation_options_address_mapping,
-        batch.set_destination_rule_translation_options_port_mapping,
-        batch.set_destination_rule_translation_redirect,
-        batch.set_destination_rule_translation_redirect_port,
-    )
-    _set_load_balance(
-        num, rd.load_balance,
-        batch.set_destination_rule_load_balance_hash, batch.set_destination_rule_load_balance_backend,
-        batch.set_destination_rule_load_balance_backend_weight,
-    )
-    if rd.disable:
-        batch.set_destination_rule_disable(num)
-    if rd.exclude:
-        batch.set_destination_rule_exclude(num)
-    if rd.log:
-        batch.set_destination_rule_log(num)
-
-
-def _recreate_static_rule(batch: NATBatchBuilder, num: int, rd: StaticNATRuleData) -> None:
-    batch.set_static_rule(num)
-    if rd.description:
-        batch.set_static_rule_description(num, rd.description)
-    if rd.destination is not None and rd.destination.address:
-        batch.set_static_rule_destination_address(num, rd.destination.address)
-    if rd.inbound_interface:
-        batch.set_static_rule_inbound_interface(num, rd.inbound_interface)
-    if rd.translation is not None and rd.translation.address:
-        batch.set_static_rule_translation_address(num, rd.translation.address)
-    if rd.log:
-        batch.set_static_rule_log(num)
-
-
-def _recreate_cgnat_rule(batch: NATBatchBuilder, num: int, rd: CGNATRuleData) -> None:
-    batch.set_cgnat_rule(num)
-    if rd.source_pool:
-        batch.set_cgnat_rule_source_pool(num, rd.source_pool)
-    if rd.translation_pool:
-        batch.set_cgnat_rule_translation_pool(num, rd.translation_pool)
-
-
-def _recreate_rule(batch: NATBatchBuilder, num: int, rd: NATRuleData) -> None:
-    if isinstance(rd, SourceNATRuleData):
-        _recreate_source_rule(batch, num, rd)
-    elif isinstance(rd, DestinationNATRuleData):
-        _recreate_destination_rule(batch, num, rd)
-    elif isinstance(rd, StaticNATRuleData):
-        _recreate_static_rule(batch, num, rd)
-    else:
-        _recreate_cgnat_rule(batch, num, rd)
-
-
-_DELETE_RULE: Dict[str, Callable[[NATBatchBuilder, int], Any]] = {
+_DELETE_RULE: Dict[str, Callable[[NATBatchBuilder, str], Any]] = {
     "source": NATBatchBuilder.delete_source_rule,
     "destination": NATBatchBuilder.delete_destination_rule,
     "static": NATBatchBuilder.delete_static_rule,
@@ -677,7 +374,10 @@ _DELETE_RULE: Dict[str, Callable[[NATBatchBuilder, int], Any]] = {
 @router.post("/reorder", response_model=VyOSResponse)
 async def reorder_nat_rules(http_request: Request, request: ReorderNATRequest):
     """
-    Reorder NAT rules by deleting and recreating them in a single commit.
+    Renumber or delete NAT rules of one type in one commit.
+
+    Each moved rule is deleted and recreated under its new number from the
+    config subtree the device holds, so no leaf is dropped.
 
     Requires: WRITE permission on NAT
     """
@@ -685,21 +385,28 @@ async def reorder_nat_rules(http_request: Request, request: ReorderNATRequest):
 
     try:
         service = get_session_vyos_service(http_request)
-        batch = NATBatchBuilder(version=service.get_version())
-        delete_rule = _DELETE_RULE[request.nat_type]
+        version = service.get_version()
+        batch = NATBatchBuilder(version=version)
+        mapper = cast(NATMapper, CommandMapperRegistry.get_mapper("nat", version))
+        full_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
+        # ValueError is a number the rules do not allow, or ``cgnat`` on 1.4.
         try:
-            # Step 1: delete every old rule; step 2: recreate under the new numbers.
-            for item in request.rules:
-                delete_rule(batch, item.old_number)
-            for item in request.rules:
-                if item.new_number is None or item.rule_data is None:
-                    continue  # delete-only item: removed above, not recreated
-                _recreate_rule(batch, item.new_number, item.rule_data)
+            deleted, recreated = renumbered_rules(
+                mapper.rule_trees(full_config, request.nat_type),
+                [(move.old_number, move.new_number) for move in request.rules],
+                f"NAT {request.nat_type}",
+            )
+            for number in deleted:
+                _DELETE_RULE[request.nat_type](batch, number)
+            for number, tree in recreated:
+                batch.restore_rule(request.nat_type, number, tree)
         except ValueError as exc:
-            # The builder refuses a 1.5-only node (fqdn, cgnat) on 1.4 and an unknown group type,
-            # the mapper a value that is not an interface name.
             raise HTTPException(status_code=400, detail=str(exc))
+
+        message = f"Reordered {len(request.rules)} {request.nat_type} NAT rules"
+        if batch.is_empty():
+            return VyOSResponse(success=True, data={"message": message})
 
         response = await run_in_threadpool(service.execute_batch, batch)
 
@@ -707,7 +414,7 @@ async def reorder_nat_rules(http_request: Request, request: ReorderNATRequest):
 
         return VyOSResponse(
             success=ok,
-            data={"message": f"Reordered {len(request.rules)} {request.nat_type} NAT rules"} if ok else None,
+            data={"message": message} if ok else None,
             error=None if ok else response.error,
         )
 

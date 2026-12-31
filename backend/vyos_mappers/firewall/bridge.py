@@ -13,6 +13,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 from vyos_builders.value_checks import interface_names, supported
 
 from ..base import VersionedNodeMapper
+from ..rule_tree import RuleNumber, tree_set_paths
 from .family import RULE_NUMBER, RULE_RANGES
 
 # Every base chain name on any version. A name outside this set is a named
@@ -315,6 +316,16 @@ class BridgeFirewallMapper(VersionedNodeMapper):
 
         return parse_bridge_config(self, full_config)
 
+    def rule_trees(self, full_config: Dict[str, Any], chain: str) -> Dict[str, Any]:
+        """Raw rule subtrees of one chain keyed by stored number (reorder)."""
+        from .bridge_config_parse import rule_trees
+
+        return rule_trees(full_config, self.get_chain_path(chain))
+
+    def rule_tree_paths(self, chain: str, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.get_rule_path(chain, rule_number), tree)
+
     # ========================================================================
     # Chain Operations
     # ========================================================================
@@ -378,7 +389,7 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Operations
     # ========================================================================
 
-    def _rule(self, chain: str, rule_number: int, *tail: str) -> List[str]:
+    def _rule(self, chain: str, rule_number: RuleNumber, *tail: str) -> List[str]:
         """Path under ``rule <n>``. Raises when ``chain`` lacks a prefix of ``tail``."""
         for excluded in self.excluded_rule_nodes(chain):
             parts = excluded.split(" ")
@@ -386,24 +397,24 @@ class BridgeFirewallMapper(VersionedNodeMapper):
                 raise ValueError(f"Bridge firewall {chain} chain has no rule {excluded} on this device")
         return self._get_chain_base(chain) + ["rule", str(rule_number)] + list(tail)
 
-    def get_rule_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for a rule."""
         return self._rule(chain, rule_number)
 
-    def get_rule_action(self, chain: str, rule_number: int, action: str) -> List[str]:
+    def get_rule_action(self, chain: str, rule_number: RuleNumber, action: str) -> List[str]:
         """Get command path for setting rule action."""
         supported(f"Bridge firewall {chain} chain rule action", action, self.get_supported_rule_actions(chain))
         return self._rule(chain, rule_number, "action", action)
 
-    def get_rule_action_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_action_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for rule action (for deletion)."""
         return self._rule(chain, rule_number, "action")
 
-    def get_rule_disable(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_disable(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Presence node: set and delete use the same path."""
         return self._rule(chain, rule_number, "disable")
 
-    def get_rule_log(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Presence node: set and delete use the same path."""
         return self._rule(chain, rule_number, "log")
 
@@ -411,27 +422,27 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Properties - Source / Destination MAC
     # ========================================================================
 
-    def get_rule_source_mac(self, chain: str, rule_number: int, mac: str) -> List[str]:
+    def get_rule_source_mac(self, chain: str, rule_number: RuleNumber, mac: str) -> List[str]:
         """Get command path for setting source MAC address."""
         return self._rule(chain, rule_number, "source", "mac-address", mac)
 
-    def get_rule_source_mac_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_source_mac_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for source MAC address (for deletion)."""
         return self._rule(chain, rule_number, "source", "mac-address")
 
-    def get_rule_source_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_source_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for entire source node (for deletion)."""
         return self._rule(chain, rule_number, "source")
 
-    def get_rule_destination_mac(self, chain: str, rule_number: int, mac: str) -> List[str]:
+    def get_rule_destination_mac(self, chain: str, rule_number: RuleNumber, mac: str) -> List[str]:
         """Get command path for setting destination MAC address."""
         return self._rule(chain, rule_number, "destination", "mac-address", mac)
 
-    def get_rule_destination_mac_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_destination_mac_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for destination MAC address (for deletion)."""
         return self._rule(chain, rule_number, "destination", "mac-address")
 
-    def get_rule_destination_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_destination_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for entire destination node (for deletion)."""
         return self._rule(chain, rule_number, "destination")
 
@@ -439,23 +450,23 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Properties - VLAN
     # ========================================================================
 
-    def get_rule_vlan_id(self, chain: str, rule_number: int, vlan_id: str) -> List[str]:
+    def get_rule_vlan_id(self, chain: str, rule_number: RuleNumber, vlan_id: str) -> List[str]:
         """Get command path for setting VLAN ID matching."""
         return self._rule(chain, rule_number, "vlan", "id", vlan_id)
 
-    def get_rule_vlan_id_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_vlan_id_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for VLAN ID (for deletion)."""
         return self._rule(chain, rule_number, "vlan", "id")
 
-    def get_rule_vlan_priority(self, chain: str, rule_number: int, priority: str) -> List[str]:
+    def get_rule_vlan_priority(self, chain: str, rule_number: RuleNumber, priority: str) -> List[str]:
         """Get command path for setting VLAN priority matching."""
         return self._rule(chain, rule_number, "vlan", "priority", priority)
 
-    def get_rule_vlan_priority_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_vlan_priority_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for VLAN priority (for deletion)."""
         return self._rule(chain, rule_number, "vlan", "priority")
 
-    def get_rule_vlan_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_vlan_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for entire VLAN node (for deletion)."""
         return self._rule(chain, rule_number, "vlan")
 
@@ -463,43 +474,43 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Properties - Interface
     # ========================================================================
 
-    def get_rule_inbound_interface_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_inbound_interface_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Whole inbound-interface node (for deletion)."""
         return self._rule(chain, rule_number, "inbound-interface")
 
-    def get_rule_inbound_interface_name(self, chain: str, rule_number: int, interface: str) -> List[str]:
+    def get_rule_inbound_interface_name(self, chain: str, rule_number: RuleNumber, interface: str) -> List[str]:
         """Get command path for setting inbound interface."""
         return self._rule(chain, rule_number, "inbound-interface", "name", interface_names("inbound-interface name", interface))
 
-    def get_rule_inbound_interface_name_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_inbound_interface_name_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for inbound interface name (for deletion)."""
         return self._rule(chain, rule_number, "inbound-interface", "name")
 
-    def get_rule_inbound_interface_group(self, chain: str, rule_number: int, group: str) -> List[str]:
+    def get_rule_inbound_interface_group(self, chain: str, rule_number: RuleNumber, group: str) -> List[str]:
         """Get command path for setting inbound interface group."""
         return self._rule(chain, rule_number, "inbound-interface", "group", group)
 
-    def get_rule_inbound_interface_group_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_inbound_interface_group_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for inbound interface group (for deletion)."""
         return self._rule(chain, rule_number, "inbound-interface", "group")
 
-    def get_rule_outbound_interface_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_outbound_interface_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Whole outbound-interface node (for deletion)."""
         return self._rule(chain, rule_number, "outbound-interface")
 
-    def get_rule_outbound_interface_name(self, chain: str, rule_number: int, interface: str) -> List[str]:
+    def get_rule_outbound_interface_name(self, chain: str, rule_number: RuleNumber, interface: str) -> List[str]:
         """Get command path for setting outbound interface."""
         return self._rule(chain, rule_number, "outbound-interface", "name", interface_names("outbound-interface name", interface))
 
-    def get_rule_outbound_interface_name_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_outbound_interface_name_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for outbound interface name (for deletion)."""
         return self._rule(chain, rule_number, "outbound-interface", "name")
 
-    def get_rule_outbound_interface_group(self, chain: str, rule_number: int, group: str) -> List[str]:
+    def get_rule_outbound_interface_group(self, chain: str, rule_number: RuleNumber, group: str) -> List[str]:
         """Get command path for setting outbound interface group."""
         return self._rule(chain, rule_number, "outbound-interface", "group", group)
 
-    def get_rule_outbound_interface_group_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_outbound_interface_group_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for outbound interface group (for deletion)."""
         return self._rule(chain, rule_number, "outbound-interface", "group")
 
@@ -507,23 +518,23 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Properties - Jump Target / Queue
     # ========================================================================
 
-    def get_rule_jump_target(self, chain: str, rule_number: int, target: str) -> List[str]:
+    def get_rule_jump_target(self, chain: str, rule_number: RuleNumber, target: str) -> List[str]:
         """Get command path for setting jump target."""
         return self._rule(chain, rule_number, "jump-target", target)
 
-    def get_rule_jump_target_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_jump_target_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for jump target (for deletion)."""
         return self._rule(chain, rule_number, "jump-target")
 
-    def get_rule_queue(self, chain: str, rule_number: int, queue: str) -> List[str]:
+    def get_rule_queue(self, chain: str, rule_number: RuleNumber, queue: str) -> List[str]:
         """Get command path for queue target."""
         return self._rule(chain, rule_number, "queue", queue)
 
-    def get_rule_queue_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_queue_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Delete path for rule_queue."""
         return self._rule(chain, rule_number, "queue")
 
-    def get_rule_queue_options(self, chain: str, rule_number: int, option: str) -> List[str]:
+    def get_rule_queue_options(self, chain: str, rule_number: RuleNumber, option: str) -> List[str]:
         """queue-options value (multi: set and delete name the value)."""
         return self._rule(chain, rule_number, "queue-options", option)
 
@@ -531,38 +542,38 @@ class BridgeFirewallMapper(VersionedNodeMapper):
     # Rule Properties - Log Options
     # ========================================================================
 
-    def get_rule_log_options_level(self, chain: str, rule_number: int, level: str) -> List[str]:
+    def get_rule_log_options_level(self, chain: str, rule_number: RuleNumber, level: str) -> List[str]:
         """Get command path for log level."""
         return self._rule(chain, rule_number, "log-options", "level", level)
 
-    def get_rule_log_options_level_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log_options_level_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Delete path for rule_log_options_level."""
         return self._rule(chain, rule_number, "log-options", "level")
 
-    def get_rule_log_options_group(self, chain: str, rule_number: int, group: str) -> List[str]:
+    def get_rule_log_options_group(self, chain: str, rule_number: RuleNumber, group: str) -> List[str]:
         """Get command path for log group."""
         return self._rule(chain, rule_number, "log-options", "group", group)
 
-    def get_rule_log_options_group_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log_options_group_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Delete path for rule_log_options_group."""
         return self._rule(chain, rule_number, "log-options", "group")
 
-    def get_rule_log_options_queue_threshold(self, chain: str, rule_number: int, value: str) -> List[str]:
+    def get_rule_log_options_queue_threshold(self, chain: str, rule_number: RuleNumber, value: str) -> List[str]:
         """log-options queue-threshold."""
         return self._rule(chain, rule_number, "log-options", "queue-threshold", value)
 
-    def get_rule_log_options_queue_threshold_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log_options_queue_threshold_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Delete path for rule_log_options_queue_threshold."""
         return self._rule(chain, rule_number, "log-options", "queue-threshold")
 
-    def get_rule_log_options_snapshot_length(self, chain: str, rule_number: int, value: str) -> List[str]:
+    def get_rule_log_options_snapshot_length(self, chain: str, rule_number: RuleNumber, value: str) -> List[str]:
         """log-options snapshot-length."""
         return self._rule(chain, rule_number, "log-options", "snapshot-length", value)
 
-    def get_rule_log_options_snapshot_length_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log_options_snapshot_length_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Delete path for rule_log_options_snapshot_length."""
         return self._rule(chain, rule_number, "log-options", "snapshot-length")
 
-    def get_rule_log_options_path(self, chain: str, rule_number: int) -> List[str]:
+    def get_rule_log_options_path(self, chain: str, rule_number: RuleNumber) -> List[str]:
         """Get command path for log-options (for deletion)."""
         return self._rule(chain, rule_number, "log-options")

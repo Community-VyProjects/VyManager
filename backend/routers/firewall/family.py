@@ -9,19 +9,24 @@ import logging
 from typing import Any, Dict, List, Literal, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import resolve_batch_method
 from fastapi_permissions import FeatureGroup, require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
+from rule_number_field import rule_moves_field, rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.firewall.family import FAMILIES, FirewallFamilyMapper
+from vyos_mappers.firewall.family import FAMILIES, RULE_NUMBER, FirewallFamilyMapper
+from vyos_mappers.rule_tree import renumbered_rules
 
 logger = logging.getLogger(__name__)
+
+RuleNumberField = rule_number_field("rule number", RULE_NUMBER)
+RuleMovesField = rule_moves_field("rule number", RULE_NUMBER)
 
 
 # ========================================================================
@@ -30,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 class FirewallRule(BaseModel):
     """One rule: its leaves keyed by node name (``source address``)."""
-    rule_number: int
+    rule_number: str
     nodes: Dict[str, List[str]]  # an empty list is a leaf without a value (``log``)
 
 
@@ -66,35 +71,21 @@ def _not_blank(value: str) -> str:
 class FirewallBatchRequest(BaseModel):
     """Model for batch firewall rule configuration."""
     chain: str = Field(..., description="Base chain name (see capabilities) or custom chain name")
-    rule_number: Optional[int] = Field(None, description="Rule number (not needed for chain operations)")
+    rule_number: Optional[RuleNumberField] = Field(None, description="Rule number (not needed for chain operations)")
     is_custom_chain: bool = Field(False, description="Whether this is a custom chain")
     operations: List[FirewallBatchOperation] = Field(..., description="List of operations to perform")
 
     _chain_not_blank = field_validator("chain")(_not_blank)
 
 
-class ReorderRuleItem(BaseModel):
-    """A rule's current number and its new one; ``null`` deletes the rule."""
-    old_number: int
-    new_number: Optional[int]
-
-
 class ReorderFirewallRequest(BaseModel):
     """New numbers for rules of one chain; rules left out keep theirs."""
+    model_config = ConfigDict(extra="forbid")
     chain: str = Field(..., description="Base chain name (see capabilities) or custom chain name")
     is_custom_chain: bool = Field(False, description="Whether this is a custom chain")
-    rules: List[ReorderRuleItem] = Field(..., min_length=1, description="Current and new rule numbers")
+    rules: RuleMovesField = Field(..., description="Current and new rule numbers")
 
     _chain_not_blank = field_validator("chain")(_not_blank)
-
-    @model_validator(mode="after")
-    def _numbers_are_unique(self) -> "ReorderFirewallRequest":
-        """Two rules on one number would merge their leaves in the commit."""
-        for field in ("old_number", "new_number"):
-            numbers = [number for rule in self.rules if (number := getattr(rule, field)) is not None]
-            if len(numbers) != len(set(numbers)):
-                raise ValueError(f"{field} values must be unique")
-        return self
 
 
 class VyOSResponse(BaseModel):
@@ -243,25 +234,19 @@ def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
             full_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
             at = (request.chain, request.is_custom_chain)
-            moves = [rule for rule in request.rules if rule.old_number != rule.new_number]
+            delete_rule = (
+                builder.delete_custom_chain_rule if request.is_custom_chain else builder.delete_base_chain_rule
+            )
             try:
-                trees = mapper.rule_trees(full_config or {}, *at)
-                missing = sorted(rule.old_number for rule in request.rules if rule.old_number not in trees)
-                if missing:
-                    raise ValueError(f"chain {request.chain} has no rule {missing[0]}")
-                kept = set(trees) - {rule.old_number for rule in moves}
-                taken = sorted(rule.new_number for rule in moves if rule.new_number in kept)
-                if taken:
-                    raise ValueError(f"chain {request.chain} already has a rule {taken[0]}")
-
-                delete_rule = (
-                    builder.delete_custom_chain_rule if request.is_custom_chain else builder.delete_base_chain_rule
+                deleted, recreated = renumbered_rules(
+                    mapper.rule_trees(full_config or {}, *at),
+                    [(move.old_number, move.new_number) for move in request.rules],
+                    f"chain {request.chain}",
                 )
-                for rule in moves:
-                    delete_rule(request.chain, rule.old_number)
-                for rule in moves:
-                    if rule.new_number is not None:
-                        builder.restore_rule(*at, rule.new_number, trees[rule.old_number])
+                for number in deleted:
+                    delete_rule(request.chain, number)
+                for number, tree in recreated:
+                    builder.restore_rule(*at, number, tree)
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e))
 

@@ -137,11 +137,9 @@ def _sample(slug: str, model: type[BaseModel], field: str) -> Any:
         return get_args(annotation)[0]
     if annotation is bool:
         return True
-    if int in (annotation, *get_args(annotation)):
-        return {"rule_number": 10, "pool_number": 20}[field]
     if field == "interface":
         return INTERFACE_NAMES.get(slug, "eth0")
-    return {"device": "ttyS0"}.get(field, f"T-{field}")
+    return {"device": "ttyS0", "rule_number": "10", "pool_number": "20"}.get(field, f"T-{field}")
 
 
 def _list_model(model: type[BaseModel], field: str) -> type[BaseModel]:
@@ -330,7 +328,6 @@ def test_every_field_of_the_request_is_described(feature):
 
 # Functions that take one value apart to check it, not to get several arguments out of it.
 SPLITS_ONE_VALUE = {
-    ("firewall/bridge_batch_builder.py", "restore_rule"): "an entry of the builder's own table of leaves",
     ("firewall/family_batch_builder.py", "_limit_rate"): "count and unit of one rate",
     ("firewall/family_batch_builder.py", "_tcp_flag"): "'not' and a flag, both of one leaf path",
     ("firewall/family_batch_builder.py", "_weekdays"): "one leaf holds the comma list",
@@ -432,6 +429,8 @@ def test_vocabulary_leaves_out_a_builders_internal_methods(monkeypatch):
 
     assert "restore_rule" not in names("firewall/ipv4")
     assert "restore_rule" not in names("as-path-list")
+    for feature in ("firewall/bridge", "nat", "nat64", "nat66"):
+        assert "restore_rule" not in names(feature)
     assert "reorder_conntrack_rules" not in names("system")
 
     # The shared denylist alone would list them: the builder's own names are what hides them.

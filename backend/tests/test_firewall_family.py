@@ -282,7 +282,6 @@ def test_reorder_rebuilds_moved_rules_from_the_device(firewall, family):
 @pytest.mark.parametrize("moves, chain, detail", [
     ([(40, 50)], "forward", "chain forward has no rule 40"),
     ([(10, 20)], "forward", "chain forward already has a rule 20"),
-    ([(10, 0)], "forward", "rule number must be a number from 1 to 999999"),
     ([(10, 20)], "name", "firewall ipv4 base chain name is not supported on this device"),
 ])
 def test_reorder_refuses_what_the_chain_does_not_hold(firewall, moves, chain, detail):
@@ -290,6 +289,16 @@ def test_reorder_refuses_what_the_chain_does_not_hold(firewall, moves, chain, de
     resp = _reorder(client, moves, chain=chain)
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == detail
+    assert firewall.executed == []
+
+
+@pytest.mark.parametrize("number", [0, 1000000, "x", "", True, 10.5, -1])
+def test_a_rule_number_outside_the_range_is_a_422(firewall, number):
+    client = firewall.client(tree={"forward": {"filter": {"rule": RULES}}})
+    for move in ((10, number), (number, 10)):
+        resp = _reorder(client, [move], chain="forward")
+        assert resp.status_code == 422, resp.text
+        assert "rule number must be a number from 1 to 999999" in resp.text
     assert firewall.executed == []
 
 
@@ -309,29 +318,19 @@ def test_reorder_deletes_a_rule_and_shifts_the_rest(firewall):
     ]]
 
 
-def test_reorder_without_a_move_commits_nothing(firewall):
-    client = firewall.client(tree={"forward": {"filter": {"rule": RULES}}})
-    resp = _reorder(client, [(10, 10), (20, 20)])
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["success"] is True
-    assert firewall.executed == []
-
-
-@pytest.mark.parametrize("moves", [[(10, 20), (30, 20)], [(10, 20), (10, 30)], []])
-def test_reorder_refuses_repeated_numbers_and_an_empty_list(firewall, moves):
-    assert _reorder(firewall.client(), moves).status_code == 422
-    assert firewall.executed == []
-
-
 # ========================================================================
 # Failures
 # ========================================================================
 
 
-@pytest.mark.parametrize("path", ["batch", "reorder"])
-def test_a_blank_chain_is_422(firewall, path):
-    body = {"chain": " ", "operations": [], "rules": [{"old_number": 1, "new_number": 2}]}
-    assert firewall.client().post(f"/vyos/firewall/ipv4/{path}", json=body).status_code == 422
+@pytest.mark.parametrize("path, body", [
+    ("batch", {"operations": []}),
+    ("reorder", {"rules": [{"old_number": 1, "new_number": 2}]}),
+])
+def test_a_blank_chain_is_422(firewall, path, body):
+    resp = firewall.client().post(f"/vyos/firewall/ipv4/{path}", json={"chain": " ", **body})
+    assert resp.status_code == 422, resp.text
+    assert [error["msg"] for error in resp.json()["detail"]] == ["Value error, chain must not be blank"]
 
 
 # pyvyos can set error on an HTTP 200 reply; that is not a commit either.

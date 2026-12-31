@@ -11,7 +11,6 @@ import {
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { lbService, type LBCapabilities } from "@/lib/api/load-balancing";
 import { ruleTarget, type HaproxyRule, type HaproxyRuleContext } from "@/lib/api/load-balancing-save-ops";
-import { parseWhole } from "@/lib/validators/number-range";
 import { HAProxyRuleModal } from "./HAProxyRuleModal";
 
 interface Props {
@@ -35,7 +34,7 @@ export function HAProxyRulesPanel({ owner, context, capabilities, canEdit, refre
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const rules = [...context.rules].sort((a, b) => (parseWhole(a.rule_id) ?? 0) - (parseWhole(b.rule_id) ?? 0));
+  const { rules } = context;
 
   const matchSummary = (rule: HaproxyRule): string => [
     rule.domain_name.join(", "),

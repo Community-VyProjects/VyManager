@@ -20,13 +20,14 @@ Email and password sign-in can require a second factor. Better Auth's twoFactor 
 
 ## Backend middleware chain
 
-Requests pass through three middlewares, in this order:
+Requests pass through four middlewares, in this order:
 
-1. **AuthenticationMiddleware** — verifies the cookie signature or API token, loads the session, attaches `request.state.user`. Rejects with 401 otherwise. A small set of paths is public (`/`, `/docs`, `/openapi.json`, `/session/onboarding-status`, sign-in/sign-up, and `/vyos/version/check`). `/session/restore` authenticates only if a session is present — the handler decides, so a backup can be restored on a system that has no users yet.
+1. **AuthenticationMiddleware** — verifies the cookie signature or API token, loads the session, attaches `request.state.user`. Rejects with 401 otherwise. A small set of paths is public (`/`, `/docs`, `/redoc`, `/openapi.json`, `/session/onboarding-status`, `/oauth-config/public`, the Better Auth sign-in, sign-up, sign-out and session paths, and `/vyos/version/check`); so is `/internal/sso-reconcile`, which checks a secret shared with the frontend instead. `/session/restore` and `/session/restore/preview` authenticate only if a session is present — the handler decides, so a backup can be restored on a system that has no users yet.
 2. **SessionMiddleware** — resolves which VyOS instance the user is connected to and attaches `request.state.instance` and `request.state.site`, including the instance's API key (wrapped so it never appears in logs or serialized output).
-3. **AuditMiddleware** — records config-mutating calls (POST/PUT/PATCH/DELETE under `/vyos/*`) to the `audit_logs` table: user, action, path, status code, auth method, token ID and target instance. Audit failures never break the request being recorded.
+3. **ConfigRevisionMiddleware** — adds the revision of the configuration a handler read, and whether it staged a change, to the response headers.
+4. **AuditMiddleware** — records the mutating calls (POST/PUT/PATCH/DELETE) of a signed-in user to the `audit_logs` table, refused and failed ones included. It covers calls to a router (`/vyos/*`), sites, instances, connections, backups, ended logins and the two-factor policy (`/session/*`), users and their permissions (`/user-management`), API tokens (`/tokens`), organizations and their members (`/organizations`), and single sign-on providers and role mappings (`/oauth-config`). Each row holds the user, action, path, status code, auth method, token ID, IP address and user agent. A call whose path names an instance or a site holds that one and its organization; for one that does not exist, or that the call deleted, only the ID. Any other call to a router holds the connected instance with its site and organization. The other admin calls hold no instance or site, only an organization: the one that was changed for `/organizations`, none for `/oauth-config`, which belongs to the whole deployment, and the one the user acted in for the rest, which is empty for a system administrator who acts across organizations. Not recorded are a user's own page layouts, the roles and grants that a single sign-on login applies (`/internal/sso-reconcile`), and a restore onto an empty system without a login. Audit failures never break the request being recorded.
 
-CORS is handled before all of these and allows exactly one origin: `FRONTEND_URL`.
+CORS is handled after all of these and allows exactly one origin: `FRONTEND_URL`. A preflight request passes the others without a login.
 
 ## Inactivity timeout
 

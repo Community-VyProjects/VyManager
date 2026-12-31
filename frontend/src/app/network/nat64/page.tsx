@@ -30,6 +30,7 @@ import {
   Trash2,
   Power,
 } from "lucide-react";
+import { FIRST_RULE, firstFreeRuleNumber } from "@/lib/rule-list";
 import {
   nat64Service,
   type NAT64Capabilities,
@@ -39,9 +40,7 @@ import {
 } from "@/lib/api/nat64";
 import {
   NAT64_FIRST_POOL,
-  NAT64_FIRST_RULE,
   nextNAT64PoolNumber,
-  nextNAT64RuleNumber,
 } from "@/lib/api/nat64-save-ops";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -54,16 +53,16 @@ import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/
 
 /** What a page confirm was opened for: a rule delete, a pool delete, or a rule enable/disable. */
 type ConfirmSubject =
-  | { kind: "rule"; rule: number }
-  | { kind: "pool"; rule: number; pool: number }
-  | { kind: "toggle"; rule: number; disable: boolean };
+  | { kind: "rule"; rule: string }
+  | { kind: "pool"; rule: string; pool: string }
+  | { kind: "toggle"; rule: string; disable: boolean };
 
 function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("nat64");
   const tc = useTranslations("common");
   const [config, setConfig] = useState<NAT64ConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NAT64Capabilities | null>(null);
-  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
+  const [selectedNumber, setSelectedNumber] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,7 +108,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   // The rule on screen comes from the config each render, so a reload shows its new pools.
   const selectedRule = rules.find((r) => r.rule_number === selectedNumber) ?? null;
   const ranges = capabilities?.ranges;
-  const nextRuleNumber = ranges ? nextNAT64RuleNumber(rules, ranges.rule_number) : null;
+  const nextRuleNumber = ranges ? firstFreeRuleNumber(rules, ranges.rule_number) : null;
   const nextPoolNumber = ranges && selectedRule ? nextNAT64PoolNumber(selectedRule, ranges.pool_number) : null;
 
   const openRuleDialog = (rule: NAT64SourceRule | null) => {
@@ -135,7 +134,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
   /** The change the confirm runs, built each render from the config on screen. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
     const rule = rules.find((r) => r.rule_number === subject.rule);
-    const number = String(subject.rule);
+    const number = subject.rule;
     if (subject.kind === "toggle") {
       return {
         title: subject.disable ? t("toggleDialog.disableTitle", { number }) : t("toggleDialog.enableTitle", { number }),
@@ -148,8 +147,8 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
     }
     if (subject.kind === "pool") {
       return {
-        title: t("deleteDialog.poolTitle", { number: String(subject.pool) }),
-        description: t("deleteDialog.poolMessage", { pool: String(subject.pool), rule: number }),
+        title: t("deleteDialog.poolTitle", { number: subject.pool }),
+        description: t("deleteDialog.poolMessage", { pool: subject.pool, rule: number }),
         confirmLabel: tc("delete"),
         failedMessage: tc("deleteFailed"),
         destructive: true,
@@ -236,7 +235,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
             {hasWrite && ranges && nextRuleNumber === null && (
               <div className="mt-2">
                 <FormErrorLine
-                  message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: ranges.rule_number.max })}
+                  message={t("page.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max })}
                 />
               </div>
             )}
@@ -291,7 +290,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <span className="font-medium text-sm">
-                            {t("page.ruleTitle", { number: String(rule.rule_number) })}
+                            {t("page.ruleTitle", { number: rule.rule_number })}
                           </span>
                           <div className="flex items-center gap-1.5">
                             {rule.disable && (
@@ -336,7 +335,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                   <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                     <div className="flex flex-wrap items-center gap-3 mb-2">
                       <h1 className="text-2xl font-bold text-foreground">
-                        {t("page.ruleTitle", { number: String(selectedRule.rule_number) })}
+                        {t("page.ruleTitle", { number: selectedRule.rule_number })}
                       </h1>
                       {selectedRule.disable && (
                         <Badge
@@ -540,7 +539,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    aria-label={t("page.editPool", { number: String(pool.pool_number) })}
+                                    aria-label={t("page.editPool", { number: pool.pool_number })}
                                     disabled={loading}
                                     onClick={() => openPoolDialog(pool)}
                                   >
@@ -550,7 +549,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    aria-label={t("page.deletePool", { number: String(pool.pool_number) })}
+                                    aria-label={t("page.deletePool", { number: pool.pool_number })}
                                     disabled={loading}
                                     onClick={() =>
                                       openConfirm({ kind: "pool", rule: selectedRule.rule_number, pool: pool.pool_number })

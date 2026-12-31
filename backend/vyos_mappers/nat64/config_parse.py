@@ -2,6 +2,8 @@
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 if TYPE_CHECKING:
     from .nat64 import NAT64Mapper
 
@@ -18,11 +20,7 @@ def _parse_protocol(protocol_config: Any) -> Optional[Dict[str, bool]]:
 
 def _parse_pools(pools_config: Any) -> List[Dict[str, Any]]:
     pools = []
-    for pool_num_str, pool_data in (pools_config or {}).items():
-        try:
-            pool_number = int(pool_num_str)
-        except (ValueError, TypeError):
-            continue
+    for pool_number, pool_data in numbered_trees(pools_config).items():
         pool_data = pool_data or {}
         pools.append({
             "pool_number": pool_number,
@@ -32,19 +30,19 @@ def _parse_pools(pools_config: Any) -> List[Dict[str, Any]]:
             "port": pool_data.get("port"),
             "protocol": _parse_protocol(pool_data.get("protocol")),
         })
-    pools.sort(key=lambda pool: pool["pool_number"])
     return pools
+
+
+def rule_trees(full_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Raw source rule subtrees keyed by stored number."""
+    source = ((full_config or {}).get("nat64") or {}).get("source") or {}
+    return numbered_trees(source.get("rule"))
 
 
 def parse_config(_mapper: "NAT64Mapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Return ``{"source_rules": [...], "total": n}``, the shape the client type declares."""
-    rules_config = ((full_config.get("nat64") or {}).get("source") or {}).get("rule")
     source_rules = []
-    for rule_num_str, rule_data in (rules_config or {}).items():
-        try:
-            rule_number = int(rule_num_str)
-        except (ValueError, TypeError):
-            continue
+    for rule_number, rule_data in rule_trees(full_config).items():
         rule_data = rule_data or {}
         source_rules.append({
             "rule_number": rule_number,
@@ -55,5 +53,4 @@ def parse_config(_mapper: "NAT64Mapper", full_config: Dict[str, Any]) -> Dict[st
             "translation_pools": _parse_pools((rule_data.get("translation") or {}).get("pool")),
         })
 
-    source_rules.sort(key=lambda rule: rule["rule_number"])
     return {"source_rules": source_rules, "total": len(source_rules)}

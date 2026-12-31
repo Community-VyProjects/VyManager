@@ -13,7 +13,7 @@ value leaf, a value form (the node plus the value, used to set it). A flag is
 set and deleted on the same path.
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from vyos_builders.value_checks import interface_name
 
@@ -145,7 +145,7 @@ class RouteMapMapper(VersionedNodeMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
+    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
         """Raw rule subtrees of one route-map (reorder), or None when it is absent."""
         from .config_parse import rule_trees
 
@@ -156,6 +156,12 @@ class RouteMapMapper(VersionedNodeMapper):
         from .config_parse import rule_targets
 
         return rule_targets(tree)
+
+    def moved_targets(self, rules: Iterable[str], moves: Sequence[Tuple[str, str]]) -> Dict[int, int]:
+        """The new number of each ``continue`` / ``on-match goto`` target that a reorder moves."""
+        from .config_parse import moved_targets
+
+        return moved_targets(rules, moves)
 
     def retarget_rule_tree(self, tree: Any, renumber: Dict[int, int]) -> Any:
         """Copy of a raw rule subtree with ``continue`` / ``on-match goto`` renumbered (reorder)."""

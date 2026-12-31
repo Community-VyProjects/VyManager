@@ -67,6 +67,7 @@ import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { readPickLists } from "@/lib/pick-lists";
 import { usePickListText } from "@/hooks/usePickLists";
+import { changedMoves, renumberMoves } from "@/lib/rule-list";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -99,12 +100,9 @@ const BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "tcpFlags",        label: "TCP Flags",        defaultVisible: false },
 ];
 
-/** First number the reorder renumbers rules from. */
-const REORDER_BASE = 100;
-
 /** What the page confirm asks about: a delete, or a chain setting picked in the header. */
 type ConfirmSubject =
-  | { kind: "rule"; chain: string; number: number }
+  | { kind: "rule"; chain: string; number: string }
   | { kind: "chain"; chain: string; rules: number }
   | { kind: "action" | "jumpTarget" | "log"; chain: string; draft: BridgeChainDraft };
 
@@ -117,7 +115,7 @@ interface ChainEditor {
 
 function ruleMatches(rule: BridgeRule, query: string): boolean {
   const values: (string | null | undefined)[] = [
-    String(rule.rule_number),
+    rule.rule_number,
     rule.action,
     rule.jump_target,
     rule.description,
@@ -274,9 +272,8 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   const rules = reorderedRules ?? loadedRules;
   const query = searchQuery.trim().toLowerCase();
   const filteredRules = query ? rules.filter((rule) => ruleMatches(rule, query)) : rules;
-  const renumbered = reorderedRules
-    ? reorderedRules.filter((rule, index) => rule.rule_number !== REORDER_BASE + index).length
-    : 0;
+  const reorderedMoves = renumberMoves(reorderedRules ?? []);
+  const renumbered = changedMoves(reorderedMoves).length;
   const reorderPending = reorderedRules !== null;
   const writeBusy = refreshing || savingReorder || reorderPending;
 
@@ -338,7 +335,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     if (subject.kind === "rule") {
       return {
         title: t("deleteRule.title"),
-        description: t("deleteRule.question", { number: String(subject.number), chain }),
+        description: t("deleteRule.question", { number: subject.number, chain }),
         confirmLabel: tc("delete"),
         failedMessage: t("deleteRule.deleteFailed"),
         destructive: true,
@@ -462,14 +459,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
     setSavingReorder(true);
     setReorderError(null);
     try {
-      await bridgeFirewallService.reorderRules(
-        selectedChain,
-        reorderedRules.map((rule, index) => ({
-          old_number: rule.rule_number,
-          new_number: REORDER_BASE + index,
-          rule_data: rule,
-        })),
-      );
+      await bridgeFirewallService.reorderRules(selectedChain, reorderedMoves);
       flash(t("page.rulesReordered"));
       await reload();
     } catch (err) {

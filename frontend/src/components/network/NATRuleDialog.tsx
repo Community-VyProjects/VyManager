@@ -22,12 +22,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { FIRST_RULE } from "@/lib/rule-list";
 import type { DestinationNATRule, NATCapabilities, SourceNATRule } from "@/lib/api/nat";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { NumberField } from "@/components/ui/number-field";
 import { natGroupLabel, natGroupNames } from "./nat-groups";
 import {
-  NAT_FIRST_RULE,
   PORT_GROUP,
   inverted,
   matchGroupTypes,
@@ -69,13 +69,13 @@ export interface NATRuleDialogProps {
   onOpenChange: (open: boolean) => void;
   existing: SourceNATRule | DestinationNATRule | null;
   /** The number a new rule gets; null when none is free. */
-  ruleNumber: number | null;
+  ruleNumber: string | null;
   capabilities: NATCapabilities;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groups: GroupsConfigResponse | null;
   fqdnSupported: boolean;
   /** Posts the save under the rule's number; throws a rejected commit. */
-  save: (fields: NATRuleFields, ruleNumber: number) => Promise<unknown>;
+  save: (fields: NATRuleFields, ruleNumber: string) => Promise<unknown>;
   onSuccess: () => void;
 }
 
@@ -326,7 +326,7 @@ export function NATRuleDialog({
     const submitted = { ...fields, backends: backendsWithDraft(fields.backends, backendNameDraft, backendWeightDraft) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: ranges.rule_number.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: FIRST_RULE, max: ranges.rule_number.max }));
       return;
     }
     const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported }, ranges);
@@ -360,7 +360,7 @@ export function NATRuleDialog({
       <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
-            {existing ? t(`${modal}.editTitle`, { number: String(existing.rule_number) }) : t(`${modal}.createTitle`)}
+            {existing ? t(`${modal}.editTitle`, { number: existing.rule_number }) : t(`${modal}.createTitle`)}
           </DialogTitle>
           <DialogDescription>{isEdit ? t(`${modal}.editDescription`) : t(`${modal}.createDescription`)}</DialogDescription>
         </DialogHeader>
