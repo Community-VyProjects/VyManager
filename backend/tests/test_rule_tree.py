@@ -1,7 +1,7 @@
 """The rules of a ``rule`` node (``vyos_mappers.rule_tree``): the shared reader, moves and walk, and their project lock.
 
 ``numbered_trees`` reads the rules, keyed by the text the router stores;
-``reorder_moves`` says which rule gets which number. The rest is about the walk.
+``reorder_moves`` says which rule gets which number.
 
 A rule reorder renumbers by delete and set: each rule that moves is recreated
 from the config subtree the device holds. One function turns that subtree into
@@ -13,7 +13,6 @@ set paths.
    ``rule_tree_paths``) only returns ``tree_set_paths`` of a path built from
    its rule number and of the subtree it was given.
 3. No other backend function walks a config subtree into paths.
-
 4. No other backend function reads the rules of a ``rule`` node.
 
 The tests enumerate the project; the hand-kept lists are ``EXEMPT`` and

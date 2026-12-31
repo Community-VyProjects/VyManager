@@ -210,7 +210,7 @@ def moved_targets(rules: Iterable[str], moves: Sequence[Tuple[str, str]]) -> Dic
         number = int(old)
         if number not in staying and (number not in targets or old == str(number)):
             targets[number] = int(new)
-    return targets
+    return {number: new for number, new in targets.items() if new != number}
 
 
 def retarget_rule_tree(tree: Any, renumber: Dict[int, int]) -> Any:
