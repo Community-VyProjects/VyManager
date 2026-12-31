@@ -1,9 +1,10 @@
 """
 Personal Access Token management (self-service).
 
-Authenticated users mint, list, and revoke their own API tokens. A token
-authenticates non-cookie clients (e.g. the MCP server) as its owner, so it is
-automatically capped to that user's RBAC. The plaintext token is returned once
+Users mint, list, and revoke their own API tokens; minting and revoking take a
+browser login (``require_browser_login``). A token authenticates non-cookie
+clients (e.g. the MCP server) as its owner, so it is automatically capped to
+that user's RBAC. The plaintext token is returned once
 at creation and never again; only its sha256 hash is stored.
 """
 
@@ -19,7 +20,7 @@ import logging
 from middleware.auth import get_current_user
 from api_token_crypto import generate_api_token
 from record_name import RecordName
-from fastapi_permissions import reject_api_token, reject_read_only_token
+from fastapi_permissions import require_browser_login
 
 logger = logging.getLogger(__name__)
 
@@ -81,22 +82,9 @@ def _row_to_metadata(row: asyncpg.Record) -> TokenMetadata:
     )
 
 
-def _reject_read_only(request: Request) -> None:
-    """Read-only tokens manage nothing — block them from minting/revoking tokens."""
-    reject_read_only_token(
-        request,
-        detail="This API token is read-only and cannot manage tokens.",
-    )
-
-
-@router.post(
-    "",
-    response_model=TokenCreateResponse,
-    dependencies=[Depends(reject_api_token)],
-)
+@router.post("", response_model=TokenCreateResponse, dependencies=[Depends(require_browser_login)])
 async def create_token(request: Request, body: TokenCreateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     user = get_current_user(request)
-    _reject_read_only(request)
 
     invalid = set(body.scopes) - _ALLOWED_SCOPES
     if invalid:
@@ -175,13 +163,9 @@ async def list_tokens(request: Request, conn: asyncpg.Connection = Depends(org_c
     return [_row_to_metadata(r) for r in rows]
 
 
-@router.delete(
-    "/{token_id}",
-    dependencies=[Depends(reject_api_token)],
-)
+@router.delete("/{token_id}", dependencies=[Depends(require_browser_login)])
 async def revoke_token(request: Request, token_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     user = get_current_user(request)
-    _reject_read_only(request)
     # Scope the revoke to the caller's own tokens; null revokedAt = not yet revoked.
     result = await conn.execute(
         """

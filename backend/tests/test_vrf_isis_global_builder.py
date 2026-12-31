@@ -43,6 +43,8 @@ GATED = ("interface_lfa", "interface_ti_lfa", "interface_remote_lfa", "sr_srv6",
 #: FRR on both labs: "LDP-Sync only runs on Default VRF". The deletes and the
 #: interface ldp-sync leaves commit below a VRF.
 DEFAULT_VRF_ONLY = ["set_ldp_sync", "set_ldp_sync_holddown"]
+#: Neither lab commits it, in the global tree or below a VRF.
+REFUSED_EVERYWHERE = ["set_attached_bit"]
 
 
 def _ops():
@@ -90,9 +92,10 @@ def test_every_other_global_op_runs_under_the_vrf(version, name, args):
     try:
         getattr(reference, name)(*args)
     except ValueError as global_error:
-        # Only a 1.5-only leaf, or domain-password md5, is rejected on 1.4.
-        assert "1.4" in version, name
-        assert any(part in name for part in GATED) or name == "set_domain_password_md5", name
+        # Only a 1.5-only leaf, or domain-password md5, is rejected on 1.4 alone.
+        if name not in REFUSED_EVERYWHERE:
+            assert "1.4" in version, name
+            assert any(part in name for part in GATED) or name == "set_domain_password_md5", name
         with pytest.raises(ValueError) as vrf_error:
             _run_vrf(version, name, args)
         assert str(vrf_error.value) == str(global_error)
@@ -114,7 +117,7 @@ def test_gated_ops_follow_the_labs(version):
         except ValueError:
             rejected.append(name)
     expected = gated + ["set_domain_password_md5"] if version == "1.4" else []
-    assert sorted(rejected) == sorted(expected + DEFAULT_VRF_ONLY)
+    assert sorted(rejected) == sorted(expected + DEFAULT_VRF_ONLY + REFUSED_EVERYWHERE)
 
 
 @pytest.mark.parametrize("version", VERSIONS)

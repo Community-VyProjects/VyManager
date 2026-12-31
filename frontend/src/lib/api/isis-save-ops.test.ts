@@ -24,6 +24,7 @@ import {
   isisInterfaceProblem,
   isisLoadSharingOps,
   isisNetProblem,
+  isisOfferedGeneralFlags,
   isisPasswordForMode,
   isisPasswordModes,
   isisPriorityLimitFreeLevels,
@@ -495,6 +496,21 @@ describe("global settings", () => {
       { op: "set_topology", value: "ipv4-mgmt" },
     ]);
     assert.deepEqual(isisGeneralOps(g, { ...isisGeneralForm(g), topology: "" }), [{ op: "delete_topology" }]);
+  });
+
+  it("the attached bit is offered only where the device commits it; the other flags always are", () => {
+    const off = { supported: false };
+    const features = { interface_fast_reroute: off, srv6: off, te_export: off, ldp_sync: off, attached_bit: off };
+    const always = [
+      "dynamic_hostname", "log_adjacency_changes", "purge_originator", "advertise_passive_only",
+      "advertise_high_metrics", "set_overload_bit",
+    ];
+    const offered = (caps?: typeof features) => isisOfferedGeneralFlags(caps).map(([field]) => field as string);
+    assert.deepEqual(offered(features), always);
+    assert.deepEqual(offered(undefined), always);
+    const on = offered({ ...features, attached_bit: { supported: true } });
+    assert.deepEqual(on.filter((field) => field !== "set_attached_bit"), always);
+    assert.ok(on.includes("set_attached_bit"));
   });
 
   it("NET is one leaf: a change sets (the set replaces it), a clear deletes with no value; flags set and delete", () => {

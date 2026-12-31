@@ -125,6 +125,15 @@ def test_batch_unknown_op_is_400(client, op, detail):
     assert executed == []
 
 
+def test_batch_attached_bit_is_400_and_commits_nothing(client):
+    """No lab commits it, so the changes beside it are not sent to the device."""
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_overload_bit"}, {"op": "set_attached_bit"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "set-attached-bit is not supported on this device"
+    assert executed == []
+
+
 def test_batch_missing_leaf_on_version_is_400(client):
     """1.4 has no interface fast-reroute; the op loop turns the gate into 400."""
     test_client, executed = client

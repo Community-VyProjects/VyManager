@@ -9,6 +9,7 @@ export interface IsisFeatureFlags {
   srv6: IsisFeatureLeaf;
   te_export: IsisFeatureLeaf;
   ldp_sync: IsisFeatureLeaf;
+  attached_bit: IsisFeatureLeaf;
 }
 
 /** Interface LFA, remote LFA and TI-LFA (``interface <if> fast-reroute``). */
@@ -28,4 +29,9 @@ export function isisTeExportSupported(features: IsisFeatureFlags | undefined): b
 /** Router-level ``ldp-sync``; FRR refuses it below a VRF. */
 export function isisLdpSyncSupported(features: IsisFeatureFlags | undefined): boolean {
   return features?.ldp_sync?.supported === true;
+}
+
+/** ``set-attached-bit``; the commit fails on VyOS 1.4 and 1.5. */
+export function isisAttachedBitSupported(features: IsisFeatureFlags | undefined): boolean {
+  return features?.attached_bit?.supported === true;
 }

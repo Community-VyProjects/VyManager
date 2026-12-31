@@ -94,7 +94,6 @@ COMMON_CASES = [
     ('set_advertise_passive_only', (), 'set', ['protocols', 'isis', 'advertise-passive-only']),
     ('set_area_password_md5', ('secret',), 'set', ['protocols', 'isis', 'area-password', 'md5', 'secret']),
     ('set_area_password_plaintext', ('secret',), 'set', ['protocols', 'isis', 'area-password', 'plaintext-password', 'secret']),
-    ('set_attached_bit', (), 'set', ['protocols', 'isis', 'set-attached-bit']),
     ('set_default_info_ipv4', ('level-1',), 'set', ['protocols', 'isis', 'default-information', 'originate', 'ipv4', 'level-1']),
     ('set_default_info_ipv4_always', ('level-1',), 'set', ['protocols', 'isis', 'default-information', 'originate', 'ipv4', 'level-1', 'always']),
     ('set_default_info_ipv4_metric', ('level-1', '5'), 'set', ['protocols', 'isis', 'default-information', 'originate', 'ipv4', 'level-1', 'metric', '5']),
@@ -253,6 +252,12 @@ V15_ONLY_CASES = [
 ]
 
 
+#: In both templates, but the commit fails on 1.4 and 1.5, in the global tree and below a VRF.
+UNCOMMITTABLE_CASES = [
+    ('set_attached_bit', (), 'set', ['protocols', 'isis', 'set-attached-bit']),
+]
+
+
 def _builder_ops():
     return sorted(
         name
@@ -262,8 +267,23 @@ def _builder_ops():
 
 
 def test_every_builder_op_has_a_golden_row():
-    covered = {case[0] for case in COMMON_CASES + V15_ONLY_CASES}
+    covered = {case[0] for case in COMMON_CASES + V15_ONLY_CASES + UNCOMMITTABLE_CASES}
     assert [name for name in _builder_ops() if name not in covered] == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("method, args, op, expected_path", UNCOMMITTABLE_CASES)
+def test_the_attached_bit_set_follows_the_mapper(monkeypatch, version, method, args, op, expected_path):
+    """Flag and set read one mapper answer: refused on both labs, emitted where a device commits it."""
+    builder = IsisBatchBuilder(version=version)
+    assert builder.get_capabilities()["features"]["attached_bit"]["supported"] is False
+    with pytest.raises(ValueError, match="^set-attached-bit is not supported on this device$"):
+        getattr(builder, method)(*args)
+    assert builder.get_operations() == []
+
+    monkeypatch.setattr(IsisMapper, "attached_bit_commits", lambda _self: True)
+    assert IsisBatchBuilder(version=version).get_capabilities()["features"]["attached_bit"]["supported"] is True
+    _run(version, method, args, op, expected_path)
 
 
 @pytest.mark.parametrize("method, args, op, expected_path", V15_ONLY_CASES)
@@ -343,7 +363,7 @@ def test_isis_capabilities_read_mapper_allowlists():
     assert v14["lsp_timer_defaults"] == v15["lsp_timer_defaults"] == {
         "lsp_gen_interval": 30, "lsp_refresh_interval": 900, "max_lsp_lifetime": 1200,
     }
-    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "redistribute"}
+    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "attached_bit", "redistribute"}
     # The global tree commits router-level ldp-sync on both labs.
     assert v14["features"]["ldp_sync"]["supported"] is True
     assert v15["features"]["ldp_sync"]["supported"] is True
