@@ -41,13 +41,14 @@ const USES_FAILURE: Record<string, [number, string]> = {
 /** Files that read `success` of an answer: how many places, and why. */
 const READS_SUCCESS: Record<string, [number, string]> = {
   "src/components/config/PendingChangesBanner.tsx": [1, "a refused commit is a report: conflicts, what is left on the router"],
-  "src/components/container/ContainersTab.tsx": [6, "shows a command's output, failed or not"],
+  "src/components/container/ContainersTab.tsx": [3, "shows a command's output, failed or not"],
   "src/components/container/ImagesTab.tsx": [3, "shows a command's output, failed or not"],
   "src/components/dashboard/RouterSetupWizard.tsx": [1, "a refused setup carries a reason code the screen words"],
   "src/components/sites/router-access.ts": [2, "a refused removal or save carries a reason code the screen words"],
   "src/lib/account-rules.ts": [1, "zod's parse result"],
   "src/lib/api-error.ts": [1, "throwIfFailed itself"],
   "src/lib/api/client.ts": [1, "records a refusal for the bug report"],
+  "src/lib/stack-restart.ts": [2, "stops at a refused command, whose text the output dialog shows"],
 };
 
 function parse(path: string, text = read(path)): ts.SourceFile {

@@ -240,6 +240,13 @@ export interface ContainerSSHResponse {
   error?: string | null;
 }
 
+/** Whether a container runs the image its reference points at now; a restart gives it another `container_id`. */
+export interface ContainerRunningImage {
+  running: boolean;
+  container_id?: string | null;
+  up_to_date: boolean;
+}
+
 export interface BatchOperation {
   op: string;
   value?: string | null;
@@ -341,6 +348,10 @@ class ContainerService {
 
   async restartContainer(containerName: string): Promise<ContainerSSHResponse> {
     return apiClient.post<ContainerSSHResponse>("/vyos/container/restart", { container_name: containerName });
+  }
+
+  async getRunningImage(containerName: string): Promise<ContainerRunningImage> {
+    return apiClient.get<ContainerRunningImage>("/vyos/container/image/running", { container_name: containerName });
   }
 
   /** Images pulled on the device. A failed device read throws (HTTP 502). */

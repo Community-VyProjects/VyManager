@@ -13,6 +13,7 @@ Endpoints:
   POST /vyos/container/image/delete     — remove a container's image via GraphQL
   POST /vyos/container/image/update     — re-pull a container's configured image via GraphQL
   POST /vyos/container/restart          — restart container via GraphQL
+  GET  /vyos/container/image/running    — whether a container runs the image its tag points at now
   GET  /vyos/container/images           — images pulled on the device
   POST /vyos/container/log              — container log output
   GET/POST /vyos/container/base-dir     — check or create /config/containers (SSH)
@@ -24,7 +25,6 @@ Endpoints:
 import asyncio
 import json
 import re
-import shlex
 from datetime import datetime, timezone
 
 import asyncssh
@@ -40,7 +40,13 @@ import appliance_mode
 from gql_show import gql_errors, gql_result, gql_succeeded
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
-from vyos_mappers.container.container import ContainerMapper, GraphQLMutation
+from vyos_mappers.container.container import (
+    CONTAINERS_ALIAS,
+    IMAGES_ALIAS,
+    VOLUME_BASE,
+    ContainerMapper,
+    GraphQLMutation,
+)
 from vyos_builders.container import ContainerBatchBuilder
 from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
@@ -236,7 +242,7 @@ _SAFE_CONTAINER_SUBPATH_RE = re.compile(
 
 # GraphQL timeouts (seconds)
 _GQL_IMAGE_TIMEOUT = 300   # image pulls can take several minutes
-_GQL_QUICK_TIMEOUT = 60    # delete / restart are fast
+_GQL_QUICK_TIMEOUT = 60    # delete, restart, running-image read
 
 # SSH timeouts (seconds) — used only by the filesystem endpoints below, which
 # have no GraphQL/HTTP-API equivalent (read/write/remove host paths).
@@ -284,6 +290,14 @@ class ContainerSSHResponse(BaseModel):
     error: Optional[str] = None
 
 
+class ContainerRunningImageResponse(BaseModel):
+    running: bool = False
+    # A restart starts a new container, so another id proves that it happened.
+    container_id: Optional[str] = None
+    # The container runs the image that its reference points at now, not one an earlier pull left.
+    up_to_date: bool = False
+
+
 class ContainerImagesResponse(BaseModel):
     images: List[str] = []
 
@@ -297,12 +311,19 @@ class ContainerMkdirRequest(BaseModel):
 
 
 # ============================================================================
-# Mapper and GraphQL helpers — the mapper supplies the mutation documents
+# Mapper and GraphQL helpers — the mapper supplies the documents
 # ============================================================================
 
 
 def _container_mapper(service: Any) -> ContainerMapper:
     return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", service.get_version()))
+
+
+def _files_mapper(request: Request) -> ContainerMapper:
+    """The mapper for the file handlers, which reach the router over SSH and need no API service."""
+    # An instance without a stored version is served as 1.5, as get_session_vyos_service does.
+    version = require_instance(request)["vyos_version"] or "1.5"
+    return cast(ContainerMapper, CommandMapperRegistry.get_mapper("container", version))
 
 
 def _require_container_name(mapper: ContainerMapper, container_name: str) -> None:
@@ -387,6 +408,55 @@ def _json_object(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+async def _post_container_gql(
+    service: Any, label: str, document: str, variables: Dict[str, str], timeout: int
+) -> Dict[str, Any]:
+    """POST one container document to the VyOS GraphQL API; the body as a JSON object, 502 for any other answer.
+
+    The API key and the other variables are never written into the document.
+    A timeout is left to the caller (httpx.TimeoutException).
+    """
+    api_key = str(service.config.apikey)
+    url = (
+        f"{service.config.protocol}://{service.config.hostname}"
+        f":{service.config.port}/graphql"
+    )
+    try:
+        async with httpx.AsyncClient(verify=service.config.verify, timeout=float(timeout)) as client:
+            resp = await client.post(
+                url,
+                json={"query": document, "variables": {"key": api_key, **variables}},
+                auth=("vyos", api_key),
+            )
+    except httpx.TimeoutException:
+        raise
+    except httpx.HTTPError as exc:
+        logger.warning("Container GraphQL %s request failed: %s", label, exc)
+        raise HTTPException(status_code=502, detail="GraphQL request failed")
+
+    if resp.status_code != 200:
+        logger.warning("Container GraphQL %s answered HTTP %s", label, resp.status_code)
+        raise HTTPException(status_code=502, detail=f"GraphQL HTTP error {resp.status_code}")
+
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        logger.warning("Container GraphQL %s returned a body that is not a JSON object", label)
+        raise HTTPException(status_code=502, detail="GraphQL response is not a JSON object")
+    return body
+
+
+def _transport_errors(body: Dict[str, Any]) -> str:
+    """The text of transport-level GraphQL errors (bad query, schema mismatch); "" when there are none."""
+    errors = body.get("errors")
+    if not errors:
+        return ""
+    lines = errors if isinstance(errors, list) else [errors]
+    return "; ".join(str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in lines) or "GraphQL error"
+
+
 async def _run_container_gql_command(
     request: Request,
     service: Any,
@@ -399,8 +469,6 @@ async def _run_container_gql_command(
 
     name is a container name (restart) or an image reference (the image
     operations), which the route has checked.
-    The API key and the name are sent as GraphQL variables, so neither is
-    written into the mutation text.
     """
     # --- Session / credential checks (SSH key still required) ---
     user = getattr(request.state, "user", None)
@@ -409,43 +477,14 @@ async def _run_container_gql_command(
 
     await _require_ssh_key_configured(request)
 
-    api_key = str(service.config.apikey)
-    url = (
-        f"{service.config.protocol}://{service.config.hostname}"
-        f":{service.config.port}/graphql"
-    )
     field = mutation.field
-
     try:
-        async with httpx.AsyncClient(verify=service.config.verify, timeout=float(timeout)) as client:
-            resp = await client.post(
-                url,
-                json={"query": mutation.document, "variables": {"key": api_key, "name": name}},
-                auth=("vyos", api_key),
-            )
+        body = await _post_container_gql(service, field, mutation.document, {"name": name}, timeout)
     except httpx.TimeoutException:
         return ContainerSSHResponse(success=False, error="Command timed out")
-    except httpx.HTTPError as exc:
-        logger.warning("Container GraphQL %s request failed: %s", field, exc)
-        raise HTTPException(status_code=502, detail="GraphQL request failed")
-
-    if resp.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"GraphQL HTTP error {resp.status_code}")
-
-    try:
-        body = resp.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        logger.warning("Container GraphQL %s returned a body that is not a JSON object", field)
-        raise HTTPException(status_code=502, detail="GraphQL response is not a JSON object")
-    if body.get("errors"):
-        # Transport-level GraphQL errors (bad query, schema mismatch).
-        errors_list = body["errors"] if isinstance(body["errors"], list) else [body["errors"]]
-        message = "; ".join(
-            str(e.get("message", e)) if isinstance(e, dict) else str(e) for e in errors_list
-        )
-        return ContainerSSHResponse(success=False, error=message or "GraphQL error")
+    refused = _transport_errors(body)
+    if refused:
+        return ContainerSSHResponse(success=False, error=refused)
 
     data = _json_object(body.get("data"))
     result = gql_result(data, field)
@@ -786,25 +825,37 @@ async def _check_container_image_update_status(request: Request, image: str) -> 
 async def container_image_pull_ref(request: Request, body: ContainerImageRefRequest):
     """Pull, or re-pull, an image by reference (add/update container image <image-ref>)."""
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    _validate_image_ref(body.image)
-    service = get_session_vyos_service(request)
-    mapper = _container_mapper(service)
-    return await _run_container_gql_command(
-        request, service, mapper.add_image_mutation(), body.image, _GQL_IMAGE_TIMEOUT
-    )
+    try:
+        _validate_image_ref(body.image)
+        service = get_session_vyos_service(request)
+        mapper = _container_mapper(service)
+        return await _run_container_gql_command(
+            request, service, mapper.add_image_mutation(), body.image, _GQL_IMAGE_TIMEOUT
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in container_image_pull_ref")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/image/delete-ref", response_model=ContainerSSHResponse)
 async def container_image_delete_ref(request: Request, body: ContainerImageRefRequest):
     """Delete an image by reference (delete container image <image-ref>)."""
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    _validate_image_ref(body.image)
-    _refuse_stack_image(body.image)
-    service = get_session_vyos_service(request)
-    mapper = _container_mapper(service)
-    return await _run_container_gql_command(
-        request, service, mapper.delete_image_mutation(), body.image, _GQL_QUICK_TIMEOUT
-    )
+    try:
+        _validate_image_ref(body.image)
+        _refuse_stack_image(body.image)
+        service = get_session_vyos_service(request)
+        mapper = _container_mapper(service)
+        return await _run_container_gql_command(
+            request, service, mapper.delete_image_mutation(), body.image, _GQL_QUICK_TIMEOUT
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in container_image_delete_ref")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/image/add", response_model=ContainerSSHResponse)
@@ -818,13 +869,19 @@ async def container_image_pull_configured(request: Request, body: ContainerImage
     pull that ref.
     """
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    service = get_session_vyos_service(request)
-    mapper = _container_mapper(service)
-    _require_container_name(mapper, body.container_name)
-    image = await _configured_container_image(service, mapper, body.container_name)
-    return await _run_container_gql_command(
-        request, service, mapper.add_image_mutation(), image, _GQL_IMAGE_TIMEOUT
-    )
+    try:
+        service = get_session_vyos_service(request)
+        mapper = _container_mapper(service)
+        _require_container_name(mapper, body.container_name)
+        image = await _configured_container_image(service, mapper, body.container_name)
+        return await _run_container_gql_command(
+            request, service, mapper.add_image_mutation(), image, _GQL_IMAGE_TIMEOUT
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in container_image_pull_configured")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/image/delete", response_model=ContainerSSHResponse)
@@ -835,34 +892,47 @@ async def container_image_delete(request: Request, body: ContainerImageRequest):
     image is resolved from the container's config first.
     """
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    if appliance_mode.is_appliance() and appliance_mode.is_stack_container(body.container_name):
-        raise HTTPException(status_code=400, detail=appliance_mode.STACK_GUARD_DETAIL)
-    service = get_session_vyos_service(request)
-    mapper = _container_mapper(service)
-    _require_container_name(mapper, body.container_name)
-    image = await _configured_container_image(service, mapper, body.container_name)
-    _refuse_stack_image(image)
-    return await _run_container_gql_command(
-        request, service, mapper.delete_image_mutation(), image, _GQL_QUICK_TIMEOUT
-    )
+    try:
+        if appliance_mode.is_appliance() and appliance_mode.is_stack_container(body.container_name):
+            raise HTTPException(status_code=400, detail=appliance_mode.STACK_GUARD_DETAIL)
+        service = get_session_vyos_service(request)
+        mapper = _container_mapper(service)
+        _require_container_name(mapper, body.container_name)
+        image = await _configured_container_image(service, mapper, body.container_name)
+        _refuse_stack_image(image)
+        return await _run_container_gql_command(
+            request, service, mapper.delete_image_mutation(), image, _GQL_QUICK_TIMEOUT
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in container_image_delete")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/restart", response_model=ContainerSSHResponse)
 async def container_restart(request: Request, body: ContainerImageRequest):
-    """Restart a running container (restart container name <name>)."""
+    """Restart a running container (restart container <name>)."""
     await require_write_permission(request, FeatureGroup.CONTAINER)
-    service = get_session_vyos_service(request)
-    mapper = _container_mapper(service)
-    _require_container_name(mapper, body.container_name)
-    return await _run_container_gql_command(
-        request, service, mapper.restart_mutation(), body.container_name, _GQL_QUICK_TIMEOUT
-    )
+    try:
+        service = get_session_vyos_service(request)
+        mapper = _container_mapper(service)
+        _require_container_name(mapper, body.container_name)
+        return await _run_container_gql_command(
+            request, service, mapper.restart_mutation(), body.container_name, _GQL_QUICK_TIMEOUT
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in container_restart")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # ============================================================================
-# Show Endpoints — read-only device queries via pyvyos (no SSH required)
+# Show Endpoints — read-only device queries (no SSH required)
 # ============================================================================
 
+_RUNNING_IMAGE_FAILED = "Failed to read the image the container runs"
 _IMAGES_SHOW_FAILED = "Failed to list container images"
 _LOG_SHOW_FAILED = "Failed to retrieve container log"
 
@@ -885,6 +955,72 @@ async def _show_output(service: Any, path: List[str], detail: str) -> str:
         )
         raise HTTPException(status_code=502, detail=response.error or detail)
     return response.result if isinstance(response.result, str) else ""
+
+
+def _rows(data: Dict[str, Any], alias: str) -> List[Dict[str, Any]]:
+    """The rows one op of ``running_image_query`` answered; 502 when that read failed."""
+    result = gql_result(data, alias)
+    if not isinstance(result, list):
+        text = gql_errors(data, alias)
+        logger.warning("Container GraphQL %s failed: %s", alias, text)
+        raise HTTPException(status_code=502, detail=text or _RUNNING_IMAGE_FAILED)
+    return [row for row in result if isinstance(row, dict)]
+
+
+def _running_image(
+    containers: List[Dict[str, Any]], images: List[Dict[str, Any]], container_name: str
+) -> ContainerRunningImageResponse:
+    """Whether a container runs, and runs the image its reference points at now.
+
+    Podman keeps the image id and the full reference a container was started
+    with. A pull moves the reference to another id, which the container takes
+    only when it starts again.
+    """
+    entry = next((c for c in containers if container_name in (c.get("names") or [])), None)
+    if entry is None:
+        return ContainerRunningImageResponse()
+    reference = entry.get("image")
+    pulled = {
+        image.get("id")
+        for image in images
+        if reference in [*(image.get("names") or []), *(image.get("repo_digests") or [])]
+    }
+    return ContainerRunningImageResponse(
+        running=entry.get("state") == "running",
+        container_id=entry.get("id"),
+        up_to_date=entry.get("image_id") in pulled,
+    )
+
+
+@router.get("/image/running", response_model=ContainerRunningImageResponse)
+async def get_container_running_image(http_request: Request, container_name: str):
+    """Return whether a container runs the image that was pulled last.
+
+    A restart that did not happen leaves the container on its old image, and
+    the restart of VyManager's own backend cannot answer for itself.
+    """
+    await require_read_permission(http_request, FeatureGroup.CONTAINER)
+    try:
+        service = get_session_vyos_service(http_request)
+        mapper = _container_mapper(service)
+        _require_container_name(mapper, container_name)
+        body = await _post_container_gql(
+            service, CONTAINERS_ALIAS, mapper.running_image_query(), {}, _GQL_QUICK_TIMEOUT
+        )
+        refused = _transport_errors(body)
+        if refused:
+            logger.warning("Container GraphQL running image query refused: %s", refused)
+            raise HTTPException(status_code=502, detail=refused)
+        data = _json_object(body.get("data"))
+        return _running_image(_rows(data, CONTAINERS_ALIAS), _rows(data, IMAGES_ALIAS), container_name)
+    except httpx.TimeoutException:
+        logger.warning("Container GraphQL running image query timed out")
+        raise HTTPException(status_code=504, detail=_RUNNING_IMAGE_FAILED)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in get_container_running_image")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/images", response_model=ContainerImagesResponse)
@@ -954,33 +1090,50 @@ def _require_container_path(path: str) -> None:
 async def check_base_dir(http_request: Request):
     """Check whether /config/containers exists on the device."""
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
-    result = await _run_shell_command(
-        http_request,
-        "test -d /config/containers && echo exists || echo missing",
-    )
-    if not result.success:
-        # A failed check is not a missing directory: do not offer to create it.
-        raise HTTPException(status_code=502, detail=result.error or "Command failed")
-    return ContainerBaseDirResponse(exists="exists" in (result.output or ""))
+    try:
+        mapper = _files_mapper(http_request)
+        result = await _run_shell_command(http_request, mapper.base_dir_check_command())
+        if not result.success:
+            # A failed check is not a missing directory: do not offer to create it.
+            raise HTTPException(status_code=502, detail=result.error or "Command failed")
+        return ContainerBaseDirResponse(exists="exists" in (result.output or ""))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in check_base_dir")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/base-dir", response_model=ContainerSSHResponse)
 async def create_base_dir(http_request: Request):
     """Create /config/containers on the device."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
-    return await _run_shell_command(http_request, "sudo mkdir -p /config/containers")
+    try:
+        mapper = _files_mapper(http_request)
+        return await _run_shell_command(http_request, mapper.make_dirs_command([VOLUME_BASE]))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in create_base_dir")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/mkdir", response_model=ContainerSSHResponse)
 async def create_container_dirs(http_request: Request, body: ContainerMkdirRequest):
     """Create one or more directories under /config/containers/."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
-    if not body.paths:
-        return ContainerSSHResponse(success=True)
-    for path in body.paths:
-        _require_container_path(path)
-    quoted = " ".join(shlex.quote(p) for p in body.paths)
-    return await _run_shell_command(http_request, f"sudo mkdir -p {quoted}")
+    try:
+        if not body.paths:
+            return ContainerSSHResponse(success=True)
+        for path in body.paths:
+            _require_container_path(path)
+        mapper = _files_mapper(http_request)
+        return await _run_shell_command(http_request, mapper.make_dirs_command(body.paths))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in create_container_dirs")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 class ContainerTouchRequest(BaseModel):
@@ -1002,55 +1155,75 @@ class ContainerFileWriteRequest(BaseModel):
 async def touch_container_files(http_request: Request, body: ContainerTouchRequest):
     """Create one or more files under /config/containers/ without truncating existing ones."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
-    if not body.paths:
-        return ContainerSSHResponse(success=True)
-    for path in body.paths:
-        _require_container_path(path)
-    quoted = " ".join(shlex.quote(p) for p in body.paths)
-    return await _run_shell_command(http_request, f"sudo touch {quoted}")
+    try:
+        if not body.paths:
+            return ContainerSSHResponse(success=True)
+        for path in body.paths:
+            _require_container_path(path)
+        mapper = _files_mapper(http_request)
+        return await _run_shell_command(http_request, mapper.touch_files_command(body.paths))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in touch_container_files")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.get("/file", response_model=ContainerFileResponse)
 async def read_container_file(http_request: Request, path: str):
     """Read a file under /config/containers/."""
     await require_read_permission(http_request, FeatureGroup.CONTAINER)
-    _require_container_path(path)
-    result = await _run_shell_command(http_request, f"sudo cat {shlex.quote(path)}", strip_output=False)
-    if not result.success:
-        return ContainerFileResponse(success=False, error=result.error)
-    return ContainerFileResponse(success=True, content=result.output or "")
+    try:
+        _require_container_path(path)
+        mapper = _files_mapper(http_request)
+        result = await _run_shell_command(http_request, mapper.read_file_command(path), strip_output=False)
+        if not result.success:
+            return ContainerFileResponse(success=False, error=result.error)
+        return ContainerFileResponse(success=True, content=result.output or "")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in read_container_file")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/file", response_model=ContainerSSHResponse)
 async def write_container_file(http_request: Request, body: ContainerFileWriteRequest):
     """Back up then overwrite a file under /config/containers/."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
-    _require_container_path(body.path)
-    bak = body.path + ".bak"
-    if not _SAFE_CONTAINER_SUBPATH_RE.fullmatch(bak):
-        raise HTTPException(status_code=400, detail="Backup path invalid")
-    ssh_conn = await _get_ssh_connection(http_request)
     try:
-        await asyncio.wait_for(
-            ssh_conn.run(f"sudo cp {shlex.quote(body.path)} {shlex.quote(bak)} 2>/dev/null || true", check=False),
-            timeout=_SSH_QUICK_TIMEOUT,
-        )
-        result = await asyncio.wait_for(
-            ssh_conn.run(f"sudo tee {shlex.quote(body.path)} > /dev/null", input=body.content, check=False),
-            timeout=_SSH_QUICK_TIMEOUT,
-        )
-        success = result.exit_status == 0
-        return ContainerSSHResponse(
-            success=success,
-            error=None if success else (_ssh_text(result.stderr).strip() or "Write failed"),
-        )
-    except asyncio.TimeoutError:
-        return ContainerSSHResponse(success=False, error="Command timed out")
-    except asyncssh.Error as exc:
-        logger.warning("Container SSH file write failed: %s", exc)
-        return ContainerSSHResponse(success=False, error="SSH command failed")
-    finally:
-        ssh_conn.close()
+        _require_container_path(body.path)
+        bak = body.path + ".bak"
+        if not _SAFE_CONTAINER_SUBPATH_RE.fullmatch(bak):
+            raise HTTPException(status_code=400, detail="Backup path invalid")
+        mapper = _files_mapper(http_request)
+        ssh_conn = await _get_ssh_connection(http_request)
+        try:
+            await asyncio.wait_for(
+                ssh_conn.run(mapper.back_up_file_command(body.path, bak), check=False),
+                timeout=_SSH_QUICK_TIMEOUT,
+            )
+            result = await asyncio.wait_for(
+                ssh_conn.run(mapper.write_file_command(body.path), input=body.content, check=False),
+                timeout=_SSH_QUICK_TIMEOUT,
+            )
+            success = result.exit_status == 0
+            return ContainerSSHResponse(
+                success=success,
+                error=None if success else (_ssh_text(result.stderr).strip() or "Write failed"),
+            )
+        except asyncio.TimeoutError:
+            return ContainerSSHResponse(success=False, error="Command timed out")
+        except asyncssh.Error as exc:
+            logger.warning("Container SSH file write failed: %s", exc)
+            return ContainerSSHResponse(success=False, error="SSH command failed")
+        finally:
+            ssh_conn.close()
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in write_container_file")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 class ContainerRmdirRequest(BaseModel):
@@ -1061,5 +1234,12 @@ class ContainerRmdirRequest(BaseModel):
 async def remove_container_dir(http_request: Request, body: ContainerRmdirRequest):
     """Recursively remove a directory under /config/containers/."""
     await require_write_permission(http_request, FeatureGroup.CONTAINER)
-    _require_container_path(body.path)
-    return await _run_shell_command(http_request, f"sudo rm -rf {shlex.quote(body.path)}")
+    try:
+        _require_container_path(body.path)
+        mapper = _files_mapper(http_request)
+        return await _run_shell_command(http_request, mapper.remove_dir_command(body.path))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in remove_container_dir")
+        raise HTTPException(status_code=500, detail="Internal server error")
