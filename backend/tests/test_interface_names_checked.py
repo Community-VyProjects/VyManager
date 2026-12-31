@@ -197,6 +197,8 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("DNSForwardingMapper", "get_auth_record_disable"): {"kind": "a"},
     ("DNSForwardingMapper", "get_auth_record_ttl"): {"kind": "a"},
     ("DNSForwardingMapper", "get_auth_record_ttl_delete"): {"kind": "a"},
+    ("DefaultRouteMapper", "answered"): {"gql": None},
+    ("DefaultRouteMapper", "interface"): {"gql": None},
     ("FirewallFamilyMapper", "chain_path"): {"chain": "forward", "node": "description"},
     ("FirewallFamilyMapper", "rule_path"): (
         {"chain": "forward", "node": "inbound-interface name"},
@@ -205,6 +207,7 @@ METHOD_SAMPLES: Dict[Tuple[str, str], Union[Dict[str, Any], Tuple[Dict[str, Any]
     ("FirewallGlobalOptionsMapperV1_5", "get_timeout"): {"leaf": ["icmp"]},
     ("FirewallGlobalOptionsMapperV1_5", "get_timeout_leaf_path"): {"leaf": ["icmp"]},
     ("FirewallZonesMapper", "zone_members"): {"zone": {}, "vrf_names": set()},
+    ("HighAvailabilityMapper", "enabled_vrrp_addresses"): {"section": {}},
     ("IsisMapper", "get_frr_lfa_tiebreaker_index_path"): {"level": "level-1"},
     ("IsisMapper", "get_redistribute_metric_path"): {"af": "ipv4", "protocol": "static", "level": "level-1"},
     ("IsisMapper", "get_redistribute_route_map_path"): {"af": "ipv4", "protocol": "static", "level": "level-1"},

@@ -7,13 +7,8 @@ summary count. Read-only and op-mode only: this endpoint never applies an
 update and never fetches the reported ISO URL.
 
 Security / safety notes:
-- Authorization reuses the exact RBAC-filtered instance query used by
-  ``/session/sites/{site_id}/instances`` (site ADMIN sees all; everyone else
-  is restricted to ``user_instance_roles`` matching instanceId or siteId), then
-  additionally requires SYSTEM read on the active instance and, for everyone
-  but a site or org ADMIN, on each listed instance. An API token limited to
-  sites or instances gets those of them only. A foreign/invalid site_id
-  yields an empty list, not data.
+- The instances come from ``site_access``: those the user may read SYSTEM of.
+  SYSTEM read on the active instance is required as well.
 - The fan-out is the only new resource risk, so it is bounded: the instance's
   configured timeout on each of a check's two reads, a concurrency semaphore,
   and a short server-side TTL cache keyed by instance id (shared across
@@ -33,10 +28,10 @@ from starlette.concurrency import run_in_threadpool
 
 import device_keys
 from fastapi_permissions import require_read_permission
-from middleware.session import SERVICE_SELECT, service_instance, token_allows_instance
-from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
-from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
+from middleware.session import service_instance
+from rbac_permissions import FeatureGroup
 from session_vyos_service import instance_service
+from site_access import readable_site_instances
 from system_updates import UpdatesRefused, read_system_updates
 
 import logging
@@ -174,72 +169,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     user_id = request.state.user["id"]
 
     row_read = device_keys.read_time()
-    async with request_scoped_conn(request) as conn:
-        # Reuse the proven RBAC-filtered enumeration: site ADMIN sees all
-        # instances in the site; everyone else is limited to instances they
-        # have an explicit role on (instance- or site-scoped grant).
-        user_site_role = await conn.fetchval(
-            "SELECT role FROM users WHERE id = $1", user_id
-        )
-
-        # Under org enforcement, an org ADMIN/OWNER of the site's organization
-        # also sees all of its instances (mirrors the site/instance listings
-        # and the permission layer). Inert while enforcement is off.
-        org_admin = org_enforcement_enabled() and await conn.fetchval(
-            """
-            SELECT 1 FROM sites s
-            JOIN org_memberships m ON m."orgId" = s."orgId"
-            WHERE s.id = $1 AND m."userId" = $2
-                  AND m."orgRole" IN ('ADMIN', 'OWNER')
-            """,
-            site_id,
-            user_id,
-        )
-
-        if user_site_role == "ADMIN" or org_admin:
-            instances = await conn.fetch(
-                f"""
-                SELECT {SERVICE_SELECT}, s."orgId" as org_id
-                FROM instances i
-                JOIN sites s ON i."siteId" = s.id
-                WHERE i."siteId" = $1
-                ORDER BY i.name
-                """,
-                site_id,
-            )
-        else:
-            instances = await conn.fetch(
-                f"""
-                SELECT DISTINCT {SERVICE_SELECT}, s."orgId" as org_id
-                FROM instances i
-                JOIN sites s ON i."siteId" = s.id
-                JOIN user_instance_roles uir
-                    ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                    AND uir."userId" = $2
-                WHERE i."siteId" = $1
-                ORDER BY i.name
-                """,
-                site_id,
-                user_id,
-            )
-            # A role on the instance or its site is not SYSTEM read: an
-            # OPERATOR/VIEWER's feature grants decide, per instance, as
-            # require_read_permission does for the active instance.
-            org_id = org_id_from_state(request)
-            instances = [
-                inst
-                for inst in instances
-                if await check_permission(
-                    conn,
-                    user_id,
-                    inst["instance_id"],
-                    FeatureGroup.SYSTEM,
-                    PermissionLevel.READ,
-                    org_id=org_id,
-                )
-            ]
-
-    instances = [inst for inst in instances if token_allows_instance(request, inst["instance_id"], inst["site_id"])]
+    instances = [one.row for one in await readable_site_instances(request, site_id, user_id, (FeatureGroup.SYSTEM,))]
 
     now = time.monotonic()
     to_fetch: List[Mapping[str, Any]] = []

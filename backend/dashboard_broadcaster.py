@@ -8,7 +8,7 @@ own their live data. One pump per VyOS instance serves every subscriber.
 import asyncio
 import json
 import logging
-from typing import Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, cast
 
 import httpx
 import requests
@@ -532,8 +532,13 @@ class DeviceDataBroadcaster:
 
     def _unregister(self) -> None:
         """Leave the registry, unless a newer pump of this instance took the place."""
-        if _broadcasters.get(self._key) is self:
-            del _broadcasters[self._key]
+        registry = self._registry()
+        if registry.get(self._key) is self:
+            del registry[self._key]
+
+    def _registry(self) -> Dict[str, Any]:
+        """The running pumps of this kind, by instance id."""
+        return _broadcasters
 
     def _has_interest(self, name: str) -> bool:
         return any(name in interests for _, interests in self._subscribers)
@@ -1103,6 +1108,10 @@ class DeviceDataBroadcaster:
         self._cycle += 1
         return True
 
+    def _interval(self) -> float:
+        """Seconds between two poll cycles."""
+        return _FAST_INTERVAL
+
     async def _run(self) -> None:
         # The task starts inside whichever request subscribed first and would
         # inherit its staging marker: the dashboard shows the router itself.
@@ -1113,7 +1122,7 @@ class DeviceDataBroadcaster:
             while self._subscribers:
                 if self._service_is_current() and not await self._poll():
                     continue  # the service changed: read the new one at once
-                await asyncio.sleep(_FAST_INTERVAL)
+                await asyncio.sleep(self._interval())
         except asyncio.CancelledError:
             raise
         finally:

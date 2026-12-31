@@ -104,6 +104,7 @@ import settings from "./settings.json";
 import sharedMisc from "./sharedMisc.json";
 import sharedUi from "./sharedUi.json";
 import sidebar from "./sidebar.json";
+import siteOverview from "./siteOverview.json";
 import sites from "./sites.json";
 import sla from "./sla.json";
 import snmp from "./snmp.json";
@@ -239,6 +240,7 @@ const messages = {
   sharedMisc,
   sharedUi,
   sidebar,
+  siteOverview,
   sites,
   sla,
   snmp,

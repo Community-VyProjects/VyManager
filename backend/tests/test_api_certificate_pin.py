@@ -775,8 +775,8 @@ def test_every_httpx_client_for_a_router_takes_its_verify_from_the_service_confi
                     or (isinstance(verify, ast.Name) and verify.id in from_config)
                 ), f"{name}:{node.lineno} reaches a router's API without service.config.verify"
                 checked += 1
-    # The dashboard, hardware, firewall, PPPoE, dynamic DNS, DHCP, IPsec and container reads.
-    assert checked == 14
+    # The dashboard, hardware, firewall, PPPoE, dynamic DNS, DHCP, IPsec, container and site overview reads.
+    assert checked == 15
 
 
 # ---------------------------------------------------------------------------

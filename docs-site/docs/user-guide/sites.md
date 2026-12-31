@@ -69,6 +69,16 @@ Deleting an instance that is not on an SSH user of your own, active or inactive,
 
 Deleting a site that has such instances offers the same for all of them, ticked by default when at least one of them is on the `vymanager` user. The keys are removed one instance at a time before the site is deleted. The first router that cannot be changed stops the delete: the message names the instance and the reason, the site and its instances stay, and keys already removed stay removed. Trying the delete again passes the routers that no longer hold a key. A removal that could not be saved stops the delete too: **Save and delete** saves that router's whole configuration and goes on, and asks again for the next router that needs it.
 
+## Site overview
+
+A selected site has two tabs, **Overview** and **Instances**; the browser remembers which one you used last. Overview shows every router of the site live, one row each: CPU load, memory, disk, WAN traffic with a graph of the last two minutes, and the state of its VRRP groups. Clicking a row connects to that router.
+
+Routers with a problem come first, and each row names its worst one. The buttons above the list count the routers per kind of problem and limit the list to that kind. On a site with more than 10 routers, those without a problem are folded away while others have one. Once the page is open, high CPU, memory or disk use has to last 20 seconds before it counts, and a VRRP problem 45 seconds, so a short spike or a normal failover raises nothing. What is already wrong when the page opens shows at once. A value that cannot be read shows as a dash, and the row says so; it is never taken for healthy.
+
+WAN traffic is that of the interface the default route leaves by. Pick another one under the numbers; the choice is kept in this browser. The same VRRP group on two routers is recognised by its VRID and virtual addresses, whatever each router calls it.
+
+You see the routers you have access to, and of each only what your permissions allow. The data is read over GraphQL, so a router with GraphQL turned off shows **No live data**. Counters are read every 5 seconds, the other values every 15, and VRRP states every 30, only on routers that have VRRP configured. Nothing is read while nobody has an overview open.
+
 ## Fleet updates
 
 A rollup panel above the instance list summarizes `show system updates` across the site: how many routers have updates available, how many are unreachable or failed the check. A detail dialog lists per-instance status — up to date, update available with version, not configured, check failed (the router got no version from its check URL, or refused the read), inactive, unreachable — with a re-check button. This is informational only; nothing here installs updates. The reachability dot on each instance card comes from the same poll. A router whose API certificate was refused shows as unreachable here; connecting to it says why.

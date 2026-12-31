@@ -347,6 +347,38 @@ async def org_unit_of_work(
         yield conn
 
 
+@asynccontextmanager
+async def site_conn(request: Request, site_id: str) -> AsyncIterator[asyncpg.Connection]:
+    """One short connection for reading a site the request names, in that site's organization.
+
+    The site manager shows a site while the browser is connected to no router,
+    or to one of another organization, so the request's own context says
+    nothing about it. The caller has to be a member of the site's organization
+    or a System Administrator. For anyone else, and for an unknown site, the
+    organization stays empty: under row-level security nothing is found. What
+    the user may see within the organization is for the caller to ask.
+    """
+    user = getattr(request.state, "user", None)
+    async with _require_pool(request).acquire() as conn:
+        async with conn.transaction():
+            # Bootstrap bypass, as in _scoped_transaction; the real context is set below.
+            await conn.execute("SELECT set_config('app.is_system_admin', 'true', true)")
+            # Not the role in request.state: an open stream asks again long after its request began.
+            role = user and await conn.fetchval("SELECT role FROM users WHERE id = $1", user["id"])
+            is_admin = role == "ADMIN"
+            org_id = await conn.fetchval(
+                'SELECT s."orgId" FROM sites s WHERE s.id = $1 AND ($3 OR EXISTS ('
+                'SELECT 1 FROM org_memberships m WHERE m."orgId" = s."orgId" AND m."userId" = $2))',
+                site_id, user["id"] if user else None, is_admin)
+            await conn.execute(
+                "SELECT set_config('app.org_id', $1, true),"
+                "       set_config('app.is_system_admin', $2, true)",
+                org_id or "",
+                "true" if is_admin else "false",
+            )
+            yield conn
+
+
 def _ws_pool(websocket) -> asyncpg.Pool:
     pool = getattr(websocket.app.state, "db_pool", None)
     if pool is None:

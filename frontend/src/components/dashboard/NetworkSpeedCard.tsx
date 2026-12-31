@@ -37,6 +37,8 @@ import Link from "next/link";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
 import { useStreamSnapshot } from "@/hooks/useStreamSnapshot";
+import { formatBitRate } from "@/lib/bit-rate";
+import { DOWNLOAD_COLOR, UPLOAD_COLOR } from "@/lib/traffic-colors";
 import { interfaceDescription } from "@/lib/interface-description";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetConfigResponse } from "@/lib/api/types/ethernet";
@@ -85,13 +87,6 @@ interface NetworkSpeedCardProps {
 // Helpers
 // ============================================================================
 
-function formatSpeed(bps: number): string {
-  if (bps >= 1e9) return `${(bps / 1e9).toFixed(2)} Gbps`;
-  if (bps >= 1e6) return `${(bps / 1e6).toFixed(2)} Mbps`;
-  if (bps >= 1e3) return `${(bps / 1e3).toFixed(1)} Kbps`;
-  return `${Math.round(bps)} bps`;
-}
-
 function xTickFormatter(secsAgo: number, nowLabel: string): string {
   if (secsAgo === 0) return nowLabel;
   const abs = Math.abs(secsAgo);
@@ -99,14 +94,6 @@ function xTickFormatter(secsAgo: number, nowLabel: string): string {
   const m = Math.floor(abs / 60);
   const s = abs % 60;
   return s ? `${m}m${s}s` : `${m}m`;
-}
-
-function yTickFormatter(bps: number): string {
-  if (bps === 0) return "0";
-  if (bps >= 1e9) return `${(bps / 1e9).toFixed(1)}G`;
-  if (bps >= 1e6) return `${(bps / 1e6).toFixed(1)}M`;
-  if (bps >= 1e3) return `${(bps / 1e3).toFixed(0)}K`;
-  return `${Math.round(bps)}`;
 }
 
 // ============================================================================
@@ -144,7 +131,7 @@ function SpeedTooltip({ active, payload, label }: CustomTooltipProps) {
             {tc("inlineLabel", { label: p.dataKey === "rx" ? t("networkSpeed.download") : t("networkSpeed.upload") })}
           </span>
           <span className="font-semibold tabular-nums" style={{ color: p.color }}>
-            {formatSpeed(p.value)}
+            {formatBitRate(p.value)}
           </span>
         </div>
       ))}
@@ -391,22 +378,22 @@ export function NetworkSpeedCard({
             {/* Current speed stats */}
             <div className="flex items-center justify-between mb-3 shrink-0">
               <div className="flex items-center gap-1.5">
-                <ArrowDown className="h-4 w-4 text-blue-500" />
-                <span className="text-sm font-semibold tabular-nums text-blue-500">
-                  {formatSpeed(currentRx)}
+                <ArrowDown className="h-4 w-4" style={{ color: DOWNLOAD_COLOR }} />
+                <span className="text-sm font-semibold tabular-nums">
+                  {formatBitRate(currentRx)}
                 </span>
                 <span className="text-xs text-muted-foreground">{t("networkSpeed.down")}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">{t("networkSpeed.up")}</span>
-                <span className="text-sm font-semibold tabular-nums text-orange-500">
-                  {formatSpeed(currentTx)}
+                <span className="text-sm font-semibold tabular-nums">
+                  {formatBitRate(currentTx)}
                 </span>
-                <ArrowUp className="h-4 w-4 text-orange-500" />
+                <ArrowUp className="h-4 w-4" style={{ color: UPLOAD_COLOR }} />
               </div>
             </div>
 
-            {/* Chart — wrapper applies theme colors via CSS rules (SVG attrs can't resolve CSS vars) */}
+            {/* Chart — wrapper gives the text and the grid their theme colors */}
             <div className="flex-1 min-h-0 [&_.recharts-text]:fill-muted-foreground [&_.recharts-cartesian-grid_line]:stroke-border">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
@@ -415,12 +402,12 @@ export function NetworkSpeedCard({
                 >
                   <defs>
                     <linearGradient id="rxGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={DOWNLOAD_COLOR} stopOpacity={0.35} />
+                      <stop offset="95%" stopColor={DOWNLOAD_COLOR} stopOpacity={0.02} />
                     </linearGradient>
                     <linearGradient id="txGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f97316" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#f97316" stopOpacity={0.02} />
+                      <stop offset="5%" stopColor={UPLOAD_COLOR} stopOpacity={0.35} />
+                      <stop offset="95%" stopColor={UPLOAD_COLOR} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
 
@@ -439,17 +426,17 @@ export function NetworkSpeedCard({
 
                   <YAxis
                     domain={[0, yMax]}
-                    tickFormatter={yTickFormatter}
+                    tickFormatter={formatBitRate}
                     tick={{ fontSize: 10 }}
                     axisLine={false}
                     tickLine={false}
-                    width={44}
+                    width={64}
                   />
 
                   <Tooltip
                     content={<SpeedTooltip />}
                     cursor={{
-                      stroke: "#94a3b8",
+                      stroke: "var(--border)",
                       strokeWidth: 1,
                       strokeDasharray: "4 4",
                     }}
@@ -458,7 +445,7 @@ export function NetworkSpeedCard({
                   <Area
                     type="monotone"
                     dataKey="rx"
-                    stroke="#3b82f6"
+                    stroke={DOWNLOAD_COLOR}
                     strokeWidth={2}
                     fill="url(#rxGradient)"
                     dot={false}
@@ -469,7 +456,7 @@ export function NetworkSpeedCard({
                   <Area
                     type="monotone"
                     dataKey="tx"
-                    stroke="#f97316"
+                    stroke={UPLOAD_COLOR}
                     strokeWidth={2}
                     fill="url(#txGradient)"
                     dot={false}
@@ -483,11 +470,11 @@ export function NetworkSpeedCard({
             {/* Legend */}
             <div className="flex items-center justify-center gap-4 mt-2 shrink-0">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="inline-block h-2.5 w-4 rounded-sm bg-blue-500 opacity-80" />
+                <span className="inline-block h-2.5 w-4 rounded-sm opacity-80" style={{ backgroundColor: DOWNLOAD_COLOR }} />
                 {t("networkSpeed.legendDownload")}
               </div>
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="inline-block h-2.5 w-4 rounded-sm bg-orange-500 opacity-80" />
+                <span className="inline-block h-2.5 w-4 rounded-sm opacity-80" style={{ backgroundColor: UPLOAD_COLOR }} />
                 {t("networkSpeed.legendUpload")}
               </div>
             </div>

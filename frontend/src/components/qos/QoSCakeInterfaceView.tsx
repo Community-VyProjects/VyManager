@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, CheckCircle2, Network } from "lucide-react";
 import { QoSCakeStats } from "@/lib/api/qos";
 import { formatBytes } from "@/lib/utils";
-import { formatBitrate } from "@/hooks/useQoSRates";
+import { formatBitRate } from "@/lib/bit-rate";
 
 /**
  * Renders one CAKE interface: header (policy / diffserv / flow mode), an
@@ -58,7 +58,7 @@ export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live:
             style={{ width: `${pct}%` }}
           />
         </div>
-        <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums">{formatBitrate(live)}</span>
+        <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums">{formatBitRate(live)}</span>
       </div>
 
       {/* Per-tin table */}
@@ -82,7 +82,7 @@ export function QoSCakeInterfaceView({ cake, live }: { cake: QoSCakeStats; live:
                     {tin.key ? t(`cake.tins.${tin.key}`) : t("cake.tinNumber", { number: tin.index })}
                   </td>
                   <td className="py-1 px-2 text-right tabular-nums text-muted-foreground">
-                    {tin.threshold_rate != null ? formatBitrate(tin.threshold_rate) : "—"}
+                    {tin.threshold_rate != null ? formatBitRate(tin.threshold_rate) : "—"}
                   </td>
                   <td className="py-1 px-2 text-right tabular-nums">{formatBytes(tin.sent_bytes)}</td>
                   <td className="py-1 px-2 text-right tabular-nums">{tin.sent_packets.toLocaleString()}</td>

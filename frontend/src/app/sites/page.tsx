@@ -49,6 +49,7 @@ import { useOrgStore } from "@/store/org-store";
 import { OrgSwitcher } from "@/components/organizations/OrgSwitcher";
 import { InstanceCard } from "@/components/sites/InstanceCard";
 import { InstanceTableView } from "@/components/sites/InstanceTableView";
+import { SiteOverview } from "@/components/sites/SiteOverview";
 import { SiteUpdatesPanel } from "@/components/sites/SiteUpdatesPanel";
 import { useSiteUpdates } from "@/hooks/useSiteUpdates";
 import { reachabilityOf } from "@/lib/api/system-updates";
@@ -81,6 +82,8 @@ import { ApiTokensPanel } from "@/components/tokens/ApiTokensPanel";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { PartLoading } from "@/components/ui/part-loading";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { lastSitesView, rememberSitesView, type SitesView } from "@/lib/site-overview-choices";
 import { cn } from "@/lib/utils";
 import { hideSiteInventory } from "@/lib/appliance";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
@@ -122,6 +125,7 @@ export default function SitesPage() {
   const t = useTranslations("sites");
   const ts = useTranslations("sidebar");
   const tc = useTranslations("common");
+  const to = useTranslations("siteOverview");
 
   // Auth session
   const { data: session } = useSession();
@@ -141,6 +145,8 @@ export default function SitesPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [instanceSearchQuery, setInstanceSearchQuery] = useState("");
+  // The page is drawn in the browser only once the sites are read, so storage is there to ask.
+  const [sitesView, setSitesView] = useState<SitesView>(lastSitesView);
   const [instanceViewMode, setInstanceViewMode] = useState<"cards" | "table">("cards");
 
   // Sites are read per organization, and again whenever `sitesReload` is bumped.
@@ -309,6 +315,21 @@ export default function SitesPage() {
     }
     setConnect(null);
     router.push("/");
+  };
+
+  const showSitesView = (view: SitesView) => {
+    setSitesView(view);
+    rememberSitesView(view);
+  };
+
+  const openFromOverview = (instanceId: string) => {
+    if (busy) return;
+    if (activeSession?.instance_id === instanceId) {
+      router.push("/");
+      return;
+    }
+    const instance = instances.find((one) => one.id === instanceId);
+    if (instance) void handleConnect(instance);
   };
 
   const openSiteEditor = (existing: Site | null) => {
@@ -811,9 +832,13 @@ export default function SitesPage() {
         {/* Right Main Content - Instances */}
         <SplitPageContent className="flex flex-col">
           {shownSection === "sites" && selectedSite ? (
-            <>
+            <Tabs
+              value={sitesView}
+              onValueChange={(view) => showSitesView(view as SitesView)}
+              className="min-h-0 flex-1 gap-0"
+            >
               {/* Header */}
-              <div className="p-6 pb-4 border-b border-border">
+              <div className={cn("p-6 border-b border-border", sitesView === "overview" ? "pb-0" : "pb-4")}>
                 <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                   <div className="min-w-0 flex-1 basis-48 wrap-anywhere">
                     <h1 className="text-2xl font-bold text-foreground">
@@ -839,8 +864,23 @@ export default function SitesPage() {
                   </div>
                 </div>
 
+                <TabsList
+                  aria-label={to("tabs.label")}
+                  className={cn("rounded-none bg-transparent p-0", sitesView === "instances" && "mb-4")}
+                >
+                  {(["overview", "instances"] as const).map((view) => (
+                    <TabsTrigger
+                      key={view}
+                      value={view}
+                      className="rounded-none border-0 border-b-2 border-transparent px-4 pb-2.5 focus-visible:bg-accent/50 focus-visible:outline-none focus-visible:ring-0 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none dark:data-[state=active]:border-primary dark:data-[state=active]:bg-transparent"
+                    >
+                      {to(`tabs.${view}`)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+
                 {/* Updates rollup */}
-                {instances.length > 0 && (
+                {sitesView === "instances" && instances.length > 0 && (
                   <div className="mb-3">
                     <SiteUpdatesPanel
                       summary={updatesSummary}
@@ -852,7 +892,7 @@ export default function SitesPage() {
                 )}
 
                 {/* Search and View Toggle */}
-                {instances.length > 0 && (
+                {sitesView === "instances" && instances.length > 0 && (
                   <div className="flex items-center gap-3">
                     {/* Search Input */}
                     <div className="relative flex-1 max-w-sm">
@@ -893,8 +933,8 @@ export default function SitesPage() {
                 )}
               </div>
 
-              {/* Instances Grid/Table */}
-              <div className="flex-1 overflow-auto p-6">
+              {/* The shown view: the live overview, or the instances as a grid or table */}
+              <TabsContent key={sitesView} value={sitesView} className="min-h-0 overflow-auto p-6">
                 {!instancesCurrent ? (
                   <PaneLoading />
                 ) : instancesError ? (
@@ -911,6 +951,16 @@ export default function SitesPage() {
                       </p>
                     </div>
                   </div>
+                ) : sitesView === "overview" ? (
+                  // A new key per read of the list: an edited router is then read with its new settings.
+                  <SiteOverview
+                    key={instancesLoad?.key}
+                    siteId={selectedSite.id}
+                    connectingId={connect?.running ? connect.instanceId : null}
+                    connectError={connectError}
+                    busy={busy}
+                    onOpen={openFromOverview}
+                  />
                 ) : filteredInstances.length === 0 ? (
                   <div className="flex items-center justify-center py-12">
                     <div className="text-center">
@@ -959,8 +1009,8 @@ export default function SitesPage() {
                     ))}
                   </div>
                 )}
-              </div>
-            </>
+              </TabsContent>
+            </Tabs>
           ) : shownSection === "user-management" ? (
             <div className="flex-1 overflow-auto p-6">
               <UserManagement />

@@ -192,14 +192,14 @@ def test_site_updates_reads_enforcement_live(monkeypatch, enforced):
     conn = _OrgAdminConn()
 
     @asynccontextmanager
-    async def scoped(_request):
+    async def scoped(_request, _site_id):
         yield conn
 
     async def allow(_request, _group):
         return None
 
     monkeypatch.setattr("org_scope.ORG_ENFORCEMENT", enforced)
-    monkeypatch.setattr("routers.site_updates.site_updates.request_scoped_conn", scoped)
+    monkeypatch.setattr("site_access.site_conn", scoped)
     monkeypatch.setattr("routers.site_updates.site_updates.require_read_permission", allow)
     req = SimpleNamespace(state=SimpleNamespace(user={"id": "u1"}))
     summary = asyncio.run(get_site_updates(req, "s1"))

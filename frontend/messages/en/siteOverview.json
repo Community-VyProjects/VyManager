@@ -1,0 +1,72 @@
+{
+  "tabs": {
+    "label": "Site views",
+    "overview": "Overview",
+    "instances": "Instances"
+  },
+  "online": "{total, plural, one {{online} of # router online} other {{online} of # routers online}}",
+  "stream": {
+    "live": "Live",
+    "reconnecting": "Reconnecting..."
+  },
+  "openFailed": "The overview could not be loaded",
+  "filters": "Show routers with",
+  "all": "All",
+  "kinds": {
+    "down": "Unreachable",
+    "vrrp": "VRRP",
+    "disk": "Disk",
+    "memory": "Memory",
+    "cpu": "CPU",
+    "noData": "No live data",
+    "unread": "Values missing"
+  },
+  "columns": {
+    "router": "Router",
+    "cpu": "CPU",
+    "memory": "Memory",
+    "disk": "Disk",
+    "wan": "WAN traffic, last 2 min",
+    "vrrp": "VRRP"
+  },
+  "status": {
+    "connecting": "Connecting...",
+    "inactive": "Inactive",
+    "healthy": "Healthy",
+    "unseen": "Online",
+    "waiting": "Reading..."
+  },
+  "problems": {
+    "down": "No answer",
+    "downFor": "{minutes, plural, one {No answer for # minute} other {No answer for # minutes}}",
+    "noData": "No live data: GraphQL is off or the API key is refused",
+    "disk": "Disk {percent}% full",
+    "memory": "Memory at {percent}%",
+    "cpu": "CPU load at {percent}%",
+    "masters": "VRRP {group} has two masters",
+    "noMaster": "VRRP {group} has no master",
+    "fault": "VRRP {group} is in fault",
+    "noBackup": "VRRP {group}: its partner {missing} does not answer",
+    "partly": "Some values could not be read",
+    "stopped": "VRRP {group} is not running",
+    "masterUnknown": "VRRP {group}: master unknown, {missing} does not answer"
+  },
+  "more": "+{count} more",
+  "uptime": "up {value}",
+  "vrrpStates": {
+    "MASTER": "Master",
+    "BACKUP": "Backup",
+    "FAULT": "Fault",
+    "stopped": "Not running"
+  },
+  "wanInterface": "WAN interface of {name}: {shown}",
+  "noWan": "Pick WAN",
+  "defaultRoute": "Default route ({name})",
+  "defaultRouteNone": "Default route",
+  "download": "Download {rate}",
+  "upload": "Upload {rate}",
+  "open": "Open {name}",
+  "showHealthy": "{count, plural, one {Show # other router} other {Show # other routers}}",
+  "hideHealthy": "{count, plural, one {Hide # other router} other {Hide # other routers}}",
+  "nothingReadable": "You have no permission to see live data of this site's routers."
+}

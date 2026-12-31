@@ -14,8 +14,13 @@ The running app connects as the table owner, which bypasses ENABLEd
 
 import asyncio
 import os
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+
+from rbac_permissions import FeatureGroup
+from site_access import readable_site_instances
 
 requires_db = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
@@ -124,6 +129,33 @@ def test_rls_org_isolation_and_audit_append_only():
                 "SET app.org_id = ''; SET app.is_system_admin = 'false'",
                 "SELECT id FROM sites WHERE id IN ('rlsA','rlsB')")
             assert none_sites == []
+
+            # The site a request names is read in its own organization, whatever router the
+            # browser is connected to, and only by a member of it.
+            await owner.execute(
+                'INSERT INTO org_memberships (id,"userId","orgId","orgRole","createdAt","updatedAt")'
+                " VALUES ('rlsMB','rlsU','rlsOB','MEMBER',NOW(),NOW())")
+
+            # user_role ADMIN below is what the request began with; the database says VIEWER.
+            async def runtime_role(conn):
+                await conn.execute(f"SET ROLE {RUNTIME}")
+
+            async with asyncpg.create_pool(
+                os.environ["DATABASE_URL"], min_size=1, max_size=1, setup=runtime_role
+            ) as pool:
+                async def readable(site_id, connected_to):
+                    request = SimpleNamespace(
+                        app=SimpleNamespace(state=SimpleNamespace(db_pool=pool)),
+                        state=SimpleNamespace(user={"id": "rlsU"}, org=connected_to, user_role="ADMIN"),
+                    )
+                    found = await readable_site_instances(
+                        cast(Any, request), site_id, "rlsU", (FeatureGroup.NAT, FeatureGroup.FIREWALL_POLICIES))
+                    return [one.row["instance_id"] for one in found]
+
+                for connected_to in (None, {"id": "rlsOA"}, {"id": "rlsOB"}):
+                    assert await readable("rlsB", connected_to) == ["rlsIB"]
+                    assert await readable("rlsA", connected_to) == []
+                    assert await readable("nowhere", connected_to) == []
 
             # audit_logs append-only for the runtime role.
             conn = await asyncpg.connect(os.environ["DATABASE_URL"])

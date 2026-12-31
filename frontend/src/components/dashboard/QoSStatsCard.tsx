@@ -11,7 +11,8 @@ import { CardLiveButton } from "@/components/dashboard/CardLiveButton";
 import { CardStreamError } from "@/components/dashboard/CardStreamError";
 import { CardWaiting } from "@/components/dashboard/CardWaiting";
 import { formatBytes } from "@/lib/utils";
-import { formatBitrate, qosCakeKey, qosSampleKey, useQoSRates } from "@/hooks/useQoSRates";
+import { formatBitRate } from "@/lib/bit-rate";
+import { qosCakeKey, qosSampleKey, useQoSRates } from "@/hooks/useQoSRates";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { useChannelError } from "@/hooks/useChannelError";
 import { QoSInterfaceSelect } from "@/components/qos/QoSInterfaceSelect";
@@ -178,7 +179,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
                           />
                         </div>
                         <span className="w-20 shrink-0 text-right font-mono text-xs tabular-nums">
-                          {formatBitrate(live)}
+                          {formatBitRate(live)}
                         </span>
                       </div>
                     );

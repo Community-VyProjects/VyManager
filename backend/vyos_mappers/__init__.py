@@ -74,6 +74,7 @@ from .system.system_versions import get_system_mapper
 from .system.connections import SystemConnectionsMapper
 from .system.updates import SystemUpdatesMapper
 from .system.environment import SystemEnvironmentMapper
+from .system.default_route import DefaultRouteMapper
 from .power import PowerMapper
 from .high_availability import HighAvailabilityMapper
 from .high_availability.high_availability_versions import get_high_availability_mapper
@@ -254,6 +255,8 @@ CommandMapperRegistry.register_feature("system", get_system_mapper)
 CommandMapperRegistry.register_feature("system_connections", SystemConnectionsMapper)
 # Op-mode show system updates; both versions have it
 CommandMapperRegistry.register_feature("system_updates", SystemUpdatesMapper)
+# Op-mode show ip route 0.0.0.0/0 and show ipv6 route ::/0; both versions have them
+CommandMapperRegistry.register_feature("default_route", DefaultRouteMapper)
 # Op-mode show environment sensors; both versions have it
 CommandMapperRegistry.register_feature("system_environment", SystemEnvironmentMapper)
 # Op-mode reboot, poweroff and show reboot; both versions have them
