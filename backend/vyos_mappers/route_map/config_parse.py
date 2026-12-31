@@ -7,7 +7,7 @@ dict unchanged. A flag is read by key membership, a value leaf as its string
 """
 
 import copy
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from vyos_mappers.rule_tree import numbered_trees
 
@@ -193,6 +193,23 @@ def rule_targets(tree: Any) -> Dict[str, int]:
     goto_rule = _int(_dict(rule.get("on-match")).get("goto"))
     if goto_rule is not None:
         targets["on_match_goto"] = goto_rule
+    return targets
+
+
+def moved_targets(rules: Iterable[str], moves: Sequence[Tuple[str, str]]) -> Dict[int, int]:
+    """Old number -> new number of each target that the ``(old, new)`` moves of ``rules`` take along.
+
+    A target holds a rule's number, not its spelling, so with ``010`` beside
+    ``10`` it means either: it stays while one of them stays, and follows the
+    unpadded one when both move.
+    """
+    moving = dict(moves)
+    staying = {int(rule) for rule in rules if rule not in moving}
+    targets: Dict[int, int] = {}
+    for old, new in moves:
+        number = int(old)
+        if number not in staying and (number not in targets or old == str(number)):
+            targets[number] = int(new)
     return targets
 
 

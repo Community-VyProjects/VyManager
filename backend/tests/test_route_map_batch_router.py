@@ -387,6 +387,21 @@ def test_reorder_moves_a_target_with_a_padded_rule(client, tree):
     assert "5 continue 20" in _renumbered(client, tree, rules, ["5", "20", "010"])
 
 
+@pytest.mark.parametrize("order, target", [
+    # 10 stays, so a target of 10 stays, wherever 010 goes.
+    (["010", "5", "7", "10", "20"], None),
+    (["5", "7", "20", "10", "010"], None),
+    # Both move: the target follows the rule spelled like it.
+    (["5", "7", "20", "010", "10"], "20"),
+    (["5", "7", "10", "20", "010"], "10"),
+])
+def test_a_target_of_10_means_rule_10_before_rule_010(client, tree, order, target):
+    rules = {"5": {"continue": "10"}, "7": {}, "010": {}, "10": {}, "20": {}}
+    paths = _renumbered(client, tree, rules, order)
+    targets = [path.split()[-1] for path in paths if " continue " in path]
+    assert targets == ([] if target is None and order[0] == "5" else [target or "10"])
+
+
 def test_reorder_missing_map_is_404(client):
     resp = _reorder(client, [1], name="NOPE")
     assert resp.status_code == 404

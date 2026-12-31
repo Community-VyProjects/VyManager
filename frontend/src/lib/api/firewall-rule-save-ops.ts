@@ -448,7 +448,7 @@ export function ruleProblem(
 }
 
 /** Number of a chain's first rule: it leaves room above it. */
-const FIRST_RULE = 10;
+const FIRST_CHAIN_RULE = 10;
 
 /** Why a new rule cannot take the typed number, or null. */
 export function ruleNumberProblem(
@@ -462,7 +462,7 @@ export function ruleNumberProblem(
 
 /** The number a new rule gets; blank when the chain is full. */
 export function nextChainRuleNumber(rules: readonly FirewallRule[], range: NumberRange): string {
-  return nextRuleNumber(rules.map((rule) => rule.rule_number), range, FIRST_RULE);
+  return nextRuleNumber(rules.map((rule) => rule.rule_number), range, FIRST_CHAIN_RULE);
 }
 
 // ============================================================================

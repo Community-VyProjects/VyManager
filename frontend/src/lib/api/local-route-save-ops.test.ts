@@ -170,7 +170,7 @@ describe("local route save check", () => {
     const base = original
       ? ruleFormFrom(original)
       : { ...emptyRuleForm("20"), protocol: "tcp", target: "tableName" as const, table: "main" };
-    return localRouteRuleProblem(type, original, { ...base, ...patch }, caps(true), ["10"]);
+    return localRouteRuleProblem(type, original, { ...base, ...patch }, caps(true), ["10", "030"]);
   };
 
   it("passes a complete rule", () => {
@@ -186,6 +186,7 @@ describe("local route save check", () => {
       [{ rule_number: " " }, "ruleNumberRequired", "rule_number"],
       [{ rule_number: "32766" }, "ruleNumberRange", "rule_number"],
       [{ rule_number: "010" }, "ruleNumberTaken", "rule_number"],
+      [{ rule_number: "30" }, "ruleNumberTaken", "rule_number"],
       [{ source_addresses: ["10.0.0.1/8"] }, "sourceInvalid", "source_addresses"],
       [{ source_addresses: ["2001:db8::1"] }, "sourceInvalid", "source_addresses"],
       [{ source_port: "0" }, "sourcePortRange", "source_port"],

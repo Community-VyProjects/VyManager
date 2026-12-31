@@ -12,7 +12,7 @@ import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { lbService, type LBCapabilities } from "@/lib/api/load-balancing";
 import {
-  FIRST_RULE, haproxyRuleDraft, haproxyRuleIssue, ruleTargetNames,
+  FIRST_LB_RULE, haproxyRuleDraft, haproxyRuleIssue, ruleTargetNames,
   type HaproxyRule, type HaproxyRuleAction, type HaproxyRuleContext, type HaproxyRuleDraft,
 } from "@/lib/api/load-balancing-save-ops";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
@@ -49,7 +49,7 @@ export function HAProxyRuleModal({ owner, context, rule, capabilities, ...dialog
   const isEdit = rule !== null;
   const { ranges, values, features } = capabilities;
   const [form, setForm] = useState<HaproxyRuleDraft>(() =>
-    haproxyRuleDraft(rule, nextRuleNumber(context.rules.map((item) => item.rule_id), ranges.rp_rule_id, FIRST_RULE)));
+    haproxyRuleDraft(rule, nextRuleNumber(context.rules.map((item) => item.rule_id), ranges.rp_rule_id, FIRST_LB_RULE)));
   const [drafts, setDrafts] = useState<ListDrafts>(NO_DRAFTS);
   const { saving, error, clearError, save } = useFormSave(dialog, useHaproxyIssueText());
 

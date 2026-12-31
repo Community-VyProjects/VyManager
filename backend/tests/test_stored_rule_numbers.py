@@ -230,13 +230,15 @@ def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
 
 
 def test_the_rules_without_a_reorder_run_by_number_too():
-    from vyos_mappers.dns_forwarding.config_parse import parse_naptr_records
+    from vyos_mappers.dns_forwarding.config_parse import parse_naptr_records, parse_srv_records
     from vyos_mappers.load_balancing.config_parse import _parse_rules, _parse_wan_rules
     from vyos_mappers.webproxy.config_parse import _parse_squidguard_rules
 
     node = {"rule": {number: {} for number in ("100", "20", "10", "010", "9")}}
     in_order = ["9", "010", "10", "20", "100"]
     assert [rule["rule"] for rule in parse_naptr_records({"example.org": node})[0]["rules"]] == in_order
+    srv = {"example.org": {"entry": node["rule"]}}
+    assert [entry["entry"] for entry in parse_srv_records(srv)[0]["entries"]] == in_order
     assert [rule["rule_id"] for rule in _parse_rules(node, is_service=True)] == in_order
     assert [rule["rule_id"] for rule in _parse_wan_rules(node)] == in_order
     assert [rule["number"] for rule in _parse_squidguard_rules(node)] == in_order

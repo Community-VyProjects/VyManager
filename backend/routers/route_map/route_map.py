@@ -309,8 +309,7 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
         if not moves:
             return VyOSResponse(success=True, data={"message": "Rules reordered"})
         new_numbers = dict(moves)
-        # A target holds a rule's number, not its spelling (FRR reads it as a number).
-        renumber = {int(old): int(new) for old, new in moves}
+        renumber = mapper.moved_targets(trees, moves)
 
         # ``continue`` and ``on-match goto`` name rules of this map. A target
         # that moved follows it; the lab verify requires every target to be

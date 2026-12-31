@@ -7,7 +7,7 @@ import type {
   WANRule,
   WANRuleEndpoint,
 } from "./load-balancing";
-import { FIRST_RULE, newRuleNumberIssue, SEPARATOR } from "./load-balancing-save-ops";
+import { FIRST_LB_RULE, newRuleNumberIssue, SEPARATOR } from "./load-balancing-save-ops";
 import { inverted, plain, withInvert } from "./nat-save-ops";
 import { CUSTOM_UNTYPED } from "../keyword-value-mode";
 import { nextRuleNumber } from "../rule-list";
@@ -326,7 +326,7 @@ function sideDraft(side: WANRuleEndpoint | null | undefined): WanSideDraft {
 /** The dialog's draft of a rule; null is a new one, numbered past `rules`, with one blank outbound row. */
 export function wanRuleDraft(rule: WANRule | null, rules: readonly WANRule[], caps: LBCapabilities): WanRuleDraft {
   return {
-    rule_id: rule?.rule_id ?? nextRuleNumber(rules.map((item) => item.rule_id), caps.ranges.wan_rule_id, FIRST_RULE),
+    rule_id: rule?.rule_id ?? nextRuleNumber(rules.map((item) => item.rule_id), caps.ranges.wan_rule_id, FIRST_LB_RULE),
     description: rawText(rule?.description),
     inbound_interface: rawText(rule?.inbound_interface),
     protocol: rawText(rule?.protocol),

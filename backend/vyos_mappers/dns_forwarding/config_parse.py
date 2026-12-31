@@ -227,20 +227,18 @@ def parse_srv_records(raw: dict) -> List[Dict[str, Any]]:
     result = []
     for hostname, attrs in _record_rows(raw):
         entries = []
-        entry_raw = attrs.get("entry", {})
-        if isinstance(entry_raw, dict):
-            for entry, entry_attrs in sorted(entry_raw.items()):
-                if not isinstance(entry_attrs, dict):
-                    entry_attrs = {}
-                entries.append(
-                    {
-                        "entry": str(entry),
-                        "hostname": parse_scalar(entry_attrs.get("hostname")),
-                        "port": parse_int(entry_attrs.get("port")),
-                        "priority": parse_int(entry_attrs.get("priority")),
-                        "weight": parse_int(entry_attrs.get("weight")),
-                    }
-                )
+        for entry, entry_attrs in numbered_trees(attrs.get("entry")).items():
+            if not isinstance(entry_attrs, dict):
+                entry_attrs = {}
+            entries.append(
+                {
+                    "entry": entry,
+                    "hostname": parse_scalar(entry_attrs.get("hostname")),
+                    "port": parse_int(entry_attrs.get("port")),
+                    "priority": parse_int(entry_attrs.get("priority")),
+                    "weight": parse_int(entry_attrs.get("weight")),
+                }
+            )
         result.append(
             {
                 "hostname": hostname,

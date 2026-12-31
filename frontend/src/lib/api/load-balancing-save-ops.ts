@@ -126,7 +126,7 @@ function inRow(row: HaproxyIssueRow, issue: HaproxyIssue | null): HaproxyIssue |
 }
 
 /** The number of the first rule; later ones go past the highest. */
-export const FIRST_RULE = 10;
+export const FIRST_LB_RULE = 10;
 
 /** Why a new rule cannot have this number (as `wholeText` gives it): it would merge into the rule that has it. */
 export function newRuleNumberIssue(

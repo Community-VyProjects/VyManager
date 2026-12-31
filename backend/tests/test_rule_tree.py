@@ -14,14 +14,20 @@ set paths.
    its rule number and of the subtree it was given.
 3. No other backend function walks a config subtree into paths.
 
-The tests enumerate the project; the only hand-kept list is ``EXEMPT`` (each
-row with its reason).
+4. No other backend function reads the rules of a ``rule`` node.
+
+The tests enumerate the project; the hand-kept lists are ``EXEMPT`` and
+``OTHER_READERS`` (each row with its reason) and ``NOT_READS``.
 
 Limits of the scan of the walk: one function is read at a time. A copy is a function that
 tests a value with ``isinstance(..., dict)`` and extends a path with a
 stringified part (``path + [str(key)]`` or ``[*path, str(key)]``); a walk
 that never calls ``str`` on the part it appends, or that is split over two
 functions so that neither holds both, is not seen.
+
+Limits of the scan of the readers: it goes by the word ``"rule"`` where the
+node is read. A function that is handed the node, or a path to it, and does
+not rekey it is not seen.
 """
 
 import ast
@@ -168,16 +174,20 @@ def _name(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
+def _ends_in_rule(node: ast.AST) -> bool:
+    """A path ``[..., "rule"]``, on its own or added to another."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        node = node.right
+    return isinstance(node, (ast.List, ast.Tuple)) and bool(node.elts) and _is_rule(node.elts[-1])
+
+
 def _reads_rules(node: ast.AST) -> bool:
     """``<x>["rule"]``, or a call that is given ``"rule"`` or a path that ends in it."""
     if isinstance(node, ast.Subscript):
         return _is_rule(node.slice) and _name(node.value) != "RANGES"
     if not isinstance(node, ast.Call) or _name(node.func) in NOT_READS:
         return False
-    return any(
-        _is_rule(arg) or (isinstance(arg, (ast.List, ast.Tuple)) and bool(arg.elts) and _is_rule(arg.elts[-1]))
-        for arg in node.args
-    )
+    return any(_is_rule(arg) or _ends_in_rule(arg) for arg in [*node.args, *(word.value for word in node.keywords)])
 
 
 def _rekeys(node: ast.AST) -> bool:
@@ -198,7 +208,8 @@ def _own_readers(module: ast.Module) -> Set[str]:
     """Functions that read a ``rule`` node without handing it straight to ``numbered_trees``, and names for "rule"."""
     found: Set[str] = {
         ast.unparse(target)
-        for node in ast.walk(module) if isinstance(node, ast.Assign) and _is_rule(node.value) for target in node.targets
+        for node in ast.walk(module) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value and _is_rule(node.value)
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
     }
     for function in ast.walk(module):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -226,6 +237,8 @@ def _own_readers(module: ast.Module) -> Set[str]:
     'return _entries(x, "rule", {})',
     'return _section(x, "rule")',
     'return _node_at(x, ["policy", "route", name, "rule"])',
+    'return _node_at(x, base + ["rule"])',
+    'return _entries(x, name="rule")',
     'return _parse_rules(x.get("rule") or {})',
     'return numbered_trees(_dict(x.get("rule")))',
 ])
@@ -233,8 +246,9 @@ def test_the_scan_sees_a_private_reader(body):
     assert _own_readers(ast.parse(f"def f(x):\n    {body}\n")) == {"f"}
 
 
-def test_the_scan_sees_another_name_for_the_node():
-    assert _own_readers(ast.parse('RULE = "rule"\n\ndef f(x):\n    return x.get(RULE)\n')) == {"RULE"}
+@pytest.mark.parametrize("name", ["RULE", "RULE: str"])
+def test_the_scan_sees_another_name_for_the_node(name):
+    assert _own_readers(ast.parse(f'{name} = "rule"\n\ndef f(x):\n    return x.get(RULE)\n')) == {"RULE"}
 
 
 @pytest.mark.parametrize("body", [
