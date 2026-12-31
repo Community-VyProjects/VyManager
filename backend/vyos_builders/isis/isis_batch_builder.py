@@ -58,6 +58,10 @@ class IsisBatchBuilder(BatchBuilder):
                     "supported": _TE_EXPORT in nodes,
                     "description": "Traffic Engineering Database export",
                 },
+                "attached_bit": {
+                    "supported": self.m.attached_bit_commits(),
+                    "description": "Attached bit in the LSPs sent to level-1 routers",
+                },
                 # Both labs commit it here; FRR refuses it below a VRF, where
                 # vrf_protocol.DEFAULT_VRF_ONLY turns this flag off.
                 "ldp_sync": {
@@ -144,6 +148,8 @@ class IsisBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_advertise_high_metrics_path())
 
     def set_attached_bit(self) -> "IsisBatchBuilder":
+        if not self.m.attached_bit_commits():
+            raise ValueError("set-attached-bit is not supported on this device")
         return self.add_set(self.m.get_set_attached_bit_path())
 
     def delete_attached_bit(self) -> "IsisBatchBuilder":
