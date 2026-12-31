@@ -245,8 +245,8 @@ describe("named list select", () => {
     assert.doesNotMatch(modal, /from "@\/components\/ui\/select"/);
     const page = readFileSync(join(FRONTEND, "src/components/ripng/RipngContent.tsx"), "utf8");
     assert.match(page, /InterfaceSelect/);
-    assert.match(page, /label: tc\("shown\.default"\), value: "default"/);
-    assert.match(page, /items\.includes\("default"\)/);
+    assert.match(page, /keywordOptions\([^\n]*passive_interface_keywords[^\n]*\{ default: tc\("shown\.default"\) \}\)/);
+    assert.match(page, /extraOptions=\{passiveKeywords\.filter\(\(\{ value \}\) => !items\.includes\(value\)\)\}/);
     assert.doesNotMatch(page, /showService/);
   });
 
@@ -329,8 +329,8 @@ describe("named list select", () => {
 
   it("keeps the lab default value on the RIP passive-interface picker", () => {
     const src = readFileSync(join(FRONTEND, "src/components/rip/RipContent.tsx"), "utf8");
-    assert.match(src, /label: tc\("shown\.default"\), value: "default"/);
-    assert.match(src, /items\.includes\("default"\)/);
+    assert.match(src, /keywordOptions\([^\n]*passive_interface_keywords[^\n]*\{ default: tc\("shown\.default"\) \}\)/);
+    assert.match(src, /extraOptions=\{passiveKeywords\.filter\(\(\{ value \}\) => !items\.includes\(value\)\)\}/);
   });
 
   it("does not send OSPF area authentication none as a set value", () => {
