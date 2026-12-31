@@ -379,6 +379,8 @@ type KeyedMerge = [string, string, string, string, string, string?, [string, str
 const KEYED_MERGES: KeyedMerge[] = [
   ["src/components/dashboard/router-setup.ts", "withDraftValue(draft.nameServers, draft.nameServerDraft, canonicalAddress)",
     "src/components/dashboard/RouterSetupWizard.tsx", "draft.nameServers", "canonicalAddress"],
+  ["src/components/high-availability/VrrpGroupModal.tsx", "withDraftValue(draft.peer_addresses, peerDraft, canonicalAddress)",
+    "src/components/high-availability/VrrpGroupModal.tsx", "draft.peer_addresses", "canonicalAddress"],
   ["src/components/load-balancing/HAProxyServiceModal.tsx", "withDraftValue(form.listen_addresses, drafts.address, canonicalAddress)",
     "src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "canonicalAddress"],
   ["src/components/service/lldp/LLDPSettingsModal.tsx", "withDraftValue(draft.managementAddresses, addressDraft, canonicalAddress)",

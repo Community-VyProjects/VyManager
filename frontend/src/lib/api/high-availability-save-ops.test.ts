@@ -8,7 +8,7 @@ import {
   virtualServerProblem,
   virtualServerSaveOps,
   vrrpGroupDraft,
-  vrrpGroupProblem,
+  vrrpGroupProblem as groupProblem,
   vrrpGroupSaveOps,
   vrrpSyncGroupDraft,
   vrrpSyncGroupProblem,
@@ -50,6 +50,19 @@ const RANGES_1_5: HARanges = {
   health_check_timeout: { min: 1, max: 4294967295 },
   persistence_timeout: { min: 0, max: 86400 },
 };
+
+/** `vrrpGroupProblem` with the ranges a case names; `ipv6Networks` is false on 1.4. */
+function vrrpGroupProblem(
+  original: Parameters<typeof groupProblem>[0], draft: Parameters<typeof groupProblem>[1], names: string[],
+  syncGroups: VrrpSyncGroup[], ranges: HARanges, ipv6Networks = false,
+) {
+  const flag = (supported: boolean) => ({ supported, description: "" });
+  const features = {
+    address_ipv6_network: flag(ipv6Networks), vrrp_snmp_trap: flag(false),
+    health_check_timeout: flag(false), sync_group_health_check_timeout: flag(false),
+  };
+  return groupProblem(original, draft, names, syncGroups, { ranges, features });
+}
 
 const EMPTY_HC = { failure_count: null, interval: null, ping: null, script: null, timeout: null };
 const EMPTY_TS = { backup: null, fault: null, master: null, stop: null };
@@ -163,13 +176,11 @@ describe("vrrpGroupSaveOps", () => {
     assert.equal(vrrpGroupDraft(GROUP).auth_password, "");
   });
 
-  it("sets a typed password as typed and treats an empty field as keep", () => {
-    const draft = { ...vrrpGroupDraft(GROUP), auth_password: "" };
-    assert.deepEqual(vrrpGroupSaveOps(GROUP, draft, V15), []);
-    const spaces = { ...vrrpGroupDraft(GROUP), auth_password: "   " };
-    assert.deepEqual(vrrpGroupSaveOps(GROUP, spaces, V15), [
-      { op: "set_vrrp_group_auth_password", value: "   " },
-    ]);
+  it("sets a typed password as typed and treats an empty field, or only spaces, as keep", () => {
+    // Both labs refuse a password of only spaces at commit.
+    for (const auth_password of ["", "   "]) {
+      assert.deepEqual(vrrpGroupSaveOps(GROUP, { ...vrrpGroupDraft(GROUP), auth_password }, V15), []);
+    }
     const typed = { ...vrrpGroupDraft(GROUP), auth_type: "ah", auth_password: " new " };
     assert.deepEqual(vrrpGroupSaveOps(GROUP, typed, V15), [
       { op: "set_vrrp_group_auth_type", value: "ah" },
@@ -233,8 +244,9 @@ describe("vrrpGroupSaveOps", () => {
     assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah" }, [], [], RANGES)?.problem, "passwordRequired");
     assert.deepEqual(
       vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "123456789" }, [], [], RANGES),
-      { problem: "passwordTooLong", params: { max: 8 } },
+      { problem: "passwordInvalid", params: { max: 8 } },
     );
+    assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "  " }, [], [], RANGES)?.problem, "passwordRequired");
     assert.equal(vrrpGroupProblem(null, { ...addressed, auth_type: "ah", auth_password: "***" }, [], [], RANGES)?.problem, "secretIsMask");
     // Without a type the password field is hidden and nothing in it is sent.
     for (const auth_password of ["***", "123456789"]) {
@@ -254,6 +266,91 @@ describe("vrrpGroupSaveOps", () => {
       vrrpGroupProblem(null, { ...addressed, health_check: { ...addressed.health_check, ping: "x", script: "/s" } }, [], [], RANGES)?.problem,
       "healthCheckPingAndScript",
     );
+  });
+
+  it("counts the password in bytes and refuses a quote and a control character", () => {
+    const typed = (auth_password: string) => vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), auth_password }, [], [], RANGES);
+    for (const ok of ["", "a", "12345678", "a b", "é".repeat(4), "中中"]) assert.equal(typed(ok), null, ok);
+    for (const bad of ["123456789", "é".repeat(5), "中中中", "a'b", 'a"b', "a\tb", "a\nb", "a\ud800"]) {
+      assert.deepEqual(typed(bad), { problem: "passwordInvalid", params: { max: 8 } }, JSON.stringify(bad));
+    }
+  });
+
+  it("refuses an address the lab does not take, naming it", () => {
+    const at = (list: "addresses" | "excluded_addresses", address: string, ipv6Networks = false) => {
+      const rows = [...(list === "addresses" ? [] : [{ address: "192.0.2.1/24", interface: "" }]), { address, interface: "" }];
+      const draft = { ...vrrpGroupDraft(GROUP), peer_addresses: [], [list]: list === "addresses" ? rows : rows.slice(1) };
+      return vrrpGroupProblem(GROUP, draft, [], [], RANGES, ipv6Networks);
+    };
+    for (const list of ["addresses", "excluded_addresses"] as const) {
+      for (const ok of ["192.0.2.1", " 192.0.2.1/24 ", "192.0.2.0/31", "2001:db8::1", "2001:db8::1/64"]) assert.equal(at(list, ok), null, ok);
+      for (const bad of ["192.0.2", "192.0.2.0/24", "192.0.2.1/33", "host", "fe80::1%eth0", "2001:db8::/64"]) {
+        assert.deepEqual(at(list, bad), { problem: "addressInvalid", params: { address: bad } }, `${list} ${bad}`);
+      }
+      assert.equal(at(list, "2001:db8::/64", true), null);
+    }
+    const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) =>
+      vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), ...over }, [], [], RANGES);
+    assert.deepEqual(group({ peer_addresses: ["192.0.2.20", "192.0.2.21/24"] }), { problem: "peerAddressInvalid", params: { address: "192.0.2.21/24" } });
+    assert.deepEqual(group({ hello_source_address: " eth1 " }), { problem: "helloSourceAddressInvalid", params: { address: "eth1" } });
+    assert.equal(group({ hello_source_address: " 192.0.2.3 " }), null);
+    const health_check = { ...vrrpGroupDraft(GROUP).health_check, script: "", ping: "gateway" };
+    assert.deepEqual(group({ health_check }), { problem: "pingTargetInvalid", params: { address: "gateway" } });
+    assert.equal(group({ health_check: { ...health_check, ping: " 2001:db8::9 " } }), null);
+  });
+
+  it("asks for the address of a row that has only an interface, and drops an empty row", () => {
+    const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) => ({ ...vrrpGroupDraft(GROUP), ...over });
+    const problem = (over: Parameters<typeof group>[0]) => vrrpGroupProblem(GROUP, group(over), [], [], RANGES);
+    const missing = { problem: "addressMissing", params: { iface: "eth3" } };
+    assert.deepEqual(problem({ addresses: [...vrrpGroupDraft(GROUP).addresses, { address: " ", interface: "eth3" }] }), missing);
+    assert.deepEqual(problem({ excluded_addresses: [{ address: "", interface: "eth3" }] }), missing);
+    const padded = { excluded_addresses: [{ address: " 192.0.2.9/24 ", interface: " eth3 " }, { address: "  ", interface: "" }] };
+    assert.equal(problem(padded), null);
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group(padded), V15), [
+      { op: "set_vrrp_group_excluded_address_interface", value: "192.0.2.9/24|eth3" },
+    ]);
+  });
+
+  it("takes one address family for the virtual, peer and hello source addresses, not for the excluded ones", () => {
+    const row = (address: string) => ({ address, interface: "" });
+    const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) =>
+      vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), ...over }, [], [], RANGES);
+    const other = (address: string, family: string) => ({ problem: "addressFamily", params: { address, family } });
+    assert.deepEqual(group({ addresses: [row("192.0.2.1/24"), row("2001:db8::1/64")] }), other("2001:db8::1/64", "IPv4"));
+    assert.deepEqual(group({ peer_addresses: ["2001:db8::2"] }), other("2001:db8::2", "IPv4"));
+    assert.deepEqual(group({ hello_source_address: "2001:db8::2" }), other("2001:db8::2", "IPv4"));
+    assert.deepEqual(group({ addresses: [row("2001:db8::1/64")] }), other("192.0.2.20", "IPv6"));
+    assert.equal(group({ excluded_addresses: [row("2001:db8::1/64")] }), null);
+  });
+
+  it("reads two spellings of one address as one", () => {
+    const stored: VrrpGroup = {
+      ...GROUP,
+      addresses: [{ address: "2001:db8::1/64", interface: "eth1" }],
+      excluded_addresses: [{ address: "2001:db8::9/64", interface: null }],
+      peer_addresses: ["2001:db8::2"],
+    };
+    const respelled = {
+      ...vrrpGroupDraft(stored),
+      addresses: [{ address: "2001:DB8:0::1/64", interface: "eth2" }],
+      excluded_addresses: [{ address: "2001:DB8::9/64", interface: "" }],
+      peer_addresses: ["2001:db8:0::2"],
+    };
+    assert.deepEqual(vrrpGroupSaveOps(stored, respelled, V15), [
+      { op: "set_vrrp_group_address_interface", value: "2001:db8::1/64|eth2" },
+    ]);
+    const twice = [{ address: "2001:db8::1/64", interface: "" }, { address: "2001:DB8::1/64", interface: "" }];
+    assert.deepEqual(vrrpGroupProblem(stored, { ...vrrpGroupDraft(stored), addresses: twice }, [], [], RANGES), {
+      problem: "duplicateAddress", params: { address: "2001:DB8::1/64" },
+    });
+    // Of two stored spellings, the one taken off is deleted.
+    const both: VrrpGroup = { ...stored, addresses: twice };
+    for (const [kept, gone] of [[0, 1], [1, 0]]) {
+      assert.deepEqual(vrrpGroupSaveOps(both, { ...vrrpGroupDraft(both), addresses: [twice[kept]] }, V15), [
+        { op: "delete_vrrp_group_address", value: twice[gone].address },
+      ]);
+    }
   });
 
   it("takes a description of one line without quotes, up to 255 UTF-8 bytes", () => {
@@ -280,6 +377,9 @@ describe("vrrpGroupSaveOps", () => {
     assert.deepEqual(vrrpGroupProblem(GROUP, draft, [], [], RANGES), { problem: "outOfRange", params: { min: 1, max: 255 }, field: "vrid" });
     const garp = { ...vrrpGroupDraft(GROUP), garp: { ...vrrpGroupDraft(GROUP).garp, interval: "0.5" } };
     assert.equal(vrrpGroupProblem(GROUP, garp, [], [], RANGES), null);
+    // Both labs commit more than 3 decimals.
+    const fine = { ...vrrpGroupDraft(GROUP), garp: { ...vrrpGroupDraft(GROUP).garp, interval: "0.1234" } };
+    assert.equal(vrrpGroupProblem(GROUP, fine, [], [], RANGES), null);
     const bad = { ...vrrpGroupDraft(GROUP), garp: { ...vrrpGroupDraft(GROUP).garp, interval: "1001" } };
     assert.deepEqual(vrrpGroupProblem(GROUP, bad, [], [], RANGES), { problem: "outOfRange", params: { min: 0, max: 1000 }, field: "garp_interval" });
   });
@@ -319,6 +419,16 @@ describe("vrrpSyncGroupSaveOps", () => {
     assert.deepEqual(vrrpSyncGroupProblem(SYNC, draft, [], ["G1"], RANGES), { problem: "memberHasHealthCheck", params: { name: "G1" } });
     assert.equal(vrrpSyncGroupProblem(SYNC, draft, [], [], RANGES), null);
     assert.equal(vrrpSyncGroupProblem(null, { ...draft, members: [] }, [], [], RANGES)?.problem, "membersRequired");
+  });
+
+  it("checks the ping target", () => {
+    const pinged = (ping: string, script = "") => {
+      const draft = vrrpSyncGroupDraft(SYNC);
+      return vrrpSyncGroupProblem(SYNC, { ...draft, health_check: { ...draft.health_check, ping, script } }, [], [], RANGES);
+    };
+    assert.equal(pinged(" 2001:db8::1 "), null);
+    assert.deepEqual(pinged("192.0.2.1/24"), { problem: "pingTargetInvalid", params: { address: "192.0.2.1/24" } });
+    assert.equal(pinged("192.0.2.1", "/s")?.problem, "healthCheckPingAndScript");
   });
 });
 
@@ -376,6 +486,50 @@ describe("virtualServerSaveOps", () => {
       { op: "set_virtual_server_real_server", value: "192.0.2.70" },
       { op: "set_virtual_server_real_server_port", value: "192.0.2.70|80" },
     ]);
+  });
+
+  it("refuses an address that is none, but leaves a stored real server alone", () => {
+    const loaded = virtualServerDraft(VS);
+    const [real] = loaded.real_servers;
+    assert.deepEqual(virtualServerProblem(VS, { ...loaded, address: "192.0.2.50/24" }, [], RANGES), {
+      problem: "addressInvalid", params: { address: "192.0.2.50/24" },
+    });
+    assert.deepEqual(virtualServerProblem(VS, { ...loaded, real_servers: [real, { ...real, address: " web1 " }] }, [], RANGES), {
+      problem: "realServerAddressInvalid", params: { address: "web1" },
+    });
+    assert.equal(virtualServerProblem(null, { ...loaded, name: "V2", real_servers: [{ ...real, address: "web1" }] }, [], RANGES)?.problem, "realServerAddressInvalid");
+    // The lab commits a name there, so a stored one does not hold up another edit.
+    const named: VirtualServer = { ...VS, real_servers: [{ ...VS.real_servers[0], address: "web1" }] };
+    const edit = { ...virtualServerDraft(named), delay_loop: "9" };
+    assert.equal(virtualServerProblem(named, edit, [], RANGES), null);
+    assert.deepEqual(virtualServerSaveOps(named, edit), [{ op: "set_virtual_server_delay_loop", value: "9" }]);
+  });
+
+  it("keeps two stored names apart that differ in case only", () => {
+    const [real] = VS.real_servers;
+    const named: VirtualServer = { ...VS, real_servers: [{ ...real, address: "web1" }, { ...real, address: "WEB1" }] };
+    const loaded = virtualServerDraft(named);
+    const edit = { ...loaded, delay_loop: "9" };
+    assert.equal(virtualServerProblem(named, edit, [], RANGES), null);
+    assert.deepEqual(virtualServerSaveOps(named, edit), [{ op: "set_virtual_server_delay_loop", value: "9" }]);
+    // `WEB1` beside a stored `web1` is a new server, and no address.
+    const one: VirtualServer = { ...named, real_servers: [named.real_servers[0]] };
+    assert.deepEqual(virtualServerProblem(one, loaded, [], RANGES), { problem: "realServerAddressInvalid", params: { address: "WEB1" } });
+    assert.deepEqual(virtualServerSaveOps(named, { ...loaded, real_servers: [loaded.real_servers[1]] }), [
+      { op: "delete_virtual_server_real_server", value: "web1" },
+    ]);
+  });
+
+  it("reads two spellings of a real server as one", () => {
+    const stored: VirtualServer = { ...VS, real_servers: [{ ...VS.real_servers[0], address: "2001:db8::60" }] };
+    const loaded = virtualServerDraft(stored);
+    const respelled = { ...loaded.real_servers[0], address: "2001:DB8:0::60", port: "81" };
+    assert.deepEqual(virtualServerSaveOps(stored, { ...loaded, real_servers: [respelled] }), [
+      { op: "set_virtual_server_real_server_port", value: "2001:db8::60|81" },
+    ]);
+    assert.deepEqual(virtualServerProblem(stored, { ...loaded, real_servers: [loaded.real_servers[0], respelled] }, [], RANGES), {
+      problem: "duplicateRealServer", params: { address: "2001:DB8:0::60" },
+    });
   });
 
   it("reports what the lab requires", () => {
@@ -522,9 +676,9 @@ describe("HA range edges", () => {
     assert.deepEqual(group({ priority: "00000000256" }), out("priority"));
   });
 
-  it("garp interval is a decimal of at most 3 fraction digits", () => {
-    for (const ok of ["", "  ", "0", "1000", "0.5", "0.125", "1000.000", " 1.5 ", "001.5"]) assert.equal(garp(ok), null, ok);
-    for (const bad of ["1000.001", "1001", "0.1234", "1.0000", "+1", "-1", "1e3", ".5", "1.", "1 .5", "1,5"]) {
+  it("garp interval is a decimal with any number of fraction digits", () => {
+    for (const ok of ["", "  ", "0", "1000", "0.5", "0.125", "1000.000", " 1.5 ", "001.5", "0.1234", "1.0000"]) assert.equal(garp(ok), null, ok);
+    for (const bad of ["1000.001", "1001", "+1", "-1", "1e3", ".5", "1.", "1 .5", "1,5"]) {
       assert.deepEqual(garp(bad), out("garp_interval"), bad);
     }
   });
@@ -535,7 +689,7 @@ describe("HA range edges", () => {
     for (const ok of ["", "1", "600", " 0600 "]) assert.equal(globals(ok), null, ok);
     for (const bad of ["0", "601", ...NOT_WHOLE]) assert.deepEqual(globals(bad), out("startup_delay"), bad);
     assert.equal(globals("5", "0.999"), null);
-    assert.deepEqual(globals("5", "0.9999"), out("garp_interval"));
+    assert.deepEqual(globals("5", "1000.1"), out("garp_interval"));
   });
 
   it("checks the virtual server leaves, the persistence range from capabilities", () => {

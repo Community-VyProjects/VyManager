@@ -19,6 +19,7 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
 import type { VrrpSyncGroup, VrrpGroup, HACapabilities } from "@/lib/api/high-availability";
 import {
+  isHealthCheckProblem,
   vrrpSyncGroupDraft,
   vrrpSyncGroupProblem,
   type HAProblem,
@@ -73,7 +74,7 @@ export function SyncGroupModal({
 
   const problemText = (issue: HAProblem<VrrpSyncGroupProblemKey>): string => {
     if (issue.problem === "outOfRange") return haRangeText(t, tc, issue);
-    if (issue.problem === "healthCheckPingAndScript") return t("healthCheckPingAndScript");
+    if (isHealthCheckProblem(issue.problem)) return t(issue.problem, issue.params);
     return t(`syncModal.${issue.problem}`, issue.params);
   };
 
