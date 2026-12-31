@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
   Select,
   SelectContent,
@@ -305,10 +306,10 @@ export function OrgManagement() {
       )}
 
       {orgsError ? (
-        // Kept while the retry runs, so the panel does not flash back to the loading line.
+        // Kept while the retry runs, so the panel does not flash back to the spinner.
         <LoadFailedLine message={orgsError} onRetry={reloadAll} busy={refreshing} />
       ) : orgsLoad === null ? (
-        <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+        <PartLoading />
       ) : (
         <div className="space-y-3">
           {orgs.map((org) => {
@@ -368,7 +369,7 @@ export function OrgManagement() {
                     {membersError ? (
                       <LoadFailedLine message={membersError} onRetry={reloadAll} busy={refreshing} />
                     ) : !membersCurrent ? (
-                      <p className="text-sm text-muted-foreground">{t("orgs.loadingMembers")}</p>
+                      <PartLoading message={t("orgs.loadingMembers")} />
                     ) : (
                       <>
                         {members.length === 0 ? (
@@ -442,7 +443,7 @@ export function OrgManagement() {
                           {usersError ? (
                             <LoadFailedLine message={usersError} onRetry={reloadAll} busy={refreshing} />
                           ) : usersLoad === null ? (
-                            <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+                            <PartLoading />
                           ) : addable.length === 0 ? (
                             <p className="text-sm text-muted-foreground">{t("orgs.allMembers")}</p>
                           ) : (

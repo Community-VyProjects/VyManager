@@ -7,6 +7,7 @@ import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PartLoading } from "@/components/ui/part-loading";
 import {
   Table,
   TableBody,
@@ -152,8 +153,8 @@ export function ApiTokensPanel() {
             <TableBody>
               {load === null ? (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-center text-muted-foreground">
-                    {tc("loading")}
+                  <TableCell colSpan={8}>
+                    <PartLoading />
                   </TableCell>
                 </TableRow>
               ) : tokens.length === 0 ? (

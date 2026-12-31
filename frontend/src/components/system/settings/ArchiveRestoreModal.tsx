@@ -15,7 +15,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { FileJson, Loader2, Search } from "lucide-react";
+import { PartLoading } from "@/components/ui/part-loading";
+import { FileJson, Search } from "lucide-react";
 import { cn, formatBytes } from "@/lib/utils";
 import { systemSettingsService, type ArchiveFile } from "@/lib/api/system-settings";
 import type { ConfigDiff } from "@/lib/api/config";
@@ -24,6 +25,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PaneLoading } from "@/components/layout/PageStates";
 import { SplitPage, SplitPageContent, SplitPageSide } from "@/components/layout/SplitPage";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
@@ -211,12 +213,7 @@ export function ArchiveRestoreModal({
                 />
               </div>
 
-              {filesLoading && (
-                <div className="flex items-center justify-center py-6 text-muted-foreground text-sm gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {tc("loading")}
-                </div>
-              )}
+              {filesLoading && <PartLoading />}
 
               {!filesLoading && filesError && files.length === 0 && (
                 filesError === "archive.noFiles" ? (
@@ -297,12 +294,7 @@ export function ArchiveRestoreModal({
                 </div>
               )}
 
-              {activeFilename && diffLoading && (
-                <div className="flex items-center justify-center h-full gap-2 text-muted-foreground">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span className="text-sm">{t("archive.loadingDiff")}</span>
-                </div>
-              )}
+              {activeFilename && diffLoading && <PaneLoading />}
 
               {activeFilename && !diffLoading && diffError && (
                 <div className="flex flex-col items-center justify-center h-full text-center gap-2">

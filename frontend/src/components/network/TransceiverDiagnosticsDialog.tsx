@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertTriangle, CheckCircle2, CircleAlert, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleAlert, RefreshCw } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { PartLoading } from "@/components/ui/part-loading";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { TransceiverStatus } from "@/lib/api/types/ethernet";
 import { opticSeverity } from "@/lib/optic-status";
@@ -83,7 +84,7 @@ export function TransceiverDiagnosticsDialog({
           </div>
         </DialogHeader>
 
-        {loading && !status ? <div className="flex items-center gap-2 py-8 text-muted-foreground"><Loader2 className="animate-spin" /> {t("transceiver.reading")}</div> : null}
+        {loading && !status ? <PartLoading message={t("transceiver.reading")} /> : null}
         <FormErrorLine message={error === null ? null : error || t("transceiver.loadFailed")} />
         {status ? (
           <div className="space-y-4">

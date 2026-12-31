@@ -2,13 +2,13 @@
 
 import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { LineLoading } from "@/components/ui/part-loading";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { sessionService, type RouterAccessPlan, type RouterAccessWan, type RouterAccessWanLimit } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
@@ -115,7 +115,7 @@ export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonTex
       </div>
       <FormErrorLine message={invalid === null ? null : t("routerAccess.wan.addressInvalid", { value: invalid })} />
       <p className="text-sm text-muted-foreground">{t("routerAccess.wan.addressChange")}</p>
-      {shown.loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
+      {shown.loading && <LineLoading />}
       <LoadFailedLine message={shown.error ?? (preview?.reason ? failureText(preview, reasonText) : null)} onRetry={onRetry} disabled={disabled} />
       {preview?.reason === null && preview.commands.length === 0 && (
         <Badge variant="outline">{t("routerAccess.alreadyInPlace")}</Badge>

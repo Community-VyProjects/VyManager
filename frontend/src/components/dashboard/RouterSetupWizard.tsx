@@ -22,6 +22,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
+import { LineLoading } from "@/components/ui/part-loading";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { OwnCertificateOffer } from "@/components/sites/OwnCertificateOffer";
@@ -430,7 +431,7 @@ export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: Rou
                 </pre>
               </div>
             ))}
-          {!result && step === "review" && busy && <p className="text-sm">{t("applying")}</p>}
+          {!result && step === "review" && busy && <LineLoading message={t("applying")} />}
 
           {result && (
             <div className="space-y-3">

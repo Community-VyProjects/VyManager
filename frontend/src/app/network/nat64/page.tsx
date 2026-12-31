@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PartLoading } from "@/components/ui/part-loading";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -43,7 +44,6 @@ import {
   nextNAT64PoolNumber,
 } from "@/lib/api/nat64-save-ops";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -245,9 +245,7 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
 
           <ScrollArea className="flex-1 px-3 min-h-0">
             {loading ? (
-              <div className="flex items-center justify-center py-12">
-                <LoadingSpinner message="" size="sm" />
-              </div>
+              <PartLoading />
             ) : error ? (
               <div className="p-4">
                 <FormErrorLine message={error} />

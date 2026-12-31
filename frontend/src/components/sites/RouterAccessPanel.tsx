@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
+import { LineLoading, PartLoading } from "@/components/ui/part-loading";
 import { sessionService, type RouterAccessPlan, type RouterAccessResult } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import {
@@ -263,7 +264,7 @@ export function RouterAccessPanel({
         </div>
       )}
 
-      {loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
+      {loading && (outcome ? <LineLoading /> : <PartLoading />)}
       <FormErrorLine message={loadError} />
 
       {!outcome && shown?.kind === "apiFailed" && <FormErrorLine message={failureText(shown.failure, reasonText)} />}

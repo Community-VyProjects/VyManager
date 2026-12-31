@@ -1,9 +1,9 @@
 "use client";
 
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LineLoading, PartLoading } from "@/components/ui/part-loading";
 import { Fragment } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
 import type { PendingDiff, PendingDiffLine } from "@/lib/api/pending";
 import { cn } from "@/lib/utils";
 import { LongPart } from "./OperationList";
@@ -83,10 +83,7 @@ export function PendingDiffView({ diff, loading, error }: { diff: PendingDiff | 
   }
   if (!diff) {
     return loading ? (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {t("diffLoading")}
-      </p>
+      <PartLoading message={t("diffLoading")} />
     ) : null;
   }
   const differs = diff.lines.some((line) => line.status !== "same");
@@ -94,12 +91,7 @@ export function PendingDiffView({ diff, loading, error }: { diff: PendingDiff | 
   const compared = diffCompared(diff);
   return (
     <div className="space-y-2" aria-busy={loading}>
-      {loading && (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {t("diffLoading")}
-        </p>
-      )}
+      {loading && <LineLoading message={t("diffLoading")} />}
       {diff.left_out.length > 0 && (
         <p className="text-sm text-muted-foreground">{t("diffLeftOut", { count: diff.left_out.length })}</p>
       )}

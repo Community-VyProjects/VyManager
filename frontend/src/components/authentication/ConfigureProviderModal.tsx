@@ -10,7 +10,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { LoadFailedLine } from "@/components/ui/load-failed-line";
-import { Loader2 } from "lucide-react";
+import { PartLoading } from "@/components/ui/part-loading";
 import { oauthConfigService, type OAuthProviderConfig } from "@/lib/api/oauth";
 import { answeredMessage } from "@/lib/api-error";
 import { ProviderIcon, useProviderDescription } from "./ProviderIcon";
@@ -102,9 +102,7 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
         ) : load?.error ? (
           <LoadFailedLine message={load.error} onRetry={() => setReload((count) => count + 1)} busy={loading} />
         ) : (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
+          <PartLoading />
         )}
       </DialogContent>
     </Dialog>

@@ -13,8 +13,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
+import { PartLoading } from "@/components/ui/part-loading";
 
-import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, RadioTower, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
+import { type LucideIcon, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, RadioTower, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
 import { userManagementService, FeatureGroup, InstanceUserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
@@ -259,9 +260,7 @@ export function ViewInstanceAccessModal({
               // Kept while the retry runs, so the sheet does not flash back to the spinner.
               <LoadFailedLine message={error} onRetry={reloadUsers} busy={refreshing} />
             ) : load === null ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-              </div>
+              <PartLoading />
             ) : filteredUsers.length === 0 ? (
               <div className="text-center py-12 border border-dashed border-border rounded-lg">
                 <User className="h-12 w-12 text-muted-foreground mx-auto mb-3" />

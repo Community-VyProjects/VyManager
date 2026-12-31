@@ -56,6 +56,7 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useContainerProblemText } from "./useContainerProblemText";
 import { useOptionalText } from "@/components/ui/optional-text";
+import { PartLoading } from "@/components/ui/part-loading";
 
 interface Props {
   open: boolean;
@@ -319,10 +320,7 @@ export function ContainerModal({
                       </div>
                       <div className="max-h-48 overflow-y-auto p-1">
                         {imagesLoading ? (
-                          <div className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground">
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                            {t("modal.loadingImages")}
-                          </div>
+                          <PartLoading message={t("modal.loadingImages")} />
                         ) : (
                           <>
                             {imagesError && (
