@@ -27,12 +27,13 @@ from urllib.parse import quote, unquote
 import logging
 
 from routers.config.config import shown_changes
+from rule_number_field import rule_order_field
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_instance, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.archive_location import mask_archive_location, resolve_archive_location
-from vyos_mappers.system.system import SystemMapper
+from vyos_mappers.system.system import RANGES, SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
 from utils.archive_url import (
@@ -51,6 +52,8 @@ from batch_dispatch import call_item_batch_op
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/system", tags=["system"])
+
+ConntrackOrderField = rule_order_field("conntrack rule number", RANGES["conntrack_rule"])
 
 # A config.boot of a large router is a few MB; anything far above that is not a
 # backup the diff should parse. The archive fetch stops reading at this size.
@@ -377,7 +380,7 @@ class ConntrackLog(BaseModel):
 
 
 class ConntrackIgnoreRule(BaseModel):
-    rule_id: int
+    rule_id: str
     ip_version: str = "ipv4"
     description: Optional[str] = None
     protocol: Optional[str] = None
@@ -417,7 +420,7 @@ class ConntrackRuleUdpTimeouts(BaseModel):
 
 
 class ConntrackTimeoutCustomRule(BaseModel):
-    rule_id: int
+    rule_id: str
     ip_version: str = "ipv4"
     description: Optional[str] = None
     source_address: Optional[str] = None
@@ -728,7 +731,7 @@ class ConntrackReorderRequest(BaseModel):
     """New order of one conntrack rule table: every configured rule number, once."""
     table: Literal["ignore", "timeout"]
     family: Literal["ipv4", "ipv6"]
-    order: List[int] = Field(..., description="The configured rule numbers in the new order")
+    order: ConntrackOrderField = Field(..., description="The configured rule numbers in the new order")
 
 
 

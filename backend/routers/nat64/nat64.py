@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat64 import NAT64BatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -23,6 +24,9 @@ from vyos_mappers.nat64.nat64 import RANGES, NAT64Mapper
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/nat64", tags=["nat64"])
+
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
+PoolNumberField = rule_number_field("pool number", RANGES["pool_number"])
 
 
 # ==================== Request/Response Models ====================
@@ -35,10 +39,8 @@ class NAT64BatchOperation(BaseModel):
 
 class NAT64BatchRequest(BaseModel):
     """Model for batch NAT64 rule configuration."""
-    rule_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT64 rule number")
-    pool_number: Optional[int] = Field(
-        None, ge=RANGES["pool_number"]["min"], le=RANGES["pool_number"]["max"], description="Translation pool number (for pool operations)"
-    )
+    rule_number: RuleNumberField = Field(..., description="NAT64 rule number")
+    pool_number: Optional[PoolNumberField] = Field(None, description="Translation pool number (for pool operations)")
     operations: List[NAT64BatchOperation] = Field(..., description="List of operations to perform")
 
     model_config = ConfigDict(json_schema_extra={
@@ -72,7 +74,7 @@ class NAT64TranslationPoolProtocol(BaseModel):
 
 class NAT64TranslationPool(BaseModel):
     """Translation pool within a NAT64 rule."""
-    pool_number: int
+    pool_number: str
     address: Optional[str] = None
     description: Optional[str] = None
     disable: bool = False
@@ -82,7 +84,7 @@ class NAT64TranslationPool(BaseModel):
 
 class NAT64SourceRule(BaseModel):
     """NAT64 source rule configuration."""
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
     disable: bool = False
     match_mark: Optional[str] = None
@@ -99,7 +101,7 @@ class NAT64ConfigResponse(BaseModel):
 class NAT64PoolData(BaseModel):
     """One translation pool of a recreated rule (the reorder body)."""
     model_config = ConfigDict(extra="forbid")
-    pool_number: int = Field(..., ge=RANGES["pool_number"]["min"], le=RANGES["pool_number"]["max"])
+    pool_number: PoolNumberField
     address: Optional[str] = None
     description: Optional[str] = None
     disable: bool = False
@@ -126,8 +128,8 @@ class NAT64RuleData(BaseModel):
 
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
-    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
-    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
+    old_number: RuleNumberField
+    new_number: Optional[RuleNumberField] = None  # None = delete-only
     rule_data: Optional[NAT64RuleData] = None
 
     @model_validator(mode="after")
@@ -234,7 +236,7 @@ async def batch_configure(http_request: Request, request: NAT64BatchRequest):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-def _recreate_rule(batch: NAT64BatchBuilder, num: int, rd: NAT64RuleData) -> None:
+def _recreate_rule(batch: NAT64BatchBuilder, num: str, rd: NAT64RuleData) -> None:
     batch.set_source_rule(num)
     if rd.description:
         batch.set_source_rule_description(num, rd.description)

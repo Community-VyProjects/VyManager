@@ -1,4 +1,7 @@
-"""The shared reorder walk (``vyos_mappers.rule_tree.tree_set_paths``) and its project lock.
+"""The rules of a ``rule`` node (``vyos_mappers.rule_tree``): the shared reader, moves and walk, and their project lock.
+
+``numbered_trees`` reads the rules, keyed by the text the router stores;
+``reorder_moves`` says which rule gets which number. The rest is about the walk.
 
 A rule reorder renumbers by delete and set: each rule that moves is recreated
 from the config subtree the device holds. One function turns that subtree into
@@ -28,7 +31,7 @@ from typing import Dict, List, Set, Tuple
 import pytest
 
 from tests.backend_sources import backend_trees
-from vyos_mappers.rule_tree import tree_set_paths
+from vyos_mappers.rule_tree import numbered_trees, reorder_moves, tree_set_paths
 
 SHARED = "vyos_mappers/rule_tree.py"
 
@@ -105,6 +108,111 @@ def test_the_base_path_is_not_changed():
     paths = tree_set_paths(base, {"action": "deny", "source": {"any": {}}})
     assert base == BASE
     assert [path[: len(BASE)] for path in paths] == [BASE] * 3
+
+
+# =============================================================================
+# The reader and the moves
+# =============================================================================
+
+
+def test_rules_are_keyed_as_stored_and_run_by_number():
+    # Both labs keep ``010`` as its own rule beside ``10``.
+    node = {"100": {"action": "deny"}, 20: {}, "010": {"action": "permit"}, "9": None, "10": {}}
+    trees = numbered_trees(node)
+    assert list(trees) == ["9", "010", "10", "20", "100"]
+    assert trees["010"] is node["010"]
+    assert trees["9"] is None
+
+
+def test_a_key_that_is_no_number_is_no_rule():
+    # U+00B2 is a digit for ``isdigit`` and U+0663 a decimal; ``int`` refuses the first one.
+    assert numbered_trees({"x": {}, "": {}, "-1": {}, "1.5": {}, "\u00b2": {}, "\u0663": {}, "7": {}}) == {"7": {}}
+
+
+@pytest.mark.parametrize("node", [None, {}, "10", ["10"], 10])
+def test_a_node_without_rules_has_none(node):
+    assert numbered_trees(node) == {}
+
+
+def test_a_moved_rule_takes_the_number_of_its_new_place():
+    rules = {"100": {}, "010": {}, "20": {}}
+    assert reorder_moves(rules, ["20", "010", "100"]) == [("20", "010"), ("010", "20")]
+    assert reorder_moves(rules, ["010", "20", "100"]) == []
+
+
+def test_two_spellings_of_one_number_are_two_rules():
+    assert reorder_moves(["10", "010"], ["10", "010"]) == [("10", "010"), ("010", "10")]
+
+
+@pytest.mark.parametrize("order", [[], ["10"], ["10", "20", "30"], ["10", "10"], ["010", "20"], ["10", "20", "20"]])
+def test_an_order_that_is_not_every_rule_once_is_refused(order):
+    with pytest.raises(ValueError, match="^The new order must list every configured rule number exactly once$"):
+        reorder_moves(["10", "20"], order)
+
+
+# file -> function -> why it reads a ``rule`` node by itself. None of them turns a rule's number into an int.
+OTHER_READERS: Dict[str, Dict[str, str]] = {
+    "router_setup_firewall.py": {"own_firewall": "counts the rules"},
+    "vyos_mappers/dns_forwarding/config_parse.py": {"parse_naptr_records": "NAPTR rules, keyed by their stored text"},
+    "vyos_mappers/load_balancing/config_parse.py": {
+        "_parse_services": "HAProxy rules, keyed by their stored text",
+        "_parse_backends": "HAProxy rules, keyed by their stored text",
+        "_parse_wan": "WAN rules, keyed by their stored text",
+    },
+    "vyos_mappers/webproxy/config_parse.py": {"_parse_squidguard": "SquidGuard rules, keyed by their stored text"},
+}
+
+
+def _reads_rules(node: ast.AST) -> bool:
+    """``<x>.get("rule")`` (a default beside it or not), ``<x>["rule"]``, or a helper that takes the name last."""
+    if isinstance(node, ast.Subscript):
+        if isinstance(node.value, ast.Name) and node.value.id == "RANGES":
+            return False
+        name = node.slice
+    elif isinstance(node, ast.Call) and node.args:
+        called = node.func
+        if isinstance(called, ast.Attribute) and called.attr == "get":
+            name = node.args[0]
+        elif isinstance(called, ast.Name) and called.id in ("_entries", "_node"):
+            name = node.args[-1]
+        else:
+            return False
+    else:
+        return False
+    return isinstance(name, ast.Constant) and name.value == "rule"
+
+
+def _own_readers(module: ast.Module) -> Set[str]:
+    """Functions that read a ``rule`` node without handing it straight to ``numbered_trees``."""
+    found: Set[str] = set()
+    for function in ast.walk(module):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        shared = {
+            id(node.args[0]) for node in ast.walk(function)
+            if isinstance(node, ast.Call) and _is_call_of(node, "numbered_trees") and node.args
+        }
+        if any(_reads_rules(node) and id(node) not in shared for node in ast.walk(function)):
+            found.add(function.name)
+    return found
+
+
+@pytest.mark.parametrize("read", [
+    'x.get("rule")', 'x.get("rule", {})', '_dict(x.get("rule"))', 'x["rule"]', '_entries(x, "rule")',
+    'numbered_trees(_dict(x.get("rule")))',
+])
+def test_the_scan_sees_a_private_reader(read):
+    assert _own_readers(ast.parse(f"def f(x):\n    return {{int(n): t for n, t in {read}.items()}}\n")) == {"f"}
+
+
+@pytest.mark.parametrize("read", ['numbered_trees(x.get("rule"))', 'numbered_trees(_entries(x, "rule"))', 'x.get("rules")', 'RANGES["rule"]'])
+def test_the_scan_leaves_the_shared_reader_alone(read):
+    assert _own_readers(ast.parse(f"def f(x):\n    return {read}\n")) == set()
+
+
+def test_no_other_function_reads_the_rules_of_a_config():
+    found = {file: names for file, module in _project() if (names := _own_readers(module))}
+    assert found == {file: set(functions) for file, functions in OTHER_READERS.items()}
 
 
 # =============================================================================

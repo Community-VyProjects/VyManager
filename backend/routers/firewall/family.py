@@ -15,13 +15,16 @@ from starlette.concurrency import run_in_threadpool
 from batch_dispatch import resolve_batch_method
 from fastapi_permissions import FeatureGroup, require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
+from rule_number_field import rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.value_checks import choice
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.firewall.family import FAMILIES, FirewallFamilyMapper
+from vyos_mappers.firewall.family import FAMILIES, RULE_NUMBER, FirewallFamilyMapper
 
 logger = logging.getLogger(__name__)
+
+RuleNumberField = rule_number_field("rule number", RULE_NUMBER)
 
 
 # ========================================================================
@@ -30,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 class FirewallRule(BaseModel):
     """One rule: its leaves keyed by node name (``source address``)."""
-    rule_number: int
+    rule_number: str
     nodes: Dict[str, List[str]]  # an empty list is a leaf without a value (``log``)
 
 
@@ -66,7 +69,7 @@ def _not_blank(value: str) -> str:
 class FirewallBatchRequest(BaseModel):
     """Model for batch firewall rule configuration."""
     chain: str = Field(..., description="Base chain name (see capabilities) or custom chain name")
-    rule_number: Optional[int] = Field(None, description="Rule number (not needed for chain operations)")
+    rule_number: Optional[RuleNumberField] = Field(None, description="Rule number (not needed for chain operations)")
     is_custom_chain: bool = Field(False, description="Whether this is a custom chain")
     operations: List[FirewallBatchOperation] = Field(..., description="List of operations to perform")
 
@@ -75,8 +78,8 @@ class FirewallBatchRequest(BaseModel):
 
 class ReorderRuleItem(BaseModel):
     """A rule's current number and its new one; ``null`` deletes the rule."""
-    old_number: int
-    new_number: Optional[int]
+    old_number: RuleNumberField
+    new_number: Optional[RuleNumberField]
 
 
 class ReorderFirewallRequest(BaseModel):
@@ -246,11 +249,11 @@ def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
             moves = [rule for rule in request.rules if rule.old_number != rule.new_number]
             try:
                 trees = mapper.rule_trees(full_config or {}, *at)
-                missing = sorted(rule.old_number for rule in request.rules if rule.old_number not in trees)
+                missing = [rule.old_number for rule in request.rules if rule.old_number not in trees]
                 if missing:
                     raise ValueError(f"chain {request.chain} has no rule {missing[0]}")
                 kept = set(trees) - {rule.old_number for rule in moves}
-                taken = sorted(rule.new_number for rule in moves if rule.new_number in kept)
+                taken = [rule.new_number for rule in moves if rule.new_number in kept]
                 if taken:
                     raise ValueError(f"chain {request.chain} already has a rule {taken[0]}")
 

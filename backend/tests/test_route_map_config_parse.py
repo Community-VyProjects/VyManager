@@ -209,11 +209,11 @@ def test_parse_config_every_leaf(version):
     zed, alpha = parsed["route_maps"]
     assert alpha == {"name": "ALPHA", "description": None, "rules": []}
     assert zed["description"] == "out"
-    assert [rule["rule_number"] for rule in zed["rules"]] == [10, 20, 30]
+    assert [rule["rule_number"] for rule in zed["rules"]] == ["10", "20", "30"]
 
     full, peer, unchanged = zed["rules"]
     assert {key: value for key, value in full.items() if key not in ("match", "set")} == {
-        "rule_number": 10,
+        "rule_number": "10",
         "description": "every leaf",
         "action": "deny",
         "call": "OTHER",
@@ -263,7 +263,7 @@ def test_bad_shapes_read_as_unset():
     tree = {"policy": {"route-map": {"RM": {"rule": {"x": {}, "5": {"match": "x", "set": {"metric-type": {}}}}}}}}
     (only,) = _mapper().parse_config(tree)["route_maps"]
     (rule,) = only["rules"]
-    assert rule["rule_number"] == 5
+    assert rule["rule_number"] == "5"
     assert rule["match"] == _unset(FULL_MATCH)
     assert rule["set"]["metric_type"] is None
     assert RouteMapConfig(**_mapper().parse_config(tree))
@@ -273,8 +273,8 @@ def test_rule_trees():
     mapper = _mapper("1.4.3")
     trees = mapper.rule_trees(TREE, "ZED")
     assert trees is not None
-    assert sorted(trees) == [10, 20, 30]
-    assert trees[10] is FULL_RULE
+    assert sorted(trees) == ["10", "20", "30"]
+    assert trees["10"] is FULL_RULE
     assert mapper.rule_trees(TREE, "ALPHA") == {}
     assert mapper.rule_trees(TREE, "NOPE") is None
     assert mapper.rule_trees({}, "ZED") is None
@@ -322,9 +322,9 @@ def test_parse_rule_tree_paths_round_trip(number):
     rebuilt = _apply(paths[1:], base, _value_nodes(original))
     moved = copy.deepcopy(TREE)
     moved["policy"]["route-map"]["ZED"]["rule"] = {"99": rebuilt}
-    (before,) = [r for r in mapper.parse_config(TREE)["route_maps"][0]["rules"] if r["rule_number"] == int(number)]
+    (before,) = [r for r in mapper.parse_config(TREE)["route_maps"][0]["rules"] if r["rule_number"] == number]
     (after,) = mapper.parse_config(moved)["route_maps"][0]["rules"]
-    assert {**before, "rule_number": 99} == after
+    assert {**before, "rule_number": "99"} == after
 
 
 def test_rule_tree_paths_keep_multi_values_and_flags():

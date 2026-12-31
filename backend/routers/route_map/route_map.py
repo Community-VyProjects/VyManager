@@ -17,14 +17,19 @@ from batch_dispatch import call_item_batch_op
 from fastapi_permissions import require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field, rule_order_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.route_map import RouteMapBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.route_map.route_map import RANGES, RouteMapMapper
+from vyos_mappers.rule_tree import reorder_moves
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/route-map", tags=["route-map"])
+
+RuleNumberField = rule_number_field("rule number", RANGES["rule"])
+RuleOrderField = rule_order_field("rule number", RANGES["rule"])
 
 
 # ============================================================================
@@ -139,7 +144,7 @@ class SetActions(BaseModel):
 
 
 class RouteMapRule(BaseModel):
-    rule_number: int
+    rule_number: str
     description: Optional[str] = None
     action: str = "permit"
     call: Optional[str] = None
@@ -169,7 +174,7 @@ class RouteMapBatchOperation(BaseModel):
 class RouteMapBatchRequest(BaseModel):
     """One commit on one route-map. Rule ops need rule_number; route-map ops take none."""
     name: str = Field(..., min_length=1, description="Route-map name")
-    rule_number: Optional[int] = Field(None, ge=RANGES["rule"]["min"], le=RANGES["rule"]["max"])
+    rule_number: Optional[RuleNumberField] = None
     operations: List[RouteMapBatchOperation]
 
     @field_validator("name")
@@ -183,14 +188,7 @@ class RouteMapBatchRequest(BaseModel):
 class ReorderRequest(BaseModel):
     """New order of a route-map's rules; each listed number takes the next sorted slot."""
     name: str = Field(..., min_length=1)
-    rule_numbers: List[int] = Field(..., min_length=1)
-
-    @field_validator("rule_numbers")
-    @classmethod
-    def no_duplicates(cls, value: List[int]) -> List[int]:
-        if len(set(value)) != len(value):
-            raise ValueError("rule_numbers must not repeat")
-        return value
+    rule_numbers: RuleOrderField = Field(..., min_length=1)
 
 
 class VyOSResponse(BaseModel):
@@ -261,11 +259,10 @@ async def route_map_batch_configure(http_request: Request, body: RouteMapBatchRe
     try:
         service = get_session_vyos_service(http_request)
         builder = RouteMapBatchBuilder(version=service.get_version())
-        rule = str(body.rule_number) if body.rule_number else None
 
         try:
             for operation in body.operations:
-                call_item_batch_op(builder, operation.op, body.name, operation.value, bound={"rule": rule})
+                call_item_batch_op(builder, operation.op, body.name, operation.value, bound={"rule": body.rule_number})
         except ValueError as exc:
             # The builder raises ValueError for a name, value or node the device rejects.
             raise HTTPException(status_code=400, detail=str(exc))
@@ -305,22 +302,22 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
         trees = mapper.rule_trees(full_config or {}, body.name)
         if trees is None:
             raise HTTPException(status_code=404, detail=f"Route-map {body.name} not found")
-        if set(trees) != set(body.rule_numbers):
-            raise HTTPException(status_code=400, detail="rule_numbers must list every rule of the route-map")
-
-        targets = sorted(body.rule_numbers)
-        moves = [(old, new) for old, new in zip(body.rule_numbers, targets) if old != new]
+        try:
+            moves = reorder_moves(trees, body.rule_numbers)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         if not moves:
             return VyOSResponse(success=True, data={"message": "Rules reordered"})
-        renumber = dict(moves)
+        # A target is a rule's number, not its spelling: FRR reads both as numbers.
+        renumber = {int(old): int(new) for old, new in moves}
 
         # ``continue`` and ``on-match goto`` name rules of this map. A target
         # that moved follows it; the lab verify requires every target to be
         # greater than its own rule number, on both versions.
-        retarget: List[Tuple[int, str, int]] = []
-        for old in sorted(trees):
-            rule_new = renumber.get(old, old)
-            for leaf, target in mapper.rule_targets(trees[old]).items():
+        retarget: List[Tuple[str, str, int]] = []
+        for old, tree in trees.items():
+            rule_new = renumber.get(int(old), int(old))
+            for leaf, target in mapper.rule_targets(tree).items():
                 new_target = renumber.get(target, target)
                 if new_target <= rule_new:
                     label = _TARGET_LABELS[leaf]
@@ -332,17 +329,17 @@ async def reorder_route_map_rules(http_request: Request, body: ReorderRequest):
                             f"which is not greater than its rule number {rule_new}"
                         ),
                     )
-                if old not in renumber and target in renumber:
+                if int(old) not in renumber and target in renumber:
                     retarget.append((old, leaf, new_target))
 
         try:
             for old, _ in moves:
-                builder.delete_rule(body.name, str(old))
+                builder.delete_rule(body.name, old)
             for old, new in moves:
-                builder.restore_rule(body.name, str(new), mapper.retarget_rule_tree(trees[old], renumber))
+                builder.restore_rule(body.name, new, mapper.retarget_rule_tree(trees[old], renumber))
             # A rule that stays put but points at a moved rule gets the new number.
             for old, leaf, new_target in retarget:
-                getattr(builder, _RETARGET_OPS[leaf])(body.name, str(old), str(new_target))
+                getattr(builder, _RETARGET_OPS[leaf])(body.name, old, str(new_target))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 

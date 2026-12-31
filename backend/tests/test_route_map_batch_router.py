@@ -124,7 +124,7 @@ def test_config_returns_the_mapper_parse(client):
     data = resp.json()
     assert data["total"] == 1
     (route_map,) = data["route_maps"]
-    assert [rule["rule_number"] for rule in route_map["rules"]] == [10, 20, 30]
+    assert [rule["rule_number"] for rule in route_map["rules"]] == ["10", "20", "30"]
     first, second, _third = route_map["rules"]
     assert first["set"]["community_add_values"] == ["65000:1", "65000:2"]
     assert first["match"]["community_exact_match"] is True
@@ -358,7 +358,7 @@ def test_reorder_same_order_commits_nothing(client):
 def test_reorder_requires_the_exact_rule_set(client, numbers):
     resp = _reorder(client, numbers)
     assert resp.status_code == 400
-    assert resp.json()["detail"] == "rule_numbers must list every rule of the route-map"
+    assert resp.json()["detail"] == "The new order must list every configured rule number exactly once"
     assert client.executed == []
 
 

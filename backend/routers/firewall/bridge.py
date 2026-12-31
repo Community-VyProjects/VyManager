@@ -9,17 +9,20 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Dict, Optional, Any
+from rule_number_field import rule_number_field
 from session_vyos_service import get_session_vyos_service
 from batch_dispatch import call_item_batch_op
 from vyos_builders.firewall import BridgeFirewallBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.firewall.bridge import BridgeFirewallMapper
+from vyos_mappers.firewall.bridge import RANGES, BridgeFirewallMapper
 from fastapi_permissions import require_read_permission, require_write_permission, FeatureGroup
 from middleware.session import add_instance_identity
 import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/firewall/bridge", tags=["firewall-bridge"])
+
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
 
 
 # Request/Response Models
@@ -32,7 +35,7 @@ class BridgeBatchOperation(BaseModel):
 class BridgeBatchRequest(BaseModel):
     """Model for batch bridge firewall configuration."""
     chain: str = Field(..., description="Base chain (forward, input, output, prerouting) or a named chain")
-    rule_number: Optional[int] = Field(None, description="Rule number (required for rule operations)")
+    rule_number: Optional[RuleNumberField] = Field(None, description="Rule number (required for rule operations)")
     operations: List[BridgeBatchOperation] = Field(..., description="List of operations to perform")
 
     model_config = ConfigDict(
@@ -60,7 +63,7 @@ class VyOSResponse(BaseModel):
 
 class BridgeRule(BaseModel):
     """Bridge firewall rule, as ``parse_config`` returns it."""
-    rule_number: int
+    rule_number: str
     action: Optional[str] = None
     description: Optional[str] = None
     disabled: bool = False
@@ -298,8 +301,8 @@ async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
 # Reorder request models
 class ReorderRuleItem(BaseModel):
     """Single rule in a reorder request."""
-    old_number: int
-    new_number: int
+    old_number: RuleNumberField
+    new_number: RuleNumberField
     rule_data: BridgeRule
 
 
@@ -338,8 +341,8 @@ async def reorder_bridge_rules(request: Request, body: ReorderRequest):
         batch = BridgeFirewallBatchBuilder(version=version)
 
         try:
-            for old_number in sorted((item.old_number for item in body.rules), reverse=True):
-                batch.delete_rule(body.chain, old_number)
+            for item in body.rules:
+                batch.delete_rule(body.chain, item.old_number)
             for item in body.rules:
                 batch.restore_rule(body.chain, item.new_number, item.rule_data.model_dump())
         except ValueError as exc:

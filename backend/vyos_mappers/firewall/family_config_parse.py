@@ -9,6 +9,8 @@ the screen.
 
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 if TYPE_CHECKING:
     from .family import FirewallFamilyMapper
 
@@ -58,10 +60,6 @@ def rule_nodes(tree: Any, known: FrozenSet[str]) -> Dict[str, List[str]]:
     return found
 
 
-def _rules(raw: Any) -> Dict[int, Any]:
-    return {int(number): tree for number, tree in _dict(_dict(raw).get("rule")).items() if str(number).isdecimal()}
-
-
 def _chain(mapper: "FirewallFamilyMapper", name: str, is_custom: bool, raw: Dict[str, Any]) -> Dict[str, Any]:
     known = mapper.rule_nodes("name" if is_custom else name)
     return {
@@ -72,7 +70,8 @@ def _chain(mapper: "FirewallFamilyMapper", name: str, is_custom: bool, raw: Dict
         "default_log": "default-log" in raw,
         "disable_conntrack": "disable-conntrack" in raw,
         "rules": [
-            {"rule_number": number, "nodes": rule_nodes(tree, known)} for number, tree in sorted(_rules(raw).items())
+            {"rule_number": number, "nodes": rule_nodes(tree, known)}
+            for number, tree in numbered_trees(raw.get("rule")).items()
         ],
     }
 
@@ -96,6 +95,6 @@ def parse_config(mapper: "FirewallFamilyMapper", full_config: Dict[str, Any]) ->
     }
 
 
-def rule_trees(full_config: Dict[str, Any], chain_path: List[str]) -> Dict[int, Any]:
+def rule_trees(full_config: Dict[str, Any], chain_path: List[str]) -> Dict[str, Any]:
     """Raw rule subtrees of one chain keyed by number."""
-    return _rules(_node_at(full_config, chain_path))
+    return numbered_trees(_node_at(full_config, chain_path).get("rule"))

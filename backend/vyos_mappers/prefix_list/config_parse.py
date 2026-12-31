@@ -6,6 +6,8 @@ labs have the same leaves, so the parse reads the shape the device returned.
 
 from typing import Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 from .prefix_list import FAMILIES
 
 
@@ -27,7 +29,7 @@ def _int(value: Any) -> Optional[int]:
 def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
     rule = _dict(raw)
     return {
-        "rule_number": int(number),
+        "rule_number": number,
         "action": _str(rule.get("action")),
         "description": _str(rule.get("description")),
         "prefix": _str(rule.get("prefix")),
@@ -38,17 +40,11 @@ def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
 
 def _parse_list(list_type: str, name: str, raw: Any) -> Dict[str, Any]:
     prefix_list = _dict(raw)
-    rules = [
-        _parse_rule(number, rule)
-        for number, rule in _dict(prefix_list.get("rule")).items()
-        if str(number).isdigit()
-    ]
-    rules.sort(key=lambda item: item["rule_number"])
     return {
         "name": name,
         "list_type": list_type,
         "description": _str(prefix_list.get("description")),
-        "rules": rules,
+        "rules": [_parse_rule(number, rule) for number, rule in numbered_trees(prefix_list.get("rule")).items()],
     }
 
 
@@ -68,10 +64,9 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def rule_trees(full_config: Dict[str, Any], node: str, name: str) -> Optional[Dict[int, Any]]:
+def rule_trees(full_config: Dict[str, Any], node: str, name: str) -> Optional[Dict[str, Any]]:
     """Raw rule subtrees of one list keyed by number, or None when the list is absent."""
     family = _dict(_dict(_dict(full_config).get("policy")).get(node))
     if name not in family:
         return None
-    rules = _dict(_dict(family[name]).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}
+    return numbered_trees(_dict(family[name]).get("rule"))

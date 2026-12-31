@@ -214,10 +214,10 @@ def test_batch_unknown_or_internal_op_is_400(client, service, op, detail):
 
 
 @pytest.mark.parametrize("body", [
-    {"rule_number": 0, "operations": []},
-    {"rule_number": 1000000, "operations": []},
-    {"rule_number": 100, "pool_number": 0, "operations": []},
-    {"rule_number": 100, "pool_number": 1000000, "operations": []},
+    {"rule_number": "0", "operations": []},
+    {"rule_number": "1000000", "operations": []},
+    {"rule_number": "100", "pool_number": "0", "operations": []},
+    {"rule_number": "100", "pool_number": "1000000", "operations": []},
 ])
 def test_batch_number_out_of_lab_range_is_422(client, service, body):
     resp = client.post("/vyos/nat64/batch", json=body)
@@ -278,14 +278,14 @@ RULE_DATA = {
     "source_prefix": "64:ff9b::/96",
     "translation_pools": [
         {
-            "pool_number": 1,
+            "pool_number": "1",
             "address": "203.0.113.0/24",
             "description": "first",
             "disable": True,
             "port": "1-65535",
             "protocol": {"tcp": True, "udp": False, "icmp": True},
         },
-        {"pool_number": 2, "address": "192.0.2.1", "port": "1024-2047"},
+        {"pool_number": "2", "address": "192.0.2.1", "port": "1024-2047"},
     ],
 }
 
@@ -329,7 +329,7 @@ def test_reorder_pool_with_null_protocol_is_recreated(client, service):
     """#1392: a pool sent with "protocol": null used to raise AttributeError (500)."""
     resp = _reorder(client, [{"old_number": 100, "new_number": 101, "rule_data": {
         "source_prefix": "64:ff9b::/96",
-        "translation_pools": [{"pool_number": 1, "address": "192.0.2.1", "port": "1-100", "protocol": None}],
+        "translation_pools": [{"pool_number": "1", "address": "192.0.2.1", "port": "1-100", "protocol": None}],
     }}])
     assert resp.status_code == 200, resp.text
     p = S + ["101", "translation", "pool", "1"]
@@ -346,13 +346,13 @@ def test_reorder_pool_with_null_protocol_is_recreated(client, service):
 @pytest.mark.parametrize("rules", [
     [{"old_number": 1, "new_number": 2, "rule_data": {"extra": True}}],
     [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"address": "192.0.2.1"}]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": 1, "bogus": 1}]}}],
-    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": 0}]}}],
+    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": "1", "bogus": 1}]}}],
+    [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [{"pool_number": "0"}]}}],
     [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [
-        {"pool_number": 1, "protocol": {"sctp": True}},
+        {"pool_number": "1", "protocol": {"sctp": True}},
     ]}}],
     [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": [
-        {"pool_number": 1}, {"pool_number": 1},
+        {"pool_number": "1"}, {"pool_number": "1"},
     ]}}],
     [{"old_number": 1, "new_number": 2, "rule_data": {"translation_pools": None}}],
     [{"old_number": 1, "new_number": 2}],
@@ -394,9 +394,9 @@ def test_config_route_returns_the_mapper_parse(monkeypatch):
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["total"] == 2
-    assert [rule["rule_number"] for rule in body["source_rules"]] == [10, 20]
+    assert [rule["rule_number"] for rule in body["source_rules"]] == ["10", "20"]
     assert body["source_rules"][0]["translation_pools"] == [{
-        "pool_number": 1,
+        "pool_number": "1",
         "address": "192.0.2.1",
         "description": None,
         "disable": False,

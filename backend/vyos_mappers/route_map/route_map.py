@@ -145,7 +145,7 @@ class RouteMapMapper(VersionedNodeMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
+    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
         """Raw rule subtrees of one route-map (reorder), or None when it is absent."""
         from .config_parse import rule_trees
 

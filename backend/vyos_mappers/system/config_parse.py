@@ -18,6 +18,7 @@ commit-archive location with a password comes back masked
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from ..masked_secret import mask_secret
+from ..rule_tree import numbered_trees
 from .archive_location import archive_locations, mask_archive_location
 from .system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
@@ -281,12 +282,12 @@ def parse_conntrack_log(system_config: dict) -> Optional[Dict[str, Any]]:
     }
 
 
-def _rules(raw: Dict[str, Any]) -> List[Tuple[str, int, Dict[str, Any]]]:
+def _rules(raw: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
     """``(family, rule number, rule node)`` for every rule under ``ipv4`` and ``ipv6``."""
     return [
-        (family, int(rule_id), rule_cfg)
+        (family, rule_id, rule_cfg)
         for family in CONNTRACK_RULE_FAMILIES
-        for rule_id, rule_cfg in sorted(_entries(_node(raw, family), "rule").items(), key=lambda x: int(x[0]))
+        for rule_id, rule_cfg in numbered_trees(_entries(_node(raw, family), "rule")).items()
     ]
 
 

@@ -297,7 +297,7 @@ def test_out_of_range_rule_number_is_rejected(monkeypatch, kind, rule_number):
     [
         ("get", "capabilities", None),
         ("get", "config", None),
-        ("post", "batch", {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": 1}),
+        ("post", "batch", {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": "1"}),
         ("post", "reorder", "reorder"),
     ],
 )
@@ -347,7 +347,7 @@ def test_each_route_checks_its_family_feature_group(monkeypatch, kind, method, p
     monkeypatch.setattr(f"{ROUTER}.require_read_permission", recorder("read"))
     monkeypatch.setattr(f"{ROUTER}.require_write_permission", recorder("write"))
     body = {
-        "batch": {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": 1},
+        "batch": {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": "1"},
         "reorder": {"name": "L1", "rule_numbers": [1]},
     }.get(path)
     url = f"/vyos/{kind}/{path}"
@@ -435,7 +435,7 @@ def test_rule_trees_skips_a_rule_key_that_is_not_a_number():
     mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper("as_path_list", "1.5"))
     config = {"policy": {"as-path-list": {"L1": {"rule": {"10": {"action": "permit"}, "x": {}}}, "L2": "bare"}}}
 
-    assert mapper.rule_trees(config, "L1") == {10: {"action": "permit"}}
+    assert mapper.rule_trees(config, "L1") == {"10": {"action": "permit"}}
     assert mapper.rule_trees(config, "L2") == {}
 
 
@@ -460,7 +460,7 @@ def test_reorder_rejects_a_list_that_is_not_every_rule(monkeypatch, kind, rule_n
     response = _reorder(client, kind, rule_numbers)
 
     assert response.status_code == 400
-    assert response.json() == {"detail": "rule_numbers must list every rule of the list"}
+    assert response.json() == {"detail": "The new order must list every configured rule number exactly once"}
     assert service.executed == []
 
 
@@ -506,9 +506,9 @@ def test_rule_trees_and_tree_paths_keep_every_leaf():
     assert mapper.rule_trees({}, "LIST-B") is None
     assert mapper.rule_trees(config, "LIST-A") == {}
     trees = mapper.rule_trees(config, "LIST-B")
-    assert trees == {20: SAMPLE["LIST-B"]["rule"]["20"], 5: SAMPLE["LIST-B"]["rule"]["5"]}
+    assert trees == {"20": SAMPLE["LIST-B"]["rule"]["20"], "5": SAMPLE["LIST-B"]["rule"]["5"]}
     base = ["policy", "as-path-list", "LIST-B", "rule", "7"]
-    assert mapper.rule_tree_paths("LIST-B", "7", trees[5]) == [
+    assert mapper.rule_tree_paths("LIST-B", "7", trees["5"]) == [
         base,
         base + ["action", "permit"],
         base + ["description", "first"],
@@ -540,8 +540,8 @@ def test_parse_config_returns_the_client_shape(kind):
                 "name": "LIST-B",
                 "description": "second",
                 "rules": [
-                    {"rule_number": 5, "description": "first", "action": "permit", "regex": "65000:1"},
-                    {"rule_number": 20, "description": None, "action": "deny", "regex": "65000:2"},
+                    {"rule_number": "5", "description": "first", "action": "permit", "regex": "65000:1"},
+                    {"rule_number": "20", "description": None, "action": "deny", "regex": "65000:2"},
                 ],
             },
             {"name": "LIST-A", "description": None, "rules": []},
@@ -585,8 +585,8 @@ def test_parse_reads_an_unexpected_node_as_empty_and_invents_no_leaf(monkeypatch
                 "description": None,
                 "rules": [
                     # No action leaf on the device: none is shown, not a made-up permit.
-                    {"rule_number": 10, "description": None, "action": None, "regex": "65000:1:1"},
-                    {"rule_number": 20, "description": None, "action": None, "regex": None},
+                    {"rule_number": "10", "description": None, "action": None, "regex": "65000:1:1"},
+                    {"rule_number": "20", "description": None, "action": None, "regex": None},
                 ],
             },
             {"name": "FLAT", "description": None, "rules": []},
@@ -614,7 +614,7 @@ def test_config_route_returns_parse_config_through_the_response_model(monkeypatc
     assert body["total"] == 2
     assert [item["name"] for item in body[lists_field]] == ["LIST-B", "LIST-A"]
     assert body[lists_field][0]["rules"][0] == {
-        "rule_number": 5,
+        "rule_number": "5",
         "description": "first",
         "action": "permit",
         "regex": "65000:1",

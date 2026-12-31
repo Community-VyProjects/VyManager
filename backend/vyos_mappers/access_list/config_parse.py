@@ -7,6 +7,8 @@ a flag by key membership, a value as its string.
 
 from typing import Any, Dict, List, Optional
 
+from vyos_mappers.rule_tree import numbered_trees
+
 from .access_list import FAMILIES
 
 
@@ -34,7 +36,7 @@ def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
     rule = _dict(raw)
     source = _dict(rule.get("source"))
     return {
-        "rule_number": int(number),
+        "rule_number": number,
         "action": _str(rule.get("action")),
         "description": _str(rule.get("description")),
         **_endpoint("source", source),
@@ -45,17 +47,11 @@ def _parse_rule(number: str, raw: Any) -> Dict[str, Any]:
 
 def _parse_list(list_type: str, number: str, raw: Any) -> Dict[str, Any]:
     access_list = _dict(raw)
-    rules = [
-        _parse_rule(rule, tree)
-        for rule, tree in _dict(access_list.get("rule")).items()
-        if str(rule).isdigit()
-    ]
-    rules.sort(key=lambda item: item["rule_number"])
     return {
         "number": number,
         "list_type": list_type,
         "description": _str(access_list.get("description")),
-        "rules": rules,
+        "rules": [_parse_rule(number, tree) for number, tree in numbered_trees(access_list.get("rule")).items()],
     }
 
 
@@ -80,10 +76,9 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def rule_trees(full_config: Dict[str, Any], node: str, name: str) -> Optional[Dict[int, Any]]:
+def rule_trees(full_config: Dict[str, Any], node: str, name: str) -> Optional[Dict[str, Any]]:
     """Raw rule subtrees of one list keyed by number, or None when the list is absent."""
     family = _dict(_dict(_dict(full_config).get("policy")).get(node))
     if name not in family:
         return None
-    rules = _dict(_dict(family[name]).get("rule"))
-    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}
+    return numbered_trees(_dict(family[name]).get("rule"))

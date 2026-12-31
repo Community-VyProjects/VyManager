@@ -17,6 +17,7 @@ from batch_dispatch import call_item_batch_op, resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
 from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
+from rule_number_field import rule_number_field
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
 from vyos_builders.value_checks import choice
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/nat", tags=["nat"])
 
 NATType = Literal["source", "destination", "static", "cgnat"]
+RuleNumberField = rule_number_field("rule number", RANGES["rule_number"])
 
 
 # Builder op names per NAT type: ``set_<scope>...`` / ``delete_<scope>...``.
@@ -50,9 +52,7 @@ class NATBatchOperation(BaseModel):
 
 class NATBatchRequest(BaseModel):
     """Model for batch NAT configuration."""
-    rule_number: Optional[int] = Field(
-        None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"], description="NAT rule number (source/destination/static/cgnat rule ops)"
-    )
+    rule_number: Optional[RuleNumberField] = Field(None, description="NAT rule number (source/destination/static/cgnat rule ops)")
     item_name: Optional[str] = Field(None, description="CGNAT pool name (cgnat pool ops)")
     nat_type: NATType = Field(..., description="NAT type: source, destination, static, or cgnat")
     operations: List[NATBatchOperation] = Field(..., description="List of operations to perform")
@@ -208,22 +208,22 @@ class CGNATRuleData(BaseModel):
 
 class SourceNATRule(SourceNATRuleData):
     """Source NAT rule configuration."""
-    rule_number: int
+    rule_number: str
 
 
 class DestinationNATRule(DestinationNATRuleData):
     """Destination NAT rule configuration."""
-    rule_number: int
+    rule_number: str
 
 
 class StaticNATRule(StaticNATRuleData):
     """Static NAT rule configuration."""
-    rule_number: int
+    rule_number: str
 
 
 class CGNATRule(CGNATRuleData):
     """CGNAT rule configuration."""
-    rule_number: int
+    rule_number: str
 
 
 class CGNATExternalPoolRange(BaseModel):
@@ -279,8 +279,8 @@ _RULE_DATA_MODELS: Dict[str, Type[BaseModel]] = {
 class ReorderRuleItem(BaseModel):
     """Single rule item for reordering."""
     model_config = ConfigDict(extra="forbid")
-    old_number: int = Field(..., ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])
-    new_number: Optional[int] = Field(None, ge=RANGES["rule_number"]["min"], le=RANGES["rule_number"]["max"])  # None = delete-only
+    old_number: RuleNumberField
+    new_number: Optional[RuleNumberField] = None  # None = delete-only
     rule_data: Optional[NATRuleData] = None
 
     @model_validator(mode="after")
@@ -470,12 +470,12 @@ async def batch_configure_nat(http_request: Request, request: NATBatchRequest):
 # ==================== Reorder recreate helpers ====================
 
 def _set_match(
-    num: int,
+    num: str,
     side: Optional[NATRuleMatch],
-    set_address: Callable[[int, str], Any],
-    set_fqdn: Callable[[int, str], Any],
-    set_port: Callable[[int, str], Any],
-    set_group: Callable[[int, str, str], Any],
+    set_address: Callable[[str, str], Any],
+    set_fqdn: Callable[[str, str], Any],
+    set_port: Callable[[str, str], Any],
+    set_group: Callable[[str, str, str], Any],
 ) -> None:
     if side is None:
         return
@@ -490,10 +490,10 @@ def _set_match(
 
 
 def _set_interface(
-    num: int,
+    num: str,
     interface: Optional[Dict[str, str]],
-    set_name: Callable[[int, str], Any],
-    set_group: Callable[[int, str], Any],
+    set_name: Callable[[str, str], Any],
+    set_group: Callable[[str, str], Any],
 ) -> None:
     if not interface:
         return
@@ -504,14 +504,14 @@ def _set_interface(
 
 
 def _set_translation(
-    num: int,
+    num: str,
     translation: Optional[NATRuleTranslation],
-    set_address: Callable[[int, str], Any],
-    set_port: Callable[[int, str], Any],
-    set_address_mapping: Callable[[int, str], Any],
-    set_port_mapping: Callable[[int, str], Any],
-    set_redirect: Optional[Callable[[int], Any]] = None,
-    set_redirect_port: Optional[Callable[[int, str], Any]] = None,
+    set_address: Callable[[str, str], Any],
+    set_port: Callable[[str, str], Any],
+    set_address_mapping: Callable[[str, str], Any],
+    set_port_mapping: Callable[[str, str], Any],
+    set_redirect: Optional[Callable[[str], Any]] = None,
+    set_redirect_port: Optional[Callable[[str, str], Any]] = None,
 ) -> None:
     if translation is None:
         return
@@ -533,11 +533,11 @@ def _set_translation(
 
 
 def _set_load_balance(
-    num: int,
+    num: str,
     load_balance: Optional[NATRuleLoadBalance],
-    set_hash: Callable[[int, str], Any],
-    set_backend: Callable[[int, str], Any],
-    set_backend_weight: Callable[[int, str, str], Any],
+    set_hash: Callable[[str, str], Any],
+    set_backend: Callable[[str, str], Any],
+    set_backend_weight: Callable[[str, str, str], Any],
 ) -> None:
     if load_balance is None:
         return
@@ -549,7 +549,7 @@ def _set_load_balance(
             set_backend_weight(num, backend.name, backend.weight)
 
 
-def _recreate_source_rule(batch: NATBatchBuilder, num: int, rd: SourceNATRuleData) -> None:
+def _recreate_source_rule(batch: NATBatchBuilder, num: str, rd: SourceNATRuleData) -> None:
     batch.set_source_rule(num)
     if rd.description:
         batch.set_source_rule_description(num, rd.description)
@@ -590,7 +590,7 @@ def _recreate_source_rule(batch: NATBatchBuilder, num: int, rd: SourceNATRuleDat
         batch.set_source_rule_log(num)
 
 
-def _recreate_destination_rule(batch: NATBatchBuilder, num: int, rd: DestinationNATRuleData) -> None:
+def _recreate_destination_rule(batch: NATBatchBuilder, num: str, rd: DestinationNATRuleData) -> None:
     batch.set_destination_rule(num)
     if rd.description:
         batch.set_destination_rule_description(num, rd.description)
@@ -633,7 +633,7 @@ def _recreate_destination_rule(batch: NATBatchBuilder, num: int, rd: Destination
         batch.set_destination_rule_log(num)
 
 
-def _recreate_static_rule(batch: NATBatchBuilder, num: int, rd: StaticNATRuleData) -> None:
+def _recreate_static_rule(batch: NATBatchBuilder, num: str, rd: StaticNATRuleData) -> None:
     batch.set_static_rule(num)
     if rd.description:
         batch.set_static_rule_description(num, rd.description)
@@ -647,7 +647,7 @@ def _recreate_static_rule(batch: NATBatchBuilder, num: int, rd: StaticNATRuleDat
         batch.set_static_rule_log(num)
 
 
-def _recreate_cgnat_rule(batch: NATBatchBuilder, num: int, rd: CGNATRuleData) -> None:
+def _recreate_cgnat_rule(batch: NATBatchBuilder, num: str, rd: CGNATRuleData) -> None:
     batch.set_cgnat_rule(num)
     if rd.source_pool:
         batch.set_cgnat_rule_source_pool(num, rd.source_pool)
@@ -655,7 +655,7 @@ def _recreate_cgnat_rule(batch: NATBatchBuilder, num: int, rd: CGNATRuleData) ->
         batch.set_cgnat_rule_translation_pool(num, rd.translation_pool)
 
 
-def _recreate_rule(batch: NATBatchBuilder, num: int, rd: NATRuleData) -> None:
+def _recreate_rule(batch: NATBatchBuilder, num: str, rd: NATRuleData) -> None:
     if isinstance(rd, SourceNATRuleData):
         _recreate_source_rule(batch, num, rd)
     elif isinstance(rd, DestinationNATRuleData):
@@ -666,7 +666,7 @@ def _recreate_rule(batch: NATBatchBuilder, num: int, rd: NATRuleData) -> None:
         _recreate_cgnat_rule(batch, num, rd)
 
 
-_DELETE_RULE: Dict[str, Callable[[NATBatchBuilder, int], Any]] = {
+_DELETE_RULE: Dict[str, Callable[[NATBatchBuilder, str], Any]] = {
     "source": NATBatchBuilder.delete_source_rule,
     "destination": NATBatchBuilder.delete_destination_rule,
     "static": NATBatchBuilder.delete_static_rule,

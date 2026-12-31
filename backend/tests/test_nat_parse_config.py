@@ -28,10 +28,10 @@ def test_nat64_parse_config_reads_rules_and_pools():
     response = NAT64ConfigResponse(**parsed)
     assert response.total == 2
     rules = response.source_rules
-    assert [rule.rule_number for rule in rules] == [10, 20]
+    assert [rule.rule_number for rule in rules] == ["10", "20"]
     assert rules[0].disable is True
     assert rules[0].match_mark == "7"
-    assert [pool.pool_number for pool in rules[0].translation_pools] == [1, 2]
+    assert [pool.pool_number for pool in rules[0].translation_pools] == ["1", "2"]
     protocol = rules[0].translation_pools[0].protocol
     assert protocol is not None and protocol.tcp and protocol.icmp and not protocol.udp
     assert rules[0].translation_pools[1].protocol is None
