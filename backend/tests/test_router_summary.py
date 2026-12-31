@@ -1,7 +1,8 @@
 """The light pump behind the site overview: its query, what it makes of the answers, and its states."""
 
 import asyncio
-import json
+import threading
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -45,8 +46,15 @@ GOOD = {
     "DefaultRoute4": _ok([_route("eth0")]),
     "DefaultRoute6": _ok([]),
     "Vrrp": _ok(VRRP_TEXT),
-    "VrrpConfig": _ok({"group": {"LAN": {"vrid": "10", "address": {"10.0.0.1/24": {}},
-                                         "authentication": {"type": "ah", "password": "hunter2"}}}}),
+}
+# What both labs answer to a REST showConfig of the section.
+VRRP_CONFIG = {
+    "group": {
+        "LAN": {
+            "vrid": "10", "interface": "eth1", "address": {"10.0.0.2/24": {}, "10.0.0.1/24": {}},
+            "authentication": {"type": "ah", "password": "hunter2"},
+        }
+    }
 }
 
 
@@ -57,6 +65,17 @@ class Config:
 class Service:
     config = Config()
     retired = False
+
+    def __init__(self, status=200, result: Any = VRRP_CONFIG):
+        self.read: list = []
+        self.answer = SimpleNamespace(status=status, result=result, error=None)
+        self.device = SimpleNamespace(retrieve_show_config=self._show_config)
+
+    def _show_config(self, path):
+        self.read.append((path, threading.get_ident()))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
     def get_version(self):
         return "1.4"
@@ -83,11 +102,10 @@ def test_slow_poll_reads_what_a_row_shows(version):
     for part in (
         'ShowRoute(data: {key: "k\\"1", family: inet, net: "0.0.0.0/0"})',
         'ShowRoute(data: {key: "k\\"1", family: inet6, net: "::/0"})',
-        'ShowConfig(data: {key: "k\\"1", path: ["high-availability", "vrrp"], configFormat: "json"})',
         "SystemStatus(", "ShowStorage(", 'path: ["vrrp"]',
     ):
         assert part in query
-    assert query.count("(data:") == 7
+    assert query.count("(data:") == 6
 
 
 # ---------------------------------------------------------------------------
@@ -119,24 +137,23 @@ def test_interfaces_leave_out_the_loopback_and_are_not_added_up():
     assert rs.build_interfaces({**GOOD, "InterfaceCounters": FAILED}) is None
 
 
-@pytest.mark.parametrize("as_text", [False, True])
-def test_vrrp_groups_carry_their_virtual_addresses_and_no_secret(as_text):
-    config = cast(Any, GOOD["VrrpConfig"])["data"]["result"]
-    gql = {**GOOD, "VrrpConfig": _ok(json.dumps(config) if as_text else config)}
-    groups = rs.build_vrrp(gql, "1.4")
-    assert groups == [{"name": "LAN", "vrid": 10, "state": "MASTER", "addresses": ["10.0.0.1/24"]}]
-    assert "hunter2" not in json.dumps(groups)
+def test_vrrp_groups_carry_their_virtual_addresses_and_no_secret():
+    service = Service()
+    addresses = cast(dict, rs.read_virtual_addresses(service))
+    assert [path for path, _thread in service.read] == [["high-availability", "vrrp"]]
+    groups = rs.build_vrrp(GOOD, addresses)
+    assert groups == [{"name": "LAN", "vrid": 10, "state": "MASTER", "addresses": ["10.0.0.1/24", "10.0.0.2/24"]}]
 
 
-@pytest.mark.parametrize("config", [FAILED, _ok("not json"), _ok(None)])
-def test_vrrp_without_its_configuration_has_no_addresses(config):
-    groups = cast(list, rs.build_vrrp({**GOOD, "VrrpConfig": config}, "1.4"))
-    assert groups[0]["addresses"] == []
+@pytest.mark.parametrize("answer", [{"status": 400, "result": {}}, {"result": "text"}, {"result": None}])
+def test_unread_addresses_are_unknown(answer):
+    assert rs.read_virtual_addresses(Service(**answer)) is None
+    assert cast(list, rs.build_vrrp(GOOD, {}))[0]["addresses"] == []
 
 
 def test_vrrp_that_is_not_configured_is_no_group_and_a_failed_read_is_unknown():
-    assert rs.build_vrrp({**GOOD, "Vrrp": _ok("VRRP not configured!\n"), "VrrpConfig": FAILED}, "1.4") == []
-    assert rs.build_vrrp({**GOOD, "Vrrp": FAILED}, "1.4") is None
+    assert rs.build_vrrp({**GOOD, "Vrrp": _ok("VRRP not configured!\n")}, {}) == []
+    assert rs.build_vrrp({**GOOD, "Vrrp": FAILED}, {}) is None
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -289,14 +306,31 @@ def test_an_unreadable_part_does_not_stop_the_pump(pump, monkeypatch):
     assert _states(_poll(pump, (GOOD, rs.ONLINE), (GOOD, rs.ONLINE))) == ["online"]
 
 
+def _addresses(sent):
+    return [e["data"]["groups"][0]["addresses"] for e in sent if e["type"] == "vrrp"]
+
+
+def test_the_addresses_are_read_off_the_event_loop_and_a_failed_read_keeps_them(pump):
+    service = pump._service
+    fast = {"InterfaceCounters": GOOD["InterfaceCounters"]}
+    assert _addresses(_poll(pump, *[(GOOD, rs.ONLINE)])) == [["10.0.0.1/24", "10.0.0.2/24"]]
+    assert [thread != threading.get_ident() for _path, thread in service.read] == [True]
+    _poll(pump, (fast, rs.ONLINE), (fast, rs.ONLINE))
+    assert len(service.read) == 1
+    service.answer = RuntimeError("no")
+    assert _addresses(_poll(pump, (GOOD, rs.ONLINE))) == [["10.0.0.1/24", "10.0.0.2/24"]]
+
+
+def test_a_router_without_vrrp_is_not_asked_for_addresses(pump):
+    _poll(pump, ({**GOOD, "Vrrp": _ok("VRRP not configured!\n")}, rs.ONLINE))
+    assert pump._service.read == []
+
+
 def test_a_retired_service_sends_nothing(pump):
     pump.script.append((GOOD, rs.ONLINE))
     pump._service.retired = True
-    try:
-        assert asyncio.run(pump._poll()) is False
-        assert pump.sent == []
-    finally:
-        pump._service.retired = False
+    assert asyncio.run(pump._poll()) is False
+    assert pump.sent == []
 
 
 def test_subscribers_share_one_pump_and_a_late_one_gets_the_latest(monkeypatch):
