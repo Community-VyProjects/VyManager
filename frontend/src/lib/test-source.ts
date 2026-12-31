@@ -112,4 +112,4 @@ export function classes(tag: Tag): string[] {
 export const bare = (word: string) => word.slice(word.lastIndexOf(":") + 1).replace(/^!|!$/g, "");
 
 /** A class that styles the element's children (`[&>button]:h-8`, `*:w-full`), not the element. */
-export const forChildren = (word: string) => /^(\[&|\*{1,2}:)/.test(word) || /:(\[&|\*{1,2}:)/.test(word);
+const forChildren = (word: string) => /^(\[&|\*{1,2}:)/.test(word) || /:(\[&|\*{1,2}:)/.test(word);

@@ -24,26 +24,45 @@ function childTags(tag: Tag): Tag[] {
   return found;
 }
 
-const has = (tag: Tag, ...wanted: string[]) => wanted.every((word) => classes(tag).includes(word));
+/** A height of its own, which is what a ScrollArea inside needs to be sized from. */
+const HEIGHT = /^h-(\d|\[)/;
+const SCROLLS = /^overflow(-y)?-(auto|scroll)$/;
+
+const words = (tag: Tag) => classes(tag).map(bare);
+const isColumn = (tag: Tag) => words(tag).includes("flex") && words(tag).includes("flex-col");
+/** The parts of a column that give way when the window is low. */
+const shrinkingParts = (tag: Tag) =>
+  childTags(tag).filter((child) => words(child).includes("min-h-0") || (words(child).some((word) => SCROLLS.test(word)) && !words(child).includes("shrink-0")));
+
+/**
+ * Whether a part that gives way scrolls what no longer fits in it, itself or through the parts that
+ * give way inside it. A ScrollArea does not: its viewport is as high as its content here.
+ */
+function scrolls(part: Tag): boolean {
+  if (words(part).some((word) => SCROLLS.test(word))) return true;
+  const inner = shrinkingParts(part);
+  return isColumn(part) && inner.length > 0 && inner.every(scrolls);
+}
 
 /** What keeps the end of a dialog out of reach, or null. */
 function dialogProblem(tag: Tag): string | null {
-  const own = classes(tag).map(bare);
+  const own = words(tag);
   const cap = own.find((word) => word.startsWith("max-h-") && !(Number(/^max-h-\[(\d+)vh\]$/.exec(word)?.[1]) <= CAP));
-  if (cap) return `${cap} lets it grow past ${CAP}vh`;
-  const overflow = own.filter((word) => /^overflow-(?!x-)/.test(word));
-  const hidden = overflow.find((word) => word !== "overflow-y-auto" && word !== "overflow-auto");
-  if (!hidden) return null;
-  if (hidden !== "overflow-hidden") return `${hidden} stops it scrolling`;
-  // It clips what does not fit, so a part of it has to give way and scroll.
-  return has(tag, "flex", "flex-col") && childTags(tag).some((child) => has(child, "flex-1", "min-h-0"))
-    ? null
-    : "overflow-hidden without a flex-1 min-h-0 part cuts it off";
+  if (cap) return `${cap}; write its height limit as max-h-[Nvh], ${CAP} at most`;
+  const overflow = own.find((word) => /^overflow-(?!x-)/.test(word) && !SCROLLS.test(word));
+  if (overflow && overflow !== "overflow-hidden") return `${overflow} stops it scrolling`;
+  const parts = isColumn(tag) ? shrinkingParts(tag) : [];
+  if (overflow && !parts.length) return "overflow-hidden in a dialog where no part gives way cuts it off";
+  // With a height of its own a ScrollArea or a component further in can be the one that scrolls.
+  if (own.some((word) => HEIGHT.test(word))) return null;
+  return parts.every(scrolls) ? null : "a min-h-0 part gives way but does not scroll, so its end is cut off or lies over the buttons";
 }
 
 /** Radix sizes the viewport from the height of the ScrollArea, and a max-h-* is not a height. */
-const scrollAreaProblem = (tag: Tag): string | null =>
-  classes(tag).map(bare).find((word) => word.startsWith("max-h-")) ?? null;
+function scrollAreaProblem(tag: Tag): string | null {
+  const cap = words(tag).find((word) => word.startsWith("max-h-"));
+  return cap ? `${cap} is no height, so it grows with its content` : null;
+}
 
 function problems(file: ts.SourceFile): string[] {
   return tags(file).flatMap((tag) => {
@@ -63,8 +82,8 @@ describe("dialogs taller than the window", () => {
     it(`${primitive} stops at ${CAP}vh and scrolls`, () => {
       const roots = tags(parse(path)).filter((tag) => nameOf(tag) === primitive);
       assert.equal(roots.length, 1);
-      assert.ok(has(roots[0], `max-h-[${CAP}vh]`, "overflow-y-auto"));
-      assert.deepEqual(classes(roots[0]).map(bare).filter((word) => /^(max-h|overflow)-/.test(word)), [`max-h-[${CAP}vh]`, "overflow-y-auto"]);
+      // Written without a variant, so it holds at every window size, and with nothing that undoes it.
+      assert.deepEqual(classes(roots[0]).filter((word) => /^(max-h|overflow)-/.test(bare(word))), [`max-h-[${CAP}vh]`, "overflow-y-auto"]);
     });
   }
 
@@ -84,15 +103,20 @@ describe("dialogs taller than the window", () => {
   const found = (jsx: string) => problems(parse("case.tsx", `const x = ${jsx};`));
 
   it("finds one that cannot be scrolled", () => {
+    const column = "max-h-[85vh] flex flex-col overflow-hidden";
     for (const [jsx, problem] of [
-      [`<ScrollArea className="max-h-[60vh] pr-4">a</ScrollArea>`, /ScrollArea: max-h-/],
-      [`<DialogContent className="max-h-none">a</DialogContent>`, /past 90vh/],
-      [`<DialogContent className="sm:max-h-[95vh]">a</DialogContent>`, /past 90vh/],
-      [`<DialogContent className={cn("overflow-visible", c)}>a</DialogContent>`, /overflow-visible/],
-      [`<FormDialog className="overflow-y-hidden">a</FormDialog>`, /overflow-y-hidden/],
-      [`<DialogContent className="max-h-[80vh] overflow-hidden"><div className="flex-1 min-h-0">a</div></DialogContent>`, /cuts it off/],
-      [`<DialogContent className="flex flex-col overflow-hidden"><div className="flex-1">a</div></DialogContent>`, /cuts it off/],
-      [`<AlertDialogContent className="flex flex-col overflow-hidden" />`, /cuts it off/],
+      [`<ScrollArea className="max-h-[60vh] pr-4">a</ScrollArea>`, /is no height/],
+      [`<DialogContent className="max-h-none">a</DialogContent>`, /max-h-none/],
+      [`<DialogContent className="sm:max-h-[95vh]">a</DialogContent>`, /90 at most/],
+      [`<DialogContent className={cn("overflow-visible", c)}>a</DialogContent>`, /stops it scrolling/],
+      [`<FormDialog className="overflow-y-hidden">a</FormDialog>`, /stops it scrolling/],
+      [`<DialogContent className="max-h-[80vh] overflow-hidden"><div className="min-h-0 overflow-y-auto">a</div></DialogContent>`, /no part gives way/],
+      [`<DialogContent className="${column}"><div className="flex-1">a</div></DialogContent>`, /no part gives way/],
+      [`<AlertDialogContent className="h-[80vh] flex flex-col overflow-hidden" />`, /no part gives way/],
+      [`<DialogContent className="${column}"><form className="flex-1 min-h-0 space-y-4">a</form></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="${column}"><form className="flex-1 min-h-0"><div className="flex-1 min-h-0 overflow-y-auto">a</div></form></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="${column}"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></DialogContent>`, /does not scroll/],
+      [`<DialogContent className="flex flex-col"><Tabs className="flex flex-col flex-1 min-h-0"><TabsContent className="flex-1 min-h-0"><ScrollArea className="h-[420px]">a</ScrollArea></TabsContent></Tabs></DialogContent>`, /does not scroll/],
     ] as const) {
       const [first, ...rest] = found(jsx);
       assert.match(first ?? "", problem, jsx);
@@ -104,7 +128,9 @@ describe("dialogs taller than the window", () => {
     for (const jsx of [
       `<DialogContent className="max-w-md">a</DialogContent>`,
       `<DialogContent className="max-h-[85vh] overflow-y-auto">a</DialogContent>`,
-      `<DialogContent className="max-h-[85vh] flex flex-col overflow-hidden">{ok && <form className="flex-1 min-h-0">a</form>}</DialogContent>`,
+      `<DialogContent className="max-h-[85vh] flex flex-col overflow-hidden">{ok && <div className="min-h-0 overflow-y-auto">a</div>}</DialogContent>`,
+      `<DialogContent className="flex flex-col overflow-hidden"><form className="flex flex-col flex-1 min-h-0"><div className="flex-1 min-h-0 overflow-y-scroll">a</div></form></DialogContent>`,
+      `<DialogContent className="h-[90vh] flex flex-col overflow-hidden"><ScrollArea className="flex-1 min-h-0">a</ScrollArea></DialogContent>`,
       `<ScrollArea className="h-64">a</ScrollArea>`,
     ]) {
       assert.deepEqual(found(jsx), [], jsx);

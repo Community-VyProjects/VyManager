@@ -253,7 +253,7 @@ export function ContainerModal({
           <DialogDescription>{isEditMode ? t("modal.editDescription") : t("modal.addDescription")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-1 min-w-0">
           <TabsList className="w-full justify-start">
             {tabs.map((tab) => (
               <TabsTrigger key={tab} value={tab} className="text-xs">
