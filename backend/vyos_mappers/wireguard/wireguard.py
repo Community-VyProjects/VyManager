@@ -30,6 +30,9 @@ from ..interfaces.ip_ranges import ADJUST_MSS_RANGE, DAD_TRANSMITS_RANGE
 
 BASE = ["interfaces", "wireguard"]
 
+# Tag regex of ``interfaces wireguard`` (both labs).
+WIREGUARD_NAME_PATTERN = r"wg[0-9]+"
+
 # Version-only CLI nodes (1.5).
 PEER_HOST_NAME_NODE = "peer host-name"
 MAX_DNS_RETRY_NODE = "max-dns-retry"

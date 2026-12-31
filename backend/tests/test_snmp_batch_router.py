@@ -16,6 +16,11 @@ from tests.kept_separator_detail import kept_separator_detail
 
 MODULE = "routers.snmp.snmp"
 S = ["service", "snmp"]
+COMMUNITY_REFUSAL = "community name must be 1-100 letters, digits or any of - _ ! @ * #"
+EXTENSION_REFUSAL = "extension name may only contain lowercase letters, digits, dot, hyphen and underscore"
+USER_REFUSAL = "v3 user name must not be empty or contain a parenthesis, comma, hyphen or |"
+VIEW_REFUSAL = USER_REFUSAL.replace("user", "view")
+GROUP_REFUSAL = "v3 group name must not be empty or contain a comma"
 TREE = {
     "service": {
         "snmp": {
@@ -144,33 +149,33 @@ def test_value_on_zero_arg_op_is_400(client):
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_community", "pub lic"),
-    ("delete_community", "a" * 101),
-    ("delete_all_community_clients", "pub.lic"),
-    ("set_script_extension", "Disk"),
-    ("set_v3_user", "T-u"),
-    ("delete_v3_user", "a(b"),
-    ("set_v3_view", "a|b"),
-    ("delete_all_v3_view_oid_excludes", "T-v,1.3.6"),
+@pytest.mark.parametrize("op, value, refusal", [
+    ("set_community", "pub lic", COMMUNITY_REFUSAL),
+    ("delete_community", "a" * 101, COMMUNITY_REFUSAL),
+    ("delete_all_community_clients", "pub.lic", COMMUNITY_REFUSAL),
+    ("set_script_extension", "Disk", EXTENSION_REFUSAL),
+    ("set_v3_user", "T-u", USER_REFUSAL),
+    ("delete_v3_user", "a(b", USER_REFUSAL),
+    ("set_v3_view", "a|b", VIEW_REFUSAL),
+    ("delete_all_v3_view_oid_excludes", "T-v,1.3.6", VIEW_REFUSAL),
 ])
-def test_object_name_outside_the_lab_regex_is_400(client, op, value):
+def test_object_name_outside_the_lab_regex_is_400(client, op, value, refusal):
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert resp.json()["detail"] == refusal
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_community", "public,"),
-    ("delete_script_extension", "t1,"),
-    ("set_v3_user", "Tu,"),
-    ("set_v3_group", "Tg,"),
+@pytest.mark.parametrize("op, value, refusal", [
+    ("set_community", "public,", COMMUNITY_REFUSAL),
+    ("delete_script_extension", "t1,", EXTENSION_REFUSAL),
+    ("set_v3_user", "Tu,", USER_REFUSAL),
+    ("set_v3_group", "Tg,", GROUP_REFUSAL),
 ])
-def test_extra_part_on_an_object_name_names_the_value_count(client, op, value):
+def test_extra_part_on_an_object_name_names_the_value_count(client, op, value, refusal):
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == kept_separator_detail(op, 1, f"Invalid name in operation '{op}'.")
+    assert resp.json()["detail"] == kept_separator_detail(op, 1, refusal)
     assert client.executed == []
 
 

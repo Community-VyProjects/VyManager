@@ -3,7 +3,6 @@
 import importlib
 import inspect
 import pkgutil
-import re
 
 import pytest
 from fastapi import HTTPException
@@ -277,34 +276,6 @@ def test_comma_op_allows_an_empty_part_only_for_named_params():
         call_comma_batch_op(builder, "delete_one", "", may_be_empty=("name",))
     assert ei.value.detail == "Operation delete_one requires a value"
     assert builder.calls == [("set_pair", "eth0", "")]
-
-
-def test_comma_op_name_pattern_matches_the_whole_first_argument():
-    """name_pattern checks the part the method receives, so a one-arg op cannot take "a,b"."""
-    pattern = re.compile(r"[a-z0-9]+")
-    builder = _CommaBuilder()
-    call_comma_batch_op(builder, "delete_one", "eth0", name_pattern=pattern)
-    call_comma_batch_op(builder, "set_pair", "eth0,x,y", name_pattern=pattern)
-    call_comma_batch_op(builder, "delete_all", None, name_pattern=pattern)
-    assert builder.calls == [
-        ("delete_one", "eth0"),
-        ("set_pair", "eth0", "x,y"),
-        ("delete_all",),
-    ]
-    for op, value, extra in (
-        ("delete_one", "eth0,x", True),
-        ("delete_one", "eth0\n", False),
-        ("set_pair", "ETH0,x", False),
-        ("set_pair", " eth0,x", False),
-        # The name is a part of its own here: the comma in the value is not why it is refused.
-        ("set_pair", "ETH0,x,y", False),
-    ):
-        with pytest.raises(ValueError) as error:
-            call_comma_batch_op(builder, op, value, name_pattern=pattern)
-        refusal = f"Invalid name in operation '{op}'."
-        assert str(error.value) == (kept_separator_detail(op, 1, refusal) if extra else refusal)
-    # The one-value op was tried once more without the extra part.
-    assert builder.calls[3:] == [("delete_one", "eth0")]
 
 
 class _RefusingBuilder(BatchBuilder):

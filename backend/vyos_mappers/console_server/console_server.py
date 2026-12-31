@@ -2,10 +2,15 @@
 
 service console-server is the same on VyOS 1.4 and 1.5. One class holds the commands.
 """
+import re
 from typing import Any, Dict, List
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "console-server"]
+
+# Lab tag regex of a device, the same on 1.4 and 1.5. It takes a comma and a pipe.
+_DEVICE_NAME = re.compile(r"ttyS\d+|usb\d+b.*p.*", re.ASCII)
 
 # Numeric bounds from the lab val_help, the same on 1.4 and 1.5.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -51,57 +56,62 @@ class ConsoleServerMapper(BaseFeatureMapper):
     # device/<name>
     # ========================================================================
 
-    def get_device(self, device: str) -> List[str]:
+    def _device(self, device: str) -> List[str]:
+        if not _DEVICE_NAME.fullmatch(device):
+            raise ValueError("device must be named ttyS<number> or usb<number>b<bus>p<port>")
         return BASE + ["device", device]
 
+    def get_device(self, device: str) -> List[str]:
+        return self._device(device)
+
     def get_device_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device]
+        return self._device(device)
 
     # device/<name>/alias
     def get_device_alias(self, device: str, alias: str) -> List[str]:
-        return BASE + ["device", device, "alias", alias]
+        return self._device(device) + ["alias", alias]
 
     def get_device_alias_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "alias"]
+        return self._device(device) + ["alias"]
 
     # device/<name>/data-bits
     def get_device_data_bits(self, device: str, bits: str) -> List[str]:
-        return BASE + ["device", device, "data-bits", bits]
+        return self._device(device) + ["data-bits", bits]
 
     def get_device_data_bits_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "data-bits"]
+        return self._device(device) + ["data-bits"]
 
     # device/<name>/description
     def get_device_description(self, device: str, description: str) -> List[str]:
-        return BASE + ["device", device, "description", description]
+        return self._device(device) + ["description", description]
 
     def get_device_description_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "description"]
+        return self._device(device) + ["description"]
 
     # device/<name>/parity
     def get_device_parity(self, device: str, parity: str) -> List[str]:
-        return BASE + ["device", device, "parity", parity]
+        return self._device(device) + ["parity", parity]
 
     def get_device_parity_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "parity"]
+        return self._device(device) + ["parity"]
 
     # device/<name>/speed
     def get_device_speed(self, device: str, speed: str) -> List[str]:
-        return BASE + ["device", device, "speed", speed]
+        return self._device(device) + ["speed", speed]
 
     def get_device_speed_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "speed"]
+        return self._device(device) + ["speed"]
 
     # device/<name>/ssh/port
     def get_device_ssh_port(self, device: str, port: str) -> List[str]:
-        return BASE + ["device", device, "ssh", "port", port]
+        return self._device(device) + ["ssh", "port", port]
 
     def get_device_ssh_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "ssh"]
+        return self._device(device) + ["ssh"]
 
     # device/<name>/stop-bits
     def get_device_stop_bits(self, device: str, bits: str) -> List[str]:
-        return BASE + ["device", device, "stop-bits", bits]
+        return self._device(device) + ["stop-bits", bits]
 
     def get_device_stop_bits_delete(self, device: str) -> List[str]:
-        return BASE + ["device", device, "stop-bits"]
+        return self._device(device) + ["stop-bits"]

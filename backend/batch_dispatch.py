@@ -5,7 +5,6 @@ lived in each file and drifted; one helper is the only allowed dispatch.
 """
 
 import inspect
-import re
 from typing import Any, Callable, Collection, FrozenSet, List, Mapping, Optional, Sequence, Union
 
 from fastapi import HTTPException
@@ -72,7 +71,6 @@ def call_comma_batch_op(
     value: Optional[str],
     *,
     may_be_empty: Collection[str] = (),
-    name_pattern: Optional[re.Pattern[str]] = None,
 ) -> None:
     """Resolve op and call it with value split on commas, else HTTP 400.
 
@@ -85,10 +83,6 @@ def call_comma_batch_op(
     may_be_empty names parameters of a multi-arg op whose part may be an empty
     string, for a leaf the device commits with an empty value (an event-handler
     environment variable). Every other part, and the whole value, must be set.
-
-    name_pattern, when given, must match the whole first argument the method
-    receives (an object name), so a single-arg op cannot take "name,extra". A
-    name it does not match is a ValueError, as a value the builder refuses.
 
     Trailing parameters with a default (a packed VRF protocol op takes
     ``(vrf_name, value=None)``) may be left out of the value; every parameter
@@ -111,16 +105,7 @@ def call_comma_batch_op(
         part or name in may_be_empty for name, part in zip(params, parts)
     ):
         raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
-    if name_pattern is None:
-        call_with_parts(builder, op, method, parts, ",")
-        return
-
-    def named(*values: str) -> None:
-        if not name_pattern.fullmatch(values[0]):
-            raise ValueError(f"Invalid name in operation '{op}'.")
-        method(*values)
-
-    call_with_parts(builder, op, named, parts, ",")
+    call_with_parts(builder, op, method, parts, ",")
 
 
 def call_item_batch_op(

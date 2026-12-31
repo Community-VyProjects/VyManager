@@ -23,9 +23,8 @@ SCRIPT_FILE_NAME = re.compile(r"[a-z0-9_-][a-z0-9._-]*")
 
 # plaintext-password syntax `.{8,}` on both labs
 PASSWORD_MIN_LENGTH = 8
-# contact/location `.{1,255}`, description `.{0,255}`, community `{1,100}`
+# contact/location `.{1,255}`, description `.{0,255}`
 TEXT_MAX_LENGTH = 255
-COMMUNITY_MAX_LENGTH = 100
 
 
 class SNMPBatchBuilder(BatchBuilder):
@@ -74,7 +73,7 @@ class SNMPBatchBuilder(BatchBuilder):
                     "description": "SNMPv1/v2c community configuration",
                     "authorization_values": self.m.access_mode_values(),
                     "default_authorization": "ro",
-                    "name_max_length": COMMUNITY_MAX_LENGTH,
+                    "name_max_length": self.m.community_name_max_length(),
                 },
                 "mib": {
                     "supported": True,
