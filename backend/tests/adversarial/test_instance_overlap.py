@@ -3,7 +3,6 @@
 import asyncio
 import os
 import threading
-import time
 from typing import Any, List
 
 import asyncpg
@@ -12,6 +11,17 @@ import pytest
 from conftest import IDS, as_user
 
 INSTANCE = f"/session/instances/{IDS['instance_a']}"
+
+
+async def _some_request_waits(conn, how: str) -> bool:
+    """Whether a query of this database comes to wait this way, asked for ten seconds at most."""
+    for _ in range(200):
+        if await conn.fetchval(
+            f"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND {how})"
+        ):
+            return True
+        await asyncio.sleep(0.05)
+    return False
 
 
 async def _while_uncommitted(statements, send) -> Any:
@@ -24,14 +34,7 @@ async def _while_uncommitted(statements, send) -> Any:
             for statement in statements:
                 await conn.execute(*statement)
             thread.start()
-            waited = False
-            for _ in range(200):
-                waited = await conn.fetchval(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity"
-                    " WHERE datname = current_database() AND wait_event_type = 'Lock')")
-                if waited:
-                    break
-                await asyncio.sleep(0.05)
+            waited = await _some_request_waits(conn, "wait_event_type = 'Lock'")
         await asyncio.to_thread(thread.join, 20)
         assert waited and answers
         return answers[0]
@@ -43,6 +46,14 @@ async def _execute(*statement) -> None:
     conn = await asyncpg.connect(os.environ["DATABASE_URL"])
     try:
         await conn.execute(*statement)
+    finally:
+        await conn.close()
+
+
+async def _edit_is_in_its_first_write() -> bool:
+    conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+    try:
+        return await _some_request_waits(conn, "wait_event = 'PgSleep'")
     finally:
         await conn.close()
 
@@ -132,7 +143,7 @@ def test_an_edit_while_its_site_waits_to_be_deleted_is_no_deadlock(browser, leav
         edit = threading.Thread(target=lambda: answers.append(browser.put(
             f"/session/instances/{late_instance}", json={"ssh_username": "ops", "name": "adv-late-2"})))
         edit.start()
-        time.sleep(0.5)
+        assert asyncio.run(_edit_is_in_its_first_write())
         deleted = browser.delete(f"/session/sites/{leaving_site}")
         edit.join(20)
     finally:

@@ -241,8 +241,8 @@ KEY_COLUMNS = ('"sshPublicKey" =', '"sshEncryptedPrivKey" =', '"sshKeyNonce" =',
     ("routers/session/session.py", KEY_COLUMNS + ('"sshUsername" =',)),
     ("routers/session/router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
 ])
-def test_the_key_columns_are_written_only_by_write_ssh_key(name, columns):
-    """None of these modules sets the SSH key columns itself: they go through write_ssh_key."""
+def test_the_key_columns_are_set_only_by_managed_instance(name, columns):
+    """None of these modules sets the SSH key columns itself: write_ssh_key or ssh_key_assignments does."""
     from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / name).read_text()
