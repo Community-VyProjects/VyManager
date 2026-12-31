@@ -46,7 +46,7 @@ from fastapi_permissions import (
     require_browser_login,
     require_super_admin,
 )
-from managed_instance import UNCHANGED, lock_instance, managed_instance, write_ssh_key
+from managed_instance import UNCHANGED, lock_instance, managed_instance, ssh_key_assignments
 from user_emails import lower_case_emails_once_committed
 from rbac_permissions import highest_grant_role, is_super_admin
 from record_name import RecordName
@@ -1059,10 +1059,6 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
                 detail="Only site ADMIN users can delete sites"
             )
 
-        # An edit of an instance holds its row and may then wait for its site's, so the rows are
-        # locked in that order here too.
-        await conn.fetch('SELECT id FROM instances WHERE "siteId" = $1 ORDER BY id FOR UPDATE', site_id)
-
         # Verify site exists and belongs to the caller's organization. The row is locked: no
         # instance is moved into the site between the list below and the delete.
         site_org = await conn.fetchval(
@@ -1366,9 +1362,12 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
         if "ssh_username" in body.model_fields_set and (body.ssh_username or "") != (previous["sshUsername"] or ""):
             # The stored key was known to work for the user before, not for another one. No name logs in as "vyos".
             same_login = (body.ssh_username or "vyos") == (previous["sshUsername"] or "vyos")
-            await write_ssh_key(
-                conn, instance_id, configured=UNCHANGED if same_login else False, username=body.ssh_username,
+            # In the one UPDATE below: a second write of the row would check its site again, and wait
+            # for a delete of the site that waits for this row.
+            updates += ssh_key_assignments(
+                params, configured=UNCHANGED if same_login else False, username=body.ssh_username,
             )
+            param_num = len(params) + 1
 
         if body.commit_confirm_enabled is not None:
             updates.append(f'"commitConfirmEnabled" = ${param_num}')

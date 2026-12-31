@@ -3,6 +3,7 @@
 import asyncio
 import os
 import threading
+import time
 from typing import Any, List
 
 import asyncpg
@@ -13,8 +14,8 @@ from conftest import IDS, as_user
 INSTANCE = f"/session/instances/{IDS['instance_a']}"
 
 
-async def _while_uncommitted(statements, send, then) -> Any:
-    """Run the statements, have ``send`` wait for them in a thread, run ``then``, commit, and give its answer."""
+async def _while_uncommitted(statements, send) -> Any:
+    """Run the statements, have ``send`` wait for them in a thread, commit, and give its answer."""
     conn = await asyncpg.connect(os.environ["DATABASE_URL"])
     try:
         answers: List[Any] = []
@@ -31,8 +32,6 @@ async def _while_uncommitted(statements, send, then) -> Any:
                 if waited:
                     break
                 await asyncio.sleep(0.05)
-            for statement in then:
-                await conn.execute(*statement)
         await asyncio.to_thread(thread.join, 20)
         assert waited and answers
         return answers[0]
@@ -48,8 +47,8 @@ async def _execute(*statement) -> None:
         await conn.close()
 
 
-def _run(*statements, send, then=()):
-    return asyncio.run(_while_uncommitted(statements, send, then))
+def _run(*statements, send):
+    return asyncio.run(_while_uncommitted(statements, send))
 
 
 @pytest.fixture
@@ -116,16 +115,30 @@ def late_instance(browser):
     asyncio.run(_execute("DELETE FROM instances WHERE id = 'i_adv_late'"))
 
 
-def test_a_site_delete_that_waits_for_an_edit_of_its_instance_is_no_deadlock(browser, leaving_site, late_instance):
-    """The edit writes the row twice (an SSH user, then the rest), and the second write reads the site again."""
+def test_an_edit_while_its_site_waits_to_be_deleted_is_no_deadlock(browser, leaving_site, late_instance):
+    """The delete holds the site and waits for the instance, whose edit must not wait for the site.
+
+    The edit runs between the two for real: a trigger holds its first write of the row.
+    """
     moved = browser.put(f"/session/instances/{late_instance}", json={"site_id": leaving_site})
     assert moved.status_code == 200
-    answer = _run(
-        ('UPDATE instances SET "sshUsername" = $2 WHERE id = $1', late_instance, "ops"),
-        send=lambda: browser.delete(f"/session/sites/{leaving_site}"),
-        then=[("UPDATE instances SET name = $2 WHERE id = $1", late_instance, "adv-late-2")],
-    )
-    assert answer.status_code == 200
+    asyncio.run(_execute(
+        """CREATE FUNCTION adv_slow() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(1); RETURN NULL; END $$
+           LANGUAGE plpgsql"""))
+    asyncio.run(_execute(
+        "CREATE TRIGGER adv_slow AFTER UPDATE ON instances FOR EACH STATEMENT EXECUTE FUNCTION adv_slow()"))
+    try:
+        answers: List[Any] = []
+        edit = threading.Thread(target=lambda: answers.append(browser.put(
+            f"/session/instances/{late_instance}", json={"ssh_username": "ops", "name": "adv-late-2"})))
+        edit.start()
+        time.sleep(0.5)
+        deleted = browser.delete(f"/session/sites/{leaving_site}")
+        edit.join(20)
+    finally:
+        asyncio.run(_execute("DROP TRIGGER adv_slow ON instances"))
+        asyncio.run(_execute("DROP FUNCTION adv_slow()"))
+    assert (answers[0].status_code, deleted.status_code) == (200, 200)
 
 
 def test_an_instance_moved_in_meanwhile_is_retired_with_the_site(

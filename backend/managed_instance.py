@@ -7,7 +7,8 @@ caller's role, the instance's organization and an API token's site and
 instance scope are checked there, once for all of them. Storing, clearing
 and confirming an instance's SSH key (``sshPublicKey``,
 ``sshEncryptedPrivKey``, ``sshKeyNonce``, ``sshKeyConfigured``, and the SSH
-username a key is stored for) goes through ``write_ssh_key``. An instance is
+username a key is stored for) goes through ``write_ssh_key``; the edit of an
+instance puts its ``ssh_key_assignments`` in its own update. An instance is
 created with the SSH username it was given, a backup restore writes whole rows
 back, and ``scripts/migrate_ssh_keys.py``
 re-encrypts stored keys in place.
@@ -87,6 +88,39 @@ class _Unchanged(Enum):
 UNCHANGED = _Unchanged.UNCHANGED
 
 
+def ssh_key_assignments(
+    values: List[Any],
+    *,
+    configured: Union[bool, _Unchanged],
+    keypair: Union[Keypair, None, _Unchanged] = UNCHANGED,
+    username: Union[str, None, _Unchanged] = UNCHANGED,
+) -> List[str]:
+    """The SET clauses of ``write_ssh_key`` for these columns; their parameters are added to ``values``.
+
+    For an update that writes other columns of the row in the same statement.
+    """
+
+    def param(value: Any) -> str:
+        values.append(value)
+        return f"${len(values)}"
+
+    assignments: List[str] = []
+    if keypair is not UNCHANGED:
+        if keypair is not None and not isinstance(keypair, Keypair):
+            raise TypeError("keypair must be a Keypair, None or UNCHANGED")
+        stored = keypair
+        assignments += [
+            f'"sshPublicKey" = {param(stored.public_key if stored else None)}',
+            f'"sshEncryptedPrivKey" = {param(stored.encrypted_private_key if stored else None)}',
+            f'"sshKeyNonce" = {param(stored.nonce if stored else None)}',
+        ]
+    if configured is not UNCHANGED:
+        assignments.append(f'"sshKeyConfigured" = {param(configured)}')
+    if username is not UNCHANGED:
+        assignments.append(f'"sshUsername" = {param(username)}')
+    return assignments
+
+
 async def write_ssh_key(
     conn: Any,
     instance_id: str,
@@ -109,20 +143,7 @@ async def write_ssh_key(
         values.append(value)
         return f"${len(values)}"
 
-    assignments: List[str] = []
-    if keypair is not UNCHANGED:
-        if keypair is not None and not isinstance(keypair, Keypair):
-            raise TypeError("keypair must be a Keypair, None or UNCHANGED")
-        stored = keypair
-        assignments += [
-            f'"sshPublicKey" = {param(stored.public_key if stored else None)}',
-            f'"sshEncryptedPrivKey" = {param(stored.encrypted_private_key if stored else None)}',
-            f'"sshKeyNonce" = {param(stored.nonce if stored else None)}',
-        ]
-    if configured is not UNCHANGED:
-        assignments.append(f'"sshKeyConfigured" = {param(configured)}')
-    if username is not UNCHANGED:
-        assignments.append(f'"sshUsername" = {param(username)}')
+    assignments = ssh_key_assignments(values, configured=configured, keypair=keypair, username=username)
     assignments.append('"updatedAt" = NOW()')
     where = "id = $1"
     if as_read is not None:
