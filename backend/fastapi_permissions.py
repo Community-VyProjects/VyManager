@@ -79,10 +79,21 @@ def require_browser_login(request: Request) -> None:
         )
 
 
-def reject_limited_token(request: Request, detail: str) -> None:
-    """403 for an API token limited to some instances or sites, on a route that covers all of them."""
+def reject_limited_token(request: Request) -> None:
+    """403 for an API token limited to some instances or sites, on a route that reaches past them.
+
+    Such a route covers the whole deployment (its users, organizations, a backup), or changes
+    the sites and instances themselves: an instance the token is limited to is what its owner
+    made it, so the token does not edit it either. A list a limited token may read is filtered
+    instead (``token_allows_instance``, ``token_sites``).
+
+    A route takes it as a decorator dependency, as ``require_browser_login``.
+    """
     if token_is_limited(request):
-        raise HTTPException(status_code=403, detail=detail)
+        raise HTTPException(
+            status_code=403,
+            detail="This API token is limited to some instances or sites and cannot do this.",
+        )
 
 
 def reject_api_token(request: Request) -> None:

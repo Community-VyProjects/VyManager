@@ -11,6 +11,7 @@
   "host": "主机",
   "moveToSite": "移动到站点",
   "validation": {
+    "apiKeyForNewAddress": "主机、端口或协议已更改，请输入 API 密钥",
     "apiKeyRequired": "API 密钥为必填项",
     "hostRequired": "主机为必填项",
     "httpConfirmRequired": "保存前请在“连接”选项卡中确认 HTTP 警告",

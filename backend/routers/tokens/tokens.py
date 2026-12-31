@@ -20,7 +20,7 @@ import logging
 from middleware.auth import get_current_user
 from api_token_crypto import generate_api_token
 from record_name import RecordName
-from fastapi_permissions import require_browser_login
+from fastapi_permissions import reject_limited_token, require_browser_login
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +147,7 @@ async def create_token(request: Request, body: TokenCreateRequest, conn: asyncpg
     return TokenCreateResponse(token=plaintext, metadata=_row_to_metadata(row))
 
 
-@router.get("", response_model=List[TokenMetadata])
+@router.get("", response_model=List[TokenMetadata], dependencies=[Depends(reject_limited_token)])
 async def list_tokens(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
     user = get_current_user(request)
     rows = await conn.fetch(

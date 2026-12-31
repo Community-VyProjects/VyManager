@@ -69,6 +69,26 @@ def token_allows_instance(request: Request, instance_id: str, site_id: str) -> b
     return instance_id in allowed_instances or site_id in allowed_sites
 
 
+async def token_sites(conn: Any, request: Request) -> Optional[Dict[str, str]]:
+    """The sites a limited token may see, each with its organization's id; None for a request without limits.
+
+    A site the token is limited to, and the site of an instance it is limited to.
+    """
+    if not token_is_limited(request):
+        return None
+    allowed_instances, allowed_sites = _token_limits(request)
+    rows = await conn.fetch(
+        """
+        SELECT s.id, s."orgId" AS org_id
+        FROM sites s
+        WHERE s.id = ANY($1::text[])
+           OR EXISTS (SELECT 1 FROM instances i WHERE i."siteId" = s.id AND i.id = ANY($2::text[]))
+        """,
+        allowed_sites, allowed_instances,
+    )
+    return {row["id"]: row["org_id"] for row in rows}
+
+
 def no_instance_hint(request) -> str:
     """What a client without an instance has to do: a browser connects, a token names one."""
     if uses_api_token(request):

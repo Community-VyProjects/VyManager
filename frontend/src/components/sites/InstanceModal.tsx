@@ -35,6 +35,7 @@ import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { type InstanceEditorTab } from "@/lib/query-tabs";
 import { useSessionStore } from "@/store/session-store";
 import {
+  apiKeyNeeded,
   commitConfirmSupported,
   draftCommitConfirmEnabled,
   emptyInstanceDraft,
@@ -52,7 +53,7 @@ import {
   submitInstanceCreate,
   submitInstanceUpdate,
   validateInstanceCreate,
-  validateInstanceShared,
+  validateInstanceUpdate,
   type GeneratedApiKey,
   type InstanceDraft,
 } from "./sites-form";
@@ -153,7 +154,7 @@ export function InstanceModal({
 
     const write = modalWriteKind(existing ? { name: existing.id } : null);
     const issue =
-      (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
+      (existing ? validateInstanceUpdate(existing, draft) : validateInstanceCreate(draft, site?.id)) ??
       httpConfirmProblem(draft, httpConfirmed, existing);
     if (issue) {
       setError(problemText(issue));
@@ -184,6 +185,7 @@ export function InstanceModal({
     }
   };
 
+  const apiKeyRequired = !existing || apiKeyNeeded(existing, draft);
   const isAdmin = isEdit && isSystemAdministrator(session?.user);
   // The manual key setup is on screen: not for the managed user, whose key the router's setup installed.
   const keySetupShown = advancedOpen && userKind !== "managed";
@@ -359,7 +361,15 @@ export function InstanceModal({
                   />
 
                   <div className={isEdit ? "rounded-lg border border-border bg-muted/50 p-4 space-y-3" : "space-y-4"}>
-                    {isEdit && <p className="text-sm font-medium"><OptionalText label={t("instanceModal.updateCredentials")} /></p>}
+                    {isEdit && (
+                      <p className="text-sm font-medium">
+                        {apiKeyRequired ? (
+                          t("instanceModal.updateCredentials")
+                        ) : (
+                          <OptionalText label={t("instanceModal.updateCredentials")} />
+                        )}
+                      </p>
+                    )}
 
                     <div className="space-y-2">
                       <Label htmlFor="instance-protocol">{t("instanceModal.protocol")}</Label>
@@ -388,7 +398,7 @@ export function InstanceModal({
                     )}
 
                     <div className="space-y-2">
-                      <Label htmlFor="instance-api-key" className={isEdit ? undefined : "required"}>
+                      <Label htmlFor="instance-api-key" className={apiKeyRequired ? "required" : undefined}>
                         {isEdit ? t("instanceModal.newApiKey") : t("instanceModal.apiKey")}
                       </Label>
                       <Input
@@ -397,8 +407,8 @@ export function InstanceModal({
                         autoComplete="new-password"
                         value={draft.apiKey}
                         onChange={(e) => patch({ apiKey: e.target.value })}
-                        placeholder={isEdit ? t("instanceModal.apiKeyKeepPlaceholder") : undefined}
-                        required={!isEdit}
+                        placeholder={apiKeyRequired ? undefined : t("instanceModal.apiKeyKeepPlaceholder")}
+                        required={apiKeyRequired}
                       />
                     </div>
 

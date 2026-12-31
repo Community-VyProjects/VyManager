@@ -1135,7 +1135,7 @@ def test_update_instance_drops_the_old_router_pin(monkeypatch):
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", allow)
     conn = _Conn()
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
-    body = session_router.InstanceUpdateRequest(host="10.0.0.9", ssh_port=2222)
+    body = session_router.InstanceUpdateRequest(host="10.0.0.9", ssh_port=2222, api_key="k")
     result = _run(session_router.update_instance(request, "inst", body, conn))
     assert result.host == "10.0.0.9"
     assert result.ssh_port == 2222

@@ -20,7 +20,7 @@ See [RBAC and permissions](../architecture/rbac) for how the roles are enforced.
 
 ## API tokens
 
-Personal access tokens for non-browser clients. Each token has a name, optional expiry (30/90/365 days or never), a read-only flag (default on), and an access restriction: all your instances, specific sites, or specific instances. The token value is shown once at creation. Tokens act as you and never exceed your own permissions; they can be revoked at any time. A token cannot change who has access: users, grants, single sign-on, organizations and other tokens are managed signed in here. Usage details are in [Sessions and authentication](../architecture/sessions-and-auth#api-tokens).
+Personal access tokens for non-browser clients. Each token has a name, optional expiry (30/90/365 days or never), a read-only flag (default on), and an access restriction: all your instances, specific sites, or specific instances. The token value is shown once at creation. Tokens act as you and never exceed your own permissions; they can be revoked at any time. A token cannot change who has access: users, grants, single sign-on, organizations and other tokens are managed signed in here. A token restricted to sites or instances works on those routers only: it changes no site or instance in VyManager and reads no users or settings of the deployment. Usage details are in [Sessions and authentication](../architecture/sessions-and-auth#api-tokens).
 
 ## Two-factor authentication
 

@@ -39,6 +39,7 @@ import {
   INSTANCE_RANGES,
   validateInstanceCreate,
   validateInstanceShared,
+  validateInstanceUpdate,
   validateNewInstance,
   validateSiteDraft,
 } from "./sites-form";
@@ -388,6 +389,29 @@ describe("commit-confirm on 1.4", () => {
     assert.equal(validateInstanceShared(draft), null);
     const result = await submitInstanceUpdate(storedInstance, draft, service);
     assert.equal(result, null);
+  });
+
+  it("asks for the API key when the stored one would go to another address or over HTTP", () => {
+    const update = (fields: Partial<ReturnType<typeof emptyInstanceDraft>>, stored: Instance = storedInstance) =>
+      validateInstanceUpdate(stored, { ...instanceDraftFrom(stored), ...fields })?.problem;
+    const storedHttp: Instance = { ...storedInstance, protocol: "http" };
+    for (const elsewhere of [{ host: "198.51.100.9" }, { port: "8443" }, { protocol: "http" }]) {
+      assert.equal(update(elsewhere), "apiKeyForNewAddress", JSON.stringify(elsewhere));
+      assert.equal(update({ ...elsewhere, apiKey: " " }), "apiKeyForNewAddress");
+      assert.equal(update({ ...elsewhere, apiKey: "typed" }), undefined);
+    }
+    for (const same of [{}, { name: "renamed" }, { host: ` ${storedInstance.host} ` }, { sshPort: "2222" }, { timeout: "20" }]) {
+      assert.equal(update(same), undefined, JSON.stringify(same));
+    }
+    assert.equal(update({ timeout: "20" }, storedHttp), undefined);
+    assert.equal(update({ protocol: "https" }, storedHttp), undefined);
+    assert.equal(update({ host: "198.51.100.9", port: "" }), "portRange");
+    for (const catalog of [messageCatalog("en", "sites"), messageCatalog("zh-CN", "sites")]) {
+      assert.ok((catalog as { validation: Record<string, string> }).validation.apiKeyForNewAddress);
+    }
+    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(modal, /const apiKeyRequired = !existing \|\| apiKeyNeeded\(existing, draft\);/);
+    assert.match(modal, /required=\{apiKeyRequired\}/);
   });
 
   it("rejects a confirm window outside 1-60 while commit-confirm is on", () => {
@@ -1007,7 +1031,7 @@ describe("the plain-HTTP warning", () => {
 
   it("is checked by the instance dialog and the onboarding instance step, for the host it was confirmed for", () => {
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
-    assert.match(modal, /validateInstanceShared\(draft\)\) \?\?\n\s*httpConfirmProblem\(draft, httpConfirmed, existing\);/);
+    assert.match(modal, /validateInstanceCreate\(draft, site\?\.id\)\) \?\?\n\s*httpConfirmProblem\(draft, httpConfirmed, existing\);/);
     assert.match(modal, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, draft\);/);
     assert.match(modal, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, draft\)\)/);
     assert.match(modal, /\{httpWarningShown\(draft\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(draft, existing\)\}/);

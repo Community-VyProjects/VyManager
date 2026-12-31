@@ -17,7 +17,7 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import Iterable, List, Dict, Literal, Optional, Any
+from typing import Iterable, List, Dict, Literal, Mapping, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
@@ -30,6 +30,8 @@ from middleware.session import (
     login_token,
     service_instance,
     session_row_is_of_this_login,
+    token_allows_instance,
+    token_sites,
     uses_api_token,
 )
 from utils import api_cert
@@ -87,6 +89,7 @@ _SERVICE_COLUMNS = (
 
 
 _COMMIT_CONFIRM_UNSUPPORTED = "Commit-confirm needs VyOS 1.5 or later"
+_KEY_FOR_NEW_ADDRESS = "Changing the host or port, or HTTPS to HTTP, needs the instance's API key in the same request"
 
 AUTH_SESSION_IDLE_MINUTES = int(os.getenv("SESSION_INACTIVITY_TIMEOUT", "30"))
 
@@ -239,6 +242,15 @@ class InstanceUpdateRequest(BaseModel):
     commit_confirm_enabled: Optional[bool] = Field(None, description="Use commit-confirm for all changes (VyOS 1.5+ only)")
     commit_confirm_minutes: Optional[int] = Field(None, ge=1, le=60, description="Minutes before auto-revert if not confirmed")
     timeout: Optional[int] = Field(None, ge=1, le=300, description="API request timeout in seconds")
+
+
+def _sends_key_elsewhere(previous: Mapping[str, Any], body: InstanceUpdateRequest) -> bool:
+    """Whether the update has the API key sent to another address, or in the clear."""
+    return (
+        (body.host is not None and body.host != previous["host"])
+        or (body.port is not None and body.port != previous["port"])
+        or (body.protocol == "http" and previous["protocol"] != "http")
+    )
 
 
 class ActiveSessionResponse(BaseModel):
@@ -561,7 +573,8 @@ async def list_user_organizations(request: Request, conn: asyncpg.Connection = D
     """The caller's organization memberships.
 
     Super-admins (users.role = ADMIN) see every organization, matching
-    GET /session/sites. Everyone else sees memberships only. The frontend
+    GET /session/sites. Everyone else sees memberships only. A limited API token
+    sees those of the sites it reaches (``token_sites``). The frontend
     org switcher renders when org_ui_visible (more than one org).
     """
     if not hasattr(request.state, "user") or not request.state.user:
@@ -587,9 +600,11 @@ async def list_user_organizations(request: Request, conn: asyncpg.Connection = D
             """,
             user["id"],
         )
+    reached = await token_sites(conn, request)
     orgs = [
         OrganizationMembership(id=r["id"], name=r["name"], org_role=r["org_role"])
         for r in rows
+        if reached is None or r["id"] in reached.values()
     ]
     return OrganizationsResponse(
         organizations=orgs,
@@ -604,6 +619,7 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
 
     Site ADMIN users (role='ADMIN' in users table) see ALL sites.
     Other users see only sites where they have instance access.
+    A limited API token sees those of them it reaches (``token_sites``).
     Uses new RBAC system (user_instance_roles and users.role).
     """
     # Get user from request state
@@ -614,6 +630,8 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
     user_id = user["id"]
 
     try:
+        reached = await token_sites(conn, request)
+
         # First, check if user is a site ADMIN
         user_role = await conn.fetchval(
             """
@@ -646,6 +664,7 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
                     updated_at=site["updatedAt"],
                 )
                 for site in sites
+                if reached is None or site["id"] in reached
             ]
         else:
             # Regular users see only sites where they have instance access
@@ -712,7 +731,7 @@ async def list_user_sites(request: Request, conn: asyncpg.Connection = Depends(o
                     )
 
             return sorted(
-                by_id.values(),
+                (site for site in by_id.values() if reached is None or site.id in reached),
                 key=lambda s: ((s.org_name or ""), s.name),
             )
 
@@ -733,6 +752,7 @@ async def list_site_instances(request: Request, site_id: str, conn: asyncpg.Conn
 
     Site ADMIN users (role='ADMIN' in users table) see ALL instances in the site.
     Other users see only instances they have explicit permission to access.
+    A limited API token sees those of them it is limited to.
     Uses new RBAC system (user_instance_roles and users.role).
     """
     # Get user from request state
@@ -836,6 +856,7 @@ async def list_site_instances(request: Request, site_id: str, conn: asyncpg.Conn
                 updated_at=inst["updatedAt"],
             )
             for inst in instances
+            if token_allows_instance(request, inst["id"], inst["siteId"])
         ]
 
     except HTTPException:
@@ -850,7 +871,9 @@ async def list_site_instances(request: Request, site_id: str, conn: asyncpg.Conn
 # ============================================================================
 
 
-@router.post("/sites", response_model=SiteResponse, status_code=201)
+@router.post(
+    "/sites", response_model=SiteResponse, status_code=201, dependencies=[Depends(reject_limited_token)],
+)
 async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Create a new site.
@@ -919,7 +942,7 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.put("/sites/{site_id}", response_model=SiteResponse)
+@router.put("/sites/{site_id}", response_model=SiteResponse, dependencies=[Depends(reject_limited_token)])
 async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Update a site.
@@ -1008,7 +1031,7 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.delete("/sites/{site_id}", response_model=ApiResponse)
+@router.delete("/sites/{site_id}", response_model=ApiResponse, dependencies=[Depends(reject_limited_token)])
 async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Delete a site.
@@ -1082,7 +1105,9 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
 # ============================================================================
 
 
-@router.post("/instances", response_model=InstanceResponse, status_code=201)
+@router.post(
+    "/instances", response_model=InstanceResponse, status_code=201, dependencies=[Depends(reject_limited_token)],
+)
 async def create_instance(request: Request, body: InstanceCreateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Create a new instance.
@@ -1195,13 +1220,18 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.put("/instances/{instance_id}", response_model=InstanceResponse)
+@router.put(
+    "/instances/{instance_id}", response_model=InstanceResponse, dependencies=[Depends(reject_limited_token)],
+)
 async def update_instance(request: Request, instance_id: str, body: InstanceUpdateRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Update an instance.
 
     Only site ADMIN users can update instances.
     Instance roles (ADMIN/OPERATOR/VIEWER) control VyOS feature access, not instance management.
+
+    The stored API key stays with the address it was entered for: another host or port, or a
+    change from HTTPS to HTTP, takes the key in the same request.
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -1223,16 +1253,20 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 detail="Only site ADMIN users can update instances"
             )
 
-        # Verify instance exists and its site is in the caller's organization
+        # Verify instance exists and its site is in the caller's organization. The row is locked: the
+        # address and the key checked below are the ones this update changes.
         previous = await conn.fetchrow(
             'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."sshUsername", i."vyosVersion", i.timeout,'
             ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
-            ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
+            ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1 FOR UPDATE OF i',
             instance_id,
         )
         if previous is None or previous["org_id"] is None:
             raise HTTPException(status_code=404, detail="Instance not found")
         await assert_row_in_acting_org(request, conn, previous["org_id"])
+
+        if body.api_key is None and _sends_key_elsewhere(previous, body):
+            raise HTTPException(status_code=400, detail=_KEY_FOR_NEW_ADDRESS)
 
         # Commit-confirm cannot be armed on 1.4. Refuse turning it on there, and
         # turn it off when the version moves to 1.4 or a stored row still has it.
@@ -1420,7 +1454,9 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.delete("/instances/{instance_id}", response_model=ApiResponse)
+@router.delete(
+    "/instances/{instance_id}", response_model=ApiResponse, dependencies=[Depends(reject_limited_token)],
+)
 async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
     Delete an instance.
@@ -1693,12 +1729,11 @@ def _build_insert(
     return sql
 
 
-@router.post("/backup")
+@router.post("/backup", dependencies=[Depends(reject_limited_token)])
 async def create_backup(request: Request, body: BackupRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Create an encrypted full backup of all VyManager configuration."""
     # The backup holds every router's API key under a passphrase the caller picks.
     reject_read_only_token(request, "This API token is read-only and cannot export a backup.")
-    reject_limited_token(request, "This API token is limited to some instances or sites and cannot export a backup.")
     try:
         await _require_backup_admin(conn, request)
 
@@ -2166,7 +2201,7 @@ def allow_explicit_policy_org(
     return None
 
 
-@router.get("/two-factor-policy", response_model=TwoFactorPolicyResponse)
+@router.get("/two-factor-policy", response_model=TwoFactorPolicyResponse, dependencies=[Depends(reject_limited_token)])
 async def get_two_factor_policy(
     request: Request,
     org_id: Optional[str] = Query(None),

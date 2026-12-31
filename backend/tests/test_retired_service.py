@@ -998,8 +998,9 @@ def _update(routes, **fields) -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"host": "192.0.2.9"}, {"port": 8443}, {"protocol": "http"}, {"verify_ssl": True}, {"vyos_version": "1.4"},
-        {"timeout": 30}, {"commit_confirm_enabled": True}, {"commit_confirm_minutes": 9}, {"api_key": "k-new"},
+        {"host": "192.0.2.9", "api_key": "k"}, {"port": 8443, "api_key": "k"}, {"protocol": "http", "api_key": "k"},
+        {"verify_ssl": True}, {"vyos_version": "1.4"}, {"timeout": 30}, {"commit_confirm_enabled": True},
+        {"commit_confirm_minutes": 9}, {"api_key": "k-new"},
     ],
     ids=[
         "host", "port", "protocol", "verify-ssl", "version", "timeout", "commit-confirm",

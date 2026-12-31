@@ -10,7 +10,7 @@
  * optional field is sent as null, and an already-empty one is omitted. The
  * write target is the stored id, never a draft identity field. Name is a
  * mutable label, not identity. A blank API key on edit is omitted so the
- * stored secret is never resent.
+ * stored secret is never resent; another address needs the key typed (`apiKeyNeeded`).
  */
 
 import {
@@ -55,6 +55,7 @@ export type SitesFormError =
   | "sshPortRange"
   | "siteRequired"
   | "apiKeyRequired"
+  | "apiKeyForNewAddress"
   | "commitConfirmMinutesRange"
   | "timeoutRange"
   | "httpConfirmRequired";
@@ -255,6 +256,22 @@ export function validateNewInstance(draft: InstanceDraft): SitesFormIssue | null
 export function validateInstanceCreate(draft: InstanceDraft, siteId: string | undefined): SitesFormIssue | null {
   if (!siteId) return saveIssue("siteRequired");
   return validateNewInstance(draft);
+}
+
+/**
+ * Whether a save of the draft needs the API key typed again: it would send the stored one to
+ * another host or port, or over HTTP instead of HTTPS. The update route refuses it without the key.
+ */
+export function apiKeyNeeded(existing: Instance, draft: InstanceDraft): boolean {
+  const data = buildInstanceUpdate(existing, draft);
+  return data !== null && (data.host !== undefined || data.port !== undefined || data.protocol === "http");
+}
+
+export function validateInstanceUpdate(existing: Instance, draft: InstanceDraft): SitesFormIssue | null {
+  const shared = validateInstanceShared(draft);
+  if (shared) return shared;
+  if (apiKeyNeeded(existing, draft) && !draft.apiKey.trim()) return saveIssue("apiKeyForNewAddress");
+  return null;
 }
 
 export function buildInstanceCreate(draft: InstanceDraft, siteId: string): InstanceCreateRequest {

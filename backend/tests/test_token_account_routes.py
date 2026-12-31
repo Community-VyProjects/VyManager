@@ -2,8 +2,9 @@
 
 A token limited to one instance, with an expiry date, could create a user, grant access or
 restore a database, and so leave its holder more than it was given and for longer. Those
-routes take a browser login. What the requests are answered is in
-``adversarial/test_token_accounts.py``, which needs a database.
+routes take a browser login. A token limited to some sites or instances is also refused where a
+route covers the whole deployment or changes a site or an instance. What the requests are
+answered is in ``adversarial/test_token_accounts.py``, which needs a database.
 """
 
 from types import SimpleNamespace
@@ -25,13 +26,13 @@ NOT_BROWSER_ONLY = {
     ("POST", "/session/connect"): "reject_api_token: the browser's connection",
     ("POST", "/session/connect-local"): "reject_api_token: the browser's connection",
     ("POST", "/session/disconnect"): "reject_api_token: the browser's connection",
-    ("POST", "/session/backup"): "reject_limited_token: a script may export, one limited to some instances not",
-    ("POST", "/session/sites"): "sites and instances: a token's limits there are #2178",
-    ("PUT", "/session/sites/{site_id}"): "#2178",
-    ("DELETE", "/session/sites/{site_id}"): "#2178",
-    ("POST", "/session/instances"): "#2178",
-    ("PUT", "/session/instances/{instance_id}"): "#2178",
-    ("DELETE", "/session/instances/{instance_id}"): "#2178",
+    ("POST", "/session/backup"): "reject_limited_token: a token without limits may",
+    ("POST", "/session/sites"): "reject_limited_token: a token without limits may",
+    ("PUT", "/session/sites/{site_id}"): "reject_limited_token: a token without limits may",
+    ("DELETE", "/session/sites/{site_id}"): "reject_limited_token: a token without limits may",
+    ("POST", "/session/instances"): "reject_limited_token: a token without limits may",
+    ("PUT", "/session/instances/{instance_id}"): "reject_limited_token: a token without limits may",
+    ("DELETE", "/session/instances/{instance_id}"): "reject_limited_token: a token without limits may",
     ("POST", "/session/instances/{instance_id}/api-certificate/reset"): "managed_instance applies the limits",
     ("POST", "/session/instances/{instance_id}/router-access"): "managed_instance applies the limits",
     ("POST", "/session/instances/{instance_id}/router-access/save"): "managed_instance applies the limits",
@@ -45,15 +46,38 @@ NOT_BROWSER_ONLY = {
     ("POST", "/vyos/bug-report/github/device/poll"): "#2626",
 }
 
+# The reads that are not about one router and that a limited token may call. A new one is given
+# ``reject_limited_token`` or a reason here.
+READ_BY_A_LIMITED_TOKEN = {
+    ("GET", "/"): "public",
+    ("GET", "/session/onboarding-status"): "public",
+    ("GET", "/oauth-config/public"): "public",
+    ("GET", "/session/current"): "none for a token",
+    ("GET", "/session/sites"): "filtered",
+    ("GET", "/session/sites/{site_id}/instances"): "filtered",
+    ("GET", "/session/organizations"): "filtered",
+    ("GET", "/session/instances/{instance_id}/api-certificate"): "managed_instance applies the limits",
+    ("GET", "/session/instances/{instance_id}/router-access"): "managed_instance applies the limits",
+    ("GET", "/session/instances/{instance_id}/router-access/wan"): "managed_instance applies the limits",
+    ("GET", "/user-management/my-permissions"): "on the instance the request names",
+    ("GET", "/dashboard/layout"): "the look of the owner's dashboard",
+    ("GET", "/user/table-layouts"): "the look of the owner's tables",
+}
+
 
 def _about_one_router(path):
     return path.startswith("/vyos/") and not path.startswith("/vyos/bug-report/")
 
 
-BROWSER_ONLY = {
-    key: route for key, route in ROUTES.items()
-    if require_browser_login in [dependency.call for dependency in route.dependant.dependencies]
-}
+def _guarded_by(guard):
+    return {
+        key: route for key, route in ROUTES.items()
+        if guard in [dependency.call for dependency in route.dependant.dependencies]
+    }
+
+
+BROWSER_ONLY = _guarded_by(require_browser_login)
+NOT_LIMITED = _guarded_by(reject_limited_token)
 
 
 def _request(**state):
@@ -67,17 +91,31 @@ def test_every_write_outside_a_router_takes_a_browser_login_or_says_why_not():
 
 
 def test_the_logins_of_the_owner_are_read_in_a_browser_only():
-    """The answer holds the session token of each login. It is the only read that is refused."""
+    """The answer holds the session token of each login. It is the only read refused to every token."""
     assert {key for key in BROWSER_ONLY if key[0] == "GET"} == {("GET", "/session/auth-sessions")}
 
 
-@pytest.mark.parametrize("key", sorted(BROWSER_ONLY), ids=" ".join)
-def test_a_token_is_refused_before_a_connection_opens(key):
+def test_every_read_outside_a_router_is_refused_to_a_limited_token_or_says_why_not():
+    reads = {key for key in ROUTES if key[0] == "GET" and not key[1].startswith("/vyos/")}
+    assert reads - set(BROWSER_ONLY) - set(NOT_LIMITED) == set(READ_BY_A_LIMITED_TOKEN)
+    assert not set(NOT_LIMITED) & set(READ_BY_A_LIMITED_TOKEN)
+
+
+def test_the_writes_said_to_refuse_a_limited_token_do():
+    said = {key for key, reason in NOT_BROWSER_ONLY.items() if reason.startswith("reject_limited_token")}
+    assert said == {key for key in NOT_LIMITED if key[0] in UNSAFE_METHODS}
+
+
+@pytest.mark.parametrize("key, guard", [
+    *((key, require_browser_login) for key in sorted(BROWSER_ONLY)),
+    *((key, reject_limited_token) for key in sorted(NOT_LIMITED)),
+], ids=lambda value: " ".join(value) if isinstance(value, tuple) else value.__name__)
+def test_a_token_is_refused_before_a_connection_opens(key, guard):
     """A connection would first ask a token of a member of several organizations to name one."""
-    calls = [dependency.call for dependency in BROWSER_ONLY[key].dependant.dependencies]
+    calls = [dependency.call for dependency in ROUTES[key].dependant.dependencies]
     connections = [call for call in calls if getattr(call, "__module__", None) == org_scope.__name__]
     assert connections
-    assert calls.index(require_browser_login) < min(calls.index(call) for call in connections)
+    assert calls.index(guard) < min(calls.index(call) for call in connections)
 
 
 @pytest.mark.parametrize("scopes", [[], ["read"]])
@@ -90,7 +128,7 @@ def test_the_refusal_says_where_it_can_be_done(scopes):
 
 def test_a_browser_is_not_refused():
     require_browser_login(_request())
-    reject_limited_token(_request(), "no")
+    reject_limited_token(_request())
 
 
 @pytest.mark.parametrize("instances, sites, limited", [
@@ -105,8 +143,9 @@ def test_a_token_is_limited_by_instances_or_by_sites(instances, sites, limited):
     assert token_is_limited(request) is limited
     assert token_allows_instance(request, "inst-2", "site-2") is not limited
     if not limited:
-        reject_limited_token(request, "too wide")
+        reject_limited_token(request)
         return
     with pytest.raises(HTTPException) as refused:
-        reject_limited_token(request, "too wide")
-    assert (refused.value.status_code, refused.value.detail) == (403, "too wide")
+        reject_limited_token(request)
+    assert (refused.value.status_code, refused.value.detail) == (
+        403, "This API token is limited to some instances or sites and cannot do this.")

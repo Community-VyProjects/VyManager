@@ -981,7 +981,9 @@ INSTANCE_ROW = {
 }
 
 
-@pytest.mark.parametrize("change", [{"host": "192.0.2.9"}, {"port": 443}, {"name": "edge-2"}, {"ssh_port": 2222}])
+@pytest.mark.parametrize("change", [
+    {"host": "192.0.2.9", "api_key": "k"}, {"port": 443, "api_key": "k"}, {"name": "edge-2"}, {"ssh_port": 2222},
+])
 def test_moving_an_instance_keeps_the_pin_of_the_address_it_left(_same_org, monkeypatch, change):
     """A request that read the row before the move still connects there, and is checked against the pin."""
 
@@ -990,7 +992,7 @@ def test_moving_an_instance_keeps_the_pin_of_the_address_it_left(_same_org, monk
 
     monkeypatch.setattr(session_router, "forget_replaced_router_pin", no_ssh_pin_change)
     columns = {"host": "host", "port": "port", "name": "name", "ssh_port": "sshPort"}
-    updated = {**INSTANCE_ROW, **{columns[field]: value for field, value in change.items()}}
+    updated = {**INSTANCE_ROW, **{columns[field]: value for field, value in change.items() if field in columns}}
 
     class _Updating(_Conn):
         async def fetchrow(self, query, *args):
