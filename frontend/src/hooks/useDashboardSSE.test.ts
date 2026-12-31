@@ -248,14 +248,14 @@ describe("the dashboard stream", () => {
     assert.ok(!shown("qos").includes("NaN"));
     wait(3000);
     await stats(3_000_000);
-    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
+    assert.deepEqual(rates(), ["8.00 Mbps", "8.00 Mbps"]);
     wait(2700);
     await pressIn("qos", dashboard.stream.live);
     await pressIn("qos", dashboard.stream.paused);
-    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
+    assert.deepEqual(rates(), ["8.00 Mbps", "8.00 Mbps"]);
     wait(300);
     await stats(6_000_000);
-    assert.deepEqual(rates(), ["8.0 Mbps", "8.0 Mbps"]);
+    assert.deepEqual(rates(), ["8.00 Mbps", "8.00 Mbps"]);
   });
 
   it("goes to the last page when the interfaces of the chosen one are gone", async () => {
