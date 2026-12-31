@@ -454,6 +454,21 @@ async def independent_org_conn(request: Request) -> AsyncIterator[asyncpg.Connec
         yield conn
 
 
+@asynccontextmanager
+async def operator_bypass(conn: asyncpg.Connection) -> AsyncIterator[None]:
+    """Reads in this block see the rows of every organization.
+
+    For what the server itself has to know about a row (the audit log names
+    the organization of a refused call), never for an answer to the caller.
+    Needs an open transaction. The settings are put back at the end of the
+    block; after an error the rollback of that transaction does it.
+    """
+    before = await conn.fetchval("SELECT current_setting('app.is_system_admin', true)")
+    await conn.execute("SELECT set_config('app.is_system_admin', 'true', true)")
+    yield
+    await conn.execute("SELECT set_config('app.is_system_admin', $1, true)", before or "")
+
+
 async def assert_row_in_acting_org(
     request: Request,
     conn: asyncpg.Connection,
