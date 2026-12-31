@@ -19,6 +19,7 @@ SECRET = b"audit-coverage-secret"
 ADMIN = "au@cov.test"
 CREATED = "audit-cov-org"
 CONNECTED = "audit-cov-connected"
+OTHER = "audit-cov-other"
 PROVIDER = "audit-cov-idp"
 CLIENT_SECRET = "idp-client-secret"
 
@@ -46,8 +47,8 @@ def _query(sql, *args):
 def _remove_rows():
     _query("DELETE FROM audit_logs")
     _query("DELETE FROM users WHERE id IN ('u_au', 'u_au2')")
-    _query("DELETE FROM sites WHERE id = 's_au' OR name = 'Audit Cov Site'")
-    _query("DELETE FROM organizations WHERE id = ANY($1::text[])", [CREATED, CONNECTED])
+    _query("DELETE FROM sites WHERE id IN ('s_au', 's_other') OR name = 'Audit Cov Site'")
+    _query("DELETE FROM organizations WHERE id = ANY($1::text[])", [CREATED, CONNECTED, OTHER])
     _query('DELETE FROM oauth_role_mappings WHERE "providerId" = $1', PROVIDER)
     _query('DELETE FROM oauth_providers WHERE "providerId" = $1', PROVIDER)
 
@@ -84,16 +85,19 @@ def admin(monkeypatch):
         "('u_au2','au2@cov.test','AU2','VIEWER',true,NOW(),NOW())", ADMIN)
     _query(
         'INSERT INTO organizations (id,name,"createdAt","updatedAt")'
-        " VALUES ($1,'Audit Cov Connected',NOW(),NOW())", CONNECTED)
+        " VALUES ($1,'Audit Cov Connected',NOW(),NOW()),($2,'Audit Cov Other',NOW(),NOW())",
+        CONNECTED, OTHER)
     _query(
         'INSERT INTO org_memberships (id,"userId","orgId","orgRole","createdAt","updatedAt")'
         " VALUES ('om_au','u_au','default','OWNER',NOW(),NOW())")
     _query(
         'INSERT INTO sites (id,name,"orgId","createdAt","updatedAt")'
-        " VALUES ('s_au','Audit Cov Connected',$1,NOW(),NOW())", CONNECTED)
+        " VALUES ('s_au','Audit Cov Connected',$1,NOW(),NOW()),"
+        "('s_other','Audit Cov Other',$2,NOW(),NOW())", CONNECTED, OTHER)
     _query(
         'INSERT INTO instances (id,"siteId",name,host,username,password,"createdAt","updatedAt")'
-        " VALUES ('i_au','s_au','r','192.0.2.1','v','p',NOW(),NOW())")
+        " VALUES ('i_au','s_au','r','192.0.2.1','v','p',NOW(),NOW()),"
+        "('i_other','s_other','other','192.0.2.2','v','p',NOW(),NOW())")
     _query(
         'INSERT INTO sessions (id,token,"userId","expiresAt","createdAt","updatedAt")'
         " VALUES ('s_au','tok_au','u_au',NOW()+interval '1 hour',NOW(),NOW())")
@@ -190,6 +194,36 @@ def test_user_and_token_calls_do_not_name_the_connected_router(admin):
 
 
 @requires_db
+def test_a_call_that_names_an_instance_or_site_is_recorded_for_that_one(admin):
+    """The administrator is connected to another router the whole time."""
+    ssh_key = "/vyos/monitoring/instances/i_other"
+    calls = [
+        ("POST", f"{ssh_key}/ssh-host-key/reset", None),
+        ("POST", f"{ssh_key}/ssh-key/mark-configured", None),
+        ("POST", f"{ssh_key}/ssh-key/generate", None),
+        ("DELETE", f"{ssh_key}/ssh-key", None),
+        ("PUT", "/session/instances/i_other", {"name": "renamed"}),
+        ("PUT", "/session/sites/s_other", {"description": "x"}),
+        ("DELETE", "/session/instances/i_other", None),
+        ("DELETE", "/session/sites/s_other", None),
+    ]
+    for method, path, body in calls:
+        admin.request(method, path, json=body)
+    found, _text = _audited()
+    assert [row[:2] for row in found] == [
+        (f"{method}_{path.split('/')[2 if path.startswith('/vyos') else 1].upper()}", path)
+        for method, path, _ in calls
+    ]
+    named = (OTHER, "s_other", "i_other")
+    assert [row[3:] for row in found] == [named] * 5 + [
+        (OTHER, "s_other", None),
+        (None, None, "i_other"),  # its row is gone
+        (None, "s_other", None),
+    ]
+    assert [row[2] for row in found[-4:]] == [200, 200, 200, 200]
+
+
+@requires_db
 def test_a_router_call_names_the_connected_router(admin):
     path = "/vyos/no-such-feature/batch"
     _send(admin, [("POST", path, {}, 404)])
@@ -224,8 +258,8 @@ def test_a_failed_audit_insert_does_not_undo_the_change(admin, monkeypatch):
 
 
 @requires_db
-def test_two_owners_cannot_be_removed_at_once(admin):
-    """The second check waits for the first removal, then sees one owner left."""
+def test_two_owners_cannot_be_demoted_at_once(admin):
+    """The second check waits for the first demotion, then sees one owner left."""
     import asyncpg
     from routers.organizations.organizations import _would_orphan_owner
 

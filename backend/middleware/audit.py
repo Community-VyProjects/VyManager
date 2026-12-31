@@ -82,27 +82,44 @@ class AuditMiddleware(BaseHTTPMiddleware):
             logger.warning("Audit logging failed for %s %s", request.method, request.url.path)
 
     @staticmethod
-    def _acted_on(request) -> Tuple[Optional[str], Dict[str, Any], Dict[str, Any]]:
-        """The id of the organization, the site and the instance a call acted on.
+    async def _acted_on(conn, request) -> Tuple[Optional[str], Optional[str], Dict[str, Any]]:
+        """The organization's id, the site's id and the instance (id, name) a call acted on.
 
-        SessionMiddleware resolves the instance the caller is connected to on
-        the admin surface as well, where the call does not act on it.
+        What the path names comes first. The connected instance counts only for
+        the other calls to a router: SessionMiddleware resolves it on most of
+        the admin surface too, where the call does not act on it.
         """
         path = request.url.path
         state = request.state
+        named = request.path_params
         connected_org = (getattr(state, "org", None) or {}).get("id")
-        if path.startswith("/vyos/"):
-            site = getattr(state, "site", None) or {}
-            return connected_org, site, active_instance(request) or {}
         if path.startswith("/organizations"):
             # The organization that is changed, not the one the caller is in.
-            named = request.path_params.get("organization_id")
-            return named or getattr(state, "created_org_id", None), {}, {}
+            return named.get("organization_id") or getattr(state, "created_org_id", None), None, {}
         if path.startswith("/oauth-config"):
             # Single sign-on belongs to the deployment, not to an organization.
-            return None, {}, {}
+            return None, None, {}
+        # A row that is not found is unknown, or was removed by this call. The
+        # organization it was in is then not known: the caller's may be another.
+        if "instance_id" in named:
+            instance_id = named["instance_id"]
+            row = await conn.fetchrow(
+                'SELECT i.name, i."siteId" AS site_id, s."orgId" AS org_id'
+                ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
+                instance_id,
+            )
+            if row is None:
+                return None, None, {"id": instance_id}
+            return row["org_id"], row["site_id"], {"id": instance_id, "name": row["name"]}
+        if "site_id" in named:
+            site_id = named["site_id"]
+            org_id = await conn.fetchval('SELECT "orgId" FROM sites WHERE id = $1', site_id)
+            return org_id, site_id, {}
+        if path.startswith("/vyos/"):
+            site = getattr(state, "site", None) or {}
+            return connected_org, site.get("id"), active_instance(request) or {}
         # org_conn_admin's acting org; unset when the call ended before it ran.
-        return getattr(state, "acting_org_id", None) or connected_org, {}, {}
+        return getattr(state, "acting_org_id", None) or connected_org, None, {}
 
     async def _record(self, request, status_code: int) -> None:
         user = getattr(request.state, "user", None)
@@ -113,26 +130,24 @@ class AuditMiddleware(BaseHTTPMiddleware):
 
         path = request.url.path
         feature = self._feature_from_path(path)
-        org_id, site, instance = self._acted_on(request)
-
-        details = {
-            "method": request.method,
-            "path": path,
-            "status_code": status_code,
-            "success": status_code < 400,
-            "auth_method": "api_token" if uses_api_token(request) else "session",
-            "api_token_id": getattr(request.state, "api_token_id", None),
-            "instance_id": instance.get("id"),
-            "instance_name": instance.get("name"),
-        }
-
         ip = request.client.host if request.client else None
         user_agent = request.headers.get("user-agent")
 
         # A failure here is swallowed by _record_or_log, an unavailable database
         # included. The handler's transaction may still be open and is then the
-        # one used: the savepoint keeps a failed insert from undoing its change.
+        # one used: the savepoint keeps a failed statement from undoing its change.
         async with request_scoped_conn(request) as conn, conn.transaction():
+            org_id, site_id, instance = await self._acted_on(conn, request)
+            details = {
+                "method": request.method,
+                "path": path,
+                "status_code": status_code,
+                "success": status_code < 400,
+                "auth_method": "api_token" if uses_api_token(request) else "session",
+                "api_token_id": getattr(request.state, "api_token_id", None),
+                "instance_id": instance.get("id"),
+                "instance_name": instance.get("name"),
+            }
             await conn.execute(
                 """
                 INSERT INTO audit_logs
@@ -150,6 +165,6 @@ class AuditMiddleware(BaseHTTPMiddleware):
                 ip,
                 user_agent,
                 org_id,
-                site.get("id"),
+                site_id,
                 instance.get("id"),
             )

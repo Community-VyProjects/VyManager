@@ -425,7 +425,7 @@ def test_the_audit_log_names_the_instance_and_the_sign_in_kind(monkeypatch, toke
     monkeypatch.setattr(audit, "request_scoped_conn", lambda request: Conn())
     request = _request(token=token, instance=instance)
     request.method, request.client = "POST", None
-    request.url = SimpleNamespace(path="/vyos/nat/batch")
+    request.url, request.path_params = SimpleNamespace(path="/vyos/nat/batch"), {}
     asyncio.run(audit.AuditMiddleware(app=None)._record(request, 200))
     ((*_, details, _ip, _agent, _org, _site, instance_id),) = written
     assert instance_id == instance
