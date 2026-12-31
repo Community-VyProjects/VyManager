@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from rule_number_field import RuleMove
 from tests.backend_routes import backend_routes
 
 
@@ -29,7 +30,7 @@ class Feature:
     #: POST /batch without the number and the op, and an op that deletes the rule.
     batch: Dict[str, Any]
     delete_op: str
-    #: POST /reorder without the rules, and the field that lists them; "moves" and "data" for old/new pairs.
+    #: POST /reorder without the rules, and the field that lists them; "moves" for old/new pairs.
     reorder: Dict[str, Any] = field(default_factory=dict)
     order: str = "rule_numbers"
     number: str = "rule_number"
@@ -69,12 +70,12 @@ FEATURES: Dict[str, Feature] = {
     ),
     "firewall bridge": Feature(
         "routers.firewall.bridge", "/vyos/firewall/bridge", ["firewall", "bridge", "name", "P", "rule"],
-        ["custom_chains", 0, "rules"], {"chain": "P"}, "delete_rule", {"chain": "P"}, order="data",
+        ["custom_chains", 0, "rules"], {"chain": "P"}, "delete_rule", {"chain": "P"}, order="moves",
     ),
     **{
         f"nat {kind}": Feature(
             "routers.nat.nat", "/vyos/nat", ["nat", kind, "rule"], shown,
-            {"nat_type": kind}, f"delete_{kind}_rule", {"nat_type": kind}, order="data",
+            {"nat_type": kind}, f"delete_{kind}_rule", {"nat_type": kind}, order="moves",
         )
         for kind, shown in {
             "source": ["source_rules"], "destination": ["destination_rules"], "static": ["static_rules"],
@@ -83,12 +84,12 @@ FEATURES: Dict[str, Feature] = {
     },
     "nat64": Feature(
         "routers.nat64.nat64", "/vyos/nat64", ["nat64", "source", "rule"], ["source_rules"],
-        {}, "delete_source_rule", {}, order="data",
+        {}, "delete_source_rule", {}, order="moves",
     ),
     **{
         f"nat66 {kind}": Feature(
             "routers.nat66.nat66", "/vyos/nat66", ["nat66", kind, "rule"], [f"{kind}_rules"],
-            {"rule_type": kind}, f"delete_{kind}_rule", {"rule_type": kind}, order="data",
+            {"rule_type": kind}, f"delete_{kind}_rule", {"rule_type": kind}, order="moves",
         )
         for kind in ("source", "destination")
     },
@@ -143,18 +144,11 @@ def _delete_request(feature: Feature, number: Any) -> Dict[str, Any]:
     return {**feature.batch, "rule_number": number, "operations": [{"op": feature.delete_op}]}
 
 
-def _reorder_request(feature: Feature, order: List[Tuple[Any, Any]], shown: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _reorder_request(feature: Feature, order: List[Tuple[Any, Any]]) -> Dict[str, Any]:
     """The request that runs the rules in the order of ``order``, its ``(old, new)`` pairs."""
     if feature.order == "moves":
         return {**feature.reorder, "rules": [{"old_number": old, "new_number": new} for old, new in order]}
-    if feature.order != "data":
-        return {**feature.reorder, feature.order: [old for old, _ in order]}
-    data = {rule[feature.number]: {key: value for key, value in rule.items() if key != "rule_number"} for rule in shown}
-    rules = [{"old_number": old, "new_number": new, "rule_data": data.get(str(old), {})} for old, new in order]
-    if feature.module == "routers.firewall.bridge":  # its screen sends the row with the number in it
-        for rule in rules:
-            rule["rule_data"] = {**rule["rule_data"], "rule_number": rule["old_number"]}
-    return {**feature.reorder, "rules": rules}
+    return {**feature.reorder, feature.order: [old for old, _ in order]}
 
 
 def _reorder_url(feature: Feature) -> str:
@@ -191,9 +185,7 @@ def test_a_delete_names_the_rule_as_it_was_sent(monkeypatch, feature, sent, name
 def test_a_reorder_deletes_a_moved_rule_by_its_stored_number(monkeypatch, feature):
     client, executed = _client(monkeypatch, feature, ["010", "20", "30"])
     order = [("20", "010"), ("010", "20"), ("30", "30")]
-    if feature.order == "data":
-        order = order[:2]  # recreates what it is sent, moved or not
-    response = client.post(_reorder_url(feature), json=_reorder_request(feature, order, _shown(client, feature)))
+    response = client.post(_reorder_url(feature), json=_reorder_request(feature, order))
     assert response.status_code == 200, response.text
     assert response.json()["success"] is True
     (operations,) = executed
@@ -206,10 +198,86 @@ def test_a_reorder_deletes_a_moved_rule_by_its_stored_number(monkeypatch, featur
 
 def test_a_reorder_takes_json_numbers(monkeypatch, feature):
     client, executed = _client(monkeypatch, feature, ["10", "20"])
-    body = _reorder_request(feature, [(20, 10), (10, 20)], _shown(client, feature))
+    body = _reorder_request(feature, [(20, 10), (10, 20)])
     response = client.post(_reorder_url(feature), json=body)
     assert response.status_code == 200, response.text
     assert executed[0][:2] == [("delete", feature.rules + ["20"]), ("delete", feature.rules + ["10"])]
+
+
+MOVES = [name for name, feature in FEATURES.items() if feature.order == "moves"]
+
+
+def _move(client: TestClient, feature: Feature, rules: List[Dict[str, Any]]) -> Any:
+    return client.post(_reorder_url(feature), json={**feature.reorder, "rules": rules})
+
+
+@pytest.mark.parametrize("name", MOVES)
+def test_a_moved_rule_keeps_every_leaf_the_router_holds(monkeypatch, name):
+    """The request holds numbers only, so a leaf no screen shows moves with its rule."""
+    feature = FEATURES[name]
+    config: Dict[str, Any] = {}
+    node = config
+    for part in feature.rules:
+        node = node.setdefault(part, {})
+    node["10"] = {"new-leaf": "x", "new-node": {"flag": {}, "list": ["a", "b"]}}
+    node["20"] = {}
+    client, executed = _client(monkeypatch, feature, config=config)
+    response = _move(client, feature, [{"old_number": "10", "new_number": "30"}, {"old_number": "20", "new_number": None}])
+    assert response.status_code == 200, response.text
+    rule = feature.rules + ["30"]
+    assert executed == [[
+        ("delete", feature.rules + ["10"]),
+        ("delete", feature.rules + ["20"]),
+        ("set", rule),
+        ("set", rule + ["new-leaf", "x"]),
+        ("set", rule + ["new-node", "flag"]),
+        ("set", rule + ["new-node", "list", "a"]),
+        ("set", rule + ["new-node", "list", "b"]),
+    ]]
+
+
+@pytest.mark.parametrize("name", MOVES)
+@pytest.mark.parametrize("old, new, problem", [
+    ("10", "20", "already has a rule 20"), ("40", "50", "has no rule 40"), ("40", None, "has no rule 40"),
+])
+def test_a_move_the_router_does_not_allow_is_a_400(monkeypatch, name, old, new, problem):
+    client, executed = _client(monkeypatch, FEATURES[name], ["10", "20"])
+    response = _move(client, FEATURES[name], [{"old_number": old, "new_number": new}])
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"].endswith(problem)
+    assert executed == []
+
+
+@pytest.mark.parametrize("name", MOVES)
+def test_moves_that_change_nothing_commit_nothing(monkeypatch, name):
+    client, executed = _client(monkeypatch, FEATURES[name], ["10"])
+    response = _move(client, FEATURES[name], [{"old_number": "10", "new_number": "10"}])
+    assert response.status_code == 200, response.text
+    assert response.json()["success"] is True
+    assert executed == []
+
+
+@pytest.mark.parametrize("name", MOVES)
+@pytest.mark.parametrize("rules", [
+    [],
+    [{"old_number": "10"}],
+    [{"new_number": "30"}],
+    [{"old_number": "10", "new_number": "30", "rule_data": {}}],
+    [{"old_number": "10", "new_number": "30"}, {"old_number": "10", "new_number": "40"}],
+    [{"old_number": "10", "new_number": "30"}, {"old_number": "20", "new_number": "30"}],
+], ids=["no rules", "no new number", "no old number", "rule data", "old number twice", "new number twice"])
+def test_a_list_of_moves_that_is_none_is_a_422(monkeypatch, name, rules):
+    client, executed = _client(monkeypatch, FEATURES[name], ["10", "20"])
+    assert _move(client, FEATURES[name], rules).status_code == 422
+    assert executed == []
+
+
+@pytest.mark.parametrize("name", MOVES)
+def test_a_reorder_with_an_unknown_field_is_a_422(monkeypatch, name):
+    client, executed = _client(monkeypatch, FEATURES[name], ["10"])
+    body = {**FEATURES[name].reorder, "rules": [{"old_number": "10", "new_number": "30"}], "extra": True}
+    assert client.post(_reorder_url(FEATURES[name]), json=body).status_code == 422
+    assert executed == []
 
 
 def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
@@ -224,7 +292,7 @@ def test_a_nat64_pool_keeps_its_stored_number(monkeypatch):
     assert response.status_code == 200, response.text
     assert executed.pop() == [("delete", feature.rules + ["010", "translation", "pool", "02"])]
 
-    response = client.post("/vyos/nat64/reorder", json=_reorder_request(feature, [("010", "20")], [rule]))
+    response = client.post("/vyos/nat64/reorder", json=_reorder_request(feature, [("010", "20")]))
     assert response.status_code == 200, response.text
     assert ("set", feature.rules + ["20", "translation", "pool", "02", "address", "192.0.2.1"]) in executed.pop()
 
@@ -263,7 +331,7 @@ def test_what_is_no_rule_number_is_a_422(monkeypatch, name, number):
 @pytest.mark.parametrize("number", NOT_NUMBERS)
 def test_what_is_no_rule_number_is_no_place_in_an_order(monkeypatch, feature, number):
     client, executed = _client(monkeypatch, feature, ["010", "20"])
-    response = client.post(_reorder_url(feature), json=_reorder_request(feature, [("010", "20"), (number, "010")], []))
+    response = client.post(_reorder_url(feature), json=_reorder_request(feature, [("010", "20"), (number, "010")]))
     assert response.status_code == 422, response.text
     assert executed == []
 
@@ -274,6 +342,20 @@ def test_the_schema_publishes_the_bounds():
     number = app.openapi()["components"]["schemas"]["RouteBatchRequest"]["properties"]["rule_number"]
     assert {"type": "integer", "minimum": 1, "maximum": 999999} in number["anyOf"]
     assert {"type": "string", "pattern": "^[0-9]+$"} in number["anyOf"]
+
+
+def test_the_schema_publishes_one_move():
+    from app import app
+
+    schema = app.openapi()
+    schemas = schema["components"]["schemas"]
+    assert [name for name in schemas if "RuleMove" in name] == ["RuleMove"]
+    assert schemas["RuleMove"]["required"] == ["old_number", "new_number"]
+    assert schemas["RuleMove"]["description"] == RuleMove.__doc__
+    for url in {_reorder_url(FEATURES[name]) for name in MOVES}:
+        body = schema["paths"][url]["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        rules = schemas[body.rsplit("/", 1)[1]]["properties"]["rules"]
+        assert rules["items"] == {"$ref": "#/components/schemas/RuleMove"}, url
 
 
 def test_a_number_padded_past_what_int_reads_names_a_rule(monkeypatch):

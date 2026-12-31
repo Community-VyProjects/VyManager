@@ -1,7 +1,7 @@
 /** Client of `firewall ipv4` and `firewall ipv6`: chains and their rules. */
 
 import { throwIfFailed } from "../api-error";
-import { isRuleNumberTaken, sortedRuleNumbers } from "../rule-list";
+import { changedMoves, isRuleNumberTaken, type RuleMove } from "../rule-list";
 import type { VyOSResponse } from "../types/api";
 import type { NumberRange } from "../validators/number-range";
 import { apiClient } from "./client";
@@ -88,12 +88,6 @@ export interface FirewallBatchOperation {
   value?: string;
 }
 
-/** `new_number: null` deletes the rule. */
-export interface ReorderRuleItem {
-  old_number: string;
-  new_number: string | null;
-}
-
 /** A chain as the batch and reorder requests name it. */
 export interface ChainRef {
   name: string;
@@ -122,7 +116,7 @@ export function offeredChainNodes(capabilities: FirewallCapabilitiesResponse, ch
  * the number has another rule in another padding; a moved rule keeps its padding, so `011` and `11`
  * stay two rules.
  */
-export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: string): ReorderRuleItem[] {
+export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: string): RuleMove[] {
   const kept = rules.filter((rule) => rule.rule_number !== ruleNumber).map((rule) => rule.rule_number);
   const gap = !isRuleNumberTaken(ruleNumber, kept);
   const moved = (number: string) => {
@@ -134,12 +128,6 @@ export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: stri
     old_number: number,
     new_number: number === ruleNumber ? null : moved(number),
   }));
-}
-
-/** Give the rules, in their new order, the numbers the chain already uses. */
-export function reorderMoves(ordered: readonly FirewallRule[]): ReorderRuleItem[] {
-  const numbers = sortedRuleNumbers(ordered.map((rule) => rule.rule_number));
-  return ordered.map((rule, i) => ({ old_number: rule.rule_number, new_number: numbers[i] }));
 }
 
 /** Whether a rule holds the search text: its number, action, protocol, description or an address. */
@@ -190,8 +178,8 @@ export class FirewallFamilyService {
   }
 
   /** Renumbers and deletes rules in one commit; the backend rebuilds each moved rule from the device. */
-  async reorderRules(chain: ChainRef, moves: ReorderRuleItem[]): Promise<VyOSResponse> {
-    const rules = moves.filter((move) => move.old_number !== move.new_number);
+  async reorderRules(chain: ChainRef, moves: RuleMove[]): Promise<VyOSResponse> {
+    const rules = changedMoves(moves);
     if (rules.length === 0) return NO_CHANGES;
     return throwIfFailed(
       await apiClient.post<VyOSResponse>(`/vyos/firewall/${this.family}/reorder`, {

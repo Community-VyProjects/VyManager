@@ -10,6 +10,8 @@ const saveStatic = () => natService.saveStaticRule(null, "10", STATIC);
 const saveSource = () =>
   natService.saveSourceRule(null, "10", { ...ruleFields("source", null), translationAddress: "masquerade" }, { fqdnSupported: true });
 
+const MOVES = [{ old_number: "10", new_number: null }];
+
 const originalPost = apiClient.post.bind(apiClient);
 const refusal = { message: "x", status: 400, details: { detail: "Rule 10 does not exist" } };
 
@@ -34,7 +36,7 @@ describe("natService failures", () => {
   it("pass an API failure on as the client threw it", async () => {
     postAnswers(() => Promise.reject(refusal));
     assert.equal(await failure(saveStatic), refusal);
-    assert.equal(await failure(() => natService.reorderRules("source", [])), refusal);
+    assert.equal(await failure(() => natService.reorderRules("source", MOVES)), refusal);
   });
 
   it("show the backend's text, and the fallback for a 422 list", async () => {
@@ -48,13 +50,13 @@ describe("natService failures", () => {
   it("throw VyOS's error for a success: false answer", async () => {
     postAnswers(() => Promise.resolve({ success: false, error: "Commit failed" }));
     assert.equal(caughtMessage(await failure(saveStatic), "translated"), "Commit failed");
-    assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", [])), "translated"), "Commit failed");
+    assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", MOVES)), "translated"), "Commit failed");
   });
 
   it("give the caller's text for a success: false answer with no error", async () => {
     postAnswers(() => Promise.resolve({ success: false }));
     assert.equal(caughtMessage(await failure(saveStatic), "translated"), "translated");
     assert.equal(caughtMessage(await failure(saveSource), "translated"), "translated");
-    assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", [])), "translated"), "translated");
+    assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", MOVES)), "translated"), "translated");
   });
 });

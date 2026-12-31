@@ -124,7 +124,7 @@ export function CGNATView({ config, ranges, onRefresh, canWrite, loading }: CGNA
     confirmDelete(t("cgnat.ruleName", { number: rule.rule_number }), async () => {
       const problem = ruleDeleteProblem(current, rule.rule_number);
       if (problem) refuse(problem);
-      await natService.deleteAndCompactCGNATRules(rule.rule_number);
+      await natService.deleteAndCompactRules("cgnat", rule.rule_number);
     });
 
   const toggleLogAllocation = (enable: boolean) =>

@@ -223,7 +223,7 @@ describe("service", () => {
     assert.deepEqual(sent[2], ["100", "source", [{ op: "delete_source_rule_log" }]]);
   });
 
-  it("re-sends every remaining rule in full when deleting and compacting", async () => {
+  it("deletes one rule and renumbers the rest from 100 in one reorder", async () => {
     const service = Object.create(nat66Service) as typeof nat66Service;
     let posted: unknown = null;
     service.getConfig = async () => ({
@@ -236,24 +236,33 @@ describe("service", () => {
       return { success: true };
     };
     await service.deleteAndCompactRules("source", "100");
-    const data = {
-      description: SOURCE_RULE.description,
-      disable: SOURCE_RULE.disable,
-      exclude: SOURCE_RULE.exclude,
-      log: SOURCE_RULE.log,
-      protocol: SOURCE_RULE.protocol,
-      source: SOURCE_RULE.source,
-      destination: SOURCE_RULE.destination,
-      translation: SOURCE_RULE.translation,
-      outbound_interface: SOURCE_RULE.outbound_interface,
-    };
     assert.deepEqual(posted, {
       ruleType: "source",
       rules: [
-        { old_number: "100", new_number: null, rule_data: null },
-        { old_number: "105", new_number: "100", rule_data: data },
+        { old_number: "100", new_number: null },
+        { old_number: "105", new_number: "100" },
       ],
     });
+  });
+
+  it("sends a reorder as the numbers that change, and nothing when none does", async () => {
+    const { apiClient } = await import("./client");
+    const original = apiClient.post;
+    const posted: unknown[] = [];
+    apiClient.post = (async (path: string, body: unknown) => {
+      posted.push({ path, body });
+      return { success: true };
+    }) as typeof apiClient.post;
+    const moves = [{ old_number: "20", new_number: "10" }, { old_number: "30", new_number: "30" }];
+    try {
+      await nat66Service.reorderRules("destination", moves);
+      await nat66Service.reorderRules("destination", moves.slice(1));
+    } finally {
+      apiClient.post = original;
+    }
+    assert.deepEqual(posted, [
+      { path: "/vyos/nat66/reorder", body: { rule_type: "destination", rules: moves.slice(0, 1) } },
+    ]);
   });
 
   it("throws a rejected batch or reorder's device error where the dialogs' caughtMessage reads it", async () => {
@@ -267,7 +276,7 @@ describe("service", () => {
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        nat66Service.reorderRules("source", [{ old_number: "100", new_number: null, rule_data: null }]),
+        nat66Service.reorderRules("source", [{ old_number: "100", new_number: null }]),
         (err: unknown) => caughtMessage(err, "fallback") === "fallback",
       );
     } finally {

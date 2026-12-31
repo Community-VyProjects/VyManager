@@ -1090,17 +1090,13 @@ describe("service", () => {
     ]);
   });
 
-  it("reorders with the loaded rows unchanged, lists included", async () => {
-    const row = rule({ rule_number: "101", action: "accept", state: ["new"], tcp_flags: ["syn"] });
-    const posted = await capture(() =>
-      bridgeFirewallService.reorderRules("forward", [{ old_number: "101", new_number: "100", rule_data: row }]),
-    );
+  it("sends a reorder as the numbers that change, and nothing when none does", async () => {
+    const moves = [{ old_number: "101", new_number: "100" }, { old_number: "102", new_number: "102" }];
+    const posted = await capture(() => bridgeFirewallService.reorderRules("forward", moves));
     assert.deepEqual(posted, [
-      {
-        path: "/vyos/firewall/bridge/reorder",
-        body: { chain: "forward", rules: [{ old_number: "101", new_number: "100", rule_data: row }] },
-      },
+      { path: "/vyos/firewall/bridge/reorder", body: { chain: "forward", rules: moves.slice(0, 1) } },
     ]);
+    assert.deepEqual(await capture(() => bridgeFirewallService.reorderRules("forward", moves.slice(1))), []);
   });
 
   it("throws the device error of a rejected batch or reorder as an ApiError", async () => {
@@ -1114,7 +1110,7 @@ describe("service", () => {
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        bridgeFirewallService.reorderRules("forward", [{ old_number: "1", new_number: "2", rule_data: rule() }]),
+        bridgeFirewallService.reorderRules("forward", [{ old_number: "1", new_number: "2" }]),
         (err: unknown) => (err as { message: string }).message === "",
       );
     } finally {

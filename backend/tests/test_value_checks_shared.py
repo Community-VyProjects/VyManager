@@ -2522,18 +2522,6 @@ CHOICE_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "list holds urls with their passwords, so choice would print them in the answer",
     ),
     (
-        "routers/firewall/family.py",
-        "reorder_rules",
-        "the memberships look rule numbers up among the rules the device holds in the chain, read in the "
-        "same request (a rule to move that is not there, a new number that is taken): device state, not a "
-        "list of allowed values",
-    ),
-    (
-        "routers/nat/nat.py",
-        "_check_interface",
-        "the structure of a request body: the key set of the interface object is exactly {name} or {group}",
-    ),
-    (
         "routers/pki/pki.py",
         "_normalize_pem",
         "the membership picks, among the armored blocks of a pasted PEM text, the first whose label the "
@@ -2561,6 +2549,12 @@ CHOICE_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "coherent",
         "coherence of two fields of one request body (every visible column id is in the order list); "
         "app shell code, no lab value",
+    ),
+    (
+        "vyos_mappers/rule_tree.py",
+        "renumbered_rules",
+        "the numbers of the rules the router holds: a moved rule has to be one of them and its new number none, "
+        "so the membership is the stored config, not a list of allowed values",
     ),
 ]
 

@@ -38,7 +38,7 @@ from vyos_builders.value_checks import interface_names
 
 from ..base import VersionedNodeMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
-from ..rule_tree import RuleNumber
+from ..rule_tree import RuleNumber, tree_set_paths
 
 # Numeric bounds from the lab validators.
 RANGES: Dict[str, Dict[str, int]] = {
@@ -72,6 +72,17 @@ class NAT66Mapper(VersionedNodeMapper):
         from .config_parse import parse_config as parse_nat66_config
 
         return parse_nat66_config(self, full_config)
+
+    def rule_trees(self, full_config: Dict[str, Any], rule_type: str) -> Dict[str, Any]:
+        """Raw ``source`` or ``destination`` rule subtrees keyed by stored number (reorder)."""
+        from .config_parse import rule_trees
+
+        return rule_trees(full_config, rule_type)
+
+    def rule_tree_paths(self, rule_type: str, rule_number: RuleNumber, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        base = self.get_source_rule(rule_number) if rule_type == "source" else self.get_destination_rule(rule_number)
+        return tree_set_paths(base, tree)
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}

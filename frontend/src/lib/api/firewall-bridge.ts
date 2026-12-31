@@ -5,6 +5,7 @@
 
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { changedMoves, type RuleMove } from "@/lib/rule-list";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   buildChainCreateOps,
@@ -257,12 +258,6 @@ export interface BridgeBatchOperation {
   value?: string | null;
 }
 
-export interface BridgeReorderItem {
-  old_number: string;
-  new_number: string;
-  rule_data: BridgeRule;
-}
-
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 // ============================================================================
@@ -295,8 +290,10 @@ class BridgeFirewallService {
     return throwIfFailed(result);
   }
 
-  /** Deletes the listed rules and recreates each loaded row under its new number, in one commit. */
-  async reorderRules(chain: string, rules: BridgeReorderItem[]): Promise<VyOSResponse> {
+  /** Renumbers and deletes rules in one commit; the backend rebuilds each moved rule from the device. */
+  async reorderRules(chain: string, moves: RuleMove[]): Promise<VyOSResponse> {
+    const rules = changedMoves(moves);
+    if (rules.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/firewall/bridge/reorder", { chain, rules });
     return throwIfFailed(result);
   }

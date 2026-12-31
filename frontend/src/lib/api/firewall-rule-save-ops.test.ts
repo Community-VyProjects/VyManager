@@ -4,7 +4,6 @@ import { apiClient } from "./client";
 import {
   deleteRuleMoves,
   FirewallFamilyService,
-  reorderMoves,
   ruleMatches,
   type FirewallCapabilitiesResponse,
   type FirewallChain,
@@ -265,18 +264,6 @@ describe("rule numbers and moves", () => {
     assert.deepEqual(moves(["010", "10", "11"], "10"), ["010", null, "11"]);
     assert.deepEqual(moves(["010", "20"], "010"), [null, "19"]);
     assert.deepEqual(moves(["9", "010", "10", "011"], "9"), [null, "009", "9", "010"]);
-    assert.deepEqual(reorderMoves([rule("20"), rule("010")]), [
-      { old_number: "20", new_number: "010" },
-      { old_number: "010", new_number: "20" },
-    ]);
-  });
-
-  it("reuse the chain's own numbers in a reorder", () => {
-    assert.deepEqual(reorderMoves([rules[2], rules[0], rules[1]]), [
-      { old_number: "21", new_number: "10" },
-      { old_number: "10", new_number: "20" },
-      { old_number: "20", new_number: "21" },
-    ]);
   });
 });
 
