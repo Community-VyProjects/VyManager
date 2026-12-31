@@ -169,12 +169,24 @@ function versionLabels(value: string): string[] {
   return VERSION_LABELS.flatMap((pattern) => value.match(pattern)?.[0] ?? []);
 }
 
+/** `{name}` and `{name, plural, ...}` without the name. The braces right inside an argument hold a branch, whose words are text. */
+function withoutArgumentNames(value: string): string {
+  const open: ("argument" | "branch")[] = [];
+  return value.replace(/\{(\w+(?=[,}]))?|\}/g, (part, name?: string) => {
+    if (part === "}") {
+      open.pop();
+      return part;
+    }
+    const branch = open.at(-1) === "argument";
+    open.push(branch ? "branch" : "argument");
+    return branch || !name ? part : "{";
+  });
+}
+
 /** One text however it is typed: ellipsis glyph, argument names, the full stop, capitals after the first letter. */
 function sameText(value: string): string {
-  const text = value
+  const text = withoutArgumentNames(value)
     .replaceAll("…", "...")
-    // `one {rule}` is a branch of a plural: its word is text.
-    .replace(/(?<!\b(?:one|other|=\d+) )\{\w+(?=[,}])/g, "{")
     .replace(/(?<!\.)\.$/, "");
   return text.slice(0, 1) + text.slice(1).toLowerCase();
 }
@@ -555,8 +567,15 @@ describe("message catalogs", () => {
     assert.deepEqual(found({ x: "{name} saved", y: "{facility} saved" }, { x: "{name} 已保存", y: "{facility} 已保存" }), [["a.x", "a.y"]]);
     const routes = (name: string, one: string, other: string) => `{${name}, plural, one {# ${one}} other {# ${other}}}`;
     assert.deepEqual(found({ x: routes("count", "route", "routes"), y: routes("total", "route", "routes") }, { x: "{count} 条", y: "{total} 条" }), [["a.x", "a.y"]]);
-    const nouns = { x: "{count, plural, one {rule} other {rules}}", y: "{count, plural, one {zone} other {zones}}" };
-    assert.deepEqual(found(nouns, { x: "项", y: "项" }), []);
+    for (const [x, y] of [
+      ["{count, plural, one {rule} other {rules}}", "{count, plural, one {zone} other {zones}}"],
+      ["{count, plural, =0 {none} other {# rules}}", "{count, plural, =0 {all} other {# rules}}"],
+      ["{type, select, source {Source} other {Rule}}", "{type, select, source {Origin} other {Rule}}"],
+    ]) {
+      assert.deepEqual(found({ x, y }, { x: "项", y: "项" }), [], x);
+    }
+    const nested = (count: string, name: string) => `{${count}, plural, one {# rule of {${name}}} other {# rules of {${name}}}}`;
+    assert.deepEqual(found({ x: nested("count", "zone"), y: nested("total", "name") }, { x: "项", y: "项" }), [["a.x", "a.y"]]);
     assert.deepEqual(found({ x: "Shutdown", y: "Shutdown" }, { x: "关闭", y: "已关闭" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", "problems.x": "Bad" }, { "errors.x": "错", "problems.x": "错" }), []);
     assert.deepEqual(found({ "errors.x": "Bad", y: "Bad" }, { "errors.x": "错", y: "错" }), [["a.errors.x", "a.y"]]);
