@@ -3,9 +3,9 @@
 Each answer is the sample tree read the way that version's lab template keeps
 it. A leaf both labs have in a different place (the syslog targets and their
 settings parent, the flow-accounting interface list, the 1.4 sFlow export
-tree) and the 1.4 global conntrack timeouts are read from that version's place
-only. A version-only leaf in a node both labs have (NetFlow source-address,
-timeouts and active-timeout, kernel cpu/memory, watchdog) is read on both
+tree), the 1.4 global conntrack timeouts and the 1.4 NetFlow timeouts are read
+from that version's place only. A version-only leaf in a node both labs have
+(NetFlow source-address and active-timeout, kernel cpu/memory, watchdog) is read on both
 versions: the device never has it on the other one.
 """
 
@@ -269,14 +269,7 @@ EXPECTED_V1_5: Dict[str, Any] = {"hostname": "edge",
                                               "source_address": None,
                                               "source_interface": None}],
                                  "source_address": "192.0.2.1",
-                                 "timeouts": {"expiry_interval": 60,
-                                              "flow_generic": 3600,
-                                              "icmp": 300,
-                                              "max_active_life": 604800,
-                                              "tcp_fin": 301,
-                                              "tcp_generic": 3601,
-                                              "tcp_rst": 120,
-                                              "udp": 302},
+                                 "timeouts": None,
                                  "active_timeout": 120,
                                  "inactive_timeout": 15},
                      "sflow": None},

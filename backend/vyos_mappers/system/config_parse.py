@@ -648,12 +648,11 @@ def _sflow_export(sflow_raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _netflow_timeouts(timeout_raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The 1.4 ``netflow timeout`` node; None while no timeout is set."""
-    if not timeout_raw:
+def _netflow_timeouts(timeout_raw: Dict[str, Any], timers: Sequence[str]) -> Optional[Dict[str, Any]]:
+    """The 1.4 ``netflow timeout`` node; None while no timeout is set and where there is none (1.5)."""
+    if not timers or not timeout_raw:
         return None
-    keys = ("expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "tcp-rst", "udp")
-    return {key.replace("-", "_"): _int(timeout_raw.get(key)) for key in keys}
+    return {timer.replace("-", "_"): _int(timeout_raw.get(timer)) for timer in timers}
 
 
 def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
@@ -680,7 +679,7 @@ def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Option
                 }
                 for server, cfg in _entries(netflow_raw, "server").items()
             ],
-            "timeouts": _netflow_timeouts(_node(netflow_raw, "timeout")),
+            "timeouts": _netflow_timeouts(_node(netflow_raw, "timeout"), mapper.netflow_timeouts()),
         }
     sflow = None
     if FLOW_ACCOUNTING_SFLOW_NODE in mapper.versioned_nodes() and "sflow" in fa_raw:

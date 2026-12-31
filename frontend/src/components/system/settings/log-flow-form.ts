@@ -4,7 +4,7 @@
  */
 
 import { nextRuleNumber } from "@/lib/rule-list";
-import { isIPAddress } from "@/lib/validators/ip-address";
+import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
@@ -156,6 +156,12 @@ export function collectorProblem(
   const others = faSflow ? [...faSflow.servers, faSflow.agentAddress].filter((value) => value.trim() !== "") : [];
   if (others.some((value) => familiesDiffer(value, draft.server))) return "faSflowFamily";
   return null;
+}
+
+/** The configured collector with this address, in whichever spelling it is stored. */
+export function configuredCollector(server: string, existing: string[]): string | undefined {
+  const address = canonicalAddress(server.trim());
+  return existing.find((stored) => canonicalAddress(stored) === address);
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */

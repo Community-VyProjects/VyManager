@@ -75,6 +75,7 @@ import {
 } from "./EditableCard";
 import {
   collectorProblem,
+  configuredCollector,
   engineIdProblem,
   faSflowProblem,
   flowAccountingProblem,
@@ -171,8 +172,9 @@ function CollectorModal({
       setError(t(`flow.${problem}`));
       return;
     }
-    if (!loaded && existing.includes(server)) {
-      setError(tc("alreadyConfigured", { name: server }));
+    const configured = loaded ? undefined : configuredCollector(server, existing);
+    if (configured !== undefined) {
+      setError(tc("alreadyConfigured", { name: configured }));
       return;
     }
     if (!loaded && blocked) {

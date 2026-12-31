@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { collectorValues } from "@/lib/api/system-save-ops";
 import {
   collectorProblem,
+  configuredCollector,
   engineIdProblem,
   conntrackIgnoreProblem,
   faSflowProblem,
@@ -65,6 +66,14 @@ describe("log and flow form checks", () => {
     assert.equal(collectorProblem(v6, null, { servers: ["192.0.2.8"], agentAddress: "" }), "faSflowFamily");
     assert.equal(collectorProblem(v6, null, { servers: [], agentAddress: "192.0.2.1" }), "faSflowFamily");
     assert.equal(collectorProblem(v4, null, { servers: ["192.0.2.8"], agentAddress: "192.0.2.1" }), null);
+  });
+
+  it("a collector is configured already in any spelling of its address", () => {
+    const existing = ["192.0.2.9", "2001:DB8:0::9"];
+    assert.equal(configuredCollector(" 2001:db8::9 ", existing), "2001:DB8:0::9");
+    assert.equal(configuredCollector("192.0.2.9", existing), "192.0.2.9");
+    assert.equal(configuredCollector("2001:db8::8", existing), undefined);
+    assert.equal(configuredCollector("", existing), undefined);
   });
 
   it("flow accounting needs an interface, and an export while the in-memory table is off", () => {

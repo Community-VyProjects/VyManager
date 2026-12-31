@@ -7,7 +7,7 @@
     "bufferSize": "缓冲区大小（MiB）",
     "packetLength": "数据包长度（字节）",
     "imtNeedsExport": "只有配置了 NetFlow 或流量统计 sFlow 收集器时才能禁用内存表；请先添加一个。",
-    "imtTurnedOn": "由于没有其他收集器，内存表也将重新启用。{message}",
+    "imtTurnedOn": "只有配置了 NetFlow 或流量统计 sFlow 收集器时才能禁用内存表，因此内存表将重新启用。{message}",
     "flowSaved": "流量统计已保存",
     "interfaceRequired": "流量统计至少需要一个接口。",
     "lastInterface": "流量统计至少需要一个接口；如需全部移除，请移除流量统计。",
