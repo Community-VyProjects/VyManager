@@ -41,7 +41,7 @@ const CAPS: PrefixListCapabilitiesResponse = {
 };
 
 const RULE: PrefixListRule = {
-  rule_number: 10,
+  rule_number: "10",
   action: "permit",
   description: "corp",
   prefix: "10.0.0.0/8",
@@ -150,7 +150,7 @@ describe("rule save checks", () => {
     for (const n of ["0", "65536", "1.5", "+5", "1e2", "\u0663"]) {
       assert.deepEqual(check(form({ rule_number: n })), { problem: "ruleNumberRange", params: { value: n, min: 1, max: 65535 } }, n);
     }
-    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { rule: 10 } });
+    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { rule: "10" } });
     assert.equal(check(form({ rule_number: "65535" })), null);
   });
 
@@ -263,28 +263,28 @@ describe("whole-number rule number, ge and le (#2208)", () => {
     assert.equal(check({ rule_number: "065535" }), null);
     assert.deepEqual(check({ rule_number: "065536" }), { problem: "ruleNumberRange", params: { value: "65536", min: 1, max: 65535 } });
     assert.deepEqual(check({ rule_number: "000" }), { problem: "ruleNumberRange", params: { value: "0", min: 1, max: 65535 } });
-    assert.deepEqual(check({ rule_number: "010" }), { problem: "ruleNumberTaken", params: { rule: 10 } });
-    assert.deepEqual(check({ rule_number: "00000000010" }), { problem: "ruleNumberTaken", params: { rule: 10 } });
+    assert.deepEqual(check({ rule_number: "010" }), { problem: "ruleNumberTaken", params: { rule: "10" } });
+    assert.deepEqual(check({ rule_number: "00000000010" }), { problem: "ruleNumberTaken", params: { rule: "10" } });
   });
 });
 
 describe("duplicate rule save check", () => {
-  const V6: PrefixListRule = { rule_number: 5, action: "permit", description: null, prefix: "2001:db8::/32", ge: 48, le: null };
+  const V6: PrefixListRule = { rule_number: "5", action: "permit", description: null, prefix: "2001:db8::/32", ge: 48, le: null };
   const same = { rule_number: "20", action: "permit", description: "corp", prefix: "10.0.0.0/8", ge: "16", le: "24" };
 
   it("a rule equal to another rule of the list is keyed with that rule", () => {
-    assert.deepEqual(prefixListRuleProblem("ipv4", null, same, CAPS, [RULE]), { problem: "ruleDuplicate", params: { rule: 10 } });
+    assert.deepEqual(prefixListRuleProblem("ipv4", null, same, CAPS, [RULE]), { problem: "ruleDuplicate", params: { rule: "10" } });
   });
 
   it("compares after normalization: trim, numeric ge/le", () => {
     const padded = { ...same, description: " corp ", prefix: " 10.0.0.0/8 ", ge: "016", le: "24 " };
-    assert.deepEqual(prefixListRuleProblem("ipv4", null, padded, CAPS, [RULE]), { problem: "ruleDuplicate", params: { rule: 10 } });
+    assert.deepEqual(prefixListRuleProblem("ipv4", null, padded, CAPS, [RULE]), { problem: "ruleDuplicate", params: { rule: "10" } });
   });
 
   it("IPv6 prefix text compares lowercased and expanded", () => {
     for (const prefix of ["2001:DB8::/32", "2001:db8:0:0::/32", "2001:0db8:0000:0000:0000:0000:0000:0000/32"]) {
       const f = { rule_number: "6", action: "permit", description: "", prefix, ge: "48", le: "" };
-      assert.deepEqual(prefixListRuleProblem("ipv6", null, f, CAPS, [V6]), { problem: "ruleDuplicate", params: { rule: 5 } }, prefix);
+      assert.deepEqual(prefixListRuleProblem("ipv6", null, f, CAPS, [V6]), { problem: "ruleDuplicate", params: { rule: "5" } }, prefix);
     }
   });
 
@@ -296,9 +296,9 @@ describe("duplicate rule save check", () => {
 
   it("an edit is not compared with itself, but is with the others", () => {
     assert.equal(prefixListRuleProblem("ipv4", RULE, ruleFormFrom(RULE), CAPS, [RULE]), null);
-    const other: PrefixListRule = { ...RULE, rule_number: 30, action: "deny" };
+    const other: PrefixListRule = { ...RULE, rule_number: "30", action: "deny" };
     const edited = { ...ruleFormFrom(other), action: "permit" };
-    assert.deepEqual(prefixListRuleProblem("ipv4", other, edited, CAPS, [RULE, other]), { problem: "ruleDuplicate", params: { rule: 10 } });
+    assert.deepEqual(prefixListRuleProblem("ipv4", other, edited, CAPS, [RULE, other]), { problem: "ruleDuplicate", params: { rule: "10" } });
   });
 });
 
@@ -368,11 +368,11 @@ describe("client", () => {
   it("only posts the batch: no config refresh after a commit", async () => {
     const stub = stubPost({ success: true });
     try {
-      await prefixListService.saveRule("ipv6", "PL6", 5, null, form({ prefix: "2001:db8::/32" }));
+      await prefixListService.saveRule("ipv6", "PL6", "5", null, form({ prefix: "2001:db8::/32" }));
       assert.equal(stub.calls.length, 1);
       const [path, body] = stub.calls[0];
       assert.equal(path, "/vyos/prefix-list/batch");
-      assert.deepEqual((body as PrefixListBatchRequest).rule_number, 5);
+      assert.deepEqual((body as PrefixListBatchRequest).rule_number, "5");
       assert.deepEqual((body as PrefixListBatchRequest).list_type, "ipv6");
     } finally {
       stub.restore();
@@ -382,7 +382,7 @@ describe("client", () => {
   it("an unchanged edit makes no request", async () => {
     const stub = stubPost({ success: true });
     try {
-      const result = await prefixListService.saveRule("ipv4", "PL", 10, RULE, ruleFormFrom(RULE));
+      const result = await prefixListService.saveRule("ipv4", "PL", "10", RULE, ruleFormFrom(RULE));
       assert.deepEqual(result, { success: true });
       assert.equal(stub.calls.length, 0);
     } finally {
@@ -402,7 +402,7 @@ describe("client", () => {
   it("a failed commit with no error throws an empty message", async () => {
     const stub = stubPost({ success: false });
     try {
-      await assert.rejects(prefixListService.deleteRule("ipv4", "PL", 10), { message: "" });
+      await assert.rejects(prefixListService.deleteRule("ipv4", "PL", "10"), { message: "" });
     } finally {
       stub.restore();
     }
@@ -411,10 +411,10 @@ describe("client", () => {
   it("a failed reorder throws the device error", async () => {
     const stub = stubPost({ success: false, error: "Commit failed" });
     try {
-      await assert.rejects(prefixListService.reorderRules("ipv4", "PL", [20, 10]), { message: "Commit failed" });
+      await assert.rejects(prefixListService.reorderRules("ipv4", "PL", ["20", "10"]), { message: "Commit failed" });
       assert.deepEqual(stub.calls[0], [
         "/vyos/prefix-list/reorder",
-        { list_type: "ipv4", name: "PL", rule_numbers: [20, 10] },
+        { list_type: "ipv4", name: "PL", rule_numbers: ["20", "10"] },
       ]);
     } finally {
       stub.restore();

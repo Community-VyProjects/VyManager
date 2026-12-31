@@ -1,13 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionMessageKey, familyLabel, nextRuleNumber, reorderMoveCount } from "./rule-list";
+import { actionMessageKey, familyLabel, isRuleNumberTaken, nextRuleNumber, reorderMoveCount, sortedRuleNumbers } from "./rule-list";
 
 test("reorderMoveCount counts only the rules whose number changes", () => {
-  assert.equal(reorderMoveCount([10, 20, 30]), 0);
-  assert.equal(reorderMoveCount([20, 10, 30]), 2);
-  assert.equal(reorderMoveCount([30, 10, 20]), 3);
-  assert.equal(reorderMoveCount([10, 30, 20, 40]), 2);
+  assert.equal(reorderMoveCount(["10", "20", "30"]), 0);
+  assert.equal(reorderMoveCount(["20", "10", "30"]), 2);
+  assert.equal(reorderMoveCount(["30", "10", "20"]), 3);
+  assert.equal(reorderMoveCount(["10", "30", "20", "40"]), 2);
   assert.equal(reorderMoveCount([]), 0);
+});
+
+test("a rule number is the stored text: read as a number only to sort", () => {
+  assert.deepEqual(sortedRuleNumbers(["100", "10", "9", "010"]), ["9", "010", "10", "100"]);
+  assert.equal(reorderMoveCount(["010", "20"]), 0);
+  assert.equal(reorderMoveCount(["10", "010", "20"]), 2);
+});
+
+test("a new rule cannot take a number the list has in another padding", () => {
+  assert.equal(isRuleNumberTaken("10", ["010"]), true);
+  assert.equal(isRuleNumberTaken("10", ["10"]), true);
+  assert.equal(isRuleNumberTaken("10", ["100", "1"]), false);
+  assert.equal(nextRuleNumber(["010", "9"], { min: 1, max: 65535 }), "11");
 });
 
 test("nextRuleNumber starts at 100, or at the start of a range that does not hold 100", () => {
@@ -17,13 +30,13 @@ test("nextRuleNumber starts at 100, or at the start of a range that does not hol
 });
 
 test("nextRuleNumber follows the highest rule, then fills the lowest gap", () => {
-  assert.equal(nextRuleNumber([10, 30], { min: 1, max: 65535 }), "31");
-  assert.equal(nextRuleNumber([1, 2, 5], { min: 1, max: 5 }), "3");
-  assert.equal(nextRuleNumber([2, 3], { min: 1, max: 3 }), "1");
+  assert.equal(nextRuleNumber(["10", "30"], { min: 1, max: 65535 }), "31");
+  assert.equal(nextRuleNumber(["1", "2", "5"], { min: 1, max: 5 }), "3");
+  assert.equal(nextRuleNumber(["2", "3"], { min: 1, max: 3 }), "1");
 });
 
 test("nextRuleNumber is blank when every number of the range is taken", () => {
-  assert.equal(nextRuleNumber([1, 2, 3], { min: 1, max: 3 }), "");
+  assert.equal(nextRuleNumber(["1", "2", "3"], { min: 1, max: 3 }), "");
 });
 
 test("actionMessageKey names the two served actions and nothing else", () => {

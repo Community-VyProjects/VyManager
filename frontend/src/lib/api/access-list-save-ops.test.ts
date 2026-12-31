@@ -42,7 +42,7 @@ const CAPS: AccessListCapabilitiesResponse = {
 
 function rule(over: Partial<AccessListRule> = {}): AccessListRule {
   return {
-    rule_number: 10,
+    rule_number: "10",
     action: "permit",
     description: null,
     source_any: false,
@@ -334,7 +334,7 @@ describe("rule save checks", () => {
     for (const n of ["0", "65536", "1.5", "+5", "1e2", "\u0663", "-1"]) {
       assert.deepEqual(check(form({ rule_number: n })), { problem: "ruleNumberRange", params: { value: n, min: 1, max: 65535 } }, n);
     }
-    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { rule: 10 } });
+    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { rule: "10" } });
     assert.equal(check(form({ rule_number: "65535" })), null);
   });
 
@@ -491,8 +491,8 @@ describe("whole-number list and rule numbers (#2208)", () => {
     assert.equal(ruleCheck("065535"), null);
     assert.deepEqual(ruleCheck("065536"), { problem: "ruleNumberRange", params: { value: "65536", min: 1, max: 65535 } });
     assert.deepEqual(ruleCheck("000"), { problem: "ruleNumberRange", params: { value: "0", min: 1, max: 65535 } });
-    assert.deepEqual(ruleCheck("010"), { problem: "ruleNumberTaken", params: { rule: 10 } });
-    assert.deepEqual(ruleCheck("00000000010"), { problem: "ruleNumberTaken", params: { rule: 10 } });
+    assert.deepEqual(ruleCheck("010"), { problem: "ruleNumberTaken", params: { rule: "10" } });
+    assert.deepEqual(ruleCheck("00000000010"), { problem: "ruleNumberTaken", params: { rule: "10" } });
   });
 
   it("an address with a leading zero is text: sent as typed, refused by its own check", () => {
@@ -575,11 +575,11 @@ describe("client", () => {
   it("only posts the batch: no config refresh after a commit (#1600)", async () => {
     const stub = stubPost({ success: true });
     try {
-      await accessListService.saveRule("ipv6", "ACL6", 5, null, form({ source: "network", source_network: "2001:db8::/32" }));
+      await accessListService.saveRule("ipv6", "ACL6", "5", null, form({ source: "network", source_network: "2001:db8::/32" }));
       assert.equal(stub.calls.length, 1);
       const [path, body] = stub.calls[0];
       assert.equal(path, "/vyos/access-list/batch");
-      assert.equal((body as AccessListBatchRequest).rule_number, 5);
+      assert.equal((body as AccessListBatchRequest).rule_number, "5");
       assert.equal((body as AccessListBatchRequest).list_type, "ipv6");
       assert.equal((body as AccessListBatchRequest).name, "ACL6");
     } finally {
@@ -590,7 +590,7 @@ describe("client", () => {
   it("an unchanged edit makes no request", async () => {
     const stub = stubPost({ success: true });
     try {
-      const result = await accessListService.saveRule("ipv4", "1", 10, V4, ruleFormFrom(V4));
+      const result = await accessListService.saveRule("ipv4", "1", "10", V4, ruleFormFrom(V4));
       assert.deepEqual(result, { success: true });
       assert.equal(stub.calls.length, 0);
     } finally {
@@ -611,8 +611,8 @@ describe("client", () => {
   it("a failed commit with no error throws an empty message", async () => {
     const stub = stubPost({ success: false });
     try {
-      await assert.rejects(accessListService.deleteRule("ipv4", "1", 10), { message: "" });
-      assert.deepEqual(stub.calls[0][1], { list_type: "ipv4", name: "1", rule_number: 10, operations: [{ op: "delete_rule" }] });
+      await assert.rejects(accessListService.deleteRule("ipv4", "1", "10"), { message: "" });
+      assert.deepEqual(stub.calls[0][1], { list_type: "ipv4", name: "1", rule_number: "10", operations: [{ op: "delete_rule" }] });
     } finally {
       stub.restore();
     }
@@ -621,8 +621,8 @@ describe("client", () => {
   it("a failed reorder throws the device error, and sends every rule number", async () => {
     const stub = stubPost({ success: false, error: "Commit failed" });
     try {
-      await assert.rejects(accessListService.reorderRules("ipv4", "1", [20, 10]), { message: "Commit failed" });
-      assert.deepEqual(stub.calls, [["/vyos/access-list/reorder", { list_type: "ipv4", name: "1", rule_numbers: [20, 10] }]]);
+      await assert.rejects(accessListService.reorderRules("ipv4", "1", ["20", "10"]), { message: "Commit failed" });
+      assert.deepEqual(stub.calls, [["/vyos/access-list/reorder", { list_type: "ipv4", name: "1", rule_numbers: ["20", "10"] }]]);
     } finally {
       stub.restore();
     }
@@ -650,7 +650,7 @@ describe("client", () => {
   it("a padded edit through the service emits the exact ops", async () => {
     const stub = stubPost({ success: true });
     try {
-      await accessListService.saveRule("ipv4", "1", 10, V4, {
+      await accessListService.saveRule("ipv4", "1", "10", V4, {
         ...ruleFormFrom(V4),
         description: "  ",
         source: "network",

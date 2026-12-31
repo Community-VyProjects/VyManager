@@ -533,14 +533,14 @@ describe("conntrack ops", () => {
   });
 
   it("an ignore rule edit sends only changed leaves, the rule number first", () => {
-    const before = { ...conntrackRuleValues(null, "ipv4", 10), protocol: "tcp", sourceAddress: "10.0.0.0/8" };
+    const before = { ...conntrackRuleValues(null, "ipv4", "10"), protocol: "tcp", sourceAddress: "10.0.0.0/8" };
     const after = { ...before, protocol: "", destinationPort: "22", inboundInterface: "any" };
     assert.deepEqual(conntrackRuleOps("ignore", before, after), [
       { op: "delete_conntrack_ignore_rule_protocol", value: "10" },
       { op: "set_conntrack_ignore_rule_dst_port", value: "10,22" },
       { op: "set_conntrack_ignore_rule_inbound_interface", value: "10,any" },
     ]);
-    const fresh = conntrackRuleValues(null, "ipv6", 5);
+    const fresh = conntrackRuleValues(null, "ipv6", "5");
     assert.deepEqual(conntrackRuleOps("ignore", null, { ...fresh, description: "ssh, mgmt" }), [
       { op: "set_conntrack_ignore_rule", value: "5" },
       { op: "set_conntrack_ignore_rule_description", value: "5,ssh, mgmt" },
@@ -548,7 +548,7 @@ describe("conntrack ops", () => {
   });
 
   it("a timeout rule sets its states; a protocol switch drops the old protocol", () => {
-    const fresh = conntrackRuleValues(null, "ipv4", 20);
+    const fresh = conntrackRuleValues(null, "ipv4", "20");
     const created = { ...fresh, states: { established: "600" } };
     assert.deepEqual(conntrackRuleOps("timeout", null, created), [
       { op: "set_conntrack_timeout_custom_rule", value: "20" },
@@ -898,8 +898,8 @@ describe("named entry ops", () => {
     assert.deepEqual(syslogTargetRemoveOps("remote"), [{ op: "delete_syslog_remote" }]);
     assert.deepEqual(syslogTargetRemoveOps("file"), [{ op: "delete_syslog_file" }]);
     assert.deepEqual(syslogTargetRemoveOps("user"), [{ op: "delete_syslog_user" }]);
-    assert.deepEqual(conntrackRuleDeleteOps("ignore", 10), [{ op: "delete_conntrack_ignore_rule", value: "10" }]);
-    assert.deepEqual(conntrackRuleDeleteOps("timeout", 20), [{ op: "delete_conntrack_timeout_custom_rule", value: "20" }]);
+    assert.deepEqual(conntrackRuleDeleteOps("ignore", "10"), [{ op: "delete_conntrack_ignore_rule", value: "10" }]);
+    assert.deepEqual(conntrackRuleDeleteOps("timeout", "20"), [{ op: "delete_conntrack_timeout_custom_rule", value: "20" }]);
   });
 });
 
@@ -1007,7 +1007,7 @@ describe("numeric leaves are sent as plain decimals", () => {
     const padded = { ...before, tcp: { established: "07200" }, udp: { stream: "0180" } };
     assert.deepEqual(conntrackTimeoutsOps(padded, { ...before, tcp: { established: "7200" }, udp: { stream: "180" } }), []);
 
-    const rule = { ...conntrackRuleValues(null, "ipv4", 20), states: { established: "600" } };
+    const rule = { ...conntrackRuleValues(null, "ipv4", "20"), states: { established: "600" } };
     assert.deepEqual(conntrackRuleOps("timeout", rule, { ...rule, states: { established: "0600", "close-wait": "060" } }), [
       { op: "set_conntrack_timeout_custom_rule_tcp_state", value: "20,close-wait,60" },
     ]);
@@ -1019,7 +1019,7 @@ describe("numeric leaves are sent as plain decimals", () => {
   });
 
   it("text leaves of digits stay as typed: a stored protocol number, a hostname, an engine id", () => {
-    const rule = { ...conntrackRuleValues(null, "ipv4", 10), protocol: "06" };
+    const rule = { ...conntrackRuleValues(null, "ipv4", "10"), protocol: "06" };
     assert.deepEqual(conntrackRuleOps("ignore", rule, { ...rule, description: "x" }), [
       { op: "set_conntrack_ignore_rule_description", value: "10,x" },
     ]);

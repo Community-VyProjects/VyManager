@@ -23,7 +23,7 @@ import {
 const RANGES = { rule_number: { min: 1, max: 999999 }, pool_number: { min: 1, max: 999999 }, match_mark: { min: 1, max: 2147483647 } };
 
 const RULE: NAT64SourceRule = {
-  rule_number: 100,
+  rule_number: "100",
   description: "v6 to v4",
   disable: false,
   match_mark: "10",
@@ -32,7 +32,7 @@ const RULE: NAT64SourceRule = {
 };
 
 const POOL: NAT64TranslationPool = {
-  pool_number: 1,
+  pool_number: "1",
   address: "203.0.113.0/24",
   description: "pool one",
   disable: false,
@@ -59,7 +59,7 @@ function poolFields(pool: NAT64TranslationPool): NAT64PoolFields {
   };
 }
 
-type Sent = Array<[number, NAT64BatchOperation[], number | undefined]>;
+type Sent = Array<[string, NAT64BatchOperation[], string | undefined]>;
 
 function stubbed(): { service: typeof nat64Service; sent: Sent } {
   const sent: Sent = [];
@@ -230,12 +230,12 @@ describe("nat64Service", () => {
   it("posts rule and pool saves under the right rule and pool numbers", async () => {
     const { service, sent } = stubbed();
     await service.updateRule(RULE, { ...ruleFields(RULE), description: "new" });
-    await service.createPool(100, 2, poolFields(POOL));
-    await service.updatePool(100, POOL, { ...poolFields(POOL), disable: true });
+    await service.createPool("100", "2", poolFields(POOL));
+    await service.updatePool("100", POOL, { ...poolFields(POOL), disable: true });
     assert.deepEqual(sent, [
-      [100, [{ op: "set_source_rule_description", value: "new" }], undefined],
-      [100, buildPoolCreateOps(poolFields(POOL)), 2],
-      [100, [{ op: "set_source_rule_translation_pool_disable" }], 1],
+      ["100", [{ op: "set_source_rule_description", value: "new" }], undefined],
+      ["100", buildPoolCreateOps(poolFields(POOL)), "2"],
+      ["100", [{ op: "set_source_rule_translation_pool_disable" }], "1"],
     ]);
   });
 
@@ -245,7 +245,7 @@ describe("nat64Service", () => {
     apiClient.post = (async () => ({ success: false, error: "Commit failed" })) as typeof apiClient.post;
     try {
       await assert.rejects(
-        nat64Service.toggleRuleDisable(100, false),
+        nat64Service.toggleRuleDisable("100", false),
         (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Commit failed",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
@@ -276,20 +276,20 @@ describe("nat64Service", () => {
 });
 
 describe("next free numbers", () => {
-  const rule = (rule_number: number, pools: number[] = []) =>
-    ({ rule_number, translation_pools: pools.map((pool_number) => ({ pool_number })) }) as unknown as Parameters<
+  const rule = (number: number, pools: number[] = []) =>
+    ({ rule_number: String(number), translation_pools: pools.map((pool) => ({ pool_number: String(pool) })) }) as unknown as Parameters<
       typeof nextNAT64PoolNumber
     >[0];
 
   it("fills the first gap from 100 for rules and from 1 for pools", () => {
-    assert.equal(nextNAT64RuleNumber([], RANGES.rule_number), 100);
-    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)], RANGES.rule_number), 101);
-    assert.equal(nextNAT64PoolNumber(rule(100), RANGES.pool_number), 1);
-    assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4]), RANGES.pool_number), 3);
+    assert.equal(nextNAT64RuleNumber([], RANGES.rule_number), "100");
+    assert.equal(nextNAT64RuleNumber([rule(100), rule(102), rule(5)], RANGES.rule_number), "101");
+    assert.equal(nextNAT64PoolNumber(rule(100), RANGES.pool_number), "1");
+    assert.equal(nextNAT64PoolNumber(rule(100, [1, 2, 4]), RANGES.pool_number), "3");
   });
 
   it("never offers a number above the lab maximum 999999", () => {
-    assert.equal(nextNAT64RuleNumber([rule(999999)], RANGES.rule_number), 100);
+    assert.equal(nextNAT64RuleNumber([rule(999999)], RANGES.rule_number), "100");
     const rules = Array.from({ length: 999999 - 99 }, (_, i) => rule(100 + i));
     assert.equal(nextNAT64RuleNumber(rules, RANGES.rule_number), null);
     const pools = Array.from({ length: 999999 }, (_, i) => i + 1);

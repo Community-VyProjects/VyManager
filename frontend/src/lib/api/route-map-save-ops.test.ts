@@ -192,7 +192,7 @@ const NO_SET: SetActions = {
 
 function rule(match: Partial<MatchConditions> = {}, set: Partial<SetActions> = {}, extra: Partial<RouteMapRule> = {}): RouteMapRule {
   return {
-    rule_number: 10,
+    rule_number: "10",
     description: null,
     action: "permit",
     call: null,
@@ -517,7 +517,7 @@ describe("container deletes", () => {
 // ----------------------------------------------------------------------------
 
 describe("rule save checks", () => {
-  const check = (form: Partial<RouteMapRuleForm>, c: RouteMapCapabilities = CAPS15, existing: number[] = []) =>
+  const check = (form: Partial<RouteMapRuleForm>, c: RouteMapCapabilities = CAPS15, existing: string[] = []) =>
     routeMapRuleProblem(null, createForm(form), c, existing);
 
   it("rule number: required, in the served range, not taken", () => {
@@ -526,8 +526,8 @@ describe("rule save checks", () => {
     assert.equal(check({ rule_number: "1e1" })?.problem, "ruleNumberRange");
     assert.equal(check({ rule_number: "65536" })?.problem, "ruleNumberRange");
     // The shared range check reads digits as the number they spell: 010 is rule 10.
-    assert.equal(check({ rule_number: "010" }, CAPS15, [10])?.problem, "ruleNumberTaken");
-    assert.equal(check({}, CAPS15, [10])?.problem, "ruleNumberTaken");
+    assert.equal(check({ rule_number: "010" }, CAPS15, ["10"])?.problem, "ruleNumberTaken");
+    assert.equal(check({}, CAPS15, ["10"])?.problem, "ruleNumberTaken");
     assert.equal(check({}), null);
   });
 
@@ -541,7 +541,7 @@ describe("rule save checks", () => {
     assert.equal(check({ on_match_goto: "70000" })?.problem, "onMatchGotoRange");
     assert.equal(check({ continue_rule: "11", on_match_goto: "20", on_match_next: true }), null);
     // On edit the stored number is the rule.
-    assert.equal(routeMapRuleProblem(rule({}, {}, { rule_number: 30 }), createForm({ continue_rule: "20" }), CAPS15, [30])?.params.rule, "30");
+    assert.equal(routeMapRuleProblem(rule({}, {}, { rule_number: "30" }), createForm({ continue_rule: "20" }), CAPS15, ["30"])?.params.rule, "30");
   });
 
   it("community none excludes add and replace; add excludes replace (lab)", () => {
@@ -764,9 +764,9 @@ describe("whole numbers", () => {
 
   /** A stored rule 1 holding one leaf, as the config response serves it. */
   function storedWith(key: string, value: number | string): RouteMapRule {
-    if (key.startsWith("match_")) return rule({ [key.slice("match_".length)]: value }, {}, { rule_number: 1 });
-    if (key.startsWith("set_")) return rule({}, { [key.slice("set_".length)]: value }, { rule_number: 1 });
-    return rule({}, {}, { rule_number: 1, [key]: value });
+    if (key.startsWith("match_")) return rule({ [key.slice("match_".length)]: value }, {}, { rule_number: "1" });
+    if (key.startsWith("set_")) return rule({}, { [key.slice("set_".length)]: value }, { rule_number: "1" });
+    return rule({}, {}, { rule_number: "1", [key]: value });
   }
 
   it("a typed 010 on any numeric leaf is sent as 10, and the check reads that text", () => {
@@ -862,12 +862,12 @@ describe("whole numbers", () => {
 
   it("a new rule number is the number it spells; the check reads that text", () => {
     assert.equal(normalizeRuleForm(createForm({ rule_number: " 0020 " })).rule_number, "20");
-    assert.equal(routeMapRuleProblem(null, createForm({ rule_number: "00000000020" }), CAPS15, [10]), null);
+    assert.equal(routeMapRuleProblem(null, createForm({ rule_number: "00000000020" }), CAPS15, ["10"]), null);
     assert.deepEqual(routeMapRuleProblem(null, createForm({ rule_number: "065536" }), CAPS15, []), {
       problem: "ruleNumberRange",
       params: { value: "65536", ...CAPS15.ranges.rule },
     });
-    assert.deepEqual(routeMapRuleProblem(null, createForm({ rule_number: "010" }), CAPS15, [10]), {
+    assert.deepEqual(routeMapRuleProblem(null, createForm({ rule_number: "010" }), CAPS15, ["10"]), {
       problem: "ruleNumberTaken",
       params: { rule: "10" },
     });
@@ -895,11 +895,11 @@ describe("client", () => {
   it("only posts the batch: no config refresh after a commit (#1600)", async () => {
     const stub = stubPost({ success: true });
     try {
-      await routeMapService.saveRule("RM", 10, null, createForm({}), CAPS15);
+      await routeMapService.saveRule("RM", "10", null, createForm({}), CAPS15);
       assert.deepEqual(stub.calls, [
         [
           "/vyos/route-map/batch",
-          { name: "RM", rule_number: 10, operations: [{ op: "set_rule" }, { op: "set_rule_action", value: "permit" }] },
+          { name: "RM", rule_number: "10", operations: [{ op: "set_rule" }, { op: "set_rule_action", value: "permit" }] },
         ],
       ]);
     } finally {
@@ -931,7 +931,7 @@ describe("client", () => {
     const stub = stubPost({ success: true });
     try {
       const loaded = rule({ as_path: "ASP" });
-      assert.deepEqual(await routeMapService.saveRule("RM", 10, loaded, ruleFormFrom(loaded), CAPS15), { success: true });
+      assert.deepEqual(await routeMapService.saveRule("RM", "10", loaded, ruleFormFrom(loaded), CAPS15), { success: true });
       assert.equal(stub.calls.length, 0);
     } finally {
       stub.restore();
@@ -941,8 +941,8 @@ describe("client", () => {
   it("a failed commit throws the device error; delete-rule is a plain batch", async () => {
     const stub = stubPost({ success: false, data: null, error: "Commit failed" });
     try {
-      await assert.rejects(routeMapService.deleteRule("RM", 10), { message: "Commit failed" });
-      assert.deepEqual(stub.calls[0][1], { name: "RM", rule_number: 10, operations: [{ op: "delete_rule" }] });
+      await assert.rejects(routeMapService.deleteRule("RM", "10"), { message: "Commit failed" });
+      assert.deepEqual(stub.calls[0][1], { name: "RM", rule_number: "10", operations: [{ op: "delete_rule" }] });
     } finally {
       stub.restore();
     }
@@ -960,8 +960,8 @@ describe("client", () => {
   it("reorder sends every rule number in the new order and throws a failed commit", async () => {
     const stub = stubPost({ success: false, error: "Commit failed" });
     try {
-      await assert.rejects(routeMapService.reorderRules("RM", [20, 10]), { message: "Commit failed" });
-      assert.deepEqual(stub.calls, [["/vyos/route-map/reorder", { name: "RM", rule_numbers: [20, 10] }]]);
+      await assert.rejects(routeMapService.reorderRules("RM", ["20", "10"]), { message: "Commit failed" });
+      assert.deepEqual(stub.calls, [["/vyos/route-map/reorder", { name: "RM", rule_numbers: ["20", "10"] }]]);
     } finally {
       stub.restore();
     }
@@ -1060,7 +1060,7 @@ describe("op coverage", () => {
 
 describe("save check texts", () => {
   const rule = (over: Partial<RouteMapRuleForm>, caps = CAPS15): RouteMapRuleIssue | null =>
-    routeMapRuleProblem(null, createForm(over), caps, [10]);
+    routeMapRuleProblem(null, createForm(over), caps, ["10"]);
   const map = (name: string, description = "") => routeMapProblem({ name, description }, ["RM"], CAPS15);
   // One problem of every key the two checks return. A description text is in `common`.
   const MAP = {

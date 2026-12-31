@@ -23,7 +23,7 @@ const RULE_RANGE = { min: 1, max: 999999 };
 const GROUP_TYPES = ["address-group", "domain-group", "mac-group", "network-group", "port-group"];
 
 const SOURCE_RULE: NAT66SourceRule = {
-  rule_number: 100,
+  rule_number: "100",
   description: "v6 out",
   disable: false,
   exclude: false,
@@ -36,7 +36,7 @@ const SOURCE_RULE: NAT66SourceRule = {
 };
 
 const DESTINATION_RULE: NAT66DestinationRule = {
-  rule_number: 7,
+  rule_number: "7",
   description: null,
   disable: true,
   exclude: false,
@@ -78,7 +78,7 @@ function destinationFields(rule: NAT66DestinationRule): NAT66RuleFields {
   };
 }
 
-type Sent = Array<[number, string, NAT66BatchOperation[]]>;
+type Sent = Array<[string, string, NAT66BatchOperation[]]>;
 
 function stubbed(): { service: typeof nat66Service; sent: Sent } {
   const sent: Sent = [];
@@ -216,22 +216,22 @@ describe("rule ops", () => {
 describe("service", () => {
   it("posts the emitted ops for create and update and skips an empty update", async () => {
     const { service, sent } = stubbed();
-    await service.createRule("destination", 9, destinationFields(DESTINATION_RULE), GROUP_TYPES);
+    await service.createRule("destination", "9", destinationFields(DESTINATION_RULE), GROUP_TYPES);
     await service.updateRule("source", SOURCE_RULE, sourceFields(SOURCE_RULE), GROUP_TYPES);
     await service.updateRule("source", SOURCE_RULE, { ...sourceFields(SOURCE_RULE), log: false }, GROUP_TYPES);
-    assert.deepEqual(sent[0][0], 9);
+    assert.deepEqual(sent[0][0], "9");
     assert.equal(sent[0][1], "destination");
     assert.deepEqual(sent[0][2][0], { op: "set_destination_rule" });
     assert.equal(sent.length, 3);
     assert.deepEqual(sent[1][2], []);
-    assert.deepEqual(sent[2], [100, "source", [{ op: "delete_source_rule_log" }]]);
+    assert.deepEqual(sent[2], ["100", "source", [{ op: "delete_source_rule_log" }]]);
   });
 
   it("re-sends every remaining rule in full when deleting and compacting", async () => {
     const service = Object.create(nat66Service) as typeof nat66Service;
     let posted: unknown = null;
     service.getConfig = async () => ({
-      source_rules: [SOURCE_RULE, { ...SOURCE_RULE, rule_number: 105 }],
+      source_rules: [SOURCE_RULE, { ...SOURCE_RULE, rule_number: "105" }],
       destination_rules: [],
       total: 2,
     });
@@ -239,7 +239,7 @@ describe("service", () => {
       posted = { ruleType, rules };
       return { success: true };
     };
-    await service.deleteAndCompactRules("source", 100);
+    await service.deleteAndCompactRules("source", "100");
     const data = {
       description: SOURCE_RULE.description,
       disable: SOURCE_RULE.disable,
@@ -254,8 +254,8 @@ describe("service", () => {
     assert.deepEqual(posted, {
       ruleType: "source",
       rules: [
-        { old_number: 100, new_number: null, rule_data: null },
-        { old_number: 105, new_number: 100, rule_data: data },
+        { old_number: "100", new_number: null, rule_data: null },
+        { old_number: "105", new_number: "100", rule_data: data },
       ],
     });
   });
@@ -266,12 +266,12 @@ describe("service", () => {
     apiClient.post = (async () => ({ success: false, error: "Commit failed" })) as typeof apiClient.post;
     try {
       await assert.rejects(
-        nat66Service.batchConfigure(100, "source", [{ op: "delete_source_rule" }]),
+        nat66Service.batchConfigure("100", "source", [{ op: "delete_source_rule" }]),
         (err: unknown) => caughtMessage(err, "fallback") === "Commit failed",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
-        nat66Service.reorderRules("source", [{ old_number: 100, new_number: null, rule_data: null }]),
+        nat66Service.reorderRules("source", [{ old_number: "100", new_number: null, rule_data: null }]),
         (err: unknown) => caughtMessage(err, "fallback") === "fallback",
       );
     } finally {
@@ -298,10 +298,10 @@ describe("service", () => {
 
 describe("nextNAT66RuleNumber", () => {
   it("fills the first gap from 100 and never offers a number above 999999", () => {
-    assert.equal(nextNAT66RuleNumber([], RULE_RANGE), 100);
-    assert.equal(nextNAT66RuleNumber([{ rule_number: 100 }, { rule_number: 102 }, { rule_number: 7 }], RULE_RANGE), 101);
-    assert.equal(nextNAT66RuleNumber([{ rule_number: 999999 }], RULE_RANGE), 100);
-    const full = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: 100 + i }));
+    assert.equal(nextNAT66RuleNumber([], RULE_RANGE), "100");
+    assert.equal(nextNAT66RuleNumber([{ rule_number: "100" }, { rule_number: "102" }, { rule_number: "7" }], RULE_RANGE), "101");
+    assert.equal(nextNAT66RuleNumber([{ rule_number: "999999" }], RULE_RANGE), "100");
+    const full = Array.from({ length: 999999 - 99 }, (_, i) => ({ rule_number: String(100 + i) }));
     assert.equal(nextNAT66RuleNumber(full, RULE_RANGE), null);
   });
 });

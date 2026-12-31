@@ -53,7 +53,7 @@ function caps(over: Partial<PolicyListCapabilities> = {}): PolicyListCapabilitie
   };
 }
 
-const RULE: PolicyListRule = { rule_number: 10, action: "permit", description: "corp", regex: "^65000_" };
+const RULE: PolicyListRule = { rule_number: "10", action: "permit", description: "corp", regex: "^65000_" };
 const LIST: PolicyList = { name: "ASP", description: "corp lists", rules: [RULE] };
 
 function form(over: Partial<PolicyListRuleForm> = {}): PolicyListRuleForm {
@@ -72,7 +72,7 @@ describe("forms", () => {
 
   it("a loaded rule or list becomes text, null as empty", () => {
     assert.deepEqual(ruleFormFrom(RULE), { rule_number: "10", action: "permit", description: "corp", regex: "^65000_" });
-    assert.deepEqual(ruleFormFrom({ rule_number: 5, action: "deny", description: null, regex: null }), {
+    assert.deepEqual(ruleFormFrom({ rule_number: "5", action: "deny", description: null, regex: null }), {
       rule_number: "5",
       action: "deny",
       description: "",
@@ -299,13 +299,13 @@ describe("rule save checks", () => {
     for (const value of ["0", "65536", "1.5", "+5", "-1", "1e2", "64e", "\u0663"]) {
       assert.deepEqual(check(form({ rule_number: value })), { problem: "ruleNumberRange", params: { min: 1, max: 65535, value } }, value);
     }
-    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { number: 10 } });
-    assert.deepEqual(check(form({ rule_number: "010" })), { problem: "ruleNumberTaken", params: { number: 10 } });
+    assert.deepEqual(check(form({ rule_number: "10" })), { problem: "ruleNumberTaken", params: { number: "10" } });
+    assert.deepEqual(check(form({ rule_number: "010" })), { problem: "ruleNumberTaken", params: { number: "10" } });
     assert.equal(check(form({ rule_number: "65535" })), null);
     // The check reads the number the request sends: padding past ten digits is still that number.
     assert.equal(check(form({ rule_number: "00000000020" })), null);
     assert.deepEqual(check(form({ rule_number: "065536" })), { problem: "ruleNumberRange", params: { min: 1, max: 65535, value: "65536" } });
-    assert.deepEqual(check(form({ rule_number: "00000000010" })), { problem: "ruleNumberTaken", params: { number: 10 } });
+    assert.deepEqual(check(form({ rule_number: "00000000010" })), { problem: "ruleNumberTaken", params: { number: "10" } });
     assert.deepEqual(check(form({ rule_number: "50" }), caps({ ranges: { rule: { min: 100, max: 200 } } })), {
       problem: "ruleNumberRange",
       params: { min: 100, max: 200, value: "50" },
@@ -415,7 +415,7 @@ describe("rule save checks", () => {
   });
 
   it("an edit checks a quote only in the leaves it changes", () => {
-    const stored: PolicyListRule = { rule_number: 30, action: "permit", description: "it's", regex: 'a"b' };
+    const stored: PolicyListRule = { rule_number: "30", action: "permit", description: "it's", regex: 'a"b' };
     assert.equal(check({ ...ruleFormFrom(stored), action: "deny" }, caps(), stored), null);
     assert.deepEqual(check({ ...ruleFormFrom(stored), regex: "a'b" }, caps(), stored), {
       problem: "regexQuote",
@@ -436,7 +436,7 @@ describe("rule save checks", () => {
 
   it("an edit checks the leaves it changes, not the stored ones it keeps", () => {
     const c = caps({ regex_format: LARGE_1_4, values: { rule_actions: ["permit"] } });
-    const stored: PolicyListRule = { rule_number: 30, action: "deny", description: "d", regex: "65000:1" };
+    const stored: PolicyListRule = { rule_number: "30", action: "deny", description: "d", regex: "65000:1" };
     assert.equal(check({ ...ruleFormFrom(stored), description: "new" }, c, stored), null);
     assert.deepEqual(check({ ...ruleFormFrom(stored), regex: "65000:2" }, c, stored), {
       problem: "regexExactParts",
@@ -549,7 +549,7 @@ describe("client", () => {
           "/vyos/as-path-list/batch",
           {
             name: "NEW",
-            rule_number: 100,
+            rule_number: "100",
             operations: [
               { op: "set_as_path_list" },
               { op: "set_as_path_list_description", value: "d" },
@@ -568,13 +568,13 @@ describe("client", () => {
   it("only posts the batch: no config refresh after a commit", async () => {
     const stub = stubPost({ success: true });
     try {
-      await communityListService.saveRule("CL", 5, null, form({ regex: "65000:100" }));
+      await communityListService.saveRule("CL", "5", null, form({ regex: "65000:100" }));
       assert.equal(stub.calls.length, 1);
       assert.deepEqual(stub.calls[0], [
         "/vyos/community-list/batch",
         {
           name: "CL",
-          rule_number: 5,
+          rule_number: "5",
           operations: [{ op: "set_rule" }, { op: "set_rule_action", value: "permit" }, { op: "set_rule_regex", value: "65000:100" }],
         },
       ]);
@@ -589,7 +589,7 @@ describe("client", () => {
       await asPathListService.saveRule("ASP", RULE.rule_number, RULE, { ...ruleFormFrom(RULE), rule_number: "999", description: "new" });
       assert.deepEqual(stub.calls[0][1], {
         name: "ASP",
-        rule_number: 10,
+        rule_number: "10",
         operations: [{ op: "set_rule_description", value: "new" }],
       });
     } finally {
@@ -600,7 +600,7 @@ describe("client", () => {
   it("an unchanged edit makes no request and answers as saved", async () => {
     const stub = stubPost({ success: true });
     try {
-      assert.deepEqual(await asPathListService.saveRule("ASP", 10, RULE, ruleFormFrom(RULE)), { success: true });
+      assert.deepEqual(await asPathListService.saveRule("ASP", "10", RULE, ruleFormFrom(RULE)), { success: true });
       assert.deepEqual(await asPathListService.updateList(LIST, listFormFrom(LIST)), { success: true });
       assert.deepEqual(await asPathListService.batchConfigure({ name: "ASP", operations: [] }), { success: true });
       assert.equal(stub.calls.length, 0);
@@ -614,11 +614,11 @@ describe("client", () => {
     try {
       await largeCommunityListService.updateList(LIST, { name: "ignored", description: "" });
       await largeCommunityListService.deleteList("ASP");
-      await largeCommunityListService.deleteRule("ASP", 10);
+      await largeCommunityListService.deleteRule("ASP", "10");
       assert.deepEqual(stub.calls, [
         ["/vyos/large-community-list/batch", { name: "ASP", operations: [{ op: "delete_large_community_list_description" }] }],
         ["/vyos/large-community-list/batch", { name: "ASP", operations: [{ op: "delete_large_community_list" }] }],
-        ["/vyos/large-community-list/batch", { name: "ASP", rule_number: 10, operations: [{ op: "delete_rule" }] }],
+        ["/vyos/large-community-list/batch", { name: "ASP", rule_number: "10", operations: [{ op: "delete_rule" }] }],
       ]);
     } finally {
       stub.restore();
@@ -630,11 +630,11 @@ describe("client", () => {
     try {
       for (const run of [
         () => asPathListService.deleteList("ASP"),
-        () => asPathListService.deleteRule("ASP", 10),
+        () => asPathListService.deleteRule("ASP", "10"),
         () => asPathListService.createList({ name: "N", description: "" }, form()),
         () => asPathListService.updateList(LIST, { name: "ASP", description: "x" }),
-        () => asPathListService.saveRule("ASP", 20, null, form()),
-        () => asPathListService.reorderRules("ASP", [20, 10]),
+        () => asPathListService.saveRule("ASP", "20", null, form()),
+        () => asPathListService.reorderRules("ASP", ["20", "10"]),
       ]) {
         assert.equal(caughtMessage(await caught(run), "fallback"), "as-path-list ASP rule 10: regex is not valid");
       }
@@ -646,7 +646,7 @@ describe("client", () => {
   it("a rejected commit with no error shows the caller's fallback", async () => {
     const stub = stubPost({ success: false });
     try {
-      assert.equal(caughtMessage(await caught(() => asPathListService.deleteRule("ASP", 10)), "fallback"), "fallback");
+      assert.equal(caughtMessage(await caught(() => asPathListService.deleteRule("ASP", "10")), "fallback"), "fallback");
     } finally {
       stub.restore();
     }
@@ -655,10 +655,10 @@ describe("client", () => {
   it("reorder posts the name and every rule number in the new order", async () => {
     const stub = stubPost({ success: true });
     try {
-      for (const kind of KINDS) await POLICY_LIST_SERVICES[kind].reorderRules("L", [30, 10, 20]);
+      for (const kind of KINDS) await POLICY_LIST_SERVICES[kind].reorderRules("L", ["30", "10", "20"]);
       assert.deepEqual(
         stub.calls,
-        KINDS.map((kind) => [`/vyos/${kind}/reorder`, { name: "L", rule_numbers: [30, 10, 20] }]),
+        KINDS.map((kind) => [`/vyos/${kind}/reorder`, { name: "L", rule_numbers: ["30", "10", "20"] }]),
       );
     } finally {
       stub.restore();

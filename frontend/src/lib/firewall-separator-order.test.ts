@@ -38,7 +38,9 @@ describe("separators between rules", () => {
         sent = request;
         return [];
       };
-      await service.applyRenumber("ipv4", "LAN", moves.map(([old_number, new_number]) => ({ old_number, new_number })));
+      await service.applyRenumber("ipv4", "LAN", moves.map(([old_number, new_number]) => ({
+        old_number: String(old_number), new_number: new_number === null ? null : String(new_number),
+      })));
       return sent.upserts?.map(({ id, position }) => [id, position]);
     };
     assert.deepEqual(await renumbered([[10, 1], [20, 2], [30, 3]]), [["mid", 2], ["last", 3]]);

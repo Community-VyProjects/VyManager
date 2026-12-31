@@ -1,7 +1,7 @@
 /** Client of `firewall ipv4` and `firewall ipv6`: chains and their rules. */
 
 import { throwIfFailed } from "../api-error";
-import { sortedRuleNumbers } from "../rule-list";
+import { isRuleNumberTaken, sortedRuleNumbers } from "../rule-list";
 import type { VyOSResponse } from "../types/api";
 import type { NumberRange } from "../validators/number-range";
 import { apiClient } from "./client";
@@ -117,12 +117,22 @@ export function offeredChainNodes(capabilities: FirewallCapabilitiesResponse, ch
   return capabilities.chain_nodes[chainKey(chain.name, chain.isCustom)] ?? [];
 }
 
-/** Delete one rule and close the gap: each rule below it moves up by one number. */
+/**
+ * Delete one rule and close the gap: each rule below it moves up by one number. There is no gap when
+ * the number has another rule in another padding; a moved rule keeps its padding, so `011` and `11`
+ * stay two rules.
+ */
 export function deleteRuleMoves(rules: readonly FirewallRule[], ruleNumber: string): ReorderRuleItem[] {
-  const deleted = Number(ruleNumber);
+  const kept = rules.filter((rule) => rule.rule_number !== ruleNumber).map((rule) => rule.rule_number);
+  const gap = !isRuleNumberTaken(ruleNumber, kept);
+  const moved = (number: string) => {
+    if (!gap || Number(number) < Number(ruleNumber)) return number;
+    const above = Number(number) - 1;
+    return String(above).padStart(number.startsWith("0") ? number.length : 0, "0");
+  };
   return rules.map(({ rule_number: number }) => ({
     old_number: number,
-    new_number: number === ruleNumber ? null : Number(number) > deleted ? String(Number(number) - 1) : number,
+    new_number: number === ruleNumber ? null : moved(number),
   }));
 }
 
