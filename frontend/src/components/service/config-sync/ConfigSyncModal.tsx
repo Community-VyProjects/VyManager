@@ -151,7 +151,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
 
               {/* Secondary Router */}
               <div className="space-y-4">
-                <Label className="text-sm font-medium">{t("modal.secondaryRouter")}</Label>
+                <p className="text-sm font-medium">{t("modal.secondaryRouter")}</p>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1.5 col-span-2">
@@ -241,9 +241,9 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, onSu
 
               {/* Sections with children: "all", or narrowed to the ticked children */}
               {groupSections.map((name) => (
-                <div key={name} className="space-y-2">
+                <div key={name} role="group" aria-labelledby={`sec-group-${name}`} className="space-y-2">
                   <Separator className="mb-5" />
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide font-mono">
+                  <p id={`sec-group-${name}`} className="text-xs font-semibold text-muted-foreground uppercase tracking-wide font-mono">
                     {name}
                   </p>
                   <div className="grid grid-cols-4 gap-2">

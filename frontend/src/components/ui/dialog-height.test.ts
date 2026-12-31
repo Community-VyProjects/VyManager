@@ -112,6 +112,17 @@ describe("dialogs taller than the window", () => {
     assert.deepEqual(files.flatMap(problems), []);
   });
 
+  it("a list in a popover opened from a dialog scrolls", () => {
+    const modal = (tag: Tag) =>
+      tag.attributes.properties.find((property) => ts.isJsxAttribute(property) && property.name.getText() === "modal")?.getText();
+    const own = parse("src/components/ui/popover.tsx");
+    const [root] = tags(own).filter((tag) => nameOf(tag) === "PopoverPrimitive.Root");
+    assert.equal(modal(root), "modal={modal}");
+    assert.match(own.text, /function Popover\(\{\s*modal = true,/);
+    const undone = sourcesUnder("src").filter((path) => tags(parse(path)).some((tag) => nameOf(tag) === "Popover" && modal(tag)));
+    assert.deepEqual(undone, []);
+  });
+
   const found = (jsx: string) => problems(parse("case.tsx", `const x = ${jsx};`));
 
   it("finds one that cannot be scrolled", () => {
