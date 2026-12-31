@@ -2,7 +2,8 @@
 
 A token limited to one instance, with an expiry date, could create a user, grant access or
 restore a database, and so leave its holder more than it was given and for longer. Those
-routes take a browser login. A token limited to some sites or instances is also refused where a
+routes take a browser login, as does the bug reporter, which posts with the GitHub account the
+owner connected in the browser. A token limited to some sites or instances is also refused where a
 route covers the whole deployment or changes a site or an instance. What the requests are
 answered is in ``adversarial/test_token_accounts.py``, which needs a database.
 """
@@ -44,10 +45,6 @@ NOT_BROWSER_ONLY = {
     ("POST", "/dashboard/layout"): "the look of the owner's dashboard",
     ("PUT", "/user/table-layouts/{key}"): "the look of the owner's tables",
     ("DELETE", "/user/table-layouts/{key}"): "the look of the owner's tables",
-    ("POST", "/vyos/bug-report/preview"): "sends nothing",
-    ("POST", "/vyos/bug-report/submit"): "the owner's GitHub connection: #2626",
-    ("POST", "/vyos/bug-report/github/device/start"): "#2626",
-    ("POST", "/vyos/bug-report/github/device/poll"): "#2626",
 }
 
 # The reads that are not about one router and that a limited token may call. A new one is given
@@ -66,7 +63,6 @@ READ_BY_A_LIMITED_TOKEN = {
     ("GET", "/user-management/my-permissions"): "on the instance the request names",
     ("GET", "/dashboard/layout"): "the look of the owner's dashboard",
     ("GET", "/user/table-layouts"): "the look of the owner's tables",
-    ("GET", "/vyos/bug-report/status"): "the owner's GitHub connection: #2626",
     ("GET", "/vyos/monitoring/instances/{instance_id}/ssh-key/status"): "managed_instance applies the limits",
     ("GET", "/vyos/operations"): "what the backend can do, the same for everyone",
     ("GET", "/vyos/operations/{feature:path}"): "what the backend can do, the same for everyone",
@@ -103,9 +99,10 @@ def test_every_write_outside_a_router_takes_a_browser_login_or_says_why_not():
     assert not set(BROWSER_ONLY) & set(NOT_BROWSER_ONLY)
 
 
-def test_the_logins_of_the_owner_are_read_in_a_browser_only():
-    """The answer holds the session token of each login. It is the only read refused to every token."""
-    assert {key for key in BROWSER_ONLY if key[0] == "GET"} == {("GET", "/session/auth-sessions")}
+def test_the_reads_refused_to_every_token():
+    """The owner's logins, answered with the session token of each, and their GitHub connection."""
+    assert {key for key in BROWSER_ONLY if key[0] == "GET"} == {
+        ("GET", "/session/auth-sessions"), ("GET", "/vyos/bug-report/status")}
 
 
 def test_every_read_outside_a_router_is_refused_to_a_limited_token_or_says_why_not():
@@ -127,8 +124,8 @@ def test_a_token_is_refused_before_a_connection_opens(key, guard):
     """A connection would first ask a token of a member of several organizations to name one."""
     calls = [dependency.call for dependency in ROUTES[key].dependant.dependencies]
     connections = [call for call in calls if getattr(call, "__module__", None) == org_scope.__name__]
-    assert connections
-    assert calls.index(guard) < min(calls.index(call) for call in connections)
+    assert connections or key[1].startswith("/vyos/bug-report/")
+    assert all(calls.index(guard) < calls.index(call) for call in connections)
 
 
 @pytest.mark.parametrize("scopes", [[], ["read"]])
