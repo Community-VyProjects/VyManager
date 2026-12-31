@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from org_scope import org_conn, org_conn_admin
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import require_browser_login, require_super_admin
 from rbac_permissions import grant_feature_rows, read_only_grant_refuses
 from record_name import RecordName
 
@@ -173,7 +173,7 @@ async def list_role_mappings(
     return {"mappings": [_serialize(r) for r in rows]}
 
 
-@router.post("/{provider_id}/role-mappings")
+@router.post("/{provider_id}/role-mappings", dependencies=[Depends(require_browser_login)])
 async def create_role_mapping(
     provider_id: str,
     body: RoleMappingInput,
@@ -227,7 +227,7 @@ async def create_role_mapping(
     return {"mapping": _serialize(row)}
 
 
-@router.put("/{provider_id}/role-mappings/{mapping_id}")
+@router.put("/{provider_id}/role-mappings/{mapping_id}", dependencies=[Depends(require_browser_login)])
 async def update_role_mapping(
     provider_id: str,
     mapping_id: str,
@@ -308,7 +308,7 @@ async def update_role_mapping(
     return {"mapping": _serialize(row)}
 
 
-@router.delete("/{provider_id}/role-mappings/{mapping_id}")
+@router.delete("/{provider_id}/role-mappings/{mapping_id}", dependencies=[Depends(require_browser_login)])
 async def delete_role_mapping(
     provider_id: str,
     mapping_id: str,
@@ -394,7 +394,7 @@ async def list_providers(
     return {"providers": [_serialize_provider(r) for r in rows]}
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_browser_login)])
 async def upsert_provider(
     body: ProviderUpsertInput,
     request: Request,
@@ -485,7 +485,7 @@ async def get_provider(
     return {"provider": _serialize_provider(row)}
 
 
-@router.put("/{provider_id}")
+@router.put("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def update_provider(
     provider_id: str,
     body: ProviderUpsertInput,
@@ -548,7 +548,7 @@ async def update_provider(
     return {"provider": _serialize_provider(row)}
 
 
-@router.patch("/{provider_id}")
+@router.patch("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def set_provider_enabled(
     provider_id: str,
     body: ProviderEnabledInput,
@@ -570,7 +570,7 @@ async def set_provider_enabled(
     return {"provider": _serialize_provider(row)}
 
 
-@router.delete("/{provider_id}")
+@router.delete("/{provider_id}", dependencies=[Depends(require_browser_login)])
 async def delete_provider(
     provider_id: str,
     request: Request,

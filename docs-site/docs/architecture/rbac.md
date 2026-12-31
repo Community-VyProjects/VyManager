@@ -48,7 +48,7 @@ Every feature endpoint calls `require_read_permission` or `require_write_permiss
 4. No active instance → 404.
 5. Otherwise the user's effective permission for the feature on the active instance is computed from their grants; insufficient level → 403.
 
-Administrative endpoints (user management, sites and instances, token administration) instead require the global ADMIN role outright.
+Administrative endpoints (user management, sites and instances) instead require the global ADMIN role outright. The ones that change accounts or access also refuse every API token (see [Authentication](../reference/authentication#api-tokens)). Any user manages their own API tokens, signed in to the web UI.
 
 ## The permissions endpoint
 

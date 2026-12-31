@@ -22,6 +22,8 @@ On-box appliance restore only accepts a backup of this router (the seeded site a
 
 Backup and restore are platform-administrator operations: only a user with the platform **ADMIN** role can create or restore a `.vymgr` file. An organization admin (the `ADMIN` role *within* an organization) cannot — the backup is a whole-system disaster-recovery tool, not a per-organization export.
 
+A script can export with an [API token](../reference/authentication#api-tokens) of an ADMIN that is neither read-only nor limited to sites or instances. Restoring takes a login to the web UI.
+
 This still holds once [organization enforcement](../architecture/organizations) is enabled. The export runs with the system administrator's row-level-security bypass, so it captures every organization's sites, instances and grants in one file; there is no org-scoped partial export, and restore likewise rewrites the whole system.
 
 ## PostgreSQL
