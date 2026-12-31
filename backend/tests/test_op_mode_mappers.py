@@ -379,14 +379,15 @@ def fan_out(monkeypatch, site, holder):
     async def allow(_request, _feature):
         return None
 
-    async def check_permission(_conn, user_id, instance_id, feature, level, org_id=None):
-        state["checks"].append((user_id, instance_id, feature, level))
-        return instance_id in state["readable"]
+    async def get_user_permissions(_conn, user_id, instance_id, org_id=None):
+        state["checks"].append((user_id, instance_id))
+        level = PermissionLevel.READ if instance_id in state["readable"] else PermissionLevel.NONE
+        return {FeatureGroup.SYSTEM: level}
 
     monkeypatch.setattr(site_updates, "_cache", {})
     monkeypatch.setattr(site_updates, "request_scoped_conn", scoped)
     monkeypatch.setattr(site_updates, "require_read_permission", allow)
-    monkeypatch.setattr(site_updates, "check_permission", check_permission)
+    monkeypatch.setattr("site_access.get_user_permissions", get_user_permissions)
     monkeypatch.setattr("org_scope.ORG_ENFORCEMENT", False)
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "u1"}))
 
@@ -402,10 +403,7 @@ def test_site_rollup_skips_instances_without_system_read(fan_out, holder):
     assert [i.instance_id for i in summary.instances] == ["i1"]
     assert summary.total == 1
     assert holder["paths"] == [["system", "updates"]]
-    assert fan_out["checks"] == [
-        ("u1", "i1", FeatureGroup.SYSTEM, PermissionLevel.READ),
-        ("u1", "i2", FeatureGroup.SYSTEM, PermissionLevel.READ),
-    ]
+    assert fan_out["checks"] == [("u1", "i1"), ("u1", "i2")]
 
 
 @pytest.mark.parametrize(

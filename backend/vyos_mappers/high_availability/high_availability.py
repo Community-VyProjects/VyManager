@@ -121,6 +121,10 @@ class HighAvailabilityMapper(VersionedNodeMapper):
         """Op path of ``show vrrp`` (both labs)."""
         return ["vrrp"]
 
+    def vrrp_config_query(self) -> Tuple[str, Dict[str, Any]]:
+        """GraphQL op that reads the VRRP configuration alone (both labs)."""
+        return "ShowConfig", {"path": BASE + ["vrrp"], "configFormat": "json"}
+
     # ========================================================================
     # VRRP global parameters
     # ========================================================================

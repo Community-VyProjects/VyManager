@@ -1,37 +1,38 @@
 """
-Which instances of a site a user may see, for the site-level fan-out endpoints.
+Which instances of a site a user may see, and what of them, for the site-level fan-out endpoints.
 
-Shared by the site updates rollup and the site dashboard stream so the two
+Shared by the site updates rollup and the site overview stream, so the two
 cannot drift apart on authorization. A site ADMIN (or, under org enforcement,
-an org ADMIN/OWNER of the site's organization) sees every instance in the
-site. Everyone else sees only instances they hold a role on, directly or via
-the site, and the caller then checks the feature grant it needs per instance.
-A foreign or unknown ``site_id`` yields no rows, never an error.
+an org ADMIN/OWNER of the site's organization) sees every instance of the site
+with every feature. Everyone else sees the instances they hold a role on,
+directly or through the site, and of those only the ones whose grants let them
+read a feature the endpoint shows. An API token limited to sites or instances
+gets those of them only. A foreign or unknown ``site_id`` yields no instance,
+never an error.
 """
 
-from typing import List, Tuple
+from typing import Any, Collection, FrozenSet, List, Mapping, NamedTuple
 
 import asyncpg
+from fastapi import Request
 
-from org_scope import org_enforcement_enabled
-
-# Every column the fan-out endpoints need to build a transient VyOS service.
-_COLUMNS = (
-    'i.id, i.name, i.host, i.port, i."apiKey", i.protocol, i."verifySsl", '
-    'i."vyosVersion", i."isActive", i.timeout'
-)
+from middleware.session import SERVICE_SELECT, token_allows_instance
+from org_scope import org_enforcement_enabled, org_id_from_state
+from rbac_permissions import FeatureGroup, PermissionLevel, get_user_permissions
 
 
-async def site_instances_for_user(
-    conn: asyncpg.Connection, site_id: str, user_id: str
-) -> Tuple[List[asyncpg.Record], bool]:
-    """Return ``(instances, sees_all)`` for this user in this site.
+class SiteInstance(NamedTuple):
+    """A row that holds ``SERVICE_SELECT`` and ``org_id``, with the asked features the user may read of it."""
 
-    ``sees_all`` is True for a site ADMIN or org ADMIN/OWNER. Those users see
-    every instance with every feature, so callers skip per-instance feature
-    checks for them, as the permission layer does.
-    """
-    user_site_role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+    row: Mapping[str, Any]
+    features: FrozenSet[FeatureGroup]
+
+
+async def readable_site_instances(
+    conn: asyncpg.Connection, request: Request, site_id: str, user_id: str, features: Collection[FeatureGroup]
+) -> List[SiteInstance]:
+    """The site's instances of which this user may read at least one of ``features``, by name."""
+    role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
     org_admin = org_enforcement_enabled() and await conn.fetchval(
         """
         SELECT 1 FROM sites s
@@ -42,24 +43,39 @@ async def site_instances_for_user(
         site_id,
         user_id,
     )
-    if user_site_role == "ADMIN" or org_admin:
+    found: List[SiteInstance] = []
+    if role == "ADMIN" or org_admin:
         rows = await conn.fetch(
-            f'SELECT {_COLUMNS} FROM instances i WHERE i."siteId" = $1 ORDER BY i.name',
+            f"""
+            SELECT {SERVICE_SELECT}, s."orgId" as org_id
+            FROM instances i
+            JOIN sites s ON i."siteId" = s.id
+            WHERE i."siteId" = $1
+            ORDER BY i.name
+            """,
             site_id,
         )
-        return list(rows), True
-
-    rows = await conn.fetch(
-        f"""
-        SELECT DISTINCT {_COLUMNS}
-        FROM instances i
-        JOIN user_instance_roles uir
-            ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-            AND uir."userId" = $2
-        WHERE i."siteId" = $1
-        ORDER BY i.name
-        """,
-        site_id,
-        user_id,
-    )
-    return list(rows), False
+        found = [SiteInstance(row, frozenset(features)) for row in rows]
+    else:
+        rows = await conn.fetch(
+            f"""
+            SELECT DISTINCT {SERVICE_SELECT}, s."orgId" as org_id
+            FROM instances i
+            JOIN sites s ON i."siteId" = s.id
+            JOIN user_instance_roles uir
+                ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
+                AND uir."userId" = $2
+            WHERE i."siteId" = $1
+            ORDER BY i.name
+            """,
+            site_id,
+            user_id,
+        )
+        # A role on the instance or its site is not a feature grant: those decide per
+        # instance, as require_read_permission does for the active one.
+        for row in rows:
+            granted = await get_user_permissions(conn, user_id, row["instance_id"], org_id=org_id_from_state(request))
+            readable = frozenset(f for f in features if granted.get(f, PermissionLevel.NONE) != PermissionLevel.NONE)
+            if readable:
+                found.append(SiteInstance(row, readable))
+    return [one for one in found if token_allows_instance(request, one.row["instance_id"], one.row["site_id"])]

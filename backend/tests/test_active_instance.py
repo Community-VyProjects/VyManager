@@ -82,7 +82,7 @@ MAY_CALL = {
     "disconnect_from_instance": set(),
     "read_login": {
         "middleware/session.py:_login_is_live",
-        "stream_auth.py:_signed_in_user",
+        "routers/site_overview/site_overview.py:_login_is_good", "stream_auth.py:_signed_in_user",
     },
     "_signed_in_user": {
         "stream_auth.py:sign_in_websocket",
@@ -178,7 +178,7 @@ def test_whose_grants_reach_one_instance_is_asked_only_where_listed():
 
 
 def test_the_levels_of_a_request_are_read_in_one_place():
-    """``instance_permissions`` is the only caller of the resolver outside its own module."""
+    """The resolver has one caller for the instance of a request, and one for the instances of a site."""
     callers = set()
     for relative, tree in backend_trees():
         if relative == "rbac_permissions.py":
@@ -186,7 +186,11 @@ def test_the_levels_of_a_request_are_read_in_one_place():
         for name, function in _functions(tree):
             if any(_called(node) == "get_user_permissions" for node in _own_nodes(function)):
                 callers.add(f"{relative}:{name}")
-    assert callers == {"fastapi_permissions.py:instance_permissions"}
+    assert callers == {
+        "fastapi_permissions.py:instance_permissions",
+        # Every instance of a site, not the one a request acts on.
+        "site_access.py:readable_site_instances",
+    }
 
 
 def _state_uses(tree):
