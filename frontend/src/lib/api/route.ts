@@ -168,6 +168,8 @@ export interface RouteCapabilitiesResponse {
     protocols: string[];
     icmp_type_names: string[];
     icmpv6_types: string[];
+    /** What `set vrf` takes beside a VRF name; empty on 1.4. */
+    vrf_keywords: string[];
     /** Table names `set table` takes beside a number. */
     tables: string[];
   };

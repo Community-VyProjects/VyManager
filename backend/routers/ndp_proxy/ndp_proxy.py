@@ -196,8 +196,8 @@ async def ndp_proxy_batch_configure(http_request: Request, body: NdpProxyBatchRe
                             )
                         call_comma_batch_op(builder, operation.op, value)
         except ValueError as exc:
-            # The mapper refuses a value that is not an interface name. execute_batch raises
-            # ValueError for an empty batch, so it stays outside this block.
+            # The mapper refuses a value that is not an interface name and an unknown prefix mode.
+            # execute_batch raises ValueError for an empty batch, so it stays outside this block.
             raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():

@@ -222,6 +222,10 @@ class BgpMapper(VersionedNodeMapper):
         "bmp_max_retry": (100, 4294967295),
     }
 
+    def import_vrf_keywords(self) -> List[str]:
+        """What ``import vrf`` takes beside a VRF name."""
+        return ["default"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """``{min, max}`` of every numeric leaf this device has."""
         return {key: {"min": low, "max": high} for key, (low, high) in self._RANGES.items()}

@@ -7,16 +7,30 @@ the ``allowed:`` lines and validators of the lab ``node.def`` files.
 
 import pytest
 
+from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
+from vyos_builders.dns_dynamic.dns_dynamic_batch_builder import DNSDynamicBatchBuilder
+from vyos_builders.failover.failover_batch_builder import FailoverBatchBuilder
 from vyos_builders.igmp_proxy.igmp_proxy_batch_builder import IgmpProxyBatchBuilder
 from vyos_builders.interfaces.tunnel import TunnelInterfaceBuilderMixin
 from vyos_builders.interfaces.vxlan import VxlanInterfaceBuilderMixin
+from vyos_builders.lldp.lldp_batch_builder import LLDPBatchBuilder
 from vyos_builders.load_balancing.load_balancing_batch_builder import LoadBalancingBatchBuilder
+from vyos_builders.local_route.local_route_batch_builder import LocalRouteBatchBuilder
 from vyos_builders.nat.nat_batch_builder import NATBatchBuilder
 from vyos_builders.nat66.nat66_batch_builder import NAT66BatchBuilder
 from vyos_builders.ndp_proxy.ndp_proxy_batch_builder import NdpProxyBatchBuilder
+from vyos_builders.ntp.ntp_batch_builder import NTPBatchBuilder
+from vyos_builders.pppoe_server.pppoe_server_batch_builder import PPPoEServerBatchBuilder
 from vyos_builders.rip.rip_batch_builder import RipBatchBuilder
+from vyos_builders.ripng.ripng_batch_builder import RipNgBatchBuilder
 from vyos_builders.route.route_batch_builder import RouteBatchBuilder
 from vyos_builders.route_map.route_map_batch_builder import RouteMapBatchBuilder
+from vyos_builders.service_monitoring.service_monitoring_batch_builder import ServiceMonitoringBatchBuilder
+from vyos_builders.snmp.snmp_batch_builder import SNMPBatchBuilder
+from vyos_builders.ssh.ssh_batch_builder import SSHBatchBuilder
+from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
+from vyos_builders.system.system_batch_builder import SystemBatchBuilder
+from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 
 VERSIONS = ["1.4.3", "2026.09.23-0027-rolling"]
 
@@ -32,6 +46,22 @@ SERVED = [
     (VxlanInterfaceBuilderMixin, ("values", "flowlabel_keywords"), ["inherit"]),
     (NATBatchBuilder, ("values", "source_translation_keywords"), ["masquerade"]),
     (NAT66BatchBuilder, ("source_translation_keywords",), ["masquerade"]),
+    (NATBatchBuilder, ("values", "static_inbound_interface_keywords"), ["any"]),
+    (LoadBalancingBatchBuilder, ("values", "wan_inbound_interface_keywords"), ["any"]),
+    (SystemBatchBuilder, ("values", "conntrack_inbound_interface_keywords"), ["any"]),
+    (PPPoEServerBatchBuilder, ("values", "pado_delay_keywords"), ["disable"]),
+    (LLDPBatchBuilder, ("values", "interface_keywords"), ["all"]),
+    (RipBatchBuilder, ("values", "passive_interface_keywords"), ["default"]),
+    (RipNgBatchBuilder, ("values", "passive_interface_keywords"), ["default"]),
+    (BgpBatchBuilder, ("values", "import_vrf_keywords"), ["default"]),
+    (RouteMapBatchBuilder, ("values", "source_vrf_keywords"), ["default"]),
+    (StaticRoutesBatchBuilder, ("values", "vrf_keywords"), ["default"]),
+    (VrfBatchBuilder, ("static", "values", "vrf_keywords"), ["default"]),
+    (SSHBatchBuilder, ("values", "vrf_keywords"), ["default"]),
+    (SNMPBatchBuilder, ("values", "vrf_keywords"), ["default"]),
+    (NTPBatchBuilder, ("values", "vrf_keywords"), ["default"]),
+    (DNSDynamicBatchBuilder, ("values", "vrf_keywords"), ["default"]),
+    (ServiceMonitoringBatchBuilder, ("values", "vrf_keywords"), ["default"]),
 ]
 
 
@@ -42,6 +72,21 @@ def test_the_lab_values_are_served(version, builder, keys, expected):
     for key in keys:
         served = served[key]
     assert served == expected
+
+
+# Leaves only 1.5 has: 1.4 serves an empty list.
+SERVED_V1_5 = [
+    (LocalRouteBatchBuilder, "vrf_keywords", ["default"]),
+    (RouteBatchBuilder, "vrf_keywords", ["default"]),
+    (FailoverBatchBuilder, "target_vrf_keywords", ["default"]),
+    (NTPBatchBuilder, "timestamp_interface_keywords", ["all"]),
+]
+
+
+@pytest.mark.parametrize("builder, key, expected", SERVED_V1_5, ids=[f"{b.__name__}-{k}" for b, k, _ in SERVED_V1_5])
+def test_the_values_of_a_1_5_leaf_are_empty_on_1_4(builder, key, expected):
+    served = [builder(version=version).get_capabilities()["values"][key] for version in VERSIONS]
+    assert served == [[], expected]
 
 
 @pytest.mark.parametrize("version", VERSIONS)

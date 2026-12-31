@@ -52,6 +52,10 @@ class RouteMapperV1_5(RouteMapper):
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {**super().ranges(), **{key: dict(bounds) for key, bounds in RANGES_V1_5.items()}}
 
+    def vrf_keywords(self) -> Tuple[str, ...]:
+        """What ``set vrf`` takes beside a VRF name."""
+        return ("default",)
+
     def ipsec_values(self) -> Tuple[str, ...]:
         return IPSEC_DIRECTIONAL_LEAVES
 

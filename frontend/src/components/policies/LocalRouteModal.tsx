@@ -35,6 +35,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { familyLabel } from "@/lib/rule-list";
 import { isFieldRange, type SaveIssue } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 import { startingRuleForm, targetOptionId, targetOptions } from "./local-route-form";
 
 /** Example addresses per family, shown in the empty add boxes. */
@@ -308,7 +309,7 @@ export function LocalRouteModal({
                   value={form.vrf}
                   onValueChange={(value) => set({ vrf: value })}
                   includeNone={false}
-                  extraOptions={[{ label: tc("default"), value: "default" }]}
+                  extraOptions={keywordOptions(capabilities.values.vrf_keywords, { default: tc("default") })}
                   disabled={saving}
                 />
                 {fieldError("vrf")}

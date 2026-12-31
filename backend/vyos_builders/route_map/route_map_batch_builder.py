@@ -1023,6 +1023,7 @@ class RouteMapBatchBuilder(BatchBuilder):
                 "nexthop_types": list(mapper.nexthop_types()),
                 "evpn_route_types": evpn_route_types,
                 "extcommunity_bandwidth_keywords": list(mapper.extcommunity_bandwidth_keywords()),
+                "source_vrf_keywords": list(mapper.source_vrf_keywords()),
                 "ip_nexthop_keywords": list(mapper.ip_nexthop_keywords()),
                 "community_well_known": list(mapper.community_well_known()),
             },

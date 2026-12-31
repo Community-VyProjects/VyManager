@@ -27,6 +27,7 @@ import {
   type LLDPInterfaceDraft,
 } from "@/lib/api/lldp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { keywordOptions } from "@/lib/keyword-options";
 
 interface LLDPInterfaceModalProps {
   open: boolean;
@@ -91,7 +92,10 @@ export function LLDPInterfaceModal({
   };
   const defaultMode = defaults.mode ?? "";
   // An Add modal never offers an interface that is already configured, `all` included.
-  const allOption = existingNames.includes("all") ? [] : [{ label: t("modal.allInterfaces"), value: "all" }];
+  const interfaceKeywords = keywordOptions(
+    capabilities.values.interface_keywords.filter((keyword) => !existingNames.includes(keyword)),
+    { all: t("modal.allInterfaces") },
+  );
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -112,7 +116,7 @@ export function LLDPInterfaceModal({
                 value={draft.name}
                 onValueChange={(name) => update({ name })}
                 filter={(iface) => !existingNames.includes(iface.name)}
-                extraOptions={allOption}
+                extraOptions={interfaceKeywords}
                 placeholder={tc("selectInterface")}
                 disabled={submitting}
               />

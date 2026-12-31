@@ -156,6 +156,8 @@ export interface StaticRoutesCapabilities {
     multicast_mroute: FeatureFlag;
     route_dhcp_interface_multi: FeatureFlag;
   };
+  /** What a next hop's and an interface's `vrf` takes beside a VRF name. */
+  values: { vrf_keywords: string[] };
   ranges: StaticRouteRanges;
   instance_name?: string;
   instance_id?: string;

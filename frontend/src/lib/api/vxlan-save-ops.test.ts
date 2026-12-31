@@ -1138,7 +1138,7 @@ describe("screen", () => {
     assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 
-  it("takes the flow label keyword and bounds from the validator, not from the catalogs", () => {
+  it("takes the flow label keyword from the capabilities and the bounds from the validator, not from the catalogs", () => {
     assert.equal(modal.includes('placeholder={tc("rangePlaceholder", FLOWLABEL_BOUNDS)}'), true);
     for (const locale of ["en", "zh-CN"]) {
       const source = readFileSync(new URL(`../../../messages/${locale}/vxlan.json`, import.meta.url), "utf8");

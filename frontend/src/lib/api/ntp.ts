@@ -75,6 +75,12 @@ export interface NTPCapabilities {
     /** `values`: the receive-filter values. */
     timestamp: NTPFeature & { values: string[] };
   };
+  values: {
+    /** What `vrf` takes beside a VRF name. */
+    vrf_keywords: string[];
+    /** What `timestamp interface` takes beside an interface name; empty on 1.4. */
+    timestamp_interface_keywords: string[];
+  };
   /** Bounds of the numeric leaves this device has (none on 1.4). */
   ranges: { local_stratum?: NumberRange; ptp_port?: NumberRange };
 }

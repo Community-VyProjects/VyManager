@@ -935,6 +935,7 @@ class LoadBalancingBatchBuilder(BatchBuilder):
                 "wan_test_types": m.wan_test_types(),
                 "wan_limit_periods": m.wan_limit_periods(),
                 "wan_limit_thresholds": m.wan_limit_thresholds(),
+                "wan_inbound_interface_keywords": m.wan_inbound_interface_keywords(),
                 "wan_nexthop_keywords": m.wan_nexthop_keywords(),
                 "wan_protocols": m.wan_protocols(),
                 "wan_port_protocols": m.wan_port_protocols(),

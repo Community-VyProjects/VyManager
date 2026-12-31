@@ -17,11 +17,10 @@ import {
 } from "@/lib/api/bgp-save-ops";
 import { afiFamily, bgpRange } from "@/lib/api/bgp-ranges";
 import type { VrfInstance } from "@/lib/api/vrf";
+import { keywordOptions } from "@/lib/keyword-options";
 import { BgpDistancePrefixRows, LeafValue, ListLeaf, TextLeaf } from "./BgpLeaves";
 import { useBgpSection } from "./useBgpSection";
 
-/** The VRF that `import vrf` names for the default routing table. */
-const DEFAULT_VRF = "default";
 
 export interface AfCardProps {
   afi: string;
@@ -189,7 +188,7 @@ export function BgpAfVpnCard({ afi, families, leaves, routeMapNames, vrfs, servi
                 values={shown.import_vrfs}
                 onChange={(values) => section.update({ import_vrfs: values })}
                 vrfs={vrfs}
-                extraOptions={[{ label: DEFAULT_VRF, value: DEFAULT_VRF }]}
+                extraOptions={keywordOptions(capabilities?.values.import_vrf_keywords ?? [])}
                 disabled={section.saving}
               />
             </div>

@@ -442,7 +442,7 @@ describe("screens", () => {
 
   it("labels the passive-interface default option from the shared catalog", () => {
     const page = read("RipngContent.tsx");
-    assert.match(page, /\{ label: tc\("shown\.default"\), value: "default" \}/);
+    assert.match(page, /keywordOptions\([^\n]*passive_interface_keywords[^\n]*\{ default: tc\("shown\.default"\) \}\)/);
   });
 
   it("reports a failed picker list load unless it is a 403", () => {

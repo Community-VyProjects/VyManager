@@ -106,6 +106,10 @@ class PPPoEServerMapper(VersionedNodeMapper):
         """Keywords ``thread-count`` takes besides a number."""
         return ["all", "half"]
 
+    def pado_delay_keywords(self) -> List[str]:
+        """What ``pado-delay`` takes beside a number."""
+        return ["disable"]
+
     def ranges(self) -> Dict[str, Dict[str, float]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

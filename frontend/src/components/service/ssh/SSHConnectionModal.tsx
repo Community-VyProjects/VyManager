@@ -25,6 +25,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { wholeText } from "@/lib/validators/number-range";
+import { keywordOptions } from "@/lib/keyword-options";
 import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHConnectionModalProps {
@@ -146,7 +147,7 @@ export function SSHConnectionModal({
               values={vrfs}
               onChange={editList(setVrfs)}
               placeholder={t("connection.selectVrf")}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(capabilities.values.vrf_keywords, { default: tc("default") })}
               disabled={submitting}
             />
           </div>

@@ -147,6 +147,10 @@ class RouteMapMapper(VersionedNodeMapper):
 
         return parse_route_map_config(self, full_config)
 
+    def source_vrf_keywords(self) -> Tuple[str, ...]:
+        """What ``match source-vrf`` takes beside a VRF name."""
+        return ("default",)
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

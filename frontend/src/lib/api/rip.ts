@@ -111,6 +111,8 @@ export interface RipCapabilities {
   values: {
     /** `version`, and an interface's `send version` and `receive version`. */
     version: string[];
+    /** What `passive-interface` takes beside an interface name. */
+    passive_interface_keywords: string[];
   };
   ranges: RipRanges;
   instance_name?: string;

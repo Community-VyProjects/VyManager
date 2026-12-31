@@ -25,6 +25,7 @@ import {
   type RouteMapRuleForm,
   type SingleKey,
 } from "@/lib/api/route-map-save-ops";
+import { keywordOptions } from "@/lib/keyword-options";
 import { RouteMapEvpnMatchSection, RouteMapEvpnSetSection } from "./RouteMapEvpnSections";
 import type { RouteMapPickers, RouteMapRuleTab } from "./route-map-rule-form";
 
@@ -303,7 +304,7 @@ export function RouteMapRuleFields({
                       id={id("match_source_vrf")}
                       value={form.match_source_vrf}
                       onValueChange={(v) => set("match_source_vrf", v)}
-                      extraOptions={[{ label: tc("default"), value: "default" }]}
+                      extraOptions={keywordOptions(values.source_vrf_keywords, { default: tc("default") })}
                       disabled={saving}
                     />
                   </div>

@@ -284,7 +284,7 @@ export function IgmpProxyContent() {
           </Badge>
         );
       default:
-        return <span className="text-muted-foreground">-</span>;
+        return <Badge variant="secondary">{roleLabel(role)}</Badge>;
     }
   };
 

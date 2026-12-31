@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 
 /** The `timestamp interface` value that covers every interface. */
-export const ALL_INTERFACES = "all";
+const ALL_INTERFACES = "all";
 
 /**
  * Display text of hardware-timestamp values: `interface(name)` shows the `all`

@@ -167,7 +167,7 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
                             )
                         call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as exc:
-            # The mapper raises ValueError for an interface name the lab refuses.
+            # The mapper raises ValueError for an interface name or a role the lab refuses.
             raise HTTPException(status_code=400, detail=str(exc))
 
         if builder.is_empty():

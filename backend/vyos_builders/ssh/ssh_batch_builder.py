@@ -38,6 +38,7 @@ class SSHBatchBuilder(BatchBuilder):
                 "trusted_user_ca": TRUSTED_USER_CA in nodes,
             },
             "values": {
+                "vrf_keywords": m.vrf_keywords(),
                 "loglevels": m.loglevel_values(),
                 "ciphers": m.cipher_values(),
                 "macs": m.mac_values(),

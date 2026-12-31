@@ -17,6 +17,7 @@ import {
   newWanTest, wanHealthDraft, wanHealthIssue, wanTestTakes, type WanHealthDraft, type WanTestDraft,
 } from "@/lib/api/load-balancing-wan-ops";
 import { replaceAt } from "@/lib/replace-at";
+import { keywordOptions } from "@/lib/keyword-options";
 import { useWanIssueText } from "./WANFields";
 
 interface Props extends FormDialogHandlers {
@@ -69,7 +70,7 @@ export function WANInterfaceModal({ health, configured, capabilities, ...dialog 
           id="wan-health-nexthop"
           label={t("nexthopGateway")}
           required
-          keywords={capabilities.values.wan_nexthop_keywords.map((value) => ({ value, label: value }))}
+          keywords={keywordOptions(capabilities.values.wan_nexthop_keywords)}
           labels={{ none: tc("notSet"), custom: t("interfaceModal.nexthopAddress") }}
           placeholder="203.0.113.1"
           value={form.nexthop}

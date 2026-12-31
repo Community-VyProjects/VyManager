@@ -294,6 +294,10 @@ class LoadBalancingMapper(VersionedNodeMapper):
         """Keywords an interface health check's ``nexthop`` takes beside an address."""
         return ["dhcp"]
 
+    def wan_inbound_interface_keywords(self) -> List[str]:
+        """What a rule's ``inbound-interface`` takes beside an interface name."""
+        return ["any"]
+
     def wan_protocols(self) -> List[str]:
         return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
 

@@ -47,6 +47,8 @@ export interface LocalRouteCapabilitiesResponse {
   };
   values: {
     protocols: string[];
+    /** What the VRF leaf takes beside a VRF name. */
+    vrf_keywords: string[];
     /** Table names `set table` takes beside a number. */
     tables: string[];
   };

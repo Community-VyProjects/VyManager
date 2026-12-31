@@ -103,6 +103,10 @@ class FailoverMapper(VersionedNodeMapper):
 
         return parse_failover_config(self, full_config)
 
+    def target_vrf_keywords(self) -> List[str]:
+        """What ``check target <t> vrf`` takes beside a VRF name. 1.4 has no such leaf."""
+        return []
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

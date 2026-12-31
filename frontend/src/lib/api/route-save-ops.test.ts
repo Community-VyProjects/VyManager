@@ -70,6 +70,7 @@ const VALUES = {
   icmp_type_names: ["echo-reply", "echo-request"],
   icmpv6_types: ["echo-request", "packet-too-big"],
   tables: ["main"],
+  vrf_keywords: ["default"],
 };
 
 const CAPS14: RouteCapabilitiesResponse = {

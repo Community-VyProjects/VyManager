@@ -283,6 +283,7 @@ class SystemBatchBuilder(BatchBuilder):
                 "table_sizes": list(TABLE_SIZES),
                 "tcp_mss_probing": list(TCP_MSS_PROBING),
                 "lcd_models": list(m.lcd_models()),
+                "conntrack_inbound_interface_keywords": m.conntrack_inbound_interface_keywords(),
                 "conntrack_ignore_protocols": list(m.conntrack_ignore_protocols()),
                 "keyboard_layouts": list(KEYBOARD_LAYOUTS),
                 "time_formats": list(TIME_FORMATS),

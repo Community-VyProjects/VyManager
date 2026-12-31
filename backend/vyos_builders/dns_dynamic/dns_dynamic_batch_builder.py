@@ -52,6 +52,7 @@ class DNSDynamicBatchBuilder(BatchBuilder):
             "ranges": self.m.ranges(),
             "defaults": self.m.defaults(),
             "values": {
+                "vrf_keywords": self.m.vrf_keywords(),
                 "protocols": self.m.protocol_values(),
                 "ip_versions": self.m.ip_version_values(),
                 "password_max_length": self.m.password_max_length(),

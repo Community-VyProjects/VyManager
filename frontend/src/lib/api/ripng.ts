@@ -91,6 +91,8 @@ export interface RipNgCapabilities {
     redistribute: RipNgFeature & { protocols: string[] };
     timers: RipNgFeature;
   };
+  /** What `passive-interface` takes beside an interface name. */
+  values: { passive_interface_keywords: string[] };
   ranges: Partial<Record<RipNgRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;

@@ -10,8 +10,8 @@ import ts from "typescript";
 // written in the frontend: an item with a literal value, a list prop, or a `.map` that draws items,
 // over a literal array or a constant that holds one.
 //
-// It does not see a list a function builds, one passed through a prop of another name, or the extra
-// entries (`default`, `all`) of an interface or VRF picker.
+// It does not see a list a function builds, or one passed through a prop of another
+// name. A checkbox that sets one keyword (`set as-path exclude all`) is a toggle, not a list.
 
 const SRC = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -23,6 +23,7 @@ const REQUEST = "an argument of a VyManager route, not a CLI leaf";
 
 /** The pickers that write their items, by file and list (the constant, or the literal values). */
 const WRITTEN: Record<string, string> = {
+  "app/monitoring/page.tsx any": REQUEST,
   "app/onboarding/page.tsx 1.4|1.5|https|http": APP,
   "app/service/pppoe-server/page.tsx all|yes|no": APP,
   "components/authentication/GrantEditor.tsx ADMIN|OPERATOR|VIEWER": APP,
@@ -37,9 +38,12 @@ const WRITTEN: Record<string, string> = {
   "components/bgp/BgpPeerFields.tsx BGP_LOCAL_AS_MODES": NODE,
   "components/bgp/BgpPeerFields.tsx BGP_UPDATE_SOURCE_KINDS": FORM,
   "components/bug-report/BugReportModal.tsx CATEGORIES": APP,
-  "components/dashboard/RouterSetupWizard.tsx WAN_MODES": FORM,
+  "components/container/AttachmentMacSelect.tsx CUSTOM": FORM,
+  "components/container/ContainerModal.tsx CUSTOM": FORM,
+  "components/dashboard/RouterSetupWizard.tsx WAN_MODES": REQUEST,
   "components/dashboard/RouterSetupWizard.tsx simple|zones": FORM,
   "components/firewall/BridgeRuleModal.tsx FRAGMENT_MATCHES": NODE,
+  "components/interfaces/KeywordValueField.tsx CUSTOM_ITEM": FORM,
   "components/interfaces/MacsecModal.tsx mka|static": NODE,
   "components/interfaces/PseudoEthernetModal.tsx LEVELS": NODE,
   "components/interfaces/VirtualEthernetModal.tsx LEVELS": NODE,
@@ -80,6 +84,7 @@ const WRITTEN: Record<string, string> = {
   "components/service/dhcp-server/DHCPServerContent.tsx all": APP,
   "components/service/dhcp-server/DHCPServerModal.tsx new|existing": FORM,
   "components/service/dhcpv6-server/DHCPv6ServerAddressRangeModal.tsx start|prefix": NODE,
+  "components/service/dhcpv6-server/DHCPv6ServerContent.tsx ALL": APP,
   "components/service/dhcpv6-server/DHCPv6ServerStaticMappingModal.tsx mac|duid": NODE,
   "components/service/dns-dynamic/DNSDynamicEntryModal.tsx interface|web": NODE,
   "components/service/dns-forwarding/DNSForwardingAuthDomainModal.tsx RECORD_TYPES": NODE,
@@ -89,7 +94,7 @@ const WRITTEN: Record<string, string> = {
   "components/service/pppoe-server/SessionLabelRegistryDialog.tsx METRIC_OPTIONS": APP,
   "components/service/pppoe-server/SessionLabelRegistryDialog.tsx info|warning|danger|true|false|>|>=|<|<=": APP,
   "components/service/snmp/SNMPv3CredentialFields.tsx SECRET_MODES": NODE,
-  "components/session/BackupRestoreModal.tsx merge|replace": APP,
+  "components/session/BackupRestoreModal.tsx merge|replace": REQUEST,
   "components/sites/InstanceModal.tsx 1.4|1.5|https|http": APP,
   "components/system/PoweroffModal.tsx now|at|in": REQUEST,
   "components/system/RebootModal.tsx now|at|in": REQUEST,
@@ -105,7 +110,7 @@ const ITEMS = new Set(["SelectItem", "RadioGroupItem", "DropdownMenuRadioItem", 
 /** Items whose `value` is the picked value. */
 const VALUE_ITEMS = new Set(["SelectItem", "RadioGroupItem", "DropdownMenuRadioItem", "CommandItem", "option"]);
 /** Props that take the list of a picker. */
-const LISTS = new Set(["names", "keywords", "suggestions", "options"]);
+const LISTS = new Set(["names", "keywords", "suggestions", "options", "extraOptions"]);
 /** Array methods that keep the items of the array they are called on. */
 const KEEPS = new Set(["filter", "slice", "concat", "sort", "toSorted", "map", "flatMap"]);
 
@@ -192,6 +197,7 @@ function writtenPickers(source: Source, shared: Map<string, ts.Expression>): str
   const own = constants(source);
   const found = new Set<string>();
   const literals: string[] = [];
+  const constant = (name: string) => own.get(name) ?? shared.get(name);
   const add = (expression: ts.Expression) => writtenLists(expression, own, shared).forEach((list) => found.add(list));
   each(source.root, (node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
@@ -201,7 +207,8 @@ function writtenPickers(source: Source, shared: Map<string, ts.Expression>): str
         const name = attribute.name.getText();
         const value = ts.isJsxExpression(attribute.initializer) ? attribute.initializer.expression : attribute.initializer;
         if (!value || ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value) || ts.isJsxFragment(value)) continue;
-        if (VALUE_ITEMS.has(tag) && name === "value") literals.push(choice(value) ?? "");
+        if (VALUE_ITEMS.has(tag) && name === "value") literals.push(choice(value, constant) ?? "");
+        else if (name === "noneOption") literals.push(choice(value, constant) ?? "");
         else if (LISTS.has(name)) add(value);
       }
     }
@@ -256,6 +263,10 @@ describe("the values of an enumerated leaf", () => {
     assert.deepEqual(lists("const e = <NamedListSelect names={[...MODES]} />;"), ["MODES"]);
     assert.deepEqual(lists("const K = 'dhcp'; const e = <KeywordValueField keywords={[{ value: K, label: K }]} />;"), ["K"]);
     assert.deepEqual(lists('const e = <KeywordValueField keywords={[{ value: "dhcp", label: t("x") }]} />;'), ["dhcp"]);
+    assert.deepEqual(lists('const K = "disable"; const e = <datalist><option value={K} /></datalist>;'), ["K"]);
+    assert.deepEqual(lists('const e = <VrfSelect extraOptions={[{ label: tc("default"), value: "default" }]} />;'), ["default"]);
+    assert.deepEqual(lists('const e = <InterfaceSelect noneOption={{ label: "any", value: "any" }} />;'), ["any"]);
+    assert.deepEqual(lists('const e = <InterfaceSelect noneOption={{ label: tc("none"), value: "" }} />;'), []);
     // Served lists, the empty item and text drawn from a written list are fine.
     assert.deepEqual(lists(`const e = caps.values.mode.map((v) => ${item});`), []);
     assert.deepEqual(lists("const e = <NamedListSelect names={caps?.values.mode || []} labels={{ a: t(\"a\") }} />;"), []);

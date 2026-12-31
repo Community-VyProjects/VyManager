@@ -71,6 +71,7 @@ class PPPoEServerBatchBuilder(BatchBuilder):
                 "ipv6_interface_id_keywords": m.ipv6_interface_id_keywords(),
                 "ipv6_peer_interface_id_keywords": m.ipv6_peer_interface_id_keywords(),
                 "session_control_modes": m.session_control_modes(),
+                "pado_delay_keywords": m.pado_delay_keywords(),
                 "thread_count_keywords": m.thread_count_keywords(),
                 "log_levels": m.log_levels(),
             },

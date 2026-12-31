@@ -26,7 +26,7 @@ import {
 import { RpkiService, type RpkiCapabilities, type RpkiConfig, type RpkiWriteService } from "./rpki";
 import { ddnsSaveOps, type DdnsCapabilities, type DdnsWriteService, type DHCPDdnsConfig, type DHCPServerRanges } from "./dhcp-server";
 import type { DHCPv6RangeKey } from "./dhcpv6-server";
-import type { StaticRoute, StaticRouteLeafRanges } from "./static-routes";
+import type { StaticRoute, StaticRouteLeafRanges, StaticRoutesCapabilities } from "./static-routes";
 import {
   deleteStaticRouteOps,
   staticRouteSaveOps,
@@ -259,8 +259,8 @@ export interface VrfCapabilities {
     description_max_length: number;
   };
   ranges: { table: NumberRange; vni: NumberRange };
-  /** VRF static routes run the global route ops: these are the global bounds. */
-  static: { ranges: StaticRouteLeafRanges };
+  /** VRF static routes run the global route ops: these are the global values and bounds. */
+  static: { values: StaticRoutesCapabilities["values"]; ranges: StaticRouteLeafRanges };
   /** Null where a VRF has no DHCP server. */
   dhcp: { ranges: VrfDhcpRanges; values: VrfDhcpValues; fields: DdnsCapabilities["fields"] } | null;
   /** Null where a VRF has no DHCPv6 server. */

@@ -1056,7 +1056,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
           ruleNumber={firstFreeRuleNumber(rulesOf("static"), capabilities.ranges.rule_number)}
-          ranges={capabilities.ranges}
+          capabilities={capabilities}
           onSuccess={() => void reload()}
         />
       )}

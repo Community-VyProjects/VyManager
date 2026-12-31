@@ -53,6 +53,7 @@ import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 type TunnelTab = "general" | "addresses" | "parameters" | "ip" | "ipv6" | "advanced";
 
@@ -470,10 +471,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-encaplimit"
                       label={t("parameters.encapLimit")}
-                      keywords={tunnelValues(capabilities, "encaplimit_keywords").map((k) => ({
-                        value: k,
-                        label: k === ENCAPLIMIT_NONE ? t("parameters.encapLimitNone") : k,
-                      }))}
+                      keywords={keywordOptions(tunnelValues(capabilities, "encaplimit_keywords"), { [ENCAPLIMIT_NONE]: t("parameters.encapLimitNone") })}
                       labels={{
                         none: defaultText(tunnelDefault(capabilities, "parameters_ipv6_encaplimit")) ?? tc("default"),
                         custom: t("parameters.encapLimitCustom"),
@@ -490,10 +488,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                     <KeywordValueField
                       id="tunnel-flowlabel"
                       label={t("parameters.flowLabel")}
-                      keywords={tunnelValues(capabilities, "flowlabel_keywords").map((k) => ({
-                        value: k,
-                        label: k === FLOWLABEL_INHERIT ? t("parameters.flowLabelInherit") : k,
-                      }))}
+                      keywords={keywordOptions(tunnelValues(capabilities, "flowlabel_keywords"), { [FLOWLABEL_INHERIT]: t("parameters.flowLabelInherit") })}
                       labels={{
                         none: tc("none"),
                         custom: t("parameters.flowLabelCustom"),

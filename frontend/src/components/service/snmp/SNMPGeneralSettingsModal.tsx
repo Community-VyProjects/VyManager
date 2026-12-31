@@ -36,6 +36,7 @@ import { useSnmpMaskText } from "./useSnmpMaskText";
 import { listEditor, withDraftValue } from "@/lib/multi-value-drafts";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
+import { keywordOptions } from "@/lib/keyword-options";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
 
 interface Props {
@@ -176,7 +177,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
               noneLabel={t("general.defaultRoutingTable")}
               value={draft.vrf}
               onValueChange={(vrf) => update({ vrf })}
-              extraOptions={[{ label: tc("default"), value: "default" }]}
+              extraOptions={keywordOptions(capabilities.values.vrf_keywords, { default: tc("default") })}
               disabled={saving}
             />
           </div>

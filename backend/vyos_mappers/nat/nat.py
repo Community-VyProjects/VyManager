@@ -121,6 +121,10 @@ class NATMapper(VersionedNodeMapper):
         """Group types under source and destination rule ``source|destination group`` on both labs."""
         return list(NAT_GROUP_TYPES)
 
+    def static_inbound_interface_keywords(self) -> List[str]:
+        """What a static rule's ``inbound-interface`` takes beside an interface name."""
+        return ["any"]
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 

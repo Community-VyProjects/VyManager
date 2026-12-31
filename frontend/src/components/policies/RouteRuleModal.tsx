@@ -39,6 +39,7 @@ import {
   type SingleKey,
 } from "@/lib/api/route-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 import { isDescriptionProblem } from "@/lib/validators/description";
 import { usePickLists } from "@/hooks/usePickLists";
@@ -53,6 +54,7 @@ import {
   type GroupKind,
 } from "./route-rule-form";
 import { isFieldRange } from "@/lib/save-issue";
+import { keywordOptions } from "@/lib/keyword-options";
 
 const PICKS = ["firewallGroups"] as const;
 
@@ -82,6 +84,7 @@ export function RouteRuleModal({
   const t = useTranslations("routeRuleModal");
   const tp = useTranslations("routePolicy");
   const tc = useTranslations("common");
+  const list = useProblemLists();
   const rangeLabels = {
     icmpCodeRange: t("icmp.code"),
     icmpTypeRange: t("icmp.type"),
@@ -140,7 +143,7 @@ export function RouteRuleModal({
           : isFieldRange(rangeLabels, key) ? tc("rangeError", { field: rangeLabels[key], ...params })
           : isFieldRange(setLabels, key) ? tc("rowError", { name: t("tabs.set"), error: tc("rangeError", { field: setLabels[key], ...params }) })
           : isSharedPolicyError(key) ? tp(`policyErrors.${key}`, params)
-          : t(`errors.${key}`, params),
+          : t(`errors.${key}`, { ...params, ...list(issue.lists) }),
       );
       return;
     }
@@ -802,7 +805,7 @@ export function RouteRuleModal({
                   id="rr-set-vrf"
                   value={form.set_vrf}
                   onValueChange={(v) => set("set_vrf", v)}
-                  extraOptions={[{ label: tc("default"), value: "default" }]}
+                  extraOptions={keywordOptions(caps.values.vrf_keywords, { default: tc("default") })}
                   disabled={saving}
                 />
               </div>

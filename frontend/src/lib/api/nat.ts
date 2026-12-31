@@ -197,6 +197,8 @@ export interface NATCapabilities {
     protocols: string[];
     packet_types: string[];
     load_balance_hashes: string[];
+    /** What a static rule's `inbound-interface` takes beside an interface name. */
+    static_inbound_interface_keywords: string[];
     /** What a source rule's `translation address` takes beside an address. */
     source_translation_keywords: string[];
     address_mappings: string[];

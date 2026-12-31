@@ -22,10 +22,10 @@ import { Loader2, Plus, Settings, Trash2 } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
 import {
   advancedProblem,
-  PADO_DISABLE,
   type PPPoEAdvancedDraft,
   type PPPoEPadoDelayRow,
 } from "@/lib/api/pppoe-server-save-ops";
+import { useProblemLists } from "@/components/network/EthernetSubInterfaceFields";
 import { caughtMessage } from "@/lib/api-error";
 
 interface AdvancedSettingsModalProps {
@@ -60,6 +60,7 @@ export function logLevelLabels(t: (key: LogLevelKey) => string): Record<string, 
 export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AdvancedSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
+  const list = useProblemLists();
   const [draft, setDraft] = useState<PPPoEAdvancedDraft>(() => ({
     log_level: config.log.level || "",
     pado_delays: config.pado_delays.map((d) => ({ delay: d.delay, sessions: d.sessions || "" })),
@@ -91,11 +92,11 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   };
 
   const handleSubmit = async () => {
-    const issue = advancedProblem(draft, capabilities.ranges);
+    const issue = advancedProblem(draft, capabilities);
     if (issue) {
       setError(
         issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advanced.fwmark"), ...issue.params })
-          : t(`advanced.${issue.problem}`, issue.params),
+          : t(`advanced.${issue.problem}`, { ...issue.params, ...list(issue.lists) }),
       );
       return;
     }
@@ -187,7 +188,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             </div>
           ))}
           <datalist id="pppoe-pado-delay-keywords">
-            <option value={PADO_DISABLE} />
+            {capabilities.values.pado_delay_keywords.map((k) => <option key={k} value={k} />)}
           </datalist>
 
           <Separator />

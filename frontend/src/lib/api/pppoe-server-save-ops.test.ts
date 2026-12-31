@@ -70,6 +70,9 @@ const RANGES: PPPoERanges = {
   lcp_echo: { min: 1, max: 9999999999 },
 };
 
+/** What the advanced check reads of the capabilities. */
+const CAPS = { ranges: RANGES, values: { pado_delay_keywords: ["disable"] } };
+
 const THREAD_KEYWORDS = ["all", "half"];
 
 function radius(overrides: Partial<PPPoERadiusSettings> = {}): PPPoERadiusSettings {
@@ -764,7 +767,7 @@ describe("advancedOps", () => {
 
   it("sends nothing for an untouched save", () => {
     assert.deepEqual(advancedOps(current, advancedDraft(current)), []);
-    assert.equal(advancedProblem(advancedDraft(current), RANGES), null);
+    assert.equal(advancedProblem(advancedDraft(current), CAPS), null);
   });
 
   it("edits PADO delays in one batch keyed by delay", () => {
@@ -791,21 +794,21 @@ describe("advancedOps", () => {
 
   it("rejects the PADO combinations the lab verify refuses", () => {
     const draft = (rows: { delay: string; sessions: string }[]) => advancedDraft(config(), { pado_delays: rows });
-    assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "" }]), RANGES)?.problem, "padoDisableNeedsSessions");
-    assert.equal(advancedProblem(draft([{ delay: "1", sessions: "" }, { delay: "2", sessions: "" }]), RANGES)?.problem,
+    assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "" }]), CAPS)?.problem, "padoDisableNeedsSessions");
+    assert.equal(advancedProblem(draft([{ delay: "1", sessions: "" }, { delay: "2", sessions: "" }]), CAPS)?.problem,
       "padoOneWithoutSessions");
-    assert.deepEqual(advancedProblem(draft([{ delay: "disable", sessions: "100" }, { delay: "5", sessions: "200" }]), RANGES),
+    assert.deepEqual(advancedProblem(draft([{ delay: "disable", sessions: "100" }, { delay: "5", sessions: "200" }]), CAPS),
       { problem: "padoAfterDisable", params: { delay: "5" } });
-    assert.equal(advancedProblem(draft([{ delay: "5", sessions: "1" }, { delay: "5 ", sessions: "2" }]), RANGES)?.problem,
+    assert.equal(advancedProblem(draft([{ delay: "5", sessions: "1" }, { delay: "5 ", sessions: "2" }]), CAPS)?.problem,
       "duplicatePadoDelay");
-    assert.equal(advancedProblem(draft([{ delay: "0", sessions: "1" }]), RANGES)?.problem, "padoDelayInvalid");
-    assert.equal(advancedProblem(draft([{ delay: "", sessions: "1" }]), RANGES)?.problem, "padoDelayRequired");
-    assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "300" }, { delay: "5", sessions: "200" }]), RANGES), null);
+    assert.equal(advancedProblem(draft([{ delay: "0", sessions: "1" }]), CAPS)?.problem, "padoDelayInvalid");
+    assert.equal(advancedProblem(draft([{ delay: "", sessions: "1" }]), CAPS)?.problem, "padoDelayRequired");
+    assert.equal(advancedProblem(draft([{ delay: "disable", sessions: "300" }, { delay: "5", sessions: "200" }]), CAPS), null);
   });
 
   it("requires the connection-limit rate format; burst and timeout stay free-form", () => {
     const limits = (overrides: Partial<PPPoEAdvancedDraft>) =>
-      advancedProblem(advancedDraft(config(), { limits_enabled: true, ...overrides }), RANGES);
+      advancedProblem(advancedDraft(config(), { limits_enabled: true, ...overrides }), CAPS);
     assert.equal(limits({ limits_connection_limit: "60/sec" }), null);
     assert.equal(limits({ limits_connection_limit: "10/min" }), null);
     assert.deepEqual(limits({ limits_connection_limit: "60" }),
@@ -815,7 +818,7 @@ describe("advancedOps", () => {
     assert.equal(limits({ limits_connection_limit: "60/secs" })?.problem, "connectionLimitFormat");
     assert.equal(limits({ limits_burst: "anything", limits_timeout: "anything" }), null);
     // Disabled limits are deleted, so their leftovers are not checked.
-    assert.equal(advancedProblem(advancedDraft(config(), { limits_enabled: false, limits_connection_limit: "60" }), RANGES), null);
+    assert.equal(advancedProblem(advancedDraft(config(), { limits_enabled: false, limits_connection_limit: "60" }), CAPS), null);
   });
 
   it("turns a bare section on with its node and off with one delete", () => {
@@ -862,7 +865,7 @@ describe("advancedOps", () => {
       { op: "delete_snmp_master_agent" },
       { op: "delete_script_on_up" },
     ]);
-    assert.equal(advancedProblem(advancedDraft(current, { shaper_fwmark: "0" }), RANGES)?.problem, "fwmarkRange");
+    assert.equal(advancedProblem(advancedDraft(current, { shaper_fwmark: "0" }), CAPS)?.problem, "fwmarkRange");
   });
 });
 
@@ -953,8 +956,8 @@ describe("the shared range checks", () => {
   it("reads every bounded leaf through the shared whole-number check, at most 10 digits", () => {
     const off = config();
     // The largest bound (shaper fwmark) still fits in 10 digits.
-    assert.equal(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483647" }), RANGES), null);
-    assert.deepEqual(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483648" }), RANGES),
+    assert.equal(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483647" }), CAPS), null);
+    assert.deepEqual(advancedProblem(advancedDraft(off, { shaper_enabled: true, shaper_fwmark: "2147483648" }), CAPS),
       { problem: "fwmarkRange", params: { min: 1, max: 2147483647 } });
     // Leading zeros do not count as digits: the number is read.
     assert.equal(generalProblem(off, generalDraft(off, { max_concurrent_sessions: "00000000001" }), RANGES, THREAD_KEYWORDS), null);
@@ -981,10 +984,10 @@ describe("the shared range checks", () => {
 
   it("checks a PADO delay by the shared range and keeps the disable keyword", () => {
     const draft = (rows: { delay: string; sessions: string }[]) => advancedDraft(config(), { pado_delays: rows });
-    assert.equal(advancedProblem(draft([{ delay: "999999", sessions: "1" }]), RANGES), null);
-    assert.deepEqual(advancedProblem(draft([{ delay: "1000000", sessions: "1" }]), RANGES),
-      { problem: "padoDelayInvalid", params: { delay: "1000000", min: 1, max: 999999 } });
-    assert.deepEqual(advancedProblem(draft([{ delay: "5", sessions: "1000000" }]), RANGES),
+    assert.equal(advancedProblem(draft([{ delay: "999999", sessions: "1" }]), CAPS), null);
+    assert.deepEqual(advancedProblem(draft([{ delay: "1000000", sessions: "1" }]), CAPS),
+      { problem: "padoDelayInvalid", params: { delay: "1000000", min: 1, max: 999999 }, lists: { keywords: ["disable"] } });
+    assert.deepEqual(advancedProblem(draft([{ delay: "5", sessions: "1000000" }]), CAPS),
       { problem: "padoSessionsRange", params: { min: 1, max: 999999, delay: "5" } });
   });
 });
@@ -1119,9 +1122,9 @@ describe("the served bounds", () => {
     assert.deepEqual(generalProblem(current, generalDraft(current, { mtu: "1400" }), { ...RANGES, mtu: only }, THREAD_KEYWORDS),
       { problem: "mtuRange", params: only });
     const pado = advancedDraft(current, { pado_delays: [{ delay: "9", sessions: "9" }] });
-    assert.equal(advancedProblem(pado, RANGES), null);
-    assert.deepEqual(advancedProblem(pado, { ...RANGES, pado_delay: only }), { problem: "padoDelayInvalid", params: { delay: "9", ...only } });
-    assert.deepEqual(advancedProblem(pado, { ...RANGES, pado_sessions: only }), { problem: "padoSessionsRange", params: { delay: "9", ...only } });
+    assert.equal(advancedProblem(pado, CAPS), null);
+    assert.deepEqual(advancedProblem(pado, { ...CAPS, ranges: { ...RANGES, pado_delay: only } }), { problem: "padoDelayInvalid", params: { delay: "9", ...only }, lists: { keywords: ["disable"] } });
+    assert.deepEqual(advancedProblem(pado, { ...CAPS, ranges: { ...RANGES, pado_sessions: only } }), { problem: "padoSessionsRange", params: { delay: "9", ...only } });
     assert.equal(isVlanValue("7-9", only), false);
   });
 });

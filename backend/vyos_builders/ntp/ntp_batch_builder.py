@@ -118,6 +118,10 @@ class NTPBatchBuilder(BatchBuilder):
                     "values": self.m.receive_filter_values(),
                 },
             },
+            "values": {
+                "vrf_keywords": self.m.vrf_keywords(),
+                "timestamp_interface_keywords": self.m.timestamp_interface_keywords(),
+            },
             "ranges": self.m.ranges(),
         }
 

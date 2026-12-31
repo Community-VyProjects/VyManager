@@ -69,6 +69,7 @@ import {
 import { Loads } from "@/lib/overlapping-reads";
 import { useLinkedSection } from "@/hooks/useLinkedSection";
 import { RIP_TABS } from "@/lib/query-tabs";
+import { keywordOptions } from "@/lib/keyword-options";
 
 /** The label of each overview field a range error names. */
 const OVERVIEW_LABELS = {
@@ -103,6 +104,7 @@ export function RipContent() {
 
   const [config, setConfig] = useState<RipConfig | null>(null);
   const [capabilities, setCapabilities] = useState<RipCapabilities | null>(null);
+  const passiveKeywords = keywordOptions(capabilities?.values.passive_interface_keywords ?? [], { default: tc("shown.default") });
   const versions = capabilities?.values.version ?? [];
   const versionLabels = Object.fromEntries(versions.map((v) => [v, t("versionOption", { value: v })]));
   const [loading, setLoading] = useState(true);
@@ -530,7 +532,7 @@ export function RipContent() {
                 placeholder={inputPlaceholder}
                 className="flex-1"
                 filter={(item) => !items.includes(item.name)}
-                noneOption={items.includes("default") ? undefined : { label: tc("shown.default"), value: "default" }}
+                extraOptions={passiveKeywords.filter(({ value }) => !items.includes(value))}
               />
             ) : (
               <Input

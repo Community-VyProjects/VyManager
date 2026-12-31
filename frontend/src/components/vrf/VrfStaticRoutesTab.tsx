@@ -285,6 +285,7 @@ export function VrfStaticRoutesTab({
           family={family}
           existing={editRoute}
           features={features}
+          vrfKeywords={capabilities.static.values.vrf_keywords}
           ranges={capabilities.static.ranges}
           configured={routes.map((route) => route.destination)}
         />

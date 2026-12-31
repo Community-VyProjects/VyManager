@@ -40,6 +40,8 @@ export type RoutingTableDeleteSubject =
 interface RoutingTablesAccordionProps {
   tables: RoutingTable[];
   features: StaticRouteFeatures;
+  /** What a route's VRF takes beside a VRF name, from capabilities. */
+  vrfKeywords: string[];
   /** Numeric bounds, from capabilities. */
   ranges: StaticRouteRanges;
   /** The user may change static routes; without it the accordion only shows them. */
@@ -50,7 +52,7 @@ interface RoutingTablesAccordionProps {
 
 type RouteEdit = { tableId: number; family: RouteFamily; route: StaticRoute | null };
 
-export function RoutingTablesAccordion({ tables, features, ranges, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
+export function RoutingTablesAccordion({ tables, features, vrfKeywords, ranges, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
   // The subjects stay set after close so the title, scope and locked fields do not flip
@@ -237,6 +239,7 @@ export function RoutingTablesAccordion({ tables, features, ranges, canWrite, onR
               family={routeEdit.family}
               existing={routeEdit.route}
               features={features}
+              vrfKeywords={vrfKeywords}
               ranges={ranges}
               configured={configured}
             />

@@ -248,6 +248,7 @@ class FailoverBatchBuilder(BatchBuilder):
 
         return {
             "version": self.version,
+            "values": {"target_vrf_keywords": mapper.target_vrf_keywords()},
             "ranges": mapper.ranges(),
             "features": {
                 "routes": {"supported": True},
