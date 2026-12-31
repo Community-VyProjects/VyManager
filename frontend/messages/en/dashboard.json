@@ -6,7 +6,6 @@
     "title": "Dashboard",
     "subtitle": "Welcome to VyManager - Professional VyOS Management Interface",
     "saveLayout": "Save Layout",
-    "addCard": "Add Card",
     "exitEdit": "Exit Edit",
     "editDashboard": "Edit Dashboard",
     "openBeta": "Open Beta",
@@ -117,7 +116,6 @@
     "sent": "sent"
   },
   "bgp": {
-    "title": "BGP Sessions",
     "remoteAs": "remote AS",
     "prefixes": "prefixes received / sent",
     "uptime": "uptime",
@@ -127,7 +125,6 @@
     "noNeighbors": "No BGP neighbors."
   },
   "hardwareSensors": {
-    "title": "Hardware Sensors",
     "high": "High {value}",
     "criticalThreshold": "Critical {value}",
     "noSensors": "No hardware sensors available (may be running in a virtualized environment).",
@@ -139,7 +136,6 @@
     "avgCpuTemp": "AVG CPU Temp"
   },
   "interfaceStatistics": {
-    "title": "Interface Statistics",
     "filterPlaceholder": "Filter...",
     "sort": "Sort",
     "count": "{count, plural, one {# interface} other {# interfaces}}",
@@ -177,7 +173,6 @@
     "noTunnels": "No active IPSec tunnels."
   },
   "networkSpeed": {
-    "title": "Network Speed",
     "selectShort": "Select…",
     "noInterfacesAvailable": "No interfaces available",
     "now": "now",
@@ -199,13 +194,11 @@
     "groupSiteToSite": "Site-to-Site"
   },
   "pppoe": {
-    "title": "PPPoE Statistics",
     "activeSessions": "{count, plural, one {# active session} other {# active sessions}}",
     "resume": "Resume",
     "pause": "Pause"
   },
   "qos": {
-    "title": "QoS Statistics",
     "notApplied": "QoS is not applied to any interface. Attach a policy to an interface to see live traffic here.",
     "stale": "“{name}” no longer has QoS applied — showing all interfaces.",
     "drops": "{count, plural, one {# drop} other {# drops}}",
@@ -214,7 +207,6 @@
     "classTooltipDrops": "{bytes} · {packets, plural, one {# pkt} other {# pkts}} · {drops, plural, one {# drop} other {# drops}}"
   },
   "systemInfo": {
-    "title": "System Information",
     "built": "Built: {date}",
     "loadAverage": "Load Average",
     "uptime": "Uptime {value}",
@@ -226,7 +218,6 @@
     "diskUsage": "Disk Usage"
   },
   "transceiver": {
-    "title": "Digital Diagnostic Monitoring",
     "noDiagnostics": "No ethernet transceiver diagnostics found.",
     "scanned": "{count, plural, one {# interface scanned} other {# interfaces scanned}}",
     "okCount": "{count} OK",
@@ -238,14 +229,12 @@
     "noTransceiver": "No transceiver"
   },
   "vrrp": {
-    "title": "VRRP / High Availability",
     "priority": "priority",
     "prio": "prio {priority}",
     "lastTransition": "last transition",
     "noGroups": "No active VRRP groups."
   },
   "firewallHits": {
-    "title": "Firewall Hits",
     "ofTotal": "{shown} of {total}",
     "none": "No firewall hits yet.",
     "rule": "Rule",
@@ -253,7 +242,6 @@
     "packetsTitle": "packets"
   },
   "wireGuard": {
-    "title": "WireGuard Peers",
     "never": "Never",
     "justNow": "Just now",
     "connected": "Connected",

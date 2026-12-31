@@ -132,7 +132,7 @@ function AddCardControl({ onAddCard }: { onAddCard: (cardType: string) => void }
     <>
       <Button onClick={() => setOpen(true)}>
         <Plus className="h-4 w-4 mr-2" />
-        {t("page.addCard")}
+        {t("addCardModal.addCard")}
       </Button>
       <AddCardModal open={open} onOpenChange={setOpen} onAddCard={onAddCard} />
     </>

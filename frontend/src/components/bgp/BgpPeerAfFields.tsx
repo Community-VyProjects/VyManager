@@ -146,7 +146,7 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disa
           <p className="text-sm font-medium">{t("peerAf.attributeUnchanged")}</p>
           <div className="flex flex-wrap gap-4">
             {flag("attribute_unchanged_as_path", "peerAf.attributeUnchangedAsPath")}
-            {flag("attribute_unchanged_med", "peerAf.attributeUnchangedMed")}
+            {flag("attribute_unchanged_med", "content.params.bestpath.med.label")}
             {flag("attribute_unchanged_next_hop", "peerAf.attributeUnchangedNextHop")}
           </div>
         </div>

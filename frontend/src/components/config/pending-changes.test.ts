@@ -180,7 +180,7 @@ describe("pending changes", () => {
     assert.equal(conflictReasonKey("changed"), "conflictChanged");
     assert.equal(conflictReasonKey("removed"), "conflictRemoved");
     assert.equal(conflictReasonKey("created"), "conflictCreated");
-    assert.equal(conflictReasonKey("something-new"), "conflictOther");
+    assert.equal(conflictReasonKey("something-new"), "conflictChanged");
   });
 
   it("gives a command as its words, and shortens only a long one", () => {

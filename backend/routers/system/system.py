@@ -417,6 +417,11 @@ class ConntrackIgnoreRule(BaseModel):
     destination_address: Optional[str] = None
     destination_port: Optional[str] = None
     inbound_interface: Optional[str] = None
+    # Group name (a leading ``!`` inverts) by CLI leaf: ``address-group``, ``port-group``, ...
+    source_groups: Dict[str, str] = Field(default_factory=dict)
+    destination_groups: Dict[str, str] = Field(default_factory=dict)
+    # ``syn``, or ``not syn`` for a flag matched as not set.
+    tcp_flags: List[str] = Field(default_factory=list)
 
 
 class ConntrackTcpTimeouts(BaseModel):

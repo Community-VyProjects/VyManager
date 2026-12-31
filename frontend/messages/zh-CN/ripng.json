@@ -13,12 +13,6 @@
     "addPassiveIfaceFailed": "添加被动接口失败",
     "saveFiltersFailed": "保存过滤器失败"
   },
-  "stats": {
-    "networks": "网络",
-    "aggregateAddresses": "聚合地址",
-    "interfaces": "接口",
-    "redistribute": "重分发"
-  },
   "tabs": {
     "overview": "概览",
     "networks": "网络",
@@ -56,8 +50,7 @@
     "description": "将其他协议的路由重分发到 RIPng",
     "empty": "未配置重分发",
     "protocol": "协议",
-    "metric": "度量值",
-    "routeMap": "路由映射"
+    "metric": "度量值"
   },
   "filters": {
     "distributeLists": "分发列表",

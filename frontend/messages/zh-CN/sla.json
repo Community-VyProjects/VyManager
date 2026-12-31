@@ -6,7 +6,6 @@
     "loadFailed": "加载 SLA 配置失败",
     "subtitle": "SLA 监测 — OWAMP 和 TWAMP 测量服务器",
     "editSettings": "编辑设置",
-    "removeService": "移除 SLA",
     "enabledCount": "{count, plural, =0 {未启用任何测量服务器} other {已启用 # 个测量服务器}}",
     "owampServer": "OWAMP 服务器",
     "twampServer": "TWAMP 服务器",

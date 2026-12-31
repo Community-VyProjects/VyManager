@@ -179,7 +179,7 @@ export function WireGuardPeersCard({
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 shrink-0">
         <div className="flex items-center gap-2">
           <Shield className="h-5 w-5 text-primary" />
-          <CardTitle className="text-lg font-medium">{t("wireGuard.title")}</CardTitle>
+          <CardTitle className="text-lg font-medium">{t("addCardModal.cards.wireguardPeers.name")}</CardTitle>
           {data && totalPeers > 0 && (
             <Badge
               variant={connectedPeers === totalPeers ? "default" : "secondary"}

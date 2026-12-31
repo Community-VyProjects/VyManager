@@ -205,6 +205,8 @@ export interface SystemCapabilities {
   };
   conntrack: {
     available_modules: string[];
+    /** `source|destination group` leaves an ignore rule can match by, per family. */
+    ignore_groups: Record<string, string[]>;
   };
   features: {
     /** ``frr profile`` values; empty on a version without the node. */
@@ -221,6 +223,8 @@ export interface SystemCapabilities {
     conntrack_log_levels: string[];
     conntrack_tcp_loose: string[];
     conntrack_rule_families: string[];
+    /** `conntrack ignore` rule `tcp flags`; each also goes under `not`. */
+    conntrack_tcp_flags: string[];
     conntrack_tcp_states: string[];
     conntrack_rule_udp_states: string[];
     conntrack_timeout_udp_states: string[];
@@ -423,6 +427,11 @@ export interface ConntrackIgnoreRule {
   destination_address: string | null;
   destination_port: string | null;
   inbound_interface: string | null;
+  /** Group name (a leading `!` inverts) by CLI leaf (`address-group`). */
+  source_groups: Record<string, string>;
+  destination_groups: Record<string, string>;
+  /** `syn`, or `not syn` for a flag matched as not set. */
+  tcp_flags: string[];
 }
 
 export interface ConntrackLogEntry {

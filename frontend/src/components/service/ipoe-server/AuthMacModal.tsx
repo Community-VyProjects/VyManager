@@ -104,7 +104,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="ipoe-auth-mac-interface">{t("authMacModal.interface")}</Label>
+            <Label htmlFor="ipoe-auth-mac-interface">{t("interfaces.interface")}</Label>
             {isEdit ? (
               <Input id="ipoe-auth-mac-interface" value={selectedIface} disabled />
             ) : (
@@ -117,7 +117,7 @@ export function AuthMacModal({ open, onOpenChange, onSuccess, capabilities, exis
             )}
           </div>
           <div className="space-y-2">
-            <Label htmlFor="ipoe-auth-mac-address">{t("authMacModal.macAddress")}</Label>
+            <Label htmlFor="ipoe-auth-mac-address">{t("localAuth.macAddress")}</Label>
             <Input
               id="ipoe-auth-mac-address"
               value={mac}

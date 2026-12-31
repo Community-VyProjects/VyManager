@@ -85,6 +85,9 @@
     "deleted": "{family} rule {id} deleted",
     "deleteConfirm": "Delete {family} rule {id}?",
     "stateRequired": "Set at least one timeout; to remove them all, delete the rule",
-    "portNeedsTcpOrUdp": "A source or destination port needs protocol tcp or udp"
+    "portNeedsTcpOrUdp": "A port or port group needs protocol tcp or udp",
+    "tcpFlagsNeedTcp": "TCP flags need protocol tcp",
+    "sourceExclusive": "Source takes only one of an address, an address group, a network group and a domain group",
+    "destinationExclusive": "Destination takes only one of an address, an address group, a network group and a domain group"
   }
 }

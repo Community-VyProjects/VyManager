@@ -19,7 +19,6 @@
     "deleteBgp": {
       "title": "删除 BGP",
       "description": "删除此路由器的全部 BGP 配置？",
-      "confirm": "删除 BGP",
       "dependentVrfs": "以下 VRF 拥有自己的 BGP 实例，无法删除此 BGP 实例：{vrfs}。请先删除这些 VRF 中的 BGP。"
     },
     "subtitle": "边界网关协议 - 自治系统路由",
@@ -27,7 +26,6 @@
     "active": "活动",
     "shutdown": "已关闭",
     "peerGroups": "对等体组",
-    "addressFamilies": "地址族",
     "overviewTab": "概览",
     "parametersTab": "参数",
     "bmpTab": "BMP",
@@ -39,9 +37,6 @@
       "deleteTarget": "删除目标"
     },
     "applyChange": "应用更改",
-    "address": "地址",
-    "remoteAs": "远端 AS",
-    "peerGroup": "对等体组",
     "prefix": "前缀",
     "routeMap": "路由映射",
     "yes": "是",
@@ -64,7 +59,6 @@
     },
     "peerGroupsTab": {
       "description": "将通用设置应用到多个邻居的模板",
-      "add": "添加对等体组",
       "empty": "尚未配置对等体组",
       "emptyHint": "创建对等体组，将共享设置应用到多个邻居",
       "members": "成员",
@@ -90,7 +84,6 @@
       "ibgp": "iBGP",
       "table": "表",
       "backdoor": "后门",
-      "distanceTitle": "管理距离",
       "distanceHelp": "此地址族中 eBGP、iBGP 和本地路由的距离，以及按前缀的距离。",
       "distancePrefixes": "按前缀的距离",
       "distanceValue": "距离",
@@ -291,7 +284,6 @@
     "remoteAsInvalid": "远程 AS 必须是 {words} 或 {min} 到 {max} 之间的整数。",
     "peerGroup": "对等体组",
     "updateSource": "更新源",
-    "shutdown": "关闭",
     "passive": "被动",
     "overrideCapability": "覆盖能力",
     "strictCapabilityMatch": "严格能力匹配",
@@ -397,8 +389,7 @@
     "maximumPrefix": "最大前缀数",
     "maximumPrefixOut": "最大出向前缀数",
     "allowasIn": "Allowas-In 次数",
-    "weight": "权重",
-    "submit": "添加邻居"
+    "weight": "权重"
   },
   "peerGroupModal": {
     "editTitle": "编辑对等体组",
@@ -406,8 +397,7 @@
     "editDescription": "修改“{name}”的 BGP 对等体组配置。",
     "addDescription": "配置新的 BGP 对等体组。",
     "nameRequired": "对等体组名称为必填项",
-    "nameExists": "对等体组 {name} 已存在。",
-    "submit": "添加对等体组"
+    "nameExists": "对等体组 {name} 已存在。"
   },
   "peerAf": {
     "prefixListImport": "前缀列表（导入）",
@@ -423,7 +413,6 @@
     "addpathTxPerAs": "发送 Add-Path：每个 AS 的最佳路径",
     "attributeUnchanged": "保持不变的属性",
     "attributeUnchangedAsPath": "AS 路径",
-    "attributeUnchangedMed": "MED",
     "attributeUnchangedNextHop": "下一跳",
     "disableSendCommunity": "不发送团体属性",
     "disableSendCommunityStandard": "标准",

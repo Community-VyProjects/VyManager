@@ -590,7 +590,7 @@ export function BabelContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{interfaceCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   </div>
                 </div>
               </CardContent>

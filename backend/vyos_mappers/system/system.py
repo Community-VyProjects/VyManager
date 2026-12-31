@@ -119,6 +119,13 @@ CONNTRACK_LOG_PROTOCOLS: Tuple[str, ...] = ("icmp", "other", "tcp", "udp")
 CONNTRACK_LOG_LEVELS: Tuple[str, ...] = ("info", "debug")
 CONNTRACK_TCP_LOOSE: Tuple[str, ...] = ("enable", "disable")
 CONNTRACK_RULE_FAMILIES: Tuple[str, ...] = ("ipv4", "ipv6")
+# Children of ``conntrack ignore <af> rule <n> source|destination group``.
+CONNTRACK_IGNORE_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "ipv4": ("address-group", "domain-group", "network-group", "port-group"),
+    "ipv6": ("address-group", "domain-group", "mac-group", "network-group", "port-group"),
+}
+# Children of ``conntrack ignore <af> rule <n> tcp flags`` and of its ``not``.
+CONNTRACK_TCP_FLAGS: Tuple[str, ...] = ("ack", "cwr", "ecn", "fin", "psh", "rst", "syn", "urg")
 CONNTRACK_TCP_STATES: Tuple[str, ...] = (
     "close",
     "close-wait",
@@ -429,6 +436,15 @@ class SystemMapper(VersionedNodeMapper):
     def lcd_models(self) -> Tuple[str, ...]:
         """``lcd model`` values. 1.5 adds a model."""
         return LCD_MODELS
+
+    def conntrack_ignore_groups(self) -> Dict[str, Tuple[str, ...]]:
+        """The ``conntrack ignore`` rule groups a rule can match by, per family.
+
+        Both labs have three more IPv6 leaves that match nothing: the commit looks a
+        domain-group or port-group up under a name no group has and refuses it, and a
+        mac-group commits but is left out of the rule, which then matches more.
+        """
+        return {"ipv4": CONNTRACK_IGNORE_GROUPS["ipv4"], "ipv6": ("address-group", "network-group")}
 
     def conntrack_ignore_protocols(self) -> Tuple[str, ...]:
         """``conntrack ignore`` rule ``protocol`` values. 1.5 adds ``all`` and ``tcp_udp``."""
@@ -897,6 +913,30 @@ class SystemMapper(VersionedNodeMapper):
 
     def get_delete_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str) -> List[str]:
         return self.get_conntrack_ignore_rule_path(af, rule) + ["inbound-interface"]
+
+    def get_conntrack_ignore_rule_src_group_path(self, af: str, rule: str, group: str, name: str) -> List[str]:
+        return self.get_delete_conntrack_ignore_rule_src_group_path(af, rule, group) + [name]
+
+    def get_delete_conntrack_ignore_rule_src_group_path(self, af: str, rule: str, group: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["source", "group", group]
+
+    def get_conntrack_ignore_rule_dst_group_path(self, af: str, rule: str, group: str, name: str) -> List[str]:
+        return self.get_delete_conntrack_ignore_rule_dst_group_path(af, rule, group) + [name]
+
+    def get_delete_conntrack_ignore_rule_dst_group_path(self, af: str, rule: str, group: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["destination", "group", group]
+
+    def get_conntrack_ignore_rule_tcp_flag_path(self, af: str, rule: str, flag: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_tcp_flags_path(af, rule) + [flag]
+
+    def get_conntrack_ignore_rule_tcp_flag_not_path(self, af: str, rule: str, flag: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_tcp_flags_not_path(af, rule) + [flag]
+
+    def get_conntrack_ignore_rule_tcp_flags_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["tcp", "flags"]
+
+    def get_conntrack_ignore_rule_tcp_flags_not_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_tcp_flags_path(af, rule) + ["not"]
 
     # Conntrack timeout custom rules
     def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:

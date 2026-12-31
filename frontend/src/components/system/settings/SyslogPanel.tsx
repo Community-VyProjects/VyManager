@@ -104,13 +104,13 @@ function FacilityCard({
       return;
     }
     setError(null);
-    if (await run(() => send(facility, level), t("syslog.facilitySet", { facility }), setError)) setAdding(false);
+    if (await run(() => send(facility, level), t("saved", { name: facility }), setError)) setAdding(false);
   };
 
   /** A level changed in the table: a refusal names the facility it was for. */
   const changeLevel = (name: string, next: string) => {
     setError(null);
-    void run(() => send(name, next), t("syslog.facilitySet", { facility: name }), (message) =>
+    void run(() => send(name, next), t("saved", { name }), (message) =>
       setError(tc("rowError", { name, error: message })),
     );
   };

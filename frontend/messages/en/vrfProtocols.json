@@ -2,10 +2,7 @@
   "tabs": {
     "editSettings": "Edit Settings",
     "viewRawConfig": "View Raw Config",
-    "active": "Active",
-    "sharedNetworks": "Shared Networks",
-    "subnets": "Subnets",
-    "staticMappings": "Static Mappings"
+    "active": "Active"
   },
   "bgp": {
     "rawTitle": "BGP Raw Configuration — {vrf}",

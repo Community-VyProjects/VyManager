@@ -88,6 +88,7 @@ import { RuleReorderBanner } from "@/components/ui/rule-reorder-banner";
 import { reorderMoveCount } from "@/lib/rule-list";
 import { cn } from "@/lib/utils";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
+import { ConntrackIgnoreMatchFields } from "./ConntrackIgnoreMatchFields";
 import {
   EditableCard,
   FlagField,
@@ -169,8 +170,12 @@ function RuleSortableRow({
   });
   const style = { transform: CSS.Transform.toString(transform), transition };
   const anyLabel = <span className="text-muted-foreground">{tc("shown.any")}</span>;
-  const endpoint = (address: string | null, port: string | null) =>
-    [address, port ? `:${port}` : ""].filter(Boolean).join("") || anyLabel;
+  const endpoint = (address: string | null, port: string | null, groups: Record<string, string>) => {
+    const own = [address, port ? `:${port}` : ""].filter(Boolean).join("");
+    const lines = [own, ...Object.entries(groups).map(([group, name]) => `${group} ${name}`)].filter(Boolean);
+    return lines.length > 0 ? lines.map((line) => <div key={line}>{line}</div>) : anyLabel;
+  };
+  const ignore = "tcp_flags" in rule ? rule : null;
   return (
     <TableRow ref={setNodeRef} style={style} className={isOver ? "border-t-4 border-t-primary" : undefined}>
       {!isReadOnly && (
@@ -189,10 +194,13 @@ function RuleSortableRow({
       <TableCell><Badge variant="outline" className="text-xs">{rule.ip_version}</Badge></TableCell>
       <TableCell className="text-xs">{rule.description ?? <span className="text-muted-foreground">—</span>}</TableCell>
       {kind === "ignore" && (
-        <TableCell className="font-mono text-xs">{("protocol" in rule && rule.protocol) || anyLabel}</TableCell>
+        <TableCell className="font-mono text-xs">
+          {ignore?.protocol || anyLabel}
+          {ignore && ignore.tcp_flags.length > 0 && <div>{ignore.tcp_flags.join(", ")}</div>}
+        </TableCell>
       )}
-      <TableCell className="font-mono text-xs">{endpoint(rule.source_address, rule.source_port)}</TableCell>
-      <TableCell className="font-mono text-xs">{endpoint(rule.destination_address, rule.destination_port)}</TableCell>
+      <TableCell className="font-mono text-xs">{endpoint(rule.source_address, rule.source_port, ignore?.source_groups ?? {})}</TableCell>
+      <TableCell className="font-mono text-xs">{endpoint(rule.destination_address, rule.destination_port, ignore?.destination_groups ?? {})}</TableCell>
       <TableCell className="font-mono text-xs">{rule.inbound_interface ?? <span className="text-muted-foreground">—</span>}</TableCell>
       {kind === "timeout" && (
         <TableCell className="font-mono text-xs">{timeoutSummary(rule)}</TableCell>
@@ -228,6 +236,9 @@ interface RuleModalProps {
   families: string[];
   /** Ignore rule `protocol` values (capabilities `values`). */
   protocols: string[];
+  /** Ignore rule group leaves per family and TCP flags (capabilities). */
+  ignoreGroups: Record<string, string[]>;
+  tcpFlags: string[];
   tcpStates: string[];
   udpStates: string[];
   /** Timeout state value bounds (capabilities `ranges`). */
@@ -247,6 +258,8 @@ function ConntrackRuleModal({
   rules,
   families,
   protocols,
+  ignoreGroups,
+  tcpFlags,
   tcpStates,
   udpStates,
   timeoutRange,
@@ -367,7 +380,16 @@ function ConntrackRuleModal({
               <Select
                 value={draft.family}
                 disabled={!!loaded}
-                onValueChange={(family) => setDraft({ ...draft, family, rule: nextConntrackRuleNumber(rules, family, ruleRange) })}
+                onValueChange={(family) =>
+                  // The two families name different groups.
+                  setDraft({
+                    ...draft,
+                    family,
+                    rule: nextConntrackRuleNumber(rules, family, ruleRange),
+                    sourceGroups: {},
+                    destinationGroups: {},
+                  })
+                }
               >
                 <SelectTrigger id="ct-rule-family"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -402,6 +424,16 @@ function ConntrackRuleModal({
             {field("destinationAddress", t("destinationAddress"))}
             {field("destinationPort", t("destinationPort"))}
           </div>
+          {kind === "ignore" && (
+            <ConntrackIgnoreMatchFields
+              family={draft.family}
+              draft={draft}
+              loaded={loaded}
+              onChange={(next) => setDraft({ ...draft, ...next })}
+              ignoreGroups={ignoreGroups}
+              tcpFlags={tcpFlags}
+            />
+          )}
           <div className="space-y-1">
             <Label htmlFor="ct-rule-inbound" className="text-xs">{t("inboundInterface")}</Label>
             <InterfaceSelect
@@ -1107,6 +1139,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         rules={loadedRules(ruleKind)}
         families={values.conntrack_rule_families}
         protocols={values.conntrack_ignore_protocols}
+        ignoreGroups={capabilities.conntrack.ignore_groups}
+        tcpFlags={values.conntrack_tcp_flags}
         tcpStates={tcpStates}
         udpStates={values.conntrack_rule_udp_states}
         timeoutRange={ranges.conntrack_timeout}

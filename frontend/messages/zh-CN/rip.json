@@ -15,12 +15,6 @@
     "addPassiveIfaceFailed": "添加被动接口失败",
     "saveFiltersFailed": "保存过滤器失败"
   },
-  "stats": {
-    "version": "版本",
-    "networks": "网络",
-    "interfaces": "接口",
-    "redistribute": "重分发"
-  },
   "tabs": {
     "overview": "概览",
     "networks": "网络",
@@ -63,8 +57,7 @@
     "description": "将其他协议的路由重分发到 RIP",
     "empty": "未配置重分发",
     "protocol": "协议",
-    "metric": "度量值",
-    "routeMap": "路由映射"
+    "metric": "度量值"
   },
   "filters": {
     "distributeLists": "分发列表",
@@ -122,7 +115,6 @@
     "keyId": "密钥 ID",
     "addKey": "添加密钥",
     "plaintextPlaceholder": "密码（最多 {max} 字节）",
-    "sendVersion": "发送版本",
     "receiveVersion": "接收版本",
     "disable": "禁用",
     "poisonReverse": "毒性逆转"

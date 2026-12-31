@@ -5,8 +5,6 @@
     "generalSettings": "General Settings",
     "active": "Active",
     "configured": "Configured",
-    "deleteService": "Delete SNMP",
-    "removeV3": "Remove SNMPv3",
     "secretStored": "Set",
     "tabs": {
       "general": "General",
@@ -122,7 +120,6 @@
     "saveFailed": "Failed to save the listen address",
     "errors": {
       "addressRequired": "An IP address is required",
-      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "Listen address \"{address}\" already exists"
     }
   },
@@ -156,8 +153,6 @@
     "communityKeep": "Leave blank to keep the stored community",
     "saveFailed": "Failed to save the trap target",
     "errors": {
-      "addressRequired": "A target IP address is required",
-      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "Trap target \"{address}\" already exists",
       "communityRequired": "A community is required"
     }
@@ -177,6 +172,16 @@
       "scriptRequired": "A script is required",
       "scriptInvalid": "Script {value} must be a file name in /config/user-data: lowercase letters, digits and . - _, not starting with a dot"
     }
+  },
+  "errors": {
+    "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
+    "targetRequired": "A target IP address is required",
+    "authRequired": "An authentication key is required",
+    "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
+    "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
+    "privacyRequired": "A privacy key is required",
+    "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
+    "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits"
   },
   "credential": {
     "authTitle": "Authentication",
@@ -217,13 +222,7 @@
       "nameExists": "User \"{name}\" already exists",
       "engineIdRequired": "Set the SNMPv3 engine ID in the general settings before adding users",
       "groupRequired": "A group is required",
-      "authTypeNeedsKeys": "Changing the authentication type needs a new authentication key and a new privacy key",
-      "authRequired": "An authentication key is required",
-      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
-      "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
-      "privacyRequired": "A privacy key is required",
-      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
-      "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits"
+      "authTypeNeedsKeys": "Changing the authentication type needs a new authentication key and a new privacy key"
     }
   },
   "v3Trap": {
@@ -232,15 +231,7 @@
     "description": "Send authenticated inform/trap notifications to a target",
     "saveFailed": "Failed to save the SNMPv3 trap target",
     "errors": {
-      "addressRequired": "A target IP address is required",
-      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "SNMPv3 trap target \"{address}\" already exists",
-      "authRequired": "An authentication key is required",
-      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
-      "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
-      "privacyRequired": "A privacy key is required",
-      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
-      "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits",
       "authRekeyRequired": "The authentication type changed: enter the encrypted authentication key of {address} again",
       "privacyRekeyRequired": "The authentication type changed: enter the encrypted privacy key of {address} again"
     }

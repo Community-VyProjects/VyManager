@@ -683,7 +683,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{areaCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.areas")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.areas")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -696,7 +696,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{ifaceCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   </div>
                 </div>
               </CardContent>

@@ -35,6 +35,12 @@ FACILITIES = [
 ]  # fmt: skip
 LEVELS = ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "all"]
 
+# The commit takes no domain-group or port-group on an IPv6 rule, and drops a mac-group from it (both labs).
+IGNORE_GROUPS = {
+    "ipv4": ["address-group", "domain-group", "network-group", "port-group"],
+    "ipv6": ["address-group", "network-group"],
+}
+
 CAPS_V1_4 = {
     "syslog": {
         "local_target": "global",
@@ -46,6 +52,7 @@ CAPS_V1_4 = {
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp"],
+        "ignore_groups": IGNORE_GROUPS,
     },
     "features": {"frr_profile": {"profiles": []}},
     "performance_multi": False,
@@ -64,6 +71,7 @@ CAPS_V1_5 = {
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "rtsp", "sip", "sqlnet", "tftp"],
+        "ignore_groups": IGNORE_GROUPS,
     },
     "features": {"frr_profile": {"profiles": ["traditional", "datacenter"]}},
     "performance_multi": True,
@@ -125,6 +133,7 @@ SHARED_VALUES = {
     "conntrack_log_levels": ["info", "debug"],
     "conntrack_tcp_loose": ["enable", "disable"],
     "conntrack_rule_families": ["ipv4", "ipv6"],
+    "conntrack_tcp_flags": ["ack", "cwr", "ecn", "fin", "psh", "rst", "syn", "urg"],
     "conntrack_tcp_states": [
         "close", "close-wait", "established", "fin-wait", "last-ack", "syn-recv", "syn-sent", "time-wait",
     ],
@@ -546,10 +555,47 @@ def test_batch_answers_400_for_an_ignore_protocol_outside_the_lab_list(monkeypat
     service = SystemService(version)
     response = _batch(system_client(monkeypatch, service), item, (op, value))
     assert response.status_code == 400
-    prefix = "conntrack ignore protocol must be one of: "
+    prefix = "conntrack ignore protocol must be a number from 0 to 255, or a name, one of: "
     assert response.json()["detail"].startswith(prefix)
     listed = response.json()["detail"].removeprefix(prefix).split(", ")
     assert "tcp" in listed and refused not in listed
+    assert service.batches == []
+
+
+def test_batch_splits_an_ignore_group_and_flag_onto_the_rule(monkeypatch):
+    service = SystemService("1.5")
+    response = _batch(
+        system_client(monkeypatch, service),
+        "ipv4",
+        ("set_conntrack_ignore_rule_src_group", "10,port-group,!WEB"),
+        ("delete_conntrack_ignore_rule_dst_group", "10,address-group"),
+        ("set_conntrack_ignore_rule_tcp_flag_not", "10,ack"),
+        ("delete_conntrack_ignore_rule_tcp_flags", "10"),
+    )
+    assert response.status_code == 200, response.text
+    rule = ["system", "conntrack", "ignore", "ipv4", "rule", "10"]
+    assert service.batches == [
+        [
+            {"op": "set", "path": [*rule, "source", "group", "port-group", "!WEB"]},
+            {"op": "delete", "path": [*rule, "destination", "group", "address-group"]},
+            {"op": "set", "path": [*rule, "tcp", "flags", "not", "ack"]},
+            {"op": "delete", "path": [*rule, "tcp", "flags"]},
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    "op, value, detail",
+    [
+        ("set_conntrack_ignore_rule_src_group", "10,mac-group,PHONES", "conntrack ignore ipv4 group must be one of: "),
+        ("set_conntrack_ignore_rule_tcp_flag", "10,sin", "tcp flag must be one of: "),
+    ],
+)
+def test_batch_answers_400_for_an_ignore_group_or_flag_the_lab_lacks(monkeypatch, op, value, detail):
+    service = SystemService("1.5")
+    response = _batch(system_client(monkeypatch, service), "ipv4", (op, value))
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith(detail)
     assert service.batches == []
 
 

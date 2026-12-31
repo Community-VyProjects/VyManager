@@ -114,7 +114,7 @@ export function DHCPFailoverModal({
         </DialogHeader>
         <fieldset disabled={loading} className="space-y-3 py-2 min-w-0">
           <div className="space-y-1">
-            <Label htmlFor="failover-mode">{t("failover.mode")}</Label>
+            <Label htmlFor="failover-mode">{t("mode")}</Label>
             <NamedListSelect
               id="failover-mode"
               value={form.mode ?? ""}

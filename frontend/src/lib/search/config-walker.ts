@@ -277,7 +277,7 @@ function pageLabel(title: string, i18n: SearchI18n): string {
 
 function buildFieldTypeLabel(value: unknown, i18n: SearchI18n): string {
   if (typeof value === "boolean") return i18n.t("uiFields.types.toggle");
-  return i18n.t("uiFields.types.input");
+  return i18n.t("kinds.uiField");
 }
 
 export interface ConfigWalkOptions {

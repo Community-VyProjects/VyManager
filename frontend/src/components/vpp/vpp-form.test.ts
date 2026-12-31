@@ -97,7 +97,7 @@ describe("VPP dialogs", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
     assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
-    assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
+    assert.ok(page.includes('t("table.showingInterfaces", { shown: items.length, total: vppRows[vppSubTab].length })'));
     assert.ok(source("./VppModal.tsx").includes('numberField(st, "mtu", t("form.mtu"), ranges && vppMtuRange(st, ranges))'));
   });
 

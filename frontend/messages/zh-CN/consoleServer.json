@@ -9,10 +9,8 @@
     "removeAll": "全部移除",
     "empty": "尚未配置串口控制台设备",
     "colDevice": "设备",
-    "colAlias": "别名",
     "colSpeed": "波特率",
-    "colConfig": "配置",
-    "colSshPort": "SSH 端口"
+    "colConfig": "配置"
   },
   "deleteDevice": {
     "title": "移除控制台设备",

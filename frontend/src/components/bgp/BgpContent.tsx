@@ -130,7 +130,7 @@ const DISTANCE_FIELDS = [
 ] as const;
 
 const BMP_FIELDS = [
-  ["address", "content.address", null],
+  ["address", "neighborModal.address", null],
   ["port", "port", "port"],
   ["min_retry", "content.bmp.minRetry", "bmp_min_retry"],
   ["max_retry", "content.bmp.maxRetry", "bmp_max_retry"],
@@ -759,7 +759,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           {discardWarning(discarding)}
                         </>
                       ),
-                      confirmLabel: t("content.deleteBgp.confirm"),
+                      confirmLabel: t("content.deleteBgp.title"),
                       failedMessage: t("content.saveFailed"),
                       destructive: true,
                       commit: () => service.deleteBgp(),
@@ -795,7 +795,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
               [Users, "bg-primary/10", "text-primary", neighborCount, t("content.neighbors")],
               [Network, "bg-green-500/10", "text-green-500", activeNeighbors, t("content.active")],
               [Users, "bg-blue-500/10", "text-blue-500", peerGroupCount, t("content.peerGroups")],
-              [Globe, "bg-orange-500/10", "text-orange-500", afCount, t("content.addressFamilies")],
+              [Globe, "bg-orange-500/10", "text-orange-500", afCount, t("form.addressFamilies")],
             ] as const).map(([Icon, background, colour, count, label]) => (
               <Card key={label}>
                 <CardContent className="p-4">
@@ -832,7 +832,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                 )}
               </TabsTrigger>
               <TabsTrigger value="address-families" disabled={writeBusy}>
-                {t("content.addressFamilies")}
+                {t("form.addressFamilies")}
                 {afCount > 0 && (
                   <Badge variant="secondary" className="ml-2">{afCount}</Badge>
                 )}
@@ -940,13 +940,13 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t("content.address")}</TableHead>
-                          <TableHead>{t("content.remoteAs")}</TableHead>
+                          <TableHead>{t("neighborModal.address")}</TableHead>
+                          <TableHead>{t("form.remoteAs")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
-                          <TableHead>{t("content.peerGroup")}</TableHead>
+                          <TableHead>{t("form.peerGroup")}</TableHead>
                           <TableHead>{t("content.bfd")}</TableHead>
-                          <TableHead>{t("content.addressFamilies")}</TableHead>
+                          <TableHead>{t("form.addressFamilies")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
@@ -1032,7 +1032,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                 {hasWritePermission && (
                   <Button size="sm" onClick={() => openPeerGroupModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
-                    {t("content.peerGroupsTab.add")}
+                    {t("peerGroupModal.addTitle")}
                   </Button>
                 )}
               </div>
@@ -1048,7 +1048,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                     {hasWritePermission && (
                       <Button size="sm" onClick={() => openPeerGroupModal(null)} disabled={writeBusy}>
                         <Plus className="h-4 w-4 mr-2" />
-                        {t("content.peerGroupsTab.add")}
+                        {t("peerGroupModal.addTitle")}
                       </Button>
                     )}
                   </CardContent>
@@ -1060,12 +1060,12 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("content.remoteAs")}</TableHead>
+                          <TableHead>{t("form.remoteAs")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead>{t("content.bfd")}</TableHead>
                           <TableHead>{t("content.peerGroupsTab.members")}</TableHead>
-                          <TableHead>{t("content.addressFamilies")}</TableHead>
+                          <TableHead>{t("form.addressFamilies")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>

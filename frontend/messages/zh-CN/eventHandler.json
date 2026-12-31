@@ -5,7 +5,6 @@
     "configured": "已配置",
     "subtitle": "基于 systemd-journal 的事件触发器",
     "addEvent": "添加事件",
-    "removeService": "移除事件处理",
     "emptyTitle": "尚未配置事件",
     "emptyHint": "添加事件，在日志条目匹配时触发脚本。",
     "colPattern": "匹配模式",

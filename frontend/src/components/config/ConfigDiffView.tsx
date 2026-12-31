@@ -33,19 +33,19 @@ export function ConfigDiffView({ diff }: { diff: ConfigDiff }) {
         {hasAdded && (
           <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
             <Plus className="h-3 w-3 mr-1" />
-            {t("diff.addedBadge", { count: summary.added })}
+            {t("diff.added", { count: summary.added })}
           </Badge>
         )}
         {hasRemoved && (
           <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
             <Minus className="h-3 w-3 mr-1" />
-            {t("diff.removedBadge", { count: summary.removed })}
+            {t("diff.removed", { count: summary.removed })}
           </Badge>
         )}
         {hasModified && (
           <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
             <Edit className="h-3 w-3 mr-1" />
-            {t("diff.modifiedBadge", { count: summary.modified })}
+            {t("diff.modified", { count: summary.modified })}
           </Badge>
         )}
         {!hasAdded && !hasRemoved && !hasModified && (

@@ -59,7 +59,6 @@
     "editFiltering": "编辑过滤",
     "defaultAction": "默认动作",
     "redirectUrl": "重定向 URL",
-    "autoUpdateHour": "自动更新时间（小时）",
     "safeSearch": "安全搜索",
     "allowIpaddrUrl": "允许 IP 地址形式的 URL",
     "allowCategories": "允许的类别",
@@ -104,7 +103,6 @@
     "usernameAttribute": "用户名属性",
     "bindPassword": "绑定密码",
     "filterExpression": "过滤表达式",
-    "persistentConnection": "持久连接",
     "save": "保存认证设置"
   },
   "peer": {

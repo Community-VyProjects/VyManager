@@ -1116,6 +1116,49 @@ describe("named entry ops", () => {
     for (const kind of ["ignore", "timeout"] as const) assert.equal(conntrackRuleDeleteOps(kind, "010")[0].value, "010");
   });
 
+  it("ignore rule groups: set, replaced, inverted and cleared per leaf", () => {
+    const stored = {
+      rule_id: "10", ip_version: "ipv4", source_groups: { "address-group": "LAN", "port-group": "WEB" },
+      destination_groups: { "network-group": "DMZ" }, tcp_flags: [],
+    } as unknown as Parameters<typeof conntrackRuleValues>[0];
+    const before = conntrackRuleValues(stored, "ipv4", "5");
+    assert.deepEqual(conntrackRuleOps("ignore", before, before), []);
+    const after = {
+      ...before,
+      sourceGroups: { "address-group": "", "port-group": "!WEB" },
+      destinationGroups: { "network-group": "DMZ", "port-group": "SSH" },
+    };
+    assert.deepEqual(conntrackRuleOps("ignore", before, after), [
+      { op: "delete_conntrack_ignore_rule_src_group", value: "10,address-group" },
+      { op: "set_conntrack_ignore_rule_src_group", value: "10,port-group,!WEB" },
+      { op: "set_conntrack_ignore_rule_dst_group", value: "10,port-group,SSH" },
+    ]);
+    const created = { ...conntrackRuleValues(null, "ipv6", "5"), sourceGroups: { "address-group": "LAN6", "network-group": "" } };
+    assert.deepEqual(conntrackRuleOps("ignore", null, created), [
+      { op: "set_conntrack_ignore_rule", value: "5" },
+      { op: "set_conntrack_ignore_rule_src_group", value: "5,address-group,LAN6" },
+    ]);
+  });
+
+  it("ignore rule TCP flags: an emptied list or `not` is deleted as a node", () => {
+    const rule = (tcpFlags: string[]) => ({ ...conntrackRuleValues(null, "ipv4", "10"), protocol: "tcp", tcpFlags });
+    const ops = (from: string[], to: string[]) => conntrackRuleOps("ignore", rule(from), rule(to));
+    assert.deepEqual(ops(["syn", "not ack"], ["not ack", "syn"]), []);
+    assert.deepEqual(ops([], ["syn", "not ack"]), [
+      { op: "set_conntrack_ignore_rule_tcp_flag", value: "10,syn" },
+      { op: "set_conntrack_ignore_rule_tcp_flag_not", value: "10,ack" },
+    ]);
+    assert.deepEqual(ops(["syn", "not ack"], []), [{ op: "delete_conntrack_ignore_rule_tcp_flags", value: "10" }]);
+    assert.deepEqual(ops(["syn", "not ack", "not rst"], ["syn"]), [{ op: "delete_conntrack_ignore_rule_tcp_flags_not", value: "10" }]);
+    assert.deepEqual(ops(["syn", "not ack", "not rst"], ["syn", "not ack"]), [
+      { op: "delete_conntrack_ignore_rule_tcp_flag_not", value: "10,rst" },
+    ]);
+    assert.deepEqual(ops(["syn", "not ack"], ["not syn", "not ack"]), [
+      { op: "delete_conntrack_ignore_rule_tcp_flag", value: "10,syn" },
+      { op: "set_conntrack_ignore_rule_tcp_flag_not", value: "10,syn" },
+    ]);
+  });
+
   it("an edit of a rule stored as 010 names 010", () => {
     const stored = { rule_id: "010", ip_version: "ipv4", description: "old" };
     for (const kind of ["ignore", "timeout"] as const) {

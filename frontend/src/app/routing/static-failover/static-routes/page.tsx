@@ -303,7 +303,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
         <div className="p-6 pb-4 border-b border-border">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h1 className="text-3xl font-bold text-foreground">{t("page.title")}</h1>
+              <h1 className="text-3xl font-bold text-foreground">{t("layout.routes.static.name")}</h1>
               <p className="text-muted-foreground mt-2">
                 {t("page.subtitle")}
               </p>
@@ -420,7 +420,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="routes">
-                {t("page.title")}
+                {t("layout.routes.static.name")}
                 {totalRoutes > 0 && (
                   <Badge variant="secondary" className="ml-2">{totalRoutes}</Badge>
                 )}

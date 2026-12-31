@@ -94,7 +94,7 @@ export function BgpListenCard({ config, capabilities, service, canEdit, screen, 
                   />
                 </div>
                 <div className="flex-1 space-y-1">
-                  <Label htmlFor={`bgp-listen-range-${index}-peer-group`} className="text-xs">{t("content.peerGroup")}</Label>
+                  <Label htmlFor={`bgp-listen-range-${index}-peer-group`} className="text-xs">{t("form.peerGroup")}</Label>
                   <NamedListSelect
                     id={`bgp-listen-range-${index}-peer-group`}
                     value={row.peerGroup}

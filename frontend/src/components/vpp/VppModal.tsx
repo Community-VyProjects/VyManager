@@ -488,7 +488,7 @@ export function VppModal({
           </div>
           <MultiValueInput
             id={`vpp-vif-${i}-addresses`}
-            label={t("vif.addresses")}
+            label={t("tabs.addresses")}
             values={v.addresses}
             onChange={(addresses) => patchVif(i, { addresses })}
             draft={drafts.vifAddresses[i] ?? ""}

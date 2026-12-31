@@ -192,18 +192,49 @@ export function faSflowProblem(
   return null;
 }
 
-/** Keys under `rule` in the systemConntrack messages. */
-export type ConntrackIgnoreProblem = "portNeedsTcpOrUdp";
+/** The TCP flags after a tick: the commit refuses a flag matched both ways, so ticking one way clears the other. */
+export function toggledTcpFlags(before: string[], next: string[]): string[] {
+  const added = next.find((flag) => !before.includes(flag));
+  if (!added) return next;
+  const opposite = added.startsWith("not ") ? added.slice(4) : `not ${added}`;
+  return next.filter((flag) => flag !== opposite);
+}
 
-/** An ignore rule with a source or destination port needs protocol tcp or udp (lab: "Port requires tcp or udp"). */
+/** Keys under `rule` in the systemConntrack messages. */
+export type ConntrackIgnoreProblem = "portNeedsTcpOrUdp" | "tcpFlagsNeedTcp" | "sourceExclusive" | "destinationExclusive";
+
+const holdsText = (value: string | undefined) => (value ?? "").trim() !== "";
+
+/** The `group` leaves that name addresses; a side takes one of them, or an address (lab). */
+const ADDRESS_GROUPS = ["address-group", "network-group", "domain-group"];
+
+function addressMatches(address: string, groups: Record<string, string>): number {
+  return [address, ...ADDRESS_GROUPS.map((group) => groups[group])].filter(holdsText).length;
+}
+
+/**
+ * What the commit refuses in an ignore rule (lab): a port or port group without protocol tcp or udp, TCP
+ * flags without protocol tcp (the number 6 is no tcp to it), and a side with more than one of an address,
+ * an address group, a network group and a domain group.
+ */
 export function conntrackIgnoreProblem(draft: {
   protocol: string;
+  sourceAddress: string;
   sourcePort: string;
+  sourceGroups: Record<string, string>;
+  destinationAddress: string;
   destinationPort: string;
+  destinationGroups: Record<string, string>;
+  tcpFlags: string[];
 }): ConntrackIgnoreProblem | null {
-  const hasPort = draft.sourcePort.trim() !== "" || draft.destinationPort.trim() !== "";
+  if (addressMatches(draft.sourceAddress, draft.sourceGroups) > 1) return "sourceExclusive";
+  if (addressMatches(draft.destinationAddress, draft.destinationGroups) > 1) return "destinationExclusive";
+  const hasPort = [
+    draft.sourcePort, draft.destinationPort, draft.sourceGroups["port-group"], draft.destinationGroups["port-group"],
+  ].some(holdsText);
   const protocol = draft.protocol.trim();
   if (hasPort && protocol !== "tcp" && protocol !== "udp") return "portNeedsTcpOrUdp";
+  if (draft.tcpFlags.length > 0 && protocol !== "tcp") return "tcpFlagsNeedTcp";
   return null;
 }
 

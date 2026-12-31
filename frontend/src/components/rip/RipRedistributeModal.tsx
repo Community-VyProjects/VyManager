@@ -141,7 +141,7 @@ export function RipRedistributeModal({
 
           {/* Route Map */}
           <div className="space-y-2">
-            <Label htmlFor="rip-redist-route-map"><OptionalText label={t("redistribute.routeMap")} /></Label>
+            <Label htmlFor="rip-redist-route-map"><OptionalText label={t("overview.routeMap")} /></Label>
             <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} disabled={loading} />
           </div>
         </div>

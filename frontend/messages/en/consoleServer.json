@@ -9,10 +9,8 @@
     "removeAll": "Remove All",
     "empty": "No serial console devices configured",
     "colDevice": "Device",
-    "colAlias": "Alias",
     "colSpeed": "Speed",
-    "colConfig": "Config",
-    "colSshPort": "SSH Port"
+    "colConfig": "Config"
   },
   "deleteDevice": {
     "title": "Remove Console Device",
