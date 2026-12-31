@@ -63,9 +63,9 @@ def _dump(version, tree):
 
 @pytest.mark.parametrize("version, tree", [("1.4", TREE_V1_4), ("1.5", TREE_V1_5)])
 def test_no_required_secret_is_returned(version, tree):
-    """RADIUS/TACACS server keys and user passwords never leave the router."""
+    """RADIUS/TACACS server keys, user passwords and one-time password keys never leave the router."""
     text = json.dumps(_dump(version, tree))
-    for secret in ("secret", "secret2", '"k"', "$6$abc", "proxypass"):
+    for secret in ("secret", "secret2", '"k"', "$6$abc", "proxypass", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
         assert secret not in text, secret
     assert _dump(version, tree)["proxy"]["password"] == "***"
 
@@ -124,6 +124,17 @@ def test_a_single_multi_value_parses_as_a_list(version):
     assert parsed["login_radius"]["source_addresses"] == ["192.0.2.1"]
     assert parsed["config_management"]["archive_locations"] == ["sftp://b/cfg/"]
     assert parsed["sflow"]["interfaces"] == ["eth0"]
+
+
+def test_the_principals_and_operator_groups_of_a_user():
+    def user(**nodes):
+        return _dump("1.5", {"system": {"login": {"user": {"alice": nodes}}}})["login"]["users"][0]
+
+    several = user(authentication={"principal": ["ann", "bob"]}, operator={"group": ["noc", "audit"]})
+    assert several["principals"] == ["ann", "bob"] and several["operator_groups"] == ["noc", "audit"]
+    one = user(authentication={"principal": "ann"}, operator={"group": "noc"})
+    assert one["principals"] == ["ann"] and one["operator_groups"] == ["noc"]
+    assert one["otp"] is None and one["disabled"] is False
 
 
 def test_every_op_leaf_has_a_key():

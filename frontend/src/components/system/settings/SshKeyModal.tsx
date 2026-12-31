@@ -20,10 +20,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { OptionalText } from "@/components/ui/optional-text";
 import { Key } from "lucide-react";
 import { systemSettingsService, type LoginSshKey } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
 import { sshKeyProblem } from "./login-form";
+
+const OPTIONS_EXAMPLE = 'from="192.0.2.0/24",no-pty';
 
 interface Props {
   open: boolean;
@@ -46,6 +49,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
   const [keyName, setKeyName] = useState(sshKey?.key_name ?? "");
   const [keyType, setKeyType] = useState(sshKey?.key_type ?? "");
   const [keyData, setKeyData] = useState("");
+  const [options, setOptions] = useState(sshKey?.options ?? "");
   const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,7 +62,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
     e.preventDefault();
     setError(null);
 
-    const problem = sshKeyProblem({ keyName, keyType, keyData }, isEdit ? null : existingNames);
+    const problem = sshKeyProblem({ keyName, keyType, keyData, options }, isEdit ? null : existingNames);
     if (problem) {
       setError(problem === "exists" ? tc("alreadyConfigured", { name: keyName.trim() }) : t(`sshModal.${problem}`));
       return;
@@ -67,8 +71,8 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
     const name = sshKey?.key_name ?? keyName.trim();
     const send = () =>
       sshKey
-        ? systemSettingsService.updateSshKey(username, sshKey, keyType, keyData)
-        : systemSettingsService.addSshKey(username, name, keyType, keyData.trim());
+        ? systemSettingsService.updateSshKey(username, sshKey, keyType, keyData, options)
+        : systemSettingsService.addSshKey(username, name, keyType, keyData, options);
     if (await run(send, t("sshModal.saved", { key: name }), setError)) onOpenChange(false);
   };
 
@@ -83,45 +87,58 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="ssh-keyname">{t("sshModal.keyName")}</Label>
-            <Input
-              id="ssh-keyname"
-              value={keyName}
-              onChange={(e) => setKeyName(e.target.value)}
-              disabled={isEdit}
-              placeholder="my-laptop"
-            />
-          </div>
+          {/* Every field is locked while the save runs. */}
+          <fieldset disabled={loading} className="space-y-4 min-w-0">
+            <div className="space-y-2">
+              <Label htmlFor="ssh-keyname">{t("sshModal.keyName")}</Label>
+              <Input
+                id="ssh-keyname"
+                value={keyName}
+                onChange={(e) => setKeyName(e.target.value)}
+                disabled={isEdit}
+                placeholder="my-laptop"
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="ssh-keytype">{t("sshModal.keyType")}</Label>
-            <Select value={keyType} onValueChange={setKeyType}>
-              <SelectTrigger id="ssh-keytype">
-                <SelectValue placeholder={t("sshModal.selectKeyType")} />
-              </SelectTrigger>
-              <SelectContent>
-                {keyTypes.map((kt) => (
-                  <SelectItem key={kt} value={kt} className="font-mono">
-                    {kt}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="ssh-keytype">{t("sshModal.keyType")}</Label>
+              <Select value={keyType} onValueChange={setKeyType}>
+                <SelectTrigger id="ssh-keytype">
+                  <SelectValue placeholder={t("sshModal.selectKeyType")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {keyTypes.map((kt) => (
+                    <SelectItem key={kt} value={kt} className="font-mono">
+                      {kt}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="ssh-keydata">{t("sshModal.keyData")}</Label>
-            <Textarea
-              id="ssh-keydata"
-              value={keyData}
-              onChange={(e) => setKeyData(e.target.value)}
-              placeholder={isEdit ? t("leaveBlankToKeep") : "AAAA..."}
-              rows={4}
-              className="font-mono text-xs"
-            />
-            <p className="text-xs text-muted-foreground">{t("sshModal.keyDataHint")}</p>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="ssh-keydata">{t("sshModal.keyData")}</Label>
+              <Textarea
+                id="ssh-keydata"
+                value={keyData}
+                onChange={(e) => setKeyData(e.target.value)}
+                placeholder={isEdit ? t("leaveBlankToKeep") : "AAAA..."}
+                rows={4}
+                className="font-mono text-xs"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="ssh-options"><OptionalText label={t("sshModal.options")} /></Label>
+              <Input
+                id="ssh-options"
+                value={options}
+                onChange={(e) => setOptions(e.target.value)}
+                placeholder={OPTIONS_EXAMPLE}
+                className="font-mono"
+              />
+            </div>
+          </fieldset>
 
           <FormErrorLine message={error} />
           <div className="flex justify-end gap-2 pt-2">

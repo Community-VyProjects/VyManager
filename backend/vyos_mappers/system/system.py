@@ -61,6 +61,8 @@ SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
 SYSLOG_REMOTE_TLS_NODE = "syslog remote tls"
 SYSLOG_REMOTE_VRF_NODE = "syslog remote vrf"
 OPERATOR_GROUP_NODE = "login operator-group"
+USER_OPERATOR_NODE = "login user operator"
+USER_PRINCIPAL_NODE = "login user authentication principal"
 NETFLOW_ACTIVE_TIMEOUT_NODE = "flow-accounting netflow active-timeout"
 NETFLOW_INACTIVE_TIMEOUT_NODE = "flow-accounting netflow inactive-timeout"
 NETFLOW_SERVER_SOURCE_ADDRESS_NODE = "flow-accounting netflow server source-address"
@@ -187,6 +189,10 @@ RANGES: Dict[str, Dict[str, int]] = {
     "ip_import_table": {"min": 1, "max": 252},
     "ip_tcp_mss_base": {"min": 48, "max": 1460},
     "ip_tcp_mss_floor": {"min": 48, "max": 1460},
+    # ``user <u> authentication otp`` rate-limit, rate-time (seconds) and window-size.
+    "login_otp_rate_limit": {"min": 1, "max": 10},
+    "login_otp_rate_time": {"min": 15, "max": 600},
+    "login_otp_window_size": {"min": 1, "max": 21},
     "login_timeout": {"min": 5, "max": 604800},
     "logrotate_atop_max_size": {"min": 1, "max": 1024},
     "logrotate_atop_rotate": {"min": 1, "max": 100},
@@ -275,6 +281,8 @@ class SystemMapper(VersionedNodeMapper):
         ),
         SYSLOG_REMOTE_VRF_NODE: ("get_syslog_remote_vrf_path", "get_delete_syslog_remote_vrf_path"),
         OPERATOR_GROUP_NODE: ("get_operator_group_allow_path", "get_delete_operator_group_path"),
+        USER_OPERATOR_NODE: ("get_user_operator_group_path", "get_delete_user_operator_path"),
+        USER_PRINCIPAL_NODE: ("get_user_principal_path",),
         NETFLOW_ACTIVE_TIMEOUT_NODE: (
             "get_flow_accounting_netflow_active_timeout_path",
             "get_delete_flow_accounting_netflow_active_timeout_path",
@@ -498,6 +506,42 @@ class SystemMapper(VersionedNodeMapper):
     def get_delete_user_full_name_path(self, username: str) -> List[str]:
         return ["system", "login", "user", username, "full-name"]
 
+    def get_user_disable_path(self, username: str) -> List[str]:
+        return self.get_login_user_path(username) + ["disable"]
+
+    def get_user_home_directory_path(self, username: str, directory: str) -> List[str]:
+        return self.get_delete_user_home_directory_path(username) + [directory]
+
+    def get_delete_user_home_directory_path(self, username: str) -> List[str]:
+        return self.get_login_user_path(username) + ["home-directory"]
+
+    def get_user_otp_key_path(self, username: str, key: str) -> List[str]:
+        return self.get_delete_user_otp_key_path(username) + [key]
+
+    def get_delete_user_otp_key_path(self, username: str) -> List[str]:
+        return self.get_delete_user_otp_path(username) + ["key"]
+
+    def get_user_otp_rate_limit_path(self, username: str, count: str) -> List[str]:
+        return self.get_delete_user_otp_rate_limit_path(username) + [count]
+
+    def get_delete_user_otp_rate_limit_path(self, username: str) -> List[str]:
+        return self.get_delete_user_otp_path(username) + ["rate-limit"]
+
+    def get_user_otp_rate_time_path(self, username: str, seconds: str) -> List[str]:
+        return self.get_delete_user_otp_rate_time_path(username) + [seconds]
+
+    def get_delete_user_otp_rate_time_path(self, username: str) -> List[str]:
+        return self.get_delete_user_otp_path(username) + ["rate-time"]
+
+    def get_user_otp_window_size_path(self, username: str, size: str) -> List[str]:
+        return self.get_delete_user_otp_window_size_path(username) + [size]
+
+    def get_delete_user_otp_window_size_path(self, username: str) -> List[str]:
+        return self.get_delete_user_otp_path(username) + ["window-size"]
+
+    def get_delete_user_otp_path(self, username: str) -> List[str]:
+        return self.get_login_user_path(username) + ["authentication", "otp"]
+
     def get_user_plaintext_password_path(self, username: str, password: str) -> List[str]:
         return ["system", "login", "user", username, "authentication", "plaintext-password", password]
 
@@ -509,6 +553,13 @@ class SystemMapper(VersionedNodeMapper):
 
     def get_user_public_key_path(self, username: str, key_name: str, key_value: str) -> List[str]:
         return ["system", "login", "user", username, "authentication", "public-keys", key_name, "key", key_value]
+
+    def get_user_public_key_options_path(self, username: str, key_name: str, options: str) -> List[str]:
+        """No config value can hold a double quote; the router writes ``&quot;`` as one to authorized_keys."""
+        return self.get_delete_user_public_key_options_path(username, key_name) + [options.replace('"', "&quot;")]
+
+    def get_delete_user_public_key_options_path(self, username: str, key_name: str) -> List[str]:
+        return self.get_delete_user_public_key_path(username, key_name) + ["options"]
 
     def get_delete_user_public_key_path(self, username: str, key_name: str) -> List[str]:
         return ["system", "login", "user", username, "authentication", "public-keys", key_name]

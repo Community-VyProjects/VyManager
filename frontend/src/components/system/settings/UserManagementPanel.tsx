@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Card,
   CardContent,
@@ -48,9 +48,22 @@ type Removal =
   | { kind: "key"; username: string; keyName: string }
   | { kind: "group"; name: string };
 
+/** The values of a list leaf in a table cell; an em dash for none. */
+function NameBadges({ names }: { names: string[] }) {
+  if (names.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {names.map((name) => (
+        <Badge key={name} variant="outline" className="font-mono text-xs">{name}</Badge>
+      ))}
+    </div>
+  );
+}
+
 export function UserManagementPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemLogin");
   const tc = useTranslations("common");
+  const locale = useLocale();
 
   // Modals get a fresh key per open so their fields seed from props.
   const [modalKey, setModalKey] = useState(0);
@@ -84,6 +97,9 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   });
 
   const supportsOperatorGroups = capabilities.versioned_nodes["login operator-group"] === true;
+  const supportsUserGroups = capabilities.versioned_nodes["login user operator"] === true;
+  const supportsPrincipals = capabilities.versioned_nodes["login user authentication principal"] === true;
+  const userColumns = 4 + [supportsPrincipals, supportsUserGroups, !isReadOnly].filter(Boolean).length;
   const groups = config.login.operator_groups;
 
   const openUserModal = (user: LoginUser | null) => {
@@ -113,6 +129,10 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         : removal.kind === "key"
           ? systemSettingsService.deleteSshKey(removal.username, removal.keyName)
           : systemSettingsService.deleteOperatorGroup(removal.name);
+    const members =
+      removal.kind === "group"
+        ? config.login.users.filter((user) => user.operator_groups.includes(removal.name)).map((user) => user.username)
+        : [];
     const done =
       removal.kind === "user"
         ? t("users.userDeleted")
@@ -135,7 +155,14 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       confirmLabel: removal.kind === "user" ? tc("delete") : tc("remove"),
       failedMessage: tc("deleteFailed"),
       destructive: true,
-      run: () => confirmRun(send, done, tc("deleteFailed")),
+      run: async () => {
+        // The router refuses this delete too, but says that the group does not exist.
+        if (members.length > 0) {
+          const users = new Intl.ListFormat(locale, { type: "conjunction" }).format(members);
+          throw new Error(t("operatorGroups.inUse", { users }));
+        }
+        await confirmRun(send, done, tc("deleteFailed"));
+      },
     });
     setConfirmOpen(true);
   };
@@ -163,27 +190,40 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                 <TableHead>{t("users.fullName")}</TableHead>
                 <TableHead>{tc("password")}</TableHead>
                 <TableHead>{t("users.sshKeys")}</TableHead>
+                {supportsPrincipals && <TableHead>{t("users.principals")}</TableHead>}
+                {supportsUserGroups && <TableHead>{t("users.operatorGroups")}</TableHead>}
                 {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {config.login.users.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={isReadOnly ? 4 : 5} className="text-center text-muted-foreground py-6">
+                  <TableCell colSpan={userColumns} className="text-center text-muted-foreground py-6">
                     {t("users.empty")}
                   </TableCell>
                 </TableRow>
               ) : (
                 config.login.users.map((user) => (
                   <TableRow key={user.username}>
-                    <TableCell className="font-mono font-medium">{user.username}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-medium">{user.username}</span>
+                        {user.disabled && <Badge variant="secondary">{tc("disabled")}</Badge>}
+                      </div>
+                      {user.home_directory && (
+                        <div className="font-mono text-xs text-muted-foreground">{user.home_directory}</div>
+                      )}
+                    </TableCell>
                     <TableCell>{user.full_name || <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell>
-                      {user.has_password ? (
-                        <Badge variant="secondary">{t("users.set")}</Badge>
-                      ) : (
-                        <Badge variant="outline">{tc("none")}</Badge>
-                      )}
+                      <div className="flex flex-wrap gap-1">
+                        {user.has_password ? (
+                          <Badge variant="secondary">{t("users.set")}</Badge>
+                        ) : (
+                          <Badge variant="outline">{tc("none")}</Badge>
+                        )}
+                        {user.otp?.key && <Badge variant="secondary">{t("users.oneTimePassword")}</Badge>}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
@@ -233,6 +273,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         )}
                       </div>
                     </TableCell>
+                    {supportsPrincipals && <TableCell><NameBadges names={user.principals} /></TableCell>}
+                    {supportsUserGroups && <TableCell><NameBadges names={user.operator_groups} /></TableCell>}
                     {!isReadOnly && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
@@ -341,11 +383,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                     <TableRow key={group.name}>
                       <TableCell className="font-mono font-medium">{group.name}</TableCell>
                       <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {group.allow.map((cmd) => (
-                            <Badge key={cmd} variant="outline" className="font-mono text-xs">{cmd}</Badge>
-                          ))}
-                        </div>
+                        <NameBadges names={group.allow} />
                       </TableCell>
                       {!isReadOnly && (
                         <TableCell className="text-right">
@@ -381,6 +419,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         onOpenChange={setUserModalOpen}
         user={editingUser}
         existingNames={config.login.users.map((u) => u.username)}
+        capabilities={capabilities}
+        groupNames={groups.map((g) => g.name)}
         onSuccess={onRefresh}
       />
 

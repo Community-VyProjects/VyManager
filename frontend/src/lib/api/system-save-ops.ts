@@ -36,12 +36,23 @@ export interface GeneralValues {
   performance: string[];
 }
 
-/** Login user dialog fields; a blank password keeps the stored one. */
+/** Login user dialog fields ("" = unset); a blank password keeps the stored one. */
 export interface LoginUserValues {
   fullName: string;
   password: string;
   /** The password is a crypt hash (``encrypted-password``), not plain text. */
   encrypted: boolean;
+  disabled: boolean;
+  homeDirectory: string;
+  /** The key holds the mask while one is stored: unchanged keeps it, cleared deletes it. */
+  otpKey: string;
+  otpRateLimit: string;
+  otpRateTime: string;
+  otpWindowSize: string;
+  /** 1.5 only */
+  principals: string[];
+  /** 1.5 only */
+  operatorGroups: string[];
 }
 
 /** Login timeout / max sessions / banners as the form holds them ("" = unset). */
@@ -580,33 +591,71 @@ export function tacacsGlobalOps(before: TacacsGlobalValues, after: TacacsGlobalV
 // servers, tasks (the entry name is the request's item)
 // ----------------------------------------------------------------------------
 
+/** The dialog fields of a stored user, or of a new one (null). */
+export function loginUserValues(user: LoginUser | null): LoginUserValues {
+  return {
+    fullName: text(user?.full_name),
+    password: "",
+    encrypted: false,
+    disabled: user?.disabled ?? false,
+    homeDirectory: text(user?.home_directory),
+    otpKey: rawText(user?.otp?.key),
+    otpRateLimit: text(user?.otp?.rate_limit),
+    otpRateTime: text(user?.otp?.rate_time),
+    otpWindowSize: text(user?.otp?.window_size),
+    principals: rawList(user?.principals),
+    operatorGroups: rawList(user?.operator_groups),
+  };
+}
+
+/** Clearing the key and every limit deletes ``otp`` itself, so no empty node stays behind. */
+function pushUserOtp(ops: BatchOp[], before: LoginUserValues, after: LoginUserValues): void {
+  const isSet = (v: LoginUserValues) => [v.otpKey, v.otpRateLimit, v.otpRateTime, v.otpWindowSize].some((value) => text(value));
+  if (isSet(before) && !isSet(after)) {
+    ops.push({ op: "delete_user_otp" });
+    return;
+  }
+  secretLeaf(ops, "set_user_otp_key", "delete_user_otp_key", before.otpKey, text(after.otpKey));
+  wholeLeaf(ops, "set_user_otp_rate_limit", "delete_user_otp_rate_limit", before.otpRateLimit, after.otpRateLimit);
+  wholeLeaf(ops, "set_user_otp_rate_time", "delete_user_otp_rate_time", before.otpRateTime, after.otpRateTime);
+  wholeLeaf(ops, "set_user_otp_window_size", "delete_user_otp_window_size", before.otpWindowSize, after.otpWindowSize);
+}
+
+/** The commit refuses ``operator`` without a group, so removing every group deletes the node. */
+function pushUserLeaves(ops: BatchOp[], before: LoginUserValues, after: LoginUserValues): void {
+  leaf(ops, "set_user_full_name", "delete_user_full_name", before.fullName, after.fullName);
+  pushUserPassword(ops, after);
+  leaf(ops, "set_user_home_directory", "delete_user_home_directory", before.homeDirectory, after.homeDirectory);
+  pushUserOtp(ops, before, after);
+  multi(ops, "set_user_principal", "delete_user_principal", before.principals, after.principals);
+  multi(ops, "set_user_operator_group", "delete_user_operator_group", before.operatorGroups, after.operatorGroups,
+    { clearOp: "delete_user_operator" });
+  flag(ops, "set_user_disable", "delete_user_disable", before.disabled, after.disabled);
+}
+
 export function userCreateOps(values: LoginUserValues): BatchOp[] {
   const ops: BatchOp[] = [{ op: "set_login_user" }];
-  if (values.fullName.trim()) ops.push({ op: "set_user_full_name", value: values.fullName.trim() });
-  pushUserPassword(ops, values);
+  pushUserLeaves(ops, loginUserValues(null), values);
   return ops;
 }
 
 /** Sets only what changed; a blank password keeps the stored one. */
 export function userUpdateOps(user: LoginUser, values: LoginUserValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leaf(ops, "set_user_full_name", "delete_user_full_name", user.full_name, values.fullName);
-  pushUserPassword(ops, values);
+  pushUserLeaves(ops, loginUserValues(user), values);
   return ops;
 }
 
-export function sshKeyAddOps(keyName: string, keyType: string, keyData: string): BatchOp[] {
-  return [
-    { op: "set_user_public_key_type", value: `${keyName},${keyType}` },
-    { op: "set_user_public_key", value: `${keyName},${keyData}` },
-  ];
+export function sshKeyAddOps(keyName: string, keyType: string, keyData: string, options: string): BatchOp[] {
+  return sshKeyUpdateOps({ key_name: keyName, key_type: null, options: null }, keyType, keyData, options);
 }
 
-/** Edit of a stored key: the type when it changed, the key body only when a new one is given. */
-export function sshKeyUpdateOps(key: LoginSshKey, keyType: string, keyData: string): BatchOp[] {
+/** Edit of a stored key: the type and options when they changed, the key body only when a new one is given. */
+export function sshKeyUpdateOps(key: LoginSshKey, keyType: string, keyData: string, options: string): BatchOp[] {
   const ops: BatchOp[] = [];
   requiredLeaf(ops, "set_user_public_key_type", key.key_type, keyType, key.key_name);
-  if (keyData.trim()) ops.push({ op: "set_user_public_key", value: `${key.key_name},${keyData.trim()}` });
+  requiredLeaf(ops, "set_user_public_key", null, keyData, key.key_name);
+  leaf(ops, "set_user_public_key_options", "delete_user_public_key_options", key.options, options, key.key_name);
   return ops;
 }
 

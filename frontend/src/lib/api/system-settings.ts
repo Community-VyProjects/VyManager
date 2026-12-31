@@ -125,6 +125,10 @@ export interface SystemRanges {
   ip_import_table: NumberRange;
   ip_tcp_mss_base: NumberRange;
   ip_tcp_mss_floor: NumberRange;
+  /** `authentication otp` of a login user: attempts, per seconds, and valid codes at once. */
+  login_otp_rate_limit: NumberRange;
+  login_otp_rate_time: NumberRange;
+  login_otp_window_size: NumberRange;
   login_timeout: NumberRange;
   logrotate_atop_max_size: NumberRange;
   logrotate_atop_rotate: NumberRange;
@@ -244,6 +248,18 @@ export interface SystemCapabilities {
 export interface LoginSshKey {
   key_name: string;
   key_type: string | null;
+  /** As OpenSSH reads them, double quotes included. */
+  options: string | null;
+}
+
+/** ``authentication otp`` of a login user; null where the user has none of it. */
+export interface LoginOtp {
+  /** "***" when the user has a key; never the secret. */
+  key: string | null;
+  rate_limit: number | null;
+  /** Seconds */
+  rate_time: number | null;
+  window_size: number | null;
 }
 
 export interface LoginUser {
@@ -251,6 +267,13 @@ export interface LoginUser {
   full_name: string | null;
   has_password: boolean;
   ssh_keys: LoginSshKey[];
+  disabled: boolean;
+  home_directory: string | null;
+  otp: LoginOtp | null;
+  /** 1.5 only: names an SSH certificate may carry to sign in as this user. */
+  principals: string[];
+  /** 1.5 only: a user in an operator group runs only the commands its groups allow. */
+  operator_groups: string[];
 }
 
 export interface LoginBanners {
@@ -777,23 +800,15 @@ class SystemSettingsService {
     return this.send(username, [{ op: "delete_login_user" }]);
   }
 
-  async addSshKey(
-    username: string,
-    keyName: string,
-    keyType: string,
-    keyData: string,
-  ): Promise<VyOSResponse> {
-    return this.send(username, sshKeyAddOps(keyName, keyType, keyData));
+  async addSshKey(username: string, keyName: string, keyType: string, keyData: string, options = ""): Promise<VyOSResponse> {
+    return this.send(username, sshKeyAddOps(keyName, keyType, keyData, options));
   }
 
-  /** Edit of a stored key: the type when it changed, the key body only when a new one is given. */
+  /** Edit of a stored key: the type and options when they changed, the key body only when a new one is given. */
   async updateSshKey(
-    username: string,
-    key: LoginSshKey,
-    keyType: string,
-    keyData: string,
+    username: string, key: LoginSshKey, keyType: string, keyData: string, options: string,
   ): Promise<VyOSResponse> {
-    return this.send(username, sshKeyUpdateOps(key, keyType, keyData));
+    return this.send(username, sshKeyUpdateOps(key, keyType, keyData, options));
   }
 
   async deleteSshKey(username: string, keyName: string): Promise<VyOSResponse> {

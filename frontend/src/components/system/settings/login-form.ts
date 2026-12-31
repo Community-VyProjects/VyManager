@@ -2,7 +2,9 @@
 // dialogs (the Login & Auth and Scheduler tabs), kept free of React so they can be unit-tested
 // (login-form.test.ts).
 
-import { secretMaskProblem, type SecretMaskProblem, secretText } from "@/lib/save-ops";
+import type { LoginUserValues } from "@/lib/api/system-save-ops";
+import { saveIssue, type SaveIssue } from "@/lib/save-issue";
+import { addedValues, changedValue, isSecretMask, secretMaskProblem, type SecretMaskProblem, secretText, text } from "@/lib/save-ops";
 
 /** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch" | SecretMaskProblem;
@@ -24,25 +26,53 @@ export function userProblem(
   return secretMaskProblem(null, draft.password);
 }
 
-/** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */
-export type SshKeyProblem = "keyNameRequired" | "keyNameComma" | "exists" | "keyTypeRequired" | "keyDataRequired";
+/** Keys under `userModal` in the systemLogin messages. */
+export type UserLeafProblem = "homeDirectoryInvalid" | "otpKeyInvalid" | "principalInvalid";
 
 /**
- * Add mode (`existing` = the user's key names) needs a new name without a comma (the batch splits
- * `name,value` on the first comma), a type and the key body; edit mode only a type.
+ * The leaves the edit changed, against the lab syntax. A home directory is an absolute path without a
+ * closing slash or a `.` or `..` part: the commit gives the user everything below it.
+ */
+export function userLeafIssue(before: LoginUserValues, after: LoginUserValues): SaveIssue<UserLeafProblem> | null {
+  const home = changedValue(before.homeDirectory, after.homeDirectory);
+  if (home && !/^(?:\/(?!\.{1,2}(?:\/|$))[-_a-zA-Z0-9.]+)+$/.test(home)) return saveIssue("homeDirectoryInvalid");
+  const otpKey = text(after.otpKey);
+  if (otpKey && !isSecretMask(otpKey) && !/^[a-zA-Z2-7]{26,10000}$/.test(otpKey)) return saveIssue("otpKeyInvalid");
+  const principal = addedValues(before.principals, after.principals).find((value) => !/^[-_a-zA-Z0-9.]{1,100}$/.test(value));
+  return principal === undefined ? null : saveIssue("principalInvalid", { value: principal });
+}
+
+/** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */
+export type SshKeyProblem =
+  | "keyNameRequired"
+  | "keyNameComma"
+  | "exists"
+  | "keyTypeRequired"
+  | "keyDataRequired"
+  | "keyDataInvalid"
+  | "optionsQuote";
+
+/**
+ * Add mode (`existing` = the user's key names) needs a new name, a type and the key body; edit mode only
+ * a type. A name with a comma is refused in both: the batch splits `name,value` on the first comma, so an
+ * edit would write another key. The body is the base64 part of a public key file, without its type and
+ * comment. No config value can hold a single quote; double quotes are stored escaped.
  */
 export function sshKeyProblem(
-  draft: { keyName: string; keyType: string; keyData: string },
+  draft: { keyName: string; keyType: string; keyData: string; options: string },
   existing: string[] | null,
 ): SshKeyProblem | null {
   if (existing) {
     const name = draft.keyName.trim();
     if (!name) return "keyNameRequired";
-    if (name.includes(",")) return "keyNameComma";
     if (existing.includes(name)) return "exists";
   }
+  if (draft.keyName.includes(",")) return "keyNameComma";
   if (!draft.keyType) return "keyTypeRequired";
-  if (existing && !draft.keyData.trim()) return "keyDataRequired";
+  const body = draft.keyData.trim();
+  if (existing && !body) return "keyDataRequired";
+  if (body && !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) return "keyDataInvalid";
+  if (draft.options.includes("'")) return "optionsQuote";
   return null;
 }
 

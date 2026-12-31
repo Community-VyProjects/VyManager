@@ -33,6 +33,7 @@ family and rule number, the custom-rule protocol (``tcp``/``udp``) and the
 performance profile.
 """
 
+import re
 from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
@@ -87,6 +88,8 @@ from vyos_mappers.system.system import (
     TABLE_SIZES,
     TCP_MSS_PROBING,
     TIME_FORMATS,
+    USER_OPERATOR_NODE,
+    USER_PRINCIPAL_NODE,
     WATCHDOG_NODE,
     WIRELESS_NODE,
     SystemMapper,
@@ -95,6 +98,14 @@ from vyos_mappers.system.time_zones import TIME_ZONES
 
 # The item_name a client sends for a global op (the builder ignores it).
 GLOBAL_ITEM = "_"
+
+# Text leaves of a login user (lab ``syntax:expression``).
+_OTP_KEY = re.compile(r"[a-zA-Z2-7]{26,10000}")
+_PRINCIPAL = re.compile(r"[-_a-zA-Z0-9.]{1,100}")
+# The directories both labs take. Their regexes differ on a closing slash (1.5 only) and on ``/``
+# and a relative path (1.4 only). The commit gives the user everything below the directory, so
+# ``/`` and a ``.`` or ``..`` part, which can lead out of the path shown, are refused.
+_HOME_DIRECTORY = re.compile(r"(?:/(?!\.{1,2}(?:/|$))[-_a-zA-Z0-9.]+)+")
 
 
 class SystemBatchBuilder(BatchBuilder):
@@ -307,6 +318,82 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_user_full_name(self, username: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_user_full_name_path(username))
 
+    def set_user_disable(self, username: str) -> "SystemBatchBuilder":
+        return self.add_set(self.mapper.get_user_disable_path(username))
+
+    def delete_user_disable(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_user_disable_path(username))
+
+    def set_user_home_directory(self, username: str, directory: str) -> "SystemBatchBuilder":
+        if not _HOME_DIRECTORY.fullmatch(directory):
+            raise ValueError(
+                "home directory must be an absolute path of letters, digits, '.', '_' and '-', "
+                "without a closing slash or a '.' or '..' part"
+            )
+        return self.add_set(self.mapper.get_user_home_directory_path(username, directory))
+
+    def delete_user_home_directory(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_home_directory_path(username))
+
+    def set_user_otp_key(self, username: str, key: str) -> "SystemBatchBuilder":
+        if not _OTP_KEY.fullmatch(key):
+            raise ValueError("one-time password key must be 26 to 10000 letters or digits from 2 to 7")
+        return self.add_set(self.mapper.get_user_otp_key_path(username, key))
+
+    def delete_user_otp_key(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_otp_key_path(username))
+
+    def set_user_otp_rate_limit(self, username: str, count: str) -> "SystemBatchBuilder":
+        self._ranged_number(count, "login_otp_rate_limit", "one-time password rate limit")
+        return self.add_set(self.mapper.get_user_otp_rate_limit_path(username, count))
+
+    def delete_user_otp_rate_limit(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_otp_rate_limit_path(username))
+
+    def set_user_otp_rate_time(self, username: str, seconds: str) -> "SystemBatchBuilder":
+        self._ranged_number(seconds, "login_otp_rate_time", "one-time password rate time")
+        return self.add_set(self.mapper.get_user_otp_rate_time_path(username, seconds))
+
+    def delete_user_otp_rate_time(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_otp_rate_time_path(username))
+
+    def set_user_otp_window_size(self, username: str, size: str) -> "SystemBatchBuilder":
+        self._ranged_number(size, "login_otp_window_size", "one-time password window size")
+        return self.add_set(self.mapper.get_user_otp_window_size_path(username, size))
+
+    def delete_user_otp_window_size(self, username: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_otp_window_size_path(username))
+
+    def delete_user_otp(self, username: str) -> "SystemBatchBuilder":
+        """The key with its limits; deleting the last leaf alone leaves an empty node."""
+        return self.add_delete(self.mapper.get_delete_user_otp_path(username))
+
+    # Certificate principals and operator groups of a user (1.5)
+    def set_user_principal(self, username: str, principal: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(USER_PRINCIPAL_NODE, "get_user_principal_path", username, principal)
+        if not _PRINCIPAL.fullmatch(principal):
+            raise ValueError("principal must be 1 to 100 letters, digits, '.', '_' or '-'")
+        return self.add_set(path)
+
+    def delete_user_principal(self, username: str, principal: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(USER_PRINCIPAL_NODE, "get_user_principal_path", username, principal)
+        )
+
+    def set_user_operator_group(self, username: str, group: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(USER_OPERATOR_NODE, "get_user_operator_group_path", username, group)
+        word("operator group", group)
+        return self.add_set(path)
+
+    def delete_user_operator_group(self, username: str, group: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(USER_OPERATOR_NODE, "get_user_operator_group_path", username, group)
+        )
+
+    def delete_user_operator(self, username: str) -> "SystemBatchBuilder":
+        """Every operator group: the user is a full user again."""
+        return self.add_delete(self._versioned_path(USER_OPERATOR_NODE, "get_delete_user_operator_path", username))
+
     def set_user_plaintext_password(self, username: str, password: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_user_plaintext_password_path(username, password))
 
@@ -319,6 +406,14 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_user_public_key(self, username: str, key_name: str, key_value: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_user_public_key_path(username, key_name, key_value))
+
+    def set_user_public_key_options(self, username: str, key_name: str, options: str) -> "SystemBatchBuilder":
+        """Options as OpenSSH reads them, double quotes included (the mapper writes those as the router stores them)."""
+        secret("SSH key options", options.replace('"', ""))
+        return self.add_set(self.mapper.get_user_public_key_options_path(username, key_name, options))
+
+    def delete_user_public_key_options(self, username: str, key_name: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_user_public_key_options_path(username, key_name))
 
     def delete_user_public_key(self, username: str, key_name: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_user_public_key_path(username, key_name))

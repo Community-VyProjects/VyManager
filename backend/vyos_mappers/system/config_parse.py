@@ -8,10 +8,10 @@ string.
 Every leaf a builder op writes is returned under a stable key, so a screen
 can show it and diff an edit against it, except secrets and key material:
 RADIUS and TACACS server keys, user passwords (``has_password`` instead) and
-SSH public-key bodies (the key name and type only) are never returned; the
-optional proxy password comes back as ``MASKED_SECRET`` when set, and a
-commit-archive location with a password comes back masked
-(``scheme://user:***@host/path``). A flag leaf is key membership
+SSH public-key bodies (the key name, type and options only) are never
+returned; the optional proxy password and a user's one-time password key come
+back as ``MASKED_SECRET`` when set, and a commit-archive location with a
+password comes back masked (``scheme://user:***@host/path``). A flag leaf is key membership
 (``"x" in raw``), never truthiness: a bare node parses as ``{}``.
 """
 
@@ -115,6 +115,24 @@ def parse_config(mapper: "SystemMapper", full_config: Dict[str, Any]) -> Dict[st
 # =============================================================================
 
 
+def parse_user_otp(auth: dict) -> Optional[Dict[str, Any]]:
+    """The one-time password settings of a user; the key only as the mask."""
+    if "otp" not in auth:
+        return None
+    otp_raw = _node(auth, "otp")
+    return {
+        "key": mask_secret(otp_raw.get("key")),
+        "rate_limit": _int(otp_raw.get("rate-limit")),
+        "rate_time": _int(otp_raw.get("rate-time")),
+        "window_size": _int(otp_raw.get("window-size")),
+    }
+
+
+def parse_key_options(options: Optional[str]) -> Optional[str]:
+    """Public key options as OpenSSH reads them: a double quote is stored as ``&quot;``."""
+    return options.replace("&quot;", '"') if options else None
+
+
 def parse_login(system_config: dict) -> Dict[str, Any]:
     login_raw = _node(system_config, "login")
     users = []
@@ -122,7 +140,11 @@ def parse_login(system_config: dict) -> Dict[str, Any]:
         auth = _node(user_cfg, "authentication")
         has_password = bool(auth.get("encrypted-password") or auth.get("plaintext-password"))
         ssh_keys = [
-            {"key_name": key_name, "key_type": key_cfg.get("type")}
+            {
+                "key_name": key_name,
+                "key_type": key_cfg.get("type"),
+                "options": parse_key_options(key_cfg.get("options")),
+            }
             for key_name, key_cfg in _entries(auth, "public-keys").items()
         ]
         users.append(
@@ -131,6 +153,11 @@ def parse_login(system_config: dict) -> Dict[str, Any]:
                 "full_name": user_cfg.get("full-name"),
                 "has_password": has_password,
                 "ssh_keys": ssh_keys,
+                "disabled": "disable" in user_cfg,
+                "home_directory": user_cfg.get("home-directory"),
+                "otp": parse_user_otp(auth),
+                "principals": _as_list(auth.get("principal")),
+                "operator_groups": _as_list(_node(user_cfg, "operator").get("group")),
             }
         )
     banner_raw = _node(login_raw, "banner")

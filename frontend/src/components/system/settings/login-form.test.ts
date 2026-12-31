@@ -6,8 +6,10 @@ import {
   sshKeyProblem,
   taskIntervalValid,
   taskProblem,
+  userLeafIssue,
   userProblem,
 } from "./login-form";
+import { loginUserValues } from "@/lib/api/system-save-ops";
 
 describe("userProblem", () => {
   const user = (over: Partial<{ username: string; password: string; confirmPassword: string; encrypted: boolean }> = {}) => ({
@@ -38,11 +40,43 @@ describe("userProblem", () => {
   });
 });
 
+describe("userLeafIssue", () => {
+  const before = loginUserValues(null);
+  const problem = (over: object, stored = before) => userLeafIssue(stored, { ...stored, ...over })?.problem ?? null;
+
+  it("takes the home directories both labs take", () => {
+    for (const homeDirectory of ["", " /home/noc ", "/data", "/config/user-data/a.b_c-1", "/home/.x", "/home/..x"]) {
+      assert.equal(problem({ homeDirectory }), null, homeDirectory);
+    }
+    for (const homeDirectory of ["/", "home/x", "/home/x/", "/home//x", "/home/../etc", "/home/.", "/home/a b", "/hom\u00e9"]) {
+      assert.equal(problem({ homeDirectory }), "homeDirectoryInvalid", homeDirectory);
+    }
+    // A stored one is not checked until it changes.
+    const stored = { ...before, homeDirectory: "/" };
+    assert.equal(problem({ disabled: true }, stored), null);
+  });
+
+  it("takes a base32 key of at least 26 characters, and leaves the stored mask alone", () => {
+    for (const otpKey of ["", "***", "a".repeat(26), ` ${"A".repeat(26)} `, "A".repeat(10000)]) assert.equal(problem({ otpKey }), null);
+    for (const otpKey of ["A".repeat(25), "A".repeat(10001), `${"A".repeat(26)}1`, `${"A".repeat(26)}=`, "ABCD EFGH IJKL MNOP QRST UVWX YZ"]) {
+      assert.equal(problem({ otpKey }), "otpKeyInvalid");
+    }
+  });
+
+  it("names the first added principal the lab refuses", () => {
+    assert.equal(problem({ principals: ["a.b_c-1", "a".repeat(100)] }), null);
+    for (const bad of ["a@b", "a b", "a".repeat(101), "\u00e9"]) {
+      assert.deepEqual(userLeafIssue(before, { ...before, principals: ["ok", bad] }), { problem: "principalInvalid", params: { value: bad } });
+    }
+  });
+});
+
 describe("sshKeyProblem", () => {
-  const add = (over: Partial<{ keyName: string; keyType: string; keyData: string }> = {}) => ({
+  const add = (over: Partial<{ keyName: string; keyType: string; keyData: string; options: string }> = {}) => ({
     keyName: "laptop",
     keyType: "ssh-ed25519",
     keyData: "AAAA",
+    options: "",
     ...over,
   });
 
@@ -55,8 +89,20 @@ describe("sshKeyProblem", () => {
     assert.equal(sshKeyProblem(add({ keyData: "  " }), []), "keyDataRequired");
   });
 
-  it("lets an edit keep the stored key body", () => {
+  it("lets an edit keep the stored key body, but not write through a name with a comma", () => {
     assert.equal(sshKeyProblem(add({ keyData: "" }), null), null);
+    assert.equal(sshKeyProblem(add({ keyName: "a,b", keyData: "" }), null), "keyNameComma");
+  });
+
+  it("takes only the base64 part of a key file, and options without a single quote", () => {
+    for (const existing of [[], null]) {
+      assert.equal(sshKeyProblem(add({ keyData: " AAAAC3Nz/a+b== " }), existing), null);
+      for (const keyData of ["ssh-ed25519 AAAA", "AAAA me@laptop", "AAAA=A"]) {
+        assert.equal(sshKeyProblem(add({ keyData }), existing), "keyDataInvalid");
+      }
+      assert.equal(sshKeyProblem(add({ options: 'from="192.0.2.0/24",no-pty' }), existing), null);
+      assert.equal(sshKeyProblem(add({ options: "command='x'" }), existing), "optionsQuote");
+    }
   });
 });
 

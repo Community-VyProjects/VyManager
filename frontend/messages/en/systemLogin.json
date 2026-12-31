@@ -22,7 +22,9 @@
     "deleteUserTitle": "Delete User",
     "deleteUserConfirm": "Are you sure you want to delete user <strong>{name}</strong>? This cannot be undone.",
     "removeKeyTitle": "Remove SSH Key",
-    "removeKeyConfirm": "Remove key <strong>{key}</strong> from <strong>{user}</strong>?"
+    "removeKeyConfirm": "Remove key <strong>{key}</strong> from <strong>{user}</strong>?",
+    "principals": "Certificate Principals",
+    "oneTimePassword": "One-time password"
   },
   "userModal": {
     "usernameRequired": "Username is required.",
@@ -33,7 +35,16 @@
     "encryptedPassword": "Encrypted password (crypt hash)",
     "confirmPassword": "Confirm Password",
     "createUser": "Create User",
-    "fullNamePlaceholder": "Administrator"
+    "fullNamePlaceholder": "Administrator",
+    "homeDirectory": "Home Directory",
+    "otpKey": "One-Time Password Key",
+    "otpRateLimit": "Login Attempts",
+    "otpRateTime": "Attempt Period (seconds)",
+    "otpWindowSize": "Valid Codes",
+    "disableUser": "Disable this user",
+    "homeDirectoryInvalid": "The home directory must be an absolute path such as /home/admin, without spaces, a closing slash or .. parts.",
+    "otpKeyInvalid": "The one-time password key needs at least 26 characters: letters and the digits 2 to 7.",
+    "principalInvalid": "{value} is not a valid principal: use 1 to 100 letters, digits, dots, hyphens and underscores."
   },
   "sshModal": {
     "keyNameRequired": "Key name is required.",
@@ -47,8 +58,10 @@
     "keyType": "Key Type",
     "selectKeyType": "Select key type",
     "keyData": "Public Key Data",
-    "keyDataHint": "Paste the key data only (without the key type prefix or comment).",
-    "addKey": "Add Key"
+    "addKey": "Add Key",
+    "options": "Options",
+    "keyDataInvalid": "Paste only the key data, without the key type in front or the comment behind it.",
+    "optionsQuote": "The options cannot contain a single quote. Use double quotes."
   },
   "auth": {
     "serverRequired": "Server address is required",
@@ -99,7 +112,8 @@
     "saved": "Operator group {name} saved",
     "deleted": "Operator group deleted",
     "deleteTitle": "Delete Operator Group",
-    "deleteConfirm": "Delete operator group <strong>{name}</strong>?"
+    "deleteConfirm": "Delete operator group <strong>{name}</strong>?",
+    "inUse": "This group is used by {users}. Remove it from the user first."
   },
   "leaveBlankToKeep": "Leave blank to keep the current key"
 }
