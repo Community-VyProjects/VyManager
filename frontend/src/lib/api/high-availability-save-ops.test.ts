@@ -509,7 +509,12 @@ describe("virtualServerSaveOps", () => {
     const [real] = VS.real_servers;
     const named: VirtualServer = { ...VS, real_servers: [{ ...real, address: "web1" }, { ...real, address: "WEB1" }] };
     const loaded = virtualServerDraft(named);
-    assert.equal(virtualServerProblem(named, { ...loaded, delay_loop: "9" }, [], RANGES), null);
+    const edit = { ...loaded, delay_loop: "9" };
+    assert.equal(virtualServerProblem(named, edit, [], RANGES), null);
+    assert.deepEqual(virtualServerSaveOps(named, edit), [{ op: "set_virtual_server_delay_loop", value: "9" }]);
+    // `WEB1` beside a stored `web1` is a new server, and no address.
+    const one: VirtualServer = { ...named, real_servers: [named.real_servers[0]] };
+    assert.deepEqual(virtualServerProblem(one, loaded, [], RANGES), { problem: "realServerAddressInvalid", params: { address: "WEB1" } });
     assert.deepEqual(virtualServerSaveOps(named, { ...loaded, real_servers: [loaded.real_servers[1]] }), [
       { op: "delete_virtual_server_real_server", value: "web1" },
     ]);
