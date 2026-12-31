@@ -386,7 +386,7 @@ export function PimContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{ifaceCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.statInterfaces")}</p>
+                    <p className="text-xs text-muted-foreground">{t("content.tabInterfaces")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -640,11 +640,11 @@ export function PimContent() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t("content.colInterface")}</TableHead>
+                          <TableHead>{t("interfaceModal.interface")}</TableHead>
                           <TableHead>BFD</TableHead>
-                          <TableHead>{t("content.colDrPriority")}</TableHead>
+                          <TableHead>{t("interfaceModal.drPriority")}</TableHead>
                           <TableHead>{t("content.colHello")}</TableHead>
-                          <TableHead>{t("content.colFlags")}</TableHead>
+                          <TableHead>{t("interfaceModal.flags")}</TableHead>
                           <TableHead>IGMP</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>

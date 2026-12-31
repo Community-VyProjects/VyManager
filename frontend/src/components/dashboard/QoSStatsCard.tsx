@@ -68,7 +68,7 @@ export function QoSStatsCard({ onRemove, span = 1, onSpanChange, height, onHeigh
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3 shrink-0">
         <div className="flex items-center gap-2">
           <Gauge className="h-5 w-5 text-primary" />
-          <CardTitle className="text-lg font-medium">{t("qos.title")}</CardTitle>
+          <CardTitle className="text-lg font-medium">{t("addCardModal.cards.qosStatistics.name")}</CardTitle>
         </div>
         <div className="flex items-center gap-1.5">
           {applied && (

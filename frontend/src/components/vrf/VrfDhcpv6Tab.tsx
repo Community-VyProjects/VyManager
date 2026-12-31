@@ -85,19 +85,19 @@ export function VrfDhcpv6Tab({ vrf, ranges, canWrite, locked, onRefresh }: VrfDh
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.sharedNetworks")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpv6SharedNetwork.group.plural")}</p>
             <p className="text-lg font-semibold">{dhcpv6.shared_networks.length}</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.subnets")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpv6Subnet.group.plural")}</p>
             <p className="text-lg font-semibold">{totalSubnets}</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.staticMappings")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpv6SubnetStaticMapping.group.plural")}</p>
             <p className="text-lg font-semibold">{totalMappings}</p>
           </CardContent>
         </Card>

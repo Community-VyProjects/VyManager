@@ -5,8 +5,6 @@
     "generalSettings": "General Settings",
     "active": "Active",
     "configured": "Configured",
-    "deleteService": "Delete SNMP",
-    "removeV3": "Remove SNMPv3",
     "secretStored": "Set",
     "tabs": {
       "general": "General",

@@ -129,7 +129,7 @@ function indexContainers(
         id: `container-network-${n.name}`,
         title: n.name,
         subtitle: `${containers} · ${l("Network")}`,
-        description: n.description || i18n.t("system.containerNetwork"),
+        description: n.description || i18n.t("kinds.containerNetwork"),
         kind: "container-network",
         feature: FEATURE_CONTAINERS,
         subcategory: `${containers} · ${l("Networks")}`,

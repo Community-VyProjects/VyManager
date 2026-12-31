@@ -501,7 +501,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{ifaceCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -527,7 +527,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-mono font-semibold truncate">{netValue ?? "—"}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.net")}</p>
+                    <p className="text-xs text-muted-foreground">{t("overview.net")}</p>
                   </div>
                 </div>
               </CardContent>

@@ -78,7 +78,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
     const issue = advancedProblem(draft, capabilities.ranges);
     if (issue) {
       setError(
-        issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advancedModal.shaperFwmark"), ...issue.params })
+        issue.problem === "fwmarkRange" ? tc("rangeError", { field: t("advanced.shaperFwmark"), ...issue.params })
           : t(`advancedModal.${issue.problem}`, issue.params),
       );
       return;
@@ -102,14 +102,14 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-primary" />
-            {t("advancedModal.title")}
+            {t("advanced.title")}
           </DialogTitle>
           <DialogDescription>{t("advancedModal.description")}</DialogDescription>
         </DialogHeader>
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="ipoe-log-level">{t("advancedModal.logLevel")}</Label>
+            <Label htmlFor="ipoe-log-level">{t("advanced.logLevel")}</Label>
             <NamedListSelect
               id="ipoe-log-level"
               value={logLevel}
@@ -127,7 +127,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
           </div>
           <NumberField
             id="ipoe-shaper-fwmark"
-            label={t("advancedModal.shaperFwmark")}
+            label={t("advanced.shaperFwmark")}
             value={shaperFwmark}
             onChange={setShaperFwmark}
             range={capabilities.ranges.shaper_fwmark}
@@ -146,7 +146,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               onCheckedChange={(v) => setSnmpMasterAgent(!!v)}
               disabled={!snmpEnabled}
             />
-            <Label htmlFor="ipoe-snmp-agent" className="cursor-pointer">{t("advancedModal.snmpMasterAgent")}</Label>
+            <Label htmlFor="ipoe-snmp-agent" className="cursor-pointer">{t("advanced.snmpMasterAgent")}</Label>
           </div>
 
           <Separator />
@@ -166,7 +166,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ipoe-limits-conn-limit">{t("advancedModal.connLimit")}</Label>
+              <Label htmlFor="ipoe-limits-conn-limit">{t("advanced.connLimit")}</Label>
               <Input
                 id="ipoe-limits-conn-limit"
                 value={limitsConnLimit}
@@ -176,7 +176,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ipoe-limits-timeout">{t("advancedModal.timeout")}</Label>
+              <Label htmlFor="ipoe-limits-timeout">{t("radius.timeout")}</Label>
               <Input
                 id="ipoe-limits-timeout"
                 value={limitsTimeout}

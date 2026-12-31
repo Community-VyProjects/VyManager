@@ -191,6 +191,51 @@ function commonCopy(common: Record<string, string>, value: string): string | und
   );
 }
 
+// Inside one catalog a text has one key, unless a translation tells the keys apart.
+// A table read by a computed name holds one entry per id, so its rows may repeat
+// each other. A key read by its written-out name does not repeat a row: it reads the row.
+const REPEATING_TABLES = [
+  "configChanges.commitNotice.", // commit-signal.ts, by what the commit did; a title has no full stop
+  "configChanges.history.", // commit-history.ts, by commit scope
+  "policyList.errors.", // by save-check problem
+  "searchIndex.kinds.", // lib/search/labels.ts, by result kind; labels go by the words of the config path
+  "snmp.listen.errors.", // by save-check problem
+  "snmp.trap.errors.", // by save-check problem
+  "snmp.user.errors.", // by save-check problem
+  "snmp.v3Trap.errors.", // by save-check problem
+];
+const REPEATS: Record<string, string> = {
+  "common.shown.name": "NAME, spelled for its place",
+  "dashboard.wireGuard.connected": "read by the peer's status, stream.status by the stream's",
+  "monitoring.traffic.info": "the packet summary column, not the severity",
+  "serviceMonitoring.networkEvent.events.addr": "the event named addr, not the address of the Zabbix server",
+};
+
+type Repeat = { keys: string[]; exempt: string[] };
+
+/**
+ * The keys of one catalog that hold the same text in every locale. `exempt` names the
+ * tables and single keys that keep a group from being a copy.
+ */
+function repeatedTexts(catalog: string, texts: Record<string, string>[], tables: readonly string[], own: readonly string[]): Repeat[] {
+  const plain = (value: string) => sameText(value.replace(/。$/, ""));
+  const groups = new Map<string, string[]>();
+  for (const key of Object.keys(texts[0])) {
+    const text = JSON.stringify(texts.map((keys) => plain(keys[key])));
+    groups.set(text, [...(groups.get(text) ?? []), `${catalog}.${key}`]);
+  }
+  return [...groups.values()].filter((keys) => keys.length > 1).map((keys) => {
+    const exempt = new Set<string>();
+    const written = keys.filter((key) => {
+      const row = own.includes(key) ? key : tables.find((prefix) => key.startsWith(prefix));
+      if (row) exempt.add(row);
+      return !row;
+    });
+    const rowed = keys.some((key) => tables.some((prefix) => key.startsWith(prefix)));
+    return { keys: written.length > 1 || (written.length === 1 && rowed) ? keys : [], exempt: [...exempt] };
+  });
+}
+
 /** The common.json key a string holds in brackets after its own text: `common.noted` puts the two together. */
 function commonNote(common: Record<string, string>, value: string): string | undefined {
   const note = value.match(/\S\s*[(（]([^()（）{}]+)[)）]$/)?.[1];
@@ -503,6 +548,33 @@ describe("message catalogs", () => {
     assert.deepEqual(copies, []);
     // A row that exempts nothing any more goes.
     assert.deepEqual([...exempt].sort(), [...LOOKUP_TABLES, ...Object.keys(OWN_WORDS)].sort());
+  });
+
+  it("holds a text once in a catalog", () => {
+    const tables = [...LOOKUP_TABLES, ...REPEATING_TABLES];
+    const copies: string[] = [];
+    const exempt = new Set<string>();
+    for (const file of catalogs.get("en")?.keys() ?? []) {
+      const texts = locales.map((locale) => catalogs.get(locale)?.get(file) ?? {});
+      for (const repeat of repeatedTexts(file.replace(/\.json$/, ""), texts, tables, Object.keys(REPEATS))) {
+        if (repeat.keys.length) copies.push(repeat.keys.join(" = "));
+        for (const row of repeat.exempt) exempt.add(row);
+      }
+    }
+    assert.deepEqual(copies, []);
+    // A row that exempts nothing any more goes.
+    for (const row of [...REPEATING_TABLES, ...Object.keys(REPEATS)]) assert.ok(exempt.has(row), row);
+  });
+
+  it("tells a repeated text from a translated difference and a table row", () => {
+    const found = (en: Record<string, string>, zh: Record<string, string>) =>
+      repeatedTexts("a", [en, zh], ["a.errors.", "a.problems."], ["a.own"]).flatMap(({ keys }) => (keys.length ? [keys] : []));
+    assert.deepEqual(found({ x: "No servers", y: "No Servers." }, { x: "无", y: "无。" }), [["a.x", "a.y"]]);
+    assert.deepEqual(found({ x: "{name} saved", y: "{facility} saved" }, { x: "{name} 已保存", y: "{facility} 已保存" }), [["a.x", "a.y"]]);
+    assert.deepEqual(found({ x: "Shutdown", y: "Shutdown" }, { x: "关闭", y: "已关闭" }), []);
+    assert.deepEqual(found({ "errors.x": "Bad", "problems.x": "Bad" }, { "errors.x": "错", "problems.x": "错" }), []);
+    assert.deepEqual(found({ "errors.x": "Bad", y: "Bad" }, { "errors.x": "错", y: "错" }), [["a.errors.x", "a.y"]]);
+    assert.deepEqual(found({ own: "Bad", y: "Bad" }, { own: "错", y: "错" }), []);
   });
 
   it("finds a copy however it is typed", () => {

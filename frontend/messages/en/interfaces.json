@@ -242,8 +242,7 @@
       "vif": "{count, plural, one {Showing # VLAN} other {Showing # VLANs}}",
       "vifS": "{count, plural, one {Showing # VIF-S} other {Showing # VIF-S}}",
       "vifC": "{count, plural, one {Showing # VIF-C} other {Showing # VIF-C}}"
-    },
-    "showingVpp": "Showing {shown} of {total, plural, one {# interface} other {# interfaces}}"
+    }
   },
   "optic": {
     "alarm": "Alarm",

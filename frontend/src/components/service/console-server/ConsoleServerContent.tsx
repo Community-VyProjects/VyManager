@@ -236,10 +236,10 @@ export function ConsoleServerContent() {
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-[140px]">{t("content.colDevice")}</TableHead>
-                    <TableHead>{t("content.colAlias")}</TableHead>
+                    <TableHead>{t("modal.alias")}</TableHead>
                     <TableHead className="w-[110px]">{t("content.colSpeed")}</TableHead>
                     <TableHead className="w-[80px]">{t("content.colConfig")}</TableHead>
-                    <TableHead className="w-[100px]">{t("content.colSshPort")}</TableHead>
+                    <TableHead className="w-[100px]">{t("modal.sshPort")}</TableHead>
                     <TableHead>{tc("description")}</TableHead>
                     {hasWritePermission && (
                       <TableHead className="w-[100px] text-right">{tc("actions")}</TableHead>

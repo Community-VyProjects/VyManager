@@ -110,7 +110,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, capabilities, exi
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-medium">{t("ipv6PoolModal.prefixes")}</p>
+              <p className="text-sm font-medium">{t("pools.prefixes")}</p>
               <Button type="button" variant="ghost" size="sm" onClick={() => setPrefixes([...prefixes, { prefix: "", mask: "" }])}>
                 <Plus className="h-3 w-3 mr-1" /> {tc("add")}
               </Button>

@@ -24,8 +24,6 @@
     "defaultName": "我的主题",
     "editTitle": "编辑主题",
     "variant": "模式",
-    "dark": "深色",
-    "light": "浅色",
     "primaryHue": "主色调 — {hue}°",
     "preview": "预览",
     "saveTheme": "保存主题"

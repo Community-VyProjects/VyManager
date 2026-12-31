@@ -164,7 +164,7 @@ export function SyslogRemoteModal({
     setLevel("");
     const saved = await run(
       () => systemSettingsService.saveSyslogTarget(kind, loaded, after),
-      t("targetModal.saved", { name: target }),
+      t("saved", { name: target }),
       setError,
     );
     if (saved) onOpenChange(false);

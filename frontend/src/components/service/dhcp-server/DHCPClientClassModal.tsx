@@ -167,7 +167,7 @@ export function DHCPClientClassModal({
                 checked={draft.disable}
                 onCheckedChange={(value) => setDraft({ ...draft, disable: value === true })}
               />
-              <Label htmlFor="class-disable">{t("clientClass.disable")}</Label>
+              <Label htmlFor="class-disable">{t("toggle.disable")}</Label>
             </div>
             <div>
               <Label htmlFor="class-circuit">{t("clientClass.circuitId")}</Label>

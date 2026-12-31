@@ -351,7 +351,7 @@ export function BgpNeighborModal({
               ) : isEditMode ? (
                 tc("saveChanges")
               ) : (
-                t("neighborModal.submit")
+                t("content.neighborsTab.add")
               )}
             </Button>
           </DialogFooter>

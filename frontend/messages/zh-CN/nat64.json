@@ -22,8 +22,7 @@
     "emptySelect": "从侧边栏选择一条规则，查看其详情和转换地址池。",
     "ruleNumbersExhausted": "{min} 到 {max} 的规则编号均已使用",
     "poolNumbersExhausted": "{min} 到 {max} 的地址池编号均已使用",
-    "editPool": "编辑地址池 {number}",
-    "deletePool": "删除地址池 {number}"
+    "editPool": "编辑地址池 {number}"
   },
   "ruleDialog": {
     "editTitle": "编辑规则 {number}",

@@ -236,18 +236,16 @@ export function conflictLines(conflicts: PendingConflict[]): Pick<PendingConflic
   });
 }
 
-export type ConflictReasonKey = "conflictChanged" | "conflictRemoved" | "conflictCreated" | "conflictOther";
+export type ConflictReasonKey = "conflictChanged" | "conflictRemoved" | "conflictCreated";
 
 export function conflictReasonKey(reason: string): ConflictReasonKey {
   switch (reason) {
-    case "changed":
-      return "conflictChanged";
     case "removed":
       return "conflictRemoved";
     case "created":
       return "conflictCreated";
     default:
-      return "conflictOther";
+      return "conflictChanged";
   }
 }
 

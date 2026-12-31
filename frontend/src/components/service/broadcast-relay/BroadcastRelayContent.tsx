@@ -358,7 +358,7 @@ export function BroadcastRelayContent() {
                     <TableRow>
                       <TableHead>{t("content.colId")}</TableHead>
                       <TableHead>{tc("port")}</TableHead>
-                      <TableHead>{t("content.colInterfaces")}</TableHead>
+                      <TableHead>{t("modal.interfaces")}</TableHead>
                       <TableHead>{tc("sourceAddress")}</TableHead>
                       <TableHead>{tc("description")}</TableHead>
                       <TableHead>{tc("status")}</TableHead>

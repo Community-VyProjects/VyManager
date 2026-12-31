@@ -30,9 +30,7 @@
     "saveSpfDelayFailed": "Failed to save SPF delay"
   },
   "stats": {
-    "interfaces": "Interfaces",
-    "redistributed": "Redistributed",
-    "net": "NET"
+    "redistributed": "Redistributed"
   },
   "tabs": {
     "overview": "Overview",

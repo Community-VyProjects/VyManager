@@ -22,8 +22,7 @@
     "emptySelect": "Select a rule from the sidebar to view its details and translation pools.",
     "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use",
     "poolNumbersExhausted": "Every pool number from {min} to {max} is in use",
-    "editPool": "Edit pool {number}",
-    "deletePool": "Delete pool {number}"
+    "editPool": "Edit pool {number}"
   },
   "ruleDialog": {
     "editTitle": "Edit Rule {number}",

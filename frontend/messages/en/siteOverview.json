@@ -23,11 +23,7 @@
   },
   "columns": {
     "router": "Router",
-    "cpu": "CPU",
-    "memory": "Memory",
-    "disk": "Disk",
-    "wan": "WAN traffic, last 2 min",
-    "vrrp": "VRRP"
+    "wan": "WAN traffic, last 2 min"
   },
   "status": {
     "connecting": "Connecting...",

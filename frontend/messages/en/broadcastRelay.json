@@ -16,7 +16,6 @@
     "addInstance": "Add Instance",
     "empty": "No relay instances configured",
     "colId": "ID",
-    "colInterfaces": "Interfaces",
     "udpPortValue": "UDP/{port}",
     "active": "Active",
     "confirm": {

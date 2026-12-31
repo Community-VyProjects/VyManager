@@ -142,7 +142,7 @@ describe("bgpAfDistance", () => {
 
   it("checks ranges and prefixes", () => {
     const trio = { external: "20", internal: "200", local: "200" };
-    assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), { problem: "rangeError", params: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.af.distanceTitle" });
+    assert.deepEqual(bgpAfDistanceProblem(AFI, { ...trio, local: "256", prefixes: [] }, RANGES), { problem: "rangeError", params: { min: 1, max: 255 }, fieldKey: "content.params.distance.local", sectionKey: "content.params.distanceTitle" });
     assert.equal(distance({ ...trio, external: "0" }).problem, "rangeError");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "10.0.0.1/8", distance: "90" }] }).problem, "content.af.distancePrefixInvalid");
     assert.equal(distance({ ...trio, prefixes: [{ prefix: "", distance: "90" }] }).problem, "content.af.distancePrefixRequired");
@@ -1011,7 +1011,7 @@ describe("BMP", () => {
     const form = bgpBmpTargetForm(BMP_FULL);
     assert.equal(bgpBmpTargetProblem(BMP_FULL, form, context), null);
     assert.deepEqual(bgpBmpTargetProblem(null, form, context), { problem: "content.bmpTargetExists", params: { name: "B1" } });
-    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, address: "" }, context), { problem: "form.ipAddressInvalid", params: {}, fieldKey: "content.address" });
+    assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, address: "" }, context), { problem: "form.ipAddressInvalid", params: {}, fieldKey: "neighborModal.address" });
     assert.deepEqual(bgpBmpTargetProblem(BMP_FULL, { ...form, min_retry: "99" }, context), { problem: "rangeError", params: { min: 100, max: 86400000 }, fieldKey: "content.bmp.minRetry" });
   });
 });

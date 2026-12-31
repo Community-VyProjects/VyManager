@@ -209,7 +209,7 @@ export function NdpProxyContent() {
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
-                  {t("content.removeService")}
+                  {t("remove.title")}
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
@@ -299,7 +299,7 @@ export function NdpProxyContent() {
                       <TableHead>{tc("status")}</TableHead>
                       <TableHead>{t("content.colTimeout")}</TableHead>
                       <TableHead>{t("content.colTtl")}</TableHead>
-                      <TableHead>{t("content.colPrefixes")}</TableHead>
+                      <TableHead>{t("modal.prefixes")}</TableHead>
                       {hasWrite && <TableHead className="w-[80px]" />}
                     </TableRow>
                   </TableHeader>
@@ -396,7 +396,7 @@ export function NdpProxyContent() {
                                   <TableRow>
                                     <TableHead className="text-xs h-7">{t("content.colPrefix")}</TableHead>
                                     <TableHead className="text-xs h-7">{tc("status")}</TableHead>
-                                    <TableHead className="text-xs h-7">{t("content.colMode")}</TableHead>
+                                    <TableHead className="text-xs h-7">{t("modal.mode")}</TableHead>
                                     <TableHead className="text-xs h-7">{t("content.colFwdInterface")}</TableHead>
                                   </TableRow>
                                 </TableHeader>

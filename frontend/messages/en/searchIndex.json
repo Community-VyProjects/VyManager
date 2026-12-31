@@ -212,8 +212,7 @@
     },
     "types": {
       "select": "Selector",
-      "toggle": "Toggle",
-      "input": "Setting"
+      "toggle": "Toggle"
     },
     "hints": {
       "uiFwGlobalAllPing": "Accept or reject all IPv4 ICMP echo requests",
@@ -238,20 +237,16 @@
   },
   "network": {
     "dhcpSubnetDescription": "{mappings, plural, one {# static mapping} other {# static mappings}} · {ranges, plural, one {# range} other {# ranges}}",
-    "dhcpRange": "DHCP range",
     "dhcpServerDescription": "{count, plural, one {# subnet · authoritative: {authoritative}} other {# subnets · authoritative: {authoritative}}}",
     "natRuleDescription": "{label} rule {number}",
     "cgnatExternalPoolDescription": "{count, plural, one {CGNAT external pool · # range} other {CGNAT external pool · # ranges}}",
     "cgnatInternalPool": "CGNAT internal pool",
     "cgnatRule": "CGNAT Rule {number}",
-    "cgnatRuleDescription": "CGNAT rule {number}",
-    "vrfInstance": "VRF instance",
     "vrfInstanceTable": "VRF instance · table {table}",
     "vrfTabDescription": "{tab} for VRF {vrf}"
   },
   "routing": {
     "peerGroupPart": "group {group}",
-    "bgpPeerGroup": "BGP peer group",
     "ospfArea": "Area {area}",
     "ospfCost": "cost {cost}",
     "allowedIps": "allowed: {ips}"
@@ -263,8 +258,7 @@
     "sshKeyTyped": "{type} key for {user}",
     "sshKey": "SSH key for {user}",
     "registryDisabled": "Registry (disabled)",
-    "registry": "Container image registry",
-    "containerNetwork": "Container network"
+    "registry": "Container image registry"
   },
   "loadBalancing": {
     "backendDescription": "{servers, plural, one {# server} other {# servers}} · {rules, plural, one {# rule} other {# rules}}",

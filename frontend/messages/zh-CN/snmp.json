@@ -5,8 +5,6 @@
     "generalSettings": "常规设置",
     "active": "已启用",
     "configured": "已配置",
-    "deleteService": "删除 SNMP",
-    "removeV3": "移除 SNMPv3",
     "secretStored": "已设置",
     "tabs": {
       "general": "常规",

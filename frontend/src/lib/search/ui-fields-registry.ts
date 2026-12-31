@@ -17,7 +17,7 @@ const CONTROL_WORD: Record<UiFieldControlType, SearchIndexKey> = {
 const CONTROL_TYPE_LABEL: Record<UiFieldControlType, SearchIndexKey> = {
   select: "uiFields.types.select",
   toggle: "uiFields.types.toggle",
-  input: "uiFields.types.input",
+  input: "kinds.uiField",
 };
 
 /** `tab` is the tab of the System page whose card (`sectionTitle`) holds the field. */
