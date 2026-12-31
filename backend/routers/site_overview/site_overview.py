@@ -19,6 +19,7 @@ last subscriber leaves.
 import asyncio
 import json
 import logging
+import time
 from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -126,7 +127,7 @@ async def stream_site_overview(request: Request, site_id: str) -> StreamingRespo
     """
     Server-Sent Events with the live state of every router in a site.
 
-    - ``site``: the routers of the stream, once, first.
+    - ``site``: the routers of the stream and the time here, once, first.
     - ``state``: ``online``, ``no-answer`` or ``no-data`` with the time of the last answer, when it changes.
     - ``system``: version, uptime, and load, memory and disk in percent.
     - ``interfaces``: byte counters per interface, the time they were read, and the default route's interface.
@@ -162,7 +163,7 @@ async def stream_site_overview(request: Request, site_id: str) -> StreamingRespo
         next_event: Optional[asyncio.Task] = None
         next_revocation: Optional[asyncio.Task] = None
         try:
-            yield _sse("site", {"site_id": site_id, "instances": described})
+            yield _sse("site", {"now": time.time(), "instances": described})
             overview.join(instances, row_read)
             while not await request.is_disconnected():
                 next_event = next_event or asyncio.create_task(overview.events.get())

@@ -11,6 +11,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatBitRate } from "@/lib/bit-rate";
+import { DOWNLOAD_COLOR, UPLOAD_COLOR } from "@/lib/traffic-colors";
 import { formatBytes } from "@/lib/utils";
 
 export interface PPPoEStatsPoint {
@@ -37,10 +39,7 @@ function formatValue(value: number, metric: ChartMetric): string {
   if (metric === "sessions") return `${Math.round(value)}`;
   if (metric === "pps") return `${Math.round(value)} pps`;
   if (metric === "traffic") return formatBytes(value);
-  if (value >= 1e9) return `${(value / 1e9).toFixed(1)} Gbit/s`;
-  if (value >= 1e6) return `${(value / 1e6).toFixed(1)} Mbit/s`;
-  if (value >= 1e3) return `${(value / 1e3).toFixed(1)} kbit/s`;
-  return `${Math.round(value)} bit/s`;
+  return formatBitRate(value);
 }
 
 function metricKeys(metric: ChartMetric): { rx: string; tx: string } {
@@ -64,11 +63,11 @@ export function PPPoEStatsChart({ points, height = 260, emptyLabel, sessionsOnly
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           {sessionsOnly ? (
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-500" /> {t("activeSessions")}</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: DOWNLOAD_COLOR }} /> {t("activeSessions")}</span>
           ) : (
             <>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-cyan-500" /> RX</span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-orange-500" /> TX</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: DOWNLOAD_COLOR }} /> RX</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: UPLOAD_COLOR }} /> TX</span>
             </>
           )}
         </div>
@@ -95,12 +94,12 @@ export function PPPoEStatsChart({ points, height = 260, emptyLabel, sessionsOnly
             <AreaChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="pppoe-rx-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.28} />
-                  <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.02} />
+                  <stop offset="5%" stopColor={DOWNLOAD_COLOR} stopOpacity={0.28} />
+                  <stop offset="95%" stopColor={DOWNLOAD_COLOR} stopOpacity={0.02} />
                 </linearGradient>
                 <linearGradient id="pppoe-tx-fill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f97316" stopOpacity={0.24} />
-                  <stop offset="95%" stopColor="#f97316" stopOpacity={0.02} />
+                  <stop offset="5%" stopColor={UPLOAD_COLOR} stopOpacity={0.24} />
+                  <stop offset="95%" stopColor={UPLOAD_COLOR} stopOpacity={0.02} />
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
@@ -112,8 +111,8 @@ export function PPPoEStatsChart({ points, height = 260, emptyLabel, sessionsOnly
                 domain={[0, 'dataMax']}
               />
               <Tooltip formatter={(value) => formatValue(Number(value), metric)} />
-              <Area type="monotone" dataKey={keys.rx} name={sessionsOnly ? t("activeSessions") : "RX"} stroke="#06b6d4" fill="url(#pppoe-rx-fill)" strokeWidth={2} isAnimationActive={false} />
-              {!sessionsOnly && <Area type="monotone" dataKey={keys.tx} name="TX" stroke="#f97316" fill="url(#pppoe-tx-fill)" strokeWidth={2} isAnimationActive={false} />}
+              <Area type="monotone" dataKey={keys.rx} name={sessionsOnly ? t("activeSessions") : "RX"} stroke={DOWNLOAD_COLOR} fill="url(#pppoe-rx-fill)" strokeWidth={2} isAnimationActive={false} />
+              {!sessionsOnly && <Area type="monotone" dataKey={keys.tx} name="TX" stroke={UPLOAD_COLOR} fill="url(#pppoe-tx-fill)" strokeWidth={2} isAnimationActive={false} />}
             </AreaChart>
           </ResponsiveContainer>
         </div>

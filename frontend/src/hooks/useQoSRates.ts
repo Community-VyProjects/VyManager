@@ -11,20 +11,6 @@ export const qosSampleKey = (iface: string, cls: string) => `${iface}::${cls}`;
 /** Rate key for a CAKE interface's aggregate bandwidth. */
 export const qosCakeKey = (iface: string) => `cake::${iface}`;
 
-/** Format a bits-per-second value, e.g. 1_500_000 -> "1.5 Mbps"; a dash for one not measured yet. */
-export function formatBitrate(bps: number | undefined): string {
-  if (bps === undefined) return "—";
-  if (!isFinite(bps) || bps <= 0) return "0 bps";
-  const units = ["bps", "Kbps", "Mbps", "Gbps", "Tbps"];
-  let v = bps;
-  let i = 0;
-  while (v >= 1000 && i < units.length - 1) {
-    v /= 1000;
-    i += 1;
-  }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
-}
-
 /**
  * Derive live per-class / per-interface bandwidth from successive QoS snapshots
  * delivered over the dashboard SSE stream. Computes bits/s from byte deltas

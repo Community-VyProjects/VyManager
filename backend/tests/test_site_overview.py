@@ -158,6 +158,7 @@ def test_the_first_event_lists_the_routers_without_their_keys(env):
         ("i2", True, ["interfaces", "system", "vrrp"]),
         ("i3", False, ["interfaces", "system", "vrrp"]),
     ]
+    assert isinstance(site["now"], float)
     assert "secret-key" not in json.dumps(site)
 
 

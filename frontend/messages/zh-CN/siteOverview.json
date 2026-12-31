@@ -1,0 +1,65 @@
+{
+  "tabs": {
+    "label": "站点视图",
+    "overview": "概览",
+    "instances": "实例"
+  },
+  "online": "{total, plural, other {# 台路由器中 {online} 台在线}}",
+  "stream": {
+    "live": "实时",
+    "reconnecting": "正在重新连接..."
+  },
+  "openFailed": "无法加载概览",
+  "filters": "仅显示存在以下问题的路由器",
+  "all": "全部",
+  "kinds": {
+    "down": "无法访问",
+    "vrrp": "VRRP",
+    "disk": "磁盘",
+    "memory": "内存",
+    "cpu": "CPU",
+    "noData": "无实时数据"
+  },
+  "columns": {
+    "router": "路由器",
+    "cpu": "CPU",
+    "memory": "内存",
+    "disk": "磁盘",
+    "wan": "WAN 流量（最近 2 分钟）",
+    "vrrp": "VRRP"
+  },
+  "status": {
+    "connecting": "正在连接...",
+    "inactive": "未启用",
+    "healthy": "正常",
+    "unseen": "在线"
+  },
+  "problems": {
+    "down": "无响应",
+    "downFor": "{minutes, plural, other {已 # 分钟无响应}}",
+    "noData": "无实时数据：GraphQL 未启用或 API 密钥被拒绝",
+    "disk": "磁盘已用 {percent}%",
+    "memory": "内存占用 {percent}%",
+    "cpu": "CPU 负载 {percent}%",
+    "masters": "VRRP {group} 有两个主路由器",
+    "noMaster": "VRRP {group} 没有主路由器",
+    "fault": "VRRP {group} 处于故障状态",
+    "noBackup": "VRRP {group} 没有备份：{missing} 无响应"
+  },
+  "more": "另有 {count} 项",
+  "uptime": "已运行 {value}",
+  "vrrpStates": {
+    "MASTER": "主",
+    "BACKUP": "备份",
+    "FAULT": "故障"
+  },
+  "wanInterface": "{name} 的 WAN 接口",
+  "noWan": "选择 WAN",
+  "defaultRoute": "默认路由（{name}）",
+  "defaultRouteNone": "默认路由",
+  "download": "下载 {rate}",
+  "upload": "上传 {rate}",
+  "open": "打开 {name}",
+  "showHealthy": "{count, plural, other {显示其他 # 台路由器}}",
+  "hideHealthy": "{count, plural, other {隐藏其他 # 台路由器}}"
+}
