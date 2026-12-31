@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { DHCP_SHARED_NETWORK_GROUP } from "@/components/vrf/schema/dhcpEntities";
+import { DHCP_CLIENT_CLASS_GROUP, DHCP_SHARED_NETWORK_GROUP } from "@/components/vrf/schema/dhcpEntities";
 import { DHCPV6_SHARED_NETWORK_GROUP } from "@/components/vrf/schema/dhcpv6Entities";
 import { DHCP_SCHEMA } from "@/components/vrf/schema/schemas";
 import type { EntityGroupSpec, SectionSpec } from "@/components/vrf/schema/types";
@@ -111,6 +111,57 @@ describe("VRF DHCP leaves the commit needs", () => {
   });
 });
 
+describe("VRF DHCP client classes", () => {
+  const relay = { "relay-agent-information": { "circuit-id": "ge-0" } };
+  const off = { ...relay, disable: {} };
+
+  /** The issue of a save of the class dialog, with `siblings` as the stored classes beside it. */
+  const saved = (raw: SchemaRaw, siblings: SchemaRaw[] = [], edits: Record<string, SchemaValue> = {}) => {
+    const sections = DHCP_CLIENT_CLASS_GROUP.schema;
+    const issue = schemaLeavesProblem(sections, form(sections, raw, edits).after, siblings);
+    return issue && [issue.problem, ...(issue.path ?? [])].join(" ");
+  };
+
+  it("an enabled class needs a match, and one class stays enabled", () => {
+    assert.equal(saved(relay), null);
+    assert.equal(saved(undefined), "clientClass.matchRequired");
+    assert.equal(saved(relay, [relay], { "relay-agent-information circuit-id": " " }), "clientClass.matchRequired");
+    assert.equal(saved(relay, [], { disable: true }), "clientClass.lastEnabled");
+    assert.equal(saved(relay, [off], { disable: true }), "clientClass.lastEnabled");
+    assert.equal(saved(relay, [off, relay], { disable: true }), null);
+    assert.equal(saved(undefined, [relay], { disable: true }), null);
+    assert.equal(saved(off, [off], { disable: false }), null);
+  });
+
+  it("a relay value has no quote, and hex after 0x", () => {
+    for (const leaf of ["circuit-id", "remote-id"]) {
+      const path = `relay-agent-information ${leaf}`;
+      assert.equal(saved(relay, [], { [path]: "0xZZ" }), `catalog.valueInvalid ${path}`);
+      assert.equal(saved(relay, [], { [path]: "a'b" }), `catalog.valueInvalid ${path}`);
+      assert.equal(saved(relay, [], { [path]: "0xAB" }), null);
+    }
+  });
+
+  it("a class in use, or the last enabled one of several, is not deleted", () => {
+    const server = (classes: Record<string, SchemaRaw>) => ({
+      "client-class": classes,
+      "shared-network-name": {
+        LAN: { subnet: { "10.0.0.0/24": { "client-class": "C", range: { r1: { "client-class": "D" }, r2: {} } } } },
+        EMPTY: {},
+      },
+    });
+    const refused = (id: string, node: SchemaRaw) => DHCP_CLIENT_CLASS_GROUP.deleteCheck!(id, node);
+    const all = server({ C: relay, D: relay, E: relay, F: off });
+    assert.deepEqual(refused("C", all), { problem: "clientClass.inUse", params: { name: "C", users: "10.0.0.0/24" } });
+    assert.deepEqual(refused("D", all), { problem: "clientClass.inUse", params: { name: "D", users: "10.0.0.0/24 (r1)" } });
+    assert.equal(refused("E", all), null);
+    assert.equal(refused("F", all), null);
+    assert.equal(refused("E", { "client-class": { E: relay } }), null);
+    assert.deepEqual(refused("E", { "client-class": { E: relay, F: off } }), { problem: "clientClass.lastEnabled", params: {} });
+    assert.equal(refused("F", { "client-class": { F: off, G: off } }), null);
+  });
+});
+
 describe("VRF DHCPv6 leaves the commit needs", () => {
   it("a range has a start and stop, or a prefix", () => {
     const range = child(SUBNET6, "Range").schema;
@@ -189,9 +240,13 @@ describe("the leaves check in the dialogs", () => {
 
   it("runs on the values the save sends, before it sends them", () => {
     const editor = read("vrf/schema/SchemaEditor.tsx");
-    const check = editor.indexOf("schemaLeavesProblem(sections, edited)");
+    const check = editor.indexOf("schemaLeavesProblem(sections, edited, siblings)");
     assert.ok(check > 0 && check < editor.indexOf("buildSchemaOps(allFields, prefix, initial, edited)"));
     assert.match(read("vrf/schema/EntityListEditor.tsx"), /batchConfigure\(schemaDeleteOps\(group, prefix, id, ids\)\)/);
+    const list = read("vrf/schema/EntityListEditor.tsx");
+    const refusal = list.indexOf("if (refused) throw new Error(problemText(refused));");
+    assert.ok(refusal > list.indexOf("group.deleteCheck?.(id, rawParent)") && refusal < list.indexOf("batchConfigure("));
+    assert.match(list, /siblings=\{ids\.filter\(\(id\) => id !== editId\)\.map\(\(id\) => entities\[id\]\)\}/);
   });
 
   it("is the global high-availability dialog's too", () => {

@@ -62,7 +62,7 @@ describe("the service dialogs while a save runs", () => {
   it("lock their fields", () => {
     assert.equal(modals.length, 77);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
-      assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
+      assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading|busy)\} className="[^"]*">/, path);
     }
     // The broadcast relay instance dialog locks each control by itself.
     const instance = readFileSync(FIELD_LOCKED, "utf8");

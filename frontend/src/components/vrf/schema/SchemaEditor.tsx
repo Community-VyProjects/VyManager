@@ -60,6 +60,8 @@ interface SchemaEditorProps<K extends string> {
   createOp?: string;
   /** Names a `clientClass` field picks from. */
   clientClasses?: string[];
+  /** The stored entities beside this one, for the checks that span the list. */
+  siblings?: SchemaRaw[];
   canWrite: boolean;
   onSaved: () => void;
   /** Message scope for field labels: the protocol (e.g. "dhcp") or an entity group scope. */
@@ -78,6 +80,7 @@ export function SchemaEditor<K extends string>({
   contextArgs = [],
   createOp,
   clientClasses = [],
+  siblings = [],
   canWrite,
   onSaved,
   scope,
@@ -122,7 +125,7 @@ export function SchemaEditor<K extends string>({
       return;
     }
     const edited = withDrafts(allFields, values, drafts);
-    const badLeaves = schemaLeavesProblem(sections, edited);
+    const badLeaves = schemaLeavesProblem(sections, edited, siblings);
     if (badLeaves) {
       setError(problemText(badLeaves));
       return;
