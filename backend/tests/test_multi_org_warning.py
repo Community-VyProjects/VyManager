@@ -69,7 +69,8 @@ def _create(monkeypatch, enforced, count):
     monkeypatch.setattr(org_scope, "ORG_ENFORCEMENT", enforced)
     conn = _Conn(count)
     body = orgs.OrgCreateInput(name="Second")
-    return asyncio.run(orgs.create_organization(body, SimpleNamespace(), conn)), conn
+    request = SimpleNamespace(state=SimpleNamespace())
+    return asyncio.run(orgs.create_organization(body, request, conn)), conn
 
 
 def test_create_organization_reports_missing_enforcement(monkeypatch, caplog):
