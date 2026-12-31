@@ -823,7 +823,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   };
   const totalVpp = ALL_VPP_SUB_TYPES.reduce((sum, st) => sum + vppRows[st].length, 0);
   const totalVti = vtiInterfaces.length;
-  const totalWireless = wirelessInterfaces.length;
+  const totalWireless = countNestedVlanInterfaces(wirelessInterfaces);
   const totalWwan = wwanInterfaces.length;
 
   // Filter interfaces based on search
@@ -4216,7 +4216,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                     </Table>
                   </div>
                   <p className="text-sm text-muted-foreground text-center mt-3">
-                    {t("table.showingInterfaces", { shown: filteredWireless.length, total: totalWireless })}
+                    {t("table.showingInterfaces", { shown: filteredWireless.length, total: wirelessInterfaces.length })}
                   </p>
                 </>
               )
@@ -4585,9 +4585,13 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
         open={wirelessModalOpen}
         onOpenChange={setWirelessModalOpen}
         onSuccess={reload}
+        onVlanChange={reload}
         capabilities={wirelessCapabilities}
         others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}
-        existing={editingWireless}
+        // As the last load has it, so the dialog's VLAN list follows a VLAN save.
+        existing={
+          editingWireless && (wirelessInterfaces.find((i) => i.name === editingWireless.name) ?? editingWireless)
+        }
       />
       {/* WWAN Modals */}
       <WwanModal

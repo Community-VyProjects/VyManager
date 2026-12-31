@@ -13,12 +13,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   virtualEthernetAsVlanParent,
   virtualEthernetService,
@@ -42,11 +41,6 @@ import {
   withDrafts,
   type SubDrafts,
   type SubForm,
-  type VlanConfig,
-  type VlanDeleteTarget,
-  type VlanLevel,
-  findVlanTarget,
-  VLAN_LEVEL_KEY,
 } from "@/lib/api/ethernet-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -57,38 +51,9 @@ import {
   TextField,
   useEthernetProblemText,
 } from "@/components/network/EthernetSubInterfaceFields";
-import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/ComprehensiveVLANModal";
-import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { useInterfaceDeleteActions } from "@/components/interfaces/useInterfaceDeleteActions";
+import { InterfaceVlanDialogs, InterfaceVlanList, useInterfaceVlans } from "@/components/interfaces/InterfaceVlans";
 
 type VirtualEthernetTab = "basic" | "dhcp" | "vlans";
-
-const LEVELS: VlanLevel[] = ["vif", "vif-s", "vif-c"];
-
-/** One line of the VLANs tab: a vif, a vif-s or a vif-c of the interface. */
-interface VlanLine {
-  level: VlanLevel;
-  name: string;
-  sVlanId?: string;
-  config: VlanConfig;
-}
-
-function vlanLines(iface: VirtualEthernetInterface): VlanLine[] {
-  return [
-    ...iface.vif.map((v): VlanLine => ({ level: "vif", name: `${iface.name}.${v.vlan_id}`, config: v })),
-    ...iface.vif_s.flatMap((s): VlanLine[] => [
-      { level: "vif-s", name: `${iface.name}.${s.vlan_id}`, config: s },
-      ...s.vif_c.map(
-        (c): VlanLine => ({
-          level: "vif-c",
-          name: `${iface.name}.${s.vlan_id}.${c.vlan_id}`,
-          sVlanId: s.vlan_id,
-          config: c,
-        }),
-      ),
-    ]),
-  ];
-}
 
 interface VirtualEthernetModalProps {
   open: boolean;
@@ -123,7 +88,6 @@ export function VirtualEthernetModal({
 }: VirtualEthernetModalProps) {
   const t = useTranslations("virtualEthernet");
   const te = useTranslations("ethernet");
-  const tv = useTranslations("vlan");
   const ti = useTranslations("interfaces");
   const tc = useTranslations("common");
   const sharedProblemText = useEthernetProblemText();
@@ -137,28 +101,18 @@ export function VirtualEthernetModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The nested VLAN dialogs; each open gets a new key, so no form or error survives from the last one.
-  const [vlanModal, setVlanModal] = useState<{ level: VlanLevel; existing: VlanRow | null } | null>(null);
-  const [vlanModalOpen, setVlanModalOpen] = useState(false);
-  const [vlanModalKey, setVlanModalKey] = useState(0);
-  const deleteActions = useInterfaceDeleteActions();
-  // The VLAN delete confirm. Its action is built each render from the VLANs of now, and a reload that drops
-  // the VLAN closes it; the action it opened with stays set, so the text does not change while it animates out.
-  const [deleteVlanOpen, setDeleteVlanOpen] = useState(false);
-  const [deleteVlan, setDeleteVlan] = useState<{ target: VlanDeleteTarget; opened: PageConfirmAction } | null>(null);
-
   const sub = virtualEthernetSubCapabilities(capabilities);
   // The VLANs as the page last loaded them.
   const live = original ? (existing ?? original) : null;
   // What the save diffs against: the leaves as loaded at open, over the VLANs of now.
   const base = original && live ? { ...original, vif: live.vif, vif_s: live.vif_s } : null;
-  const lines = live ? vlanLines(live) : [];
-  const vlanDeleteConfirm = (target: VlanDeleteTarget): PageConfirmAction | null => {
-    const row = live && findVlanTarget([live], target);
-    return row ? { ...deleteActions.vlan(target, row, virtualEthernetService), onSuccess: onVlanChange } : null;
-  };
-  const currentDeleteVlan = deleteVlan && vlanDeleteConfirm(deleteVlan.target);
-  if (deleteVlanOpen && !currentDeleteVlan) setDeleteVlanOpen(false);
+  const vlans = useInterfaceVlans({
+    live,
+    asParent: virtualEthernetAsVlanParent,
+    service: virtualEthernetService,
+    capabilities: sub,
+    onChange: onVlanChange,
+  });
 
   const lockedName = lockedIdentity(original, (i) => i.name, form.name);
   const ownName = lockedName.value.trim();
@@ -205,25 +159,6 @@ export function VirtualEthernetModal({
     } finally {
       setLoading(false);
     }
-  };
-
-  const openVlanModal = (level: VlanLevel, line: VlanLine | null) => {
-    if (!live) return;
-    setVlanModal({
-      level,
-      existing: line ? { ...line.config, parentInterface: live.name, sVlanId: line.sVlanId } : null,
-    });
-    setVlanModalKey((key) => key + 1);
-    setVlanModalOpen(true);
-  };
-
-  const openDeleteVlan = (line: VlanLine) => {
-    if (!live) return;
-    const target = { level: line.level, parentInterface: live.name, vlanId: line.config.vlan_id, sVlanId: line.sVlanId };
-    const opened = vlanDeleteConfirm(target);
-    if (!opened) return;
-    setDeleteVlan({ target, opened });
-    setDeleteVlanOpen(true);
   };
 
   return (
@@ -345,80 +280,7 @@ export function VirtualEthernetModal({
 
               {isEdit && (
                 <TabsContent value="vlans" className="mt-4 space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    {LEVELS.map((level) => (
-                      <Button
-                        key={level}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openVlanModal(level, null)}
-                        disabled={storedNetns || loading}
-                      >
-                        <Plus className="mr-1 h-3.5 w-3.5" />
-                        {tv(`${VLAN_LEVEL_KEY[level]}.create`)}
-                      </Button>
-                    ))}
-                  </div>
-                  {lines.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">{t("vlans.empty")}</p>
-                  ) : (
-                    <div className="rounded-md border">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{tc("name")}</TableHead>
-                            <TableHead>{ti("table.type")}</TableHead>
-                            <TableHead>{tc("description")}</TableHead>
-                            <TableHead>{te("fields.ipAddresses")}</TableHead>
-                            <TableHead className="w-[80px]">
-                              <span className="sr-only">{tc("actions")}</span>
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {lines.map((line) => (
-                            <TableRow key={line.name}>
-                              <TableCell className="font-mono">{line.name}</TableCell>
-                              <TableCell>{tv(`delete.types.${VLAN_LEVEL_KEY[line.level]}`)}</TableCell>
-                              <TableCell className="max-w-[200px] truncate text-muted-foreground">
-                                {line.config.description || "—"}
-                              </TableCell>
-                              <TableCell className="font-mono text-xs">
-                                {line.config.addresses.length ? line.config.addresses.join(", ") : "—"}
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7"
-                                    onClick={() => openVlanModal(line.level, line)}
-                                    aria-label={tv(`${VLAN_LEVEL_KEY[line.level]}.editTitle`, { name: line.name })}
-                                    disabled={loading}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive"
-                                    onClick={() => openDeleteVlan(line)}
-                                    aria-label={tv("delete.title", { name: line.name })}
-                                    disabled={loading}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  )}
+                  <InterfaceVlanList vlans={vlans} disabled={loading} addDisabled={storedNetns} />
                 </TabsContent>
               )}
             </Tabs>
@@ -447,25 +309,7 @@ export function VirtualEthernetModal({
         </DialogContent>
       </Dialog>
 
-      {/* Each VLAN save or delete is its own commit, through the dialogs the ethernet VLANs use. */}
-      {live && vlanModal && (
-        <ComprehensiveVLANModal
-          key={vlanModalKey}
-          level={vlanModal.level}
-          open={vlanModalOpen}
-          onOpenChange={setVlanModalOpen}
-          onSuccess={onVlanChange}
-          capabilities={sub}
-          parents={[virtualEthernetAsVlanParent(live)]}
-          service={virtualEthernetService}
-          existing={vlanModal.existing}
-        />
-      )}
-      <PageConfirmDialog
-        open={deleteVlanOpen}
-        onOpenChange={setDeleteVlanOpen}
-        action={currentDeleteVlan ?? deleteVlan?.opened ?? null}
-      />
+      <InterfaceVlanDialogs vlans={vlans} />
     </>
   );
 }

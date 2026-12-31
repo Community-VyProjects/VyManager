@@ -610,8 +610,8 @@ describe("multi-value input", () => {
     assert.ok(src.includes("const saved = withDrafts(form, drafts);"));
     assert.ok(src.includes("pseudoEthernetProblem(base, saved, capabilities, others)"));
     assert.match(src, /pseudoEthernetService\.saveInterface\([^)]*, saved, capabilities\)/);
-    // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
-    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<PageConfirmDialog"));
+    // The VLANs go through the shared VLANs tab, not a sub-form here.
+    assert.ok(src.includes("<InterfaceVlanList") && src.includes("<InterfaceVlanDialogs"));
     assert.ok(!/VifForm|newVif/.test(src));
     for (const gone of ["CreatePseudoEthernetModal", "EditPseudoEthernetModal"]) {
       assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);
@@ -629,8 +629,8 @@ describe("multi-value input", () => {
     assert.ok(src.includes("const saved = withDrafts(form, drafts);"));
     assert.ok(src.includes("virtualEthernetProblem(base, saved, capabilities, others)"));
     assert.match(src, /virtualEthernetService\.saveInterface\([^)]*, saved, capabilities, others\)/);
-    // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
-    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<PageConfirmDialog"));
+    // The VLANs go through the shared VLANs tab, not a sub-form here.
+    assert.ok(src.includes("<InterfaceVlanList") && src.includes("<InterfaceVlanDialogs"));
     assert.ok(!/VifForm|newVif|withDraftValue/.test(src));
     for (const gone of ["CreateVirtualEthernetModal", "EditVirtualEthernetModal"]) {
       assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);
@@ -658,10 +658,12 @@ describe("multi-value input", () => {
     for (const section of ["<AddressField", "<IpFields", "<DhcpFields", "<MirrorFields"]) assert.ok(modal.includes(section), section);
     assert.ok(modal.includes('} from "@/components/network/EthernetSubInterfaceFields";'));
     assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));
-    assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
+    assert.ok(modal.includes("wirelessProblem(base, saved, capabilities, others)"));
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
-    // The interface has neither an MTU nor VLAN levels.
-    assert.ok(!/\bmtu\b|MTU|VLANModal|withDraftValue|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(modal));
+    // The VLANs go through the shared VLANs tab.
+    assert.ok(modal.includes("<InterfaceVlanList") && modal.includes("<InterfaceVlanDialogs"));
+    // The interface has no MTU.
+    assert.ok(!/\bmtu\b|MTU|withDraftValue|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(modal));
     // Its own lists (WEP keys, accepted and denied MACs) are the shared editor on the Security tab.
     const security = read("src/components/interfaces/WirelessSecurityFields.tsx");
     assert.ok(security.includes('import { MultiValueInput } from "@/components/ui/multi-value-input";'));
@@ -734,18 +736,17 @@ describe("multi-value input", () => {
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
       assert.match(peth, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
     }
-    const vlans = peth.slice(peth.indexOf('<TabsContent value="vlans"'), peth.indexOf("</Tabs>"));
+    assert.ok(peth.includes("<InterfaceVlanList vlans={vlans} disabled={loading} />"));
+    const vlans = read("src/components/interfaces/InterfaceVlans.tsx");
     assert.equal(vlans.match(/<Button\b/g)?.length, 3);
-    assert.equal(vlans.match(/disabled=\{loading\}/g)?.length, 3);
+    assert.equal(vlans.match(/disabled=\{disabled\}/g)?.length, 2);
+    assert.equal(vlans.match(/disabled=\{disabled \|\| addDisabled\}/g)?.length, 1);
     // So does the virtual-ethernet dialog; its VLAN Add is also off for an end stored in a namespace.
     const veth = read("src/components/interfaces/VirtualEthernetModal.tsx");
     for (const section of ["AddressField", "DhcpFields"]) {
       assert.match(veth, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
     }
-    const vethVlans = veth.slice(veth.indexOf('<TabsContent value="vlans"'), veth.indexOf("</Tabs>"));
-    assert.equal(vethVlans.match(/<Button\b/g)?.length, 3);
-    assert.equal(vethVlans.match(/disabled=\{loading\}/g)?.length, 2);
-    assert.equal(vethVlans.match(/disabled=\{storedNetns \|\| loading\}/g)?.length, 1);
+    assert.ok(veth.includes("<InterfaceVlanList vlans={vlans} disabled={loading} addDisabled={storedNetns} />"));
     // And the WWAN dialog, which has every shared section and no VLANs.
     const wwan = read("src/components/interfaces/WwanModal.tsx");
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {

@@ -60,9 +60,9 @@ interface ComprehensiveVLANModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: SubInterfaceCapabilities | null;
-  /** The parents a VLAN may sit on (ethernet, bond, bridge, pseudo-ethernet or virtual-ethernet interfaces). */
+  /** The parents a VLAN may sit on (ethernet, bond, bridge, pseudo-ethernet, virtual-ethernet or wireless interfaces). */
   parents: VlanParent[];
-  /** The parent type's service: `ethernetService`, `bondingService`, `bridgeService`, `pseudoEthernetService` or `virtualEthernetService`. */
+  /** The parent type's service: `ethernetService`, `bondingService`, `bridgeService`, `pseudoEthernetService`, `virtualEthernetService` or `wirelessService`. */
   service: VlanBatchService;
   /** The VLAN being edited; null to create one. */
   existing: VlanRow | null;

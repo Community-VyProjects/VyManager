@@ -46,8 +46,7 @@ const CALLERS = [
   "src/components/failover/FailoverContent.tsx",
   "src/components/high-availability/HighAvailabilityContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
-  "src/components/interfaces/PseudoEthernetModal.tsx",
-  "src/components/interfaces/VirtualEthernetModal.tsx",
+  "src/components/interfaces/InterfaceVlans.tsx",
   "src/components/isis/IsisContent.tsx",
   "src/components/layout/Sidebar.tsx",
   "src/components/monitoring/SshHostKeyReset.tsx",
@@ -295,13 +294,17 @@ describe("page confirm dialog", () => {
     assert.match(actions, /warning=\{refused\}/);
     assert.match(actions, /if \(refused\) throw new Error\(refused\);\n\s*return virtualEthernetService\.deleteInterface\(iface, others\);/);
 
-    // The VLAN dialogs of the pseudo- and virtual-ethernet modals use the same confirm.
-    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal"]) {
+    // The VLANs tab of the interface dialogs uses the same confirm.
+    const vlans = read("src/components/interfaces/InterfaceVlans.tsx");
+    assert.match(vlans, /deleteAction: currentDelete \?\? deleteState\?\.opened \?\? null,/);
+    assert.match(vlans, /<PageConfirmDialog open=\{vlans\.deleteOpen\} onOpenChange=\{vlans\.setDeleteOpen\} action=\{vlans\.deleteAction\} \/>/);
+    assert.match(vlans, /const row = live && findVlanTarget\(\[live\], target\);/);
+    assert.match(vlans, /if \(deleteOpen && !currentDelete\) setDeleteOpen\(false\);/);
+    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal", "WirelessModal"]) {
       const modal = read(`src/components/interfaces/${file}.tsx`);
-      assert.match(modal, /action=\{currentDeleteVlan \?\? deleteVlan\?\.opened \?\? null\}/, file);
-      assert.match(modal, /const row = live && findVlanTarget\(\[live\], target\);/, file);
-      assert.match(modal, /if \(deleteVlanOpen && !currentDeleteVlan\) setDeleteVlanOpen\(false\);/, file);
-      assert.doesNotMatch(modal, /const LEVEL_KEY\b/, file);
+      assert.match(modal, /<InterfaceVlanDialogs vlans=\{vlans\} \/>/, file);
+      // The list and the dialogs live in one place, not in a copy per interface type.
+      assert.doesNotMatch(modal, /ComprehensiveVLANModal|findVlanTarget|const LEVEL_KEY\b/, file);
     }
     assert.doesNotMatch(read("src/components/network/ComprehensiveVLANModal.tsx"), /const LEVEL_KEY\b/);
     assert.doesNotMatch(read("src/components/network/index.ts"), /DeleteEthernetModal/);

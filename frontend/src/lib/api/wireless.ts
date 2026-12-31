@@ -1,9 +1,11 @@
 /**
  * Wireless (WiFi) interface API service: capabilities, config and the batch
  * write. The interface has ethernet's shared interface-level leaves without
- * `mtu`, and the builder takes the ethernet op names for them; it has no VLAN
- * levels here. Every save goes through `batchConfigure`, which posts nothing
- * for an empty diff and throws a rejected commit's error.
+ * `mtu`, and each of its VLANs has the ethernet sub-interface shape. The
+ * builder takes the ethernet op names for every shared leaf, so the shared
+ * VLAN dialogs drive this service directly. Every save goes through
+ * `batchConfigure`, which posts nothing for an empty diff and throws a
+ * rejected commit's error.
  */
 
 import { apiClient } from "./client";
@@ -13,8 +15,12 @@ import { wirelessDeleteOps, wirelessSaveOps, type WirelessForm } from "./wireles
 import type {
   EthernetOp,
   SubInterfaceConfig,
-  SubLeafRangeKey,
-  SubLeafValueLists,
+  SubInterfaceRangeKey,
+  SubInterfaceValueLists,
+  VIFConfig,
+  VIFSConfig,
+  VlanBatchService,
+  VlanParent,
   VyOSResponse,
 } from "./types/ethernet";
 import type { NumberRange } from "../validators/number-range";
@@ -141,6 +147,8 @@ export interface WirelessInterface extends Omit<SubInterfaceConfig, "mtu"> {
   enable_bf_protection: boolean;
   security: WirelessSecurity;
   capabilities: WirelessRadioCapabilities;
+  vif: VIFConfig[];
+  vif_s: VIFSConfig[];
 }
 
 export interface WirelessConfigResponse {
@@ -201,10 +209,11 @@ export type WirelessRangeKey =
 export interface WirelessCapabilities {
   version: string;
   features: Record<WirelessFeature, { supported: boolean; description: string }>;
-  values: SubLeafValueLists & Record<WirelessValueKey, string[]>;
+  values: SubInterfaceValueLists & Record<WirelessValueKey, string[]>;
   /** The lab regex of each pattern-checked leaf, unanchored. */
   patterns: { ht_stbc_rx: string; vht_stbc_rx: string; wep_key: string };
-  ranges: Record<Exclude<SubLeafRangeKey, "mtu"> | WirelessRangeKey, NumberRange> & {
+  /** `mtu` and `vlan_id` bound the VLANs; the interface has no `mtu`. */
+  ranges: Record<SubInterfaceRangeKey | WirelessRangeKey, NumberRange> & {
     /** The passphrase length beside a WPA username; served only where the username leaf exists. */
     wpa_enterprise_passphrase?: NumberRange;
   };
@@ -230,7 +239,7 @@ export interface WirelessCapabilities {
 
 const NO_CHANGES: VyOSResponse = { success: true };
 
-class WirelessService {
+class WirelessService implements VlanBatchService {
   async getCapabilities(): Promise<WirelessCapabilities> {
     return apiClient.get<WirelessCapabilities>("/vyos/wireless/capabilities");
   }
@@ -272,3 +281,14 @@ class WirelessService {
 }
 
 export const wirelessService = new WirelessService();
+
+/** A wireless interface as the parent of its VLANs in the shared VLAN dialogs; without an `mtu` leaf it has the default MTU. */
+export function wirelessAsVlanParent(iface: WirelessInterface): VlanParent {
+  return {
+    name: iface.name,
+    description: iface.description,
+    mtu: null,
+    vif: iface.vif,
+    vif_s: iface.vif_s,
+  };
+}

@@ -21,9 +21,6 @@
     "title": "编辑虚拟以太网接口：{name}",
     "description": "修改此虚拟以太网接口的配置"
   },
-  "vlans": {
-    "empty": "未配置 VLAN 子接口。"
-  },
   "delete": {
     "title": "删除接口：{name}",
     "titlePair": "删除接口：{name} 和 {peer}",

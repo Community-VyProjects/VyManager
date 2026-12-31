@@ -12,6 +12,7 @@ import {
   wirelessSaveOps,
   wirelessSubCapabilities,
   wirelessSupports,
+  wirelessTakesNoVlans,
   wirelessValues,
   wirelessWithDrafts,
   type WirelessForm,
@@ -19,11 +20,14 @@ import {
   type WirelessProblem,
 } from "./wireless-save-ops";
 import {
+  wirelessAsVlanParent,
   wirelessService,
   type WirelessCapabilities,
   type WirelessFeature,
   type WirelessInterface,
 } from "./wireless";
+import { vlanDeleteOps, vlanForm, vlanProblem, vlanSaveOps, type VlanForm } from "./ethernet-save-ops";
+import type { EthernetOp, SubInterfaceConfig, VIFCConfig, VIFConfig, VIFSConfig } from "./types/ethernet";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import { MASKED_SECRET } from "../save-ops";
@@ -53,6 +57,7 @@ function caps(v15: boolean): WirelessCapabilities {
       accept_dad: ["0", "1", "2"],
       address_keywords: ["dhcp", "dhcpv6"],
       adjust_mss_keywords: ["clamp-mss-to-pmtu"],
+      vif_s_protocol: ["802.1ad", "802.1q"],
       type: ["access-point", "station", "monitor"],
       mode: ["a", "b", "g", "n", "ac", "ax"],
       mgmt_frame_protection: ["disabled", "optional", "required"],
@@ -85,6 +90,8 @@ function caps(v15: boolean): WirelessCapabilities {
       wep_key: "([a-fA-F0-9]{10}|[a-fA-F0-9]{26}|[a-fA-F0-9]{32})",
     },
     ranges: {
+      mtu: r(68, 16000),
+      vlan_id: r(0, 4094),
       description_bytes: r(0, 255),
       adjust_mss: r(536, 65534),
       arp_cache_timeout: r(1, 86400),
@@ -202,9 +209,36 @@ function wlan(over: Partial<WirelessInterface> = {}): WirelessInterface {
     enable_bf_protection: false,
     security: noSecurity(),
     capabilities: noCapabilities(),
+    vif: [],
+    vif_s: [],
     ...over,
   };
 }
+
+function vlanLeaves(): SubInterfaceConfig {
+  const { addresses, description, mac, vrf, disable, disable_link_detect, redirect, mirror, dhcp_options, dhcpv6_options, ip, ipv6 } = wlan();
+  return { addresses, description, mtu: null, mac, vrf, disable, disable_link_detect, redirect, mirror, dhcp_options, dhcpv6_options, ip, ipv6 };
+}
+
+function vif(over: Partial<VIFConfig> = {}): VIFConfig {
+  return { ...vlanLeaves(), vlan_id: "10", egress_qos: null, ingress_qos: null, ...over };
+}
+
+function vifS(over: Partial<VIFSConfig> = {}): VIFSConfig {
+  return { ...vlanLeaves(), vlan_id: "200", protocol: null, vif_c: [], ...over };
+}
+
+function vifC(over: Partial<VIFCConfig> = {}): VIFCConfig {
+  return { ...vlanLeaves(), vlan_id: "30", ...over };
+}
+
+function editVlan(form: VlanForm, change: (f: VlanForm) => void): VlanForm {
+  const f = structuredClone(form);
+  change(f);
+  return f;
+}
+
+const op = (name: string, ...args: string[]): EthernetOp => ({ op: name, args });
 
 function noSecurity(): WirelessInterface["security"] {
   return {
@@ -1240,6 +1274,103 @@ describe("wirelessProblem", () => {
 // Service
 // ============================================================================
 
+describe("the VLANs of a wireless interface", () => {
+  const parent = accessPoint(true, { vif: [vif()], vif_s: [vifS({ vif_c: [vifC()] })] });
+  const parents = [wirelessAsVlanParent(parent)];
+  const sub15 = wirelessSubCapabilities(CAPS15) ?? assert.fail("no capabilities");
+  const levels = [
+    { level: "vif", form: () => vlanForm(null, { parent: "wlan0" }), id: "11", ids: ["11"], tag: "vif" },
+    { level: "vif-s", form: () => vlanForm(null, { parent: "wlan0" }), id: "201", ids: ["201"], tag: "vif_s" },
+    { level: "vif-c", form: () => vlanForm(null, { parent: "wlan0", sVlanId: "200" }), id: "31", ids: ["200", "31"], tag: "vif_c" },
+  ] as const;
+
+  it("reads the parent as the VLAN dialogs do", () => {
+    assert.deepEqual(parents, [{ name: "wlan0", description: null, mtu: null, vif: parent.vif, vif_s: parent.vif_s }]);
+  });
+
+  it("serves the device's flags and its address rule", () => {
+    assert.deepEqual(sub15.supports, {
+      dhcpv6_no_request_dns: true,
+      dhcpv6_no_request_domain_name: true,
+      ipv6_interface_identifier: true,
+    });
+    assert.equal(sub15.values, CAPS15.values);
+    assert.equal(sub15.ranges, CAPS15.ranges);
+    assert.deepEqual(wirelessSubCapabilities(CAPS14)?.supports, {
+      dhcpv6_no_request_dns: false,
+      dhcpv6_no_request_domain_name: false,
+      ipv6_interface_identifier: false,
+    });
+    assert.equal(sub15.addressIpv6Network, true);
+    assert.equal(wirelessSubCapabilities(CAPS14)?.addressIpv6Network, false);
+    assert.equal(wirelessSubCapabilities(null), null);
+  });
+
+  for (const { level, form, id, ids, tag } of levels) {
+    it(`keeps the ethernet DHCPv6 rules on a ${level}`, () => {
+      const base = editVlan(form(), (f) => { f.vlan_id = id; });
+      assert.equal(vlanProblem(level, null, base, sub15, parents), null);
+      assert.deepEqual(vlanSaveOps(level, null, base), [op(`set_${tag}`, ...ids)]);
+      const both = editVlan(base, (f) => {
+        f.dhcpv6_options.temporary = true;
+        f.dhcpv6_options.parameters_only = true;
+      });
+      assert.equal(vlanProblem(level, null, both, sub15, parents)?.problem, "temporaryWithParametersOnly");
+      const barePd = editVlan(base, (f) => { f.dhcpv6_options.pd = [{ id: "0", length: "", interfaces: [] }]; });
+      assert.equal(vlanProblem(level, null, barePd, sub15, parents)?.problem, "pdInterfaceRequired");
+      assert.ok(!vlanSaveOps(level, null, barePd).some((o) => o.op.endsWith("dhcpv6_options_pd")));
+      const oneSla = editVlan(base, (f) => {
+        f.dhcpv6_options.pd = [
+          { id: "0", length: "", interfaces: [{ name: "dum96", address: "", sla_id: "1" }, { name: "dum97", address: "", sla_id: "1" }] },
+        ];
+       });
+      assert.equal(vlanProblem(level, null, oneSla, sub15, parents)?.problem, "pdSlaIdDuplicate");
+      assert.deepEqual(vlanDeleteOps(level, [...ids]), [op(`delete_${tag}`, ...ids)]);
+    });
+  }
+
+  it("removes a VLAN's PD with its last interface", () => {
+    const stored = vif();
+    stored.dhcpv6_options.rapid_commit = true;
+    stored.dhcpv6_options.pd = [{ id: "0", length: null, interfaces: [{ name: "eth2", address: null, sla_id: null }] }];
+    const loaded = vlanForm(stored, { parent: "wlan0" });
+    assert.deepEqual(vlanSaveOps("vif", stored, editVlan(loaded, (f) => { f.dhcpv6_options.pd[0].interfaces = []; })), [
+      op("delete_vif_dhcpv6_options_pd", "10", "0"),
+    ]);
+  });
+
+  it("keeps vif and vif-s ids apart and a VLAN MTU at or below the interface's 1500", () => {
+    const taken = editVlan(vlanForm(null, { parent: "wlan0" }), (f) => { f.vlan_id = "200"; });
+    assert.equal(vlanProblem("vif", null, taken, sub15, parents)?.problem, "vlanIdExists");
+    const big = editVlan(vlanForm(null, { parent: "wlan0" }), (f) => { f.vlan_id = "11"; f.mtu = "1501"; });
+    assert.deepEqual(vlanProblem("vif", null, big, sub15, parents), { problem: "mtuAboveParent", params: { vlan: "wlan0.11", parent: "wlan0", mtu: 1500 }, area: "basic" });
+    assert.equal(vlanProblem("vif", null, big, null, parents)?.problem, "capabilitiesMissing");
+  });
+});
+
+describe("a wireless monitor", () => {
+  it("cannot be made of an interface with VLANs, and takes none", () => {
+    const toMonitor = (over: Partial<WirelessInterface>) => {
+      const stored = accessPoint(true, over);
+      return key(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = "monitor"; }), CAPS15, NO_OTHERS));
+    };
+    assert.equal(toMonitor({ vif: [vif()] }), "monitorWithVlans");
+    assert.equal(toMonitor({ vif_s: [vifS()] }), "monitorWithVlans");
+    assert.equal(toMonitor({}), null);
+    // Clearing the type leaves the device's default, a monitor.
+    const stored = accessPoint(true, { vif: [vif()] });
+    assert.equal(key(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = ""; }), CAPS15, NO_OTHERS)), "monitorWithVlans");
+    // A stored state is not refused on another edit, nor is a station.
+    const odd = wlan({ vif: [vif()] });
+    assert.equal(wirelessProblem(odd, edit(odd, (f) => { f.description = "x"; }), CAPS15, NO_OTHERS), null);
+    assert.equal(wirelessProblem(stored, edit(stored, (f) => { f.wireless_type = "station"; }), CAPS15, NO_OTHERS), null);
+
+    assert.equal(wirelessTakesNoVlans({ wireless_type: "monitor" }, CAPS15), true);
+    assert.equal(wirelessTakesNoVlans({ wireless_type: null }, CAPS15), true);
+    for (const type of ["access-point", "station"]) assert.equal(wirelessTakesNoVlans({ wireless_type: type }, CAPS15), false);
+  });
+});
+
 describe("wirelessService", () => {
   it("makes no POST for an empty diff", async () => {
     await withPost({ success: true }, async (posts) => {
@@ -1263,6 +1394,10 @@ describe("wirelessService", () => {
         f.station.accept_mac = ["00:11:22:33:44:55"];
       });
       await wirelessService.saveInterface(null, form, CAPS15);
+      await wirelessService.batchConfigure("wlan2", vlanSaveOps("vif-c", null, editVlan(vlanForm(null, { parent: "wlan2", sVlanId: "200" }), (f) => {
+        f.vlan_id = "30";
+        f.addresses = ["2001:db8::2/64"];
+      })));
       await wirelessService.deleteInterface("wlan0");
       assert.deepEqual(posts, [
         [
@@ -1279,6 +1414,13 @@ describe("wirelessService", () => {
               { op: "set_security_wpa_radius_server_port", value: "192.0.2.1:1813" },
               { op: "set_security_station_accept_mac", value: "00:11:22:33:44:55" },
             ],
+          },
+        ],
+        [
+          "/vyos/wireless/batch",
+          {
+            interface: "wlan2",
+            operations: [{ op: "set_vif_c", value: "200:30" }, { op: "set_vif_c_address", value: "200:30:2001:db8::2/64" }],
           },
         ],
         ["/vyos/wireless/batch", { interface: "wlan0", operations: [{ op: "delete_interface" }] }],
@@ -1392,10 +1534,10 @@ describe("the wireless screen's sources", () => {
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(modal.includes("const saved = wirelessWithDrafts(form, drafts);"));
-    assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
+    assert.ok(modal.includes("wirelessProblem(base, saved, capabilities, others)"));
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
     assert.ok(modal.includes('<TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>'));
-    for (const source of screen) assert.ok(!/type="number"|err instanceof Error|AlertCircle|ScrollArea|VLANModal/.test(source));
+    for (const source of screen) assert.ok(!/type="number"|err instanceof Error|AlertCircle|ScrollArea/.test(source));
     assert.ok(remove.includes("() => wirelessService.deleteInterface(iface.name),"));
     // The leaves of a capabilities section that is off cannot be edited.
     assert.ok(capabilitiesTab.includes("const htOff = disabled || !ht.enabled;"));
@@ -1406,7 +1548,9 @@ describe("the wireless screen's sources", () => {
   });
 
   it("remounts the dialog per open from the page and re-reads the device after a save or delete", () => {
-    assert.match(page, /<WirelessModal\s+key=\{wirelessModalKey\}\s+open=\{wirelessModalOpen\}\s+onOpenChange=\{setWirelessModalOpen\}\s+onSuccess=\{reload\}/);
+    assert.match(page, /<WirelessModal\s+key=\{wirelessModalKey\}\s+open=\{wirelessModalOpen\}\s+onOpenChange=\{setWirelessModalOpen\}\s+onSuccess=\{reload\}\s+onVlanChange=\{reload\}/);
+    // The dialog's VLAN list follows a VLAN save.
+    assert.ok(page.includes("editingWireless && (wirelessInterfaces.find((i) => i.name === editingWireless.name) ?? editingWireless)"));
     assert.ok(page.includes("return confirmOf(wirelessInterfaces, subject.name, reload, deleteActions.wireless);"));
     assert.ok(page.includes("others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}"));
     assert.ok(page.includes("? deviceReadBefore.then((ok) => wirelessService.getConfig(!ok))"));
@@ -1490,6 +1634,7 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.bssidInvalid", ""],
       ["wireless", "validation.countryCodeRequired", ""],
       ["wireless", "validation.stationRadioTaken", "device,name"],
+      ["wireless", "validation.monitorWithVlans", ""],
       ["common", "secretIsMask", "field"],
       ["common", "secretContainsMask", "field"],
       ["wireless", "validation.passphraseLength", "max,min"],

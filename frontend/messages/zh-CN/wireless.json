@@ -80,6 +80,7 @@
     "bssidInvalid": "BSSID 必须是 MAC 地址，例如 00:11:22:33:44:55。",
     "countryCodeRequired": "接入点需要国家/地区代码。",
     "stationRadioTaken": "{name} 已是 {device} 上的客户端；一个无线设备只能有一个客户端。",
+    "monitorWithVlans": "带有 VLAN 子接口的接口不能设为监听模式。",
     "passphraseLength": "密码短语长度必须为 {min} 到 {max} 个字符。",
     "usernameNeedsPassphrase": "WPA 用户名需要密码短语。",
     "wpaNeedsKey": "WPA 需要密码短语、RADIUS 服务器或 RADIUS 源地址。",

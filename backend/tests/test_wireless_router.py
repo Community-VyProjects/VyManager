@@ -1,8 +1,9 @@
 """Wireless router: registry config parse, builder capabilities, shared batch dispatch.
 
 GET /config returns ``mapper.parse_config(full_config)`` through the response
-models (the ethernet interface-level shape without ``mtu``, plus the radio,
-security and capabilities leaves, with every stored secret masked); GET
+models (the ethernet interface-level shape without ``mtu``, the radio,
+security and capabilities leaves with every stored secret masked, and the vif,
+vif-s and vif-c sub-interfaces in the ethernet shape); GET
 /capabilities is the builder's; POST /batch runs builder ops through
 ``run_interface_batch`` (colon-split values, the lab name regex, 400 for
 missing or short values, unknown ops and version-gated ops, and no commit
@@ -13,7 +14,7 @@ import ast
 import re
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, cast
+from typing import Any, Dict, List, cast
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -26,6 +27,8 @@ from routers.interfaces.sub_interface_models import (
     IPv6Config,
     MirrorConfig,
     SubInterfaceConfig,
+    VIFConfig,
+    VIFSConfig,
 )
 from routers.interfaces.wireless import (
     WIRELESS_NAME_PATTERN,
@@ -62,8 +65,9 @@ OWN_KEYS = {
     "mgmt_frame_protection", "per_client_thread", "reduce_transmit_power", "stationary_ap",
     "enable_bf_protection", "security", "capabilities",
 }
-# Every key a row has: the ethernet interface-level set without mtu, plus the own leaves.
-ROW_KEYS = {"name", "type"} | SHARED_KEYS | OWN_KEYS
+VLAN_KEYS = {"vif", "vif_s"}
+# Every key a row has: the ethernet interface-level set without mtu, the own leaves and the VLANs.
+ROW_KEYS = {"name", "type"} | SHARED_KEYS | OWN_KEYS | VLAN_KEYS
 
 
 def _full():
@@ -448,7 +452,7 @@ def test_row_keys_are_the_ethernet_interface_level_without_mtu():
     assert set(SubInterfaceConfig.model_fields) - {"mtu"} == SHARED_KEYS
     assert set(WirelessInterfacesConfigResponse.model_fields) == {"interfaces", "total"}
     # A stray leaf of another level under the interface is not read into the row.
-    stray = {"interfaces": {"wireless": {"wlan1": {"mtu": "1400", "vif": {"10": {}}}}}}
+    stray = {"interfaces": {"wireless": {"wlan1": {"mtu": "1400"}}}}
     (row,) = _mapper(ROLLING).parse_config(stray)["interfaces"]
     assert set(row) == ROW_KEYS
 
@@ -473,10 +477,50 @@ def test_parse_shape_is_the_ethernet_shape_for_shared_leaves():
             assert own[key] == ethernet[key], (name, key)
 
 
+def _vlan(extra=None):
+    """Every leaf a vif, vif-s and vif-c share, in device JSON shape."""
+    tree = {key: value for key, value in _full().items() if key in {
+        "address", "description", "mac", "vrf", "disable", "disable-link-detect", "redirect", "mirror",
+        "dhcp-options", "dhcpv6-options", "ip", "ipv6",
+    }}
+    return {**tree, "mtu": "1400", **(extra or {})}
+
+
+def _vlan_tree():
+    return {
+        "type": "access-point",
+        "vif": {"100": _vlan({"egress-qos": "0:1", "ingress-qos": "2:3"}), "10": {}},
+        "vif-s": {
+            "200": _vlan({"protocol": "802.1q", "vif-c": {"30": _vlan(), "31": {}}}),
+            "20": {},
+        },
+    }
+
+
+def test_vlans_have_the_ethernet_shape(monkeypatch, commit):
+    tree = {"interfaces": {"wireless": {"wlan1": _vlan_tree(), "wlan2": {}}}}
+    client, _, _ = _client(monkeypatch, commit, ROLLING, tree)
+    wlan1, wlan2 = client.get(f"{URL}/config").json()["interfaces"]
+    ethernet_mapper = cast(EthernetInterfaceMapper, CommandMapperRegistry.get_mapper("interface_ethernet", ROLLING))
+    (ethernet,) = ethernet_mapper.parse_config({"interfaces": {"ethernet": {"eth1": _vlan_tree()}}})["interfaces"]
+    # The response models drop nothing the walk returns.
+    assert wlan1["vif"] == ethernet["vif"] and wlan1["vif_s"] == ethernet["vif_s"]
+    vif, bare_vif = wlan1["vif"]
+    assert (vif["vlan_id"], vif["mtu"], vif["egress_qos"], vif["ingress_qos"]) == ("100", "1400", "0:1", "2:3")
+    assert (bare_vif["vlan_id"], bare_vif["mtu"], bare_vif["addresses"]) == ("10", None, [])
+    vif_s, bare_vif_s = wlan1["vif_s"]
+    assert (vif_s["vlan_id"], vif_s["protocol"]) == ("200", "802.1q")
+    assert [(c["vlan_id"], c["mtu"]) for c in vif_s["vif_c"]] == [("30", "1400"), ("31", None)]
+    assert (bare_vif_s["vlan_id"], bare_vif_s["protocol"], bare_vif_s["vif_c"]) == ("20", None, [])
+    assert wlan2["vif"] == [] and wlan2["vif_s"] == []
+    fields = WirelessInterfaceConfig.model_fields
+    assert fields["vif"].annotation == List[VIFConfig] and fields["vif_s"].annotation == List[VIFSConfig]
+
+
 def test_parse_imports_the_ethernet_walk_helpers():
     source = PARSE.read_text()
     for helper in ("config_list", "config_section", "config_value", "parse_dhcp_options", "parse_dhcpv6_options",
-                   "parse_ip", "parse_ipv6", "parse_mirror"):
+                   "parse_ip", "parse_ipv6", "parse_mirror", "parse_vif", "parse_vif_s"):
         assert getattr(wireless_config_parse, helper) is getattr(ethernet_config_parse, helper), helper
     assert "by_vrf" not in source and "by_type" not in source and "by_wireless_type" not in source
 
@@ -579,6 +623,16 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
         ("delete_cap_he", None),
         ("delete_capabilities", None),
         ("delete_security", None),
+        ("set_vif", "100"),
+        ("set_vif_address", "100:2001:db8::1/64"),
+        ("set_vif_egress_qos", "100:0:1 1:6"),
+        ("set_vif_s_protocol", "200:802.1q"),
+        ("set_vif_c_mtu", "200:30:1400"),
+        ("set_vif_c_mac", "200:30:02:00:00:aa:bb:dd"),
+        ("set_vif_c_dhcpv6_options_pd_interface_address", "200:30:0:eth1:1"),
+        ("delete_vif_c_mirror", "200:30"),
+        ("delete_vif_s_ipv6_address", "200"),
+        ("delete_vif_c", "200:30"),
     )
     assert response.status_code == 200
     assert response.json() == {"success": True, "data": None, "error": None}
@@ -586,6 +640,7 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
     server = wpa + ["radius", "server", "192.0.2.1"]
     station = BASE + ["security", "station-address"]
     caps = BASE + ["capabilities"]
+    vif_c = BASE + ["vif-s", "200", "vif-c", "30"]
     assert executed == [[
         ("set", BASE + ["physical-device", "phy0"]),
         ("set", BASE + ["type", "access-point"]),
@@ -628,6 +683,16 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
         ("delete", caps + ["he"]),
         ("delete", caps),
         ("delete", BASE + ["security"]),
+        ("set", BASE + ["vif", "100"]),
+        ("set", BASE + ["vif", "100", "address", "2001:db8::1/64"]),
+        ("set", BASE + ["vif", "100", "egress-qos", "0:1 1:6"]),
+        ("set", BASE + ["vif-s", "200", "protocol", "802.1q"]),
+        ("set", vif_c + ["mtu", "1400"]),
+        ("set", vif_c + ["mac", "02:00:00:aa:bb:dd"]),
+        ("set", vif_c + ["dhcpv6-options", "pd", "0", "interface", "eth1", "address", "1"]),
+        ("delete", vif_c + ["mirror"]),
+        ("delete", BASE + ["vif-s", "200", "ipv6", "address"]),
+        ("delete", vif_c),
     ]]
 
 
@@ -655,7 +720,9 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
         ("set_interface_mtu", "1400", "Unknown operation: set_interface_mtu"),
         ("delete_interface_mtu", None, "Unknown operation: delete_interface_mtu"),
         ("set_interface", None, "Unknown operation: set_interface"),
-        ("set_vif", "100", "Unknown operation: set_vif"),
+        ("delete_vif", "", "Operation 'delete_vif' requires a value"),
+        ("set_vif_mtu", ":1400", "Operation 'set_vif_mtu' requires value in 'param1:param2' format"),
+        ("set_vif_c_mtu", "200:1400", "Operation 'set_vif_c_mtu' requires value in 'param1:param2:param3' format"),
         # Ops the beta builder had under other names.
         ("delete_ipv6_address_eui64_all", None, "Unknown operation: delete_ipv6_address_eui64_all"),
         ("delete_security_station_accept_all", None, "Unknown operation: delete_security_station_accept_all"),
@@ -689,6 +756,10 @@ def test_batch_rejects_bad_ops_without_commit(monkeypatch, commit, op, value, de
         ("delete_dhcpv6_options_no_request_domain_name", None, "dhcpv6-options no-request-domain-name"),
         ("set_ipv6_address_interface_identifier", "::1:2", "ipv6 address interface-identifier"),
         ("delete_ipv6_address_interface_identifier", None, "ipv6 address interface-identifier"),
+        ("set_vif_dhcpv6_options_no_request_dns", "100", "dhcpv6-options no-request-dns"),
+        ("set_vif_s_dhcpv6_options_no_request_domain_name", "200", "dhcpv6-options no-request-domain-name"),
+        ("set_vif_c_ipv6_address_interface_identifier", "200:30:::1:2", "ipv6 address interface-identifier"),
+        ("delete_vif_c_ipv6_address_interface_identifier", "200:30", "ipv6 address interface-identifier"),
     ],
 )
 def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, value, node):
@@ -720,6 +791,8 @@ def test_v15_only_ops_commit_on_rolling(monkeypatch, commit):
         ("delete_dhcpv6_options_no_request_domain_name", None),
         ("set_ipv6_address_interface_identifier", "::1:2"),
         ("delete_ipv6_address_interface_identifier", None),
+        ("set_vif_dhcpv6_options_no_request_dns", "100"),
+        ("set_vif_c_ipv6_address_interface_identifier", "200:30:::1:2"),
     )
     assert response.status_code == 200
     assert executed == [[
@@ -731,6 +804,8 @@ def test_v15_only_ops_commit_on_rolling(monkeypatch, commit):
         ("delete", BASE + ["dhcpv6-options", "no-request-domain-name"]),
         ("set", BASE + ["ipv6", "address", "interface-identifier", "::1:2"]),
         ("delete", BASE + ["ipv6", "address", "interface-identifier"]),
+        ("set", BASE + ["vif", "100", "dhcpv6-options", "no-request-dns"]),
+        ("set", BASE + ["vif-s", "200", "vif-c", "30", "ipv6", "address", "interface-identifier", "::1:2"]),
     ]]
 
 

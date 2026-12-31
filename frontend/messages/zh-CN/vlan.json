@@ -1,4 +1,5 @@
 {
+  "empty": "未配置 VLAN 子接口。",
   "fields": {
     "parentInterface": "父接口",
     "selectParentInterface": "选择父接口",

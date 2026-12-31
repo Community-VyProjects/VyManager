@@ -80,6 +80,7 @@
     "bssidInvalid": "The BSSID must be a MAC address like 00:11:22:33:44:55.",
     "countryCodeRequired": "An access point needs a country code.",
     "stationRadioTaken": "{name} is already a station on {device}; a radio takes one station.",
+    "monitorWithVlans": "An interface with VLAN sub-interfaces cannot be a monitor.",
     "passphraseLength": "The passphrase must be {min} to {max} characters long.",
     "usernameNeedsPassphrase": "A WPA username needs a passphrase.",
     "wpaNeedsKey": "WPA needs a passphrase, a RADIUS server or a RADIUS source address.",
