@@ -157,7 +157,7 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_default_metric", "value": "0"}, "metric"),
     ({"op": "set_redistribute_metric", "value": "bgp,99"}, "metric"),
     ({"op": "set_timers_update", "value": "4"}, "timer"),
-    ({"op": "set_timers_timeout", "value": "2147483648"}, "timer"),
+    ({"op": "set_timers_timeout", "value": "65536"}, "timer"),
     ({"op": "set_network", "value": "2001:db8::1/48"}, "host bits"),
     ({"op": "set_route", "value": "10.0.0.0/8"}, "IPv6"),
     ({"op": "set_network", "value": "::ffff:10.0.0.0/104"}, "IPv6"),
@@ -211,7 +211,7 @@ def test_capabilities_route_serves_builder_values(client):
     assert body["features"]["redistribute"]["protocols"] == [
         "babel", "bgp", "connected", "kernel", "ospfv3", "static",
     ]
-    assert body["ranges"] == {"metric": {"min": 1, "max": 16}, "timer": {"min": 5, "max": 2147483647}}
+    assert body["ranges"] == {"metric": {"min": 1, "max": 16}, "timer": {"min": 5, "max": 65535}}
 
 
 @pytest.mark.parametrize("method,path", [

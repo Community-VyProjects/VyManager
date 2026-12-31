@@ -154,6 +154,10 @@ export interface SystemRanges {
   flow_accounting_sflow_sampling_rate?: NumberRange;
   /** 1.4 only */
   flow_accounting_sflow_server_port?: NumberRange;
+  /** 1.4 only */
+  syslog_file_archive_file?: NumberRange;
+  /** 1.4 only */
+  syslog_file_archive_size?: NumberRange;
   /** 1.5 only */
   hugepage_count?: NumberRange;
   /** 1.5 only: each CPU number of a CPU list. */
@@ -182,6 +186,9 @@ export interface SystemCapabilities {
     remote_target: string;
     facilities: string[];
     levels: string[];
+    protocols: string[];
+    /** Empty where a remote host has no `tls` node (1.4). */
+    tls_auth_modes: string[];
   };
   conntrack: {
     available_modules: string[];
@@ -268,11 +275,23 @@ export interface SyslogFacility {
   level: string;
 }
 
+/** 1.5 only. Present whenever the `tls` node is: a bare one is TLS on with the default auth mode. */
+export interface SyslogRemoteTls {
+  auth_mode: string | null;
+  ca_certificate: string | null;
+  certificate: string | null;
+  permitted_peers: string[];
+}
+
 export interface SyslogRemoteHost {
   host: string;
   facilities: SyslogFacility[];
   port: number | null;
   protocol: string | null;
+  source_address: string | null;
+  /** 1.5 only */
+  vrf: string | null;
+  tls: SyslogRemoteTls | null;
   format_include_timezone: boolean;
   format_octet_counted: boolean;
 }
@@ -280,6 +299,8 @@ export interface SyslogRemoteHost {
 export interface SyslogFileEntry {
   filename: string;
   facilities: SyslogFacility[];
+  archive_file: number | null;
+  archive_size: number | null;
 }
 
 export interface SyslogUserEntry {
@@ -294,6 +315,8 @@ export interface SyslogConfig {
   console_facilities: SyslogFacility[];
   files: SyslogFileEntry[];
   users: SyslogUserEntry[];
+  /** The VRF of every remote host (1.4 only). */
+  vrf: string | null;
 }
 
 export interface SyslogMarker {

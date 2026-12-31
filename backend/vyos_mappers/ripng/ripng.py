@@ -10,12 +10,13 @@ from vyos_builders.value_checks import interface_name, supported
 
 from ..base import BaseFeatureMapper
 
-# Lab syntax bounds (protocols ripng, identical on 1.4 and 1.5).
+# Lab bounds (protocols ripng, identical on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {
     # default-metric and redistribute <proto> metric
     "metric": {"min": 1, "max": 16},
-    # timers update, timeout and garbage-collection
-    "timer": {"min": 5, "max": 2147483647},
+    # timers update, timeout and garbage-collection. The template takes up to 2147483647,
+    # but the routing daemon at most 65535: the commit of a larger one fails.
+    "timer": {"min": 5, "max": 65535},
 }
 
 

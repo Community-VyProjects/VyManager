@@ -168,7 +168,7 @@ def test_route_map_word_names_its_leaf(quote):
 # ---------------------------------------------------------------- one CLI word, VRF names, rule digits
 
 
-@pytest.mark.parametrize("value", ["", "A B", "AB\n", "A\tB", "A\x01B", "A\x7fB", "A\u00a0B"])
+@pytest.mark.parametrize("value", ["", "A B", "AB\n", "A\tB", "A\x01B", "A\x7fB", "A\u00a0B", "A\ud800B"])
 def test_word_refuses_what_is_not_one_cli_word(value):
     with pytest.raises(ValueError, match="^peer must not be empty or contain whitespace or control characters$"):
         value_checks.word("peer", value)

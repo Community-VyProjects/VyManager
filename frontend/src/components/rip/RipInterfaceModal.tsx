@@ -28,7 +28,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
-  PASSWORD_MAX_LENGTH,
+  PASSWORD_MAX_BYTES,
   ripInterfaceProblem,
   ripNextKeyId,
   type RipAuthMode,
@@ -129,7 +129,7 @@ export function RipInterfaceModal({
         setError(tc("rowError", { name: `${keyId} ${params.id}`, error: text }));
         return;
       }
-      setError(t(`validation.${problem}`, { max: PASSWORD_MAX_LENGTH }));
+      setError(t(`validation.${problem}`, { max: PASSWORD_MAX_BYTES }));
       return;
     }
 
@@ -236,7 +236,7 @@ export function RipInterfaceModal({
               <div className="pl-2 border-l-2 border-border">
                 <SecretInput
                   aria-label={tc("password")}
-                  placeholder={t("interfaceModal.plaintextPlaceholder", { max: PASSWORD_MAX_LENGTH })}
+                  placeholder={t("interfaceModal.plaintextPlaceholder", { max: PASSWORD_MAX_BYTES })}
                   value={plaintextPassword}
                   onChange={(e) => setPlaintextPassword(e.target.value)}
                   disabled={loading}

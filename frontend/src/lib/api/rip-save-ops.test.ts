@@ -28,8 +28,9 @@ const BAD_NUMBERS = ["64e", "1e3", "2.5", "-1", "50abc"];
 const RANGES: RipRanges = {
   distance: { min: 1, max: 255 },
   metric: { min: 1, max: 16 },
-  timer: { min: 5, max: 2147483647 },
+  timer: { min: 5, max: 32767 },
   md5_key_id: { min: 1, max: 255 },
+  access_list: { min: 0, max: 4294967295 },
 };
 
 const CONFIG: RipConfig = {
@@ -275,6 +276,12 @@ describe("interface save check", () => {
     assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "a b" }])), "md5PasswordInvalid");
     assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "x".repeat(17) }])), "md5PasswordInvalid");
     assert.equal(interfaceProblem(null, md5([{ key_id: "255", password: "x".repeat(16) }])), null);
+    // The device counts bytes: eight two-byte letters fit, nine do not.
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "é".repeat(8) }])), null);
+    assert.equal(interfaceProblem(null, md5([{ key_id: "1", password: "é".repeat(9) }])), "md5PasswordInvalid");
+    for (const password of ["a'b", 'a"b', "a\u0001b"]) {
+      assert.equal(interfaceProblem(null, md5([{ key_id: "1", password }])), "md5PasswordInvalid", password);
+    }
     // An outer space is refused like an inner one, not dropped.
     for (const password of [" K", "K "]) assert.equal(interfaceProblem(null, md5([{ key_id: "1", password }])), "md5PasswordInvalid", password);
   });
@@ -319,8 +326,9 @@ describe("interface save check", () => {
     assert.equal(interfaceProblem(PLAIN_STORED, plain(MASKED_SECRET)), null);
     assert.equal(interfaceProblem(PLAIN_STORED, plain(`${MASKED_SECRET}x`)), "secretContainsMask");
     assert.equal(interfaceProblem(MD5_STORED, { ...md5([]), md5_keys: [{ key_id: "1", password: `x${MASKED_SECRET}`, loadedId: "1" }] }), "secretContainsMask");
-    for (const password of ["a b", " a", "a "]) assert.equal(interfaceProblem(null, plain(password)), "plaintextInvalid", password);
+    for (const password of ["a b", " a", "a ", "a'b", 'a"b', "a\u0001b"]) assert.equal(interfaceProblem(null, plain(password)), "plaintextInvalid", password);
     assert.equal(interfaceProblem(null, plain("x".repeat(17))), "plaintextInvalid");
+    assert.equal(interfaceProblem(null, plain("é".repeat(9))), "plaintextInvalid");
     assert.equal(interfaceProblem(null, plain("P1")), null);
   });
 });

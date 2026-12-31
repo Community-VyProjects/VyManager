@@ -1,7 +1,8 @@
 """Factory for RIP protocol mappers.
 
 The shared class is returned directly on 1.4. ``protocols rip redistribute
-nhrp`` exists only on 1.5, so that version gets the subclass.
+nhrp`` exists only on 1.5 and its timers have a smaller bound, so that version
+gets the subclass.
 """
 
 from ..rip import RipMapper

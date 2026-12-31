@@ -30,9 +30,10 @@ def word(label: str, value: str) -> str:
 
     Whitespace splits the routing daemon command (a list name with a space
     passes set and then fails the commit on both labs) and a control character
-    cannot be part of a CLI word.
+    cannot be part of a CLI word. Half of a surrogate pair is not text: it has
+    no UTF-8 form to send.
     """
-    if not value or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value):
+    if not value or any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cs") for ch in value):
         raise ValueError(f"{label} must not be empty or contain whitespace or control characters")
     return unquoted(label, value)
 

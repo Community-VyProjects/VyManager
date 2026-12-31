@@ -17,7 +17,7 @@ import type {
   TaskSchedulerTask,
 } from "./system-settings";
 import {
-  flag, leaf, MASKED_SECRET, multi, rawLeaf, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text, wholeLeaf,
+  flag, leaf, MASKED_SECRET, multi, rawLeaf, rawList, rawText, requiredLeaf, requiredSecretLeaf, secretLeaf, secretText, text, wholeLeaf,
 } from "../save-ops";
 
 export interface BatchOp {
@@ -676,6 +676,8 @@ export interface SyslogSettingsValues {
   preserveFqdn: boolean;
   markerInterval: string;
   markerDisabled: boolean;
+  /** 1.4 only: the VRF of every remote host. */
+  vrf: string;
 }
 
 export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues {
@@ -683,6 +685,7 @@ export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues
     preserveFqdn: config.syslog.preserve_fqdn,
     markerInterval: text(config.syslog_marker?.interval),
     markerDisabled: config.syslog_marker?.disabled ?? false,
+    vrf: text(config.syslog.vrf),
   };
 }
 
@@ -694,6 +697,7 @@ export function syslogSettingsOps(before: SyslogSettingsValues, after: SyslogSet
   if (markerDisableNode) {
     flag(ops, "set_syslog_marker_disable", "delete_syslog_marker_disable", before.markerDisabled, after.markerDisabled);
   }
+  leaf(ops, "set_syslog_vrf", "delete_syslog_vrf", before.vrf, after.vrf);
   return ops;
 }
 
@@ -711,9 +715,39 @@ export interface SyslogTargetValues {
   facilities: SyslogFacility[];
   /** Remote only. */
   port: string;
+  protocol: string;
+  sourceAddress: string;
   includeTimezone: boolean;
   octetCounted: boolean;
+  /** Remote, 1.5 only. The TLS leaves count only while `tls` is on. */
+  vrf: string;
+  tls: boolean;
+  tlsAuthMode: string;
+  tlsCaCertificate: string;
+  tlsCertificate: string;
+  tlsPermittedPeers: string[];
+  /** File only. */
+  archiveFile: string;
+  archiveSize: string;
 }
+
+const EMPTY_SYSLOG_TARGET: SyslogTargetValues = {
+  name: "",
+  facilities: [],
+  port: "",
+  protocol: "",
+  sourceAddress: "",
+  includeTimezone: false,
+  octetCounted: false,
+  vrf: "",
+  tls: false,
+  tlsAuthMode: "",
+  tlsCaCertificate: "",
+  tlsCertificate: "",
+  tlsPermittedPeers: [],
+  archiveFile: "",
+  archiveSize: "",
+};
 
 const SYSLOG_TARGET_OPS: Record<SyslogTargetKind, { facility: [string, string]; remove: string }> = {
   remote: { facility: ["set_syslog_remote_facility", "delete_syslog_remote_facility"], remove: "delete_syslog_remote" },
@@ -722,24 +756,50 @@ const SYSLOG_TARGET_OPS: Record<SyslogTargetKind, { facility: [string, string]; 
 };
 
 export function syslogTargetValues(kind: SyslogTargetKind, config: SystemConfig, name: string | null): SyslogTargetValues {
-  const empty = { name: name ?? "", facilities: [], port: "", includeTimezone: false, octetCounted: false };
+  const empty: SyslogTargetValues = { ...EMPTY_SYSLOG_TARGET, name: name ?? "" };
   if (name === null) return empty;
   if (kind === "remote") {
     const host = config.syslog.remote_hosts.find((entry) => entry.host === name);
     if (!host) return empty;
     return {
-      name,
+      ...empty,
       facilities: host.facilities,
       port: text(host.port),
+      protocol: text(host.protocol),
+      sourceAddress: text(host.source_address),
       includeTimezone: host.format_include_timezone,
       octetCounted: host.format_octet_counted,
+      vrf: text(host.vrf),
+      tls: host.tls !== null,
+      tlsAuthMode: text(host.tls?.auth_mode),
+      tlsCaCertificate: text(host.tls?.ca_certificate),
+      tlsCertificate: text(host.tls?.certificate),
+      tlsPermittedPeers: rawList(host.tls?.permitted_peers),
     };
   }
-  const entry =
-    kind === "file"
-      ? config.syslog.files.find((file) => file.filename === name)
-      : config.syslog.users.find((user) => user.username === name);
-  return { ...empty, facilities: entry?.facilities ?? [] };
+  if (kind === "file") {
+    const file = config.syslog.files.find((entry) => entry.filename === name);
+    return {
+      ...empty,
+      facilities: file?.facilities ?? [],
+      archiveFile: text(file?.archive_file),
+      archiveSize: text(file?.archive_size),
+    };
+  }
+  return { ...empty, facilities: config.syslog.users.find((user) => user.username === name)?.facilities ?? [] };
+}
+
+/** TLS of a remote host: turning it on or off is its node, which the commit takes with every leaf below. */
+function syslogTlsOps(ops: BatchOp[], before: SyslogTargetValues, after: SyslogTargetValues): void {
+  flag(ops, "set_syslog_remote_tls", "delete_syslog_remote_tls", before.tls, after.tls);
+  if (!after.tls) return;
+  const was = before.tls ? before : EMPTY_SYSLOG_TARGET;
+  leaf(ops, "set_syslog_remote_tls_auth_mode", "delete_syslog_remote_tls_auth_mode", was.tlsAuthMode, after.tlsAuthMode);
+  leaf(ops, "set_syslog_remote_tls_ca_certificate", "delete_syslog_remote_tls_ca_certificate",
+    was.tlsCaCertificate, after.tlsCaCertificate);
+  leaf(ops, "set_syslog_remote_tls_certificate", "delete_syslog_remote_tls_certificate", was.tlsCertificate, after.tlsCertificate);
+  multi(ops, "set_syslog_remote_tls_permitted_peer", "delete_syslog_remote_tls_permitted_peer",
+    was.tlsPermittedPeers, after.tlsPermittedPeers);
 }
 
 /**
@@ -748,18 +808,27 @@ export function syslogTargetValues(kind: SyslogTargetKind, config: SystemConfig,
  */
 export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValues | null, after: SyslogTargetValues): BatchOp[] {
   const [setOp, deleteOp] = SYSLOG_TARGET_OPS[kind].facility;
-  const loaded = new Map((before?.facilities ?? []).map((entry) => [entry.facility, entry.level]));
+  const was = before ?? EMPTY_SYSLOG_TARGET;
+  const loaded = new Map(was.facilities.map((entry) => [entry.facility, entry.level]));
   const kept = new Set(after.facilities.map((entry) => entry.facility));
   const ops: BatchOp[] = [...loaded.keys()].filter((facility) => !kept.has(facility)).map((facility) => ({ op: deleteOp, value: facility }));
   for (const entry of after.facilities) {
     requiredLeaf(ops, setOp, loaded.get(entry.facility), entry.level, entry.facility);
   }
   if (kind === "remote") {
-    wholeLeaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port, after.port);
+    wholeLeaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", was.port, after.port);
+    leaf(ops, "set_syslog_remote_protocol", "delete_syslog_remote_protocol", was.protocol, after.protocol);
+    leaf(ops, "set_syslog_remote_source_address", "delete_syslog_remote_source_address", was.sourceAddress, after.sourceAddress);
+    leaf(ops, "set_syslog_remote_vrf", "delete_syslog_remote_vrf", was.vrf, after.vrf);
+    syslogTlsOps(ops, was, after);
     flag(ops, "set_syslog_remote_format_include_timezone", "delete_syslog_remote_format_include_timezone",
-      before?.includeTimezone ?? false, after.includeTimezone);
+      was.includeTimezone, after.includeTimezone);
     flag(ops, "set_syslog_remote_format_octet_counted", "delete_syslog_remote_format_octet_counted",
-      before?.octetCounted ?? false, after.octetCounted);
+      was.octetCounted, after.octetCounted);
+  }
+  if (kind === "file") {
+    wholeLeaf(ops, "set_syslog_file_archive_file", "delete_syslog_file_archive_file", was.archiveFile, after.archiveFile);
+    wholeLeaf(ops, "set_syslog_file_archive_size", "delete_syslog_file_archive_size", was.archiveSize, after.archiveSize);
   }
   return ops;
 }

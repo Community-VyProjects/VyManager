@@ -10,8 +10,10 @@ import type {
   RipRedistribute,
 } from "./rip";
 import { firstRangeIssue, rangeIssue, saveIssue, type FieldRangeIssue, type SaveIssue } from "../save-issue";
+import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { firstFreeId, wholeText, type NumberRange } from "../validators/number-range";
+import { utf8Length } from "../validators/utf8-length";
 import {
   flag,
   isSecretMask,
@@ -28,8 +30,8 @@ import {
   wholeLeaf,
 } from "../save-ops";
 
-/** Longest interface authentication password (same on 1.4 and 1.5). */
-export const PASSWORD_MAX_LENGTH = 16;
+/** Longest interface authentication password in bytes (same on 1.4 and 1.5). */
+export const PASSWORD_MAX_BYTES = 16;
 
 type Op = RipBatchOperation;
 
@@ -163,7 +165,7 @@ export type RipInterfaceProblem =
   | SecretMaskProblem;
 
 function passwordInvalid(value: string): boolean {
-  return /\s/.test(value) || value.length > PASSWORD_MAX_LENGTH;
+  return hasWhitespaceOrControl(value) || quoteIn(value) !== null || utf8Length(value) > PASSWORD_MAX_BYTES;
 }
 
 /** Why the lab would reject an interface (a `validation.*` key), or null. A range or mask problem of an md5 key names its `id`. */
