@@ -9,7 +9,8 @@
   "columnToggle": {
     "columns": "显示列",
     "hint": "勾选并拖动以调整顺序",
-    "reset": "恢复默认"
+    "reset": "恢复默认",
+    "drag": "移动 {name}"
   },
   "default": "默认",
   "delete": "删除",

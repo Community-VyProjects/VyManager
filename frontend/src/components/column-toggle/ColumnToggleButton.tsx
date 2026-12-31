@@ -9,6 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import {
   DndContext,
   closestCenter,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -16,6 +17,7 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
@@ -29,6 +31,7 @@ interface SortableColumnItemProps {
 }
 
 function SortableColumnItem({ column, checked, onToggle }: SortableColumnItemProps) {
+  const t = useTranslations("common.columnToggle");
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: column.id });
 
@@ -39,10 +42,11 @@ function SortableColumnItem({ column, checked, onToggle }: SortableColumnItemPro
       className={`flex items-center gap-2 px-2 py-1.5 rounded-sm select-none ${isDragging ? "opacity-50 bg-accent" : "hover:bg-accent"}`}
     >
       <button
+        type="button"
         {...attributes}
         {...listeners}
+        aria-label={t("drag", { name: column.label })}
         className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none"
-        tabIndex={-1}
       >
         <GripVertical className="h-3.5 w-3.5" />
       </button>
@@ -78,7 +82,8 @@ export function ColumnToggleButton({
 }: ColumnToggleButtonProps) {
   const t = useTranslations("common.columnToggle");
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -108,14 +113,17 @@ export function ColumnToggleButton({
             items={columns.map((c) => c.id)}
             strategy={verticalListSortingStrategy}
           >
-            {columns.map((col) => (
-              <SortableColumnItem
-                key={col.id}
-                column={col}
-                checked={visibleColumns.has(col.id)}
-                onToggle={() => onToggle(col.id)}
-              />
-            ))}
+            {/* Clipped, so a dragged row does not make the popover longer and scroll without end. */}
+            <div className="overflow-hidden">
+              {columns.map((col) => (
+                <SortableColumnItem
+                  key={col.id}
+                  column={col}
+                  checked={visibleColumns.has(col.id)}
+                  onToggle={() => onToggle(col.id)}
+                />
+              ))}
+            </div>
           </SortableContext>
         </DndContext>
         <Separator className="my-1" />
