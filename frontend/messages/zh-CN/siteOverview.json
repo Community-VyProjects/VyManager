@@ -23,11 +23,7 @@
   },
   "columns": {
     "router": "路由器",
-    "cpu": "CPU",
-    "memory": "内存",
-    "disk": "磁盘",
-    "wan": "WAN 流量（最近 2 分钟）",
-    "vrrp": "VRRP"
+    "wan": "WAN 流量（最近 2 分钟）"
   },
   "status": {
     "connecting": "正在连接...",

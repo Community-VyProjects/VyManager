@@ -5,7 +5,6 @@
     "configured": "Configured",
     "subtitle": "systemd-journal event triggers",
     "addEvent": "Add Event",
-    "removeService": "Remove Event Handler",
     "emptyTitle": "No events configured",
     "emptyHint": "Add an event to trigger scripts on matching log entries.",
     "colPattern": "Filter Pattern",

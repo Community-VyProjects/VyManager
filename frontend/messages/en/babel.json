@@ -21,7 +21,6 @@
     "saveDistributeListFailed": "Failed to save distribute list"
   },
   "stats": {
-    "interfaces": "Interfaces",
     "diversity": "Diversity",
     "redistributed": "Redistributed",
     "filters": "Filters"

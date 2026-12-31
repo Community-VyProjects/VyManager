@@ -19,6 +19,7 @@ import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3User } from "@/lib/api/snmp";
 import {
   isSnmpMaskProblem,
+  isSnmpSharedProblem,
   normalizeV3UserDraft,
   snmpV3UserDraft,
   snmpV3UserProblem,
@@ -74,7 +75,7 @@ export function SNMPv3UserModal({
   const issue = snmpV3UserProblem(entry, draft, existingNames, engineid, capabilities);
   const problemText = issue && (isSnmpMaskProblem(issue)
     ? maskText(issue)
-    : t(`user.errors.${issue.problem}`, issue.params));
+    : t(isSnmpSharedProblem(issue.problem) ? `errors.${issue.problem}` : `user.errors.${issue.problem}`, issue.params));
   const normalized = normalizeV3UserDraft(draft);
   const hasChanges = snmpV3UserSaveOps(entry, normalized).length > 0;
   // A changed auth type re-derives both keys: neither stored one is kept.

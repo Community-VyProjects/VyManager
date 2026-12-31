@@ -25,7 +25,6 @@
     "noInterfaces": "尚未配置接口",
     "noInterfacesHint": "IGMP 代理需要恰好一个上游接口和至少一个下游接口。使用设置向导可一次配置两者。",
     "noMatch": "没有与“{query}”匹配的接口",
-    "colInterface": "接口",
     "colThreshold": "阈值",
     "colAltSubnets": "替代子网",
     "colWhitelist": "白名单"

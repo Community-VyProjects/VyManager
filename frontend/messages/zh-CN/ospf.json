@@ -38,8 +38,6 @@
     "saveAdvancedFailed": "保存高级设置失败"
   },
   "stats": {
-    "areas": "区域",
-    "interfaces": "接口",
     "redistributed": "已重分发",
     "auto": "自动"
   },

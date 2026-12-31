@@ -594,7 +594,7 @@ export function RipngContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{networkCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.networks")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.networks")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -607,7 +607,7 @@ export function RipngContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{aggregateCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.aggregateAddresses")}</p>
+                    <p className="text-xs text-muted-foreground">{t("networks.aggregateAddresses")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -620,7 +620,7 @@ export function RipngContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{ifaceCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -633,7 +633,7 @@ export function RipngContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{redistCount}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.redistribute")}</p>
+                    <p className="text-xs text-muted-foreground">{t("tabs.redistribute")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -929,7 +929,7 @@ export function RipngContent() {
                         <TableRow>
                           <TableHead>{t("redistribute.protocol")}</TableHead>
                           <TableHead>{t("redistribute.metric")}</TableHead>
-                          <TableHead>{t("redistribute.routeMap")}</TableHead>
+                          <TableHead>{t("overview.routeMap")}</TableHead>
                           <TableHead className="text-right">{tc("actions")}</TableHead>
                         </TableRow>
                       </TableHeader>

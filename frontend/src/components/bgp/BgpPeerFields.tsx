@@ -168,7 +168,7 @@ export function BgpPeerFields({
                 <SelectContent>
                   {BGP_UPDATE_SOURCE_KINDS.map((source) => (
                     <SelectItem key={source} value={source}>
-                      {source === "none" ? tc("none") : source === "interface" ? t("neighborModal.interface") : t("content.address")}
+                      {source === "none" ? tc("none") : source === "interface" ? t("neighborModal.interface") : t("neighborModal.address")}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -187,7 +187,7 @@ export function BgpPeerFields({
             )}
             {draft.update_source_kind === "address" && (
               <div className="space-y-2">
-                <Label htmlFor={id("update-source")}>{t("content.address")}</Label>
+                <Label htmlFor={id("update-source")}>{t("neighborModal.address")}</Label>
                 {/* A stored address the router does not own stays in the list. */}
                 <NamedListSelect
                   id={id("update-source")}
@@ -205,7 +205,7 @@ export function BgpPeerFields({
       <div className="space-y-3">
         <h4 className="text-sm font-medium">{t("form.statusOptions")}</h4>
         <div className="space-y-3 rounded-lg border p-3">
-          {check("shutdown", t("form.shutdown"), true)}
+          {check("shutdown", t("content.params.flags.shutdown.label"), true)}
           {check("passive", t("form.passive"))}
           {(kind === "neighbor" || features?.peer_group_solo?.supported) && check("solo", t("form.solo"))}
           {features?.[`${kind}_link_state`]?.supported && check("link_state", t("form.linkState"))}

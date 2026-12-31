@@ -101,7 +101,7 @@ export function CustomThemeEditor({ open, onOpenChange, editingTheme }: CustomTh
                 )}
               >
                 <Moon className="h-3.5 w-3.5" />
-                {t("themeEditor.dark")}
+                {t("theme.names.dark")}
               </button>
               <button
                 onClick={() => setIsDark(false)}
@@ -113,7 +113,7 @@ export function CustomThemeEditor({ open, onOpenChange, editingTheme }: CustomTh
                 )}
               >
                 <Sun className="h-3.5 w-3.5" />
-                {t("themeEditor.light")}
+                {t("theme.names.light")}
               </button>
             </div>
           </div>

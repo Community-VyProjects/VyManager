@@ -57,7 +57,7 @@ export function BgpAfDistanceCard({ afi, families, service, capabilities, canEdi
 
   return (
     <SectionCard
-      title={t("content.af.distanceTitle")}
+      title={t("content.params.distanceTitle")}
       canEdit={canEdit}
       editing={section.editing}
       saving={section.saving}

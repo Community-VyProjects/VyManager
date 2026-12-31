@@ -19,7 +19,6 @@
     "deleteBgp": {
       "title": "Delete BGP",
       "description": "Delete the whole BGP configuration of this router?",
-      "confirm": "Delete BGP",
       "dependentVrfs": "The BGP instance cannot be deleted while these VRFs have their own BGP: {vrfs}. Delete BGP in those VRFs first."
     },
     "subtitle": "Border Gateway Protocol - autonomous system routing",
@@ -27,7 +26,6 @@
     "active": "Active",
     "shutdown": "Shutdown",
     "peerGroups": "Peer Groups",
-    "addressFamilies": "Address Families",
     "overviewTab": "Overview",
     "parametersTab": "Parameters",
     "bmpTab": "BMP",
@@ -39,9 +37,6 @@
       "deleteTarget": "Delete target"
     },
     "applyChange": "Apply change",
-    "address": "Address",
-    "remoteAs": "Remote AS",
-    "peerGroup": "Peer Group",
     "prefix": "Prefix",
     "routeMap": "Route Map",
     "yes": "Yes",
@@ -64,7 +59,6 @@
     },
     "peerGroupsTab": {
       "description": "Templates that apply common settings to multiple neighbors",
-      "add": "Add Peer Group",
       "empty": "No peer groups configured",
       "emptyHint": "Create a peer group to apply shared settings to multiple neighbors",
       "members": "Members",
@@ -90,7 +84,6 @@
       "ibgp": "iBGP",
       "table": "Table",
       "backdoor": "Backdoor",
-      "distanceTitle": "Administrative Distance",
       "distanceHelp": "Distances of eBGP, iBGP and local routes in this address family, and per-prefix distances.",
       "distancePrefixes": "Distance per prefix",
       "distanceValue": "Distance",
@@ -291,7 +284,6 @@
     "remoteAsInvalid": "Remote AS must be {words} or a whole number from {min} to {max}.",
     "peerGroup": "Peer Group",
     "updateSource": "Update Source",
-    "shutdown": "Shutdown",
     "passive": "Passive",
     "overrideCapability": "Override Capability",
     "strictCapabilityMatch": "Strict capability match",
@@ -397,8 +389,7 @@
     "maximumPrefix": "Maximum Prefix",
     "maximumPrefixOut": "Maximum Prefix Out",
     "allowasIn": "Allowas-In Number",
-    "weight": "Weight",
-    "submit": "Add Neighbor"
+    "weight": "Weight"
   },
   "peerGroupModal": {
     "editTitle": "Edit Peer Group",
@@ -406,8 +397,7 @@
     "editDescription": "Modify the BGP peer group configuration for \"{name}\".",
     "addDescription": "Configure a new BGP peer group.",
     "nameRequired": "Peer group name is required",
-    "nameExists": "Peer group {name} already exists.",
-    "submit": "Add Peer Group"
+    "nameExists": "Peer group {name} already exists."
   },
   "peerAf": {
     "prefixListImport": "Prefix List Import",
@@ -423,7 +413,6 @@
     "addpathTxPerAs": "TX add-path: best path per AS",
     "attributeUnchanged": "Attributes passed unchanged",
     "attributeUnchangedAsPath": "AS path",
-    "attributeUnchangedMed": "MED",
     "attributeUnchangedNextHop": "Next hop",
     "disableSendCommunity": "Do not send communities",
     "disableSendCommunityStandard": "Standard",

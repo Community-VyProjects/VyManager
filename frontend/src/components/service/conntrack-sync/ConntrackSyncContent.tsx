@@ -225,7 +225,7 @@ export function ConntrackSyncContent() {
                   </div>
                   <div className="space-y-2 text-sm">
                     <div>
-                      <span className="text-muted-foreground text-xs">{t("content.acceptProtocols")}</span>
+                      <span className="text-muted-foreground text-xs">{t("modal.acceptProtocols")}</span>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {config.accept_protocols.length > 0 ? (
                           config.accept_protocols.map((p) => (
@@ -239,7 +239,7 @@ export function ConntrackSyncContent() {
                       </div>
                     </div>
                     <div>
-                      <span className="text-muted-foreground text-xs">{t("content.expectSync")}</span>
+                      <span className="text-muted-foreground text-xs">{t("modal.expectSync")}</span>
                       <div className="flex flex-wrap gap-1 mt-1">
                         {config.expect_sync.length > 0 ? (
                           config.expect_sync.map((p) => (
@@ -265,7 +265,7 @@ export function ConntrackSyncContent() {
                   </div>
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-28 shrink-0">{t("content.vrrpSyncGroup")}</span>
+                      <span className="text-muted-foreground w-28 shrink-0">{t("modal.vrrpSyncGroup")}</span>
                       {config.failover_mechanism?.vrrp?.sync_group ? (
                         <Badge variant="outline" className="font-mono">
                           {config.failover_mechanism.vrrp.sync_group}
@@ -275,7 +275,7 @@ export function ConntrackSyncContent() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-28 shrink-0">{t("content.startupResync")}</span>
+                      <span className="text-muted-foreground w-28 shrink-0">{t("modal.startupResync")}</span>
                       {config.startup_resync ? (
                         <CheckCircle2 className="h-4 w-4 text-green-500" />
                       ) : (
@@ -295,7 +295,7 @@ export function ConntrackSyncContent() {
                   </div>
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-28 shrink-0">{t("content.multicastGroup")}</span>
+                      <span className="text-muted-foreground w-28 shrink-0">{t("modal.multicastGroup")}</span>
                       <span className="font-mono text-xs">{config.mcast_group ?? defaults.mcast_group}</span>
                     </div>
                     <div className="flex items-center gap-2">
@@ -342,7 +342,7 @@ export function ConntrackSyncContent() {
                     </div>
                     {config.listen_addresses.length > 0 && (
                       <div>
-                        <span className="text-muted-foreground text-xs">{t("content.listenAddresses")}</span>
+                        <span className="text-muted-foreground text-xs">{t("modal.listenAddresses")}</span>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {config.listen_addresses.map((a) => (
                             <Badge key={a} variant="secondary" className="font-mono text-xs">
@@ -354,7 +354,7 @@ export function ConntrackSyncContent() {
                     )}
                     {config.ignore_addresses.length > 0 && (
                       <div>
-                        <span className="text-muted-foreground text-xs">{t("content.ignoreAddresses")}</span>
+                        <span className="text-muted-foreground text-xs">{t("modal.ignoreAddresses")}</span>
                         <div className="flex flex-wrap gap-1 mt-1">
                           {config.ignore_addresses.map((a) => (
                             <Badge key={a} variant="outline" className="font-mono text-xs">

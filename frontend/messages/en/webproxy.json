@@ -59,7 +59,6 @@
     "editFiltering": "Edit Filtering",
     "defaultAction": "Default Action",
     "redirectUrl": "Redirect URL",
-    "autoUpdateHour": "Auto-update Hour",
     "safeSearch": "Safe Search",
     "allowIpaddrUrl": "Allow IP-address URLs",
     "allowCategories": "Allow Categories",
@@ -104,7 +103,6 @@
     "usernameAttribute": "Username Attribute",
     "bindPassword": "Bind Password",
     "filterExpression": "Filter Expression",
-    "persistentConnection": "Persistent connection",
     "save": "Save Authentication"
   },
   "peer": {

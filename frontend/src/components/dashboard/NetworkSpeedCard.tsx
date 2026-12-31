@@ -261,7 +261,7 @@ export function NetworkSpeedCard({
         <div className="flex flex-col min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <TrendingUp className="h-5 w-5 text-primary shrink-0" />
-            <CardTitle className="text-lg font-medium shrink-0">{t("networkSpeed.title")}</CardTitle>
+            <CardTitle className="text-lg font-medium shrink-0">{t("addCardModal.cards.networkSpeed.name")}</CardTitle>
 
             {/* Interface selector — always visible, interactive when onConfigChange provided */}
             {onConfigChange ? (

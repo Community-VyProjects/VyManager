@@ -146,7 +146,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
               {config && config.instances.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
                   <Network className="h-8 w-8 text-muted-foreground mb-3" />
-                  <p className="text-sm text-muted-foreground mb-1">{t("page.noInstances")}</p>
+                  <p className="text-sm text-muted-foreground mb-1">{t("page.noInstancesTitle")}</p>
                   <p className="text-xs text-muted-foreground">
                     {t("page.createToStart")}
                   </p>
@@ -236,7 +236,7 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
               ) : (
                 <ToggleLeft className="h-4 w-4 text-muted-foreground" />
               )}
-              <span className="text-muted-foreground">{t("page.bindToAll")}</span>
+              <span className="text-muted-foreground">{t("bind.enableTitle")}</span>
               {config?.bind_to_all && (
                 <Badge variant="secondary" className="ml-auto text-[10px]">
                   {t("on")}

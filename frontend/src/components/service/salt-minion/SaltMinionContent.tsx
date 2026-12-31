@@ -194,7 +194,7 @@ export function SaltMinionContent() {
                 <StatCard
                   icon={<Tag className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
                   iconBg="bg-blue-500/10"
-                  label={t("content.minionId")}
+                  label={t("settings.minionId")}
                   value={config.id ?? t("content.hostname")}
                   mono
                 />
@@ -228,7 +228,7 @@ export function SaltMinionContent() {
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
                       <Server className="h-4 w-4" />
-                      {t("content.masterServers")}
+                      {t("settings.masterServers")}
                     </CardTitle>
                   </div>
                 </CardHeader>
@@ -279,7 +279,7 @@ export function SaltMinionContent() {
                   <div className="space-y-4">
                     <ConfigRow
                       icon={<Link className="h-4 w-4 text-muted-foreground" />}
-                      label={t("content.masterKeyUrl")}
+                      label={t("settings.masterKeyUrl")}
                       value={config.master_key}
                       placeholder={tc("notConfigured")}
                       mono

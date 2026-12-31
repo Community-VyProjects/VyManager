@@ -21,7 +21,6 @@
     "saveDistributeListFailed": "保存分发列表失败"
   },
   "stats": {
-    "interfaces": "接口",
     "diversity": "多样性",
     "redistributed": "已重分发",
     "filters": "过滤器"

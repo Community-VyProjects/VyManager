@@ -24,8 +24,6 @@
     "defaultName": "My Theme",
     "editTitle": "Edit theme",
     "variant": "Variant",
-    "dark": "Dark",
-    "light": "Light",
     "primaryHue": "Primary hue — {hue}°",
     "preview": "Preview",
     "saveTheme": "Save theme"

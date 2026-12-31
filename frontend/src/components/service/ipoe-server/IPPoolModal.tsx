@@ -97,7 +97,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
           <MultiValueInput
             id="ipoe-pool-ranges"
-            label={t("ipPoolModal.ranges")}
+            label={t("pools.ranges")}
             values={ranges}
             placeholder={t("ipPoolModal.rangePlaceholder")}
             onChange={setRanges}

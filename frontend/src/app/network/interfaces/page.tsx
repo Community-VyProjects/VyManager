@@ -3746,7 +3746,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                         </Table>
                       </div>
                       <p className="text-sm text-muted-foreground text-center mt-3">
-                        {t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })}
+                        {t("table.showingInterfaces", { shown: items.length, total: vppRows[vppSubTab].length })}
                       </p>
                     </>
                   );

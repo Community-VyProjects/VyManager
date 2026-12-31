@@ -20,6 +20,7 @@ import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3TrapTarget } from "@/lib/api/snmp";
 import {
   isSnmpMaskProblem,
+  isSnmpSharedProblem,
   normalizeV3TrapTargetDraft,
   snmpV3TrapTargetDraft,
   snmpV3TrapTargetProblem,
@@ -74,7 +75,7 @@ export function SNMPv3TrapTargetModal({
   const problemText = issue && (isSnmpMaskProblem(issue)
     ? maskText(issue)
     : issue.problem === "portRange" ? tc("rangeError", { field: tc("port"), ...issue.params })
-    : t(`v3Trap.errors.${issue.problem}`, issue.params));
+    : t(isSnmpSharedProblem(issue.problem) ? `errors.${issue.problem}` : `v3Trap.errors.${issue.problem}`, issue.params));
   const normalized = normalizeV3TrapTargetDraft(draft);
   const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
   // A changed auth type invalidates a stored encrypted key: it cannot be kept.

@@ -508,7 +508,7 @@ export function IgmpProxyContent() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("content.colInterface")}</TableHead>
+                      <TableHead>{t("interface")}</TableHead>
                       <TableHead>{tc("role")}</TableHead>
                       <TableHead>{t("content.colThreshold")}</TableHead>
                       <TableHead>{t("content.colAltSubnets")}</TableHead>

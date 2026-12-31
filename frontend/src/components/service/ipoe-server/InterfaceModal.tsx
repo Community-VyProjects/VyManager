@@ -143,7 +143,7 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="ipoe-interface-mode">{t("interfaceModal.mode")}</Label>
+              <Label htmlFor="ipoe-interface-mode">{t("interfaces.mode")}</Label>
               <NamedListSelect
                 id="ipoe-interface-mode"
                 value={mode}
@@ -154,7 +154,7 @@ export function InterfaceModal({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ipoe-interface-network">{t("interfaceModal.network")}</Label>
+              <Label htmlFor="ipoe-interface-network">{t("interfaces.network")}</Label>
               <NamedListSelect
                 id="ipoe-interface-network"
                 value={network}
@@ -167,7 +167,7 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="ipoe-start-session">{t("interfaceModal.startSession")}</Label>
+            <Label htmlFor="ipoe-start-session">{t("interfaces.startSession")}</Label>
             <NamedListSelect
               id="ipoe-start-session"
               value={startSession}
@@ -179,7 +179,7 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="ipoe-client-subnet">{t("interfaceModal.clientSubnet")}</Label>
+            <Label htmlFor="ipoe-client-subnet">{t("interfaces.clientSubnet")}</Label>
             <Input
               id="ipoe-client-subnet"
               value={clientSubnet}

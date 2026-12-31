@@ -204,7 +204,7 @@ export function SLAContent() {
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
-                  {t("content.removeService")}
+                  {t("remove.title")}
                 </Button>
               )}
               <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>

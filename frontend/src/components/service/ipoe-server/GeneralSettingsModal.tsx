@@ -112,7 +112,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5 text-primary" />
-            {t("generalModal.title")}
+            {t("overview.generalSettings")}
           </DialogTitle>
           <DialogDescription>{t("generalModal.description")}</DialogDescription>
         </DialogHeader>
@@ -125,18 +125,18 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="ipoe-default-pool">{t("generalModal.defaultPool")}</Label>
+              <Label htmlFor="ipoe-default-pool">{t("overview.defaultPool")}</Label>
               <NamedListSelect id="ipoe-default-pool" value={defaultPool} names={poolNames} onValueChange={setDefaultPool} disabled={loading} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="ipoe-default-ipv6-pool">{t("generalModal.defaultIpv6Pool")}</Label>
+              <Label htmlFor="ipoe-default-ipv6-pool">{t("overview.defaultIpv6Pool")}</Label>
               <NamedListSelect id="ipoe-default-ipv6-pool" value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} disabled={loading} />
             </div>
           </div>
 
           <MultiValueInput
             id="ipoe-gateway-addresses"
-            label={t("generalModal.gatewayAddresses")}
+            label={t("overview.gatewayAddresses")}
             values={gatewayAddresses}
             placeholder={t("examplePlaceholder", { example: "10.0.0.1/24" })}
             onChange={setGatewayAddresses}
@@ -146,7 +146,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
           <MultiValueInput
             id="ipoe-name-servers"
-            label={t("generalModal.nameServers")}
+            label={t("overview.nameServers")}
             values={nameServers}
             placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
             onChange={setNameServers}
@@ -179,7 +179,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="ipoe-lua-file">{t("generalModal.luaFile")}</Label>
+              <Label htmlFor="ipoe-lua-file">{t("overview.luaFile")}</Label>
               <Input
                 id="ipoe-lua-file"
                 value={luaFile}

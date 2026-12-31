@@ -94,19 +94,19 @@ export function VrfDhcpTab({ vrf, capabilities, canWrite, locked, run, onRefresh
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.sharedNetworks")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpSharedNetwork.group.plural")}</p>
             <p className="text-lg font-semibold">{dhcp.shared_networks.length}</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.subnets")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpSubnet.group.plural")}</p>
             <p className="text-lg font-semibold">{totalSubnets}</p>
           </CardContent>
         </Card>
         <Card className="border-0 shadow-none bg-muted/50">
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground mb-1">{t("tabs.staticMappings")}</p>
+            <p className="text-xs text-muted-foreground mb-1">{t("schema.dhcpStaticMapping.group.plural")}</p>
             <p className="text-lg font-semibold">{totalMappings}</p>
           </CardContent>
         </Card>

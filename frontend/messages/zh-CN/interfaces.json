@@ -242,8 +242,7 @@
       "vif": "{count, plural, one {显示 # 个 VLAN} other {显示 # 个 VLAN}}",
       "vifS": "{count, plural, one {显示 # 个 VIF-S} other {显示 # 个 VIF-S}}",
       "vifC": "{count, plural, one {显示 # 个 VIF-C} other {显示 # 个 VIF-C}}"
-    },
-    "showingVpp": "显示 {shown} / {total} 个接口"
+    }
   },
   "optic": {
     "alarm": "告警",

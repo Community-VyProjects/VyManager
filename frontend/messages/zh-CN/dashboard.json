@@ -6,7 +6,6 @@
     "title": "仪表盘",
     "subtitle": "欢迎使用 VyManager - 专业的 VyOS 管理界面",
     "saveLayout": "保存布局",
-    "addCard": "添加卡片",
     "exitEdit": "退出编辑",
     "editDashboard": "编辑仪表盘",
     "openBeta": "公开测试版",
@@ -117,7 +116,6 @@
     "sent": "已发送"
   },
   "bgp": {
-    "title": "BGP 会话",
     "remoteAs": "远端 AS",
     "prefixes": "已接收 / 已发送前缀",
     "uptime": "运行时间",
@@ -127,7 +125,6 @@
     "noNeighbors": "没有 BGP 邻居。"
   },
   "hardwareSensors": {
-    "title": "硬件传感器",
     "high": "高温 {value}",
     "criticalThreshold": "临界 {value}",
     "noSensors": "没有可用的硬件传感器（可能运行在虚拟化环境中）。",
@@ -139,7 +136,6 @@
     "avgCpuTemp": "CPU 平均温度"
   },
   "interfaceStatistics": {
-    "title": "接口统计",
     "filterPlaceholder": "筛选...",
     "sort": "排序",
     "count": "{count} 个接口",
@@ -177,7 +173,6 @@
     "noTunnels": "没有活动的 IPSec 隧道。"
   },
   "networkSpeed": {
-    "title": "网络速率",
     "selectShort": "选择…",
     "noInterfacesAvailable": "没有可用的接口",
     "now": "现在",
@@ -199,13 +194,11 @@
     "groupSiteToSite": "站点到站点"
   },
   "pppoe": {
-    "title": "PPPoE 统计",
     "activeSessions": "{count} 个活动会话",
     "resume": "继续",
     "pause": "暂停"
   },
   "qos": {
-    "title": "QoS 统计",
     "notApplied": "QoS 未应用到任何接口。将策略绑定到接口后即可在此查看实时流量。",
     "stale": "“{name}”已不再应用 QoS，正在显示所有接口。",
     "drops": "{count, plural, one {# 次丢包} other {# 次丢包}}",
@@ -214,7 +207,6 @@
     "classTooltipDrops": "{bytes} · {packets, plural, one {# 个包} other {# 个包}} · {drops, plural, one {# 次丢包} other {# 次丢包}}"
   },
   "systemInfo": {
-    "title": "系统信息",
     "built": "构建时间：{date}",
     "loadAverage": "平均负载",
     "uptime": "运行时间 {value}",
@@ -226,7 +218,6 @@
     "diskUsage": "磁盘使用率"
   },
   "transceiver": {
-    "title": "数字诊断监控",
     "noDiagnostics": "未找到以太网光模块诊断信息。",
     "scanned": "已扫描 {count} 个接口",
     "okCount": "{count} 个正常",
@@ -238,14 +229,12 @@
     "noTransceiver": "未插入光模块"
   },
   "vrrp": {
-    "title": "VRRP / 高可用",
     "priority": "优先级",
     "prio": "优先级 {priority}",
     "lastTransition": "最近一次状态切换",
     "noGroups": "没有活动的 VRRP 组。"
   },
   "firewallHits": {
-    "title": "防火墙命中",
     "ofTotal": "{shown} / {total}",
     "none": "还没有防火墙命中。",
     "rule": "规则",
@@ -253,7 +242,6 @@
     "packetsTitle": "数据包"
   },
   "wireGuard": {
-    "title": "WireGuard 对等体",
     "never": "从未",
     "justNow": "刚刚",
     "connected": "已连接",

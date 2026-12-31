@@ -141,7 +141,7 @@ export function RipngRedistributeModal({
           {/* Route Map */}
           <div className="space-y-2">
             <Label htmlFor="ripng-redist-route-map">
-              <OptionalText label={t("redistribute.routeMap")} />
+              <OptionalText label={t("overview.routeMap")} />
             </Label>
             <NamedListSelect
               id="ripng-redist-route-map"
