@@ -23,6 +23,9 @@ from tests.kept_separator_detail import kept_separator_detail
 ROUTER = "routers.container.container"
 NAME = ["container", "name"]
 REGISTRY = ["container", "registry"]
+CONTAINER_REFUSAL = "container name must be 1-63 letters, digits or hyphens and start with a letter or digit"
+NETWORK_REFUSAL = "network name must be 1-11 letters, digits, hyphens or underscores"
+REGISTRY_REFUSAL = "registry name must be a host name with an optional port"
 
 
 @pytest.fixture
@@ -203,7 +206,7 @@ def test_config_masks_the_registry_password(client):
     ({"op": "set_name_label_value", "value": "web,app,"}, "Operation set_name_label_value requires 3 values"),
     (
         {"op": "set_name_disable", "value": "web,"},
-        kept_separator_detail("set_name_disable", 1, "Invalid name in operation 'set_name_disable'."),
+        kept_separator_detail("set_name_disable", 1, CONTAINER_REFUSAL),
     ),
 ])
 def test_batch_missing_value_is_400(client, operation, detail):
@@ -240,18 +243,18 @@ def test_batch_short_value_is_400(client, op, value, count):
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_name", " web"),
-    ("set_name", "web\n"),
-    ("set_name_image", "-rm,nginx"),
-    ("set_network", "net;id"),
-    ("set_registry", "docker.io\n"),
+@pytest.mark.parametrize("op, value, refusal", [
+    ("set_name", " web", CONTAINER_REFUSAL),
+    ("set_name", "web\n", CONTAINER_REFUSAL),
+    ("set_name_image", "-rm,nginx", CONTAINER_REFUSAL),
+    ("set_network", "net;id", NETWORK_REFUSAL),
+    ("set_registry", "docker.io\n", REGISTRY_REFUSAL),
 ])
-def test_batch_invalid_name_is_400(client, op, value):
-    """The name reaching the builder is the one the regex checked, whole."""
+def test_batch_invalid_name_is_400(client, op, value, refusal):
+    """The mapper refuses the name, whole, and its text is the answer."""
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert resp.json()["detail"] == refusal
     assert client.executed == []
 
 
@@ -434,7 +437,7 @@ def test_network_names_follow_the_lab(client, op, value):
 def test_network_name_outside_the_lab_is_400(client, value):
     resp = _post(client, [{"op": "delete_network", "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "Invalid name in operation 'delete_network'."
+    assert resp.json()["detail"] == NETWORK_REFUSAL
 
 
 def test_stack_env_values_are_masked_on_the_appliance(client, monkeypatch):

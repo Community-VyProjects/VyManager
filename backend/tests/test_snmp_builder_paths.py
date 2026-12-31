@@ -191,3 +191,24 @@ def test_capability_values_and_ranges_match_the_lab():
     assert v3["default_trap_type"] == "inform"
     assert v3["trap_protocol_values"] == ["udp", "tcp"]
     assert v3["password_min_length"] == 8
+
+
+REFUSED_NAMES = [
+    (S + ["community"], "community name must be", ("", "pub lic", "a.b", "a\n", "a" * 101)),
+    (S + ["script-extensions", "extension-name"], "extension name may only", ("", "Disk", "a/b", "a\n")),
+    (V3 + ["group"], "v3 group name must not", ("", "a,b")),
+    (V3 + ["user"], "v3 user name must not", ("", "T-u", "a(b", "a)b", "a|b", "a,b")),
+    (V3 + ["view"], "v3 view name must not", ("", "T-v", "a(b", "a)b", "a|b", "a,b")),
+]
+
+
+@pytest.mark.parametrize("node, refusal, names", REFUSED_NAMES, ids=[row[0][-1] for row in REFUSED_NAMES])
+def test_every_op_refuses_a_name_outside_its_tag_regex(node, refusal, names):
+    ops = [(method, args) for method, args, _op, path in CASES if path[: len(node)] == node and len(path) > len(node)]
+    assert ops
+    for method, args in ops:
+        for name in names:
+            builder = SNMPBatchBuilder(version="1.4")
+            with pytest.raises(ValueError, match=refusal):
+                getattr(builder, method)(name, *args[1:])
+            assert builder.get_operations() == []

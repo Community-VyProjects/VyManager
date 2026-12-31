@@ -12,7 +12,7 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any, Tuple, cast
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.snmp import SNMPMapper
@@ -21,33 +21,11 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from middleware.session import add_instance_identity
 from rbac_permissions import FeatureGroup
 import logging
-import re
 from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/snmp", tags=["snmp"])
-
-# Object-name regexes from the lab node.def (both versions), checked on the
-# first argument of the ops that name that object. The v3 user/view regex and
-# the free-text group name also exclude the comma the batch value splits on.
-COMMUNITY_NAME = re.compile(r"[A-Za-z0-9\-_!@*#]{1,100}")
-EXTENSION_NAME = re.compile(r"[a-z0-9.\-_]+")
-V3_USER_VIEW_NAME = re.compile(r"[^(),|\-]+")
-V3_GROUP_NAME = re.compile(r"[^,]+")
-NAMED_OP_PATTERNS: List[Tuple[Tuple[str, ...], "re.Pattern[str]"]] = [
-    (("set_community", "delete_community", "delete_all_community_"), COMMUNITY_NAME),
-    (("set_script_extension", "delete_script_extension"), EXTENSION_NAME),
-    (("set_v3_user", "delete_v3_user", "set_v3_view", "delete_v3_view", "delete_all_v3_view_"), V3_USER_VIEW_NAME),
-    (("set_v3_group", "delete_v3_group"), V3_GROUP_NAME),
-]
-
-
-def _name_pattern(op: str) -> Optional["re.Pattern[str]"]:
-    for prefixes, pattern in NAMED_OP_PATTERNS:
-        if op.startswith(prefixes):
-            return pattern
-    return None
 
 
 # ============================================================================
@@ -247,14 +225,9 @@ async def snmp_batch_configure(http_request: Request, body: SNMPBatchRequest):
         for operation in body.operations:
             # Not stripped: a password or a description may hold spaces.
             try:
-                call_comma_batch_op(
-                    builder,
-                    operation.op,
-                    operation.value,
-                    name_pattern=_name_pattern(operation.op),
-                )
+                call_comma_batch_op(builder, operation.op, operation.value)
             except ValueError as e:
-                # Builder value checks (a script path outside /config/user-data).
+                # A name the mapper refuses, or a script path outside /config/user-data.
                 raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

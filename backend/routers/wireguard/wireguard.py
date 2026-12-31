@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional, cast
 from vyos_builders.wireguard import WireGuardBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.wireguard import WireGuardMapper
+from vyos_mappers.wireguard.wireguard import WIREGUARD_NAME_PATTERN
 from session_vyos_service import get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -32,9 +33,6 @@ from batch_dispatch import call_item_batch_op
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/vpn/wireguard", tags=["wireguard"])
-
-# Lab node.def for ``interfaces wireguard``: ``--regex 'wg[0-9]+'``.
-_INTERFACE_NAME = re.compile(r"wg[0-9]+", re.ASCII)
 
 _TIMEOUT_DETAIL = "VyOS API request timed out. Try increasing the timeout in instance settings."
 
@@ -154,7 +152,7 @@ def _mapper(service: Any) -> WireGuardMapper:
 
 
 def _require_interface_name(interface_name: str) -> None:
-    if not _INTERFACE_NAME.fullmatch(interface_name):
+    if not re.fullmatch(WIREGUARD_NAME_PATTERN, interface_name):
         raise HTTPException(status_code=400, detail="WireGuard interface must be named wgN")
 
 
