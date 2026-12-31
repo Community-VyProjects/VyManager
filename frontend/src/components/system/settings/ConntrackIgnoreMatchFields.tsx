@@ -54,13 +54,14 @@ export function ConntrackIgnoreMatchFields({ family, draft, loaded, onChange, ig
       <div className="grid grid-cols-2 gap-3">
         {SIDES.map(({ side, field }) => {
           const values = draft[field];
-          // A stored leaf the family does not match by stays shown, so it can be removed.
+          // A stored leaf the family does not match by stays shown, only to be removed.
           const stored = Object.keys(loaded?.[field] ?? {}).filter((group) => !listed.includes(group));
           return (
             <div key={side} role="group" aria-labelledby={`ct-rule-${side}-groups`} className="space-y-3">
               <p id={`ct-rule-${side}-groups`} className="text-xs font-semibold">{t(side)}</p>
               {[...listed, ...stored].map((group) => {
                 const id = `ct-rule-${side}-${group}`;
+                const matchable = listed.includes(group);
                 const { negated, value } = splitNegation(values[group] ?? "");
                 const set = (name: string) => onChange({ [field]: { ...values, [group]: name } });
                 return (
@@ -69,7 +70,7 @@ export function ConntrackIgnoreMatchFields({ family, draft, loaded, onChange, ig
                     <NamedListSelect
                       id={id}
                       value={value}
-                      names={listed.includes(group) ? groupNames(groups, group, family === "ipv6" ? "ipv6" : "ipv4") : []}
+                      names={matchable ? groupNames(groups, group, family === "ipv6" ? "ipv6" : "ipv4") : []}
                       onValueChange={(name) => set(name && withNegation(name, negated))}
                     />
                     <div className="flex items-center gap-2">
@@ -77,7 +78,7 @@ export function ConntrackIgnoreMatchFields({ family, draft, loaded, onChange, ig
                         id={`${id}-invert`}
                         aria-label={tr("form.invertField", { field: `${t(side)} ${labels[group] ?? group}` })}
                         checked={negated}
-                        disabled={!value}
+                        disabled={!value || !matchable}
                         onCheckedChange={(checked) => set(withNegation(value, checked === true))}
                       />
                       <Label htmlFor={`${id}-invert`} className="text-xs font-normal text-muted-foreground">{tr("form.invert")}</Label>

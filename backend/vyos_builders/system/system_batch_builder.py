@@ -27,10 +27,10 @@ Leaves both labs have run on every version. Version-only nodes go through
 lacks raises ``ValueError``, which the batch route answers with a 400. A set
 whose value the lab takes from a fixed ``allowed:`` list or a numeric range
 (``ranges()``) is checked and raises ``ValueError`` too. Deletes skip the
-value lists and ranges, so a stale value stays deletable, with four
+value lists and ranges, so a stale value stays deletable, with six
 exceptions that name a fixed CLI node or a closed list: the conntrack rule
-family and rule number, the custom-rule protocol (``tcp``/``udp``) and the
-performance profile.
+family and rule number, the ignore rule's group leaf and TCP flag, the
+custom-rule protocol (``tcp``/``udp``) and the performance profile.
 """
 
 import re
