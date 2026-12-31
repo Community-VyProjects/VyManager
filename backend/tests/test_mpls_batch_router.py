@@ -12,6 +12,8 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 MODULE = "routers.mpls.mpls"
 M = ["protocols", "mpls"]
 LDP = M + ["ldp"]
@@ -154,11 +156,11 @@ LDP_INTERFACE = "ldp interface must be an interface name"
 @pytest.mark.parametrize("op, value, detail", [
     ("set_ldp_neighbor", "192.0.2.256", NEIGHBOR),
     ("set_ldp_neighbor", "192.0.2.01", NEIGHBOR),
-    ("set_ldp_neighbor", "192.0.2.2,", NEIGHBOR),
+    ("set_ldp_neighbor", "192.0.2.2,", kept_separator_detail("set_ldp_neighbor", 1, NEIGHBOR)),
     ("set_ldp_neighbor", "192.0.2", NEIGHBOR),
     ("set_ldp_neighbor", "\u0661\u0669\u0662.0.2.2", NEIGHBOR),
     ("delete_ldp_neighbor", "2001:db8::1", NEIGHBOR),
-    ("delete_ldp_neighbor", "192.0.2.2,192.0.2.3", NEIGHBOR),
+    ("delete_ldp_neighbor", "192.0.2.2,192.0.2.3", kept_separator_detail("delete_ldp_neighbor", 1, NEIGHBOR)),
     ("set_ldp_neighbor_password", "host,secret", NEIGHBOR),
     ("delete_ldp_neighbor_password", "host", NEIGHBOR),
     ("set_ldp_neighbor_session_holdtime", "192.0.2.2/32,30", NEIGHBOR),
@@ -166,11 +168,11 @@ LDP_INTERFACE = "ldp interface must be an interface name"
     ("set_ldp_neighbor_ttl_security", "192.0.2.2 ,254", NEIGHBOR),
     ("delete_ldp_neighbor_ttl_security", "192.0.2.2 ", NEIGHBOR),
     ("set_interface", "eth0 ", INTERFACE),
-    ("set_interface", "eth0,eth1", INTERFACE),
+    ("set_interface", "eth0,eth1", kept_separator_detail("set_interface", 1, INTERFACE)),
     ("set_interface", "eth\u00e9", INTERFACE),
     ("delete_interface", "eth'0", INTERFACE),
-    ("delete_interface", "eth0,eth1", INTERFACE),
-    ("set_ldp_interface", "eth0,", LDP_INTERFACE),
+    ("delete_interface", "eth0,eth1", kept_separator_detail("delete_interface", 1, INTERFACE)),
+    ("set_ldp_interface", "eth0,", kept_separator_detail("set_ldp_interface", 1, LDP_INTERFACE)),
     ("delete_ldp_interface", "eth 0", LDP_INTERFACE),
     ("set_ldp_interface_disable_hello", "eth'0", LDP_INTERFACE),
     ("delete_ldp_interface_disable_hello", 'eth"0', LDP_INTERFACE),

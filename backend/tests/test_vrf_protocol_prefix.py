@@ -3,9 +3,12 @@
 import pytest
 
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
+from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_builders.vrf.vrf_protocol import ArityError, parse_vrf_protocol_op
+
+from tests.kept_separator_detail import kept_separator_detail
 
 
 def test_parse_prefers_ospfv3_over_ospf():
@@ -177,6 +180,22 @@ def test_value_on_a_valueless_op_is_not_dropped(name, message):
     with pytest.raises(ArityError, match=f"^Operation {name} {message}$"):
         getattr(vrf, name)("blue", "extra")
     assert vrf.get_operations() == []
+
+
+def test_a_delete_that_runs_the_global_set_names_the_value_count_too(monkeypatch):
+    """The placeholder it passes for the set's last value is not one of the parts."""
+    def refuse(_self, name, algorithm):
+        assert algorithm == "_"
+        raise ValueError(f"tsig-key {name} is refused")
+
+    monkeypatch.setattr(DHCPServerBatchBuilder, "set_ddns_tsig_key_algorithm", refuse)
+    op = "delete_vrf_dhcp_ddns_tsig_key_algorithm"
+    with pytest.raises(ArityError) as extra:
+        getattr(VrfBatchBuilder("1.5"), op)("blue", "K1,x")
+    assert str(extra.value) == kept_separator_detail(op, 1, "tsig-key K1,x is refused")
+    with pytest.raises(ValueError, match="^tsig-key K1 is refused$") as plain:
+        getattr(VrfBatchBuilder("1.5"), op)("blue", "K1")
+    assert not isinstance(plain.value, ArityError)
 
 
 def test_vrf_isis_lfa_tagged_nodes_round_trip():

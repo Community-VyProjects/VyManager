@@ -13,6 +13,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from tests.kept_separator_detail import kept_separator_detail
+
 ROUTER = "routers.mdns.mdns"
 REPEATER = ["service", "mdns", "repeater"]
 ROLLING = "2026.09.23-0027-rolling"
@@ -171,7 +173,10 @@ def test_batch_unknown_or_internal_op_is_400(client, op):
 
 
 @pytest.mark.parametrize("operation, detail", [
-    ({"op": "set_interface", "value": "eth0,eth1"}, "interface must be an interface name"),
+    (
+        {"op": "set_interface", "value": "eth0,eth1"},
+        kept_separator_detail("set_interface", 1, "interface must be an interface name"),
+    ),
     ({"op": "delete_interface", "value": "eth 0"}, "interface must be an interface name"),
     (
         {"op": "set_allow_service", "value": "bad/name"},
